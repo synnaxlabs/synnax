@@ -8,7 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from x.control import (
     Authority,
@@ -34,6 +34,19 @@ class TestAuthority:
     def test_crude_authority_accepts_int(self) -> None:
         v: CrudeAuthority = 100
         assert v == 100
+
+    def test_pydantic_field(self) -> None:
+        """Should validate a pydantic field into an Authority from 0 to 255."""
+
+        class Model(BaseModel):
+            authority: Authority
+
+        m = Model.model_validate({"authority": 200})
+        assert isinstance(m.authority, Authority)
+        assert m.authority == 200
+        assert m.model_dump_json() == '{"authority":200}'
+        with pytest.raises(ValidationError):
+            Model.model_validate({"authority": 256})
 
 
 class TestConcurrency:

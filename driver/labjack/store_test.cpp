@@ -83,6 +83,7 @@ TEST(Store, CreatesFoundDevice) {
     ASSERT_EQ(got.rack, env.rack.key);
     ASSERT_EQ(got.status.value().message, "Device present");
     ASSERT_EQ(got.status.value().details.device, got.key);
+    ASSERT_TRUE(got.status.value().details.connected);
 }
 
 /// @brief it should write a changed connection and keep the configuration that a
@@ -114,10 +115,9 @@ TEST(Store, MarksMissingDevice) {
     const auto serial = env.serial;
     ASSERT_NIL(sync.sync({found_device(env.rack.key, serial)}));
     ASSERT_NIL(sync.sync({}));
-    ASSERT_EQ(
-        ASSERT_NIL_P(retrieve_by_serial(env, serial)).status.value().message,
-        "Device disconnected"
-    );
+    const auto got = ASSERT_NIL_P(retrieve_by_serial(env, serial));
+    ASSERT_EQ(got.status.value().message, "Device disconnected");
+    ASSERT_FALSE(got.status.value().details.connected);
 }
 
 /// @brief it should prefer the row on the rack of the scan when two rows hold the same

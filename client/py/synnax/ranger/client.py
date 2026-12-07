@@ -615,6 +615,7 @@ class Client:
         if retrieve_if_name_exists:
             res = self.retrieve(names=[r.name for r in to_create])
             if is_single and len(res) > 1:
+                name, time_range = to_create[0].name, to_create[0].time_range
                 filtered = [r for r in res if r.time_range == time_range]
                 if len(filtered) == 0:
                     raise NotFoundError(
@@ -784,7 +785,7 @@ class Client:
         :param has_labels: Keeps ranges that have one of these labels.
         :param search_term: A fuzzy search term matched against range names.
         :param limit: The maximum number of ranges to retrieve.
-        :param order: The order of the ranges. Defaults to key order.
+        :param order: The order of the ranges. Defaults to no set order.
         :param after: Retrieves the ranges past this position in the order: the key of
             the last range of the page before, and its value of the order field.
         :param one: Returns one range for any filter.

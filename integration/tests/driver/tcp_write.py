@@ -22,7 +22,7 @@ class TCPWrite(BusWriteCase[tcp.WriteTask]):
     channel_prefix = "tcp_sim"
 
     def task(
-        self, *, name: str, device: sy.device.Key, targets: list[sy.icd.WriteTarget]
+        self, *, name: str, device: sy.device.Key, targets: list[sy.bus.WriteTarget]
     ) -> tcp.WriteTask:
         return tcp.WriteTask(name=name, device=device, targets=targets)
 

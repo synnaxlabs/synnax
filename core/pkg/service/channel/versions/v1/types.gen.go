@@ -105,3 +105,19 @@ func (c Channel) Validate() error {
 	}
 	return v.Error()
 }
+
+// CommandStatePair is the pair of channels that writes to one port.
+type CommandStatePair struct {
+	// Command is the channel that commands the port.
+	Command Key `json:"command" msgpack:"command"`
+	// State is the channel that holds the state of the port.
+	State *Key `json:"state,omitzero" msgpack:"state,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (c CommandStatePair) Validate() error {
+	v := validate.New("CommandStatePair")
+	v.NonZero("command", c.Command)
+	return v.Error()
+}

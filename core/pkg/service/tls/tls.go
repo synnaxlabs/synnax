@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package tls defines the TLS settings that the Core uses to connect to a server, such
+// as a Kafka cluster or a Sift environment. It builds the Go TLS configuration from
+// stored certificates.
 package tls
 
 import (

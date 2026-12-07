@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package log parses the log lines and crash dumps of the embedded Driver. It writes
+// them to the logger of the Core.
 package log
 
 import (
@@ -186,7 +188,7 @@ type forwarder struct {
 func (f *forwarder) forward(b []byte) {
 	if len(b) == 0 {
 		if f.crashLines == nil {
-			f.logger.Warn("received empty log line from driver")
+			f.logger.Warn("received empty log line from the Driver")
 		}
 		return
 	}

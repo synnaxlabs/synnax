@@ -110,10 +110,11 @@ client.channels.delete("tank_pressure")
 client.channels.delete(["tank_pressure", "tank_temperature"])
 ```
 
-A name matches exactly. To delete the channels that a
+A name with no `.` matches the channel of that name at the top level. For a channel in a
+folder, pass its path, such as `engine.tank_pressure`. To delete the channels that a
 [pattern](/reference/channels/find#by-pattern) matches, retrieve them first and delete
-their keys. `delete` raises no error when a channel does not exist, so you can call it
-again.
+their keys. `delete` raises a `NotFoundError` when a name matches no channel. A key that
+matches no channel raises no error.
 
   </Fragment>
 
@@ -129,10 +130,11 @@ await client.channels.delete("tank_pressure");
 await client.channels.delete(["tank_pressure", "tank_temperature"]);
 ```
 
-A name matches exactly. To delete the channels that a
+A name with no `.` matches the channel of that name at the top level. For a channel in a
+folder, pass its path, such as `engine.tank_pressure`. To delete the channels that a
 [pattern](/reference/channels/find#by-pattern) matches, retrieve them first and delete
-their keys. `delete` throws no error when a channel does not exist, so you can call it
-again.
+their keys. `delete` throws a `NotFoundError` when a name matches no channel. A key that
+matches no channel throws no error.
 
   </Fragment>
 

@@ -7,16 +7,20 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Deploys a live Core with the Console embedded for each pull request with the preview
+# Deploys a live Core and the Console of each pull request with the preview
 # label, again on each push while the label stays, and removes it when the pull request
 # closes. The host is in deploy/preview. Fork pull requests never deploy: their code
 # must not reach the AWS role. Nothing runs until the PREVIEW_* variables exist.
+# PREVIEW_DEVICES set to true adds the embedded Driver and the simulated devices, which
+# need the host script and settings of this checkout.
 
 name: Preview
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled, closed]
+    # A label on a new pull request also sends labeled, so opened would start a second
+    # deploy in the same group and cancel one of them.
+    types: [synchronize, reopened, labeled, unlabeled, closed]
 
 # A new push or the close cancels the run it replaces. A removed label, or an added one
 # other than preview, gets a group of its own, so it never cancels a deploy or a
@@ -44,16 +48,21 @@ jobs:
       (github.event.action != 'labeled' || github.event.label.name == 'preview')
     runs-on: ubuntu-latest
     permissions:
+      # The Driver comes from the artifacts of an integration run.
+      actions: read
       contents: read
       id-token: write
       pull-requests: write
     timeout-minutes: 30
+    env:
+      DEVICES: ${{ vars.PREVIEW_DEVICES == 'true' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
       - uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       - name: Build the Console
         env:
@@ -66,7 +75,15 @@ jobs:
         working-directory: console
         run: pnpm exec vite build --config scripts/vite.config.ts
 
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6
+      - name: Get the Driver
+        id: driver
+        if: env.DEVICES == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: .github/scripts/preview_driver.sh
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ vars.PREVIEW_ROLE_ARN }}
           aws-region: ${{ vars.PREVIEW_REGION }}
@@ -83,9 +100,40 @@ jobs:
           TAG="pr-$PR-$SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           echo "image=$REGISTRY/synnax-preview:$TAG" >> "$GITHUB_OUTPUT"
 
+      # A pull request with no Go changes can run a Core image that main built, since
+      # the host serves the Console from the sample image. A failed lookup builds the
+      # Core.
+      - name: Find a Core image of main
+        id: core
+        continue-on-error: true
+        run: |
+          git fetch --quiet --no-tags --deepen=30 origin "$(git rev-parse HEAD)"
+          .github/scripts/preview_core_image.sh ghcr.io/synnaxlabs/synnax
+
+      # PREVIEW_SKIP_CORE_BUILD is true once the host runs a preview script that serves
+      # the Console of the sample image. Devices need a Core with the Driver embedded. A
+      # failed copy builds the Core.
+      - name: Copy the Core image of main
+        id: copy
+        continue-on-error: true
+        if:
+          steps.core.outputs.image != '' && vars.PREVIEW_SKIP_CORE_BUILD == 'true' &&
+          vars.PREVIEW_DEVICES != 'true'
+        env:
+          SOURCE: ${{ steps.core.outputs.image }}
+          IMAGE: ${{ steps.tag.outputs.image }}
+          COMMIT: ${{ steps.core.outputs.commit }}
+        run: |
+          docker pull --quiet "$SOURCE"
+          docker tag "$SOURCE" "$IMAGE"
+          docker push --quiet "$IMAGE"
+          note="This pull request changes no Go code, so the Core comes from main at"
+          echo "note=$note $COMMIT." >> "$GITHUB_OUTPUT"
+
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        if: steps.copy.outcome != 'success'
         with:
           context: .
           file: ./core/Dockerfile
@@ -94,6 +142,7 @@ jobs:
           tags: ${{ steps.tag.outputs.image }}
           build-args: |
             CONSOLE_ENABLED=true
+            DRIVER_ENABLED=${{ steps.driver.outputs.found == 'true' }}
             GIT_COMMIT=${{ github.event.pull_request.head.sha }}
 
       # The host runs this image against the new Core, which only the host can reach.
@@ -105,6 +154,36 @@ jobs:
           push: true
           tags: ${{ steps.tag.outputs.image }}-sample
 
+      # The host runs one simulator container per label, shared by the previews whose
+      # images have it. The label hashes only the modules that simulate.py loads, so few
+      # pull requests get a container of their own. A change to the client or to uv.lock
+      # does not change the label, and the container of the label keeps the version that
+      # started it.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        if: steps.driver.outputs.found == 'true'
+        with:
+          context: .
+          file: ./deploy/preview/devices.Dockerfile
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.tag.outputs.image }}-devices
+          labels:
+            synnax.preview.sim=${{ hashFiles('deploy/preview/devices.Dockerfile',
+            'deploy/preview/devices/simulate.py', 'deploy/preview/devices/common.py',
+            'client/py/examples/__init__.py',
+            'client/py/examples/control/tpc/common.py',
+            'client/py/examples/http_sim/__init__.py',
+            'client/py/examples/http_sim/server.py',
+            'client/py/examples/modbus/__init__.py',
+            'client/py/examples/modbus/server.py',
+            'client/py/examples/mqtt_sim/__init__.py',
+            'client/py/examples/mqtt_sim/broker.py',
+            'client/py/examples/mqtt_sim/server.py',
+            'client/py/examples/mqtt_sim/sparkplug.py',
+            'client/py/examples/mqtt_sim/sparkplug_b_pb2.py',
+            'client/py/examples/opcua/__init__.py', 'client/py/examples/opcua/sim.py',
+            'client/py/examples/simulators/*.py') }}
+
       - name: Read the review mark
         id: mark
         env:
@@ -113,14 +192,22 @@ jobs:
           mark=$(.github/scripts/review_mark.sh)
           echo "mark=$mark" >> "$GITHUB_OUTPUT"
 
+      # A preview waiting on a human review is evicted after the others. The SSM document
+      # admits the command only as main.tf spells it, so a preview with no devices image
+      # sends no trailing space.
       - name: Deploy the preview
         env:
-          # A preview waiting on a human review is evicted after the others.
-          COMMAND: >-
-            /usr/local/bin/preview up ${{ env.PR }} ${{ steps.tag.outputs.image }} ${{
-            steps.tag.outputs.image }}-sample ${{ steps.mark.outputs.mark }}
+          DRIVER_FOUND: ${{ steps.driver.outputs.found }}
+          IMAGE: ${{ steps.tag.outputs.image }}
           INSTANCE: ${{ vars.PREVIEW_INSTANCE_ID }}
-        run: .github/scripts/run_preview_command.sh
+          MARK: ${{ steps.mark.outputs.mark }}
+        run: |
+          COMMAND="/usr/local/bin/preview up $PR $IMAGE $IMAGE-sample $MARK"
+          if [ "$DRIVER_FOUND" = true ]; then
+            COMMAND="$COMMAND $IMAGE-devices"
+          fi
+          export COMMAND
+          .github/scripts/run_preview_command.sh
 
       # The host records each preview that a deploy or the TTL removes. This posts the
       # notices of every earlier run too, so a cancelled or failed run loses none.
@@ -132,10 +219,35 @@ jobs:
           INSTANCE: ${{ vars.PREVIEW_INSTANCE_ID }}
         run: .github/scripts/post_preview_notices.sh
 
-      - uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
-        with:
-          header: preview
-          message: |
+      - name: Describe the hardware
+        id: hardware
+        env:
+          DRIVER_FOUND: ${{ steps.driver.outputs.found }}
+          DRIVER_NOTE: ${{ steps.driver.outputs.note }}
+        run: |
+          if [ "$DRIVER_FOUND" = true ]; then
+            text="It runs the embedded Driver, connected to simulated OPC UA, Modbus
+          TCP, HTTP, and MQTT devices. Each has a read task that streams live data,
+          with data saving off. The NI devices (a cDAQ-9178 with three modules, and a
+          USB-6289) and the LabJack T4, T7, and T8 are records only: their device and
+          task forms open, but no hardware backs them, so their tasks do not run.
+          $DRIVER_NOTE"
+          elif [ "$DEVICES" = true ]; then
+            text="It has no Driver, so it has no hardware tasks. $DRIVER_NOTE"
+          else
+            text="It has no Driver, so it has no hardware tasks."
+          fi
+          {
+            echo "text<<EOF"
+            echo "$text"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Comment the preview URL
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEADER: preview
+          MESSAGE: |
             ### Preview
 
             Core and Console: ${{ env.URL }}
@@ -144,7 +256,8 @@ jobs:
             `synnaxlabs` organization. Then log in with username `synnax` and password
             `seldon`. Synnax Desktop cannot connect, because it cannot pass the GitHub
             login. The preview is a throwaway Core with in-memory storage, and a push
-            rebuilds it from empty. It has no Driver, so it has no hardware tasks.
+            rebuilds it from empty. ${{ steps.hardware.outputs.text }}
+
             Open the sample project for a simulated tank pressurization. The other
             projects show the same live data in more visualizations.
 
@@ -159,6 +272,8 @@ jobs:
             | `viewer`   | Viewer   |
 
             Built from ${{ github.event.pull_request.head.sha }}.
+            ${{ steps.copy.outputs.note }}
+        run: .github/scripts/sticky_comment.sh
 
   # Eviction keeps previews waiting on a human review, so the host learns when the
   # review/human label changes without a redeploy.
@@ -178,7 +293,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ vars.PREVIEW_ROLE_ARN }}
           aws-region: ${{ vars.PREVIEW_REGION }}
@@ -213,7 +328,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ vars.PREVIEW_ROLE_ARN }}
           aws-region: ${{ vars.PREVIEW_REGION }}
@@ -224,11 +339,13 @@ jobs:
           INSTANCE: ${{ vars.PREVIEW_INSTANCE_ID }}
         run: .github/scripts/run_preview_command.sh
 
-      - uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
-        with:
-          header: preview
-          only_update: true
-          message: |
+      - name: Comment the removal
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEADER: preview
+          ONLY_UPDATE: "true"
+          MESSAGE: |
             ### Preview
 
             Removed when the pull request closed.
+        run: .github/scripts/sticky_comment.sh

@@ -189,7 +189,7 @@ var _ = Describe("Faults of a profile", func() {
 		profile crash.Profile,
 	) []crash.Rule {
 		GinkgoHelper()
-		rules := set.Set[crash.Rule]{}
+		rules := set.New[crash.Rule]()
 		for runKey := range uint64(32) {
 			err := violation(ctx, crash.Config{
 				RunKey:  runKey,

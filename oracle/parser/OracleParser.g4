@@ -179,12 +179,13 @@ fieldDef
     : IDENT (typeRef | typeModifiers)? (EQUALS fieldDefault)? (inlineDomain | domainOmit)* fieldBody?
     ;
 
-// A field default is a scalar/ident literal, a duration, an array literal, or a
-// struct literal.
-// Examples: = 0, = "v", = volts, = 5s, = [], = [1, 2, 3], = { x = 0, y = 1 }
+// A field default is a scalar/ident literal, a duration, a rate, an array literal, or
+// a struct literal.
+// Examples: = 0, = "v", = volts, = 5s, = 25Hz, = [], = [1, 2, 3], = { x = 0, y = 1 }
 fieldDefault
     : expressionValue
     | DURATION_LIT
+    | RATE_LIT
     | arrayDefault
     | structDefault
     ;
@@ -296,8 +297,9 @@ qualifiedIdent
 //   target label.Label          (identifier + qualified ident)
 //   cardinality many_to_many    (identifier + identifier)
 //   multiple_of 1s              (identifier + duration)
+//   min 1Hz                     (identifier + rate)
 expression
-    : IDENT (expressionValue | DURATION_LIT)*
+    : IDENT (expressionValue | DURATION_LIT | RATE_LIT)*
     ;
 
 // Expression values can be various literal types or identifiers

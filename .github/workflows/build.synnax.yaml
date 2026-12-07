@@ -194,10 +194,6 @@ on:
         required: false
       POSTHOG_CLI_API_KEY:
         required: false
-      TAURI_KEY_PASSWORD:
-        required: false
-      TAURI_PRIVATE_KEY:
-        required: false
       TURBO_TOKEN:
         required: false
 
@@ -413,6 +409,12 @@ jobs:
         with:
           persist-credentials: false
 
+      # Other jobs on the bots clean only to 25 GB free. A Driver and Core build can
+      # need more.
+      - name: Free disk space (Ubuntu)
+        if: matrix.os == 'ubuntu-build-bot'
+        run: integration/scripts/clean_build_caches.sh 40
+
       # Only the Bazel Driver build reads the vendored submodules.
       - name: Update submodules
         if: inputs.driver && (env.DRIVER_REF_RUN_ID == '' || inputs.nilinuxrt)
@@ -465,12 +467,13 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # On cancel, the runner signals only the step's shell, so the step execs Bazel.
       - name: Build Driver (macOS)
         if:
           inputs.driver && env.DRIVER_REF_RUN_ID == '' && startsWith(matrix.os, 'macos')
         run: |
           read -ra flags <<< "$BAZEL_BUILD_FLAGS"
-          bazel build "${flags[@]}" --config=opt-unix //driver
+          exec bazel build "${flags[@]}" --config=opt-unix //driver
 
       - name: Extract debug symbols (macOS)
         if:
@@ -493,12 +496,18 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+      # The runner signals only the step's shell on cancel, so the shell becomes the
+      # script through exec. The script's trap then stops its container.
       - name: Build Driver (NI Linux Real-Time)
         if: inputs.driver && inputs.nilinuxrt && matrix.os == 'ubuntu-build-bot'
         run: |
           read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
-          .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" --config=opt-unix \
-            --define=platform=nilinuxrt //driver
+          exec .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" \
+            --config=opt-unix --define=platform=nilinuxrt //driver
+
+      - name: Check the glibc floor (NI Linux Real-Time)
+        if: inputs.driver && inputs.nilinuxrt && matrix.os == 'ubuntu-build-bot'
+        run: |
           python3 .github/scripts/check_glibc_floor.py bazel-bin/driver/driver
           mv bazel-bin/driver/driver "bazel-bin/driver/synnax-driver-v$VERSION-nilinuxrt"
 
@@ -571,9 +580,14 @@ jobs:
           OPT_CONFIG: ${{ inputs.lto_disabled && 'opt-unix-test' || 'opt-unix' }}
         run: |
           read -ra flags <<< "$BAZEL_BUILD_FLAGS $BAZEL_REMOTE_CACHE_FLAGS"
-          .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" \
+          exec .github/scripts/bazel_glibc_floor.sh build "${flags[@]}" \
             --config="$OPT_CONFIG" //driver
-          python3 .github/scripts/check_glibc_floor.py bazel-bin/driver/driver
+
+      - name: Check the glibc floor (Linux)
+        if:
+          inputs.driver && env.DRIVER_REF_RUN_ID == '' && matrix.os ==
+          'ubuntu-build-bot'
+        run: python3 .github/scripts/check_glibc_floor.py bazel-bin/driver/driver
 
       - name: Extract debug symbols (Linux)
         if:
@@ -735,6 +749,7 @@ jobs:
       - name: Set up pnpm and Node.js
         if: inputs.console && env.CONSOLE_REF_RUN_ID == ''
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
         with:
           # The Linux and macOS build bots keep their pnpm store on a persistent volume.
           # The Windows bots keep it on NVMe next to node_modules, which a stop wipes,
@@ -846,6 +861,8 @@ jobs:
         shell: bash
         run: .github/scripts/go_mod_download.sh core
 
+      # Some Core packages take 2 GB each to compile. Eight at once ran a 16 GB build bot
+      # out of memory.
       - name: Build Core
         if: inputs.core && env.CORE_REF_RUN_ID == '' && env.CORE_DEFERRED != 'true'
         working-directory: core
@@ -854,7 +871,7 @@ jobs:
           GO_BUILD_TAGS: ${{ needs.setup.outputs.GO_BUILD_TAGS }}
         run: |
           read -ra tags <<< "$GO_BUILD_TAGS"
-          go build "${tags[@]}" \
+          go build -p 4 "${tags[@]}" \
             -ldflags="-w -s \
               -X github.com/synnaxlabs/synnax/pkg/version.version=$VERSION \
               -X github.com/synnaxlabs/synnax/pkg/version.gitCommit=$GITHUB_SHA \
@@ -903,10 +920,6 @@ jobs:
           command:
             gh release upload --clobber "$RELEASE_TAG"
             "core/synnax-v$VERSION-$OS_NAME$EXE"
-
-      - name: Clean build caches (Ubuntu)
-        if: always() && matrix.os == 'ubuntu-build-bot'
-        run: integration/scripts/clean_build_caches.sh 25
 
       - name: Clean build caches (Windows)
         if: always() && matrix.os == 'windows-build-bot'
@@ -1150,46 +1163,6 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-  # synnax update checks these signatures before it runs a downloaded binary. The job
-  # runs after the build and the macOS signing, so it signs the files that each OS
-  # signed. A build job skips when the run has no system for it, and a macOS signing job
-  # skips when the run has nothing for it to sign.
-  sign:
-    name: Sign release binaries
-    needs:
-      [setup, build, build-macos, sign-macos-driver, build-macos-core, sign-macos-core]
-    if: >-
-      ${{ !cancelled() && inputs.release_tag != '' && (inputs.core || inputs.driver) &&
-      needs.setup.outputs.matrix != '[]' && !contains(needs.*.result, 'failure') &&
-      !contains(needs.*.result, 'cancelled') }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-    timeout-minutes: 10
-    steps:
-      - name: Download release binaries
-        run: |
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
-            --pattern 'synnax-v*' --pattern 'synnax-driver-v*' --dir binaries
-
-      - name: Sign release binaries
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-        run: |
-          for file in binaries/*; do
-            # A rerun downloads the signatures of the first run too.
-            case "$file" in *.sig) continue ;; esac
-            npx --yes @tauri-apps/cli@2.12.6 signer sign "$file"
-          done
-
-      - name: Upload signatures
-        run:
-          gh release upload --clobber "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY"
-          binaries/*.sig
-
   docker:
     name: Build Docker image
     needs: [setup, build, build-macos, republish]
@@ -1361,8 +1334,6 @@ jobs:
       AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
       KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
-      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-      TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # Only the bundles of Desktop need the Core, so on macOS the app compiles while the

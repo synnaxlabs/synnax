@@ -48,6 +48,18 @@ def runs(*ids: int) -> dict:
     return {"workflow_runs": [{"id": i} for i in ids]}
 
 
+def in_progress_run(*pages: list[dict]) -> Responses:
+    """Returns a GitHub with no queued runs and run 7 in progress, whose jobs come in
+    pages."""
+    responses = {
+        "/actions/runs?status=queued&per_page=100&page=1": runs(),
+        "/actions/runs?status=in_progress&per_page=100&page=1": runs(7),
+    }
+    for i, page in enumerate(pages, 1):
+        responses[f"/actions/runs/7/jobs?per_page=100&page={i}"] = {"jobs": page}
+    return Responses(responses)
+
+
 def job(id: int, *, status: str) -> dict:
     return {"id": id, "status": status, "labels": LABELS, "created_at": CREATED}
 
@@ -136,15 +148,7 @@ class TestJobs:
     def test_should_rebuild_the_queue_from_in_progress_runs(
         self, client: Client
     ) -> None:
-        github = Responses(
-            {
-                "/actions/runs?status=queued&per_page=100&page=1": runs(),
-                "/actions/runs?status=in_progress&per_page=100&page=1": runs(7),
-                "/actions/runs/7/jobs?per_page=100&page=1": {
-                    "jobs": [job(1, status="completed"), job(2, status="queued")]
-                },
-            }
-        )
+        github = in_progress_run([job(1, status="completed"), job(2, status="queued")])
         j = jobs(github, client=client)
         j.resync(sy.TimeStamp.now())
         assert j.queued == {2: WAITING}
@@ -153,15 +157,7 @@ class TestJobs:
     def test_should_count_as_stuck_only_long_waits_the_last_read_found(
         self, client: Client
     ) -> None:
-        github = Responses(
-            {
-                "/actions/runs?status=queued&per_page=100&page=1": runs(),
-                "/actions/runs?status=in_progress&per_page=100&page=1": runs(7),
-                "/actions/runs/7/jobs?per_page=100&page=1": {
-                    "jobs": [job(2, status="queued")]
-                },
-            }
-        )
+        github = in_progress_run([job(2, status="queued")])
         after = 5 * sy.TimeSpan.MINUTE
         late = jobs(github, client=client)
         late.resync(WAITING.since + after)
@@ -174,15 +170,7 @@ class TestJobs:
     def test_should_keep_the_queue_until_the_resync_finishes(
         self, client: Client
     ) -> None:
-        github = Responses(
-            {
-                "/actions/runs?status=queued&per_page=100&page=1": runs(),
-                "/actions/runs?status=in_progress&per_page=100&page=1": runs(7),
-                "/actions/runs/7/jobs?per_page=100&page=1": {
-                    "jobs": [job(2, status="queued")]
-                },
-            }
-        )
+        github = in_progress_run([job(2, status="queued")])
         pool = Held(immediate=False)
         j = jobs(github, client=client, pool=pool)
         j.apply([queued(1)])
@@ -197,15 +185,7 @@ class TestJobs:
     def test_should_keep_deliveries_that_arrive_during_a_resync(
         self, client: Client
     ) -> None:
-        github = Responses(
-            {
-                "/actions/runs?status=queued&per_page=100&page=1": runs(),
-                "/actions/runs?status=in_progress&per_page=100&page=1": runs(7),
-                "/actions/runs/7/jobs?per_page=100&page=1": {
-                    "jobs": [job(2, status="queued")]
-                },
-            }
-        )
+        github = in_progress_run([job(2, status="queued")])
         pool = Held(immediate=False)
         j = jobs(github, client=client, pool=pool)
         j.resync(sy.TimeStamp.now())
@@ -225,13 +205,7 @@ class TestJobs:
         running = delivery("in_progress", id=3)["workflow_job"] | {
             "status": "in_progress"
         }
-        github = Responses(
-            {
-                "/actions/runs?status=queued&per_page=100&page=1": runs(),
-                "/actions/runs?status=in_progress&per_page=100&page=1": runs(7),
-                "/actions/runs/7/jobs?per_page=100&page=1": {"jobs": [running]},
-            }
-        )
+        github = in_progress_run([running])
         pool = Held(immediate=False)
         j = jobs(github, client=client, pool=pool)
         j.resync(sy.TimeStamp.now())
@@ -242,16 +216,7 @@ class TestJobs:
 
     def test_should_read_every_page_of_jobs(self, client: Client) -> None:
         first = [job(i, status="completed") for i in range(100)]
-        github = Responses(
-            {
-                "/actions/runs?status=queued&per_page=100&page=1": runs(),
-                "/actions/runs?status=in_progress&per_page=100&page=1": runs(7),
-                "/actions/runs/7/jobs?per_page=100&page=1": {"jobs": first},
-                "/actions/runs/7/jobs?per_page=100&page=2": {
-                    "jobs": [job(100, status="queued")]
-                },
-            }
-        )
+        github = in_progress_run(first, [job(100, status="queued")])
         j = jobs(github, client=client)
         j.resync(sy.TimeStamp.now())
         assert j.queued == {100: WAITING}
@@ -262,13 +227,7 @@ class TestJobs:
         running = delivery("in_progress", id=3)["workflow_job"] | {
             "status": "in_progress"
         }
-        github = Responses(
-            {
-                "/actions/runs?status=queued&per_page=100&page=1": runs(),
-                "/actions/runs?status=in_progress&per_page=100&page=1": runs(7),
-                "/actions/runs/7/jobs?per_page=100&page=1": {"jobs": [running]},
-            }
-        )
+        github = in_progress_run([running])
         j = jobs(github, client=client)
         j.resync(sy.TimeStamp.now())
         assert j.active["runner"]["id"] == 3

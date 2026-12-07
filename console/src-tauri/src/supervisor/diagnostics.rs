@@ -188,6 +188,7 @@ mod tests {
                 message: "exited with 3".to_string(),
                 uptime_seconds: 12,
                 exit_code: Some(3),
+                frames: vec![],
             }),
             waits: 0,
             last_wait_ms: None,

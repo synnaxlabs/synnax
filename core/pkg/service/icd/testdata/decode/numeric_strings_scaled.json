@@ -1,5 +1,18 @@
 {
-  "description": "A scaled field scales a number in a string, keeps NaN and infinity, and maps an enum label to its value with no scale.",
+  "description": "A scaled field scales a number in a string, keeps NaN and infinity, and maps a word to the value of its entry with no scale.",
+  "enumerations": [
+    {
+      "key": "00000000-0000-4000-8000-000000000101",
+      "name": "V",
+      "entries": [
+        {
+          "key": "max",
+          "value": 100,
+          "name": "Max"
+        }
+      ]
+    }
+  ],
   "messages": [
     {
       "name": "reading",
@@ -14,12 +27,15 @@
             "units": "",
             "pointer": "/v",
             "type": "float",
-            "enum_values": [
-              {
-                "label": "MAX",
-                "value": 100
-              }
-            ]
+            "states": {
+              "enumeration": "00000000-0000-4000-8000-000000000101",
+              "words": [
+                {
+                  "text": "MAX",
+                  "entry": "max"
+                }
+              ]
+            }
           }
         ]
       },

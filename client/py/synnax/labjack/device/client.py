@@ -219,7 +219,7 @@ class Client:
         :param where: A filter tree that the devices must also match.
         :param keys: Keeps devices with one of these keys.
         :param search_term: Keeps the devices whose names match, closest match first.
-        :param order: Sorts the devices. With no order, they sort by key.
+        :param order: Sorts the devices. With no order, they come in no set order.
         :param limit: The most devices to return.
         :param after: Retrieves the devices strictly past this position in their order.
         :param include_status: Whether to fill the status of each device.

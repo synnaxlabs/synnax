@@ -205,6 +205,29 @@ TEST(Slave, RoundTripsThroughProto) {
     ASSERT_EQ(parsed.to_json(), s.to_json());
 }
 
+/// @brief it should keep a serial number wider than 32 bits through JSON and protobuf.
+TEST(Slave, KeepsWideSerial) {
+    auto j = valid_slave();
+    j["serial"] = (1ULL << 40) + 1;
+    x::json::Parser parser(j);
+    const auto parsed = Slave::parse(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_EQ(parsed.serial, (1ULL << 40) + 1);
+    const auto pb = ASSERT_NIL_P(parsed.to_proto());
+    ASSERT_EQ(ASSERT_NIL_P(Slave::from_proto(pb)).serial, (1ULL << 40) + 1);
+}
+
+/// @brief it should reject a serial number above 2^53 - 1.
+TEST(Slave, RejectsSerialAboveCap) {
+    auto j = valid_slave();
+    j["serial"] = 1ULL << 53;
+    x::json::Parser parser(j);
+    Slave::parse(parser);
+    ASSERT_FALSE(parser.ok());
+    ASSERT_EQ(parser.errors->size(), 1);
+    ASSERT_EQ(parser.errors->at(0)["path"], "serial");
+}
+
 /// @brief it should round trip a where tree through protobuf.
 TEST(Where, RoundTripsThroughProto) {
     Where where;
@@ -227,14 +250,10 @@ TEST(RetrieveRequest, RoundTripsThroughProto) {
     ASSERT_EQ(parsed.to_json(), req.to_json());
 }
 
-/// @brief it should reject a startup parameter or an update with no variant set.
+/// @brief it should reject a startup parameter with no variant set.
 TEST(Slave, RejectsProtoUnionWithoutVariant) {
     ASSERT_OCCURRED_AS_P(
         startup_parameter_from_proto(::service::ethercat_slave::pb::StartupParameter{}),
-        x::errors::VALIDATION
-    );
-    ASSERT_OCCURRED_AS_P(
-        update_from_proto(::service::ethercat_slave::pb::Update{}),
         x::errors::VALIDATION
     );
 }

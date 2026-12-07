@@ -84,6 +84,20 @@ const scaleRadii = (s: scale.XY, radii?: Radii): Radii | undefined => {
   return scaleRadius(s, radii);
 };
 
+const MIN_ATLAS_SCALE = 2;
+const MAX_ATLAS_SCALE = 8;
+// Keeps a device scale a rounding error over a power of two on that power.
+const ATLAS_SCALE_EPSILON = 1e-6;
+
+// The power of two from 2 to 8 at or above the device scale. Text from an atlas at
+// this scale stays sharp, and each font and color needs at most three atlases.
+const atlasScale = (deviceScale: number): number => {
+  if (!Number.isFinite(deviceScale) || deviceScale <= MIN_ATLAS_SCALE)
+    return MIN_ATLAS_SCALE;
+  const power = Math.ceil(Math.log2(deviceScale - ATLAS_SCALE_EPSILON));
+  return Math.min(MAX_ATLAS_SCALE, 2 ** power);
+};
+
 export class SugaredOffscreenCanvasRenderingContext2D implements OffscreenCanvasRenderingContext2D {
   readonly scale_: scale.XY;
   readonly wrapped: OffscreenCanvasRenderingContext2D;
@@ -179,6 +193,23 @@ export class SugaredOffscreenCanvasRenderingContext2D implements OffscreenCanvas
     this.cachedLineCap = null;
     this.cachedLineJoin = null;
     this.cachedMiterLimit = null;
+  }
+
+  /** The device pixels per unit drawn here, after every scale above it. */
+  get deviceScale(): number {
+    const own = Math.abs(this.scale_.x.dim(1));
+    if (this.wrapped instanceof SugaredOffscreenCanvasRenderingContext2D)
+      return own * this.wrapped.deviceScale;
+    return own * this.dpr;
+  }
+
+  // The atlas for the current font and a fill color, drawn at the device scale.
+  private atlas(textColor: string): text.Atlas {
+    return this.atlasRegistry.get({
+      font: this.font,
+      textColor,
+      scale: atlasScale(this.deviceScale),
+    });
   }
 
   applyScale(scale: scale.XY): SugaredOffscreenCanvasRenderingContext2D {
@@ -648,7 +679,7 @@ export class SugaredOffscreenCanvasRenderingContext2D implements OffscreenCanvas
   }
 
   restore(): void {
-    // Clear all caches on restore since we don't know what state we're restoring to
+    // The restored state is unknown, so clear every cache.
     this.cachedFillStyle = null;
     this.cachedStrokeStyle = null;
     this.cachedLineWidth = null;
@@ -678,7 +709,7 @@ export class SugaredOffscreenCanvasRenderingContext2D implements OffscreenCanvas
       throw new Error("A text atlas cannot fade text");
     const [useAtlas, fillStyle] = this.checkAtlasFillStyle(options.useAtlas);
     if (useAtlas) {
-      const atlas = this.atlasRegistry.get({ font: this.font, textColor: fillStyle });
+      const atlas = this.atlas(fillStyle);
       atlas.fillText(this, text, x, y);
       return;
     }
@@ -737,7 +768,7 @@ export class SugaredOffscreenCanvasRenderingContext2D implements OffscreenCanvas
   textDimensions(label: string, options: FillTextOptions = {}): dimensions.Dimensions {
     const [useAtlas, fillStyle] = this.checkAtlasFillStyle(options.useAtlas);
     if (useAtlas) {
-      const atlas = this.atlasRegistry.get({ font: this.font, textColor: fillStyle });
+      const atlas = this.atlas(fillStyle);
       return atlas.measureText(label);
     }
     return text.dimensionsFromMetrics(this.measureText(label));

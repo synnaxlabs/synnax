@@ -224,13 +224,17 @@ export class SyntheticCore {
   /** @returns the time on the Core's clock. */
   now = (): TimeStamp => this.clock;
 
-  /** Retrieves the payloads of the Core's channels with the given keys or names. */
-  retrieveChannels: framer.ChannelRetriever = async (params) => {
-    const keys = array.toArray(params) as unknown[];
-    return this.all()
-      .filter((c) => keys.includes(c.key) || keys.includes(c.name))
-      .map((c) => c.payload);
-  };
+  /**
+   * Looks up the payload of each of the Core's channels with the given keys or names,
+   * in order. A string is the name of a channel.
+   * @throws {NotFoundError} if a lookup finds no channel.
+   */
+  retrieveChannels: framer.ChannelRetriever = async (lookups) =>
+    lookups.map((l) => {
+      const ch = this.all().find((c) => c.key === l || c.name === l);
+      if (ch == null) throw new NotFoundError(`channel ${l} not found`);
+      return ch.payload;
+    });
 
   /** Changes the data type of every sample of a channel, as a recalculation does. */
   retype(key: channel.Key, dataType: DataType): void {

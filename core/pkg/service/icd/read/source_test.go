@@ -92,7 +92,7 @@ var _ = Describe("Source", func() {
 		GinkgoHelper()
 		rd := readAt(0, ic.Key, rms...)
 		c := MustSucceed(resolver.NewChecker(
-			ctx, db, []read.Read{rd}, nil, map[icd.Key]icd.ICD{ic.Key: ic},
+			ctx, db, []read.Read{rd}, nil, map[icd.Key]icd.ICD{ic.Key: ic}, nil,
 		))
 		Expect(c.Read(rd)).To(Succeed())
 		return MustSucceed(c.Bind(rd))

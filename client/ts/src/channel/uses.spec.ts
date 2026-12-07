@@ -12,6 +12,7 @@ import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { channel } from "@/channel";
 import { labjack } from "@/labjack";
+import { ni } from "@/ni";
 import { createTestClient, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
@@ -60,6 +61,29 @@ describe("Uses", () => {
     expect(retrieved.uses).toEqual([]);
   });
 
+  it("should list the uses and the path of a channel in one request", async () => {
+    const folder = await client.groups.create({ name: id.create(), scope: "channel" });
+    const ch = await client.channels.create({
+      name: `used_${id.create()}`,
+      dataType: "float32",
+      virtual: true,
+      group: folder.key,
+    });
+    const sch = await createSchematic(ch);
+    // A client that caches no folder reads the path only from the retrieve.
+    const later = createTestClient();
+    onTestFinished(async () => await later.close());
+    const [retrieved] = await later.channels.retrieve({
+      where: { key: { eq: ch.key } },
+      includeUses: true,
+      includePath: true,
+    });
+    expect(retrieved.uses).toEqual([
+      { id: { type: "schematic", key: sch.key }, direction: "read" },
+    ]);
+    expect(retrieved.path).toEqual(`${folder.name}.${ch.name}`);
+  });
+
   it("should leave uses out when the request does not ask for them", async () => {
     const ch = await createChannel();
     await createSchematic(ch);
@@ -98,15 +122,10 @@ describe("Uses", () => {
       resourceName: id.create(),
       model: "PXIe-4300",
     });
-    await client.ni.devices.update(dev.key, {
-      group: "configuration",
-      name: dev.name,
-      analogInput: { temperature: ch.key, channels: {} },
-      analogOutput: {},
-      counterInput: {},
-      digitalInput: {},
-      digitalOutput: {},
-    });
+    await client.ni.devices.dispatch(
+      dev.key,
+      ni.device.set({ path: ["analog_input", "temperature"], value: ch.key }),
+    );
     await expect
       .poll(cachedUses)
       .toEqual([

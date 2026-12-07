@@ -28,7 +28,8 @@ import (
 // ResolveWriteConfig moves the staged channel and fields of each endpoint of cfg into
 // a new ICD named name, with one JSON message per endpoint, named after its method and
 // path. It sets the ICD and message of each endpoint and clears cfg.Inline. A channel
-// that snap does not hold binds no channel, but the data type of a new one.
+// that snap does not hold binds no channel, but the data type of a new one. A channel
+// field with enum values gets states through intern, as icd.LiftWrite gives them.
 // ResolveWriteConfig returns false and no ICD when cfg stages nothing. note receives
 // the path of a field in cfg and each change to what the field sends.
 func ResolveWriteConfig(
@@ -37,6 +38,7 @@ func ResolveWriteConfig(
 	channels icdv0.Channels,
 	name string,
 	cfg *WriteConfig,
+	intern icd.Intern,
 	note func(path, change string),
 ) (icd.ICD, bool, error) {
 	if cfg.Inline == nil {
@@ -75,6 +77,8 @@ func ResolveWriteConfig(
 			ctx,
 			inlineWrite(e, request, "endpoints."+strconv.Itoa(at), note),
 			found,
+			name,
+			intern,
 			note,
 		)
 		if err != nil {

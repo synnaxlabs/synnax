@@ -37,13 +37,11 @@ var _ = Describe("Chunked read failure check", func() {
 		bad := GenerateChannelKey()
 		Expect(db.CreateChannel(
 			ctx,
-			cesium.Channel{
-				Key: idx, Name: "time", IsIndex: true, DataType: telem.TimestampT,
-			},
-			cesium.Channel{Key: good, Name: "good", Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: bad, Name: "bad", Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: good, Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: bad, Index: idx, DataType: telem.Int64T},
 		)).To(Succeed())
-		Expect(db.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+		Expect(commitFrame(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{idx, good, bad},
 			[]telem.Series{
 				telem.NewSeriesSecondsTSV(10, 11, 12),

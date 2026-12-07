@@ -22,6 +22,7 @@ import (
 	v8 "github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v8"
 	border "github.com/synnaxlabs/x/border/versions/v0"
 	color "github.com/synnaxlabs/x/color/versions/v1"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -596,7 +597,7 @@ func (n NumericTelemConfig) Validate() error {
 type ControlStateConfig struct {
 	// Authority is the control authority requested when the symbol acquires its command
 	// channel. Defaults to absolute authority when unset.
-	Authority *uint8 `json:"authority,omitzero" msgpack:"authority,omitempty"`
+	Authority *control.Authority `json:"authority,omitzero" msgpack:"authority,omitempty"`
 	// Hidden hides the control state widget.
 	Hidden bool `json:"hidden" msgpack:"hidden"`
 	// ChipHidden hides the authority chip.

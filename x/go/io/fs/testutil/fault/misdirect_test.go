@@ -50,7 +50,10 @@ var _ = Describe("Misdirected reads", func() {
 		Expect(f.Close()).To(Succeed())
 		return string(buf)
 	}
-	always := fault.Config{MisdirectedReadRate: 1}
+	var always fault.Config
+	BeforeEach(func() {
+		always = fault.Config{MisdirectedReadRate: 1}
+	})
 
 	It("Should misdirect each block on its first read, and then give good reads",
 		func() {

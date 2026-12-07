@@ -14,11 +14,9 @@ import re
 from playwright.sync_api import Locator, expect
 
 from console.page import PageType
-from console.task_page import TaskPage
+from console.task.panes import PanesTask
 
 _CLUSTER_FIELD_LABEL = "Kafka cluster"
-_DETAILS_SELECTOR = ".console-details__form"
-_LIST_SELECTOR = ".console-panes__list"
 _TOPIC_SELECTOR = '[role="treeitem"][aria-level="1"]'
 # The add dialog is the element with this class.
 _DISCOVER_SELECTOR = ".console-kafka-discover"
@@ -33,14 +31,9 @@ _SUBMIT_PICKS = re.compile(r"^Add \d+ ")
 _LISTEN_TIMEOUT = 30000
 
 
-class KafkaTask(TaskPage):
+class KafkaTask(PanesTask):
     """Shared Kafka read and write page. The tree lists each topic, with its records or
     targets beneath it, named by record key."""
-
-    add_label: str
-
-    def _list(self) -> Locator:
-        return self._pane().locator(_LIST_SELECTOR).first
 
     def _items(self) -> Locator:
         return self._list().get_by_role("treeitem")
@@ -86,11 +79,6 @@ class KafkaTask(TaskPage):
     def _records(self, topic: str) -> list[Locator]:
         """Return the records or targets beneath a listed topic, in order."""
         return [i for i in self._under(topic) if i.get_attribute("aria-level") == "2"]
-
-    def _add_button(self) -> Locator:
-        # The empty details pane shows an action of the same name.
-        list_ = self._pane().locator(_LIST_SELECTOR).first
-        return list_.get_by_role("button", name=self.add_label, exact=True)
 
     def select_cluster(self, name: str) -> None:
         """Pick the cluster the task talks to and wait for the form body.
@@ -178,7 +166,7 @@ class KafkaWrite(KafkaTask):
         if len(targets) != 1:
             raise AssertionError(f"{topic} has {len(targets)} targets, expected one")
         targets[0].locator(_LABEL_SELECTOR).first.click()
-        details = self._pane().locator(_DETAILS_SELECTOR).first
+        details = self._details()
         field = details.get_by_text("Record key", exact=True).locator("..")
         field.locator("input").first.fill(record_key)
         self.page.keyboard.press("Tab")

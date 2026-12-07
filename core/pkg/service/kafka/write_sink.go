@@ -153,7 +153,7 @@ func (s *writeSink) Open(
 	ctx context.Context,
 	skips *driver.Skips,
 ) (driver.Writer, error) {
-	conn, err := resolveConnection(ctx, s.cfg.DB, s.cfg.Device, s.device)
+	conn, err := taskConnection(ctx, s.cfg, s.device)
 	if err != nil {
 		return nil, err
 	}
@@ -238,27 +238,29 @@ func validateTopics(targets []WriteTarget) error {
 		if wt.Disabled {
 			continue
 		}
-		if problem := topicProblem(wt.Topic); problem != "" {
-			return validate.PathedError(
-				validate.Errorf("%s", problem), "targets", strconv.Itoa(i), "topic",
-			)
+		if err := validateTopic(wt.Topic); err != nil {
+			return validate.PathedError(err, "targets", strconv.Itoa(i), "topic")
 		}
 	}
 	return nil
 }
 
-// topicProblem returns why Kafka does not accept topic as a topic name, or "" when it
-// does.
-func topicProblem(topic string) string {
+// validateTopic returns a validation error that says why Kafka does not accept topic as
+// a topic name, or nil when it does.
+func validateTopic(topic string) error {
 	switch {
 	case topic == "":
-		return "required"
+		return validate.Errorf("the topic is empty")
 	case topic == "." || topic == "..":
-		return `cannot be "." or ".."`
+		return validate.Errorf(`the topic cannot be "." or ".."`)
 	case len(topic) > maxTopicLength || strings.ContainsFunc(topic, notTopicRune):
-		return "must be 1 to 249 letters, digits, periods, underscores, or hyphens"
+		return validate.Errorf(
+			"topic %q must be 1 to 249 letters, digits, periods, underscores, or "+
+				"hyphens",
+			topic,
+		)
 	}
-	return ""
+	return nil
 }
 
 // notTopicRune reports whether r cannot be in a topic name.
@@ -280,12 +282,7 @@ func (f *factory) configureWrite(
 	if err := t.Config.Unmarshal(&cfg); err != nil {
 		return nil, false, err
 	}
-	if _, err := resolveConnection(
-		ctx,
-		f.cfg.DB,
-		f.cfg.Device,
-		cfg.Device,
-	); err != nil {
+	if _, err := taskConnection(ctx, f.cfg, cfg.Device); err != nil {
 		return nil, false, err
 	}
 	if err := validateTopics(cfg.Targets); err != nil {
@@ -295,8 +292,8 @@ func (f *factory) configureWrite(
 		return !wt.Disabled
 	})
 	if len(enabled) == 0 {
-		return nil, false, errors.Wrap(
-			validate.ErrValidation, "targets: the task has no enabled targets",
+		return nil, false, validate.PathedError(
+			validate.Errorf("the task has no enabled targets"), "targets",
 		)
 	}
 	targets, streamed, err := f.buildWriteTargets(ctx, &cfg, enabled)
@@ -309,6 +306,7 @@ func (f *factory) configureWrite(
 		DB:              f.cfg.DB,
 		Status:          f.cfg.Status,
 		Framer:          f.cfg.Framer,
+		Channel:         f.cfg.Channel,
 		Channels:        streamed,
 		Task:            t,
 	})
@@ -330,7 +328,7 @@ func (f *factory) buildWriteTargets(
 		streamed channel.Keys
 	)
 	if err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		c, err := f.writes.NewChecker(ctx, snap, writesOf(cfg), nil, nil)
+		c, err := f.writes.NewChecker(ctx, snap, writesOf(cfg), nil, nil, nil)
 		if err != nil {
 			return err
 		}

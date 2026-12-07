@@ -7,11 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <cstddef>
+#include <future>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -21,24 +27,37 @@
 #include "asio/write.hpp"
 #include "gtest/gtest.h"
 
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
+#include "client/cpp/device/device.h"
+#include "client/cpp/device/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/rack/types.gen.h"
+#include "client/cpp/resource/id.h"
+#include "client/cpp/status/status.h"
 #include "client/cpp/tcp/types.gen.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/defer/defer.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/factory.h"
 #include "driver/bus/holders.h"
+#include "driver/bus/receiver.h"
+#include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
 #include "driver/common/write_task.h"
-#include "driver/icd/receiver.h"
-#include "driver/icd/sender.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
+#include "driver/task/status_cache.h"
 #include "driver/task/task.h"
 #include "driver/tcp/tcp.h"
+#include "driver/transport/connection.h"
 #include "driver/transport/errors.h"
 
 namespace driver::tcp {
@@ -99,6 +118,65 @@ struct Server {
     }
 };
 
+/// @brief a status set transport that echoes each write, and holds each write of a
+/// device status after the first until release.
+class HeldDeviceStatuses final : public synnax::status::SetClient {
+    std::mutex mu;
+    std::condition_variable cv;
+    bool released = false;
+
+public:
+    std::atomic<int> device_writes = 0;
+
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<grpc::status::SetResponse, x::errors::Error>
+    send(const std::string &, grpc::status::SetRequest &req) override {
+        const auto [owner, err] = synnax::resource::ID::from_proto(
+            req.statuses(0).owner()
+        );
+        if (err) return {{}, err};
+        if (owner == synnax::device::resource_id("device") &&
+            this->device_writes++ > 0) {
+            std::unique_lock lock(this->mu);
+            this->cv.wait(lock, [this] { return this->released; });
+        }
+        grpc::status::SetResponse res;
+        *res.mutable_statuses() = req.statuses();
+        return {res, x::errors::NIL};
+    }
+
+    void release() {
+        {
+            std::lock_guard lock(this->mu);
+            this->released = true;
+        }
+        this->cv.notify_all();
+    }
+};
+
+/// @brief the rack of the Driver in the TCP task specs.
+constexpr synnax::rack::Key RACK = 1;
+
+/// @brief a device read transport that answers each read with the device of the
+/// server, on RACK.
+class KnownDevice final : public synnax::device::RetrieveClient {
+public:
+    void use(std::shared_ptr<freighter::Middleware>) override {}
+
+    std::pair<::api::device::pb::RetrieveResponse, x::errors::Error>
+    send(const std::string &, grpc::device::RetrieveRequest &) override {
+        return synnax::device::RetrieveResponse{
+            .devices = {synnax::device::Device{
+                .key = "device",
+                .rack = RACK,
+                .name = "device"
+            }},
+        }
+            .to_proto();
+    }
+};
+
 /// @brief TCPTasks runs TCP tasks against a server that plays the device.
 class TCPTasks : public ::testing::Test {
 protected:
@@ -119,16 +197,28 @@ protected:
         if (this->writer != nullptr) this->writer->stop("", false);
     }
 
-    /// @returns the bus::Acquire of the device on the server.
-    [[nodiscard]] bus::Acquire acquire() const {
+    /// @returns the device on the server.
+    [[nodiscard]] Device device() const {
         Device dev{.key = "device", .name = "device"};
         dev.props.host = "127.0.0.1";
         dev.props.port = this->server.acceptor.local_endpoint().port();
-        return [devices = this->devices, dev] { return devices->acquire(dev); };
+        return dev;
+    }
+
+    /// @returns the bus::Acquire of the device on the server.
+    /// @param report gets each change in whether the tasks reach the device.
+    [[nodiscard]] bus::Acquire
+    acquire(const transport::Report &report = nullptr) const {
+        return [devices = this->devices, dev = this->device(), report] {
+            return devices->acquire(dev, report);
+        };
     }
 
     /// @brief creates a read task of lines whose field v writes to float64 channel 2.
-    void create_read() {
+    /// @param ctx the context of the task, which gets the device statuses. ctx of the
+    /// fixture when null.
+    void create_read(std::shared_ptr<task::Context> ctx = nullptr) {
+        if (ctx == nullptr) ctx = this->ctx;
         synnax::icd::DelimitedTextField v;
         v.key = x::uuid::create();
         v.name = "v";
@@ -139,12 +229,11 @@ protected:
             {2, channel(2, x::telem::FLOAT64_T, 1)},
         };
         auto receiver = ASSERT_NIL_P(
-            icd::Receiver::create(
+            bus::Receiver::create(
                 {{.icd = ic.key,
                   .messages =
                       {{.message = ic.messages[0].key,
                         .bindings = {{.field = v.key, .channel = 2}}}}}},
-                {0},
                 {ic},
                 channels,
                 {},
@@ -156,10 +245,10 @@ protected:
         t.name = "tcp read";
         this->reader = std::make_unique<common::ReadTask>(
             t,
-            this->ctx,
+            ctx,
             common::unlimited_retry_config(t.name),
             std::make_unique<bus::Source>(
-                this->acquire(),
+                this->acquire(bus::report_status(ctx, this->device())),
                 ASSERT_NIL_P(this->claims.claim("device", t)),
                 std::move(receiver),
                 std::vector{channels.at(2)},
@@ -204,6 +293,73 @@ TEST_F(TCPTasks, ReconnectsAfterServerCloses) {
     ASSERT_EQ(this->writes->writes->at(1).at<double>(2, 0), 7);
 }
 
+/// @brief it should read through a reconnect while a write of the device status waits
+/// for the Core.
+TEST_F(TCPTasks, ReadsWhileDeviceStatusWriteBlocks) {
+    const auto transport = std::make_shared<HeldDeviceStatuses>();
+    const synnax::status::Client statuses(nullptr, transport, nullptr, nullptr);
+    const auto ctx = std::make_shared<task::SynnaxContext>(
+        nullptr,
+        std::make_shared<task::StatusCache>(statuses),
+        std::make_shared<task::DeviceStatusCache>(
+            statuses,
+            std::make_shared<const synnax::device::Client>(
+                nullptr,
+                std::make_unique<KnownDevice>(),
+                nullptr,
+                nullptr
+            ),
+            RACK
+        ),
+        std::pair{::driver::outbox::testutil::open(statuses), x::errors::NIL}
+    );
+    this->create_read(ctx);
+    // Flushes as the rack status loop does, at a faster rate.
+    std::atomic<bool> flushing = true;
+    std::thread flusher([&] {
+        while (flushing) {
+            if (const auto err = ctx->flush_device_statuses()) ADD_FAILURE() << err;
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    });
+    // Declared before the guard, so the guard releases the held write before a future
+    // waits for its task.
+    std::future<bool> started;
+    std::future<void> accepted;
+    x::defer::defer release([&] {
+        transport->release();
+        flushing = false;
+        flusher.join();
+    });
+    started = std::async(std::launch::async, [this] {
+        return this->reader->start("start", this->cancel);
+    });
+    ASSERT_EQ(started.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    ASSERT_TRUE(started.get());
+    this->server.accept();
+    this->server.write("T,1\n");
+    ASSERT_EVENTUALLY_GE(this->writes->writes->size(), 1);
+    ASSERT_EVENTUALLY_EQ(transport->device_writes.load(), 1);
+    this->server.peer.close();
+    ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
+        transport->device_writes.load(),
+        2,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+    accepted = std::async(std::launch::async, [this] { this->server.accept(); });
+    ASSERT_EQ(accepted.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    this->server.write("T,2\n");
+    ASSERT_EVENTUALLY_GE_WITH_TIMEOUT(
+        this->writes->writes->size(),
+        2,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(1)
+    );
+    EXPECT_EQ(this->writes->writes->at(1).at<double>(2, 0), 2);
+    EXPECT_EQ(transport->device_writes.load(), 2);
+}
+
 /// @brief it should send the message of a command to the server.
 TEST_F(TCPTasks, SendsCommandedMessage) {
     synnax::icd::DelimitedTextField v;
@@ -222,7 +378,7 @@ TEST_F(TCPTasks, SendsCommandedMessage) {
     b.field = v.key;
     b.channel = 2;
     auto sender = ASSERT_NIL_P(
-        icd::Sender::create(
+        bus::Sender::create(
             {{.icd = ic.key, .message = {.message = m.key, .bindings = {b}}}},
             {ic},
             {{2, channel(2, x::telem::FLOAT64_T, 0)}},
@@ -284,8 +440,8 @@ TEST(TCPFactory, NamesMissingFields) {
               "device: this field is required\nentries: at least one entry must be "
               "enabled"},
              {WRITE_TASK_TYPE,
-              "device: this field is required\ntargets: at least one target is "
-              "required"},
+              "device: this field is required\ntargets: at least one target must be "
+              "enabled"},
          }) {
         const auto ctx = std::make_shared<task::MockContext>(nullptr);
         cancel.start();

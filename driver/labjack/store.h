@@ -127,7 +127,8 @@ public:
         for (const auto &dev: present) {
             auto &st = statuses.emplace_back(dev.status.value());
             st.owner = synnax::labjack::device::resource_id(dev.key);
-            st.details = {.rack = dev.rack, .device = dev.key};
+            st.details.rack = dev.rack;
+            st.details.device = dev.key;
         }
         return this->client->statuses.set(statuses);
     }

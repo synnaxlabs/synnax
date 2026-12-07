@@ -46,7 +46,7 @@ func proof(creds auth.OIDCCredentials) auth.Proof {
 	return auth.Proof{Variant: auth.OIDCProof{OIDCCredentials: creds}}
 }
 
-func login(
+func logIn(
 	svc *oidc.Service,
 	ctx SpecContext,
 	providerName, sub string,
@@ -413,7 +413,7 @@ var _ = Describe("Service", func() {
 			"Should create a viewer user at an account's first login",
 			func(ctx SpecContext) {
 				sub := uuid.New().String()
-				identity := MustSucceed(login(svc, ctx, "idp", sub))
+				identity := MustSucceed(logIn(svc, ctx, "idp", sub))
 				var u user.User
 				Expect(userSvc.NewRetrieve().
 					Where(user.MatchKeys(uuid.MustParse(identity.Subject.Key))).
@@ -468,7 +468,7 @@ var _ = Describe("Service", func() {
 				}
 				before := MustSucceed(oidc.OpenService(ctx, cfg))
 				sub := uuid.New().String()
-				identity := MustSucceed(login(before, ctx, "idp", sub))
+				identity := MustSucceed(logIn(before, ctx, "idp", sub))
 				Expect(before.Close()).To(Succeed())
 				cfg.Providers[0].Issuer = moved.Issuer()
 				after := MustOpen(oidc.OpenService(ctx, cfg))
@@ -500,18 +500,18 @@ var _ = Describe("Service", func() {
 			}
 			before := MustSucceed(oidc.OpenService(ctx, cfg))
 			sub := uuid.New().String()
-			identity := MustSucceed(login(before, ctx, "idp", sub))
+			identity := MustSucceed(logIn(before, ctx, "idp", sub))
 			Expect(before.Close()).To(Succeed())
 			cfg.Providers[0].Name = "renamed"
 			after := MustOpen(oidc.OpenService(ctx, cfg))
 			Expect(after.Version(ctx, other, identity.Credential)).Error().
 				ToNot(HaveOccurred())
-			Expect(login(after, ctx, "renamed", sub)).To(Equal(identity))
+			Expect(logIn(after, ctx, "renamed", sub)).To(Equal(identity))
 		})
 		It("Should log a linked account in as its user", func(ctx SpecContext) {
 			sub := uuid.New().String()
-			first := MustSucceed(login(svc, ctx, "idp", sub))
-			Expect(login(svc, ctx, "idp", sub)).To(Equal(first))
+			first := MustSucceed(logIn(svc, ctx, "idp", sub))
+			Expect(logIn(svc, ctx, "idp", sub)).To(Equal(first))
 		})
 		It("Should log in a linked account when user creation is off", func(
 			ctx SpecContext,
@@ -521,7 +521,7 @@ var _ = Describe("Service", func() {
 				Provider: "closed", Issuer: provider.Issuer(),
 				ID: "grace",
 			}))
-			Expect(login(svc, ctx, "closed", "grace")).To(Equal(auth.Identity{
+			Expect(logIn(svc, ctx, "closed", "grace")).To(Equal(auth.Identity{
 				Subject:    user.ResourceID(subject),
 				Credential: l.Key,
 			}))
@@ -530,7 +530,7 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			sub := uuid.New().String()
-			Expect(login(svc, ctx, "closed", sub)).Error().
+			Expect(logIn(svc, ctx, "closed", sub)).Error().
 				To(MatchError(auth.ErrInvalidCredentials))
 			Expect(svc.NewRetrieve().Where(oidc.MatchAccounts(sub)).Exists(ctx, db)).
 				To(BeFalse())
@@ -548,7 +548,7 @@ var _ = Describe("Service", func() {
 				Subject: sub, Verifier: "v", RedirectURI: redirect,
 			})
 			session, token := MustSucceed2(
-				authSvc.Login(ctx, proof(credentials("idp", code, "v"))),
+				authSvc.LogIn(ctx, proof(credentials("idp", code, "v"))),
 			)
 			Expect(token).ToNot(BeEmpty())
 			var link oidc.Link
@@ -733,7 +733,7 @@ var _ = Describe("Service", func() {
 				Subject: sub, Verifier: "v", RedirectURI: redirect,
 			})
 			session, token := MustSucceed2(
-				authSvc.Login(ctx, proof(credentials("idp", code, "v"))),
+				authSvc.LogIn(ctx, proof(credentials("idp", code, "v"))),
 			)
 			// the session outlives the unlink, as a login in flight does
 			Expect(other.WithTx(ctx, func(tx gorp.Tx) error {
@@ -786,7 +786,7 @@ var _ = Describe("Service", func() {
 				RedirectURI: redirect,
 			})
 			session, token := MustSucceed2(
-				on.Login(ctx, proof(credentials("idp", code, "v"))),
+				on.LogIn(ctx, proof(credentials("idp", code, "v"))),
 			)
 			Expect(on.Close()).To(Succeed())
 			Expect(withIDP.Close()).To(Succeed())

@@ -101,31 +101,10 @@ func DetachEach[T any](
 	return changed, nil
 }
 
-// DetachEntries detaches the reads of each of entries as DetachEach does.
-func (r Resolver) DetachEntries(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	entries []icd.ReadEntry,
-) (bool, error) {
-	return DetachEach(
-		ctx,
-		snap,
-		r,
-		entries,
-		func(e icd.ReadEntry) (icd.Key, []icd.ReadMessage, bool) {
-			return e.ICD, e.Messages, true
-		},
-		func(e icd.ReadEntry, msgs []icd.ReadMessage) icd.ReadEntry {
-			e.Messages = msgs
-			return e
-		},
-	)
-}
-
 // CheckBound returns a validation error at the path of the first message of reads that
-// binds no fields, since a task cannot start with one. It reads each ICD through snap,
-// and skips a read of a JSON message with no fields, which only a deploy refuses, and a
-// read of an ICD or a message that does not exist, which the check of the read reports.
+// reads no fields, since a task cannot start with one. It reads each ICD through snap,
+// and skips a read of an ICD or a message that does not exist, which the check of the
+// read reports.
 func (r Resolver) CheckBound(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -152,11 +131,12 @@ func (r Resolver) CheckBound(
 			continue
 		}
 		for j, rm := range rd.Messages {
-			if len(rm.Bindings) > 0 || !fielded(ic, rm.Message) {
+			msg, ok := ic.Message(rm.Message)
+			if !ok || len(rm.Bindings) > 0 {
 				continue
 			}
 			return validate.PathedError(
-				validate.Errorf("binds no fields"),
+				unbound(msg),
 				slices.Concat(rd.Path, []string{"messages", strconv.Itoa(j)})...,
 			)
 		}
@@ -164,13 +144,11 @@ func (r Resolver) CheckBound(
 	return nil
 }
 
-// fielded reports whether ic holds the message with key m, and that message is not a
-// JSON message with no fields.
-func fielded(ic icd.ICD, m icd.MessageKey) bool {
-	msg, ok := lo.Find(ic.Messages, func(msg icd.Message) bool { return msg.Key == m })
-	if !ok {
-		return false
+// unbound returns the validation error of a read of msg that binds no fields. It names
+// msg, and says whether msg has no fields or the read reads none of them.
+func unbound(msg icd.Message) error {
+	if len(fieldsOf(msg.Payload)) == 0 {
+		return validate.Errorf("message %q has no fields", msg.Name)
 	}
-	jp, isJSON := msg.Payload.Variant.(icd.JSONPayload)
-	return !isJSON || len(jp.Fields) > 0
+	return validate.Errorf("the task reads no fields of message %q", msg.Name)
 }

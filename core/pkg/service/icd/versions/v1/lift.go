@@ -102,17 +102,21 @@ type GeneratedInlineField struct {
 func (GeneratedInlineField) isInlineWriteField() {}
 
 // LiftWrite returns a JSON message that holds the fields of w, with no name, and the
-// write of that message. The channel field takes the kind of its channel in found. When
-// found lacks that channel, the stored data type picks the kind, and the binding holds
-// no channel but the data type of a new one. A static field sends its value as a
-// constant default, a value field has no default and a binding to its value, and a
-// generated field sends a generator default. note receives the path of a field and
-// each change to what that field sends. LiftWrite returns a validation error that names
-// the path of a static field whose value is not JSON.
+// write of that message, which belongs to the ICD named name. The channel field takes
+// the kind of its channel in found. When found lacks that channel, the stored data type
+// picks the kind, and the binding holds no channel but the data type of a new one. A
+// number or boolean channel field with enum values gets states through intern, as
+// InternStates gives them. A static field sends its value as a constant default, a
+// value field has no default and a binding to its value, and a generated field sends a
+// generator default. note receives the path of a field and each change to what that
+// field sends. LiftWrite returns a validation error that names the path of a static
+// field whose value is not JSON.
 func LiftWrite(
 	ctx context.Context,
 	w InlineWrite,
 	found map[channel.Key]v0.Channel,
+	name string,
+	intern Intern,
 	note func(path, change string),
 ) (Message, WriteMessage, error) {
 	var (
@@ -127,16 +131,20 @@ func LiftWrite(
 	}
 	ch, exists := found[w.Channel.Channel]
 	base := writeBase(names, w.Channel.Pointer)
-	field, dataType, err := liftChannel(
-		ctx,
-		w.Channel,
-		ch,
-		exists,
-		base,
-		notef(w.Channel.Path),
-	)
+	old, dataType := liftChannel(w.Channel, ch, exists, base, notef(w.Channel.Path))
+	field, err := MigrateJSONField(ctx, old)
 	if err != nil {
 		return Message{}, WriteMessage{}, err
+	}
+	if err = internField(
+		ctx,
+		&field,
+		old,
+		name,
+		intern,
+		func(change string) { note(w.Channel.Path, change) },
+	); err != nil {
+		return Message{}, WriteMessage{}, errors.Wrap(err, w.Channel.Path)
 	}
 	fields = append(fields, field)
 	binding := ChannelWriteBinding{Field: base.Key, Channel: w.Channel.Channel}
@@ -178,19 +186,18 @@ func writeBase(taken set.Set[string], pointer string) JSONBaseField {
 	}
 }
 
-// liftChannel returns the JSON field of base that sends old the way the inline write
+// liftChannel returns the v0 JSON field of base that sends old the way the inline write
 // sent it, and the data type of a new channel for it, or nil when that data type is not
 // known. The data type of ch, when old's channel exists, picks the kind. Otherwise the
 // stored data type picks it, and is the data type of a new channel. note receives each
 // change to what the field sends.
 func liftChannel(
-	ctx context.Context,
 	old InlineChannelField,
 	ch v0.Channel,
 	exists bool,
 	base JSONBaseField,
 	note func(format string, args ...any),
-) (JSONField, *telem.DataType, error) {
+) (v0.JSONField, *telem.DataType) {
 	dt := lo.CoalesceOrEmpty(old.DataType, telem.Float64T)
 	if exists {
 		dt = ch.DataType
@@ -221,19 +228,16 @@ func liftChannel(
 	if kind == payload.KindTimestamp {
 		format = validFormat(format, note)
 	}
-	field, err := MigrateJSONField(ctx, v0.LiftKind(
+	field := v0.LiftKind(
 		v0.InlineField{EnumValues: old.EnumValues, TimeFormat: format},
 		kind,
 		base,
 		note,
-	))
-	if err != nil {
-		return JSONField{}, nil, err
-	}
+	)
 	if !known {
-		return field, nil, nil
+		return field, nil
 	}
-	return field, &dt, nil
+	return field, &dt
 }
 
 // numeric reports whether k holds numbers or booleans.

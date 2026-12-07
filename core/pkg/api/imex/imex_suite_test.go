@@ -34,6 +34,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -96,7 +97,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	importer = &recordingImporter{}
 	Expect(imexSvc.RegisterImporter(string(importer.Type()), importer)).To(Succeed())
 	Expect(imexSvc.RegisterExporter(namingExporter{})).To(Succeed())
-	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+	groupSvc = MustOpen(
+		group.OpenService(
+			ctx,
+			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+		),
+	)
 	MustOpen(symbol.OpenService(ctx, symbol.ServiceConfig{
 		DB:    db,
 		Group: groupSvc,
@@ -109,9 +115,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      db,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	ch = MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
 	projectSvc := MustOpen(project.OpenService(ctx, project.ServiceConfig{DB: db}))
@@ -122,9 +130,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	MustOpen(log.OpenService(ctx, log.ServiceConfig{DB: db, ImEx: imexSvc}))
 	apiSvc := MustSucceed(apiimex.NewService(apiimex.ServiceConfig{ImEx: imexSvc}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: rbacSvc,
-		Held: apiauth.HeldTables(),
+		Holders: taskconfig.NewHolders(),
+		DB:      db,
+		RBAC:    rbacSvc,
+		Held:    apiauth.HeldTables(),
 	}))
 	importEnvelope = bind.WriteRetrievable(binder, apiSvc.Import)
 	export = bind.Read(binder, apiSvc.Export)

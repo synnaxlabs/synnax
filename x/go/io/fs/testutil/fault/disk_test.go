@@ -286,9 +286,9 @@ var _ = Describe("Read corruption", func() {
 				f := MustOpen(image.Open("f.bin", os.O_RDONLY))
 				out := make([]bool, blocks)
 				for i := range blocks {
-					block := i
-					if !rising {
-						block = blocks - 1 - i
+					block := blocks - 1 - i
+					if rising {
+						block = i
 					}
 					buf := make([]byte, 4096)
 					Expect(f.ReadAt(buf, int64(block)*4096)).To(Equal(4096))

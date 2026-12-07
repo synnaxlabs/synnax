@@ -59,6 +59,7 @@ type sampledTopic struct {
 		Headers   []map[string]string `json:"headers"`
 		Format    payload.Format      `json:"format"`
 		Payload   string              `json:"payload"`
+		Truncated bool                `json:"truncated"`
 	} `json:"records"`
 	Shapes  []xjson.Shape `json:"shapes"`
 	Error   string        `json:"error"`
@@ -75,6 +76,7 @@ var _ = Describe("Discover", func() {
 		t = newTask(ctx, kafka.ScanTaskType, map[string]any{"disabled": true})
 		dt = MustSucceed(newFactory().ConfigureTask(ctx, t, driver.NoCommand))
 		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		StartRun(dt.Run)
 	})
 
 	// command runs a command of typ with args, decodes the data that answers it into
@@ -142,7 +144,7 @@ var _ = Describe("Discover", func() {
 		GinkgoHelper()
 		Expect(stat.Variant).To(Equal(status.VariantError))
 		Expect(stat.Message).To(Equal("Invalid cluster settings"))
-		Expect(stat.Description).To(Equal("ca_certificate: must contain a " +
+		Expect(stat.Description).To(Equal("The CA certificate holds no " +
 			"PEM-encoded certificate. Edit the cluster settings."))
 	}
 
@@ -570,6 +572,30 @@ var _ = Describe("Discover", func() {
 				}))
 				Expect(payloads).
 					To(Equal([]string{`{"v":1}`, "open", "ff01", "00000000070204"}))
+			},
+		)
+
+		It("Should mark a record value that the sample cuts as truncated",
+			func(ctx SpecContext) {
+				topic := uniqueTopic()
+				Expect(cluster.CreateTopic(topic, 1, nil)).To(Succeed())
+				long := strings.Repeat("x", 17<<10)
+				Expect(newKafkaClient().ProduceSync(
+					ctx,
+					&kgo.Record{Topic: topic, Value: []byte(long)},
+					&kgo.Record{Topic: topic, Value: []byte("open")},
+				).FirstErr()).To(Succeed())
+				samples, _ := sample(ctx, []string{topic}, 0)
+				Expect(samples[0].Records).To(HaveExactElements(
+					SatisfyAll(
+						HaveField("Payload", long[:16<<10]),
+						HaveField("Truncated", BeTrue()),
+					),
+					SatisfyAll(
+						HaveField("Payload", "open"),
+						HaveField("Truncated", BeFalse()),
+					),
+				))
 			},
 		)
 

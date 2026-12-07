@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package server holds the network server of the Core. It splits incoming traffic on
+// each listener between branches that serve gRPC, HTTP, and redirects.
 package server
 
 import (
@@ -211,7 +213,6 @@ func (s *Server) Close() error {
 	return errors.Combine(s.closeListeners(), s.shutdown.Close())
 }
 
-// closeListeners closes every bound listener.
 func (s *Server) closeListeners() (err error) {
 	for _, l := range s.listeners {
 		err = errors.Combine(err, l.Close())

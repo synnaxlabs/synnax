@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <limits>
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -133,16 +134,23 @@ void check_case(
 }
 
 /// @brief checks that an Encoder for the message of doc encodes the samples of its
-/// cases, or fails to create with its error.
+/// cases, or fails to create with its error. A message that does not parse breaks a
+/// schema rule that the Core checks on save, so its fixture names the path of the rule
+/// at /parse_rejects_at.
 template<typename Encoder, typename Message>
 void check_codec(const std::string &doc) {
-    auto message = testutil::parse_message<Message>(
-        nlohmann::json::parse(required_at(doc, "/message"))
+    const auto expected = string_at(doc, "/error");
+    auto [message, errors] = testutil::parse_message<Message>(
+        nlohmann::json::parse(required_at(doc, "/message")),
+        "message"
     );
+    const auto rejects_at = testutil::parse_rejects_at(doc);
+    if (testutil::parse_rejects(errors, rejects_at)) return;
+    ASSERT_TRUE(rejects_at.empty()) << "the message parses";
     if constexpr (std::is_same_v<Message, JSONMessage>)
         message.enumerations = testutil::enumerations_of(doc);
     auto [enc, err] = Encoder::create(message);
-    if (const auto expected = string_at(doc, "/error"); !expected.empty()) {
+    if (!expected.empty()) {
         ASSERT_OCCURRED_AS(err, CONFIG_ERROR);
         ASSERT_EQ(err.data(), error_data(expected));
         return;

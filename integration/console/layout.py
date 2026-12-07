@@ -171,14 +171,18 @@ class LayoutClient:
         )
         return self.page.locator(".lyra-form-section").filter(has=header)
 
+    def input_item(self, scope: Locator, label: str) -> Locator:
+        """The input item in scope with the given label."""
+        name = self.page.locator(".lyra-input-label").filter(
+            has_text=re.compile(rf"^\s*{re.escape(label)}\s*$")
+        )
+        return scope.locator(".lyra-input__item").filter(has=name)
+
     def form_item(self, section: str, label: str) -> Locator:
         """The input item with the given label in the form section with the given
         title.
         """
-        name = self.page.locator(".lyra-input-label").filter(
-            has_text=re.compile(rf"^\s*{re.escape(label)}\s*$")
-        )
-        return self.form_section(section).locator(".lyra-input__item").filter(has=name)
+        return self.input_item(self.form_section(section), label)
 
     def command_palette(self, command: str) -> None:
         """Execute a command via the command palette."""
@@ -514,17 +518,18 @@ class LayoutClient:
 
         sy.sleep(0.1)
 
-    def meta_click(self, selector: str | Locator) -> None:
-        """Click an element with platform-appropriate modifier key held.
+    def shift_click(self, selector: str | Locator) -> None:
+        """Click an element with Shift held, which adds it to a schematic selection or
+        removes it.
 
         :param selector: Either a text string to search for, or a Playwright Locator
         """
         if isinstance(selector, str):
             element = self.page.get_by_text(selector, exact=True).first
-            element.click(timeout=5000, modifiers=["ControlOrMeta"])
+            element.click(timeout=5000, modifiers=["Shift"])
         else:
             with self._bring_to_front(selector) as el:
-                el.click(timeout=5000, modifiers=["ControlOrMeta"])
+                el.click(timeout=5000, modifiers=["Shift"])
 
         sy.sleep(0.1)
 
@@ -856,12 +861,6 @@ class LayoutClient:
         ).first
         header.wait_for(state="visible", timeout=5000)
         return header.inner_text().strip()
-
-    # ============================================================
-    # Playwright Wrapper Methods
-    # These methods provide a consistent interface for common Playwright operations,
-    # reducing direct Playwright coupling in client code.
-    # ============================================================
 
     def wait_for_visible(self, locator: Locator) -> None:
         """Wait for a locator to become visible.

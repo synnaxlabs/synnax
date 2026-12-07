@@ -14,15 +14,14 @@ import re
 from playwright.sync_api import Locator, expect
 
 from console.page import PageType
+from console.task.panes import PanesTask
 from console.task_page import TaskPage
 
 BROKER_FIELD_LABEL = "MQTT broker"
-_DETAILS_SELECTOR = ".console-details__form"
 # The add dialog is the element with this class.
 _DISCOVER_SELECTOR = ".console-mqtt-discover"
 _ENTRY_TITLE_SELECTOR = ".console-mqtt-entry-label > .lyra-text--overflow-fade"
 _CHANNEL_NAME_SELECTOR = ".console-task__channel-name"
-_ENTRY_LIST_SELECTOR = ".console-panes__list"
 # The tree labels the box that reads a field "Read <field name>".
 _READ_BOX_PREFIX = "Read "
 _EXPAND_SELECTOR = ".lyra-tree__expansion-indicator"
@@ -34,25 +33,15 @@ _TAG_NAME_PLACEHOLDER = "oven/temperature"
 _NO_COMMAND_CHANNEL = "No command channel"
 
 
-class MQTTTask(TaskPage):
+class MQTTTask(PanesTask):
     """Shared MQTT read and write page. Entries come from the add dialog, which lists
     what the broker publishes."""
 
-    add_label: str
-
     def _rows(self) -> Locator:
-        return self._pane().locator(_ENTRY_LIST_SELECTOR).first.get_by_role("treeitem")
+        return self._list().get_by_role("treeitem")
 
     def _title(self, title: str) -> Locator:
         return self._rows().get_by_text(title, exact=True).first
-
-    def _details(self) -> Locator:
-        return self._pane().locator(_DETAILS_SELECTOR).first
-
-    def _add_button(self) -> Locator:
-        # The empty details pane shows an action of the same name.
-        list_ = self._pane().locator(_ENTRY_LIST_SELECTOR).first
-        return list_.get_by_role("button", name=self.add_label, exact=True)
 
     def _dialog(self) -> Locator:
         return self.page.locator(_DISCOVER_SELECTOR)

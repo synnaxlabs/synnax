@@ -12,7 +12,10 @@ package enum
 
 import (
 	"slices"
+	"strings"
 
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/oracle/plugin/cpp/keywords"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/set"
@@ -189,4 +192,15 @@ func CollectOutputEnums(
 		}
 	}
 	return result
+}
+
+// PBValueName returns the protobuf name of the value of an enum. A name that a platform
+// macro holds takes a _VALUE suffix, since protoc writes C++ enumerators with the
+// protobuf names, and buf lint refuses a trailing underscore.
+func PBValueName(enum, value string) string {
+	name := strings.ToUpper(lo.SnakeCase(enum) + "_" + lo.SnakeCase(value))
+	if keywords.Escape(name) != name {
+		return name + "_VALUE"
+	}
+	return name
 }

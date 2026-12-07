@@ -223,12 +223,11 @@ func (cs Configs) Resolve(
 				)
 			}
 			if hasDriver {
-				if err = p.VerifyCertTrustAnchors(src); err != nil {
+				if err = p.VerifyCertForDriver(src); err != nil {
 					return nil, errors.Wrapf(
 						err,
-						"advertised listener %q serves a certificate outside the Core's trust anchors; the embedded Driver cannot verify it. Serve the node certificate, use the %q source, or start with --no-driver",
+						"the embedded Driver cannot verify the certificate that advertised listener %q serves. Serve an RSA or P-384 certificate whose chain reaches the Core's trust anchors and holds no ML-DSA key or signature, or start with --no-driver",
 						c.Address,
-						auto.SourceType,
 					)
 				}
 			}
@@ -320,16 +319,20 @@ func rejectGlobalCertFlags() error {
 }
 
 func asString(m map[string]any, key string) string {
-	s, _ := m[key].(string)
-	return s
+	if s, ok := m[key].(string); ok {
+		return s
+	}
+	return ""
 }
 
 func asBool(m map[string]any, key string) bool {
-	b, _ := m[key].(bool)
-	return b
+	b, ok := m[key].(bool)
+	return ok && b
 }
 
 func asMap(m map[string]any, key string) map[string]any {
-	sub, _ := m[key].(map[string]any)
-	return sub
+	if sub, ok := m[key].(map[string]any); ok {
+		return sub
+	}
+	return nil
 }

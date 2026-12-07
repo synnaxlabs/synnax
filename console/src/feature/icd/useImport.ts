@@ -11,7 +11,7 @@ import { icd } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { ICD } from "@synnaxlabs/pluto";
 
-import { Panel } from "@/platform/panel";
+import { useOpen } from "@/feature/icd/useOpen";
 import { Runtime } from "@/platform/runtime";
 
 interface Picked {
@@ -58,10 +58,9 @@ export const useImport = (): ((key: icd.Key) => void) => {
  */
 export const useImportNew = (): (() => void) => {
   const handleError = Status.useErrorHandler();
-  const openTab = Panel.useOpenTab();
+  const open = useOpen();
   const { updateAsync } = ICD.useImportNew({
-    afterSuccess: ({ data: { key } }) =>
-      openTab({ variant: "resource", resource: icd.resourceID(key) }),
+    afterSuccess: ({ data: { key } }) => open(key),
   });
   return () =>
     handleError(async () => {

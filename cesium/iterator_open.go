@@ -14,13 +14,13 @@ import (
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 )
 
 // OpenIterator opens an iterator over the channels of cfg. It returns an error for a
-// channel that db does not hold, and for a virtual channel, which stores no data.
+// channel that db does not hold.
 func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
+	db.guard.check()
 	if db.closed.Load() {
 		return nil, ErrDBClosed
 	}
@@ -28,7 +28,6 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 	defer db.mu.RUnlock()
 	var (
 		internal []*unary.Iterator
-		releases []func()
 		cache    = index.NewCache()
 	)
 	defer func() {
@@ -38,48 +37,87 @@ func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
 		for _, u := range internal {
 			err = errors.Combine(err, u.Close())
 		}
-		for _, release := range releases {
-			release()
-		}
 	}()
 	for _, key := range cfg.Channels {
-		if uDB, ok := db.mu.dbs.unary[key]; ok {
-			if ch := uDB.Channel(); !ch.IsIndex {
-				idx := db.mu.dbs.unary[ch.Index]
-				release, err := idx.Retain()
-				if err != nil {
-					return nil, err
-				}
-				releases = append(releases, release)
+		ucfg := unary.IteratorConfig{
+			Bounds:        cfg.Bounds,
+			AutoChunkSize: cfg.AutoChunkSize,
+			Reduction:     cfg.Reduction,
+			Cache:         cache,
+		}
+		if db.engine != nil {
+			iter, iterErr := db.openLogIterator(key, ucfg)
+			if iterErr != nil {
+				return nil, iterErr
 			}
-			u, err := uDB.OpenIterator(unary.IteratorConfig{
-				Bounds:        cfg.Bounds,
-				AutoChunkSize: cfg.AutoChunkSize,
-				Reduction:     cfg.Reduction,
-				Cache:         cache,
-			})
-			if err != nil {
-				return nil, err
-			}
-			internal = append(internal, u)
+			internal = append(internal, iter)
 			continue
 		}
-		if vdb, ok := db.mu.dbs.virtual[key]; ok {
-			return nil, errors.Wrapf(
-				query.ErrUnsupported,
-				"cannot open iterator on virtual channel %v",
-				vdb.Channel(),
-			)
+		uDB, ok := db.mu.dbs.unary[key]
+		if !ok {
+			return nil, channel.Wrap(key, channel.ErrNotFound)
 		}
-		return nil, channel.NewNotFoundError(key)
+		u, err := uDB.OpenIterator(ucfg)
+		if err != nil {
+			return nil, err
+		}
+		internal = append(internal, u)
 	}
 	_, limited := cfg.Reduction.Variant.(telem.LimitReduction)
 	return &Iterator{
 		internal:  internal,
-		releases:  releases,
 		cache:     cache,
 		limited:   limited,
 		chunkSize: db.chunkSize,
 		ins:       db.Instrumentation,
+		guard:     &db.guard,
 	}, nil
+}
+
+// openLogIterator opens the iterator of key on the pointer log layout, which takes the
+// stamps of a data channel from its clock. The caller holds db.mu.
+func (db *DB) openLogIterator(
+	key ChannelKey,
+	cfg unary.IteratorConfig,
+) (*unary.Iterator, error) {
+	ch, ok := db.mu.channels[key]
+	if !ok {
+		return nil, channel.Wrap(key, channel.ErrNotFound)
+	}
+	clock := ch.Clock()
+	idx := db.mu.channels[clock].idx
+	if idx == nil {
+		// Open skipped the channel file of the clock, which keeps its segments.
+		idx = &index.Domain{
+			Instrumentation: db.Instrumentation,
+			DB:              &logSource{e: db.engine, key: clock},
+		}
+	}
+	return ch.reads.OpenIterator(idx, cfg)
+}
+
+// logChannel is a channel of the pointer log layout, with the reads of its key, which
+// live as long as the channel.
+type logChannel struct {
+	Channel
+	reads *unary.Reads
+	// idx reads the stamps of an index channel, and is nil for a data channel.
+	idx *index.Domain
+}
+
+// newLogChannel returns the logChannel of ch.
+func (db *DB) newLogChannel(ch Channel) logChannel {
+	src := &logSource{e: db.engine, key: ch.Key}
+	lc := logChannel{
+		Channel: ch,
+		reads:   unary.NewReads(db.Instrumentation, ch, src),
+	}
+	if ch.IsIndex {
+		lc.idx = &index.Domain{
+			Instrumentation: db.Instrumentation,
+			DB:              src,
+			Channel:         ch,
+		}
+	}
+	return lc
 }

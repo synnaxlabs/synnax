@@ -53,45 +53,43 @@ var _ = Describe("Accuracy", func() {
 					Expect(db.CreateChannel(
 						ctx,
 						cesium.Channel{
-							Name:     "Rufus",
 							Key:      idxKey,
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
-							Name:     "Du",
 							Key:      key,
 							Index:    idxKey,
 							DataType: telem.Int64T,
 						},
 					)).To(Succeed())
 					Expect(
-						db.WriteSeries(
-							ctx,
+						writeSeries(
+							ctx, db,
 							idxKey,
 							2*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(firstTS...),
 						),
 					).To(Succeed())
 					Expect(
-						db.WriteSeries(
-							ctx,
+						writeSeries(
+							ctx, db,
 							idxKey,
 							22*telem.SecondTS,
 							telem.NewSeriesSecondsTSV(secondTS...),
 						),
 					).To(Succeed())
 					Expect(
-						db.WriteSeries(
-							ctx,
+						writeSeries(
+							ctx, db,
 							key,
 							2*telem.SecondTS,
 							telem.NewSeries(first),
 						),
 					).To(Succeed())
 					Expect(
-						db.WriteSeries(
-							ctx,
+						writeSeries(
+							ctx, db,
 							key,
 							22*telem.SecondTS,
 							telem.NewSeries(second),
@@ -198,57 +196,53 @@ var _ = Describe("Accuracy", func() {
 						Expect(db.CreateChannel(
 							ctx,
 							cesium.Channel{
-								Name:     "Albert",
 								Key:      idxKey1,
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
-								Name:     "Park",
 								Key:      idxKey2,
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
-								Name:     "Sheffield",
 								Key:      key1,
 								Index:    idxKey1,
 								DataType: telem.Int64T,
 							},
 							cesium.Channel{
-								Name:     "London",
 								Key:      key2,
 								Index:    idxKey2,
 								DataType: telem.Int64T,
 							},
 						)).To(Succeed())
 						Expect(
-							db.WriteSeries(
-								ctx,
+							writeSeries(
+								ctx, db,
 								idxKey1,
 								1*telem.SecondTS,
 								telem.NewSeriesSecondsTSV(idxData1...),
 							),
 						).To(Succeed())
 						Expect(
-							db.WriteSeries(
-								ctx,
+							writeSeries(
+								ctx, db,
 								idxKey2,
 								1*telem.SecondTS,
 								telem.NewSeriesSecondsTSV(idxData2...),
 							),
 						).To(Succeed())
 						Expect(
-							db.WriteSeries(
-								ctx,
+							writeSeries(
+								ctx, db,
 								key1,
 								1*telem.SecondTS,
 								telem.NewSeries(data1),
 							),
 						).To(Succeed())
 						Expect(
-							db.WriteSeries(
-								ctx,
+							writeSeries(
+								ctx, db,
 								key2,
 								1*telem.SecondTS,
 								telem.NewSeries(data2),

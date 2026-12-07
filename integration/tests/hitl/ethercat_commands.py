@@ -13,11 +13,9 @@ a stop sent while a start fails."""
 import re
 
 import synnax as sy
-from framework.test_case import TestCase
 from tests.driver.task import (
     StatusWatch,
     command_of,
-    delete_channels,
     expect_status,
     is_running,
     status_text,
@@ -25,6 +23,7 @@ from tests.driver.task import (
 from tests.hitl.ethercat import (
     START_TIMEOUT,
     STGS,
+    TasksCase,
     create_read_task,
     prepare_bus,
 )
@@ -46,26 +45,14 @@ _ACTIVATING = re.compile(r"Bringing \d+ modules? to OP\.")
 parameters."""
 
 
-class _Command(TestCase):
+class _Command(TasksCase):
     """Sends commands to read tasks of the first 6xSTG."""
 
-    stg: sy.Device
-    tasks: list[sy.ethercat.ReadTask]
+    stg: sy.ethercat.slave.Slave
 
     def setup(self) -> None:
-        self.tasks = []
+        super().setup()
         self.stg = prepare_bus(self)[STGS[0]]
-
-    def teardown(self) -> None:
-        for tsk in self.tasks:
-            with self._try_to(f"delete task {tsk.name}"):
-                self.client.tasks.delete(tsk.key)
-        with self._try_to("delete the task channels"):
-            delete_channels(
-                self.client,
-                [ch.channel for tsk in self.tasks for ch in tsk.config.channels],
-            )
-        super().teardown()
 
     def _create_task(
         self,

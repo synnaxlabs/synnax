@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	svcchannel "github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/modbus/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -57,12 +58,18 @@ var _ = Describe("Service", func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: db,
 		}))
+		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        db,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		channelSvc = MustOpen(svcchannel.OpenService(ctx, svcchannel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
+			Group:   groupSvc,
 		}))
 		svc = MustOpen(modbus.OpenService(ctx, modbus.ServiceConfig{
 			DB:     db,
@@ -445,14 +452,20 @@ var _ = Describe("Service", func() {
 				statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 					DB: stored.DB,
 				}))
+				groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+					DB:        stored.DB,
+					NameRules: channeltestutil.NameRules(),
+				}))
 				channelSvc := MustOpen(svcchannel.OpenService(
 					ctx,
 					svcchannel.ServiceConfig{
 						Channel: stored.Channel,
 						TS:      stored.Storage.TS,
+						Framer:  stored.Framer,
 						DB:      stored.DB,
 						HostKey: stored.Identity.HostKey,
 						Status:  statusSvc,
+						Group:   groupSvc,
 					},
 				))
 				targets := MustOpen(

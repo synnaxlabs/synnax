@@ -15,7 +15,7 @@ import (
 	"regexp"
 	"strconv"
 
-	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	chassis "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v2"
@@ -29,14 +29,6 @@ var validatePattern0 = regexp.MustCompile("^[A-Za-z][A-Za-z0-9_]{1,11}$")
 
 // Key uniquely identifies an NI device.
 type Key = v1.Key
-
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair struct {
-	// Command is the channel that commands the port.
-	Command *channel.Key `json:"command,omitzero" msgpack:"command,omitempty"`
-	// State is the channel that holds the state of the port.
-	State *channel.Key `json:"state,omitzero" msgpack:"state,omitempty"`
-}
 
 // AnalogInputPorts holds the channels that a device reads analog input into.
 type AnalogInputPorts struct {
@@ -79,7 +71,19 @@ type DigitalOutputChannels struct {
 	// StateIndex is the index channel of the state channels.
 	StateIndex *channel.Key `json:"state_index,omitzero" msgpack:"state_index,omitempty"`
 	// Lines maps a line number to the channels that write to it.
-	Lines map[uint8]CommandStatePair `json:"lines" msgpack:"lines"`
+	Lines map[uint8]channel.CommandStatePair `json:"lines" msgpack:"lines"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (d DigitalOutputChannels) Validate() error {
+	v := validate.New("DigitalOutputChannels")
+	for key, value := range d.Lines {
+		v.Exec(func() error {
+			return validate.PathedError(value.Validate(), "lines", strconv.FormatUint(uint64(key), 10))
+		})
+	}
+	return v.Error()
 }
 
 // StatusDetails identifies the device and rack that a status pertains to.
@@ -427,6 +431,11 @@ func (d Device) Validate() error {
 	}
 	if d.Hardware != nil {
 		v.Exec(func() error { return validate.PathedError(d.Hardware.Validate(), "hardware") })
+	}
+	for key, value := range d.DigitalOutput {
+		v.Exec(func() error {
+			return validate.PathedError(value.Validate(), "digital_output", strconv.FormatUint(uint64(key), 10))
+		})
 	}
 	return v.Error()
 }

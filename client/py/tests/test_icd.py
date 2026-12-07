@@ -15,6 +15,8 @@ import pytest
 from pydantic import ValidationError
 
 import synnax as sy
+from tests.bus import create_write_target
+from tests.task_targets import TaskTargets
 from x import payload
 from x.payload import Float, Integer, Unsigned
 from x.testutil import assert_eventually
@@ -139,34 +141,24 @@ class TestICD:
         assert isinstance(timestamp, sy.icd.TimestampJSONField)
         assert timestamp.time_format == "unix_ms"
 
-    def test_create_json_enum_values_and_defaults(self, client: sy.Synnax) -> None:
-        """Should keep the enum values and defaults of JSON fields."""
+    def test_create_json_states_and_defaults(self, client: sy.Synnax) -> None:
+        """Should keep the states, enum values, and defaults of JSON fields."""
+        switch = client.enumerations.create(
+            name=str(uuid4()),
+            entries=[
+                sy.enumeration.Entry(key="off", value=0, name="Off"),
+                sy.enumeration.Entry(key="on", value=1, name="On"),
+            ],
+        )
         fields: list[sy.icd.JSONField] = [
             sy.icd.FloatJSONField(
-                name="level",
-                pointer="/level",
-                enum_values=[
-                    payload.FloatEntry(label="FULL", value=payload.Float(100.5))
-                ],
-                default=payload.Float(-1.5),
+                name="level", pointer="/level", default=payload.Float(-1.5)
             ),
             sy.icd.IntegerJSONField(
-                name="delta",
-                pointer="/delta",
-                enum_values=[
-                    payload.IntegerEntry(label="MIN", value=payload.Integer(-(2**63)))
-                ],
-                default=payload.Integer(2**63 - 1),
+                name="delta", pointer="/delta", default=payload.Integer(2**63 - 1)
             ),
             sy.icd.UnsignedJSONField(
-                name="count",
-                pointer="/count",
-                enum_values=[
-                    payload.UnsignedEntry(
-                        label="MAX", value=payload.Unsigned(2**64 - 1)
-                    )
-                ],
-                default=payload.Unsigned(2**64 - 2),
+                name="count", pointer="/count", default=payload.Unsigned(2**64 - 2)
             ),
             sy.icd.StringJSONField(
                 name="state",
@@ -177,7 +169,13 @@ class TestICD:
             sy.icd.BooleanJSONField(
                 name="armed",
                 pointer="/armed",
-                enum_values=[payload.BooleanEntry(label="yes", value=True)],
+                states=sy.icd.States(
+                    enumeration=switch.key,
+                    words=[
+                        sy.icd.Word(text="yes", entry="on"),
+                        sy.icd.Word(text="no", entry="off"),
+                    ],
+                ),
                 default=False,
             ),
             sy.icd.TimestampJSONField(
@@ -548,6 +546,21 @@ class TestICD:
             assert ic.key in [r.key for r in results]
 
         assert_eventually(check)
+
+    def test_retrieve_unused(self, client: sy.Synnax) -> None:
+        """Should retrieve empty uses for an ICD that no task uses."""
+        ic = client.icds.create(create_icd())
+        assert client.icds.retrieve(key=ic.key, include_uses=True).uses == []
+        assert client.icds.retrieve(key=ic.key).uses is None
+
+    def test_retrieve_uses(self, client: sy.Synnax, task_targets: TaskTargets) -> None:
+        """Should retrieve the tasks that use an ICD."""
+        target = create_write_target(client)
+        task = sy.tcp.WriteTask(name="Write", device="some-server", targets=[target])
+        task_targets.attach(task.config)
+        client.tasks.configure(task)
+        res = client.icds.retrieve(keys=[target.icd], include_uses=True)
+        assert [ic.uses for ic in res] == [[sy.task.resource_id(task.key)]]
 
     def test_rename(self, client: sy.Synnax) -> None:
         """Should rename an ICD."""

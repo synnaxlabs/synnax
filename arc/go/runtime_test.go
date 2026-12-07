@@ -173,6 +173,7 @@ func newModuleRuntimeHarness(
 			Strings:       stringsState,
 			Channels:      channelState,
 			NodeKeySetter: statefulMod,
+			BatchCapacity: wasm.DefaultBatchCapacity,
 		})
 	}
 

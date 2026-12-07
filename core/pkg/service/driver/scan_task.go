@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -168,6 +169,10 @@ type ScanTaskConfig[K gorp.Key, R Resource[K], D any] struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Channel names the channels in the errors that the statuses of the task show.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
 	// Resources retrieves and observes the resources to check.
 	//
 	// [REQUIRED]
@@ -210,6 +215,7 @@ func (c ScanTaskConfig[K, R, D]) Override(
 	c.Scanner = override.Nil(c.Scanner, other.Scanner)
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Status = override.Nil(c.Status, other.Status)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Resources.Observe = override.Nil(c.Resources.Observe, other.Resources.Observe)
 	c.Resources.Retrieve = override.Nil(c.Resources.Retrieve, other.Resources.Retrieve)
 	c.Resources.Owns = override.Nil(c.Resources.Owns, other.Resources.Owns)
@@ -279,6 +285,7 @@ func NewScanTask[K gorp.Key, R Resource[K], D any](
 	t.Runner, err = NewRunner(RunnerConfig{
 		DB:              cfg.DB,
 		Status:          cfg.Status,
+		Channel:         cfg.Channel,
 		Instrumentation: cfg.Instrumentation,
 		Task:            cfg.Task,
 		Open: func(context.Context) (func(context.Context) error, error) {

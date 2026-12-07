@@ -7,106 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { resource, schematic } from "@synnaxlabs/client";
+import { schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Menu } from "@synnaxlabs/lyra/menu";
-import { Access, Mosaic, Schematic as Base } from "@synnaxlabs/pluto";
-import { array } from "@synnaxlabs/x";
+import { Schematic as Base } from "@synnaxlabs/pluto";
 
-import { ContextMenu } from "@/platform/context-menu";
-import { Core } from "@/platform/core";
-import { Export } from "@/platform/export";
+import { ContextMenu } from "@/feature/schematic/ContextMenu";
 import { Group } from "@/platform/group";
-import { Link } from "@/platform/link";
-import { Panel } from "@/platform/panel";
-import { Tree } from "@/platform/tree";
-import { Session } from "@/session";
+import type { Tree } from "@/platform/tree";
 
-const useDelete = Tree.createUseDelete({
-  type: "Schematic",
-  useUpdate: Base.useDelete,
-  convertKey: String,
-  beforeUpdate: async ({ data, store }) => {
-    store.dispatch(Session.Schematic.remove({ keys: array.toArray(data) }));
-    return data;
-  },
-});
-
-const useRename = Tree.createUseRename({
-  useUpdate: Base.useRename,
-  resourceID: schematic.resourceID,
-  convertKey: String,
-});
-
-const retrieve: Tree.Retrieve = async (c, key) => await c.schematics.retrieve(key);
-
-const TreeContextMenu: Tree.ContextMenu = (props) => {
-  const {
-    selection: { ids, rootID, parentID },
-    state,
-  } = props;
-  const hasDeletePermission = Access.useDeleteGranted(ids);
-  const handleDelete = useDelete(props);
-  const hasUpdatePermission = Access.useUpdateGranted(ids);
-  const handleExport = Export.useResource();
-  const handleLink = Core.useCopyLinkToClipboard();
-  const rename = useRename(props);
-  const group = Group.useCreateFromSelection();
-  const firstID = ids[0];
-  const resources = Tree.useResources(state, ids);
-  const first = resources[0];
-  const singleResource = ids.length === 1;
-  return (
-    <ContextMenu.Menu>
-      {hasUpdatePermission && (
-        <>
-          {singleResource && <ContextMenu.RenameItem onClick={rename} />}
-          <Group.ContextMenuItem
-            ids={ids}
-            shape={state.shape}
-            rootID={rootID}
-            parentID={parentID}
-            onClick={() => group(props)}
-          />
-        </>
-      )}
-      <Menu.Divider />
-      <Tree.CopyContextMenuItem {...props} />
-      {singleResource && (
-        <>
-          <Export.ContextMenuItem onClick={() => handleExport(first.id)} />
-          <Link.CopyContextMenuItem
-            onClick={() => handleLink({ name: first.name, resourceID: firstID })}
-          />
-          <Tree.CopyPropertiesContextMenuItem {...props} retrieve={retrieve} />
-        </>
-      )}
-      <Menu.Divider />
-      {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
-      <Menu.Divider />
-      <ContextMenu.ReloadConsoleItem />
-    </ContextMenu.Menu>
-  );
-};
-
-/** Lists the schematics that sit in a group. */
-export const GROUP_MEMBER: Group.Member = {
+const tree = Group.createPanelTree({
   type: "schematic",
-  children: (client, key) =>
-    Tree.createSource(
-      client.schematics,
-      { groups: [key] },
-      Tree.toResource("schematic"),
-    ),
-};
-
-const TreeItem = Tree.createItem({
-  linkable: true,
-  icon: <Icon.Schematic />,
   typeName: "Schematic",
-  useOnSelect: Panel.useOpenResource,
-  haulItems: ({ id }) => [Mosaic.createTabCreateHaulItem(resource.idToString(id))],
-  ContextMenu: TreeContextMenu,
+  icon: <Icon.Schematic />,
+  resourceID: schematic.resourceID,
+  useUpdate: Base.useRename,
+  ContextMenu,
+  retriever: (client) => client.schematics,
 });
 
-export const TREE_ITEMS = { schematic: TreeItem } satisfies Tree.Items;
+export const GROUP_MEMBER = tree.GROUP_MEMBER;
+
+export const TREE_ITEMS = { schematic: tree.TreeItem } satisfies Tree.Items;

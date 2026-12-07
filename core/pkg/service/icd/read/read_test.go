@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
@@ -198,7 +199,7 @@ var _ = Describe("Read", func() {
 	checker := func(ctx context.Context, reads ...read.Read) (read.Checker, error) {
 		GinkgoHelper()
 		c := MustSucceed(resolver.NewChecker(
-			ctx, db, reads, nil, map[icd.Key]icd.ICD{plant.Key: plant},
+			ctx, db, reads, nil, map[icd.Key]icd.ICD{plant.Key: plant}, nil,
 		))
 		for _, rd := range reads {
 			if err := c.Read(rd); err != nil {
@@ -222,7 +223,7 @@ var _ = Describe("Read", func() {
 		) {
 			Expect(resolver.Check(ctx, db, []read.Read{
 				readAt(0, plant.Key, readOf(status, bind(temp, valueKey))),
-			}, icds)).To(Succeed())
+			}, icds, nil)).To(Succeed())
 		})
 
 		It("Should let reads that are not framed read one message twice", func(
@@ -231,7 +232,7 @@ var _ = Describe("Read", func() {
 			Expect(resolver.Check(ctx, db, []read.Read{
 				readAt(0, plant.Key, readOf(status, bind(temp, valueKey))),
 				readAt(1, plant.Key, readOf(status, bind(temp, pressureKey))),
-			}, icds)).To(Succeed())
+			}, icds, nil)).To(Succeed())
 		})
 
 		It("Should return the error of the first read that it refuses", func(
@@ -241,7 +242,7 @@ var _ = Describe("Read", func() {
 				readAt(0, plant.Key, readOf(status, bind(temp, valueKey))),
 				readAt(1, plant.Key, readOf(status, bind(state, valueKey))),
 				readAt(2, plant.Key, icd.ReadMessage{Message: uuid.New()}),
-			}, icds)).To(MatchError(
+			}, icds, nil)).To(MatchError(
 				"reads.1.messages.0.bindings.0.channel: field state of kind string " +
 					"cannot read into channel value of data type float64",
 			))
@@ -253,7 +254,7 @@ var _ = Describe("Read", func() {
 			Expect(resolver.Check(ctx, db, []read.Read{
 				readAt(0, plant.Key, readOf(status, bind(temp, valueKey))),
 				readAt(1, plant.Key, readOf(status, bind(temp, levelKey))),
-			}, icds)).To(MatchError(
+			}, icds, nil)).To(MatchError(
 				"reads.1.messages.0: channel 1 is also written by reads.0.messages.0",
 			))
 		})
@@ -285,7 +286,7 @@ var _ = Describe("Read", func() {
 				))
 				icds := map[icd.Key]icd.ICD{plant.Key: next}
 				c := MustSucceed(
-					resolver.NewChecker(ctx, db, []read.Read{rd}, nil, icds),
+					resolver.NewChecker(ctx, db, []read.Read{rd}, nil, icds, nil),
 				)
 				Expect(c.Read(rd)).To(Succeed())
 			})
@@ -402,6 +403,7 @@ var _ = Describe("Read", func() {
 						[]read.Read{rd},
 						nil,
 						map[icd.Key]icd.ICD{panel.Key: panel},
+						nil,
 					))
 					return c.Read(rd)
 				}
@@ -543,7 +545,8 @@ var _ = Describe("Read", func() {
 				},
 				Entry("a message that the ICD lacks",
 					icd.ReadMessage{Message: uuid.New()},
-					"reads.0.messages.0.message", "does not exist in ICD Plant",
+					"reads.0.messages.0.message",
+					"the ICD Plant does not have the message",
 				),
 				Entry("a field that the message lacks",
 					readOf(status, icd.ReadBinding{Field: uuid.New()}),
@@ -654,7 +657,9 @@ var _ = Describe("Read", func() {
 					readOf(status, bind(ts, timeKey), bind(temp, valueKey)),
 				))
 				c := MustSucceed(checker(ctx, rd))
-				Expect(MustSucceed(c.Bind(rd)).Groups()).To(Equal([]read.Group{{
+				Expect(
+					MustSucceed(c.Bind(rd)).Groups(),
+				).To(Equal([]read.Group{{
 					Message:   "Status",
 					Index:     timeKey,
 					Stamped:   true,
@@ -678,12 +683,20 @@ var _ = Describe("Read", func() {
 					"reads.0.icd: ICD "+missing.String()+" does not exist",
 				),
 				Entry("a read of no messages",
-					readAt(0, plant.Key),
+					read.Read{
+						Path: []string{"reads", "0"},
+						ICD:  plant.Key,
+						Name: `topic "plant/status"`,
+					},
+					`reads.0: topic "plant/status": reads no messages`,
+				),
+				Entry("a read of no messages with no name",
+					read.Read{Path: []string{"reads", "0"}, ICD: plant.Key},
 					"reads.0: reads no messages",
 				),
 				Entry("a message that binds no fields",
 					readAt(0, plant.Key, readOf(status)),
-					"reads.0.messages.0: message Status binds no fields",
+					`reads.0.messages.0: the task reads no fields of message "Status"`,
 				),
 				Entry("a binding with no channel",
 					readAt(0, plant.Key, readOf(status, bind(temp, 0))),
@@ -778,7 +791,7 @@ var _ = Describe("Read", func() {
 				ctx SpecContext,
 			) {
 				tags := []channel.Key{valueKey}
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil))
+				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
 				Expect(c.Tag(valueKey, []string{"a", "channel"}, takes)).To(Succeed())
 				Expect(c.Tag(valueKey, []string{"b", "channel"}, takes)).To(MatchError(
 					"b.channel: channel 2 is also written by a.channel",
@@ -788,13 +801,13 @@ var _ = Describe("Read", func() {
 			It("Should take a channel that the lookup does not find", func(
 				ctx SpecContext,
 			) {
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, nil, nil))
+				c := MustSucceed(resolver.NewChecker(ctx, db, nil, nil, nil, nil))
 				Expect(c.Tag(99, []string{"a", "channel"}, takes)).To(Succeed())
 			})
 
 			It("Should reject an index channel", func(ctx SpecContext) {
 				tags := []channel.Key{timeKey}
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil))
+				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
 				err := c.Tag(timeKey, []string{"a", "channel"}, takes)
 				Expect(err).To(MatchError(validate.ErrValidation))
 				Expect(err).To(MatchError(
@@ -806,7 +819,7 @@ var _ = Describe("Read", func() {
 				ctx SpecContext,
 			) {
 				tags := []channel.Key{totalKey}
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil))
+				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
 				err := c.Tag(totalKey, []string{"a", "channel"}, takes)
 				Expect(err).To(MatchError(validate.ErrValidation))
 				Expect(err).To(MatchError(
@@ -832,7 +845,7 @@ var _ = Describe("Read", func() {
 
 			It("Should return the channel of the tag", func(ctx SpecContext) {
 				tags := []channel.Key{valueKey}
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil))
+				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
 				Expect(c.Tag(valueKey, []string{"a", "channel"}, takes)).To(Succeed())
 				Expect(c.BindTag(valueKey, []string{"a", "channel"})).
 					To(Equal(held[valueKey]))
@@ -842,7 +855,7 @@ var _ = Describe("Read", func() {
 				ctx SpecContext,
 			) {
 				tags := []channel.Key{valueKey, levelKey}
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil))
+				c := MustSucceed(resolver.NewChecker(ctx, db, nil, tags, nil, nil))
 				Expect(c.Tag(valueKey, []string{"a", "channel"}, takes)).To(Succeed())
 				Expect(c.Tag(levelKey, []string{"b", "channel"}, takes)).To(Succeed())
 				MustSucceed(c.BindTag(valueKey, []string{"a", "channel"}))
@@ -851,7 +864,7 @@ var _ = Describe("Read", func() {
 			})
 
 			It("Should reject a channel that does not exist", func(ctx SpecContext) {
-				c := MustSucceed(resolver.NewChecker(ctx, db, nil, nil, nil))
+				c := MustSucceed(resolver.NewChecker(ctx, db, nil, nil, nil, nil))
 				Expect(c.BindTag(99, []string{"a", "channel"})).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError("a.channel: channel 99 does not exist"),
@@ -866,10 +879,21 @@ var _ = Describe("Read", func() {
 		) {
 			rd := readAt(0, plant.Key, readOf(status, bind(temp, valueKey)))
 			Expect(resolver.NewChecker(
-				ctx, db, []read.Read{rd}, []channel.Key{levelKey, valueKey}, nil,
+				ctx, db, []read.Read{rd}, []channel.Key{levelKey, valueKey}, nil, nil,
 			)).Error().ToNot(HaveOccurred())
 			Expect(asked).To(HaveExactElements(ConsistOf(levelKey, valueKey)))
 		})
+
+		It("Should name the read in the error of a message that the ICD lacks",
+			func(ctx SpecContext) {
+				rd := readAt(0, plant.Key, icd.ReadMessage{Message: uuid.New()})
+				rd.Name = `topic "plant/x"`
+				Expect(check(ctx, rd)).To(MatchError(
+					`reads.0.messages.0.message: topic "plant/x": the ICD Plant does ` +
+						"not have the message",
+				))
+			},
+		)
 
 		It("Should retrieve an ICD that the given ICDs lack", func(ctx SpecContext) {
 			stored := icd.ICD{Name: "Stored", Messages: []icd.Message{status}}
@@ -878,7 +902,9 @@ var _ = Describe("Read", func() {
 			})).To(Succeed())
 			Expect(check(ctx, readAt(
 				0, stored.Key, icd.ReadMessage{Message: uuid.New()},
-			))).To(MatchError(ContainSubstring("does not exist in ICD Stored")))
+			))).To(MatchError(
+				ContainSubstring("the ICD Stored does not have the message"),
+			))
 		})
 
 		It("Should skip a read whose ICD does not exist", func(ctx SpecContext) {
@@ -903,6 +929,58 @@ var _ = Describe("Read", func() {
 			Expect(asked).To(HaveExactElements(ConsistOf(valueKey, stampKey)))
 		})
 
+		Describe("Enumerations that a write has yet to create", func() {
+			pending := enumeration.Enumeration{
+				Key:     uuid.New(),
+				Name:    "Mode",
+				Entries: []enumeration.Entry{{Key: "on", Value: 1, Name: "On"}},
+			}
+			mode := jsonField("mode", "/mode", icd.FloatJSONField{States: &icd.States{
+				Enumeration: pending.Key,
+				Words:       []icd.Word{{Text: "ON", Entry: "on"}},
+			}})
+			msg := jsonMessage("Mode", mode)
+			ic := icd.ICD{
+				Key:      uuid.New(),
+				Name:     "Pending",
+				Messages: []icd.Message{msg},
+			}
+			rd := readAt(0, ic.Key, readOf(msg, bind(mode, valueKey)))
+			// bindWith binds rd with the Checker that holds ic and enumerations.
+			bindWith := func(
+				ctx context.Context,
+				enumerations []enumeration.Enumeration,
+			) error {
+				GinkgoHelper()
+				c := MustSucceed(resolver.NewChecker(
+					ctx,
+					db,
+					[]read.Read{rd},
+					nil,
+					map[icd.Key]icd.ICD{ic.Key: ic},
+					enumerations,
+				))
+				Expect(c.Read(rd)).To(Succeed())
+				_, err := c.Bind(rd)
+				return err
+			}
+
+			It("Should hold an enumeration that a field links", func(ctx SpecContext) {
+				Expect(bindWith(ctx, []enumeration.Enumeration{pending})).To(Succeed())
+			})
+
+			It("Should refuse a field whose enumeration it does not hold", func(
+				ctx SpecContext,
+			) {
+				Expect(bindWith(ctx, nil)).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"enumeration "+pending.Key.String()+" does not exist",
+					)),
+				))
+			})
+		})
+
 		It("Should return the error of the channel lookup", func(ctx SpecContext) {
 			resolver = read.NewResolver(icdSvc, func(
 				context.Context,
@@ -912,8 +990,9 @@ var _ = Describe("Read", func() {
 				return nil, errors.New("no channels")
 			})
 			rd := readAt(0, plant.Key, readOf(status, bind(temp, valueKey)))
-			Expect(resolver.NewChecker(ctx, db, []read.Read{rd}, nil, nil)).Error().
-				To(MatchError("no channels"))
+			Expect(
+				resolver.NewChecker(ctx, db, []read.Read{rd}, nil, nil, nil),
+			).Error().To(MatchError("no channels"))
 		})
 	})
 
@@ -1016,34 +1095,5 @@ var _ = Describe("Read", func() {
 			Expect(resolver.Hash(ctx, db, &h, []read.Read{readAt(0, uuid.New())})).
 				To(MatchError(query.ErrNotFound))
 		})
-	})
-})
-
-var _ = Describe("Entries", func() {
-	It("Should give the framed read of each entry at its path", func() {
-		first, second := uuid.New(), uuid.New()
-		rm := readOf(status, bind(temp, valueKey))
-		Expect(read.Entries([]icd.ReadEntry{
-			{ICD: first},
-			{ICD: second, Messages: []icd.ReadMessage{rm}},
-		})).To(Equal([]read.Read{
-			{Path: []string{"entries", "0"}, ICD: first, Framed: true},
-			{
-				Path:     []string{"entries", "1"},
-				ICD:      second,
-				Messages: []icd.ReadMessage{rm},
-				Framed:   true,
-			},
-		}))
-	})
-
-	It("Should skip a disabled entry and keep the path of each other entry", func() {
-		first, second := uuid.New(), uuid.New()
-		Expect(read.Entries([]icd.ReadEntry{
-			{ICD: first, Disabled: true},
-			{ICD: second},
-		})).To(Equal([]read.Read{
-			{Path: []string{"entries", "1"}, ICD: second, Framed: true},
-		}))
 	})
 })

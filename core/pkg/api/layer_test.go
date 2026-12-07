@@ -12,6 +12,7 @@ package api_test
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -19,10 +20,12 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/batch"
+	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	apiopcuaserver "github.com/synnaxlabs/synnax/pkg/api/opcua/server"
 	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
@@ -53,6 +56,7 @@ import (
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/encoding/json"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	fstestutil "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -240,7 +244,7 @@ var _ = Describe("Layer", func() {
 			Exec(ctx, db)).To(MatchError(query.ErrNotFound))
 	})
 
-	It("Should rename several channels in storage in one batch", func(ctx SpecContext) {
+	It("Should rename several channels in one batch", func(ctx SpecContext) {
 		u := newUser(ctx, resource.TypeChannel)
 		keys := MustSucceed(CreateVirtual(ctx, db, svc.Channel, 2))
 		names := []string{UniqueChannelName(), UniqueChannelName()}
@@ -252,14 +256,15 @@ var _ = Describe("Layer", func() {
 				{"type": "rename", "rename": {"name": %q}}
 			]}}
 		]}`, keys[0], names[0], keys[1], names[1])))
-		stored := MustSucceed(node.Storage.TS.RetrieveChannels(
-			ctx,
-			uint32(keys[0]),
-			uint32(keys[1]),
+		var renamed []channel.Channel
+		Expect(svc.Channel.NewRetrieve().
+			Where(channel.MatchKeys(keys...)).
+			Entries(&renamed).
+			Exec(ctx, db)).To(Succeed())
+		Expect(renamed).To(ConsistOf(
+			HaveField("Name", names[0]),
+			HaveField("Name", names[1]),
 		))
-		Expect(stored).To(HaveLen(2))
-		Expect(stored[0].Name).To(Equal(names[0]))
-		Expect(stored[1].Name).To(Equal(names[1]))
 	})
 
 	It("Should rename a LabJack device in a batch", func(ctx SpecContext) {
@@ -762,7 +767,6 @@ var _ = Describe("NewLayer", func() {
 	})
 })
 
-// labelColor is the color of the labels that the specs create.
 var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}
 
 var _ = Describe("BindTo", func() {
@@ -812,6 +816,190 @@ var _ = Describe("BindTo", func() {
 			Bounds: telem.TimeRangeMax,
 		}, nil)).To(Succeed())
 		Expect(hasData()).To(BeFalse())
+	})
+
+	It("Should delete a time range of a virtual channel as a no-op", func(
+		ctx SpecContext,
+	) {
+		virtual := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float32T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &virtual)
+		})).To(Succeed())
+		Expect(post(rootToken, "/api/v1/frame/delete", apiframer.DeleteRequest{
+			Keys:   channel.Keys{virtual.Key()},
+			Bounds: telem.TimeRangeMax,
+		}, nil)).To(Succeed())
+	})
+
+	It("Should name the channels of a Cesium error that a gated route returns", func(
+		ctx SpecContext,
+	) {
+		index := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &index)
+		})).To(Succeed())
+		data := channel.Channel{
+			Name:       UniqueChannelName(),
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &data)
+		})).To(Succeed())
+		keys := channel.Keys{index.Key(), data.Key()}
+		w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
+			ControlSubject: testSubject,
+			Start:          telem.SecondTS,
+			Keys:           keys,
+		}))
+		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV[float32](1, 2, 3),
+		}))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
+		bounds := telem.SecondTS.Range(3 * telem.SecondTS)
+		Expect(post(rootToken, "/api/v1/frame/delete", apiframer.DeleteRequest{
+			Keys:   channel.Keys{index.Key()},
+			Bounds: bounds,
+		}, nil)).To(MatchError(fmt.Sprintf(
+			"channel %q: cannot delete the index on the time range %s: channel %q: "+
+				"depends on the index",
+			index.Name,
+			bounds,
+			data.Name,
+		)))
+	})
+
+	It("Should name the channel of a create whose index is not an index", func(
+		ctx SpecContext,
+	) {
+		index := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &index)
+		})).To(Succeed())
+		data := channel.Channel{
+			Name:       UniqueChannelName(),
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &data)
+		})).To(Succeed())
+		Expect(post(rootToken, "/api/v1/channel/create", apichannel.CreateRequest{
+			Channels: []apichannel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Index:    data.Key(),
+			}},
+		}, nil)).To(MatchError(fmt.Sprintf(
+			"index: channel %q: not an index",
+			data.Name,
+		)))
+	})
+
+	It("Should delete a channel whose storage the Core holds", func(ctx SpecContext) {
+		ch := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		Expect(post(rootToken, "/api/v1/channel/delete", apichannel.DeleteRequest{
+			Keys: channel.Keys{ch.Key()},
+		}, nil)).To(Succeed())
+		Expect(svc.Channel.NewRetrieve().
+			Where(channel.MatchKeys(ch.Key())).
+			Exists(ctx, db)).To(BeFalse())
+	})
+
+	It("Should name the key of a create whose index does not exist", func() {
+		missing := distchannel.NewKey(node.Identity.HostKey, 1<<19)
+		Expect(post(rootToken, "/api/v1/channel/create", apichannel.CreateRequest{
+			Channels: []apichannel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Index:    missing,
+			}},
+		}, nil)).To(MatchError(fmt.Sprintf(
+			"index: channel %d does not exist",
+			missing,
+		)))
+	})
+
+	It("Should name the channel of an error that a frame read returns", func(
+		ctx SpecContext,
+	) {
+		source := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &source)
+		})).To(Succeed())
+		calc := channel.Channel{
+			Name:       UniqueChannelName(),
+			DataType:   telem.Float64T,
+			Virtual:    true,
+			Expression: "return " + source.Name + " * 2",
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &calc)
+		})).To(Succeed())
+		status, body := readFrames(calc.Key())
+		Expect(status).To(Equal(http.StatusBadRequest))
+		Expect(decodeError(body)).To(MatchError(fmt.Sprintf(
+			"channel %q: cannot open iterator on virtual channel: unsupported: query",
+			source.Name,
+		)))
+	})
+
+	It("Should name the channel of a storage error that stops a frame read", func(
+		ctx SpecContext,
+	) {
+		index := channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.TimestampT,
+			IsIndex:  true,
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Channel.NewWriter(tx).Create(ctx, &index)
+		})).To(Succeed())
+		w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
+			Start:          telem.SecondTS,
+			Keys:           channel.Keys{index.Key()},
+			ControlSubject: testSubject,
+		}))
+		Expect(w.Write(frame.NewUnary(
+			index.Key(),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+		))).To(BeTrue())
+		Expect(w.Close()).To(Succeed())
+		faultyFS.SetOptions(fstestutil.WithFailReadAt())
+		DeferCleanup(func() { faultyFS.SetOptions() })
+		status, body := readFrames(index.Key())
+		Expect(status).To(Equal(http.StatusOK))
+		// The read fails before its first frame, so the body is only the terminator: a
+		// kind byte and a length, then the error payload.
+		Expect(len(body)).To(BeNumerically(">", 5))
+		Expect(decodeError(body[5:])).To(MatchError(SatisfyAll(
+			ContainSubstring(fmt.Sprintf("channel %q", index.Name)),
+			ContainSubstring(fstestutil.ErrFault.Error()),
+		)))
 	})
 
 	It("Should create a grant through the secret grant route", func(ctx SpecContext) {

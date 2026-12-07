@@ -222,6 +222,8 @@ func zeroFill(goName string, v resolution.ExpressionValue) (defaultFillData, boo
 		lit = "nil"
 	case resolution.ValueKindIdent, resolution.ValueKindStruct:
 		return defaultFillData{}, false
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", v.Kind))
 	}
 	return defaultFillData{GoName: goName, Expr: lit}, true
 }
@@ -398,6 +400,8 @@ func literalAssignments(
 		resolution.ValueKindInt,
 		resolution.ValueKindFloat,
 		resolution.ValueKindBool:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", v.Kind))
 	}
 	lit, ok := goLiteral(typeRef, &v, data)
 	if !ok {
@@ -611,6 +615,8 @@ func goLiteral(
 		}
 		return enumConstRef(typeRef, ev, data), true
 	case resolution.ValueKindArray, resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", v.Kind))
 	}
 	return "", false
 }
@@ -678,6 +684,8 @@ func scalarFill(
 	case resolution.ValueKindBool,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", d.Kind))
 	}
 	return defaultFillData{}, false
 }
@@ -841,13 +849,21 @@ func itemType(
 }
 
 // itemRules returns the type rules of the items of field, or nil when field is not a
-// collection.
+// collection. A Go pattern of the item type stands in for its portable one.
 func itemRules(field resolution.Field, table *resolution.Table) *validation.Rules {
 	item, _, ok := itemType(field, table)
 	if !ok {
 		return nil
 	}
-	return validation.TypeRules(validation.TypeChain(item, table))
+	chain := validation.TypeChain(item, table)
+	rules := validation.TypeRules(chain)
+	if m := validation.TypeMatches(chain, "go"); m != nil {
+		rules.Pattern, rules.PatternMessage = &m.Pattern, nil
+		if m.Message != "" {
+			rules.PatternMessage = &m.Message
+		}
+	}
+	return rules
 }
 
 // itemChecks returns the checks of the type rules of each item of a list, fixed-size
@@ -1045,10 +1061,10 @@ func goLessThanCheck(
 	}, true
 }
 
-// goPattern returns the pattern rule that field sets for Go: its @go validate pattern,
-// or else the @validate pattern of the field and its type chain.
+// goPattern returns the pattern rule that field sets for Go: the @go validate pattern
+// of the field or its type chain, or else their @validate pattern.
 func goPattern(field resolution.Field, table *resolution.Table) *validation.Match {
-	if m := validation.Matches(field.Domains, "go"); m != nil {
+	if m := validation.FieldMatches(field, table, "go"); m != nil {
 		return m
 	}
 	rules := validation.FieldRules(field, table)
@@ -1646,6 +1662,8 @@ func groupMember(f resolution.Field, data *templateData) (groupMemberData, bool)
 	case resolution.ValueKindBool,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", f.Default.Kind))
 	}
 	return groupMemberData{}, false
 }

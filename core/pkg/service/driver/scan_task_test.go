@@ -190,6 +190,7 @@ var _ = Describe("ScanTask", func() {
 	open := func(interval time.Duration) *driver.ScanTask {
 		GinkgoHelper()
 		st := MustSucceed(driver.NewScanTask(driver.DeviceScanTaskConfig{
+			Channel:            channelSvc,
 			Scanner:            scanner,
 			DB:                 db,
 			Status:             statusSvc,
@@ -201,6 +202,7 @@ var _ = Describe("ScanTask", func() {
 			CheckTimeout:       checkTimeout,
 		}))
 		DeferCleanup(func() { Expect(st.Stop()).To(Succeed()) })
+		StartRun(st.Run)
 		return st
 	}
 
@@ -248,6 +250,7 @@ var _ = Describe("ScanTask", func() {
 				res := driver.DeviceResources(deviceSvc, deviceMake, rackKey)
 				unset(&res)
 				Expect(driver.NewScanTask(driver.DeviceScanTaskConfig{
+					Channel:            channelSvc,
 					Scanner:            scanner,
 					DB:                 db,
 					Status:             statusSvc,

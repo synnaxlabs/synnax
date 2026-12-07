@@ -317,7 +317,7 @@ class Client:
         :param keys: Keeps secrets with one of these keys.
         :param search_term: Keeps the secrets whose names match, closest match first.
         :param limit: The most secrets to return.
-        :param order: The order of the secrets. Defaults to key order.
+        :param order: The order of the secrets. Defaults to no set order.
         :param after: Retrieves the secrets past this position in the order: the key of
             the last secret of the page before, and its value of the order field.
         :param include_uses: Whether to fill each secret's uses with the resource IDs of

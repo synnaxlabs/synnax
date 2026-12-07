@@ -167,9 +167,11 @@ var _ = Describe("Alignment", func() {
 							telem.Uint32T, telem.Uint64T, telem.Int8T, telem.Int16T,
 							telem.Float32T, telem.Float64T, telem.UUIDT, telem.BytesT,
 							telem.JSONT, telem.BooleanT:
+							fallthrough
+						default:
+							Fail("unexpected data type " + string(s.DataType))
+							return nil
 						}
-						Fail("unexpected data type " + string(s.DataType))
-						return nil
 					}
 					// write commits run three samples at a time, so the file size cap
 					// forces rollovers.
@@ -180,19 +182,17 @@ var _ = Describe("Alignment", func() {
 					) {
 						GinkgoHelper()
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels:       keys,
-							Start:          run.start,
-							ControlSubject: testSubject,
+							Channels: keys,
+							Clock:    idxKey,
+							Start:    run.start,
 						}))
 						for chunk := range slices.Chunk(run.stamps(), 3) {
 							s := make([]telem.Series, len(keys))
 							for i, k := range keys {
 								s[i] = series(k, chunk)
 							}
-							MustSucceed(
-								w.Write(ctx, telem.MultiFrame(keys, s)),
-							)
-							MustSucceed(w.Commit(ctx))
+							mustWrite(ctx, w, telem.MultiFrame(keys, s))
+							mustCommit(ctx, w)
 						}
 						Expect(w.Close()).To(Succeed())
 					}
@@ -211,25 +211,21 @@ var _ = Describe("Alignment", func() {
 							ctx,
 							cesium.Channel{
 								Key:      idxKey,
-								Name:     "Amundsen",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      i64Key,
-								Name:     "Scott",
 								Index:    idxKey,
 								DataType: telem.Int64T,
 							},
 							cesium.Channel{
 								Key:      i32Key,
-								Name:     "Nansen",
 								Index:    idxKey,
 								DataType: telem.Int32T,
 							},
 							cesium.Channel{
 								Key:      strKey,
-								Name:     "Peary",
 								Index:    idxKey,
 								DataType: telem.StringT,
 							},

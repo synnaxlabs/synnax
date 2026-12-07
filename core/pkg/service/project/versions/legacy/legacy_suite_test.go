@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/log"
@@ -49,7 +50,8 @@ var (
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB: db,
+			NameRules: channeltestutil.NameRules(),
+			DB:        db,
 		}))
 		panelSvc = MustOpen(panel.OpenService(ctx, panel.ServiceConfig{
 			DB: db,

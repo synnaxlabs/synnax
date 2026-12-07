@@ -19,20 +19,22 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/serial/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/holders.h"
+#include "driver/bus/receiver.h"
 #include "driver/bus/tasks.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
-#include "driver/icd/receiver.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "driver/serial/port.h"
 #include "driver/serial/ports.h"
@@ -103,15 +105,14 @@ protected:
     /// sends poll.
     void create(
         const synnax::serial::Properties &props,
-        std::optional<synnax::icd::Poll> poll = std::nullopt
+        std::optional<synnax::bus::Poll> poll = std::nullopt
     ) {
         const Lines lines;
         auto receiver = ASSERT_NIL_P(
-            icd::Receiver::create(
+            bus::Receiver::create(
                 {{.icd = lines.ic.key,
                   .messages = {lines.read},
                   .poll = std::move(poll)}},
-                {0},
                 {lines.ic},
                 lines.channels,
                 {},
@@ -171,7 +172,7 @@ TEST_F(SerialReadTask, DecodesFramedMessageIntoFrame) {
 TEST_F(SerialReadTask, SendsPollQueryOnItsRate) {
     this->create(
         this->props(),
-        synnax::icd::Poll{.query = {'?'}, .rate = x::telem::Rate(5)}
+        synnax::bus::Poll{.query = {'?'}, .rate = x::telem::Rate(5)}
     );
     ASSERT_TRUE(this->task->start("start", this->cancel));
     const x::telem::Stopwatch sw;

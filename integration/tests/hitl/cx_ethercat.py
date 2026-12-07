@@ -24,10 +24,10 @@ from tests.driver.task import (
     ReadTaskCase,
     create_channel,
     create_index,
-    delete_channels,
 )
 from tests.hitl.cx_case import CXCase
 from tests.hitl.ethercat import START_TIMEOUT, wait_for_slaves
+from tests.hitl.loopback import run_loopback
 
 EL1008 = 2
 EL2008 = 3
@@ -40,7 +40,6 @@ _WIRED = (1, 2, 3, 4, 5, 7)
 """The digital channels that connect the EL2008 to the EL1008."""
 _FULL_SCALE = 32767
 """The raw value of 10 V on the EL4002 and the EL3102."""
-_LEVEL_TIMEOUT = 5 * sy.TimeSpan.SECOND
 
 
 def _raw(volts: float) -> int:
@@ -67,20 +66,11 @@ class _Loopback(CXCase, ReadTaskCase[sy.ethercat.ReadTask]):
     """The raw values to write to the outputs, in turn."""
     tolerance: float
     """How far the mean of a frame of an input can be from its level."""
-    slaves: dict[int, sy.Device]
+    slaves: dict[int, sy.ethercat.slave.Slave]
 
-    def retrieve_device(self) -> sy.Device:
+    def create_task(self) -> sy.ethercat.ReadTask:
         self.slaves = wait_for_slaves(self.client, self.rack.key, SLAVES)
-        return self.slaves[self.input_slave]
-
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> sy.ethercat.ReadTask:
+        device = self.slaves[self.input_slave]
         idx = create_index(self.client, f"hitl_cx_{self.kind}_in_time")
         channels: list[sy.ethercat.ReadChannel] = []
         for i, (pdo_name, name) in enumerate(self.input_entries, 1):
@@ -101,9 +91,9 @@ class _Loopback(CXCase, ReadTaskCase[sy.ethercat.ReadTask]):
                 )
             )
         return sy.ethercat.ReadTask(
-            name=task_name,
-            sample_rate=sample_rate,
-            stream_rate=stream_rate,
+            name=self.task_name,
+            sample_rate=self.SAMPLE_RATE,
+            stream_rate=self.STREAM_RATE,
             channels=channels,
         )
 
@@ -112,38 +102,17 @@ class _Loopback(CXCase, ReadTaskCase[sy.ethercat.ReadTask]):
 
     def run(self) -> None:
         assert self.tsk is not None
-        inputs = self._channel_keys(self.tsk)
         write = self._create_write_task()
-        self.client.tasks.configure(write)
-        commands = [ch.cmd_channel for ch in write.config.channels]
-        cmd_index = self.client.channels.retrieve(commands[0]).index
-        try:
-            with (
-                self.tsk.run(timeout=self.COMMAND_TIMEOUT),
-                write.run(timeout=self.COMMAND_TIMEOUT),
-                self.client.open_streamer(inputs) as streamer,
-                self.client.open_writer(
-                    sy.TimeStamp.now(),
-                    [*commands, cmd_index],
-                    enable_auto_commit=True,
-                ) as writer,
-            ):
-                for levels in self.levels:
-                    self.log(f"Testing: {SLAVES[self.output_slave]} writes {levels}")
-                    writer.write(
-                        {
-                            **dict(zip(commands, levels, strict=True)),
-                            cmd_index: sy.TimeStamp.now(),
-                        }
-                    )
-                    self._wait_for_levels(streamer, inputs, levels)
-        finally:
-            # The Core refuses to delete a channel that a task uses.
-            self.client.tasks.delete(write.key)
-            delete_channels(
-                self.client,
-                commands + [ch.state_channel for ch in write.config.channels],
-            )
+        run_loopback(
+            self,
+            write,
+            write.config.channels,
+            inputs=self._channel_keys(self.tsk),
+            levels=self.levels,
+            tolerance=self.tolerance,
+            input_name=SLAVES[self.input_slave],
+            output_name=SLAVES[self.output_slave],
+        )
 
     def _create_write_task(self) -> sy.ethercat.WriteTask:
         device = self.slaves[self.output_slave]
@@ -179,28 +148,6 @@ class _Loopback(CXCase, ReadTaskCase[sy.ethercat.ReadTask]):
             name=f"{self.task_name} Write",
             state_rate=self.SAMPLE_RATE,
             channels=channels,
-        )
-
-    def _wait_for_levels(
-        self, streamer: sy.Streamer, inputs: list[int], levels: tuple[int, ...]
-    ) -> None:
-        """Reads streamer until one frame of each input averages to its level. A frame
-        that spans a change of level averages between the two, so it never matches."""
-        means: list[float] = []
-        timer = sy.Timer()
-        while timer.elapsed() < _LEVEL_TIMEOUT:
-            frame = streamer.read(timeout=_LEVEL_TIMEOUT)
-            if frame is None or any(len(frame[k]) == 0 for k in inputs):
-                continue
-            means = [float(frame[k].to_numpy().mean()) for k in inputs]
-            if all(
-                abs(mean - level) < self.tolerance
-                for mean, level in zip(means, levels, strict=True)
-            ):
-                return
-        self.fail(
-            f"{SLAVES[self.input_slave]} read {means}, not {list(levels)}, from "
-            f"{SLAVES[self.output_slave]}"
         )
 
 

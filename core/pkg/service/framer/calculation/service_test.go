@@ -20,6 +20,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -32,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/streamer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/writer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/confluence"
@@ -76,9 +78,9 @@ var _ = Describe("Calculation", Ordered, func() {
 			if channel.Virtual {
 				continue
 			}
-			toGet := i
-			if len(*indexChannels) == 1 {
-				toGet = 0
+			toGet := 0
+			if len(*indexChannels) > 1 {
+				toGet = i
 			}
 			channel.LocalIndex = (*indexChannels)[toGet].LocalKey
 			(*baseChannels)[i] = channel
@@ -135,12 +137,18 @@ var _ = Describe("Calculation", Ordered, func() {
 		statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: dist.DB,
 		}))
+		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        dist.DB,
+			NameRules: NameRules(),
+		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: dist.Channel,
 			TS:      dist.Storage.TS,
+			Framer:  dist.Framer,
 			DB:      dist.DB,
 			HostKey: dist.Identity.HostKey,
 			Status:  statusSvc,
+			Group:   groups,
 		}))
 		creator = calctestutil.Creator{DB: dist.DB, Channel: channelSvc}
 		writerSvc = MustSucceed(writer.NewService(writer.ServiceConfig{
@@ -152,6 +160,7 @@ var _ = Describe("Calculation", Ordered, func() {
 			DB:      dist.DB,
 			Channel: channelSvc,
 			Status:  statusSvc,
+			Group:   groups,
 		}))
 		c = MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
 			DB:           dist.DB,
@@ -1358,6 +1367,62 @@ var _ = Describe("Calculation", Ordered, func() {
 				Expect(st.Name).To(Equal(calc.Name))
 				Expect(st.Message).To(Equal("Failed to request calculation"))
 				Expect(st.Description).To(ContainSubstring(base.Name))
+				Expect(rm.Close()).To(Succeed())
+			},
+		)
+		Specify(
+			"Should name the channel of a Cesium channel error in a rejected request",
+			func(ctx SpecContext) {
+				base := channel.Channel{
+					Name:     UniqueChannelName(),
+					DataType: telem.Int64T,
+					Virtual:  true,
+				}
+				Expect(dist.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).Create(ctx, &base)
+				})).To(Succeed())
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Int64T,
+					Expression: fmt.Sprintf("return %s * 2", base.Name),
+				}))
+				svc := MustOpen(calculation.OpenService(ctx, calculation.ServiceConfig{
+					DB:           dist.DB,
+					Framer:       dist.Framer,
+					Writer:       writerSvc,
+					Channel:      channelSvc,
+					ChannelGraph: channelGraph,
+					Compile: func(
+						ctx context.Context,
+						db *gorp.DB,
+						cfgs ...compiler.Config,
+					) (compiler.Module, error) {
+						if cfgs[0].Channel.Key() != calc.Key() {
+							return compiler.Compile(ctx, db, cfgs...)
+						}
+						return compiler.Module{}, cesium.ChannelError{
+							Key: uint32(base.Key()),
+							Err: errors.New("storage failed"),
+						}
+					},
+				}))
+				StartRun(svc.Run)
+				rm := svc.OpenRequestManager()
+				Expect(rm.Set(ctx, channel.Keys{calc.Key()})).To(Succeed())
+				var st calculation.Status
+				Eventually(func(g Gomega) {
+					g.Expect(statusSvc.NewRetrieve[struct{}]().
+						Where(status.MatchOwners[struct{}](calc.ResourceID())).
+						Entry(&st).
+						Exec(ctx, dist.DB)).To(Succeed())
+					g.Expect(st.Message).To(Equal("Failed to request calculation"))
+					g.Expect(st.Description).To(Equal(fmt.Sprintf(
+						"failed to compile calculated channel %s: channel %q: "+
+							"storage failed",
+						calc,
+						base.Name,
+					)))
+				}).Should(Succeed())
 				Expect(rm.Close()).To(Succeed())
 			},
 		)

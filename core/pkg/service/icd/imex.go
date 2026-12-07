@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	enumerationversions "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/versions"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/encoding/msgpack"
@@ -26,6 +27,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 var _ imex.ImportExporter = (*Service)(nil)
@@ -89,12 +91,17 @@ func (s *Service) Export(
 // references to them survive. Each field links a stored enumeration: the one with the
 // key that the file gives it, when opts.Retrievable allows it and it holds each entry
 // that a word names with the same key and value, and otherwise a new copy of the
-// enumeration that the file carries. Decode returns a path-scoped validation error when
-// a field links an enumeration that the file does not carry, or two carried
-// enumerations share a key. The Write ignores opts.Parent and opts.Group: an ICD has no
-// parent and no group.
+// enumeration that the file carries. Each number and boolean field of a v0 file with
+// enum values gets a new enumeration, as at upgrade, shared with equal values of the
+// same file. Decode returns a path-scoped validation error when a field links an
+// enumeration that the file does not carry, or two carried enumerations share a key.
+// The Write ignores opts.Parent and opts.Group: an ICD has no parent and no group.
 func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
 	ic, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	old, isOld, err := versions.DecodeV0(env)
 	if err != nil {
 		return nil, err
 	}
@@ -115,11 +122,36 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 		); err != nil {
 			return resource.ID{}, err
 		}
+		if isOld {
+			if err := v1.InternStates(
+				ctx,
+				&ic,
+				old,
+				nil,
+				s.enumerations.NewWriter(tx).NewInterner().Intern,
+				s.noteImport(ic.Name),
+			); err != nil {
+				return resource.ID{}, err
+			}
+		}
 		if err := s.NewWriter(tx).Create(ctx, &ic); err != nil {
 			return resource.ID{}, err
 		}
 		return ResourceID(ic.Key), nil
 	}, nil
+}
+
+// noteImport returns the note for v1.InternStates that logs each change to a field of
+// the imported ICD named name.
+func (s *Service) noteImport(name string) func(path, change string) {
+	return func(path, change string) {
+		s.ins.L.Warn(
+			"changed an imported ICD field to states",
+			zap.String("icd", name),
+			zap.String("field", path),
+			zap.String("change", change),
+		)
+	}
 }
 
 // decodeEnumerations returns the enumerations that env carries, lifted to the current

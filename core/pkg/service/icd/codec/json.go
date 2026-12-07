@@ -335,8 +335,8 @@ var (
 )
 
 // enumsOf returns the enum labels of jf: each word of its states with the value of its
-// entry from enumerations, in word order, or else its enum values. It returns the error
-// of icd.WordValues.
+// entry from enumerations, in word order, or else the enum values of a string field. It
+// returns the error of icd.WordValues.
 func enumsOf(
 	jf icd.JSONField,
 	enumerations map[enumeration.Key]enumeration.Enumeration,
@@ -350,34 +350,13 @@ func enumsOf(
 			return xjson.NewEnum(w.Text, values[i])
 		}), nil
 	}
-	return enumValuesOf(jf), nil
-}
-
-// enumValuesOf returns the enum labels of the enum values of jf.
-func enumValuesOf(jf icd.JSONField) []xjson.Enum {
-	switch v := jf.Variant.(type) {
-	case icd.FloatJSONField:
-		return lo.Map(v.EnumValues, func(e payload.FloatEntry, _ int) xjson.Enum {
-			return xjson.NewEnum(e.Label, float64(e.Value))
-		})
-	case icd.IntegerJSONField:
-		return lo.Map(v.EnumValues, func(e payload.IntegerEntry, _ int) xjson.Enum {
-			return xjson.NewEnum(e.Label, int64(e.Value))
-		})
-	case icd.UnsignedJSONField:
-		return lo.Map(v.EnumValues, func(e payload.UnsignedEntry, _ int) xjson.Enum {
-			return xjson.NewEnum(e.Label, uint64(e.Value))
-		})
-	case icd.StringJSONField:
-		return lo.Map(v.EnumValues, func(e payload.StringEntry, _ int) xjson.Enum {
-			return xjson.NewEnum(e.Label, e.Value)
-		})
-	case icd.BooleanJSONField:
-		return lo.Map(v.EnumValues, func(e payload.BooleanEntry, _ int) xjson.Enum {
-			return xjson.NewEnum(e.Label, boolSample(e.Value))
-		})
+	v, ok := jf.Variant.(icd.StringJSONField)
+	if !ok {
+		return nil, nil
 	}
-	return nil
+	return lo.Map(v.EnumValues, func(e payload.StringEntry, _ int) xjson.Enum {
+		return xjson.NewEnum(e.Label, e.Value)
+	}), nil
 }
 
 // compile checks that the kind of f converts to its data type, then builds the decoders
@@ -431,13 +410,6 @@ func (f *jsonField) compile(v jsonVariant) error {
 		return errors.Wrap(err, "default")
 	}
 	return nil
-}
-
-func boolSample(v bool) uint8 {
-	if v {
-		return 1
-	}
-	return 0
 }
 
 // decode appends the sample of raw to dst.

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, filter } from "@synnaxlabs/x";
+import { array, type destructor } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { actions } from "@/actions";
@@ -56,41 +56,20 @@ const emptyResZ = z.object({});
 
 const filterParamsZ = retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape);
 type FilterParams = query.RequestInput<typeof filterParamsZ>;
-const requestParamsZ = filter.requestInputZ(retrieveRequestZ, filterParamsZ);
+const { requestParamsZ, retrieveParamsZ, singleQueryZ } =
+  util.createStatusRetrieveSchemas({
+    key: keyZ,
+    request: retrieveRequestZ,
+    filter: filterParamsZ,
+  });
 
 const retrieveMultiParamsZ = z.union([query.keysRequestZ(keyZ), requestParamsZ]);
 
 type OneParams = query.OneInput<typeof retrieveMultiParamsZ>;
 
-const singleRetrieveParamsZ = z
-  .strictObject({ key: keyZ, includeStatus: z.boolean().optional() })
-  .transform(({ key, includeStatus }): RetrieveRequest => ({
-    where: { key: { eq: key } },
-    includeStatus,
-  }));
-
-export type RetrieveSingleParams = z.input<typeof singleRetrieveParamsZ>;
-
-const retrieveParamsZ = z.union([singleRetrieveParamsZ, requestParamsZ]);
+export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 type RetrieveParams = RetrieveSingleParams | RetrieveRequest;
-
-type SingleQuery = { key: Key; includeStatus?: boolean };
-
-const includesStatusZ = z.object({ includeStatus: z.literal(true) });
-
-const SERVER_FIELDS = ["searchTerm", "limit", "after"] as const;
-
-/** Drops includeStatus when unset so equivalent queries hash identically. */
-const normalizeSingle = ({ key, includeStatus }: RetrieveSingleParams): SingleQuery =>
-  includeStatus === true ? { key, includeStatus: true } : { key };
-
-const singleQueryZ = z
-  .union([
-    z.strictObject({ key: keyZ, includeStatus: z.boolean().optional() }),
-    keyZ.transform((key) => ({ key })),
-  ])
-  .transform(normalizeSingle);
 
 const stripStatus = ({ status: _, ...server }: Server): Stored => server;
 
@@ -107,7 +86,7 @@ export class Client extends query.Retriever<
   Stored,
   Server,
   RetrieveSingleParams,
-  SingleQuery
+  RetrieveSingleParams
 > {
   private readonly cfg: ClientConfig;
   private readonly store: query.Table<Key, Stored>;
@@ -134,6 +113,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(
         cfg.unary,
         "/http/server/dispatch",
@@ -154,10 +134,12 @@ export class Client extends query.Retriever<
       triggers: [query.deriveTrigger(statusStore, (event) => affectedKeys(event))],
     });
     statuses.holdOwned(store, resourceID);
-    const single = cache.queries<SingleQuery, Server, Key, Server>({
+    const single = cache.queries<RetrieveSingleParams, Server, Key, Server>({
       name: "http.server",
       table: composed,
-      fetch: async (q) => [(await this.fetchSingle(q)).key],
+      fetch: async (q) => [
+        (await util.retrieveSingleWithStatus(this.store, "HTTP server", q)).key,
+      ],
       compose: (records, q) =>
         q.includeStatus === true ? records[0] : stripStatus(records[0]),
       keyOf: (q) => q.key,
@@ -174,7 +156,7 @@ export class Client extends query.Retriever<
         fetch: async (req) => (await this.fetchThrough(req)).map(stripStatus),
         matches: (d, req) => matches(d, req.where),
         serverComputed: (req) => serverComputed(req.where),
-        serverFields: SERVER_FIELDS,
+        serverFields: util.SERVER_FIELDS,
         triggers: [
           query.trigger(
             statusStore,
@@ -185,7 +167,7 @@ export class Client extends query.Retriever<
         ],
       },
       compose: (record, q) =>
-        this.compose(record, includesStatusZ.safeParse(q).success),
+        this.compose(record, util.includesStatusZ.safeParse(q).success),
       single: { schema: singleQueryZ, space: single },
     });
     this.cfg = cfg;
@@ -246,34 +228,28 @@ export class Client extends query.Retriever<
 
   /** Deletes the servers with their statuses. */
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
+      commit: async (keys) =>
         await this.cfg.unary.send(
           "/http/server/delete",
-          { keys: keysArr },
+          { keys },
           deleteReqZ,
           emptyResZ,
         ),
     });
-    drop();
   }
 
   /** Subscribes to every server set delivered to the cache. Statuses excluded. */
   onSet(handler: (server: Stored) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
-    });
+    return util.onSet(this.store, (value) => handler(value));
   }
 
   /** Subscribes to every server delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private compose(cached: Stored, includeStatus: boolean): Server {
@@ -285,36 +261,17 @@ export class Client extends query.Retriever<
   private async fetchThrough(
     req: RetrieveParams | OneParams | FilterParams,
   ): Promise<Server[]> {
-    const { store: statuses } = this.cfg.statuses;
-    return await this.store.track(
-      async (since) =>
-        await statuses.track(async (statusSince) => {
-          const { servers } = await this.cfg.unary.send(
-            "/http/server/retrieve",
-            req,
-            retrieveParamsZ,
-            retrieveResponseZ,
-          );
-          this.store.ingest(servers.map(stripStatus), { since });
-          servers.forEach(({ status: st }) => {
-            if (st != null) statuses.ingest(st, { since: statusSince });
-          });
-          return servers;
-        }),
+    return await util.fetchWithStatuses(
+      { store: this.store, statuses: this.cfg.statuses.store, strip: stripStatus },
+      async () => {
+        const { servers, seq } = await this.cfg.unary.send(
+          "/http/server/retrieve",
+          req,
+          retrieveParamsZ,
+          retrieveResponseZ,
+        );
+        return { records: servers, seq };
+      },
     );
-  }
-
-  private async fetchSingle(q: SingleQuery): Promise<Stored> {
-    // The refresh covers a cached server whose status has not synced.
-    const servers = await this.store.retrieve([q.key], {
-      refresh: q.includeStatus === true,
-    });
-    util.checkForMultipleOrNoResults(
-      "HTTP server",
-      { where: { key: { eq: q.key } } },
-      servers,
-      true,
-    );
-    return servers[0];
   }
 }

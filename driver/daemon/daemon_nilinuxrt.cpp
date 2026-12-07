@@ -12,7 +12,7 @@
 
 #include <filesystem>
 #include <fstream>
-#include <thread>
+#include <sstream>
 
 #include "absl/log/log.h"
 #include <fcntl.h>
@@ -54,10 +54,11 @@ ENV_FILE="/etc/synnax/driver.env"
 START_CMD="start -s --disable-stdin-stop"
 HEALTH_CHECK_DELAY_SECONDS=2
 
-# Store additional arguments passed to start command
+# The command, then the arguments that start and supervise pass to the Driver
+COMMAND="$1"
 ADDITIONAL_ARGS=""
 if [ "$#" -gt 1 ]; then
-    shift  # Remove the first argument (which is 'start')
+    shift
     ADDITIONAL_ARGS="$@"
 fi
 
@@ -110,16 +111,16 @@ do_start() {
     log_message "Starting daemon with command: $DAEMON $START_CMD $ADDITIONAL_ARGS" "$BLUE"
     log_message "Running as user: $(whoami)" "$BLUE"
 
-    # Use start-stop-daemon to properly manage the PID file
+    # The PID file holds the supervisor, so a stop ends the supervisor and the Driver.
     start-stop-daemon --start --background \
         --make-pidfile --pidfile $PIDFILE \
-        --startas /bin/bash -- -c "exec $DAEMON $START_CMD $ADDITIONAL_ARGS >> $LOGFILE 2>&1"
+        --startas /bin/bash -- "/etc/init.d/$NAME" supervise $ADDITIONAL_ARGS
 
     # Wait for health check period
     sleep $HEALTH_CHECK_DELAY_SECONDS
 
-    # Check if process is running
-    if [ -f "$PIDFILE" ] && kill -0 $(cat "$PIDFILE") 2>/dev/null; then
+    # The PID file holds the supervisor, which outlives a Driver that fails at once.
+    if [ -f "$PIDFILE" ] && pgrep -P "$(cat "$PIDFILE")" -x "$NAME" > /dev/null; then
         log_message "Process started successfully" "$GREEN"
         return 0
     else
@@ -142,9 +143,13 @@ do_stop() {
         return 0
     fi
     log_message "Stopping $PRETTY_NAME with PID $PID" "$BLUE"
+    GROUP=$(ps -o pgid= -p "$PID" | tr -d ' ')
 
     start-stop-daemon --stop --pidfile $PIDFILE --retry 30
     RETVAL=$?
+    # A Driver that takes longer than the timeout to stop outlives its supervisor, in
+    # the supervisor's process group.
+    [ -n "$GROUP" ] && kill -KILL -- "-$GROUP" 2>/dev/null
     if [ $RETVAL -eq 0 ]; then
         rm -f $PIDFILE
         log_message "$PRETTY_NAME stopped successfully" "$GREEN"
@@ -172,9 +177,40 @@ do_status() {
     fi
 }
 
-case "$1" in
+# Starts the Driver again 5 s after it fails, as the systemd service does on Linux, and
+# does not start it when 3 starts fall in the last 60 s. A stop ends the Driver, then
+# the loop.
+do_supervise() {
+    trap 'kill -TERM "$CHILD" 2>/dev/null; wait "$CHILD"; exit 0' TERM INT
+    STARTS=""
+    while true; do
+        $DAEMON $START_CMD $ADDITIONAL_ARGS >> $LOGFILE 2>&1 &
+        CHILD=$!
+        STARTS="$STARTS $(date +%s)"
+        wait "$CHILD"
+        CODE=$?
+        [ "$CODE" -eq 0 ] && exit 0
+        log_message "$PRETTY_NAME exited with code $CODE. Starting it in 5 s." "$YELLOW"
+        sleep 5
+        NOW=$(date +%s)
+        RECENT=""
+        for T in $STARTS; do
+            [ $((NOW - T)) -lt 60 ] && RECENT="$RECENT $T"
+        done
+        STARTS="$RECENT"
+        if [ "$(echo $STARTS | wc -w)" -ge 3 ]; then
+            log_message "$PRETTY_NAME started 3 times in 60 s. Not starting it." "$RED"
+            exit 1
+        fi
+    done
+}
+
+case "$COMMAND" in
     start)
         do_start
+        ;;
+    supervise)
+        do_supervise
         ;;
     stop)
         do_stop
@@ -246,15 +282,9 @@ x::errors::Error load_env() {
 }
 
 x::errors::Error install_service() {
-    // Check if service exists and is running
     LOG(INFO) << "checking for existing service";
     if (fs::exists(INIT_SCRIPT_PATH)) {
-        LOG(INFO) << "existing service found, stopping and removing it";
-        if (int result = system("/etc/init.d/synnax-driver stop"); result != 0)
-            LOG(WARNING) << "failed to stop existing service (may not be running)";
-        // Give it a moment to stop
-        std::this_thread::sleep_for(std::chrono::seconds(2));
-        // Uninstall the existing service
+        LOG(INFO) << "existing service found, removing it";
         if (auto err = uninstall_service()) return err;
     }
 
@@ -315,6 +345,10 @@ x::errors::Error install_service() {
 }
 
 x::errors::Error uninstall_service() {
+    // A running supervisor would start the Driver again.
+    if (fs::exists(INIT_SCRIPT_PATH) &&
+        system((INIT_SCRIPT_PATH + " stop").c_str()) != 0)
+        LOG(WARNING) << "failed to stop the service (may not be running)";
     LOG(INFO) << "Removing service";
     if (int result = system("update-rc.d -f synnax-driver remove"); result != 0)
         LOG(
@@ -372,6 +406,23 @@ int run(const Config &config) {
     return code;
 }
 
+namespace {
+/// @brief returns the parent of pid, or 0 when /proc does not hold it.
+pid_t parent_pid(const pid_t pid) {
+    std::ifstream file("/proc/" + std::to_string(pid) + "/stat");
+    std::string line;
+    if (!std::getline(file, line)) return 0;
+    // The process name, in parentheses, can hold spaces and parentheses.
+    const auto name_end = line.rfind(')');
+    if (name_end == std::string::npos) return 0;
+    std::istringstream fields(line.substr(name_end + 1));
+    char state = 0;
+    pid_t parent = 0;
+    fields >> state >> parent;
+    return parent;
+}
+}
+
 x::errors::Error check_stranded_processes() {
     // Get current process PID, so we don't kill ourselves.
     pid_t current_pid = getpid();
@@ -399,8 +450,10 @@ x::errors::Error check_stranded_processes() {
     // Kill stranded processes
     bool found_stranded = false;
     for (pid_t pid: pids) {
-        if (pid != official_pid && pid != current_pid) {
-            LOG(WARNING) << "found stranded driver process with PID: " << pid;
+        // The PID file holds the supervisor, which runs the Driver of the service.
+        const bool supervised = official_pid != 0 && parent_pid(pid) == official_pid;
+        if (pid != official_pid && pid != current_pid && !supervised) {
+            LOG(WARNING) << "found stranded Driver process with PID: " << pid;
             found_stranded = true;
             if (kill(pid, SIGTERM) != 0) {
                 LOG(WARNING) << "failed to terminate process " << pid << ": "

@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	resourcepb "github.com/synnaxlabs/synnax/pkg/service/resource/pb"
 	"github.com/synnaxlabs/x/defaults"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
@@ -462,6 +463,13 @@ func ICDToPB(r icd.ICD) (*ICD, error) {
 			return nil, err
 		}
 	}
+	if r.Uses != nil {
+		vals, err := resourcepb.IDSToPB(r.Uses)
+		if err != nil {
+			return nil, err
+		}
+		pb.Uses = &ResourceIdList{Values: vals}
+	}
 	return pb, nil
 }
 
@@ -491,6 +499,13 @@ func ICDFromPB(pb *ICD) (icd.ICD, error) {
 			return icd.ICD{}, err
 		}
 		r.Framing = &val
+	}
+	if pb.Uses != nil {
+		vals, err := resourcepb.IDSFromPB(pb.Uses.Values)
+		if err != nil {
+			return icd.ICD{}, err
+		}
+		r.Uses = xpb.ListValues(vals)
 	}
 	defaults.FillGroups(&r)
 	return r, nil
@@ -1438,13 +1453,7 @@ func RandomUUIDDefaultsFromPB(pbs []*UUIDDefaultRandomPayload) ([]icd.RandomUUID
 
 // FloatJSONFieldToPB converts FloatJSONField to JSONFieldFloatPayload.
 func FloatJSONFieldToPB(r icd.FloatJSONField) (*JSONFieldFloatPayload, error) {
-	enumValuesVal, err := payloadpb.FloatEntriesToPB(r.EnumValues)
-	if err != nil {
-		return nil, err
-	}
-	pb := &JSONFieldFloatPayload{
-		EnumValues: enumValuesVal,
-	}
+	pb := &JSONFieldFloatPayload{}
 	if r.States != nil {
 		var err error
 		pb.States, err = StatesToPB(*r.States)
@@ -1464,11 +1473,6 @@ func FloatJSONFieldFromPB(pb *JSONFieldFloatPayload) (icd.FloatJSONField, error)
 	var r icd.FloatJSONField
 	if pb == nil {
 		return r, nil
-	}
-	var err error
-	r.EnumValues, err = payloadpb.FloatEntriesFromPB(pb.EnumValues)
-	if err != nil {
-		return icd.FloatJSONField{}, err
 	}
 	if pb.States != nil {
 		val, err := StatesFromPB(pb.States)
@@ -1512,13 +1516,7 @@ func FloatJSONFieldsFromPB(pbs []*JSONFieldFloatPayload) ([]icd.FloatJSONField, 
 
 // IntegerJSONFieldToPB converts IntegerJSONField to JSONFieldIntegerPayload.
 func IntegerJSONFieldToPB(r icd.IntegerJSONField) (*JSONFieldIntegerPayload, error) {
-	enumValuesVal, err := payloadpb.IntegerEntriesToPB(r.EnumValues)
-	if err != nil {
-		return nil, err
-	}
-	pb := &JSONFieldIntegerPayload{
-		EnumValues: enumValuesVal,
-	}
+	pb := &JSONFieldIntegerPayload{}
 	if r.States != nil {
 		var err error
 		pb.States, err = StatesToPB(*r.States)
@@ -1538,11 +1536,6 @@ func IntegerJSONFieldFromPB(pb *JSONFieldIntegerPayload) (icd.IntegerJSONField, 
 	var r icd.IntegerJSONField
 	if pb == nil {
 		return r, nil
-	}
-	var err error
-	r.EnumValues, err = payloadpb.IntegerEntriesFromPB(pb.EnumValues)
-	if err != nil {
-		return icd.IntegerJSONField{}, err
 	}
 	if pb.States != nil {
 		val, err := StatesFromPB(pb.States)
@@ -1586,13 +1579,7 @@ func IntegerJSONFieldsFromPB(pbs []*JSONFieldIntegerPayload) ([]icd.IntegerJSONF
 
 // UnsignedJSONFieldToPB converts UnsignedJSONField to JSONFieldUnsignedPayload.
 func UnsignedJSONFieldToPB(r icd.UnsignedJSONField) (*JSONFieldUnsignedPayload, error) {
-	enumValuesVal, err := payloadpb.UnsignedEntriesToPB(r.EnumValues)
-	if err != nil {
-		return nil, err
-	}
-	pb := &JSONFieldUnsignedPayload{
-		EnumValues: enumValuesVal,
-	}
+	pb := &JSONFieldUnsignedPayload{}
 	if r.States != nil {
 		var err error
 		pb.States, err = StatesToPB(*r.States)
@@ -1612,11 +1599,6 @@ func UnsignedJSONFieldFromPB(pb *JSONFieldUnsignedPayload) (icd.UnsignedJSONFiel
 	var r icd.UnsignedJSONField
 	if pb == nil {
 		return r, nil
-	}
-	var err error
-	r.EnumValues, err = payloadpb.UnsignedEntriesFromPB(pb.EnumValues)
-	if err != nil {
-		return icd.UnsignedJSONField{}, err
 	}
 	if pb.States != nil {
 		val, err := StatesFromPB(pb.States)
@@ -1718,13 +1700,7 @@ func StringJSONFieldsFromPB(pbs []*JSONFieldStringPayload) ([]icd.StringJSONFiel
 
 // BooleanJSONFieldToPB converts BooleanJSONField to JSONFieldBooleanPayload.
 func BooleanJSONFieldToPB(r icd.BooleanJSONField) (*JSONFieldBooleanPayload, error) {
-	enumValuesVal, err := payloadpb.BooleanEntriesToPB(r.EnumValues)
-	if err != nil {
-		return nil, err
-	}
-	pb := &JSONFieldBooleanPayload{
-		EnumValues: enumValuesVal,
-	}
+	pb := &JSONFieldBooleanPayload{}
 	if r.States != nil {
 		var err error
 		pb.States, err = StatesToPB(*r.States)
@@ -1743,11 +1719,6 @@ func BooleanJSONFieldFromPB(pb *JSONFieldBooleanPayload) (icd.BooleanJSONField, 
 	var r icd.BooleanJSONField
 	if pb == nil {
 		return r, nil
-	}
-	var err error
-	r.EnumValues, err = payloadpb.BooleanEntriesFromPB(pb.EnumValues)
-	if err != nil {
-		return icd.BooleanJSONField{}, err
 	}
 	if pb.States != nil {
 		val, err := StatesFromPB(pb.States)

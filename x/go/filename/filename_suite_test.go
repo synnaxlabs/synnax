@@ -18,7 +18,7 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-func TestFileName(t *testing.T) {
+func TestFilename(t *testing.T) {
 	RegisterFailHandler(Fail)
 	msgpack.RegisterUUID()
 	RunSpecs(t, "File Name Suite", SuiteConfig())

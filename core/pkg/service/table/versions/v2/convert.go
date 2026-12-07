@@ -208,7 +208,7 @@ var legacyWeights = map[string]float64{
 // cells map legacy x-location alignments and named font weights onto their typed
 // counterparts.
 func extractLegacyArgs(cfg map[string]any) {
-	variant, _ := cfg["variant"].(string)
+	variant := variantOf(cfg)
 	switch variant {
 	case "value":
 		if ch, ok := segProp(cfg["telem"], "valueStream", "channel"); ok {
@@ -310,11 +310,19 @@ var colorRenames = map[string]map[string]string{
 // renameColors rewrites a cell's legacy color fields to the names of the parts they
 // paint, in place on the normalized wire map.
 func renameColors(cfg map[string]any) {
-	variant, _ := cfg["variant"].(string)
+	variant := variantOf(cfg)
 	for from, to := range colorRenames[variant] {
 		if val, ok := cfg[from]; ok {
 			delete(cfg, from)
 			cfg[to] = val
 		}
 	}
+}
+
+// variantOf returns the variant of a cell config, or the empty string when it has none.
+func variantOf(cfg map[string]any) string {
+	if variant, ok := cfg["variant"].(string); ok {
+		return variant
+	}
+	return ""
 }

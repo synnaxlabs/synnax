@@ -183,12 +183,12 @@ var _ = Describe("Text corpus", func() {
 			} {
 				key := v1.Channel{Leaseholder: 1, LocalKey: v1.LocalKey(i + 1)}.Key()
 				channels[key] = v1.TextChannel{Name: r[1], DataType: telem.Float64T}
-				Expect(resource.StageRename(
+				Expect(v1.StageRename(
 					ctx,
 					db,
 					resource.ID{Type: resource.TypeChannel, Key: key.String()},
 					r[0],
-					resource.ReasonSeparator,
+					v1.ReasonSeparator,
 				)).To(Succeed())
 			}
 			renames := MustSucceed(v1.TextRename(db, channels))

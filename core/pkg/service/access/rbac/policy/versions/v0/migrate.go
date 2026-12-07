@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 format of a policy, which names its subjects.
+// Its migration saves the legacy user permissions for the RBAC migrations and deletes
+// the legacy policies.
 package v0
 
 import (

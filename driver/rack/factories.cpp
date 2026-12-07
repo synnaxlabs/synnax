@@ -12,12 +12,14 @@
 #include "x/cpp/os/os.h"
 
 #ifndef SYNNAX_NILINUXRT
+#include "driver/labjack/labjack.h"
 #include "driver/modbus/modbus.h"
 #endif
 #include "driver/arc/arc.h"
 #include "driver/ethercat/ethercat.h"
 #include "driver/file/file.h"
 #include "driver/http/http.h"
+#include "driver/labjack/names.h"
 #include "driver/modbus/names.h"
 #include "driver/rack/factories.h"
 #include "driver/rack/rack.h"
@@ -66,10 +68,24 @@ std::string mismatch_message(const std::string &core_version) {
 }
 
 /// @brief adds the rack status, which reports an error when the Core runs another
-/// minor.
+/// minor or the outbox failed to open.
 void configure_state(const Config &config, FactoryList &factories) {
+    if (!config.incompatible_core_version && config.outbox_err) {
+        factories.push_back(
+            std::make_unique<status::Factory>(status::Health{
+                .variant = synnax::status::VARIANT_ERROR,
+                .message = OUTBOX_FAILURE_MSG,
+                .description =
+                    config.outbox_err.data() +
+                    " Until then, Arc tasks that set statuses fail to start.",
+            })
+        );
+        return;
+    }
     if (!config.incompatible_core_version) {
-        factories.push_back(std::make_unique<status::Factory>());
+        factories.push_back(
+            std::make_unique<status::Factory>(status::Health{}, config.outbox_alert)
+        );
         return;
     }
     const auto message = mismatch_message(*config.incompatible_core_version);
@@ -109,10 +125,27 @@ void configure_modbus(const Config &, FactoryList &factories) {
         )
     );
 }
+
+void configure_labjack(const Config &, FactoryList &factories) {
+    factories.push_back(
+        std::make_unique<UnavailableFactory>(
+            labjack::INTEGRATION_NAME,
+            "LabJack tasks do not run on NI Linux Real-Time. Connect the device from a "
+            "Driver on Windows, macOS, or Linux.",
+            labjack::SCAN_TASK_TYPE
+        )
+    );
+}
 #else
 void configure_modbus(const Config &config, FactoryList &factories) {
     configure_integration(config, factories, modbus::INTEGRATION_NAME, []() {
         return std::make_unique<modbus::Factory>();
+    });
+}
+
+void configure_labjack(const Config &config, FactoryList &factories) {
+    configure_integration(config, factories, labjack::INTEGRATION_NAME, [&config]() {
+        return labjack::Factory::create(config.timing);
     });
 }
 #endif
@@ -122,9 +155,14 @@ void configure_arc(
     FactoryList &factories,
     const std::shared_ptr<x::thread::rt::Manager> &rt_manager
 ) {
-    configure_integration(config, factories, arc::INTEGRATION_NAME, [&rt_manager]() {
-        return std::make_unique<arc::Factory>(rt_manager);
-    });
+    configure_integration(
+        config,
+        factories,
+        arc::INTEGRATION_NAME,
+        [&config, &rt_manager]() {
+            return std::make_unique<arc::Factory>(rt_manager, config.arc);
+        }
+    );
 }
 
 void configure_ethercat(

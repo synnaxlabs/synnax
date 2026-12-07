@@ -27,14 +27,15 @@
 #include "x/cpp/http/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/net/json.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/payload/json.gen.h"
+#include "x/cpp/telem/time_span.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::http::server {
 
 inline BaseResponse BaseResponse::parse(x::json::Parser parser) {
     return BaseResponse{
-        .pointer = parser.field<std::string>("pointer"),
+        .pointer = parser.field<::x::payload::Pointer>("pointer"),
     };
 }
 
@@ -47,7 +48,7 @@ inline x::json::json BaseResponse::to_json() const {
 inline HealthCheck HealthCheck::parse(x::json::Parser parser) {
     return HealthCheck{
         .method = parser.field<std::string>("method", "GET"),
-        .path = parser.field<std::string>("path", ""),
+        .path = parser.field<::x::http::Path>("path", ""),
         .headers = parser.field<std::vector<::x::http::Header>>(
             "headers",
             std::vector<::x::http::Header>{}
@@ -79,7 +80,7 @@ inline x::json::json HealthCheck::to_json() const {
 inline Request Request::parse(x::json::Parser parser) {
     return Request{
         .method = parser.field<std::string>("method", "POST"),
-        .path = parser.field<std::string>("path", ""),
+        .path = parser.field<::x::http::Path>("path", ""),
         .query = parser.field<std::vector<::x::http::QueryParam>>(
             "query",
             std::vector<::x::http::QueryParam>{}
@@ -98,7 +99,7 @@ inline x::json::json Request::to_json() const {
 inline ReadRequest ReadRequest::parse(x::json::Parser parser) {
     return ReadRequest{
         .method = parser.field<std::string>("method", "GET"),
-        .path = parser.field<std::string>("path", ""),
+        .path = parser.field<::x::http::Path>("path", ""),
         .query = parser.field<std::vector<::x::http::QueryParam>>(
             "query",
             std::vector<::x::http::QueryParam>{}
@@ -118,7 +119,7 @@ inline Read Read::parse(x::json::Parser parser) {
     return Read{
         .key = parser.field<std::string>("key", x::uuid::create().to_string()),
         .request = parser.field<ReadRequest>("request"),
-        .pointer = parser.field<std::string>("pointer", ""),
+        .pointer = parser.field<::x::payload::Pointer>("pointer", ""),
         .index = parser.required_field<::synnax::channel::Key>("index"),
         .channel = parser.required_field<::synnax::channel::Key>("channel"),
     };
@@ -173,7 +174,8 @@ inline Server Server::parse(x::json::Parser parser) {
         .name = parser.required_field<std::string>("name"),
         .transport = parser.has("transport")
                        ? ::synnax::tls::parse_transport(parser.child("transport"))
-                       : ::synnax::tls::Transport{::synnax::tls::TLSTransport{}},
+                       : ::synnax::tls::Transport{std::in_place_type<
+                             ::synnax::tls::TLSTransport>},
         .address = parser.field<::x::net::Address>("address"),
         .base_path = parser.field<std::string>("base_path", ""),
         .timeout = parser.field<::x::telem::TimeSpan>(
@@ -185,7 +187,7 @@ inline Server Server::parse(x::json::Parser parser) {
             6
         ),
         .auth = parser.has("auth") ? parse_auth(parser.child("auth"))
-                                   : Auth{NoneAuth{}},
+                                   : Auth{std::in_place_type<NoneAuth>},
         .health_check = parser.field<HealthCheck>("health_check", HealthCheck{}),
         .reads = parser.field<std::vector<Read>>("reads", std::vector<Read>{}),
         .writes = parser.field<std::vector<Write>>("writes", std::vector<Write>{}),
@@ -335,12 +337,14 @@ inline x::json::json RetrieveRequest::to_json() const {
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
         .servers = parser.field<std::vector<Server>>("servers", std::vector<Server>{}),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["servers"] = x::json::to_array(this->servers);
+    j["seq"] = this->seq;
     return j;
 }
 

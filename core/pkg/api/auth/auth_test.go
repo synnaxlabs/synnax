@@ -135,7 +135,7 @@ var _ = Describe("Middleware", func() {
 	BeforeEach(func(ctx SpecContext) {
 		mw = apiauth.Middleware(authSvc)
 		_, token = MustSucceed2(
-			authSvc.Login(ctx, passwordProof(creds.Username, creds.Password)),
+			authSvc.LogIn(ctx, passwordProof(creds.Username, creds.Password)),
 		)
 	})
 	withToken := func(ctx context.Context, variant freighter.Variant) freighter.Context {
@@ -201,7 +201,9 @@ var _ = Describe("Middleware", func() {
 			errs <- err
 		}()
 		Consistently(errs).ShouldNot(Receive())
-		Expect(authSvc.Logout(ctx, key)).To(Succeed())
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return authSvc.NewWriter(tx).Delete(ctx, key)
+		})).To(Succeed())
 		Eventually(errs).Should(Receive(MatchError(auth.ErrSessionEnded)))
 		Expect(oCtx).To(BeZero())
 	})

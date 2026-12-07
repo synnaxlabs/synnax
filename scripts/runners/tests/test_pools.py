@@ -24,6 +24,7 @@ from pools import (
 from publisher import Publisher
 
 BUILD = {"self-hosted", "ubuntu-build-bot"}
+CPP = {"self-hosted", "ubuntu-cpp-bot"}
 MAC = {"self-hosted", "macos-build-bot"}
 
 
@@ -34,6 +35,9 @@ class TestPools:
         assert pool_of(BUILD | {"Linux"}) == "ubuntu-build-bot"
         assert pool_of({"self-hosted", "Linux"}) is None
 
+    def test_should_map_the_cpp_pool_apart_from_the_build_pool(self) -> None:
+        assert pool_of(CPP | {"Linux"}) == "ubuntu-cpp-bot"
+
     def test_should_map_an_unscaled_pool(self) -> None:
         assert pool_of(MAC) == "macos-build-bot"
 
@@ -43,13 +47,14 @@ class TestPoolChannels:
 
     def test_should_name_the_counts_of_every_pool_and_the_total(self) -> None:
         names = count_channels()
-        assert len(names) == 30
+        assert len(names) == 35
         assert "runner_macos_build_queued" in names
+        assert "runner_ubuntu_cpp_queued" in names
         assert "runner_total_busy" in names
 
     def test_should_name_the_wait_of_every_pool_and_the_total(self) -> None:
         names = wait_channels()
-        assert len(names) == 6
+        assert len(names) == 7
         assert "runner_win_test_queue_wait" in names
         assert "runner_total_queue_wait" in names
 

@@ -20,7 +20,7 @@
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/http/types.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/rate.h"
 
 namespace synnax::http {
 
@@ -39,7 +39,7 @@ struct ReadEndpoint {
     /// @brief method is the HTTP method used to poll the endpoint.
     std::string method = ::x::http::METHOD_GET;
     /// @brief path is the URL path appended to the device's base URL.
-    std::string path = "";
+    ::x::http::Path path = "";
     /// @brief headers contains additional headers merged into the request.
     std::vector<::x::http::Header> headers;
     /// @brief query_params contains query parameters appended to the request URL.
@@ -65,7 +65,7 @@ struct WriteEndpoint {
     /// @brief method is the HTTP method used to send the request.
     std::string method = ::x::http::METHOD_POST;
     /// @brief path is the URL path appended to the device's base URL.
-    std::string path = "";
+    ::x::http::Path path = "";
     /// @brief headers contains additional headers merged into the request.
     std::vector<::x::http::Header> headers;
     /// @brief query_params contains query parameters appended to the request URL.

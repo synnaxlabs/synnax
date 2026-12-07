@@ -56,8 +56,8 @@ func PasswordMigration(secrets *secret.Service) gorp.Migration {
 			dev device.Device,
 			conn map[string]any,
 		) (bool, error) {
-			password, _ := conn["password"].(string)
-			if password == "" {
+			password, ok := conn["password"].(string)
+			if !ok || password == "" {
 				return false, nil
 			}
 			s := secret.Secret{Variant: secret.StoredSecret{

@@ -34,7 +34,7 @@ export type RangeLayout = z.infer<typeof rangeLayoutZ>;
 
 /** Order is a sort of views. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -139,7 +139,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the views that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the views. An absent order sorts them by key. */
+  /** order sorts the views. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the views strictly past this position in their order. */
   after: cursorZ.optional(),
@@ -153,6 +153,11 @@ export type New = z.input<typeof viewZ>;
 export const retrieveResponseZ = z.object({
   /** views are the views the request selects. */
   views: viewZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

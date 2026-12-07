@@ -49,6 +49,24 @@ def write(client: sy.Synnax, ch: sy.Channel, data: list[float]) -> None:
         w.write({ch.key: data})
 
 
+SAMPLES = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+
+
+def assert_streams(
+    s: sy.Streamer,
+    w: sy.Writer,
+    key: sy.channel.Key,
+    data: Any,
+    expected: Any = None,
+) -> None:
+    """Writes data and asserts the streamer reads expected, or data when expected is
+    None."""
+    w.write(pd.DataFrame({key: data}))
+    frame = s.read(timeout=1)
+    assert frame is not None
+    assert np.array_equal(frame[key], data if expected is None else expected)
+
+
 def read_while_writing(
     client: sy.Synnax, s: sy.Streamer, ch: sy.Channel
 ) -> sy.Frame | None:
@@ -158,10 +176,7 @@ class TestStreamer:
                 group=42,
             ) as w:
                 data = np.random.rand(10).astype(np.float64)
-                w.write(pd.DataFrame({virtual_channel.key: data}))
-                frame = s.read(timeout=1)
-                assert frame is not None
-                assert np.array_equal(frame[virtual_channel.key], data)
+                assert_streams(s, w, virtual_channel.key, data)
 
     def test_exclude_groups_zero_group_always_delivered(
         self, virtual_channel: sy.Channel, client: sy.Synnax
@@ -174,15 +189,12 @@ class TestStreamer:
                 virtual_channel.key,
             ) as w:
                 data = np.random.rand(10).astype(np.float64)
-                w.write(pd.DataFrame({virtual_channel.key: data}))
-                frame = s.read(timeout=1)
-                assert frame is not None
-                assert np.array_equal(frame[virtual_channel.key], data)
+                assert_streams(s, w, virtual_channel.key, data)
 
     def test_open_streamer_no_channels(self, client: sy.Synnax) -> None:
         """Should not throw an exception when a streamer is opened with no channels"""
-        with client.open_streamer([]):
-            pass
+        with client.open_streamer([]) as s:
+            assert s.read(timeout=0.1) is None
 
     def test_open_streamer_channel_not_found(self, client: sy.Synnax) -> None:
         """Should throw an exception when a streamer is opened with an unknown
@@ -205,10 +217,7 @@ class TestStreamer:
             s.update_channels([virtual_channel.key])
             with client.open_writer(sy.TimeStamp.now(), virtual_channel.key) as w:
                 data = np.random.rand(1).astype(np.float64)
-                w.write(pd.DataFrame({virtual_channel.key: data}))
-                frame = s.read(timeout=1)
-                assert frame is not None
-                assert np.array_equal(frame[virtual_channel.key], data)
+                assert_streams(s, w, virtual_channel.key, data)
 
     def test_update_same_channels(
         self, virtual_channel: sy.Channel, client: sy.Synnax
@@ -285,39 +294,28 @@ class TestStreamer:
             assert f is None
             assert 0.1 <= elapsed < 1
 
-    def test_downsample(self, virtual_channel: sy.Channel, client: sy.Synnax) -> None:
-        """Should correctly stream data for a channel"""
-        with client.open_streamer(virtual_channel.key, downsample_factor=1) as s:
+    @pytest.mark.parametrize(
+        ("downsample_factor", "expected"),
+        [
+            (1, SAMPLES),
+            (2, [1.0, 3.0, 5.0, 7.0, 9.0]),
+            (10, [1.0]),
+            (20, [1.0]),
+        ],
+    )
+    def test_downsample(
+        self,
+        downsample_factor: int,
+        expected: list[float],
+        virtual_channel: sy.Channel,
+        client: sy.Synnax,
+    ) -> None:
+        """Should keep every downsample_factor-th sample of a written frame"""
+        with client.open_streamer(
+            virtual_channel.key, downsample_factor=downsample_factor
+        ) as s:
             with client.open_writer(sy.TimeStamp.now(), virtual_channel.key) as w:
-                data = np.random.rand(10).astype(np.float64)
-                w.write(pd.DataFrame({virtual_channel.key: data}))
-                frame = s.read(timeout=1)
-                assert frame is not None
-                assert np.array_equal(frame[virtual_channel.key], data)
-        with client.open_streamer(virtual_channel.key, downsample_factor=2) as s:
-            with client.open_writer(sy.TimeStamp.now(), virtual_channel.key) as w:
-                samples = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
-                expect = [1.0, 3.0, 5.0, 7.0, 9.0]
-                w.write(pd.DataFrame({virtual_channel.key: samples}))
-                frame = s.read(timeout=1)
-                assert frame is not None
-                assert np.array_equal(frame[virtual_channel.key], expect)
-        with client.open_streamer(virtual_channel.key, downsample_factor=10) as s:
-            with client.open_writer(sy.TimeStamp.now(), virtual_channel.key) as w:
-                samples = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
-                expect = [1.0]
-                w.write(pd.DataFrame({virtual_channel.key: samples}))
-                frame = s.read(timeout=1)
-                assert frame is not None
-                assert np.array_equal(frame[virtual_channel.key], expect)
-        with client.open_streamer(virtual_channel.key, downsample_factor=20) as s:
-            with client.open_writer(sy.TimeStamp.now(), virtual_channel.key) as w:
-                samples = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
-                expect = [1.0]
-                w.write(pd.DataFrame({virtual_channel.key: samples}))
-                frame = s.read(timeout=1)
-                assert frame is not None
-                assert np.array_equal(frame[virtual_channel.key], expect)
+                assert_streams(s, w, virtual_channel.key, SAMPLES, expected)
 
     @staticmethod
     def _count_frames(
@@ -416,7 +414,7 @@ class TestAsyncStreamer:
     @pytest.mark.parametrize(
         ("downsample_factor", "expected"),
         [
-            (1, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]),
+            (1, SAMPLES),
             (2, [1.0, 3.0, 5.0, 7.0, 9.0]),
             (10, [1.0]),
             (20, [1.0]),
@@ -430,12 +428,11 @@ class TestAsyncStreamer:
         client: sy.Synnax,
     ) -> None:
         """Should downsample a streamed frame by the given factor."""
-        data = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
         with client.open_writer(sy.TimeStamp.now(), virtual_channel.key) as w:
             async with await client.open_async_streamer(
                 virtual_channel.key, downsample_factor=downsample_factor
             ) as s:
-                w.write(pd.DataFrame({virtual_channel.key: data}))
+                w.write(pd.DataFrame({virtual_channel.key: SAMPLES}))
                 async with asyncio.timeout(READ_TIMEOUT):
                     frame = await s.read()
                 assert np.array_equal(frame[virtual_channel.key], expected)
@@ -461,7 +458,8 @@ class TestAsyncStreamerClose:
         write(client, virtual_channel, [1])
         write(client, virtual_channel, [2])
         async with asyncio.timeout(READ_TIMEOUT):
-            await s.read()
+            frame = await s.read()
+        assert list(frame[virtual_channel.key]) == [1]
         await asyncio.sleep(0.1)
         await s.close()
 

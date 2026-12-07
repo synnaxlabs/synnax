@@ -16,7 +16,6 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
-	"github.com/synnaxlabs/gorp/migrate"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/set"
@@ -164,6 +163,3 @@ func migrateReadBinding(old v0.ReadBinding, _ int) ReadBinding {
 	}
 	return b
 }
-
-// Migration lifts stored ICDs from v0 to v1.
-var Migration = migrate.NewInstrumentedEntry("v63_message_cycle_time", migrateStored)

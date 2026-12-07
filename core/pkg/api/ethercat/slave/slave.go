@@ -118,7 +118,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.cfg.Slave.NewRetrieve().Entries(&res.Slaves))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -140,24 +140,6 @@ func (s *Service) Retrieve(
 		res.Slaves[i].Status = st
 	}
 	return res, nil
-}
-
-// UpdateRequest names a slave and the one field group to write to it.
-type UpdateRequest struct {
-	// Update is the field group to write.
-	Update slave.Update `json:"update" msgpack:"update"`
-	// Key selects the slave to update.
-	Key slave.Key `json:"key" msgpack:"key"`
-}
-
-// Update writes one field group to a slave and keeps the other as stored. It returns a
-// validation error when the request carries no group.
-func (s *Service) Update(
-	ctx context.Context,
-	tx gorp.Tx,
-	req UpdateRequest,
-) (struct{}, error) {
-	return struct{}{}, s.cfg.Slave.NewWriter(tx).ApplyUpdate(ctx, req.Key, req.Update)
 }
 
 // DispatchRequest carries an action sequence to apply to one slave. DispatchKey is a

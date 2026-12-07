@@ -83,7 +83,7 @@ func (u *UnaryServer[RQ, RQT, RS, RST]) BindTo(reg grpc.ServiceRegistrar) {
 	reg.RegisterService(u.ServiceDesc, u)
 }
 
-// Send implements the freighter.Transport interface.
+// Send implements freighter.UnaryClient.
 func (u *UnaryClient[RQ, RQT, RS, RST]) Send(
 	ctx context.Context,
 	target address.Address,

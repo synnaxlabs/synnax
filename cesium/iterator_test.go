@@ -11,7 +11,6 @@ package cesium_test
 
 import (
 	"context"
-	"fmt"
 	"slices"
 	"strconv"
 	"sync/atomic"
@@ -22,12 +21,10 @@ import (
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/resource"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	xerrors "github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
@@ -60,25 +57,21 @@ var _ = Describe("Iterator Behavior", func() {
 						GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
 					index1 = cesium.Channel{
 						Key:      index1Key,
-						Name:     "Magellan",
 						IsIndex:  true,
 						DataType: telem.TimestampT,
 					}
 					data1 = cesium.Channel{
 						Key:      data1Key,
-						Name:     "Columbus",
 						Index:    index1Key,
 						DataType: telem.Uint16T,
 					}
 					index2 = cesium.Channel{
 						Key:      index2Key,
-						Name:     "DaGama",
 						IsIndex:  true,
 						DataType: telem.TimestampT,
 					}
 					data2 = cesium.Channel{
 						Key:      data2Key,
-						Name:     "Vespucci",
 						Index:    index2Key,
 						DataType: telem.Uint16T,
 					}
@@ -86,35 +79,35 @@ var _ = Describe("Iterator Behavior", func() {
 					Expect(
 						db.CreateChannel(ctx, index1, data1, index2, data2),
 					).To(Succeed())
-					Expect(db.Write(ctx, 0, telem.MultiFrame(
+					Expect(write(ctx, db, 0, telem.MultiFrame(
 						[]cesium.ChannelKey{index1Key, data1Key},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(0, 1, 2),
 							telem.NewSeriesV[uint16](10, 11, 12),
 						},
 					))).To(Succeed())
-					Expect(db.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+					Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{index1Key, data1Key},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(10, 12, 15),
 							telem.NewSeriesV[uint16](20, 22, 25),
 						},
 					))).To(Succeed())
-					Expect(db.Write(ctx, 4*telem.SecondTS, telem.MultiFrame(
+					Expect(write(ctx, db, 4*telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{index1Key, data1Key},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(4, 7, 9),
 							telem.NewSeriesV[uint16](14, 17, 19),
 						},
 					))).To(Succeed())
-					Expect(db.Write(ctx, 2*telem.SecondTS, telem.MultiFrame(
+					Expect(write(ctx, db, 2*telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{index2Key, data2Key},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(2, 3, 6, 8),
 							telem.NewSeriesV[uint16](2, 3, 6, 8),
 						},
 					))).To(Succeed())
-					Expect(db.Write(ctx, 11*telem.SecondTS, telem.MultiFrame(
+					Expect(write(ctx, db, 11*telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{index2Key, data2Key},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(11, 12, 13, 15),
@@ -412,30 +405,28 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idxKey,
-							Name:     "Amundsen",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      dataKey,
-							Name:     "Scott",
 							Index:    idxKey,
 							DataType: telem.Int64T,
 						},
 					)).To(Succeed())
 					w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-						Channels:       []cesium.ChannelKey{idxKey, dataKey},
-						Start:          1 * telem.SecondTS,
-						ControlSubject: testSubject,
+						Channels: []cesium.ChannelKey{idxKey, dataKey},
+						Clock:    idxKey,
+						Start:    1 * telem.SecondTS,
 					}))
-					MustSucceed(w.Write(ctx, telem.MultiFrame(
+					mustWrite(ctx, w, telem.MultiFrame(
 						[]cesium.ChannelKey{idxKey, dataKey},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(4, 6, 8, 10, 12),
 							telem.NewSeriesV[int64](0, 1, 2, 3, 4),
 						},
-					)))
-					MustSucceed(w.Commit(ctx))
+					))
+					mustCommit(ctx, w)
 					Expect(w.Close()).To(Succeed())
 				})
 
@@ -647,13 +638,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idxKey,
-							Name:     "Shackleton",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      dataKey,
-							Name:     "Crean",
 							Index:    idxKey,
 							DataType: telem.Int64T,
 						},
@@ -661,15 +650,15 @@ var _ = Describe("Iterator Behavior", func() {
 					write := func(start telem.TimeStamp, ts, vals telem.Series) {
 						GinkgoHelper()
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels:       []cesium.ChannelKey{idxKey, dataKey},
-							Start:          start,
-							ControlSubject: testSubject,
+							Channels: []cesium.ChannelKey{idxKey, dataKey},
+							Clock:    idxKey,
+							Start:    start,
 						}))
-						MustSucceed(w.Write(ctx, telem.MultiFrame(
+						mustWrite(ctx, w, telem.MultiFrame(
 							[]cesium.ChannelKey{idxKey, dataKey},
 							[]telem.Series{ts, vals},
-						)))
-						MustSucceed(w.Commit(ctx))
+						))
+						mustCommit(ctx, w)
 						Expect(w.Close()).To(Succeed())
 					}
 					write(
@@ -790,13 +779,11 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idxKey,
-							Name:     "Nansen",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      dataKey,
-							Name:     "Johansen",
 							Index:    idxKey,
 							DataType: telem.Int64T,
 						},
@@ -804,15 +791,15 @@ var _ = Describe("Iterator Behavior", func() {
 					write := func(start telem.TimeStamp, ts, vals telem.Series) {
 						GinkgoHelper()
 						w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-							Channels:       []cesium.ChannelKey{idxKey, dataKey},
-							Start:          start,
-							ControlSubject: testSubject,
+							Channels: []cesium.ChannelKey{idxKey, dataKey},
+							Clock:    idxKey,
+							Start:    start,
 						}))
-						MustSucceed(w.Write(ctx, telem.MultiFrame(
+						mustWrite(ctx, w, telem.MultiFrame(
 							[]cesium.ChannelKey{idxKey, dataKey},
 							[]telem.Series{ts, vals},
-						)))
-						MustSucceed(w.Commit(ctx))
+						))
+						mustCommit(ctx, w)
 						Expect(w.Close()).To(Succeed())
 					}
 					write(
@@ -868,18 +855,16 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      varIdxKey,
-							Name:     "var-iter-idx",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      varDataKey,
-							Name:     "var-iter-data",
 							Index:    varIdxKey,
 							DataType: telem.StringT,
 						},
 					)).To(Succeed())
-					Expect(db.Write(ctx, 100*telem.SecondTS, telem.MultiFrame(
+					Expect(write(ctx, db, 100*telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{varIdxKey, varDataKey},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(
@@ -971,24 +956,21 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      mixIdx,
-							Name:     "mix-iter-idx",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      fixedKey,
-							Name:     "mix-iter-fixed",
 							Index:    mixIdx,
 							DataType: telem.Int64T,
 						},
 						cesium.Channel{
 							Key:      varKey,
-							Name:     "mix-iter-var",
 							Index:    mixIdx,
 							DataType: telem.StringT,
 						},
 					)).To(Succeed())
-					Expect(db.Write(ctx, 200*telem.SecondTS, telem.MultiFrame(
+					Expect(write(ctx, db, 200*telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{mixIdx, fixedKey, varKey},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(
@@ -1058,37 +1040,33 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idxA,
-							Name:     "Amundsen",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      dataA,
-							Name:     "Scott",
 							Index:    idxA,
 							DataType: telem.Int64T,
 						},
 						cesium.Channel{
 							Key:      idxB,
-							Name:     "Mawson",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      dataB,
-							Name:     "Byrd",
 							Index:    idxB,
 							DataType: telem.Int64T,
 						},
 					)).To(Succeed())
-					Expect(pdb.Write(ctx, telem.SecondTS, telem.MultiFrame(
+					Expect(write(ctx, pdb, telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{idxA, dataA},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6),
 							telem.NewSeriesV[int64](10, 20, 30, 40, 50, 60),
 						},
 					))).To(Succeed())
-					Expect(pdb.Write(ctx, 2*telem.SecondTS, telem.MultiFrame(
+					Expect(write(ctx, pdb, 2*telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{idxB, dataB},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(2, 4, 6),
@@ -1272,18 +1250,16 @@ var _ = Describe("Iterator Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      idx,
-								Name:     "Nansen",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      data,
-								Name:     "Peary",
 								Index:    idx,
 								DataType: telem.Int64T,
 							},
 						)).To(Succeed())
-						Expect(pdb.Write(ctx, telem.SecondTS, telem.MultiFrame(
+						Expect(write(ctx, pdb, telem.SecondTS, telem.MultiFrame(
 							[]cesium.ChannelKey{idx, data},
 							[]telem.Series{
 								telem.NewSeriesSecondsTSV(1, 2, 2, 2, 3),
@@ -1357,18 +1333,16 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idx,
-							Name:     "Amundsen",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      data,
-							Name:     "Scott",
 							Index:    idx,
 							DataType: telem.Int64T,
 						},
 					)).To(Succeed())
-					Expect(pdb.Write(ctx, telem.SecondTS, telem.MultiFrame(
+					Expect(write(ctx, pdb, telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{idx, data},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(1, 2, 2, 2, 3),
@@ -1394,18 +1368,16 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idx,
-							Name:     "Nansen",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      data,
-							Name:     "Mawson",
 							Index:    idx,
 							DataType: telem.Int64T,
 						},
 					)).To(Succeed())
-					Expect(pdb.Write(ctx, telem.SecondTS, telem.MultiFrame(
+					Expect(write(ctx, pdb, telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{idx, data},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(1, 2, 2, 2, 3),
@@ -1431,18 +1403,16 @@ var _ = Describe("Iterator Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      idx,
-								Name:     "Peary",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      data,
-								Name:     "Henson",
 								Index:    idx,
 								DataType: telem.Int64T,
 							},
 						)).To(Succeed())
-						Expect(pdb.Write(ctx, telem.SecondTS, telem.MultiFrame(
+						Expect(write(ctx, pdb, telem.SecondTS, telem.MultiFrame(
 							[]cesium.ChannelKey{idx, data},
 							[]telem.Series{
 								telem.NewSeriesSecondsTSV(1, 2, 2, 2, 3),
@@ -1494,18 +1464,16 @@ var _ = Describe("Iterator Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      idx,
-								Name:     "Shackleton",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      data,
-								Name:     "Wild",
 								Index:    idx,
 								DataType: telem.Float64T,
 							},
 						)).To(Succeed())
-						Expect(pdb.Write(ctx, telem.SecondTS, telem.MultiFrame(
+						Expect(write(ctx, pdb, telem.SecondTS, telem.MultiFrame(
 							[]cesium.ChannelKey{idx, data},
 							[]telem.Series{
 								telem.NewSeriesSecondsTSV(1, 2, 3, 4, 4, 5, 6, 7),
@@ -1557,25 +1525,23 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idx,
-							Name:     "Shackleton",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      data,
-							Name:     "Bancroft",
 							Index:    idx,
 							DataType: telem.Int64T,
 						},
 					)).To(Succeed())
-					Expect(pdb.Write(ctx, telem.SecondTS, telem.MultiFrame(
+					Expect(write(ctx, pdb, telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{idx, data},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(1, 2, 3),
 							telem.NewSeriesV[int64](1, 2, 3),
 						},
 					))).To(Succeed())
-					Expect(pdb.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+					Expect(write(ctx, pdb, 10*telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{idx, data},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(10, 11, 12),
@@ -1641,18 +1607,16 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      idxKey,
-							Name:     "Shackleton",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						},
 						cesium.Channel{
 							Key:      dataKey,
-							Name:     "Cook",
 							Index:    idxKey,
 							DataType: telem.Int64T,
 						},
 					)).To(Succeed())
-					Expect(db.Write(ctx, telem.SecondTS, telem.MultiFrame(
+					Expect(write(ctx, db, telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{idxKey, dataKey},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6),
@@ -1689,25 +1653,21 @@ var _ = Describe("Iterator Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      fastIdx,
-								Name:     "Amundsen",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      fastData,
-								Name:     "Scott",
 								Index:    fastIdx,
 								DataType: telem.Float32T,
 							},
 							cesium.Channel{
 								Key:      slowIdx,
-								Name:     "Nansen",
 								IsIndex:  true,
 								DataType: telem.TimestampT,
 							},
 							cesium.Channel{
 								Key:      slowData,
-								Name:     "Peary",
 								Index:    slowIdx,
 								DataType: telem.Float32T,
 							},
@@ -1726,7 +1686,7 @@ var _ = Describe("Iterator Behavior", func() {
 								stamps[j] = telem.SecondTS.Add(telem.TimeSpan(j) * step)
 								values[j] = float32(j)
 							}
-							Expect(db.Write(ctx, telem.SecondTS, telem.MultiFrame(
+							Expect(write(ctx, db, telem.SecondTS, telem.MultiFrame(
 								[]cesium.ChannelKey{idx, data},
 								[]telem.Series{
 									telem.NewSeries(stamps),
@@ -1767,34 +1727,10 @@ var _ = Describe("Iterator Behavior", func() {
 			})
 
 			Describe("Open", func() {
-				It(
-					"Should return an error when attempting to open an iterator on a virtual channel",
-					func(ctx SpecContext) {
-						key := GenerateChannelKey()
-						Expect(db.CreateChannel(ctx, cesium.Channel{
-							Key:      key,
-							Name:     "Marco",
-							DataType: telem.Float32T,
-							Virtual:  true,
-						})).To(Succeed())
-						_, err := db.OpenIterator(
-							cesium.IteratorConfig{
-								Bounds:   telem.TimeRangeMax,
-								Channels: []cesium.ChannelKey{key},
-							},
-						)
-						Expect(err).To(MatchError(query.ErrUnsupported))
-						Expect(err).To(MatchError(ContainSubstring(fmt.Sprintf(
-							"cannot open iterator on virtual channel [Marco]<%d>",
-							key,
-						))))
-					},
-				)
 				It("Should reject a negative auto chunk size", func(ctx SpecContext) {
 					key := GenerateChannelKey()
 					Expect(db.CreateChannel(ctx, cesium.Channel{
 						Key:      key,
-						Name:     "Magellan",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					})).To(Succeed())
@@ -1817,7 +1753,6 @@ var _ = Describe("Iterator Behavior", func() {
 						key := GenerateChannelKey()
 						Expect(db.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
-							Name:     "Cook",
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						})).To(Succeed())
@@ -1844,17 +1779,15 @@ var _ = Describe("Iterator Behavior", func() {
 					indexKey, dataKey := GenerateChannelKey(), GenerateChannelKey()
 					Expect(db.CreateChannel(ctx, cesium.Channel{
 						Key:      indexKey,
-						Name:     "Scott",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					})).To(Succeed())
 					Expect(db.CreateChannel(ctx, cesium.Channel{
 						Key:      dataKey,
-						Name:     "Amundsen",
 						DataType: telem.Int64T,
 						Index:    indexKey,
 					})).To(Succeed())
-					Expect(db.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+					Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{indexKey},
 						[]telem.Series{telem.NewSeriesSecondsTSV(10, 11, 12)},
 					))).To(Succeed())
@@ -1889,18 +1822,16 @@ var _ = Describe("Iterator Behavior", func() {
 							ctx,
 							cesium.Channel{
 								Key:      indexKey,
-								Name:     "Shackleton",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
 								Key:      dataKey,
-								Name:     "Endurance",
 								DataType: telem.Int64T,
 								Index:    indexKey,
 							},
 						)).To(Succeed())
-						Expect(refusing.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+						Expect(write(ctx, refusing, 10*telem.SecondTS, telem.MultiFrame(
 							[]cesium.ChannelKey{indexKey, dataKey},
 							[]telem.Series{
 								telem.NewSeriesSecondsTSV(10, 11, 12),
@@ -1911,7 +1842,7 @@ var _ = Describe("Iterator Behavior", func() {
 							Bounds:   telem.TimeRangeMax,
 							Channels: []cesium.ChannelKey{dataKey},
 						}))
-						Expect(refusing.Close()).To(MatchError(resource.ErrOpen))
+						Expect(refusing.Close()).To(MatchError(cesium.ErrOpen))
 						Expect(i.SeekFirst()).To(BeTrue())
 						Expect(i.Next(cesium.AutoSpan)).To(BeTrue())
 						Expect(
@@ -1931,28 +1862,25 @@ var _ = Describe("Iterator Behavior", func() {
 						var (
 							indexKey   = GenerateChannelKey()
 							dataKey    = GenerateChannelKey()
-							virtualKey = GenerateChannelKey()
+							missingKey = GenerateChannelKey()
 						)
 						Expect(closing.CreateChannel(
 							ctx,
 							cesium.Channel{
 								Key:      indexKey,
-								Name:     "Nansen",
 								DataType: telem.TimestampT,
 								IsIndex:  true,
 							},
 							cesium.Channel{
 								Key:      dataKey,
-								Name:     "Fram",
 								DataType: telem.Int64T,
 								Index:    indexKey,
 							},
-							virtualChannel(virtualKey, "Polar"),
 						)).To(Succeed())
 						Expect(closing.OpenIterator(cesium.IteratorConfig{
 							Bounds:   telem.TimeRangeMax,
-							Channels: []cesium.ChannelKey{dataKey, virtualKey},
-						})).Error().To(MatchError(query.ErrUnsupported))
+							Channels: []cesium.ChannelKey{dataKey, missingKey},
+						})).Error().To(MatchError(cesium.ErrChannelNotFound))
 						Expect(closing.Close()).To(Succeed())
 					},
 				)
@@ -1974,18 +1902,16 @@ var _ = Describe("Iterator Behavior", func() {
 						ctx,
 						cesium.Channel{
 							Key:      indexKey,
-							Name:     "Mawson",
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						},
 						cesium.Channel{
 							Key:      dataKey,
-							Name:     "Wilkins",
 							DataType: telem.Int64T,
 							Index:    indexKey,
 						},
 					)).To(Succeed())
-					Expect(faultyDB.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+					Expect(write(ctx, faultyDB, 10*telem.SecondTS, telem.MultiFrame(
 						[]cesium.ChannelKey{indexKey, dataKey},
 						[]telem.Series{
 							telem.NewSeriesSecondsTSV(10, 11, 12, 13, 14),
@@ -2047,12 +1973,17 @@ var _ = Describe("Iterator Behavior", func() {
 					Expect(i.Close()).To(MatchError(ErrFault))
 				})
 
-				It("Should fail a chunked read whose index lookup fails after its "+
-					"first chunk", func(ctx SpecContext) {
+				DescribeTable("Should fail a chunked read whose index lookup fails "+
+					"after its first chunk with an error of the channel that looked "+
+					"it up", func(ctx SpecContext, read []int) {
 					faulty, faultyDB, keys := openFaulty(ctx, cesium.WithChunkSize(4))
+					channels := make([]cesium.ChannelKey, len(read))
+					for j, k := range read {
+						channels[j] = keys[k]
+					}
 					i := MustSucceed(faultyDB.OpenIterator(cesium.IteratorConfig{
 						Bounds:   telem.TimeRangeMax,
-						Channels: keys,
+						Channels: channels,
 					}))
 					Expect(i.SeekFirst()).To(BeTrue())
 					emitted := 0
@@ -2067,10 +1998,15 @@ var _ = Describe("Iterator Behavior", func() {
 					)
 					Expect(ok).To(BeFalse())
 					Expect(err).To(MatchError(ErrFault))
+					Expect(MustBeOk(xerrors.AsType[cesium.ChannelError](err)).Key).
+						To(Equal(channels[0]))
 					Expect(emitted).To(Equal(1))
 					faulty.SetOptions()
 					Expect(i.Close()).To(Succeed())
-				})
+				},
+					Entry("an index and its data channel", []int{0, 1}),
+					Entry("a data channel alone", []int{1}),
+				)
 
 				It("Should read a channel whose read failed no more until a seek", func(
 					ctx SpecContext,
@@ -2084,12 +2020,11 @@ var _ = Describe("Iterator Behavior", func() {
 					key := GenerateChannelKey()
 					Expect(countedDB.CreateChannel(ctx, cesium.Channel{
 						Key:      key,
-						Name:     "Scott",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					})).To(Succeed())
-					Expect(countedDB.WriteSeries(
-						ctx,
+					Expect(writeSeries(
+						ctx, countedDB,
 						key,
 						10*telem.SecondTS,
 						telem.NewSeriesSecondsTSV(10, 11, 12),
@@ -2142,7 +2077,6 @@ var _ = Describe("Iterator Behavior", func() {
 						subDB := openDBOnFS(ctx, sub)
 						Expect(subDB.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
-							Name:     "Drake",
 							DataType: telem.TimestampT,
 							IsIndex:  true,
 						})).To(Succeed())
@@ -2164,7 +2098,6 @@ var _ = Describe("Iterator Behavior", func() {
 					subDB := openDBOnFS(ctx, sub)
 					Expect(subDB.CreateChannel(ctx, cesium.Channel{
 						Key:      key,
-						Name:     "Zheng",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 					})).To(Succeed())
@@ -2182,13 +2115,15 @@ var _ = Describe("Iterator Behavior", func() {
 })
 
 var _ = Describe("Iterator index lookups", func() {
-	It("Should read the index once for every channel on it", func(ctx SpecContext) {
+	DescribeTable("Should read the index once for every channel on it", func(
+		ctx SpecContext,
+		opts ...cesium.Option,
+	) {
 		rec := NewRecorder(fs.NewMem())
-		db := mustOpenDBOnFS(ctx, rec)
+		db := mustOpenDBOnFS(ctx, rec, opts...)
 		idxKey := GenerateChannelKey()
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key:      idxKey,
-			Name:     "Lovelace",
 			IsIndex:  true,
 			DataType: telem.TimestampT,
 		})).To(Succeed())
@@ -2198,18 +2133,17 @@ var _ = Describe("Iterator index lookups", func() {
 		}
 		keys := append(make([]cesium.ChannelKey, 0, 5), idxKey)
 		series := append(make([]telem.Series, 0, 5), telem.NewSeries(stamps))
-		for i := range 4 {
+		for range 4 {
 			key := GenerateChannelKey()
 			Expect(db.CreateChannel(ctx, cesium.Channel{
 				Key:      key,
-				Name:     "Babbage" + strconv.Itoa(i),
 				Index:    idxKey,
 				DataType: telem.Float32T,
 			})).To(Succeed())
 			keys = append(keys, key)
 			series = append(series, telem.NewSeries(make([]float32, len(stamps))))
 		}
-		Expect(db.Write(ctx, 0, telem.MultiFrame(keys, series))).To(Succeed())
+		Expect(write(ctx, db, 0, telem.MultiFrame(keys, series))).To(Succeed())
 		tr := (100 * telem.SecondTS).Range(900 * telem.SecondTS)
 		// Index probes are the only 8-byte reads, since data reads span many samples.
 		indexReads := func(keys ...cesium.ChannelKey) int {
@@ -2219,10 +2153,13 @@ var _ = Describe("Iterator index lookups", func() {
 			Expect(fr.Count()).To(Equal(len(keys)))
 			return rec.Count(MatchOp(OpReadAt), MatchLength(8))
 		}
-		one := indexReads(keys[1])
-		Expect(one).To(BeNumerically(">", 0))
-		Expect(indexReads(keys[1:]...)).To(Equal(one))
-	})
+		// 48 is main's count for one channel.
+		Expect(indexReads(keys[1])).To(Equal(48))
+		Expect(indexReads(keys[1:]...)).To(Equal(48))
+	},
+		Entry("on the old layout"),
+		Entry("on the pointer log", cesium.WithPointerLog()),
+	)
 
 	It("Should see an index rewritten between commands", func(ctx SpecContext) {
 		db := mustOpenDBOnFS(ctx, fs.NewMem())
@@ -2231,13 +2168,11 @@ var _ = Describe("Iterator index lookups", func() {
 			ctx,
 			cesium.Channel{
 				Key:      idxKey,
-				Name:     "Hopper",
 				IsIndex:  true,
 				DataType: telem.TimestampT,
 			},
 			cesium.Channel{
 				Key:      dataKey,
-				Name:     "Turing",
 				Index:    idxKey,
 				DataType: telem.Int64T,
 			},
@@ -2254,7 +2189,7 @@ var _ = Describe("Iterator index lookups", func() {
 				stamps = append(stamps, ts)
 				values = append(values, int64(ts))
 			}
-			Expect(db.Write(ctx, 0, telem.MultiFrame(
+			Expect(write(ctx, db, 0, telem.MultiFrame(
 				[]cesium.ChannelKey{idxKey, dataKey},
 				[]telem.Series{telem.NewSeries(stamps), telem.NewSeries(values)},
 			))).To(Succeed())
@@ -2305,12 +2240,12 @@ var _ = Describe("Iterator read failures", func() {
 		Expect(db.CreateChannel(
 			ctx,
 			cesium.Channel{
-				Key: idx, Name: "time", IsIndex: true, DataType: telem.TimestampT,
+				Key: idx, IsIndex: true, DataType: telem.TimestampT,
 			},
-			cesium.Channel{Key: good, Name: "good", Index: idx, DataType: telem.Int64T},
-			cesium.Channel{Key: bad, Name: "bad", Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: good, Index: idx, DataType: telem.Int64T},
+			cesium.Channel{Key: bad, Index: idx, DataType: telem.Int64T},
 		)).To(Succeed())
-		Expect(db.Write(ctx, 10*telem.SecondTS, telem.MultiFrame(
+		Expect(write(ctx, db, 10*telem.SecondTS, telem.MultiFrame(
 			[]cesium.ChannelKey{idx, good, bad},
 			[]telem.Series{
 				telem.NewSeriesSecondsTSV(10, 11, 12),

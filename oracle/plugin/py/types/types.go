@@ -48,10 +48,10 @@ var primitiveMapper = pyprimitives.Mapper()
 
 type Plugin struct{ Options Options }
 
-type Options struct{ FileNamePattern string }
+type Options struct{ FilenamePattern string }
 
 func DefaultOptions() Options {
-	return Options{FileNamePattern: "types_gen.py"}
+	return Options{FilenamePattern: "types_gen.py"}
 }
 
 func New(opts Options) *Plugin { return &Plugin{Options: opts} }
@@ -66,8 +66,8 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	req = req.OmitFields("py")
 	gen := &framework.Generator{
 		Domain:          "py",
-		FilePattern:     p.Options.FileNamePattern,
-		FileGenerator:   &pyFileGenerator{fileNamePattern: p.Options.FileNamePattern},
+		FilePattern:     p.Options.FilenamePattern,
+		FileGenerator:   &pyFileGenerator{filenamePattern: p.Options.FilenamePattern},
 		MergeByName:     true,
 		CollectTypeDefs: true,
 		CollectEnums:    true,
@@ -77,13 +77,13 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 }
 
 // pyFileGenerator implements framework.FileGenerator for Python code generation.
-type pyFileGenerator struct{ fileNamePattern string }
+type pyFileGenerator struct{ filenamePattern string }
 
 func (g *pyFileGenerator) GenerateFile(ctx *framework.GenerateContext) (string, error) {
 	content, err := generatePyFile(
 		ctx.Namespace,
 		ctx.OutputPath,
-		g.fileNamePattern,
+		g.filenamePattern,
 		ctx.Structs,
 		ctx.Enums,
 		ctx.TypeDefs,
@@ -99,7 +99,7 @@ func (g *pyFileGenerator) GenerateFile(ctx *framework.GenerateContext) (string, 
 func generatePyFile(
 	namespace string,
 	outputPath string,
-	fileNamePattern string,
+	filenamePattern string,
 	structs []resolution.Type,
 	enums []resolution.Type,
 	typeDefs []resolution.Type,
@@ -110,7 +110,7 @@ func generatePyFile(
 		Namespace:       namespace,
 		OutputPath:      outputPath,
 		table:           table,
-		GeneratedModule: strings.TrimSuffix(fileNamePattern, ".py"),
+		GeneratedModule: strings.TrimSuffix(filenamePattern, ".py"),
 		Structs:         make([]structData, 0, len(structs)),
 		Enums:           make([]enumData, 0, len(enums)),
 		TypeDefs:        make([]typeDefData, 0, len(typeDefs)),
@@ -910,12 +910,11 @@ func inlineParentFields(
 	sd.Fields = make([]fieldData, 0, len(parentFields)+len(form.Fields))
 	addedFields := make(set.Set[string])
 	for _, pf := range parentFields {
-		field := pf
-		if childField, ok := childFieldsByName[pf.Name]; ok {
-			field = resolution.MergeOverrideField(pf, childField)
-		}
-		sd.addField(field, table, data, form.OmittedFields)
 		addedFields.Add(pf.Name)
+		if childField, ok := childFieldsByName[pf.Name]; ok {
+			pf = resolution.MergeOverrideField(pf, childField)
+		}
+		sd.addField(pf, table, data, form.OmittedFields)
 	}
 	for _, field := range form.Fields {
 		if !addedFields.Contains(field.Name) {
@@ -1497,8 +1496,9 @@ func appendDefault(
 			return append(constraints, "default_factory=dict")
 		}
 		return append(constraints, defaultFactory(typeRef, defaultVal, table, data))
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", defaultVal.Kind))
 	}
-	return constraints
 }
 
 // distinctDefault returns a default= constraint for v in format verb, wrapped in the
@@ -1648,8 +1648,9 @@ func pyDefaultLiteral(
 			return pyRecordLiteral(val, table, data)
 		}
 		return pyStructLiteral(typeRef, val, table, data)
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", val.Kind))
 	}
-	return ""
 }
 
 // pyRecordLiteral renders a record default as a Python dict literal. Record

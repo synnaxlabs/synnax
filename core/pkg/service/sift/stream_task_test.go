@@ -82,6 +82,7 @@ var _ = Describe("Stream task", func() {
 		t.Config = toJSON(cfg)
 		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
 		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		StartRun(dt.Run)
 		Eventually(taskStatus).WithArguments(ctx, t).
 			Should(HaveField("Message", "Started task"))
 	}
@@ -898,6 +899,7 @@ var _ = Describe("Stream task", func() {
 			t.Config = toJSON(streamConfig())
 			dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
 			DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+			StartRun(dt.Run)
 			Eventually(taskStatus).WithArguments(ctx, t).
 				Should(HaveField("Message", "Failed to send data to Sift"))
 			Eventually(taskStatus).WithArguments(ctx, t).
@@ -914,6 +916,7 @@ var _ = Describe("Stream task", func() {
 		t.Config = toJSON(streamConfig())
 		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
 		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		StartRun(dt.Run)
 		Eventually(taskStatus).WithArguments(ctx, t).Should(SatisfyAll(
 			HaveField("Variant", status.VariantError),
 			HaveField("Message", "Failed to run task"),
@@ -943,20 +946,34 @@ var _ = Describe("Stream task", func() {
 		))
 		By("Leaving the start to the start command of a deploy")
 		dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
+		StartRun(dt.Run)
 		Expect(dt.Stop()).To(Succeed())
 	})
 
-	DescribeTable("Should reject an invalid config",
-		func(ctx SpecContext, field, msg string) {
+	DescribeTable(
+		"Should reject an invalid config with a status that names the problem",
+		func(ctx SpecContext, field, msg, description string) {
 			cfg := streamConfig()
 			delete(cfg, field)
 			t.Config = toJSON(cfg)
 			Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().
 				To(MatchError(ContainSubstring(msg)))
+			Expect(taskStatus(ctx, t)).To(HaveField(
+				"Description",
+				description+" Change the config, then deploy the task.",
+			))
 		},
-		Entry("no device", "device", "device: required"),
-		Entry("no asset", "asset", "asset: required"),
-		Entry("no channels", "channels", "channels"),
+		Entry("no device",
+			"device", "device: the task has no device", "The task has no device.",
+		),
+		Entry("no asset",
+			"asset", "asset: the task has no asset", "The task has no asset.",
+		),
+		Entry("no channels",
+			"channels",
+			"channels: the task sends no channels",
+			"The task sends no channels.",
+		),
 	)
 })
 

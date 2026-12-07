@@ -164,9 +164,8 @@ func (c FactoryConfig) Validate() error {
 // status of each stream task as the task is deleted or renamed, whether or not the task
 // runs, and repairs the changes it missed when it opens. Safe for concurrent use.
 type Factory struct {
-	cfg FactoryConfig
-	mu  sync.Mutex
-	// uploads holds the uploads of each rack.
+	cfg     FactoryConfig
+	mu      sync.Mutex
 	uploads map[rack.Key]*rackUploads
 	// stopping holds, for each rack whose scan task stops, a channel that closes when
 	// the task releases the rack.
@@ -483,7 +482,7 @@ func validateScanConfig(cfg *ScanConfig) error {
 		return err
 	}
 	v := validate.New("sift.scan")
-	v.Ternaryf("rate", cfg.Rate.Period() <= 0, "%v is too high", cfg.Rate)
+	v.Ternaryf("rate", cfg.Rate.Period() <= 0, "the rate %v is too high", cfg.Rate)
 	return v.Error()
 }
 
@@ -506,6 +505,7 @@ func (f *Factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 			Scanner:            environmentScanner{cfg: f.cfg},
 			DB:                 f.cfg.DB,
 			Status:             f.cfg.Status,
+			Channel:            f.cfg.Channel,
 			Resources:          environmentResources(f.cfg.Environments, t.Rack),
 			ReachableMessage:   "Connected to Sift",
 			UnreachableMessage: "Failed to connect to Sift",
@@ -523,6 +523,7 @@ func (f *Factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 		Scanner:            scanner{cfg: f.cfg, rack: t.Rack},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
+		Channel:            f.cfg.Channel,
 		Resources:          driver.DeviceResources(f.cfg.Device, Make, t.Rack),
 		ReachableMessage:   "Connected to Sift",
 		UnreachableMessage: "Failed to connect to Sift",

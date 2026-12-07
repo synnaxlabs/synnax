@@ -12,15 +12,10 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { NI } from "@/feature/ni";
 import { createAsyncSynnaxWrapper } from "@/testutil";
-
-vi.mock("@/flags", async (importOriginal) => {
-  const { FLAGS } = await importOriginal<{ FLAGS: object }>();
-  return { FLAGS: { ...FLAGS, typedNIDevices: true } };
-});
 
 const client = createTestClient();
 
@@ -271,6 +266,21 @@ describe("NI.Device read channels with typed devices", () => {
       "digitalOutput",
     );
     expect(target.channels).toEqual({ stateIndex, channels });
+  });
+
+  it("should drop a digital output line with no command channel", async () => {
+    const dev = await createDevice();
+    const stateIndex = await createIndex();
+    const state = await createData(await createIndex());
+    await NI.Device.writeChannels(
+      client,
+      dev.key,
+      "digitalOutput",
+      { stateIndex: 0, channels: {} },
+      { stateIndex, channels: { "0l3": { command: 0, state } } },
+    );
+    const stored = await client.ni.devices.retrieve({ key: dev.key });
+    expect(stored.digitalOutput[0]?.lines ?? {}).toEqual({});
   });
 });
 

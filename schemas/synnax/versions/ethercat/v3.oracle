@@ -152,15 +152,15 @@ ReadConfig struct extends task.ReadConfig {
 }
 
 WriteConfig struct extends task.PersistConfig {
-    state_rate     telem.Rate = 25 {
+    state_rate     telem.Rate = 25Hz {
         @doc value   """
             is the rate at which output state is reported to Synnax, in Hertz.
         """
-        @validate gt 0
+        @validate gt 0Hz
     }
-    execution_rate telem.Rate = 1000 {
+    execution_rate telem.Rate = 1kHz {
         @doc value   "is the rate at which commands are applied to the bus, in Hertz."
-        @validate gt 0
+        @validate gt 0Hz
     }
     channels       WriteChannel[] {
         @doc value "are the channels the task drives."

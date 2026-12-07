@@ -122,7 +122,8 @@ jobs:
           - surface: client-cpp
             paths: client/cpp scripts/surface_cpp.py
             uv: true
-    # The Core surfaces build the Core twice without a cache, in up to 21 minutes.
+    # The Core surfaces build the Core once without a cache, in about 20 minutes on
+    # Windows. The base build then reuses each package the pull request did not change.
     timeout-minutes: 45
     steps:
       - name: Checkout repository
@@ -146,6 +147,17 @@ jobs:
             echo "touched=true" >> "$GITHUB_OUTPUT"
           fi
 
+      # Go keeps its caches and link scratch on the OS disk (C:), and two Core builds
+      # overflow its free space. RUNNER_TEMP sits on the larger workspace drive.
+      - name: Move the Go caches off the OS disk
+        if: steps.base.outputs.touched == 'true' && matrix.go && runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\gotmp" | Out-Null
+          Add-Content $env:GITHUB_ENV "GOCACHE=$env:RUNNER_TEMP\gocache"
+          Add-Content $env:GITHUB_ENV "GOMODCACHE=$env:RUNNER_TEMP\gomod"
+          Add-Content $env:GITHUB_ENV "GOTMPDIR=$env:RUNNER_TEMP\gotmp"
+
       - name: Set up Go
         if: steps.base.outputs.touched == 'true' && matrix.go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -164,7 +176,9 @@ jobs:
       - name: Set up pnpm and Node
         if: steps.base.outputs.touched == 'true' && matrix.node
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
+      # The head can predate .github/actions/setup-uv, so this calls setup-uv itself.
       - name: Set up uv
         if: steps.base.outputs.touched == 'true' && matrix.uv
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
@@ -177,6 +191,10 @@ jobs:
         if: steps.base.outputs.touched == 'true'
         env:
           BASE: ${{ steps.base.outputs.sha }}
+          # The head's surface.sh runs, and a head older than its -trimpath flag would
+          # build the Core twice without a cache, which takes more than 45 minutes on
+          # Windows. Go applies this flag only to the commands that take it.
+          GOFLAGS: -trimpath
           SURFACE: ${{ matrix.surface }}
         run: |
           # A branch older than the surface reports cannot be compared, so a human

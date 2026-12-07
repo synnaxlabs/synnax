@@ -62,7 +62,10 @@ var _ = Describe("Service", func() {
 		return channel.KeysFromChannels(chs)
 	}
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+		groups := MustOpen(group.OpenService(
+			ctx,
+			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+		))
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -85,9 +88,11 @@ var _ = Describe("Service", func() {
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
+			Group:   groups,
 		}))
 		tx = DeferClose(db.OpenTx())
 		channels = createChannels(ctx, 10)
@@ -665,7 +670,7 @@ var _ = Describe("Service", func() {
 		Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 		file := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "API token"},
-			FileName: "token",
+			Filename: "token",
 			Rack:     other.Key,
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())

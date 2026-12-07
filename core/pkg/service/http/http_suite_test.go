@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -32,12 +33,13 @@ import (
 )
 
 var (
-	node       testutil.Node
-	db         *gorp.DB
-	statusSvc  *status.Service
-	channelSvc *channel.Service
-	icdSvc     *icd.Service
-	secretSvc  *secret.Service
+	node           testutil.Node
+	db             *gorp.DB
+	statusSvc      *status.Service
+	channelSvc     *channel.Service
+	icdSvc         *icd.Service
+	enumerationSvc *enumeration.Service
+	secretSvc      *secret.Service
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -46,20 +48,27 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = node.DB
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 	statusSvc = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+	groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        db,
+		NameRules: NameRules(),
+	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      db,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
+	enumerationSvc = MustOpen(enumeration.OpenService(
+		ctx,
+		enumeration.ServiceConfig{DB: db},
+	))
 	icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-		DB:   db,
-		ImEx: imex.NewService(),
-		Enumeration: MustOpen(enumeration.OpenService(
-			ctx,
-			enumeration.ServiceConfig{DB: db},
-		)),
+		DB:          db,
+		ImEx:        imex.NewService(),
+		Enumeration: enumerationSvc,
 	}))
 	secretSvc = secrettestutil.OpenService(ctx, db)
 })

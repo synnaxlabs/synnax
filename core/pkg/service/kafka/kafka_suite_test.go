@@ -29,10 +29,12 @@ import (
 	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/iterator"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
@@ -65,19 +67,20 @@ var (
 	// hookedKV stores the node, so a spec can intercept the commits of db.
 	hookedKV *hookkv.DB
 	// faultyFS holds the time-series data, so a spec can hold a write in progress.
-	faultyFS   *FaultyFS
-	db         *gorp.DB
-	statusSvc  *status.Service
-	rackSvc    *rack.Service
-	deviceSvc  *device.Service
-	channelSvc *channel.Service
-	framerSvc  *framer.Service
-	taskSvc    *task.Service
-	icdSvc     *icd.Service
-	kafkaSvc   *kafka.Service
-	secretSvc  *secret.Service
-	certSvc    *certificate.Service
-	cluster    *kfake.Cluster
+	faultyFS       *FaultyFS
+	db             *gorp.DB
+	statusSvc      *status.Service
+	rackSvc        *rack.Service
+	deviceSvc      *device.Service
+	channelSvc     *channel.Service
+	framerSvc      *framer.Service
+	taskSvc        *task.Service
+	icdSvc         *icd.Service
+	enumerationSvc *enumeration.Service
+	kafkaSvc       *kafka.Service
+	secretSvc      *secret.Service
+	certSvc        *certificate.Service
+	cluster        *kfake.Cluster
 )
 
 func TestKafka(t *testing.T) {
@@ -121,17 +124,24 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status: statusSvc,
 		Rack:   rackSvc,
 	}))
+	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        db,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      db,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groups,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      db,
 		Channel: channelSvc,
 		Status:  statusSvc,
+		Group:   groups,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           db,
@@ -139,13 +149,14 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Channel:      channelSvc,
 		ChannelGraph: channelGraph,
 	}))
+	enumerationSvc = MustOpen(enumeration.OpenService(
+		ctx,
+		enumeration.ServiceConfig{DB: db},
+	))
 	icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-		DB:   db,
-		ImEx: imex.NewService(),
-		Enumeration: MustOpen(enumeration.OpenService(
-			ctx,
-			enumeration.ServiceConfig{DB: db},
-		)),
+		DB:          db,
+		ImEx:        imex.NewService(),
+		Enumeration: enumerationSvc,
 	}))
 	secretSvc = secrettestutil.OpenService(
 		ctx,
@@ -163,6 +174,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:          db,
 		Channel:     channelSvc,
 		ICD:         icdSvc,
+		Enumeration: enumerationSvc,
 		Status:      statusSvc,
 		Secret:      secretSvc,
 		Certificate: certSvc,

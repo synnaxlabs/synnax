@@ -436,6 +436,17 @@ var _ = Describe("TS Filter Plugin", func() {
 			)
 		})
 
+		It("Should pass the type argument of a typed operator line", func() {
+			resp := MustGenerate(thing+`
+				Where filter Thing {
+					key
+					owners filter.Set<uuid>
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.ts").
+				ToContain("owners: filter.setInputZ(z.uuid()).exactOptional(),")
+		})
+
 		It("Should import a typed line's type from an ancestor as a namespace", func() {
 			loader.Add("schemas/thing", `
 				@ts output "client/ts/src/thing"
@@ -528,7 +539,7 @@ var _ = Describe("TS Filter Plugin", func() {
 					}
 				`, "counter", loader, p)
 				ExpectContent(resp, "where.gen.ts").ToContain(
-					"serial: filter.orderedInputZ(z.number()).exactOptional(),",
+					"serial: filter.orderedInputZ(z.int().nonnegative()).exactOptional(),",
 					"label: filter.orderedInputZ(z.string()).exactOptional(),",
 					"count: filter.orderedInputZ(z.int64()).exactOptional(),",
 				)

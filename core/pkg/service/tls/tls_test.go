@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -107,7 +108,10 @@ func openCertificates(
 	GinkgoHelper()
 	db := DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
-	MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+	MustOpen(group.OpenService(
+		ctx,
+		group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+	))
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 	roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))

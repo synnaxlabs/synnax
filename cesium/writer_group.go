@@ -11,17 +11,14 @@ package cesium
 
 import (
 	"context"
+	"slices"
 
 	"github.com/synnaxlabs/cesium/internal/channel"
-	"github.com/synnaxlabs/cesium/internal/control"
 	"github.com/synnaxlabs/cesium/internal/domain"
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/cesium/internal/virtual"
-	xcontrol "github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/stringer"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -38,19 +35,15 @@ type idxWriter struct {
 	idx      struct {
 		// Index is the index used to resolve timestamps for domains in the DB.
 		*index.Domain
-		// Key is the channel key of the index.
+		// ch is the channel of the index.
 		ch channel.Channel
 		// db is the unary database of the index channel. Consulted for the current
 		// write cursor when this group does not write the index itself.
 		db *unary.DB
-		// release lets db close. A group that does not write the index retains db, so
-		// that db stays open for the group's commits and persists. Nil otherwise.
-		release func()
 		// highWaterMark is the last timestamp written to the index. Drives commit
 		// resolution (resolveCommitEnd). Only relevant when writingToIdx is true.
 		highWaterMark telem.TimeStamp
 	}
-	// numWriteCalls tracks the number of write calls made to the idxWriter.
 	numWriteCalls int
 	// sampleCount is the total number of samples written to the index as if it were a
 	// single logical channel. i.e. N channels with M samples will result in a sample
@@ -68,64 +61,21 @@ type idxWriter struct {
 	// typically true, which allows us to avoid unnecessary lookups.
 	writingToIdx bool
 	// hasUncommittedData tracks whether new data has been written since the last
-	// successful commit. This prevents stale commits when a control transfer
+	// successful commit. This prevents stale commits when another writer of the claim
 	// advances the domain writer's prevCommit beyond this writer's highWaterMark.
 	hasUncommittedData bool
-	// dataPending is true when a refused index commit or write held back the data.
-	// Commit retries them once this writer controls the index again, or once another
-	// controller commits the index samples.
+	// dataPending is true when a skipped index held back data that the writer wrote.
+	// Commit commits it once the writer commits the index again, or once another holder
+	// commits index stamps past the high water mark.
 	dataPending bool
+	// writeSkipped is true when a write skipped a channel of the group and no later
+	// write landed in it. The next Commit then commits nothing.
+	writeSkipped bool
 	// lastCommitEnd stores the end timestamp from the last successful commit,
 	// returned when Commit is called with no new data to commit.
 	lastCommitEnd telem.TimeStamp
 	// group shows every channel of a commit to readers in one step.
 	group domain.Group
-	// dataAuth tracks the most recent control authority for each data channel in this
-	// group (i.e. the keys of internal excluding the index itself). Populated when
-	// writingToIdx is true; updated by SetAuthority calls so that maxDataAuth can
-	// recompute the written index's authority as the max across its referencing data
-	// channels.
-	dataAuth map[ChannelKey]xcontrol.Authority
-	// setAuthExplicit is a transient scratch field used during the per-channel scan in
-	// Writer.propagateAuthority. True when the caller explicitly named this
-	// idxWriter's index key in the SetAuthority config, in which case the index
-	// authority is left untouched. Reset to false at the start of every
-	// propagateAuthority call.
-	setAuthExplicit bool
-}
-
-// setDataAuth records auth as the authority for k if k is one of this group's data
-// channels and returns true. Returns false if k is not in this group (the Writer is
-// expected to try the next idxWriter in that case).
-func (w *idxWriter) setDataAuth(k ChannelKey, auth xcontrol.Authority) bool {
-	if _, isData := w.dataAuth[k]; !isData {
-		return false
-	}
-	w.dataAuth[k] = auth
-	return true
-}
-
-// broadcastDataAuth sets every data channel's authority in this group to auth. Used
-// when the caller issues a writer-wide SetAuthority (cfg.Channels empty), which the
-// downstream layer applies to every channel; this keeps the per-data-channel record
-// consistent so a subsequent per-channel SetAuthority computes the implicit index's max
-// correctly.
-func (w *idxWriter) broadcastDataAuth(auth xcontrol.Authority) {
-	for k := range w.dataAuth {
-		w.dataAuth[k] = auth
-	}
-}
-
-// maxDataAuth returns the maximum recorded authority across this group's data channels.
-// Returns 0 when the group has no data channels; propagateAuthority skips such groups.
-func (w *idxWriter) maxDataAuth() xcontrol.Authority {
-	var maxAuth xcontrol.Authority
-	for _, a := range w.dataAuth {
-		if a > maxAuth {
-			maxAuth = a
-		}
-	}
-	return maxAuth
 }
 
 // resolveAlignment returns the alignment for the current write when no index series is
@@ -154,28 +104,27 @@ type indexWrite struct {
 	alignment telem.Alignment
 	timeRange telem.TimeRange
 	written   bool
-	// unauthorized is true when the writer does not control the index.
-	unauthorized bool
+	skipped   bool
 }
 
 func (w *idxWriter) write(
-	excludeUnauthorized *[]ChannelKey,
+	skip func(ChannelKey) bool,
+	excluded *[]ChannelKey,
 	fr Frame,
 ) (Frame, error) {
 	w.numWriteCalls++
-	err := w.validateWrite(fr)
-	if err != nil {
+	if err := w.validateWrite(fr); err != nil {
 		return fr, err
 	}
 	// Pass 1: the index channel establishes the alignment for the whole frame. Its
 	// sample position is the space every channel it indexes is expressed in, so it must
 	// be written before any of them.
-	idx, err := w.writeIndex(excludeUnauthorized, fr)
-	if err != nil && !idx.unauthorized {
+	idx, err := w.writeIndex(skip, excluded, fr)
+	if err != nil {
 		return fr, err
 	}
 	var (
-		accumulatedErr         = err
+		skipped                = idx.skipped
 		alignment              = idx.alignment
 		alignmentSet           = idx.written
 		incrementedSampleCount = idx.written
@@ -188,11 +137,9 @@ func (w *idxWriter) write(
 		if !ok {
 			continue
 		}
-		// Losing control of the index means there is no position to express these
-		// samples against. Writing them anyway would stamp them in a controlling
-		// writer's space, so the whole group is held back instead.
-		if idx.unauthorized {
-			*excludeUnauthorized = append(*excludeUnauthorized, key)
+		// A skipped index leaves no position for these samples, so the group waits.
+		if idx.skipped {
+			*excluded = append(*excluded, key)
 			continue
 		}
 		if !alignmentSet {
@@ -204,12 +151,13 @@ func (w *idxWriter) write(
 		if idx.written {
 			uWriter.SetDomainStart(idx.timeRange.Start)
 		}
-		if _, err := uWriter.WriteAt(series, alignment); err != nil {
-			accumulatedErr = err
-			if !errors.Is(accumulatedErr, xcontrol.ErrUnauthorized) {
-				return fr, accumulatedErr
-			}
-			*excludeUnauthorized = append(*excludeUnauthorized, key)
+		_, keySkipped, err := uWriter.WriteAtUnless(series, alignment, skip)
+		if err != nil {
+			return fr, err
+		}
+		if keySkipped {
+			*excluded = append(*excluded, key)
+			skipped = true
 			continue
 		}
 		if !incrementedSampleCount {
@@ -222,20 +170,18 @@ func (w *idxWriter) write(
 		}
 		fr.SetRawSeriesAt(i, series)
 	}
-	w.noteRefused(idx, accumulatedErr)
-	return fr, accumulatedErr
+	if skipped {
+		w.holdBack(idx.skipped)
+	}
+	return fr, nil
 }
 
-// noteRefused records a write that err refused for lack of control: the data that a
-// refused index write held back waits for the next Commit.
-func (w *idxWriter) noteRefused(idx indexWrite, err error) {
-	if !errors.Is(err, xcontrol.ErrUnauthorized) {
-		return
-	}
-	if idx.unauthorized && w.hasUncommittedData {
-		w.dataPending = true
-	}
+// holdBack ends the uncommitted data of a write that skipped a channel. The data that a
+// skipped index held back stays pending for a later commit.
+func (w *idxWriter) holdBack(indexSkipped bool) {
+	w.dataPending = w.dataPending || (indexSkipped && w.hasUncommittedData)
 	w.hasUncommittedData = false
+	w.writeSkipped = true
 }
 
 // dataSeries returns the series at raw position i of fr and the writer of its data
@@ -257,11 +203,11 @@ func (w *idxWriter) dataSeries(
 	return uWriter, series, ok
 }
 
-// writeIndex writes the index series of fr when the group writes its index. When the
-// writer does not control the index, it adds the index to excludeUnauthorized and
-// returns the error with unauthorized set.
+// writeIndex writes the index series of fr when the group writes its index. When skip
+// holds the index, it adds the index to excluded and returns with skipped set.
 func (w *idxWriter) writeIndex(
-	excludeUnauthorized *[]ChannelKey,
+	skip func(ChannelKey) bool,
+	excluded *[]ChannelKey,
 	fr Frame,
 ) (idx indexWrite, err error) {
 	if !w.writingToIdx {
@@ -281,18 +227,20 @@ func (w *idxWriter) writeIndex(
 		}
 		first := series.ValueAt[telem.TimeStamp](0)
 		uWriter.SetDomainStart(first)
-		if idx.alignment, err = uWriter.Write(series); err != nil {
-			if !errors.Is(err, xcontrol.ErrUnauthorized) {
-				return idx, err
-			}
-			*excludeUnauthorized = append(*excludeUnauthorized, key)
-			idx.unauthorized = true
+		if idx.alignment, idx.skipped, err = uWriter.WriteUnless(
+			series,
+			skip,
+		); err != nil {
 			return idx, err
+		}
+		if idx.skipped {
+			*excluded = append(*excluded, key)
+			return idx, nil
 		}
 		idx.written = true
 		w.idx.highWaterMark = series.ValueAt[telem.TimeStamp](-1)
 		w.sampleCount = int64(idx.alignment.SampleIndex()) + series.Len()
-		w.hasUncommittedData = true
+		w.landed()
 		series.Alignment = idx.alignment
 		// The index series carries the timestamps for the whole group, so data series
 		// can be stamped with a real time range without consulting the index on disk.
@@ -314,30 +262,47 @@ func (w *idxWriter) countSamples(alignment telem.Alignment, n int64) {
 	} else {
 		w.sampleCount += n
 	}
-	w.hasUncommittedData = true
+	w.landed()
 }
 
-func (w *idxWriter) Commit(ctx context.Context) (telem.TimeStamp, error) {
+// landed records that a write put samples in the group.
+func (w *idxWriter) landed() {
+	w.hasUncommittedData = true
+	w.writeSkipped = false
+}
+
+// Commit commits every channel of the group except the channels for which skip returns
+// true. It returns true when it skipped a channel and the group had samples to commit.
+// The first commit after a write that skipped a channel commits nothing and returns the
+// end of the last commit.
+func (w *idxWriter) Commit(
+	ctx context.Context,
+	skip func(ChannelKey) bool,
+) (telem.TimeStamp, bool, error) {
+	if w.writeSkipped {
+		w.writeSkipped = false
+		return w.lastCommitEnd, false, nil
+	}
 	if w.sampleCount == 0 {
-		return w.lastCommitEnd, nil
+		return w.lastCommitEnd, false, nil
 	}
 	if !w.hasUncommittedData {
 		if !w.dataPending {
-			return w.lastCommitEnd, nil
+			return w.lastCommitEnd, false, nil
 		}
-		// Another controller that committed the index also committed this writer's
-		// samples in it. Otherwise this writer commits the index and the data itself.
+		// Another holder that committed the index also committed this writer's stamps
+		// in it. Otherwise this writer commits the index and the data itself.
 		held, err := w.indexHoldsHighWater(ctx)
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		if held {
-			return w.commitPendingData(ctx)
+			return w.commitPendingData(ctx, skip)
 		}
 	}
 	end, err := w.resolveCommitEnd(ctx)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	// because the range is exclusive, we need to add 1 nanosecond to the end
 	end.Lower++
@@ -345,76 +310,111 @@ func (w *idxWriter) Commit(ctx context.Context) (telem.TimeStamp, error) {
 	// read finds an index sample without its data.
 	defer w.group.Publish()
 	// The index persists first: after a restart, a reader resolves a data domain
-	// through the index. The data commits only if the index did.
+	// through the index. A skipped index leaves its data channels with no stamps of
+	// this writer, so the group waits.
+	indexSkipped := false
 	if w.writingToIdx {
-		err = w.internal[w.idx.ch.Key].CommitWithEnd(ctx, end.Lower, &w.group)
-		w.dataPending = errors.Is(err, xcontrol.ErrUnauthorized)
+		idxW := w.internal[w.idx.ch.Key]
+		if indexSkipped, err = idxW.CommitWithEndUnless(
+			ctx,
+			end.Lower,
+			&w.group,
+			skip,
+		); err != nil {
+			return 0, false, err
+		}
 	}
-	if err == nil {
-		err = w.commitData(ctx, end.Lower)
+	dataSkipped := false
+	if !indexSkipped {
+		if dataSkipped, err = w.commitData(ctx, end.Lower, skip); err != nil {
+			return 0, false, err
+		}
 	}
-	if err == nil {
-		w.lastCommitEnd = end.Lower
+	// A skipped index holds the data back until a later commit. A skipped data channel
+	// ends its uncommitted data: the writer that commits it may advance its domain past
+	// this writer's high water mark.
+	w.dataPending = indexSkipped
+	w.hasUncommittedData = false
+	if indexSkipped || dataSkipped {
+		return 0, true, nil
 	}
-	// Reset on ErrUnauthorized as well: after a control transfer, the new controller
-	// may advance prevCommit, making any future commit with this writer's stale
-	// highWaterMark invalid.
-	if err == nil || errors.Is(err, xcontrol.ErrUnauthorized) {
-		w.hasUncommittedData = false
-	}
-	if err != nil {
-		return 0, err
-	}
-	return end.Lower, nil
+	w.lastCommitEnd = end.Lower
+	return end.Lower, false, nil
 }
 
+// indexHoldsHighWater reports whether the index holds a committed stamp at the writer's
+// high water mark.
 func (w *idxWriter) indexHoldsHighWater(ctx context.Context) (bool, error) {
 	end := w.idx.highWaterMark + 1
 	covered, _, err := w.idx.Coverage(ctx, w.idx.highWaterMark.Range(end))
 	return covered >= end, err
 }
 
-// commitPendingData commits the data channels that a refused index commit held back.
-// It never commits the index: the controller that committed it may have moved its
-// commit end past this writer's.
-func (w *idxWriter) commitPendingData(ctx context.Context) (telem.TimeStamp, error) {
+// commitPendingData commits the data channels that a skipped index held back. It never
+// commits the index: the holder that committed it may have moved its commit end past
+// this writer's. It leaves a data channel whose shared domain already holds the held
+// data, since another holder's commit stored it.
+func (w *idxWriter) commitPendingData(
+	ctx context.Context,
+	skip func(ChannelKey) bool,
+) (telem.TimeStamp, bool, error) {
 	end := w.idx.highWaterMark + 1
 	defer w.group.Publish()
-	err := w.commitData(ctx, end)
-	if err == nil || errors.Is(err, xcontrol.ErrUnauthorized) {
-		w.dataPending = false
-	}
-	if err != nil {
-		return 0, err
-	}
-	w.lastCommitEnd = end
-	return end, nil
-}
-
-// commitData commits every data channel of the group with end. Every channel shares
-// the same end, so their errors repeat. It returns the first.
-func (w *idxWriter) commitData(ctx context.Context, end telem.TimeStamp) error {
-	var err error
+	var skipped, committed bool
 	for key, chW := range w.internal {
 		if key == w.idx.ch.Key {
 			continue
 		}
-		if cErr := chW.CommitWithEnd(ctx, end, &w.group); err == nil {
+		left, keySkipped, err := chW.CommitHeldUnless(ctx, end, &w.group, skip)
+		if err != nil {
+			return 0, false, err
+		}
+		skipped = skipped || keySkipped
+		committed = committed || !left && !keySkipped
+	}
+	w.dataPending = false
+	if skipped {
+		return 0, true, nil
+	}
+	if !committed {
+		return w.lastCommitEnd, false, nil
+	}
+	w.lastCommitEnd = end
+	return end, false, nil
+}
+
+// commitData commits every data channel of the group with end, except the channels for
+// which skip returns true, and returns true when it skipped one. Every channel shares
+// the same end, so their errors repeat. It returns the first.
+func (w *idxWriter) commitData(
+	ctx context.Context,
+	end telem.TimeStamp,
+	skip func(ChannelKey) bool,
+) (skipped bool, err error) {
+	for key, chW := range w.internal {
+		if key == w.idx.ch.Key {
+			continue
+		}
+		keySkipped, cErr := chW.CommitWithEndUnless(ctx, end, &w.group, skip)
+		skipped = skipped || keySkipped
+		if err == nil {
 			err = cErr
 		}
 	}
-	return err
+	return skipped, err
 }
 
+// endDomain commits the group with skip, then ends the domains of its data channels and
+// of its index. It ends nothing when the commit skips a channel, and stops at a channel
+// that skip holds. It returns true when the index keeps its domain for skip.
 func (w *idxWriter) endDomain(
 	ctx context.Context,
-	authorize func(index ChannelKey, own map[ChannelKey]*unaryWriterState) error,
-) error {
-	if _, err := w.Commit(ctx); err != nil {
-		return err
-	}
-	if err := authorize(w.idx.ch.Key, w.internal); err != nil {
-		return err
+	skip func(ChannelKey) bool,
+) (bool, error) {
+	// Ending a domain commits at once after a write that skipped a channel.
+	w.writeSkipped = false
+	if _, skipped, err := w.Commit(ctx, skip); err != nil || skipped {
+		return skipped, err
 	}
 	// A data domain that outlives its index domain cannot resolve its samples, so the
 	// index ends last, and only if every data domain ended.
@@ -422,86 +422,84 @@ func (w *idxWriter) endDomain(
 		if key == w.idx.ch.Key {
 			continue
 		}
-		if err := chW.EndDomain(ctx); err != nil {
-			return err
+		if kept, err := chW.EndDomainUnless(ctx, skip); err != nil || kept {
+			return kept, err
 		}
 	}
-	return w.internal[w.idx.ch.Key].EndDomain(ctx)
+	return w.internal[w.idx.ch.Key].EndDomainUnless(ctx, skip)
 }
 
-func (w *idxWriter) Close() (ControlUpdate, error) {
+func (w *idxWriter) Close() error {
 	var err error
-	update := ControlUpdate{
-		Transfers: make([]control.Transfer, 0, len(w.internal)),
-	}
 	for _, uWriter := range w.internal {
-		transfer, closeErr := uWriter.Close()
-		if closeErr != nil {
-			err = errors.Join(err, closeErr)
-		} else if transfer.Occurred() {
-			update.Transfers = append(update.Transfers, transfer)
-		}
+		err = errors.Join(err, uWriter.Close())
 	}
-	if w.idx.release != nil {
-		w.idx.release()
-	}
-	return update, err
+	return err
 }
 
-func invalidDataTypeError(expectedCh Channel, received telem.DataType) error {
-	return errors.Wrapf(
+func invalidDataTypeError(ch Channel, received telem.DataType) error {
+	return channel.Wrap(ch.Key, errors.Wrapf(
 		validate.ErrValidation,
-		`invalid data type for channel %v, expected %s, got %s`,
-		expectedCh,
-		expectedCh.DataType,
+		"invalid data type, expected %s, got %s",
+		ch.DataType,
 		received,
-	)
+	))
 }
 
-func oneSeriesPerChannelError(expected Channel) error {
-	return errors.Wrapf(
+func oneSeriesPerChannelError(ch Channel) error {
+	return channel.Wrap(ch.Key, errors.Wrap(
 		validate.ErrValidation,
-		`frame must have exactly one series per channel, found more than one for channel %v`,
-		expected,
-	)
+		"frame must have exactly one series per channel, found more than one for "+
+			"the channel",
+	))
 }
 
 func sameLengthForAllSeriesError(
-	expectedCh Channel,
+	ch Channel,
 	lengthOfFrame int64,
 	series telem.Series,
 ) error {
-	return errors.Wrapf(
+	return channel.Wrap(ch.Key, errors.Wrapf(
 		validate.ErrValidation,
-		`
-frame must have the same length for all series. Rest of the series in the frame have
-length %d, while series for channel %v has length %d. See https://docs.synnaxlabs.com/reference/client/write-data#rule-1
-`,
+		"frame must have the same length for all series. The rest of the series in "+
+			"the frame have length %d, while the series for the channel has length "+
+			"%d. See https://docs.synnaxlabs.com/reference/client/write-data#rule-1",
 		lengthOfFrame,
-		expectedCh,
 		series.Len(),
-	)
+	))
 }
 
-func missingChannelError(
-	index Channel,
-	missing Channel,
-	dataChannels []Channel,
-) error {
-	if index.Key == missing.Key {
-		return errors.Wrapf(
-			validate.ErrValidation,
-			`received no data for index channel %v that must be provided when writing to related data channels %v`,
-			missing,
-			stringer.TruncateAndFormatSlice(dataChannels, 8),
-		)
+// maxListedDataChannels is the most data channels that the error for a missing index
+// lists.
+const maxListedDataChannels = 8
+
+// missingChannelError returns the error for a frame of the group of index, whose data
+// channels are data, with no series for missing. It sorts data.
+func missingChannelError(index, missing ChannelKey, data []ChannelKey) error {
+	if index == missing {
+		slices.Sort(data)
+		shown := min(len(data), maxListedDataChannels)
+		needs := make([]error, 0, shown+2)
+		needs = append(needs, validate.ErrValidation)
+		for _, k := range data[:shown] {
+			needs = append(needs, channel.Wrap(k, errors.New("needs the index")))
+		}
+		if hidden := len(data) - shown; hidden > 0 {
+			needs = append(needs, errors.Newf("and %d more", hidden))
+		}
+		return channel.Wrap(index, errors.Wrap(
+			errors.Join(needs...),
+			"received no data for index channel, which must be provided when "+
+				"writing to its data channels",
+		))
 	}
-	return errors.Wrapf(
-		validate.ErrValidation,
-		`frame must have exactly one series for each data channel associated with index %v, but is missing a series for channel %v`,
-		index,
-		missing,
-	)
+	return channel.Wrap(index, errors.Wrap(
+		channel.Wrap(missing, errors.Wrap(
+			validate.ErrValidation,
+			"frame has no series for the channel",
+		)),
+		"frame must have exactly one series for each data channel of the index",
+	))
 }
 
 func incorrectNumberOfSeriesError(
@@ -572,24 +570,19 @@ func (w *idxWriter) seriesCountError(fr Frame, numChannelsWrittenTo int) error {
 		keys := set.New(fr.KeysSlice()...)
 		for k, db := range w.internal {
 			if !keys.Contains(k) {
-				return missingChannelError(w.idx.ch, db.Channel, w.channelsExcept(k))
+				data := make([]ChannelKey, 0, len(w.internal)-1)
+				for d := range w.internal {
+					if d != w.idx.ch.Key {
+						data = append(data, d)
+					}
+				}
+				return missingChannelError(w.idx.ch.Key, db.Channel.Key, data)
 			}
 		}
 	}
 	err := incorrectNumberOfSeriesError(expectedChannels, numChannelsWrittenTo)
 	zap.S().DPanic(err.Error())
 	return err
-}
-
-// channelsExcept returns the channels of the group other than key.
-func (w *idxWriter) channelsExcept(key ChannelKey) []Channel {
-	channels := make([]Channel, 0, len(w.internal))
-	for k, other := range w.internal {
-		if k != key {
-			channels = append(channels, other.Channel)
-		}
-	}
-	return channels
 }
 
 func (w *idxWriter) validateIndexSeries(s telem.Series) error {
@@ -619,51 +612,4 @@ func (w *idxWriter) resolveCommitEnd(
 		return approx, index.NewDiscontinuousStampError(w.start)
 	}
 	return approx, nil
-}
-
-type virtualWriter struct {
-	internal map[ChannelKey]*virtual.Writer
-}
-
-func (w virtualWriter) write(
-	filterUnauthorized *[]ChannelKey,
-	fr Frame,
-) (Frame, error) {
-	var accumulatedErr error
-	for rawI, k := range fr.RawKeys() {
-		if fr.ShouldExcludeRaw(rawI) {
-			continue
-		}
-		v, ok := w.internal[k]
-		if !ok {
-			continue
-		}
-		s := fr.RawSeriesAt(rawI)
-		alignment, err := v.Write(s)
-		if err != nil {
-			accumulatedErr = err
-			if !errors.Is(err, xcontrol.ErrUnauthorized) {
-				return fr, err
-			}
-			*filterUnauthorized = append(*filterUnauthorized, k)
-			continue
-		}
-		s.Alignment = alignment
-		fr.SetRawSeriesAt(rawI, s)
-	}
-	return fr, accumulatedErr
-}
-
-func (w virtualWriter) Close() (ControlUpdate, error) {
-	var err error
-	update := ControlUpdate{Transfers: make([]control.Transfer, 0, len(w.internal))}
-	for _, chW := range w.internal {
-		transfer, closeErr := chW.Close()
-		if closeErr != nil {
-			err = errors.Join(err, closeErr)
-		} else if transfer.Occurred() {
-			update.Transfers = append(update.Transfers, transfer)
-		}
-	}
-	return update, err
 }

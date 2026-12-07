@@ -288,6 +288,8 @@ func (r *run) unfired() []string {
 		needs = []string{"read fault"}
 	case OldCorruption, NewCorruption:
 		needs = []string{"spoiled image"}
+	default:
+		panic(fmt.Sprintf("crash: invalid profile %d", r.cfg.Profile))
 	}
 	return slices.DeleteFunc(needs, fired.Contains)
 }

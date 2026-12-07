@@ -8,12 +8,13 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type breaker,
+  breaker,
   type destructor,
   errors,
   observe,
   type record,
   type state,
+  sync,
   type TimeStamp,
 } from "@synnaxlabs/x";
 import type z from "zod";
@@ -35,7 +36,7 @@ export interface CacheParams {
    * change stream. Used for clients constructed with `cache: false`.
    */
   openStreamer: framer.StreamOpener | null;
-  /** Retry behavior for change-stream reconnect attempts. */
+  /** Retry behavior for change-stream reconnects and for reconciles that fail. */
   breaker?: breaker.Config;
   /** Called whenever the change stream goes live, before reconciliation begins. */
   onStreamLive?: () => void;
@@ -105,7 +106,7 @@ interface RegisteredTable {
   listeners: Listener[];
   reconcile?: () => Promise<void>;
   reset: () => void;
-  clearPendingDeletes: () => void;
+  streamOpened: () => void;
   close: () => void;
 }
 
@@ -137,6 +138,13 @@ export class Cache {
   private epochCount = 0;
   private reconciling: Promise<void> | null = null;
   private reconcileQueued = false;
+  // Retries a reconcile that failed while the stream stayed live, since no go-live or
+  // miss then follows to reconcile again.
+  private readonly reconcileRetries: breaker.Breaker;
+  private readonly closeNotifier = new sync.Notifier();
+  // Set from the moment the stream goes live or reports a miss until a reconcile that
+  // follows succeeds. Until then, a table can lack a change that the stream skipped.
+  private behind = false;
   private unmaintained = false;
   /** Whether the change stream is live, so tables may drop records. */
   private _live = false;
@@ -151,6 +159,11 @@ export class Cache {
   constructor(params: CacheParams) {
     this.params = params;
     this.onError = params.onError ?? console.error;
+    this.reconcileRetries = new breaker.Breaker({
+      ...params.breaker,
+      // close() wakes a pending wait, so a closed cache keeps no retry timer.
+      sleepFn: async (duration) => await this.closeNotifier.wait(duration),
+    });
   }
 
   /**
@@ -174,7 +187,7 @@ export class Cache {
       listeners: (listen ?? []).map((spec) => spec.bind(table)),
       reconcile: config.fetch == null ? undefined : async () => await table.reconcile(),
       reset: () => table.reset(),
-      clearPendingDeletes: () => table.clearPendingDeletes(),
+      streamOpened: () => table.streamOpened(),
       close: () => table.close(),
     });
     return table;
@@ -201,7 +214,7 @@ export class Cache {
       name,
       listeners: [],
       reset: () => table.reset(),
-      clearPendingDeletes: () => table.clearPendingDeletes(),
+      streamOpened: () => table.streamOpened(),
       close: () => table.close(),
     });
     return table;
@@ -343,6 +356,7 @@ export class Cache {
         // still arrive.
         onMissed: () => {
           if (this.streamer !== streamer) return;
+          this.behind = true;
           this.scheduleReconcile();
           this.missedObserver.notify();
         },
@@ -383,18 +397,36 @@ export class Cache {
     return this._live;
   }
 
+  /**
+   * Whether the change stream is live and no table lacks a change that the stream
+   * skipped. The stream skips the changes made while it is down and the changes that
+   * the Core drops, so the cache is not current from the moment the stream goes live or
+   * reports a miss until a reconcile that follows succeeds.
+   */
+  get current(): boolean {
+    return this._live && !this.behind;
+  }
+
   /** Subscribes to epoch changes. Returns a destructor that unsubscribes. */
   onEpoch(callback: (epoch: number) => void): destructor.Destructor {
     return this.epochObserver.onChange(callback);
   }
 
   /**
-   * Subscribes to misses: the Core dropped changes for the stream because it fell
-   * behind. The stream stays open and the epoch holds, so changes sent after the drop
-   * still arrive. Returns a destructor that unsubscribes.
+   * Subscribes to misses: the stream missed changes because it fell behind or because
+   * the caller's access changed. The stream stays open and the epoch holds, so changes
+   * sent after the miss still arrive. Returns a destructor that unsubscribes.
    */
   onMissed(callback: () => void): destructor.Destructor {
     return this.missedObserver.onChange(callback);
+  }
+
+  /**
+   * Resolves once the listeners have handled each change that the stream received so
+   * far, so a change that arrived with another is in the cache too.
+   */
+  async applied(): Promise<void> {
+    await this.streamer?.applied();
   }
 
   /**
@@ -412,22 +444,29 @@ export class Cache {
   }
 
   /**
-   * Re-checks every cached entry against the cluster: refreshes entries that
-   * still exist and tombstones entries that vanished. Runs each time the stream goes
-   * live and after every miss, for tables that declare a fetch.
+   * Re-checks every cached entry against the cluster: refreshes entries that still
+   * exist, tombstones entries that vanished, and evicts entries that the caller cannot
+   * retrieve. Runs each time the stream goes live and after every miss, for tables that
+   * declare a fetch.
+   * @returns whether every table reconciled.
    */
-  private async reconcile(): Promise<void> {
-    await Promise.all(
+  private async reconcile(): Promise<boolean> {
+    const reconciled = await Promise.all(
       this.tables.map(async ({ name, reconcile }) => {
-        if (reconcile == null) return;
+        if (reconcile == null) return true;
         try {
           await reconcile();
+          return true;
         } catch (exc) {
-          if (isOffline(exc)) return;
-          this.onError(new Error(`failed to reconcile ${name} cache`, { cause: exc }));
+          if (!isOffline(exc))
+            this.onError(
+              new Error(`failed to reconcile ${name} cache`, { cause: exc }),
+            );
+          return false;
         }
       }),
     );
+    return reconciled.every((ok) => ok);
   }
 
   /**
@@ -455,8 +494,8 @@ export class Cache {
     this.epochObserver.notify(0);
   }
 
-  private clearPendingDeletes(): void {
-    this.tables.forEach(({ clearPendingDeletes }) => clearPendingDeletes());
+  private streamOpened(): void {
+    this.tables.forEach(({ streamOpened }) => streamOpened());
   }
 
   /**
@@ -464,8 +503,10 @@ export class Cache {
    * live, or while it was down, may have missed a change.
    */
   private goLive(): void {
-    this.clearPendingDeletes();
+    this.streamOpened();
     this._live = true;
+    this.behind = true;
+    this.reconcileRetries.reset();
     this.epochCount++;
     this.epochObserver.notify(this.epochCount);
     this.scheduleReconcile();
@@ -480,15 +521,35 @@ export class Cache {
       return;
     }
     this.reconciling = this.reconcile()
-      .catch((exc: unknown) =>
-        this.onError(new Error("failed to reconcile caches", { cause: exc })),
-      )
-      .finally(() => {
+      .catch((exc: unknown) => {
+        this.onError(new Error("failed to reconcile caches", { cause: exc }));
+        return false;
+      })
+      .then((reconciled) => {
         this.reconciling = null;
-        if (!this.reconcileQueued) return;
-        this.reconcileQueued = false;
-        this.scheduleReconcile();
+        if (this.reconcileQueued) {
+          this.reconcileQueued = false;
+          this.scheduleReconcile();
+          return;
+        }
+        if (!reconciled) {
+          void this.retryReconcile();
+          return;
+        }
+        this.behind = false;
+        this.reconcileRetries.reset();
       });
+  }
+
+  /**
+   * Waits out the retry interval, then reconciles again if the cache is still behind.
+   * Once the retries run out, the cache stays behind until the next go-live or miss.
+   */
+  private async retryReconcile(): Promise<void> {
+    if (!(await this.reconcileRetries.wait())) return;
+    // A drop or a close during the wait stops the retry, as does a reconcile that runs
+    // or succeeded during it.
+    if (this._live && this.behind && this.reconciling == null) this.scheduleReconcile();
   }
 
   /**
@@ -496,6 +557,7 @@ export class Cache {
    * table fetches in progress. A no-op for the stream when streaming never started.
    */
   async close(): Promise<void> {
+    this.closeNotifier.notify();
     this.detachers.forEach((detach) => detach());
     this.spaces.forEach((lifecycle) => lifecycle.close());
     this.tables.forEach(({ close }) => close());

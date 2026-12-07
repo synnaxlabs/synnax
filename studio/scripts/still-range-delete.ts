@@ -26,7 +26,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     name: RANGE,
     timeRange: new TimeRange(now.sub(TimeSpan.hours(1)), now.add(TimeSpan.hours(1))),
   });
-  await capture.login(session);
+  await capture.logIn(session);
   await capture.openToolbar(session, "range");
   await page.getByRole("button", { name: "Open range explorer", exact: true }).click();
   // The range runs, so the toolbar lists it too.

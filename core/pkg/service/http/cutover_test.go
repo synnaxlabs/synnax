@@ -55,11 +55,12 @@ var _ = Describe("DeviceMigration", func() {
 			Rack:   racks,
 		}))
 		svc = MustOpen(http.OpenService(ctx, http.ServiceConfig{
-			DB:      db,
-			Channel: channelSvc,
-			ICD:     icdSvc,
-			Status:  statusSvc,
-			Secret:  secretSvc,
+			DB:          db,
+			Channel:     channelSvc,
+			ICD:         icdSvc,
+			Enumeration: enumerationSvc,
+			Status:      statusSvc,
+			Secret:      secretSvc,
 		}))
 	})
 

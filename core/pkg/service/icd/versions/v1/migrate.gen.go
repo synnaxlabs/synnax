@@ -177,19 +177,16 @@ func autoMigrateJSONField(_ context.Context, old v0.JSONField) (JSONField, error
 	case v0.FloatJSONField:
 		return JSONField{Variant: FloatJSONField{
 			JSONBaseField: variant.JSONBaseField,
-			EnumValues:    variant.EnumValues,
 			Default:       variant.Default,
 		}}, nil
 	case v0.IntegerJSONField:
 		return JSONField{Variant: IntegerJSONField{
 			JSONBaseField: variant.JSONBaseField,
-			EnumValues:    variant.EnumValues,
 			Default:       variant.Default,
 		}}, nil
 	case v0.UnsignedJSONField:
 		return JSONField{Variant: UnsignedJSONField{
 			JSONBaseField: variant.JSONBaseField,
-			EnumValues:    variant.EnumValues,
 			Default:       variant.Default,
 		}}, nil
 	case v0.StringJSONField:
@@ -201,7 +198,6 @@ func autoMigrateJSONField(_ context.Context, old v0.JSONField) (JSONField, error
 	case v0.BooleanJSONField:
 		return JSONField{Variant: BooleanJSONField{
 			JSONBaseField: variant.JSONBaseField,
-			EnumValues:    variant.EnumValues,
 			Default:       variant.Default,
 		}}, nil
 	case v0.TimestampJSONField:

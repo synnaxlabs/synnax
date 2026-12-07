@@ -140,6 +140,7 @@ func response(
 			cfg.Keys, cfg.Bounds, cfg.UntimedKeys = keys, bounds, untimed
 			return framerSvc.OpenIterator(ctx, cfg)
 		},
+		Name: func(_ context.Context, err error) error { return err },
 	}
 }
 

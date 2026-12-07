@@ -286,7 +286,7 @@ func (s *Service) CheckHolds(ctx context.Context) error {
 		return err
 	}
 	if len(stale) > 0 {
-		if err := s.Logout(ctx, stale...); err != nil {
+		if err := s.logOut(ctx, stale...); err != nil {
 			return err
 		}
 	}
@@ -392,10 +392,10 @@ func (s *Service) Accepts(method Method) error {
 	return nil
 }
 
-// Login checks the proof with the authenticator for its method and opens a session for
+// LogIn checks the proof with the authenticator for its method and opens a session for
 // the identity it proves. It returns the session and its token, which is shown once. A
 // proof for a method with no authenticator is a validation error.
-func (s *Service) Login(
+func (s *Service) LogIn(
 	ctx context.Context,
 	proof Proof,
 ) (Session, string, error) {
@@ -457,14 +457,14 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Session, erro
 		return Session{}, err
 	}
 	if !current {
-		if err = s.Logout(ctx, key); err != nil {
+		if err = s.logOut(ctx, key); err != nil {
 			return Session{}, err
 		}
 		return Session{}, ErrInvalidToken
 	}
 	now := s.now()
 	if !s.see(key, session.LastActive, now) {
-		if err = s.Logout(ctx, key); err != nil {
+		if err = s.logOut(ctx, key); err != nil {
 			return Session{}, err
 		}
 		return Session{}, ErrExpiredToken
@@ -513,8 +513,8 @@ func (s *Service) forget(keep set.Set[SessionKey], keys ...SessionKey) {
 	}
 }
 
-// Logout ends the sessions with the given keys. Unknown keys are ignored.
-func (s *Service) Logout(ctx context.Context, keys ...SessionKey) error {
+// logOut ends the sessions with the given keys. Unknown keys are ignored.
+func (s *Service) logOut(ctx context.Context, keys ...SessionKey) error {
 	s.forget(nil, keys...)
 	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return s.NewWriter(tx).Delete(ctx, keys...)
@@ -567,7 +567,7 @@ func (s *Service) Sweep(ctx context.Context) error {
 		return nil
 	}
 	s.cfg.L.Info("ending idle sessions", zap.Int("count", len(idle)))
-	return s.Logout(ctx, idle...)
+	return s.logOut(ctx, idle...)
 }
 
 func (s *Service) now() telem.TimeStamp { return telem.NewTimeStamp(s.cfg.Clock.Now()) }

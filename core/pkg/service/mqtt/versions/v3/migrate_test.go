@@ -11,16 +11,19 @@ package v3_test
 
 import (
 	"context"
+	"math"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v3"
+	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -88,18 +91,19 @@ var _ = Describe("ReadMigration", func() {
 })
 
 var _ = Describe("ResolveReadConfig", func() {
+	channels := func(
+		context.Context,
+		gorp.Snapshot,
+		[]channel.Key,
+	) (map[channel.Key]icdv0.Channel, error) {
+		return map[channel.Key]icdv0.Channel{
+			7: {Name: "level", DataType: telem.Float64T},
+		}, nil
+	}
+
 	It("Should add each inline entry back, read from an ICD v1 message", func(
 		ctx SpecContext,
 	) {
-		channels := func(
-			context.Context,
-			gorp.Snapshot,
-			[]channel.Key,
-		) (map[channel.Key]icdv0.Channel, error) {
-			return map[channel.Key]icdv0.Channel{
-				7: {Name: "level", DataType: telem.Float64T},
-			}, nil
-		}
 		cfg := v3.ReadConfig{Inline: &v3.InlineRead{Entries: []v3.InlineEntry{{
 			At:    0,
 			Topic: "plant/a",
@@ -112,7 +116,13 @@ var _ = Describe("ResolveReadConfig", func() {
 			}},
 		}}}}
 		ic, ok := MustSucceed2(v3.ResolveReadConfig(
-			ctx, nil, channels, "Plant", &cfg, func(_, _ string) {},
+			ctx,
+			nil,
+			channels,
+			"Plant",
+			&cfg,
+			enumeration.NewPendingInterner().Intern,
+			func(_, _ string) {},
 		))
 		Expect(ok).To(BeTrue())
 		Expect(cfg.Inline).To(BeNil())
@@ -123,5 +133,49 @@ var _ = Describe("ResolveReadConfig", func() {
 		Expect(plain.Messages).To(HaveLen(1))
 		Expect(plain.Messages[0].Message).To(Equal(ic.Messages[0].Key))
 		Expect(plain.Messages[0].Bindings[0].Channel).To(Equal(channel.Key(7)))
+	})
+
+	It("Should give a field with enum values states, and note a change to them at "+
+		"the path of its entry", func(ctx SpecContext) {
+		cfg := v3.ReadConfig{Inline: &v3.InlineRead{Entries: []v3.InlineEntry{{
+			At:    2,
+			Topic: "plant/a",
+			Fields: []v3.ReadField{{
+				Key:      "f1",
+				Name:     "mode",
+				Pointer:  "/mode",
+				DataType: telem.Float64T,
+				EnumValues: []payload.EnumEntry{
+					{Label: "ON", Value: 1},
+					{Label: "BAD", Value: math.NaN()},
+				},
+			}},
+		}}}}
+		in := enumeration.NewPendingInterner()
+		var notes []string
+		ic, ok := MustSucceed2(v3.ResolveReadConfig(
+			ctx,
+			nil,
+			channels,
+			"Plant",
+			&cfg,
+			in.Intern,
+			func(path, change string) { notes = append(notes, path+": "+change) },
+		))
+		Expect(ok).To(BeTrue())
+		pending := in.Pending()
+		Expect(pending).To(HaveLen(1))
+		Expect(pending[0].Name).To(Equal("Plant: mode"))
+		p, ok := ic.Messages[0].Payload.Variant.(icd.JSONPayload)
+		f, isFloat := MustBeOk(p, ok).Fields[0].Variant.(icd.FloatJSONField)
+		Expect(isFloat).To(BeTrue())
+		Expect(f.States).To(Equal(&icd.States{
+			Enumeration: pending[0].Key,
+			Words:       []icd.Word{{Text: "ON", Entry: pending[0].Entries[0].Key}},
+		}))
+		Expect(notes).To(Equal([]string{
+			`entries.2.fields.0: enum label "BAD" was dropped: its value NaN is not ` +
+				"finite",
+		}))
 	})
 })

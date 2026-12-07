@@ -259,7 +259,7 @@ class Client:
         :param integration: Keeps racks that support this integration.
         :param search_term: A fuzzy search term matched against rack names.
         :param limit: The maximum number of racks to retrieve.
-        :param order: The order of the racks. Defaults to key order.
+        :param order: The order of the racks. Defaults to no set order.
         :param after: Retrieves the racks past this position in the order: the key of
             the last rack of the page before, and its value of the order field.
         :param include_status: Whether to populate each rack's status.

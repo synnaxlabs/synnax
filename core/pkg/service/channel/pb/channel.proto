@@ -75,6 +75,16 @@ message Channel {
   string expression = 10;
   // group is the group the channel sits in, if any.
   optional string group = 11;
+  // description is free text that says what the channel holds.
+  string description = 12;
+}
+
+// CommandStatePair is the pair of channels that writes to one port.
+message CommandStatePair {
+  // command is the channel that commands the port.
+  uint32 command = 1;
+  // state is the channel that holds the state of the port.
+  optional uint32 state = 2;
 }
 message WhereList {
   repeated Where values = 1;
@@ -115,6 +125,18 @@ message TelemDataTypeSet {
   // in matches a value equal to an element of in.
   TelemDataTypeList in = 2;
 }
+message StringList {
+  repeated string values = 1;
+}
+
+// StringSet selects values that only compare for equality, such as keys, enum values,
+// and UUIDs. A value must match every operator that is set.
+message StringSet {
+  // eq matches a value equal to eq.
+  optional string eq = 1;
+  // in matches a value equal to an element of in.
+  StringList in = 2;
+}
 message GroupKeyList {
   repeated string values = 1;
 }
@@ -142,8 +164,11 @@ message Where {
   // virtual matches virtual channels that are not calculated, or every other channel
   // when false.
   optional bool virtual = 10;
+  // path matches the channels at full paths: the names of the folders from the top,
+  // then the channel's name, joined by '.'.
+  optional StringSet path = 11;
   // groups matches the channels in any of the given groups.
-  GroupKeyList groups = 11;
+  GroupKeyList groups = 12;
   // grouped matches the channels in a group, or in no group when false.
-  optional bool grouped = 12;
+  optional bool grouped = 13;
 }

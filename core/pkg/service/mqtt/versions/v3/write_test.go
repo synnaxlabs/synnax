@@ -19,6 +19,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v1"
@@ -183,9 +184,11 @@ var _ = Describe("ResolveWriteConfig", func() {
 	var (
 		db       *gorp.DB
 		channels icdv0.Channels
+		in       *enumeration.Interner
 	)
 	BeforeEach(func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
+		in = enumeration.NewPendingInterner()
 		channels = func(
 			context.Context,
 			gorp.Snapshot,
@@ -221,6 +224,7 @@ var _ = Describe("ResolveWriteConfig", func() {
 			channels,
 			"Valves",
 			&cfg,
+			in.Intern,
 			v3.NoteLift(ins, cfg.Key),
 		))
 		Expect(ok).To(BeTrue())
@@ -337,7 +341,15 @@ var _ = Describe("ResolveWriteConfig", func() {
 		func(ctx SpecContext) {
 			cfg := v3.WriteConfig{Targets: []v3.WriteTarget{tag("speed")}}
 			_, ok := MustSucceed2(
-				v3.ResolveWriteConfig(ctx, db, channels, "Valves", &cfg, ignore),
+				v3.ResolveWriteConfig(
+					ctx,
+					db,
+					channels,
+					"Valves",
+					&cfg,
+					in.Intern,
+					ignore,
+				),
 			)
 			Expect(ok).To(BeFalse())
 			Expect(cfg.Targets).To(Equal([]v3.WriteTarget{tag("speed")}))
@@ -354,7 +366,15 @@ var _ = Describe("ResolveWriteConfig", func() {
 				}},
 			}
 			ic, ok := MustSucceed2(
-				v3.ResolveWriteConfig(ctx, db, channels, "Valves", &cfg, ignore),
+				v3.ResolveWriteConfig(
+					ctx,
+					db,
+					channels,
+					"Valves",
+					&cfg,
+					in.Intern,
+					ignore,
+				),
 			)
 			Expect(ok).To(BeTrue())
 			Expect(cfg.Inline).To(BeNil())
@@ -395,6 +415,7 @@ var _ = Describe("ResolveWriteConfig", func() {
 				channels,
 				"Valves",
 				&cfg,
+				in.Intern,
 				func(path, change string) { notes[path] = change },
 			))
 			Expect(notes).To(Equal(map[string]string{
@@ -407,6 +428,27 @@ var _ = Describe("ResolveWriteConfig", func() {
 		},
 	)
 
+	It("Should give a channel field with enum values states", func(ctx SpecContext) {
+		ch := valueField()
+		ch.EnumValues = []payload.EnumEntry{
+			{Label: "OPEN", Value: 1},
+			{Label: "SHUT", Value: 0},
+		}
+		ins, _ := observe()
+		ic, _ := lift(ctx, ins, config(plainTarget("plant/valve/set", ch)))
+		value := variantOf[icd.FloatJSONField](fields(ic.Messages[0])[0])
+		pending := in.Pending()
+		Expect(pending).To(HaveLen(1))
+		Expect(pending[0].Name).To(Equal("Valves: value"))
+		Expect(value.States).To(Equal(&icd.States{
+			Enumeration: pending[0].Key,
+			Words: []icd.Word{
+				{Text: "OPEN", Entry: pending[0].Entries[0].Key},
+				{Text: "SHUT", Entry: pending[0].Entries[1].Key},
+			},
+		}))
+	})
+
 	It("Should append an inline target whose index is past the last target",
 		func(ctx SpecContext) {
 			cfg := v3.WriteConfig{
@@ -416,7 +458,15 @@ var _ = Describe("ResolveWriteConfig", func() {
 				},
 			}
 			MustSucceed2(
-				v3.ResolveWriteConfig(ctx, db, channels, "Valves", &cfg, ignore),
+				v3.ResolveWriteConfig(
+					ctx,
+					db,
+					channels,
+					"Valves",
+					&cfg,
+					in.Intern,
+					ignore,
+				),
 			)
 			Expect(cfg.Targets).To(HaveLen(2))
 			Expect(plainWrite(cfg.Targets[1]).Topic).To(Equal("plant/one"))

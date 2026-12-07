@@ -57,13 +57,9 @@ export const NETWORK: Network[] = [
   { ...Kafka.Device.NETWORK, ContextMenuItems: Kafka.ContextMenuItems },
   { ...MQTT.Device.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
   { ...Sift.Device.NETWORK, ContextMenuItems: Sift.ContextMenuItems },
-  ...(FLAGS.bus
-    ? [
-        { ...Serial.Device.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
-        { ...TCP.Device.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
-        { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
-      ]
-    : []),
+  { ...Serial.Device.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
+  { ...TCP.Device.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
+  { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
 ];
 
 const withNIMenus = (hardware: PlatformDevice.Hardware): Hardware => ({
@@ -75,13 +71,17 @@ const withNIMenus = (hardware: PlatformDevice.Hardware): Hardware => ({
 
 const NI_HARDWARE = withNIMenus(NI.Device.HARDWARE);
 
+const withLabJackMenus = (hardware: PlatformDevice.Hardware): Hardware => ({
+  ...hardware,
+  ContextMenuItems: LabJack.ContextMenuItems,
+  useCreateRead: LabJack.Task.useCreateRead,
+});
+
+const LABJACK_HARDWARE = withLabJackMenus(LabJack.Device.HARDWARE);
+
 export const HARDWARE: Hardware[] = [
   NI_HARDWARE,
-  {
-    ...LabJack.Device.HARDWARE,
-    ContextMenuItems: LabJack.ContextMenuItems,
-    useCreateRead: LabJack.Task.useCreateRead,
-  },
+  LABJACK_HARDWARE,
   {
     ...EtherCAT.Device.HARDWARE,
     ContextMenuItems: EtherCAT.ContextMenuItems,
@@ -92,10 +92,30 @@ export const HARDWARE: Hardware[] = [
 
 export const INTEGRATIONS: Integration[] = [...NETWORK, ...HARDWARE];
 
+const typed = (h: Hardware): Hardware => {
+  if (h === NI_HARDWARE) return withNIMenus(NI.Device.TYPED_HARDWARE);
+  if (FLAGS.typedLabJackDevices && h === LABJACK_HARDWARE)
+    return withLabJackMenus(LabJack.Device.TYPED_HARDWARE);
+  return h;
+};
+
 /**
- * The hardware that the connect picker finds and configures. With `typedNIDevices` on,
- * NI lists and configures the typed device table.
+ * The hardware that the connect picker finds and configures. NI lists and configures
+ * the typed device table, and LabJack does too with `typedLabJackDevices` on.
  */
-export const FIND_HARDWARE: Hardware[] = FLAGS.typedNIDevices
-  ? HARDWARE.map((h) => (h === NI_HARDWARE ? withNIMenus(NI.Device.TYPED_HARDWARE) : h))
-  : HARDWARE;
+export const FIND_HARDWARE: Hardware[] = HARDWARE.map(typed);
+
+const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
+  ...(FLAGS.typedModbusServers
+    ? { [Modbus.Device.INTEGRATION_KEY]: Modbus.Server.Connect }
+    : {}),
+};
+
+/**
+ * The integrations that the connect picker connects by address. With
+ * `typedModbusServers` on, a new Modbus server goes to its typed server table.
+ */
+export const CONNECT_NETWORK: Network[] = NETWORK.map((n) => {
+  const Connect = TYPED_CONNECTS[n.key];
+  return Connect == null ? n : { ...n, Connect };
+});

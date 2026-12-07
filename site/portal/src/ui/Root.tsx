@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import type { PropsWithChildren, ReactElement } from "react";
 
 /**
@@ -16,10 +16,10 @@ import type { PropsWithChildren, ReactElement } from "react";
  * renders one Root, which also shows the full text of every cut label on the page.
  */
 export const Root = ({ children }: PropsWithChildren): ReactElement => (
-  <Triggers.Provider>
+  <Shortcut.Provider>
     <Tooltip.Config>
       <Tooltip.Overflow />
       {children}
     </Tooltip.Config>
-  </Triggers.Provider>
+  </Shortcut.Provider>
 );

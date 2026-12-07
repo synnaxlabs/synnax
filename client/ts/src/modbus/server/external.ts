@@ -8,5 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/modbus/server/actions.gen";
+export * from "@/modbus/server/client";
 export * from "@/modbus/server/types.gen";
-export type { WhereInput } from "@/modbus/server/where.gen";
+export * from "@/modbus/server/where.gen";

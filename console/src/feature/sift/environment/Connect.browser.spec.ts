@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { Sift } from "@/feature/sift";
 import { createAPIKey, createEnvironment } from "@/feature/sift/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
 import { selectFromDropdown } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
@@ -46,7 +46,7 @@ describe("Sift.Environment.useConnectModal", () => {
       client,
     });
     await screen.findByRole("dialog");
-    pressSaveTrigger();
+    pressSubmit();
     expect(await screen.findByText("Host is required")).toBeTruthy();
     expect(screen.getByText("API key is required")).toBeTruthy();
   });
@@ -66,7 +66,7 @@ describe("Sift.Environment.useConnectModal", () => {
     });
     fireEvent.click(await findDialogTriggerByText("Select a secret"));
     fireEvent.click(await findOption("secret", apiKey.name));
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () => {
       const [env] = await client.sift.environments.retrieve({
         where: { name: { eq: name } },
@@ -94,7 +94,7 @@ describe("Sift.Environment.useConnectModal", () => {
     fireEvent.change(await screen.findByDisplayValue(env.name), {
       target: { value: renamed },
     });
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () =>
       expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({
         name: renamed,
@@ -116,7 +116,7 @@ describe("Sift.Environment.useConnectModal", () => {
     );
     await screen.findByDisplayValue(env.name);
     await selectFromDropdown("TLS", "Plaintext");
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () =>
       expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({
         name: env.name,
@@ -139,7 +139,7 @@ describe("Sift.Environment.useConnectModal", () => {
     );
     await screen.findByDisplayValue(env.name);
     await selectFromDropdown("System roots", "No validation");
-    pressSaveTrigger();
+    pressSubmit();
     await waitFor(async () =>
       expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({
         name: env.name,
@@ -161,8 +161,8 @@ describe("Sift.Environment.useConnectModal", () => {
     );
     await screen.findByDisplayValue(env.name);
     fireEvent.click(await findDialogTriggerByText(rack.name));
-    fireEvent.click(await findOption("driver", other.name));
-    pressSaveTrigger();
+    fireEvent.click(await findOption("Driver", other.name));
+    pressSubmit();
     await waitFor(async () =>
       expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({
         rack: other.key,

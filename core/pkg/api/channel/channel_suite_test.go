@@ -57,8 +57,11 @@ var (
 		apichannel.CreateRequest,
 		apichannel.CreateResponse,
 	]
-	deleteChannels freighter.UnaryHandler[apichannel.DeleteRequest, struct{}]
-	dispatch       freighter.UnaryHandler[
+	deleteChannels freighter.UnaryHandler[
+		apichannel.DeleteRequest,
+		apichannel.DeleteResponse,
+	]
+	dispatch freighter.UnaryHandler[
 		apichannel.DispatchRequest,
 		apichannel.DispatchResponse,
 	]
@@ -82,16 +85,21 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		layer.RBAC
 	userSvc = layer.User
 	apiSvc = MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
+		Holders: layer.TaskHolders,
 		DB:      db,
 		RBAC:    rbacSvc,
 		Channel: channelSvc,
 		Status:  statusSvc,
+		Impact:  layer.Impact,
+		Tree:    layer.Tree,
 	}))
 	binder := MustSucceed(
 		bind.NewService(bind.ServiceConfig{
-			DB:   db,
-			RBAC: rbacSvc,
-			Held: apiauth.HeldTables(),
+			Holders: layer.TaskHolders,
+			DB:      db,
+			RBAC:    rbacSvc,
+			Held:    apiauth.HeldTables(),
+			Mirrors: channel.MirrorTables(),
 		}),
 	)
 	createChannels = bind.Write(binder, apiSvc.Create)

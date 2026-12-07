@@ -18,6 +18,8 @@ import {
 import {
   createTestClient,
   createTestClientWithRole,
+  holdChanges,
+  trackRequests,
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { deep, uuid } from "@synnaxlabs/x";
@@ -50,12 +52,14 @@ import {
   type CommandAnswer,
   countFailedSaves,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   findDetailsButton,
   findDetailsPane,
   findListButton,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
+  reportTaskRunning,
 } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
 
@@ -1309,6 +1313,87 @@ describe("Kafka Write form", () => {
   });
 
   describe("deploying against a live Core", () => {
+    it("should pin the start to the config of an ICD edit that the start sends", async () => {
+      // The changes reach the form after the response to its ICD save, as on a slow
+      // link.
+      const slow = createTestClient();
+      const changes = holdChanges(slow);
+      const requests = trackRequests(slow);
+      const { target } = await createTarget([createField("speed", "float")]);
+      const { container, draft } = await renderWrite([target], { as: slow });
+      await deployWrite(container, draft.key);
+      const deployed = await client.tasks.retrieve({
+        key: draft.key,
+        schemas: Kafka.Task.WRITE_SCHEMAS,
+      });
+      const [speed] = await screen.findAllByRole("treeitem", { name: /^speed/ });
+      fireEvent.click(speed);
+      const scale = await screen.findByLabelText("Scale");
+      const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+      try {
+        changes.engage();
+        fireEvent.change(scale, { target: { value: "2" } });
+        fireEvent.blur(scale);
+        await clickDeploy(container);
+        const retrieveHash = async () =>
+          (
+            await client.tasks.retrieve({
+              key: draft.key,
+              schemas: Kafka.Task.WRITE_SCHEMAS,
+            })
+          ).configHash;
+        await waitFor(async () =>
+          expect(await retrieveHash()).not.toBe(deployed.configHash),
+        );
+        await waitFor(() => expect(requests.idle()).toBe(true));
+        await waitFor(() => expect(changes.held()).toBeGreaterThan(0));
+        changes.release();
+        const cmd = await awaitCommand(streamer, draft.key, "start");
+        expect(cmd.configHash).toBe(await retrieveHash());
+      } finally {
+        streamer.close();
+      }
+    });
+
+    it("should deploy while another task form holds an invalid edit of its ICD", async () => {
+      // Both forms render through one client, so they share its cache of the ICD.
+      const shared = createTestClient();
+      const { ic, target } = await createTarget([createField("speed", "float")]);
+      const holding = await renderWrite([target], { as: shared });
+      const deploying = await renderWrite([target], { as: shared });
+      const selectSpeed = async (container: HTMLElement) => {
+        const [speed] = await within(container).findAllByRole("treeitem", {
+          name: /^speed/,
+        });
+        fireEvent.click(speed);
+      };
+      await selectSpeed(deploying.container);
+      await selectSpeed(holding.container);
+      const name = await within(holding.container).findByDisplayValue("speed");
+      // A field needs a name, so the form holds the edit unsent.
+      fireEvent.change(name, { target: { value: "" } });
+      fireEvent.blur(name);
+      const scale = await within(deploying.container).findByLabelText("Scale");
+      fireEvent.change(scale, { target: { value: "2" } });
+      fireEvent.blur(scale);
+      await deployWrite(deploying.container, deploying.draft.key);
+      expect(name).toHaveProperty("value", "");
+      const [stored] = (await client.icds.retrieve(ic.key)).messages[0].payload.fields;
+      expect(stored).toMatchObject({ name: "speed", scale: 2 });
+    });
+
+    it("should name the ICD of each target, in the order of the targets, in the redeploy tooltip", async () => {
+      const first = await createTarget([createField("speed", "float")], { key: "t1" });
+      const second = await createTarget([createField("open", "boolean")], {
+        key: "t2",
+      });
+      const { draft } = await renderWrite([second.target, first.target]);
+      await reportTaskRunning(client, draft, "stale");
+      await expectRedeployTooltip(
+        `This task or the ICDs ${second.ic.name} and ${first.ic.name} changed since deploy. Redeploy to apply.`,
+      );
+    });
+
     it("should create a command channel for each channel binding and keep it in the cluster", async () => {
       const speed = createField("speed", "float");
       const open = createField("open", "boolean");

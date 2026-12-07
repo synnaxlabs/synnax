@@ -15,6 +15,7 @@ import "schemas/x/patch"
 
 @cpp output "client/cpp/tcp/server"
 @go output  "core/pkg/service/tcp/server"
+@pb
 @py output  "client/py/synnax/tcp/server"
 @ts output  "client/ts/src/tcp/server"
 
@@ -53,6 +54,7 @@ Server struct {
         @doc value         "is a human-readable name for the server."
         @filter
         @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
+        @index sorted
         @patch
         @search
         @validate required

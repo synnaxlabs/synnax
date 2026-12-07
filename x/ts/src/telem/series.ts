@@ -18,23 +18,16 @@ import type { numeric } from "@/numeric";
 import { primitive } from "@/primitive";
 import { bounds } from "@/spatial";
 import { strings } from "@/strings";
+import { type CrudeDataType, DataType } from "@/telem/dataType";
 import {
   type GLBufferController,
   type GLBufferUsage,
   glBufferUsageZ,
 } from "@/telem/gl";
-import {
-  type CrudeDataType,
-  type CrudeTimeStamp,
-  DataType,
-  type NumberArray,
-  Size,
-  type TelemValue,
-  TimeRange,
-  TimeSpan,
-  TimeStamp,
-  type TypedArray,
-} from "@/telem/telem";
+import { Size } from "@/telem/size";
+import { type CrudeTimeStamp, TimeRange, TimeSpan, TimeStamp } from "@/telem/time";
+import type { NumberArray, TypedArray } from "@/telem/typedArray";
+import type { TelemValue } from "@/telem/value";
 import { uuid } from "@/uuid";
 
 interface GL {
@@ -179,9 +172,7 @@ export class Series<T extends TelemValue = TelemValue> {
   readonly alignmentMultiple: bigint = 1n;
   /** The key of the clock that timed the samples. Zero means no clock. */
   readonly clock: number = 0;
-  /** A cached minimum value. */
   private cachedMin?: numeric.Value;
-  /** A cached maximum value. */
   private cachedMax?: numeric.Value;
   /** Cached per-block minimums for boundsFor. Blocks are append-only. */
   private blockMins?: number[];
@@ -245,6 +236,8 @@ export class Series<T extends TelemValue = TelemValue> {
    * for an ArrayBuffer and for an empty JS array.
    * @throws RangeError when an ArrayBuffer's byte length is not a multiple of the
    * data type's density.
+   * @throws TypeError when the data type is UUID and a string sample is not a valid
+   * UUID.
    */
   constructor(props: SeriesParams | CrudeSeries) {
     if (isCrudeSeries(props)) props = { data: props };
@@ -328,13 +321,15 @@ export class Series<T extends TelemValue = TelemValue> {
         : isArray
           ? data
           : Array.from<number | bigint>(data);
-      const first = data_[0];
+      let first = data_[0];
       if (
         first instanceof TimeStamp ||
         first instanceof Date ||
         first instanceof TimeSpan
-      )
+      ) {
         data_ = data_.map((v) => new TimeStamp(v as CrudeTimeStamp).valueOf());
+        first = data_[0];
+      }
       if (this.dataType.equals(DataType.STRING)) {
         this.cachedLength = data_.length;
         const encoded = (data_ as string[]).map((s) => new TextEncoder().encode(s));
@@ -373,6 +368,12 @@ export class Series<T extends TelemValue = TelemValue> {
           offset += e.byteLength;
         }
         this._data = buf;
+      } else if (this.dataType.equals(DataType.UUID) && typeof first === "string") {
+        const density = this.dataType.density.valueOf();
+        const bytes = new Uint8Array(data_.length * density);
+        for (let i = 0; i < data_.length; i++)
+          bytes.set(uuid.toBytes(data_[i] as string), i * density);
+        this._data = bytes.buffer;
       } else if (this.dataType.equals(DataType.BOOLEAN)) {
         const bytes = new Uint8Array(data_.length);
         for (let i = 0; i < data_.length; i++) bytes[i] = data_[i] ? 1 : 0;
@@ -432,9 +433,7 @@ export class Series<T extends TelemValue = TelemValue> {
   }
 
   /**
-   * Acquires a reference to this series, optionally buffering its data into the
-   * specified buffer controller. This method is useful for managing the life span of
-   * series buffered to the GPU.
+   * Acquires a reference to this series, and buffers its data into gl when given.
    */
   acquire(gl?: GLBufferController): void {
     this._refCount++;
@@ -643,9 +642,8 @@ export class Series<T extends TelemValue = TelemValue> {
   /**
    * Creates a new array with a different data type.
    * @param sampleOffset - an offset to apply to each sample. This can help with
-   * precision issues when converting between data types. WARNING: This method is
-   * expensive and copies the entire underlying array. There also may be untimely
-   * precision issues when converting between data types.
+   * precision issues when converting between data types. The conversion copies the
+   * whole underlying array.
    */
   convert(target: DataType, sampleOffset: numeric.Value = 0): Series {
     if (this.dataType.equals(target)) return this;
@@ -1007,8 +1005,7 @@ export class Series<T extends TelemValue = TelemValue> {
       this.gl.buffer = gl.createBuffer();
       this.gl.generation = control.generation;
     }
-    // If the current write position is the same as the previous buffer, we're already
-    // up date.
+    // A write position equal to the previous buffer is up to date.
     if (this.writePos === prevBuffer) return;
 
     gl.bindBuffer(gl.ARRAY_BUFFER, this.gl.buffer);
@@ -1402,19 +1399,15 @@ class StringSeriesIterator implements Iterator<string> {
 
 class JSONSeriesIterator implements Iterator<unknown> {
   private readonly wrapped: Iterator<string>;
-  private static schema = z.record(z.string(), z.unknown());
 
   constructor(wrapped: Iterator<string>) {
     this.wrapped = wrapped;
   }
 
-  next(): IteratorResult<object> {
+  next(): IteratorResult<unknown> {
     const next = this.wrapped.next();
     if (next.done === true) return { done: true, value: undefined };
-    return {
-      done: false,
-      value: binary.JSON_CODEC.decodeString(next.value, JSONSeriesIterator.schema),
-    };
+    return { done: false, value: binary.JSON_CODEC.decodeString(next.value) };
   }
 }
 

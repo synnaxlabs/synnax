@@ -125,6 +125,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(
         cfg.unary,
         "/certificate/dispatch",
@@ -226,38 +227,39 @@ export class Client extends query.Retriever<
    * secret of its private key.
    */
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
+      commit: async (keys) =>
         await this.cfg.unary.send(
           "/certificate/delete",
-          { keys: keysArr },
+          { keys },
           deleteReqZ,
           emptyResZ,
         ),
     });
-    drop();
   }
 
-  private async fetchThrough(req: RetrieveRequest): Promise<Certificate[]> {
-    const certificates = await this.execRetrieve(req);
-    if (req.includeUses !== true) return certificates;
-    return certificates.map(({ uses, ...certificate }) => {
-      this.uses.set(certificate.key, uses);
-      return certificate;
-    });
+  private async fetchThrough(req: RetrieveRequest): Promise<query.Answer<Certificate>> {
+    const answer = await this.execRetrieve(req);
+    if (req.includeUses !== true) return answer;
+    return {
+      records: answer.records.map(({ uses, ...certificate }) => {
+        this.uses.set(certificate.key, uses);
+        return certificate;
+      }),
+      seq: answer.seq,
+    };
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<Certificate[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Certificate>> {
     const res = await this.cfg.unary.send(
       "/certificate/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.certificates;
+    return { records: res.certificates, seq: res.seq };
   }
 }

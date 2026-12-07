@@ -197,6 +197,26 @@ class TestReader:
         f = client.read(sy.TimeRange.MAX, [idx_ch.name, data_ch.name])
         assert np.array_equal(f[data_ch.name], np.arange(10, dtype=np.float64))
 
+    def test_read_keys_and_names(
+        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should read a list that mixes keys and names"""
+        idx_ch, data_ch = written_pair
+        f = client.read(sy.TimeRange.MAX, [idx_ch.key, data_ch.name])
+        assert isinstance(f, sy.Frame)
+        assert f.channels == [idx_ch.key, data_ch.name]
+        assert np.array_equal(f[idx_ch.key], seconds_linspace(1, count=10))
+        assert np.array_equal(f[data_ch.name], np.arange(10, dtype=np.float64))
+
+    def test_read_keys_and_names_tuple(
+        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should read a tuple that mixes keys and names"""
+        idx_ch, data_ch = written_pair
+        f = client.read(sy.TimeRange.MAX, (idx_ch.key, data_ch.name))
+        assert isinstance(f, sy.Frame)
+        assert f.channels == [idx_ch.key, data_ch.name]
+
     def test_read_single_key(
         self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:

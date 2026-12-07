@@ -96,7 +96,7 @@ const terminalConfigItems = (
 const TerminalConfigField = ({
   path,
 }: {
-  path: deep.Path<{ terminalConfig: TerminalConfig; device: string; port: number }>;
+  path: deep.Path<{ terminalConfig: TerminalConfig; device?: string; port: number }>;
 }) => {
   const port = useAnalogInputPort(path);
   const current = Form.useFieldValue(path.terminalConfig);
@@ -426,6 +426,35 @@ const SelectCJCSource = Form.buildSelectField<CJCType>({
   },
 });
 
+interface BridgeFieldsProps {
+  path: deep.Path<{
+    bridgeConfig: BridgeConfig;
+    nominalBridgeResistance: number;
+    voltageExcitSource: ExcitationSource;
+    voltageExcitVal: number;
+  }>;
+}
+
+const BridgeFields = ({ path }: BridgeFieldsProps) => (
+  <>
+    <BridgeConfigField path={path.bridgeConfig} />
+    <Form.NumericField
+      path={path.nominalBridgeResistance}
+      label="Nominal bridge resistance"
+      inputProps={OHMS}
+    />
+    <ExcitSourceField
+      path={path.voltageExcitSource}
+      label="Voltage excitation source"
+    />
+    <Form.NumericField
+      path={path.voltageExcitVal}
+      label="Voltage excitation value"
+      inputProps={VOLTS}
+    />
+  </>
+);
+
 const CJCSourceField = ({ path }: { path: deep.Path<CJC> }) => (
   <SelectCJCSource
     path={path.source}
@@ -572,21 +601,7 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
   ai_bridge: ({ path }) => (
     <>
       <ElectricalUnitsField path={path.units} />
-      <BridgeConfigField path={path.bridgeConfig} />
-      <Form.NumericField
-        path={path.nominalBridgeResistance}
-        label="Nominal bridge resistance"
-        inputProps={OHMS}
-      />
-      <ExcitSourceField
-        path={path.voltageExcitSource}
-        label="Voltage excitation source"
-      />
-      <Form.NumericField
-        path={path.voltageExcitVal}
-        label="Voltage excitation value"
-        inputProps={VOLTS}
-      />
+      <BridgeFields path={path} />
     </>
   ),
   ai_charge: ({ path }) => (
@@ -620,21 +635,7 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
   ai_force_bridge_polynomial: ({ path }) => (
     <>
       <ForceUnitsField path={path.units} />
-      <BridgeConfigField path={path.bridgeConfig} />
-      <Form.NumericField
-        path={path.nominalBridgeResistance}
-        label="Nominal bridge resistance"
-        inputProps={OHMS}
-      />
-      <ExcitSourceField
-        path={path.voltageExcitSource}
-        label="Voltage excitation source"
-      />
-      <Form.NumericField
-        path={path.voltageExcitVal}
-        label="Voltage excitation value"
-        inputProps={VOLTS}
-      />
+      <BridgeFields path={path} />
       <ForceUnitsField path={path.physicalUnits} label="Physical units" />
       <ElectricalUnitsField path={path.electricalUnits} />
       <Task.CoefficientsField path={path.forwardCoeffs} label="Forward coefficients" />
@@ -644,21 +645,7 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
   ai_force_bridge_table: ({ path }) => (
     <>
       <ForceUnitsField path={path.units} />
-      <BridgeConfigField path={path.bridgeConfig} />
-      <Form.NumericField
-        path={path.nominalBridgeResistance}
-        label="Nominal bridge resistance"
-        inputProps={OHMS}
-      />
-      <ExcitSourceField
-        path={path.voltageExcitSource}
-        label="Voltage excitation source"
-      />
-      <Form.NumericField
-        path={path.voltageExcitVal}
-        label="Voltage excitation value"
-        inputProps={VOLTS}
-      />
+      <BridgeFields path={path} />
       <ForceUnitsField path={path.physicalUnits} label="Physical units" />
       <ElectricalUnitsField path={path.electricalUnits} />
     </>
@@ -756,21 +743,7 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
   ai_pressure_bridge_polynomial: ({ path }) => (
     <>
       <PressureUnitsField path={path.units} />
-      <BridgeConfigField path={path.bridgeConfig} />
-      <Form.NumericField
-        path={path.nominalBridgeResistance}
-        label="Nominal bridge resistance"
-        inputProps={OHMS}
-      />
-      <ExcitSourceField
-        path={path.voltageExcitSource}
-        label="Voltage excitation source"
-      />
-      <Form.NumericField
-        path={path.voltageExcitVal}
-        label="Voltage excitation value"
-        inputProps={VOLTS}
-      />
+      <BridgeFields path={path} />
       <PressureUnitsField path={path.physicalUnits} label="Physical units" />
       <ElectricalUnitsField path={path.electricalUnits} />
       <Task.CoefficientsField path={path.forwardCoeffs} label="Forward coefficients" />
@@ -802,21 +775,7 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
   ai_pressure_bridge_two_point_lin: ({ path }) => (
     <>
       <PressureUnitsField path={path.units} />
-      <BridgeConfigField path={path.bridgeConfig} />
-      <Form.NumericField
-        path={path.nominalBridgeResistance}
-        label="Nominal bridge resistance"
-        inputProps={OHMS}
-      />
-      <ExcitSourceField
-        path={path.voltageExcitSource}
-        label="Voltage excitation source"
-      />
-      <Form.NumericField
-        path={path.voltageExcitVal}
-        label="Voltage excitation value"
-        inputProps={VOLTS}
-      />
+      <BridgeFields path={path} />
       <PressureUnitsField path={path.physicalUnits} label="Physical units" />
       <ElectricalUnitsField path={path.electricalUnits} />
       <Form.NumericField path={path.firstPhysicalVal} label="Physical value one" />
@@ -929,21 +888,7 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
   ai_torque_bridge_polynomial: ({ path }) => (
     <>
       <TorqueUnitsField path={path.units} />
-      <BridgeConfigField path={path.bridgeConfig} />
-      <Form.NumericField
-        path={path.nominalBridgeResistance}
-        label="Nominal bridge resistance"
-        inputProps={OHMS}
-      />
-      <ExcitSourceField
-        path={path.voltageExcitSource}
-        label="Voltage excitation source"
-      />
-      <Form.NumericField
-        path={path.voltageExcitVal}
-        label="Voltage excitation value"
-        inputProps={VOLTS}
-      />
+      <BridgeFields path={path} />
       <TorqueUnitsField path={path.physicalUnits} label="Physical units" />
       <ElectricalUnitsField path={path.electricalUnits} />
       <Task.CoefficientsField path={path.forwardCoeffs} label="Forward coefficients" />
@@ -953,21 +898,7 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
   ai_torque_bridge_table: ({ path }) => (
     <>
       <TorqueUnitsField path={path.units} />
-      <BridgeConfigField path={path.bridgeConfig} />
-      <Form.NumericField
-        path={path.nominalBridgeResistance}
-        label="Nominal bridge resistance"
-        inputProps={OHMS}
-      />
-      <ExcitSourceField
-        path={path.voltageExcitSource}
-        label="Voltage excitation source"
-      />
-      <Form.NumericField
-        path={path.voltageExcitVal}
-        label="Voltage excitation value"
-        inputProps={VOLTS}
-      />
+      <BridgeFields path={path} />
       <TorqueUnitsField path={path.physicalUnits} label="Physical units" />
       <ElectricalUnitsField path={path.electricalUnits} />
     </>
@@ -975,21 +906,7 @@ const CHANNEL_FORMS: { [K in AIChannelType]: FC<FormProps<K>> } = {
   ai_torque_bridge_two_point_lin: ({ path }) => (
     <>
       <TorqueUnitsField path={path.units} />
-      <BridgeConfigField path={path.bridgeConfig} />
-      <Form.NumericField
-        path={path.nominalBridgeResistance}
-        label="Nominal bridge resistance"
-        inputProps={OHMS}
-      />
-      <ExcitSourceField
-        path={path.voltageExcitSource}
-        label="Voltage excitation source"
-      />
-      <Form.NumericField
-        path={path.voltageExcitVal}
-        label="Voltage excitation value"
-        inputProps={VOLTS}
-      />
+      <BridgeFields path={path} />
       <TorqueUnitsField path={path.physicalUnits} label="Physical units" />
       <ElectricalUnitsField path={path.electricalUnits} />
       <Form.NumericField path={path.firstPhysicalVal} label="Physical value one" />

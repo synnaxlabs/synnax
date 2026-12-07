@@ -7,18 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, NotFoundError } from "@synnaxlabs/client";
+import { channel, NotFoundError, type Synnax } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
-import { deep, errors, primitive } from "@synnaxlabs/x";
+import { deep, errors, primitive, unique } from "@synnaxlabs/x";
 import type { FC } from "react";
 
 import { Device } from "@/feature/ni/device";
 import { Channel } from "@/feature/ni/task/channel";
 import { digitalHardwareZ } from "@/feature/ni/task/checks";
-import { getDigitalChannelDeviceKey } from "@/feature/ni/task/getDigitalChannelDeviceKey";
-import { PORT_LINE_COLUMNS, PortLineCells } from "@/feature/ni/task/PortLine";
+import {
+  getDigitalChannelDeviceKey,
+  getDigitalChannelTaskKey,
+} from "@/feature/ni/task/getDigitalChannelDeviceKey";
+import { LINE_COLUMNS, LineCells } from "@/feature/ni/task/PortLine";
 import { digitalOutputName, digitalOutputStateName } from "@/feature/ni/task/ports";
 import { LinesView } from "@/feature/ni/task/PortsView";
 import {
@@ -28,28 +31,26 @@ import {
   type DigitalWriteSchemas,
   type DOChannel,
 } from "@/feature/ni/task/types";
+import { useChannelDevice } from "@/feature/ni/task/usePort";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Task } from "@/platform/task";
 
 const root = deep.path<Task.Values<DigitalWriteSchemas>>();
 
 const Properties = () => (
-  <>
-    <Device.Select />
-    <Flex.Box x>
-      <Task.Fields.StateUpdateRate />
-    </Flex.Box>
-  </>
+  <Flex.Box x>
+    <Task.Fields.StateUpdateRate />
+  </Flex.Box>
 );
 
 const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
   const entry = root.config.channels[itemKey];
   const ch = PForm.useFieldValue(entry);
-  const device = Device.useViewFromConfig();
+  const device = useChannelDevice(entry);
   const skipped = Task.useSkipped(
     root.config.channels,
     itemKey,
-    getDigitalChannelDeviceKey,
+    getDigitalChannelTaskKey,
   );
   return (
     <Task.Views.ListChannelItem
@@ -62,7 +63,7 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
       stateDefaultName={device == null ? undefined : digitalOutputStateName(ch, device)}
       skipped={skipped}
     >
-      <PortLineCells path={entry} />
+      <LineCells path={entry} />
     </Task.Views.ListChannelItem>
   );
 };
@@ -70,9 +71,13 @@ const ChannelListItem = ({ itemKey, ...rest }: Task.ChannelListItemProps) => {
 const listItem = Component.renderProp(ChannelListItem);
 
 const Form: FC = () => {
-  const dev = Device.useTargetFromConfig("digitalOutput");
-  PForm.useCheck(root.config, digitalHardwareZ(dev, "output"));
+  const devices = Device.useTargets(
+    Task.useChannelDeviceKeys(root.config.channels),
+    "digitalOutput",
+  );
+  PForm.useCheck(root.config, digitalHardwareZ(devices ?? [], "output"));
   const resolve = (ch: DOChannel) => {
+    const dev = devices?.find(({ key }) => key === ch.device);
     if (dev == null) return null;
     const pair =
       dev.channels.channels[getDigitalChannelDeviceKey(ch)] ??
@@ -80,25 +85,27 @@ const Form: FC = () => {
     return { cmdChannel: pair.command, stateChannel: pair.state };
   };
   const map =
-    dev?.hardware == null
-      ? undefined
-      : (props: Task.Views.PortsProps<DOChannel>) => (
+    devices != null && devices.some(({ hardware }) => hardware != null)
+      ? (props: Task.Views.PortsProps<DOChannel>) => (
           <LinesView<DOChannel>
             {...props}
-            device={dev}
+            devices={devices}
             direction="output"
             create={(channels, placement) =>
-              Channel.createNextDO(channels, placement, dev)
+              Channel.createNextDO(channels, placement, devices)
             }
             name={digitalOutputName}
           />
-        );
+        )
+      : undefined;
   return (
     <Task.Views.List<DOChannel>
       path={root.config.channels}
-      createChannel={(channels, copy) => Channel.createNextDO(channels, { copy }, dev)}
+      createChannel={(channels, copy) =>
+        Channel.createNextDO(channels, { copy }, devices)
+      }
       listItem={listItem}
-      columns={PORT_LINE_COLUMNS}
+      columns={LINE_COLUMNS}
       channelColumns={Task.Views.LIST_WRITE_CHANNEL_COLUMNS}
       checkable
       contextMenuItems={Task.writeChannelContextMenuItems}
@@ -108,18 +115,11 @@ const Form: FC = () => {
   );
 };
 
-const onConfigure: Task.OnConfigure<typeof digitalWriteConfigZ> = async (
-  client,
-  config,
-) => {
-  const targets = await Device.retrieveTargets(
-    client,
-    [config.device],
-    "digitalOutput",
-  );
-  PlatformDevice.checkFound([config.device], targets);
-  const [dev] = targets;
-  PlatformDevice.checkConfigured(dev);
+const configureDevice = async (
+  client: Synnax,
+  dev: Device.Target<"digitalOutput">,
+  channels: DOChannel[],
+): Promise<void> => {
   const dout = dev.channels;
   const before = deep.copy(dout);
   let modified = false;
@@ -141,14 +141,11 @@ const onConfigure: Task.OnConfigure<typeof digitalWriteConfigZ> = async (
         isIndex: true,
       });
       dout.stateIndex = stateIndex.key;
-      dout.channels = {};
+      for (const pair of Object.values(dout.channels)) pair.state = 0;
     }
     const commandsToCreate: DOChannel[] = [];
     const statesToCreate: DOChannel[] = [];
-    for (const channel of Task.firstPerPort(
-      config.channels,
-      getDigitalChannelDeviceKey,
-    )) {
+    for (const channel of Task.firstPerPort(channels, getDigitalChannelDeviceKey)) {
       const key = getDigitalChannelDeviceKey(channel);
       const exPair = dout.channels[key];
       if (exPair == null) {
@@ -169,21 +166,6 @@ const onConfigure: Task.OnConfigure<typeof digitalWriteConfigZ> = async (
           else throw errors.fromUnknown(e);
         }
       }
-    }
-    if (statesToCreate.length > 0) {
-      modified = true;
-      const states = await client.channels.create(
-        statesToCreate.map((c) => ({
-          name: digitalOutputStateName(c, dev),
-          index: dout.stateIndex,
-          dataType: "uint8",
-        })),
-      );
-      states.forEach((s, i) => {
-        const key = getDigitalChannelDeviceKey(statesToCreate[i]);
-        if (!(key in dout.channels)) dout.channels[key] = { state: s.key, command: 0 };
-        else dout.channels[key].state = s.key;
-      });
     }
     if (commandsToCreate.length > 0) {
       modified = true;
@@ -207,16 +189,52 @@ const onConfigure: Task.OnConfigure<typeof digitalWriteConfigZ> = async (
         else dout.channels[key].command = s.key;
       });
     }
+    if (statesToCreate.length > 0) {
+      modified = true;
+      const states = await client.channels.create(
+        statesToCreate.map((c) => ({
+          name: digitalOutputStateName(c, dev),
+          index: dout.stateIndex,
+          dataType: "uint8",
+        })),
+      );
+      states.forEach((s, i) => {
+        const key = getDigitalChannelDeviceKey(statesToCreate[i]);
+        if (!(key in dout.channels)) dout.channels[key] = { state: s.key, command: 0 };
+        else dout.channels[key].state = s.key;
+      });
+    }
   } finally {
     if (modified)
       await Device.writeChannels(client, dev.key, "digitalOutput", before, dout);
   }
+};
+
+const onConfigure: Task.OnConfigure<typeof digitalWriteConfigZ> = async (
+  client,
+  config,
+) => {
+  const keys = unique.unique(
+    config.channels.map((c) => c.device).filter((key) => key != null),
+  );
+  if (keys.length === 0) throw new Error("No devices selected");
+  const targets = await Device.retrieveTargets(client, keys, "digitalOutput");
+  PlatformDevice.checkFound(keys, targets);
+  for (const dev of targets) {
+    PlatformDevice.checkConfigured(dev);
+    await configureDevice(
+      client,
+      dev,
+      config.channels.filter((c) => c.device === dev.key),
+    );
+  }
   config.channels = config.channels.map((c) => {
-    const key = getDigitalChannelDeviceKey(c);
-    const pair = dout.channels[key];
+    const dev = targets.find(({ key }) => key === c.device);
+    const pair = dev?.channels.channels[getDigitalChannelDeviceKey(c)];
+    if (pair == null) return c;
     return { ...c, cmdChannel: pair.command, stateChannel: pair.state };
   });
-  return [config, dev.rack];
+  return [config, targets[0].rack];
 };
 
 export const DigitalWrite = Task.wrapForm({

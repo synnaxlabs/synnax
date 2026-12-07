@@ -117,7 +117,7 @@ def _connect(prompt: Prompt, *, opts: Options) -> Synnax | None:
     return client
 
 
-def login(prompt: Prompt, clusters: Clusters) -> bool:
+def log_in(prompt: Prompt, clusters: Clusters) -> bool:
     """Prompts for connection parameters, connects, and saves an API key for the
     logged-in user to clusters. Prints why a login fails.
 

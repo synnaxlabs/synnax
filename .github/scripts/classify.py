@@ -240,7 +240,8 @@ def gh(*args: str, stdin: str | None = None) -> str:
 
 
 def gh_lines(*args: str) -> list[Any]:
-    return [json.loads(line) for line in gh(*args).splitlines() if line]
+    # str.splitlines also splits on U+2028 and U+2029, which jq leaves raw in strings.
+    return [json.loads(line) for line in gh(*args).split("\n") if line]
 
 
 def find_comment(repo: str, *, number: int, app: str) -> dict[str, Any] | None:

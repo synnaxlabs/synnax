@@ -82,7 +82,8 @@ def record(
 
 
 def lines(items: list[dict[str, Any]]) -> str:
-    return "".join(json.dumps(i) + "\n" for i in items)
+    """The items one per line, with non-ASCII text left raw as `gh --jq` leaves it."""
+    return "".join(json.dumps(i, ensure_ascii=False) + "\n" for i in items)
 
 
 class FakeGH:
@@ -265,6 +266,13 @@ class TestInlineFindings:
         self, gh: FakeGH
     ) -> None:
         gh.threads = [thread("sedosaur")]
+        post(record(finding()), target=TARGET, gh=gh)
+        assert gh.written("POST", "pulls/7/reviews") == []
+
+    def test_should_read_a_thread_with_a_unicode_line_separator(
+        self, gh: FakeGH
+    ) -> None:
+        gh.threads = [thread("sedosaur", "Text such as `1\u2028h` fails.")]
         post(record(finding()), target=TARGET, gh=gh)
         assert gh.written("POST", "pulls/7/reviews") == []
 
@@ -595,8 +603,19 @@ class TestSummary:
         run, body = f"repos/{REPO}/check-runs/55", f"repos/{REPO}/pulls/7"
         assert [at for at, _ in patches] == [run, body, run]
         assert list(patches[0][1]) == ["output"]
-        assert patches[2][1] == {"status": "completed", "conclusion": "success"}
         assert gh.writes[0][:2] == ("PATCH", run)
+
+    def test_should_keep_the_text_when_it_completes_the_check_run(
+        self, gh: FakeGH
+    ) -> None:
+        post(record(finding()), target=TARGET, gh=gh)
+        [recorded, done] = gh.written("PATCH", "check-runs/55")
+        assert done == {
+            "status": "completed",
+            "conclusion": "success",
+            "output": recorded["output"],
+        }
+        assert render.RULES in done["output"]["text"]
 
 
 class TestListing:

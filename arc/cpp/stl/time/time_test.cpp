@@ -236,6 +236,17 @@ TEST(TimeModuleTest, CreatesIntervalNodeQualifiedViaMultiFactory) {
     ASSERT_NE(node, nullptr);
 }
 
+/// @brief it should create the deprecated bare interval through a MultiFactory.
+TEST(TimeModuleTest, CreatesIntervalNodeBareViaMultiFactory) {
+    TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
+    auto module = std::make_shared<Module>(std::make_shared<strings::State>(), discard);
+    runtime::node::MultiFactory multi({module});
+    const auto node = ASSERT_NIL_P(multi.create(
+        runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
+    ));
+    ASSERT_NE(node, nullptr);
+}
+
 /// @brief Test that module creates a Wait node from valid configuration.
 TEST(TimeModuleTest, CreatesWaitNode) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());

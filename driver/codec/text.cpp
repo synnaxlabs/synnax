@@ -154,14 +154,6 @@ Text::create(const std::vector<TextMessage> &messages) {
     t.messages.reserve(messages.size());
     for (std::size_t i = 0; i < messages.size(); i++) {
         const auto &m = messages[i];
-        if (m.payload.delimiter.empty())
-            return {
-                Text{},
-                x::errors::Error(
-                    CONFIG_ERROR,
-                    "message " + m.name + ": the delimiter is empty"
-                )
-            };
         Message msg{.name = m.name, .delimiter = m.payload.delimiter};
         std::map<icd::FieldKey, const icd::TextField *> by_key;
         for (const auto &f: m.payload.fields)
@@ -346,7 +338,6 @@ std::pair<TextEncoder, x::errors::Error> TextEncoder::create(const TextMessage &
         };
     };
     const auto &delimiter = m.payload.delimiter;
-    if (delimiter.empty()) return refuse("the delimiter is empty");
     std::map<icd::FieldKey, const icd::TextField *> by_key;
     for (const auto &f: m.payload.fields)
         by_key[icd::base(f).key] = &f;

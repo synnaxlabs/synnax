@@ -11,15 +11,16 @@ import { label, PathError, query, ValidationError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Form } from "@synnaxlabs/lyra/form";
 import { Status } from "@synnaxlabs/lyra/status";
-import { color, deep, TimeSpan } from "@synnaxlabs/x";
+import { color, deep, sleep, TimeSpan } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { Errors } from "@/errors";
 import { Flux } from "@/flux";
+import { Synnax } from "@/synnax";
 import { createSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const formSchema = z.object({
@@ -37,6 +38,13 @@ type Params = {
 
 const client = createTestClient();
 const Wrapper = createSynnaxWrapper({ client });
+
+// The client brings its change stream up in the background, and a fetch that fails
+// across the epoch advance that lands with it fetches again. Let the advance land
+// before the first test rather than under one.
+beforeAll(async () => {
+  await waitFor(() => expect(client.connection.status.details.epoch).toBe(1));
+});
 
 const DEBOUNCE = TimeSpan.milliseconds(100);
 // Long enough that a debounced save would have landed by now.
@@ -198,6 +206,59 @@ describe("useForm", () => {
       expect(utils.queryByTestId("error")?.textContent).toBe("Failed to retrieve test");
     });
 
+    it("should fill the form from a change that lands after the fetch fails, before the replay", async () => {
+      const cats = new Map([["1", { key: "1", name: "Apple Cat", age: 3 }]]);
+      let fail: (error: Error) => void = () => {};
+      const retrieve = vi.fn(
+        async () =>
+          await new Promise<z.infer<typeof formSchema>>((_, reject) => {
+            fail = reject;
+          }),
+      );
+      const useForm = Flux.createForm<Params, typeof formSchema>({
+        initialValues: { key: "", name: "", age: 0 },
+        schema: formSchema,
+        name: "test",
+        retrieve,
+        getCached: ({ query: { key } }) => cats.get(key as string),
+        update: vi.fn(),
+      });
+      let form: Form.UseReturn<typeof formSchema> | undefined;
+      const Display = ({ k }: { k: string }): ReactElement => {
+        form = useForm({ query: { key: k } }).form;
+        return <div data-testid="loaded" />;
+      };
+      const tree = (k: string): ReactElement => (
+        <Wrapper>
+          <Errors.SuspenseBoundary
+            loading={<div>loading</div>}
+            FallbackComponent={({ error }) => (
+              <div data-testid="error">{error.message}</div>
+            )}
+          >
+            <Display k={k} />
+          </Errors.SuspenseBoundary>
+        </Wrapper>
+      );
+      let utils!: ReturnType<typeof render>;
+      await act(async () => {
+        utils = render(tree("1"), { onCaughtError: () => {} });
+      });
+      expect(form?.value().name).toBe("Apple Cat");
+      await act(async () => {
+        utils.rerender(tree("2"));
+      });
+      await waitFor(() => expect(retrieve).toHaveBeenCalledTimes(1));
+      await act(async () => {
+        fail(new Error("boom"));
+        await sleep.sleep(TimeSpan.ZERO);
+        cats.set("2", { key: "2", name: "Late Cat", age: 4 });
+      });
+      await waitFor(() => expect(form?.value().name).toBe("Late Cat"));
+      expect(utils.queryByTestId("error")).toBeNull();
+      expect(retrieve).toHaveBeenCalledTimes(1);
+    });
+
     it("should serve a cached answer without fetching", () => {
       const retrieve = vi.fn();
       const useForm = Flux.createForm<Params, typeof formSchema>({
@@ -282,6 +343,53 @@ describe("useForm", () => {
         rerender({ key: "2" });
       });
       expect(result.current.form.value()).toEqual(cats["2"]);
+    });
+
+    it("should ask the new client for its answer when the client changes under the same query", async () => {
+      const next = createTestClient();
+      const retrieve = vi.fn(async () => ({ key: "1", name: "Banana Cat", age: 4 }));
+      const useForm = Flux.createForm<Params, typeof formSchema>({
+        initialValues: { key: "", name: "", age: 0 },
+        schema: formSchema,
+        name: "test",
+        retrieve,
+        getCached: ({ client: c }) =>
+          c === client ? { key: "1", name: "Apple Cat", age: 3 } : undefined,
+        update: vi.fn(),
+      });
+      const Display = (): ReactElement => {
+        useForm({ query: { key: "1" } });
+        return <div data-testid="loaded" />;
+      };
+      const tree = (c: typeof client): ReactElement => (
+        <Wrapper>
+          <Synnax.TestProvider client={c}>
+            <Errors.SuspenseBoundary
+              loading={<div>loading</div>}
+              FallbackComponent={({ error }) => (
+                <div data-testid="error">{error.message}</div>
+              )}
+            >
+              <Display />
+            </Errors.SuspenseBoundary>
+          </Synnax.TestProvider>
+        </Wrapper>
+      );
+      let utils!: ReturnType<typeof render>;
+      await act(async () => {
+        utils = render(tree(client));
+      });
+      expect(retrieve).not.toHaveBeenCalled();
+      await act(async () => {
+        utils.rerender(tree(next));
+      });
+      await waitFor(() =>
+        expect(retrieve).toHaveBeenCalledWith(
+          expect.objectContaining({ client: next, query: { key: "1" } }),
+        ),
+      );
+      await waitFor(() => expect(utils.queryByTestId("loaded")).not.toBeNull());
+      expect(utils.queryByTestId("error")).toBeNull();
     });
   });
 
@@ -437,7 +545,7 @@ describe("useForm", () => {
       expect(await result.current.saveAsync()).toBe(false);
       await waitFor(() =>
         expect(result.current.notifications).toMatchObject([
-          { message: "Failed to update test", description: "Age must be positive" },
+          { message: "Failed to create test", description: "Age must be positive" },
         ]),
       );
     });
@@ -475,6 +583,105 @@ describe("useForm", () => {
       expect(await running).toBe(true);
       expect(await queued).toBe(false);
       expect(focused).toHaveBeenCalledWith("name");
+    });
+  });
+
+  describe("the status of a failed save", () => {
+    const refused = async (): Promise<void> => {
+      throw new Error("refused");
+    };
+    const failingForm = (
+      params: Partial<Flux.CreateFormParams<Params, typeof formSchema>> = {},
+    ) =>
+      Flux.createForm<Params, typeof formSchema>({
+        initialValues: { key: "", name: "John Doe", age: 25 },
+        schema: formSchema,
+        name: "test",
+        update: refused,
+        ...params,
+      });
+
+    it("should say create for a record that the form never stored", async () => {
+      const useForm = failingForm();
+      const { result } = renderHook(
+        () => ({
+          ...useForm({ query: null }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: Wrapper },
+      );
+      expect(await result.current.saveAsync()).toBe(false);
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { message: "Failed to create test", description: "refused" },
+        ]),
+      );
+    });
+
+    it("should say update for a stored record", async () => {
+      const useForm = failingForm({
+        retrieve: async () => ({ key: "123", name: "Apple Cat", age: 30 }),
+      });
+      const { result } = await renderHookSuspended(
+        () => ({
+          ...useForm({ query: { key: "123" } }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: Wrapper },
+      );
+      expect(await result.current.saveAsync()).toBe(false);
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { message: "Failed to update test" },
+        ]),
+      );
+    });
+
+    it("should name the record in the status", async () => {
+      const useForm = failingForm({ statusName: ({ name }) => name });
+      const { result } = renderHook(
+        () => ({
+          ...useForm({ query: null }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: Wrapper },
+      );
+      expect(await result.current.saveAsync()).toBe(false);
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { name: "John Doe", message: "Failed to create test" },
+        ]),
+      );
+    });
+
+    it("should say create for a new record after a save that reset the form for another", async () => {
+      let refuse = false;
+      const useForm = failingForm({
+        isNew: ({ key }) => key === "",
+        update: async ({ set }) => {
+          if (refuse) await refused();
+          set(path.key, "123");
+        },
+      });
+      // As "Create more" does.
+      const afterSave: Flux.UseFormParams<Params, typeof formSchema>["afterSave"] = ({
+        reset,
+      }) => reset({ key: "", name: "Jane Doe", age: 25 });
+      const { result } = renderHook(
+        () => ({
+          ...useForm({ query: null, afterSave }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: Wrapper },
+      );
+      expect(await result.current.saveAsync()).toBe(true);
+      refuse = true;
+      expect(await result.current.saveAsync()).toBe(false);
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { message: "Failed to create test" },
+        ]),
+      );
     });
   });
 
@@ -1121,7 +1328,8 @@ describe("useForm", () => {
   });
 
   describe("listeners", () => {
-    it("should correctly update the form data when the listener receives changes", async () => {
+    // Renders a form whose listener sets the name of a label, then renames the label.
+    const renderRenamed = async () => {
       const lbl = await client.labels.create({
         name: "Initial Name",
         color: { type: "fixed", value: color.construct("#000000") },
@@ -1168,7 +1376,11 @@ describe("useForm", () => {
           label.set({ path: ["name"], value: "Updated Label Name" }),
         );
       });
+      return result;
+    };
 
+    it("should correctly update the form data when the listener receives changes", async () => {
+      const result = await renderRenamed();
       await waitFor(() => {
         expect(result.current.form.value().name).toEqual("Updated Label Name");
         expect(result.current.variant).toEqual("success");
@@ -1176,53 +1388,7 @@ describe("useForm", () => {
     });
 
     it("should not mark form fields as touched when setting them view the listener", async () => {
-      const lbl = await client.labels.create({
-        name: "Initial Name",
-        color: { type: "fixed", value: color.construct("#000000") },
-      });
-
-      const initialValues = {
-        key: lbl.key.toString(),
-        name: "Initial Name",
-        age: 25,
-      };
-
-      const retrieve = async () => initialValues;
-      const update = vi.fn();
-
-      const useForm = Flux.createForm<Params, typeof formSchema>({
-        initialValues: {
-          key: lbl.key.toString(),
-          name: "",
-          age: 0,
-        },
-        schema: formSchema,
-        name: "test",
-        retrieve,
-        update,
-        mountListeners: ({ client, set }) =>
-          client.labels.watch(lbl.key).onChange((result) => {
-            if (query.isLive(result)) set(path.name, result.name);
-          }),
-      });
-
-      const { result } = await renderHookSuspended(
-        () => useForm({ query: { key: lbl.key } }),
-        { wrapper: Wrapper },
-      );
-
-      await waitFor(() => {
-        expect(result.current.form.value()).toEqual(initialValues);
-        expect(result.current.variant).toEqual("success");
-      });
-
-      await act(async () => {
-        await client.labels.dispatch(
-          lbl.key,
-          label.set({ path: ["name"], value: "Updated Label Name" }),
-        );
-      });
-
+      const result = await renderRenamed();
       await waitFor(() => {
         expect(result.current.form.value().name).toEqual("Updated Label Name");
         expect(result.current.variant).toEqual("success");

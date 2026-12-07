@@ -7,6 +7,7 @@ import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Fragment } from "react";
 import { Client } from "@/components/client";
+import { Video } from "@/components/media/Media";
 import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
@@ -28,8 +29,9 @@ The body of each endpoint is the payload of one message of an
 [JSON](/reference/hardware/icds/reference#json-messages),
 [text](/reference/hardware/icds/reference#text-messages), or
 [binary](/reference/hardware/icds/reference#binary-messages), sent as
-`application/json`, `text/plain`, or `application/octet-stream`. Each field of the
-message sends a command from a command channel, a fixed value, or its
+`application/json`, `text/plain`, or `application/octet-stream`. A `Content-Type` header
+that you set on the endpoint replaces this type. Each field of the message sends a
+command from a command channel, a fixed value, or its
 [default](/reference/hardware/icds/reference#defaults).
 
 - **Commands** -> request 1 holds the first new command of each channel of the message,
@@ -39,7 +41,8 @@ message sends a command from a command channel, a fixed value, or its
 - **First commands** -> the endpoint sends nothing until each field with a channel and
   no default has a command.
 - **Dropped commands** -> the task drops a command that its field cannot hold, such as
-  NaN in a JSON number, and shows a warning.
+  NaN in a JSON number or a value with no
+  [word](/reference/hardware/icds/reference#words), and shows a warning.
 - **Text and binary fields** -> a channel of numbers fills a text or binary field. The
   identifier field of a binary message sends the value of the identifier.
 
@@ -69,7 +72,7 @@ becomes the one field of its message, so the body is still the value alone.
 3. Click **Add field** for each value in the body, then set its **Name**, **Pointer**,
    and **Type**.
 4. A new field sends the commands of a channel. To send a fixed value, select **Value**.
-5. Click <Icon.Play /> (**Start**).
+5. Click <Icon.Play /> (**Deploy and start**).
 
 The first endpoint creates an ICD named after the task, and each new endpoint adds a
 message to it. To send a message of another ICD, select it in **Message format**.
@@ -80,6 +83,8 @@ commands. For a server named "Pump controller", the path `/api/control`, and the
 `Pump_controller_api_control_setpoint_cmd_time`. Two endpoints share a command channel
 when they send the same field of the same ICD message to the same method and path, in
 one task or several. To rename a channel, edit **Channel** after you start.
+
+<Video id="hardware/http/write-task" label="Create and start an HTTP write task" />
 
   </Fragment>
   <Fragment slot="python">

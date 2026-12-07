@@ -21,6 +21,7 @@ describe("propertiesZ", () => {
       stopBits: "2",
       flowControl: "hardware",
       read: { "entry#message": { index: 1, channels: { "/temp": 2 } } },
+      write: { "target#field": 3 },
     };
     expect(serial.propertiesZ.parse(properties)).toEqual(properties);
   });
@@ -34,6 +35,7 @@ describe("propertiesZ", () => {
       stopBits: "1",
       flowControl: "none",
       read: {},
+      write: {},
     });
   });
 

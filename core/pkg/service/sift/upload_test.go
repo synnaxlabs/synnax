@@ -55,6 +55,7 @@ var _ = Describe("Upload", func() {
 	configure := func(ctx context.Context) {
 		GinkgoHelper()
 		dt = MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand))
+		StartRun(dt.Run)
 	}
 
 	BeforeEach(func(ctx SpecContext) {
@@ -494,6 +495,7 @@ var _ = Describe("Upload", func() {
 			Eventually(stopped).WithTimeout(10 * time.Second).Should(Receive(Succeed()))
 			Eventually(configured).Should(Receive(Succeed()))
 			dt = next
+			StartRun(dt.Run)
 			statusOf(ctx, key).Should(HaveField("Variant", status.VariantSuccess))
 			Expect(server.Points("stand", ch.Name)).To(HaveLen(4))
 		})
@@ -521,6 +523,7 @@ var _ = Describe("Upload", func() {
 		server.Resume()
 		Eventually(stopped).WithTimeout(10 * time.Second).Should(Receive(Succeed()))
 		dt = MustSucceed(f.ConfigureTask(ctx, scan, driver.NoCommand))
+		StartRun(dt.Run)
 	})
 
 	It("Should fail an upload that Sift rejects", func(ctx SpecContext) {

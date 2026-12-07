@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package framer encodes telemetry frames for the HTTP transport. It holds the
+// WebSocket frame codec and the encoders that write frame reads as CSV, TDMS, or binary
+// records.
 package framer
 
 import (
@@ -246,10 +249,8 @@ func (c *Codec) encodeStreamResponse(
 	w io.Writer,
 	v http.WSMessage[StreamerResponse],
 ) error {
-	for range v.Payload.Applied {
-		if err := c.frame.Apply(); err != nil {
-			return err
-		}
+	if err := c.frame.Apply(v.Payload.Applied); err != nil {
+		return err
 	}
 	if v.Type != http.WSMessageTypeData || v.Payload.Frame.Empty() {
 		return c.lowPerfEncode(true, w, v)
@@ -272,13 +273,13 @@ func (c *Codec) decodeStreamRequest(
 	}
 	opened := c.opened
 	c.opened = true
-	if len(v.Payload.Keys) == 0 {
-		return nil
-	}
 	// The relay applies the keys of the open request before its first frame, and those
-	// of a later request at the response whose Applied counts it.
+	// of each later request at the first response whose Applied counts it.
 	if opened {
 		return c.frame.Stage(c.ctx, v.Payload.Keys)
+	}
+	if len(v.Payload.Keys) == 0 {
+		return nil
 	}
 	return c.frame.Update(c.ctx, v.Payload.Keys)
 }

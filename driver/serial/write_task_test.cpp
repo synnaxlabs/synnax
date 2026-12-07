@@ -17,6 +17,7 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/serial/types.gen.h"
@@ -28,12 +29,12 @@
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/bus/holders.h"
+#include "driver/bus/receiver.h"
+#include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
 #include "driver/common/write_task.h"
-#include "driver/icd/receiver.h"
-#include "driver/icd/sender.h"
 #include "driver/pipeline/testutil/pipeline.h"
 #include "driver/serial/ports.h"
 #include "driver/serial/pty.h"
@@ -46,7 +47,7 @@ namespace {
 /// of float64 channel 2 up to 100, or 7 before the first command.
 struct Command {
     synnax::icd::ICD ic;
-    synnax::icd::WriteTarget target;
+    synnax::bus::WriteTarget target;
     std::map<synnax::channel::Key, synnax::channel::Channel> channels;
 
     explicit Command(std::optional<x::telem::TimeSpan> period = std::nullopt) {
@@ -97,7 +98,7 @@ protected:
         std::vector<x::telem::Frame> commands = {}
     ) {
         auto sender = ASSERT_NIL_P(
-            icd::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
+            bus::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
         );
         synnax::task::Task t;
         t.key = x::uuid::create();
@@ -228,11 +229,10 @@ TEST_F(SerialWriteTask, SharesPortWithReadTask) {
     ch.data_type = x::telem::FLOAT64_T;
     ch.is_virtual = true;
     auto receiver = ASSERT_NIL_P(
-        icd::Receiver::create(
+        bus::Receiver::create(
             {{.icd = ic.key,
               .messages =
                   {{.message = m.key, .bindings = {{.field = v.key, .channel = 3}}}}}},
-            {0},
             {ic},
             {{3, ch}},
             {},
@@ -297,7 +297,7 @@ TEST_F(SerialWriteTask, KeepsCommandOfPeriodicTargetWhilePortIsMissing) {
     bus::Sink sink(
         this->acquire(props),
         ASSERT_NIL_P(
-            icd::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
+            bus::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
         ),
         {2}
     );
@@ -316,7 +316,7 @@ TEST_F(SerialWriteTask, SendsDefaultAfterRestart) {
     bus::Sink sink(
         this->acquire(this->props()),
         ASSERT_NIL_P(
-            icd::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
+            bus::Sender::create({cmd.target}, {cmd.ic}, cmd.channels, {}, false)
         ),
         {2}
     );
@@ -410,7 +410,7 @@ TEST(SerialWriteConfigure, NamesMissingDeviceAndTargets) {
     ASSERT_EQ(statuses[0].message, "Failed to configure task");
     ASSERT_EQ(
         statuses[0].description,
-        "device: this field is required\ntargets: at least one target is required"
+        "device: this field is required\ntargets: at least one target must be enabled"
     );
 }
 }

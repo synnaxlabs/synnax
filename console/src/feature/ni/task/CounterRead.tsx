@@ -159,7 +159,9 @@ const onConfigure: Task.OnConfigure<typeof counterReadConfigZ> = async (
   client,
   config,
 ) => {
-  const devices = unique.unique(config.channels.map((c) => c.device));
+  const devices = unique.unique(
+    config.channels.map((c) => c.device).filter((key) => key != null),
+  );
   const allDevices = await Device.retrieveTargets(client, devices, "counterInput");
   PlatformDevice.checkFound(devices, allDevices);
   const rackKey: rack.Key = allDevices[0].rack;
@@ -199,7 +201,7 @@ const onConfigure: Task.OnConfigure<typeof counterReadConfigZ> = async (
         if (primitive.isZero(exKey)) toCreate.push(channel);
         else
           try {
-            await client.channels.retrieve(exKey.toString());
+            await client.channels.retrieve(exKey);
           } catch (e) {
             if (QueryError.matches(e)) toCreate.push(channel);
             else throw errors.fromUnknown(e);

@@ -11,7 +11,6 @@ package log
 
 import (
 	"context"
-	"encoding/binary"
 	"fmt"
 	"os"
 	"sync"
@@ -25,18 +24,22 @@ import (
 )
 
 var (
-	// errFull is the error of an entry that does not fit in the log file. An entry that
-	// holds a Commit stops DeleteReserve bytes before the end of the file.
+	// errFull is the error of an entry that does not fit in the log file. Only deletes
+	// and Restarts use the last DeleteReserve bytes of the file.
 	errFull = errors.New("log file is full")
 	// errClosed is the error of an entry appended after Close.
 	errClosed = errors.New("log is closed")
+	// ErrSyncFailed is the error of each entry after a failed sync of the log. Until
+	// the next start, it is unknown whether the log holds the entries of the failed
+	// frame.
+	ErrSyncFailed = errors.New("log sync failed")
 )
 
-// minSize is the smallest log file, in which the switch at three quarters comes before
-// the delete reserve stops entries that hold a Commit.
-const minSize = 8 * DeleteReserve
+// MinFileSize is the smallest log file, in which the switch at three quarters comes
+// before the delete reserve stops a fenced entry.
+const MinFileSize = 8 * DeleteReserve
 
-// Name returns the file name of the log of generation.
+// Name returns the filename of the log of generation.
 func Name(generation uint64) string { return fmt.Sprintf("%016x.log", generation) }
 
 // Prepare makes the file of the log of generation in fs: size zeros, synced, with its
@@ -94,6 +97,11 @@ type Config struct {
 	//
 	// [REQUIRED]
 	OnRefused func(records []Record, err error)
+	// OnCovered gets a sequence below which every entry is covered: a frame or mark
+	// after it is durable and shares no block with it, so no crash cuts it. It gets a
+	// sequence after each sync, on the step of the owner, and must not block on the
+	// log. A nil OnCovered gets nothing.
+	OnCovered func(sequence uint64)
 	// Prepare asks for the file of the log of generation next and returns at once. The
 	// hook later answers with Log.Prepared.
 	//
@@ -158,7 +166,7 @@ func (c Config) validate() error {
 type pending struct {
 	entry   []byte
 	records []Record
-	commit  bool
+	fenced  bool
 	done    chan result
 }
 
@@ -194,22 +202,65 @@ type Log struct {
 	step    func()
 	stepped chan bool
 	seq     uint64
+	// lastSeq is the sequence of the last frame written, which a frame that starts in
+	// its last block does not cover.
+	lastSeq uint64
 	prevCRC uint32
 	prevEnd int64
 	lastEnd int64
 	markDue bool
-	// commitsFull is true once a Commit did not fit in this log file. The log then
-	// refuses every later Commit in this file. The rule holds within one file only.
-	commitsFull bool
-	buf         []byte
-	wbuf        []byte
-	frame       Frame
+	// fencedFull is true once a fenced entry did not fit in this log file. The log then
+	// refuses every later fenced entry in this file, so the durable entries stay a
+	// prefix of the queue. The rule holds within one file only.
+	fencedFull bool
+	buf        []byte
+	wbuf       []byte
+	frame      Frame
 }
 
 // Start writes both header copies of the prepared log of cfg, syncs it, and returns the
 // log, ready for its first frame. The size of the file is the size of the log, a whole
 // number of blocks of at least 8 times DeleteReserve.
 func Start(cfg Config) (*Log, error) {
+	l, err := newLog(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if err = l.open(cfg.Generation); err != nil {
+		return nil, err
+	}
+	return l, nil
+}
+
+// Position is where the log that recovery read goes on.
+type Position struct {
+	// End is the end of the last valid frame.
+	End int64
+	// Sequence is the sequence of the next entry.
+	Sequence uint64
+	// PrevCRC is the crc field of the last valid frame.
+	PrevCRC uint32
+}
+
+// Resume returns the log of cfg with its file as recovery left it, and writes nothing.
+// Its first frame starts at the first block boundary at or after pos.End, so no block
+// that holds a frame that recovery read is written again.
+func Resume(cfg Config, pos Position) (*Log, error) {
+	l, err := newLog(cfg)
+	if err != nil {
+		return nil, err
+	}
+	file, size, err := l.openFile(cfg.Generation)
+	if err != nil {
+		return nil, err
+	}
+	l.file, l.size = file, size
+	l.seq, l.prevCRC = pos.Sequence, pos.PrevCRC
+	l.prevEnd, l.lastEnd = pos.End, pos.End
+	return l, nil
+}
+
+func newLog(cfg Config) (*Log, error) {
 	cfg = cfg.withDefaults()
 	if err := cfg.validate(); err != nil {
 		return nil, err
@@ -223,32 +274,39 @@ func Start(cfg Config) (*Log, error) {
 		seq:     cfg.Sequence,
 		prevCRC: cfg.PrevCRC,
 	}
-	if err := l.open(cfg.Generation); err != nil {
-		return nil, err
-	}
 	l.step = l.run
 	return l, nil
+}
+
+// openFile opens the file of the log of generation and returns its size, a whole number
+// of blocks of at least MinFileSize.
+func (l *Log) openFile(generation uint64) (xfs.File, int64, error) {
+	file, err := l.cfg.FS.Open(Name(generation), os.O_RDWR)
+	if err != nil {
+		return nil, 0, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return nil, 0, errors.Join(err, file.Close())
+	}
+	size := info.Size()
+	if size < MinFileSize || size%BlockSize != 0 {
+		return nil, 0, errors.Join(errors.Wrapf(
+			validate.ErrValidation,
+			"log file of %d bytes is not a whole number of blocks of at least %d",
+			size,
+			MinFileSize,
+		), file.Close())
+	}
+	return file, size, nil
 }
 
 // open opens the prepared file of the log of generation, writes and syncs both copies
 // of its header, and makes it the file that frames go to.
 func (l *Log) open(generation uint64) error {
-	file, err := l.cfg.FS.Open(Name(generation), os.O_RDWR)
+	file, size, err := l.openFile(generation)
 	if err != nil {
 		return err
-	}
-	info, err := file.Stat()
-	if err != nil {
-		return errors.Join(err, file.Close())
-	}
-	size := info.Size()
-	if size < minSize || size%BlockSize != 0 {
-		return errors.Join(errors.Wrapf(
-			validate.ErrValidation,
-			"log file of %d bytes is not a whole number of blocks of at least %d",
-			size,
-			minSize,
-		), file.Close())
 	}
 	h := Header{
 		DB:         l.cfg.DB,
@@ -257,18 +315,15 @@ func (l *Log) open(generation uint64) error {
 		Size:       uint64(size),
 		PrevCRC:    l.prevCRC,
 	}
-	first := h.Encode(0)
-	if _, err = file.WriteAt(first, 0); err == nil {
-		if _, err = file.WriteAt(h.Encode(HeaderCopy), HeaderCopy); err == nil {
-			err = file.Sync()
-		}
+	if err = WriteHeader(file, h); err == nil {
+		err = file.Sync()
 	}
 	if err != nil {
 		return errors.Join(err, file.Close())
 	}
 	l.file, l.size, l.gen = file, size, generation
-	l.commitsFull = false
-	l.prevCRC = binary.LittleEndian.Uint32(first[60:])
+	l.fencedFull = false
+	l.prevCRC = h.CRC()
 	l.prevEnd, l.lastEnd = FramesStart, FramesStart
 	return nil
 }
@@ -284,8 +339,8 @@ func (a Ack) Wait() (uint64, error) {
 }
 
 // Append queues a copy of the bytes of e and its records, and returns at once. Entries
-// reach the log in the order of their Append calls. An entry that holds no Commit may
-// use the last DeleteReserve bytes of the file. After a failed write or sync, every
+// reach the log in the order of their Append calls. An entry of deletes and Restarts
+// alone may use the last DeleteReserve bytes of the file. After a failed sync, every
 // entry fails with that error until a restart. After a refused entry that holds a
 // Commit, the caller must take back the segments of that Commit before it appends
 // another Commit of them.
@@ -301,7 +356,7 @@ func (l *Log) Append(e *Entry) Ack {
 	l.mu.queue = append(l.mu.queue, pending{
 		entry:   append([]byte(nil), e.Bytes()...),
 		records: e.records,
-		commit:  e.commit,
+		fenced:  e.fenced,
 		done:    a.done,
 	})
 	l.mu.Unlock()
@@ -316,14 +371,14 @@ func (l *Log) refuse(p pending, err error) {
 }
 
 // refuseFit refuses p, which did not fit, with err, or with failed when the flush of
-// the entries ahead of it failed. A refused Commit stops every later Commit until the
-// next log file.
+// the entries ahead of it failed. A refused fenced entry stops every later fenced entry
+// until the next log file.
 func (l *Log) refuseFit(p pending, err, failed error) {
 	if failed != nil {
 		l.refuse(p, failed)
 		return
 	}
-	l.commitsFull = l.commitsFull || p.commit
+	l.fencedFull = l.fencedFull || p.fenced
 	l.refuse(p, err)
 }
 
@@ -346,11 +401,11 @@ func (l *Log) signal() {
 }
 
 // Run asks for the file of the next log, then runs one step of the owner on the
-// executor of the log each time entries are queued, until Close, until ctx is done, or
-// until a step fails the log. At Close, it writes the queued entries and a clean mark,
-// and returns nil. When ctx is done first, it fails the log and the queued entries, and
-// returns the error of ctx. After a failed write or sync, it returns the failure of the
-// log, whose queued and later entries fail with it.
+// executor of the log each time entries are queued, until Close or until ctx is done.
+// At Close, it writes the queued entries and a clean mark, and returns nil. When ctx is
+// done first, it fails the log and the queued entries, and returns the error of ctx. A
+// failed sync fails the log, whose queued and later entries fail with it, and Run goes
+// on.
 func (l *Log) Run(ctx context.Context) error {
 	defer close(l.exit)
 	l.cfg.Prepare(l.gen + 1)
@@ -362,11 +417,7 @@ func (l *Log) Run(ctx context.Context) error {
 		case <-l.wake:
 		}
 		l.cfg.Executor(l.step)
-		closing := <-l.stepped
-		if err := l.failure(); err != nil {
-			return err
-		}
-		if closing {
+		if closing := <-l.stepped; closing {
 			return nil
 		}
 	}
@@ -463,18 +514,19 @@ func (l *Log) write(queue []pending) {
 }
 
 // fits returns an error that wraps errFull when a frame of size bytes at start, which
-// ends with entry p, passes its end limit. An idle mark and the clean mark of Close
-// must still fit after the frame.
+// ends with entry p, passes its end limit, or when p is fenced and a fenced entry did
+// not fit in the log before it. An idle mark and the clean mark of Close must still fit
+// after the frame.
 func (l *Log) fits(p pending, start, size int64) error {
-	if p.commit && l.commitsFull {
+	if p.fenced && l.fencedFull {
 		return errors.Wrapf(
 			errFull,
-			"log %d refuses each Commit after one that did not fit",
+			"log %d refuses each fenced entry after one that did not fit",
 			l.gen,
 		)
 	}
 	limit := l.size - 2*BlockSize
-	if p.commit {
+	if p.fenced {
 		limit = l.size - DeleteReserve
 	}
 	if size > MaxFrame || start+size > limit {
@@ -499,7 +551,9 @@ func (l *Log) nextStart() int64 {
 	return block + BlockSize
 }
 
-// writeFrame writes l.frame at start and syncs. A failure fails the log.
+// writeFrame writes l.frame at start and syncs. A failed write, such as one on a full
+// disk, refuses the frame, and the next frame writes at start again. A failed sync
+// fails the log until a restart.
 func (l *Log) writeFrame(start int64) error {
 	if err := l.failure(); err != nil {
 		return err
@@ -507,16 +561,23 @@ func (l *Log) writeFrame(start int64) error {
 	l.wbuf = l.frame.Append(l.wbuf[:0], l.cfg.DB, l.gen, uint64(start))
 	b := l.wbuf
 	if _, err := l.file.WriteAt(b, start); err != nil {
-		l.fail(err)
-		return l.failure()
+		return err
 	}
 	if err := l.file.Sync(); err != nil {
-		l.fail(err)
+		l.fail(errors.Join(ErrSyncFailed, err))
 		return l.failure()
 	}
+	covered := l.frame.Sequence
+	if start%BlockSize != 0 {
+		covered = l.lastSeq
+	}
+	l.lastSeq = l.frame.Sequence
 	l.seq += uint64(l.frame.Count)
 	l.prevCRC = l.frame.CRC
 	l.prevEnd, l.lastEnd = l.lastEnd, start+int64(len(b))
+	if l.cfg.OnCovered != nil {
+		l.cfg.OnCovered(covered)
+	}
 	return nil
 }
 

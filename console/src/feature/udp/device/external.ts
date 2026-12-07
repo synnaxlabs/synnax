@@ -9,5 +9,7 @@
 
 export * from "@/feature/udp/device/commands";
 export * from "@/feature/udp/device/network";
+export * from "@/feature/udp/device/queries";
+export * from "@/feature/udp/device/Select";
 export * from "@/feature/udp/device/types";
 export * from "@/feature/udp/device/useConnectModal";

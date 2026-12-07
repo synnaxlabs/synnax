@@ -18,6 +18,7 @@ import (
 	xcolor "github.com/synnaxlabs/x/color"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Interner", func() {
@@ -106,5 +107,70 @@ var _ = Describe("Interner", func() {
 		}))
 		Expect(retrieve(ctx, interned.Key).Entries).
 			To(Equal([]enumeration.Entry{{Key: "off", Value: 0, Name: "Off"}}))
+	})
+
+	It(
+		"Should keep no pending enumerations when it creates them",
+		func(ctx SpecContext) {
+			MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
+				{Key: "off", Value: 0, Name: "Off"},
+			}))
+			Expect(in.Pending()).To(BeEmpty())
+		},
+	)
+
+	Describe("Pending", func() {
+		BeforeEach(func() { in = enumeration.NewPendingInterner() })
+
+		It("Should keep each enumeration that it makes and store none",
+			func(ctx SpecContext) {
+				valve := MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
+					{Key: "off", Value: 0, Name: "Off"},
+				}))
+				pump := MustSucceed(in.Intern(ctx, "Pump", []enumeration.Entry{
+					{Key: "on", Value: 1, Name: "On"},
+				}))
+				Expect(valve.Key).ToNot(Equal(pump.Key))
+				Expect(in.Pending()).To(Equal([]enumeration.Enumeration{valve, pump}))
+				Expect(valve).To(Equal(enumeration.Enumeration{
+					Key:     valve.Key,
+					Name:    "Valve",
+					Entries: []enumeration.Entry{{Key: "off", Value: 0, Name: "Off"}},
+				}))
+				Expect(added(ctx)).To(Equal(0))
+			},
+		)
+
+		It("Should keep one enumeration for equal lists", func(ctx SpecContext) {
+			first := MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
+				{Key: "off", Value: 0, Name: "Off"},
+			}))
+			second := MustSucceed(in.Intern(ctx, "Pump", []enumeration.Entry{
+				{Key: "a", Value: 0, Name: "Off"},
+			}))
+			Expect(second).To(Equal(first))
+			Expect(in.Pending()).To(HaveLen(1))
+		})
+
+		It("Should make enumerations that the writer then creates",
+			func(ctx SpecContext) {
+				MustSucceed(in.Intern(ctx, "Valve", []enumeration.Entry{
+					{Key: "off", Value: 0, Name: "Off"},
+				}))
+				pending := in.Pending()
+				Expect(svc.NewWriter(tx).CreateMany(ctx, pending)).To(Succeed())
+				Expect(retrieve(ctx, pending[0].Key)).To(Equal(pending[0]))
+			},
+		)
+
+		It("Should refuse an enumeration that is not valid", func(ctx SpecContext) {
+			Expect(in.Intern(ctx, "", []enumeration.Entry{
+				{Key: "off", Value: 0, Name: "Off"},
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError("name: required"),
+			))
+			Expect(in.Pending()).To(BeEmpty())
+		})
 	})
 })

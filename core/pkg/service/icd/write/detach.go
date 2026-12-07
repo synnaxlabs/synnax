@@ -86,24 +86,3 @@ func DetachEach[T any](
 	}
 	return changed, nil
 }
-
-// DetachTargets detaches the message of each of targets as DetachEach does.
-func (r Resolver) DetachTargets(
-	ctx context.Context,
-	snap gorp.Snapshot,
-	targets []icd.WriteTarget,
-) (bool, error) {
-	return DetachEach(
-		ctx,
-		snap,
-		r,
-		targets,
-		func(t icd.WriteTarget) (icd.Key, icd.WriteMessage, bool) {
-			return t.ICD, t.Message, true
-		},
-		func(t icd.WriteTarget, wm icd.WriteMessage) icd.WriteTarget {
-			t.Message = wm
-			return t
-		},
-	)
-}

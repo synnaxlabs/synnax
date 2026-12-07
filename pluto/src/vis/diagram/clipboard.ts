@@ -128,6 +128,13 @@ export interface UseClipboardReturn {
   copy: () => void;
   cut: () => void;
   paste: () => void;
+  /**
+   * Copies the selected nodes, and each edge between two of them, moved by offset. It
+   * leaves the clipboard as it is.
+   * @returns the key of each copied node mapped to the key of its copy, or null when
+   * no node is selected.
+   */
+  duplicate: (offset: xy.XY) => Record<string, string> | null;
 }
 
 const describe = (nodeCount: number, edgeCount: number): string =>
@@ -263,14 +270,11 @@ export const useClipboard = <N extends ClipboardNode, E extends ClipboardEdge, C
     );
   };
 
-  const onPaste: ClipboardHandler = (e, cursor) => {
-    const { mime, edgeKey, apply } = adapterRef.current;
-    const raw = e.clipboardData.getData(mime);
-    if (raw === "") return;
-    const payload = parsePayload<N, E, C>(raw);
-    if (payload == null || payload.version !== VERSION) return;
-    e.preventDefault();
-    const offset = xy.sub(cursor, payload.anchor);
+  const place = (
+    payload: Payload<N, E, C>,
+    offset: xy.XY,
+  ): Record<string, string> | null => {
+    const { edgeKey, apply } = adapterRef.current;
     const remap: Record<string, string> = {};
     const nodes: PastedNode<N, C>[] = payload.nodes.map((node) => {
       const newKey = uuid.create();
@@ -294,9 +298,41 @@ export const useClipboard = <N extends ClipboardNode, E extends ClipboardEdge, C
         config: payload.configs[edgeKey(edge)],
       });
     }
-    if (nodes.length === 0 && edges.length === 0) return;
+    if (nodes.length === 0 && edges.length === 0) return null;
     apply({ nodes, edges, remap, offset });
+    return remap;
   };
 
-  return { onCopy, onCut, onPaste, copy, cut, paste };
+  const onPaste: ClipboardHandler = (e, cursor) => {
+    const raw = e.clipboardData.getData(adapterRef.current.mime);
+    if (raw === "") return;
+    const payload = parsePayload<N, E, C>(raw);
+    if (payload == null || payload.version !== VERSION) return;
+    e.preventDefault();
+    place(payload, xy.sub(cursor, payload.anchor));
+  };
+
+  const duplicate = (offset: xy.XY): Record<string, string> | null => {
+    const { edgeKey, getSnapshot } = adapterRef.current;
+    const snapshot = getSnapshot();
+    if (snapshot == null) return null;
+    const selected = new Set(selectedRef.current);
+    const nodes = snapshot.nodes.filter((n) => selected.has(n.key));
+    if (nodes.length === 0) return null;
+    const keys = new Set(nodes.map((n) => n.key));
+    const edges = snapshot.edges.filter(
+      (e) => keys.has(e.source.node) && keys.has(e.target.node),
+    );
+    const configs: Record<string, C> = {};
+    for (const k of [...keys, ...edges.map(edgeKey)]) {
+      const c = snapshot.configs[k];
+      if (c != null) configs[k] = c;
+    }
+    return place(
+      { version: VERSION, nodes, edges, configs, anchor: centroid(nodes) },
+      offset,
+    );
+  };
+
+  return { onCopy, onCut, onPaste, copy, cut, paste, duplicate };
 };

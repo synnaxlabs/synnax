@@ -25,6 +25,10 @@ type Integer = v1.Integer
 // keeps every digit.
 type Unsigned = v1.Unsigned
 
+// Pointer is a JSON Pointer to a value within a JSON document. The empty pointer is the
+// whole document.
+type Pointer = v1.Pointer
+
 // Kind is the kind of value a payload field holds.
 type Kind = v1.Kind
 
@@ -65,20 +69,8 @@ const (
 	TimeFormatUnixNs TimeFormat = v1.TimeFormatUnixNs
 )
 
-// FloatEntry maps a payload label to a float channel value.
-type FloatEntry = v1.FloatEntry
-
-// IntegerEntry maps a payload label to a signed integer channel value.
-type IntegerEntry = v1.IntegerEntry
-
-// UnsignedEntry maps a payload label to an unsigned integer channel value.
-type UnsignedEntry = v1.UnsignedEntry
-
 // StringEntry maps a payload label to a string channel value.
 type StringEntry = v1.StringEntry
-
-// BooleanEntry maps a payload label to a boolean channel value.
-type BooleanEntry = v1.BooleanEntry
 
 // EnumEntry maps a string label in a payload to a numeric channel value for enum-style
 // parsing (e.g. "ON" -> 1, "OFF" -> 0).

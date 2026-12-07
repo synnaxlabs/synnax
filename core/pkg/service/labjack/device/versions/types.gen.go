@@ -257,9 +257,6 @@ const (
 	T8DigitalPortDio19 T8DigitalPort = v0.T8DigitalPortDio19
 )
 
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = v0.CommandStatePair
-
 // StatusDetails identifies the device and rack that a status pertains to.
 type StatusDetails = v0.StatusDetails
 

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package arc serves the Arc API routes over gRPC. It translates requests and responses
+// between protobuf and API types.
 package arc
 
 import (
@@ -17,16 +19,25 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/arc"
 	"github.com/synnaxlabs/synnax/pkg/api/arc/pb"
 	arcpb "github.com/synnaxlabs/synnax/pkg/service/arc/pb"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
 )
 
 type (
-	createRequestTranslator    struct{}
-	createResponseTranslator   struct{}
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
-	createServer               = grpc.UnaryServer[
+	createRequestTranslator        struct{}
+	createResponseTranslator       struct{}
+	retrieveRequestTranslator      struct{}
+	retrieveResponseTranslator     struct{}
+	calculationsRequestTranslator  struct{}
+	calculationsResponseTranslator struct{}
+	calculationsServer             = grpc.UnaryServer[
+		arc.CalculationsRequest,
+		*CalculationsRequest,
+		arc.CalculationsResponse,
+		*CalculationsResponse,
+	]
+	createServer = grpc.UnaryServer[
 		arc.CreateRequest,
 		*CreateRequest,
 		arc.CreateResponse,
@@ -53,6 +64,8 @@ var (
 	_ grpc.Translator[arc.RetrieveResponse, *pb.RetrieveResponse] = (*retrieveResponseTranslator)(
 		nil,
 	)
+	_ grpc.BackwardTranslator[arc.CalculationsRequest, *CalculationsRequest]  = calculationsRequestTranslator{}
+	_ grpc.ForwardTranslator[arc.CalculationsResponse, *CalculationsResponse] = calculationsResponseTranslator{}
 )
 
 func (createRequestTranslator) Forward(
@@ -136,6 +149,30 @@ func (retrieveResponseTranslator) Backward(
 	return pb.RetrieveResponseFromPB(res)
 }
 
+func (calculationsRequestTranslator) Backward(
+	_ context.Context,
+	msg *CalculationsRequest,
+) (arc.CalculationsRequest, error) {
+	return arc.CalculationsRequest{
+		Channels: channel.KeysFromUint32(msg.Channels),
+	}, nil
+}
+
+func (calculationsResponseTranslator) Forward(
+	_ context.Context,
+	msg arc.CalculationsResponse,
+) (*CalculationsResponse, error) {
+	calculations, err := arcpb.CalculationsToPB(msg.Calculations)
+	if err != nil {
+		return nil, err
+	}
+	return &CalculationsResponse{
+		Calculations: calculations,
+		Channels:     msg.Channels.Uint32(),
+		Omitted:      msg.Omitted.Uint32(),
+	}, nil
+}
+
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	c := &createServer{
 		RequestTranslator:  createRequestTranslator{},
@@ -149,7 +186,14 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		ServiceDesc:        &ArcRetrieveService_ServiceDesc,
 		Errors:             errs,
 	}
+	calc := &calculationsServer{
+		RequestTranslator:  calculationsRequestTranslator{},
+		ResponseTranslator: calculationsResponseTranslator{},
+		ServiceDesc:        &ArcCalculationsService_ServiceDesc,
+		Errors:             errs,
+	}
 	t.ArcCreate = c
 	t.ArcRetrieve = r
-	return grpc.CompoundBindableTransport{c, r}
+	t.ArcCalculations = calc
+	return grpc.CompoundBindableTransport{c, r, calc}
 }

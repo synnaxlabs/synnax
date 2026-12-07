@@ -64,7 +64,7 @@ const portOf = (c: WriteChannel): string =>
   `${convertWriteChannelTypeToPortType(c.type)}/${c.port}`;
 
 interface ChannelListItemProps extends Task.ChannelListItemProps {
-  device: Device.Device;
+  device: Device.View;
 }
 
 const COLUMNS: List.Column[] = [
@@ -74,7 +74,7 @@ const COLUMNS: List.Column[] = [
 
 const ChannelListItem = ({ device, ...rest }: ChannelListItemProps) => {
   const { model } = device;
-  const identifier = channel.escapeInvalidName(device.properties.identifier);
+  const identifier = channel.escapeInvalidName(device.identifier);
   const entry = path.config.channels[rest.itemKey];
   const { get, set } = PForm.useContext();
   const item = PForm.useFieldValue(entry);
@@ -177,12 +177,13 @@ const createNextChannel = (
 };
 
 interface ChannelListProps {
-  device: Device.Device;
+  device: Device.View;
 }
 
 const ChannelList = ({ device }: ChannelListProps) => {
   const { model } = device;
-  const identifier = channel.escapeInvalidName(device.properties.identifier);
+  const identifier = channel.escapeInvalidName(device.identifier);
+  const properties = Device.useProperties(device.key);
   PForm.useCheck(path.config, uniqueTerminalsZ(model));
   const createChannel = (channels: WriteChannel[], copy?: string) =>
     createNextChannel(channels, model, copy);
@@ -203,8 +204,9 @@ const ChannelList = ({ device }: ChannelListProps) => {
     />
   );
   const resolve = (c: WriteChannel) => {
+    if (properties == null) return null;
     const pair =
-      device.properties[convertWriteChannelTypeToPortType(c.type)].channels[c.port] ??
+      properties[convertWriteChannelTypeToPortType(c.type)].channels[c.port] ??
       PlatformDevice.ZERO_COMMAND_STATE_PAIR;
     return { cmdChannel: pair.command, stateChannel: pair.state };
   };
@@ -224,7 +226,7 @@ const ChannelList = ({ device }: ChannelListProps) => {
 };
 
 const Form: FC = PlatformDevice.wrapTaskForm({
-  use: Device.use,
+  use: Device.useView,
   useConfigure,
   useNoneSelected: Device.useNoneSelected,
   Content: ChannelList,
@@ -235,7 +237,7 @@ const Form: FC = PlatformDevice.wrapTaskForm({
 // leaves the index only on the state channels.
 const retrieveMappedStateIndex = async (
   client: Synnax,
-  dev: Device.Device,
+  dev: Device.Target,
 ): Promise<channel.Key> => {
   const pairs = [
     ...Object.values(dev.properties.AO.channels),
@@ -257,10 +259,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
 ) => {
-  const dev = await client.devices.retrieve({
-    key: config.device,
-    schemas: Device.SCHEMAS,
-  });
+  const dev = await Device.retrieveTarget(client, config.device);
   const before = deep.copy(dev.properties);
   PlatformDevice.checkConfigured(dev);
   let modified = false;
@@ -285,8 +284,14 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
           isIndex: true,
         });
         dev.properties.writeStateIndex = stateIndex.key;
-        dev.properties.DO.channels = {};
-        dev.properties.AO.channels = {};
+        for (const pair of [
+          ...Object.values(dev.properties.DO.channels),
+          ...Object.values(dev.properties.AO.channels),
+        ])
+          pair.state = 0;
+        // A later refused write must not lose the index, or its name blocks the next
+        // one.
+        await Device.writeProperties(client, dev.key, before, dev.properties);
       }
     }
     const commandChannelsToCreate: WriteChannel[] = [];
@@ -316,12 +321,14 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
     }
     if (stateChannelsToCreate.length > 0) {
       modified = true;
-      const stateChannels = await client.channels.create(
+      const stateChannels = await Device.createChannels(
+        client,
         stateChannelsToCreate.map((c) => ({
           name: stateName(c, identifier),
           index: dev.properties.writeStateIndex,
           dataType: c.type === "analog" ? "float32" : "uint8",
         })),
+        dev.properties,
       );
       stateChannels.forEach((c, i) => {
         const statesToCreateC = stateChannelsToCreate[i];
@@ -347,19 +354,23 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
     }
     if (commandChannelsToCreate.length > 0) {
       modified = true;
-      const commandIndexes = await client.channels.create(
+      const commandIndexes = await Device.createChannels(
+        client,
         commandChannelsToCreate.map((c) => ({
           name: `${commandName(c, identifier)}_time`,
           dataType: "timestamp",
           isIndex: true,
         })),
+        dev.properties,
       );
-      const commandChannels = await client.channels.create(
+      const commandChannels = await Device.createChannels(
+        client,
         commandChannelsToCreate.map((c, i) => ({
           name: commandName(c, identifier),
           index: commandIndexes[i].key,
           dataType: c.type === "analog" ? "float32" : "uint8",
         })),
+        dev.properties,
       );
       commandChannels.forEach((c, i) => {
         const cmdToCreate = commandChannelsToCreate[i];
@@ -383,8 +394,7 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
       });
     }
   } finally {
-    if (modified)
-      await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
+    if (modified) await Device.writeProperties(client, dev.key, before, dev.properties);
   }
   config.channels = config.channels.map((c) => {
     const pair =

@@ -18,15 +18,16 @@
 //     metadata.
 //  2. A time-series engine (Cesium) for writing frames of telemetry.
 //
-// It's important to note that the storage package does NOT manage any sort of
-// distributed storage implementation.
+// The storage package does not manage distributed storage.
 package storage
 
 import (
 	"context"
 	"io"
 	"io/fs"
+	"math/rand/v2"
 	"path"
+	"syscall"
 
 	"github.com/cockroachdb/pebble/v2"
 	"github.com/cockroachdb/pebble/v2/bloom"
@@ -48,6 +49,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
@@ -114,6 +116,28 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to the OS file system, or to memory when InMemory is true.
 	TSFS xfs.FS
+	// Clock is the clock that the time-series engine reads the time from.
+	//
+	// [OPTIONAL] - Defaults to the clock of the engine.
+	Clock xtime.Clock
+	// Random is the source of every random choice of the time-series engine.
+	//
+	// [OPTIONAL] - Defaults to the source of the engine.
+	Random rand.Source
+	// Executor runs each step of the owners of the time-series engine and each sync of
+	// its files.
+	//
+	// [OPTIONAL] - Defaults to the executor of the engine.
+	Executor func(f func())
+	// LogFileSize is the size of each new log file of the pointer log layout, a whole
+	// number of 4 KiB blocks of at least 8 MiB.
+	//
+	// [OPTIONAL] - Defaults to 64 MiB.
+	LogFileSize telem.Size
+	// PointerLogEnabled opens the time-series engine on its pointer log layout.
+	//
+	// [OPTIONAL] - Defaults to false.
+	PointerLogEnabled *bool
 	// Version is the semantic version of the Core, without a "v" prefix. Open checks it
 	// against the version recorded in the data directory, unless it is a 0.0 version.
 	//
@@ -124,6 +148,17 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	UpdateBackupDisabled *bool
+	// UpdateDisabled makes Open refuse data that Version did not commit, so the open
+	// neither updates the data nor undoes an update. A dev Version opens any data. Open
+	// also refuses a directory that holds no data, before it writes anything there.
+	//
+	// [OPTIONAL] - Defaults to false.
+	UpdateDisabled *bool
+	// ErrorHandler gets each error that the time-series engine survives and no call
+	// returns. It must not block.
+	//
+	// [OPTIONAL] - Defaults to the engine's log of the error at the Error level.
+	ErrorHandler func(error)
 }
 
 var _ config.Config[LayerConfig] = LayerConfig{}
@@ -135,6 +170,8 @@ func defaultLayerConfig() LayerConfig {
 		KVEngine:             KVEnginePebble,
 		TSEngine:             TSEngineCesium,
 		UpdateBackupDisabled: new(false),
+		UpdateDisabled:       new(false),
+		PointerLogEnabled:    new(false),
 	}
 }
 
@@ -148,11 +185,18 @@ func (cfg LayerConfig) Override(other LayerConfig) LayerConfig {
 	cfg.TSEngine = override.Numeric(cfg.TSEngine, other.TSEngine)
 	cfg.KVFS = override.Nil(cfg.KVFS, other.KVFS)
 	cfg.TSFS = override.Nil(cfg.TSFS, other.TSFS)
+	cfg.Clock = override.Nil(cfg.Clock, other.Clock)
+	cfg.Random = override.Nil(cfg.Random, other.Random)
+	cfg.Executor = override.Nil(cfg.Executor, other.Executor)
+	cfg.PointerLogEnabled = override.Nil(cfg.PointerLogEnabled, other.PointerLogEnabled)
+	cfg.LogFileSize = override.Numeric(cfg.LogFileSize, other.LogFileSize)
 	cfg.Version = override.String(cfg.Version, other.Version)
 	cfg.UpdateBackupDisabled = override.Nil(
 		cfg.UpdateBackupDisabled,
 		other.UpdateBackupDisabled,
 	)
+	cfg.UpdateDisabled = override.Nil(cfg.UpdateDisabled, other.UpdateDisabled)
+	cfg.ErrorHandler = override.Nil(cfg.ErrorHandler, other.ErrorHandler)
 	if cfg.InMemory != nil && *cfg.InMemory {
 		cfg.Dirname = ""
 	}
@@ -195,6 +239,7 @@ func (cfg LayerConfig) Report() alamos.Report {
 		"ts_engine":              cfg.TSEngine.String(),
 		"version":                cfg.Version,
 		"update_backup_disabled": cfg.UpdateBackupDisabled,
+		"update_disabled":        cfg.UpdateDisabled,
 	}
 }
 
@@ -209,6 +254,8 @@ type Layer struct {
 	KV kv.DB
 	// TS is the time-series engine for the node.
 	TS *cesium.DB
+	// PointerLogEnabled is true when TS is on its pointer log layout.
+	PointerLogEnabled bool
 	// Gorp is the metadata DB of the node, stored in KV.
 	Gorp *gorp.DB
 	// Update is the update of the data that OpenLayer started, or nil when it started
@@ -262,6 +309,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	// need seekable file handles.
 	kvFS, tsFS := openFileSystems(cfg)
 
+	if *cfg.UpdateDisabled && !*cfg.InMemory {
+		if err = checkHoldsData(kvFS, cfg.Dirname); err != nil {
+			return nil, err
+		}
+	}
+
 	// Configure our storage directory with the correct permissions.
 	if err = configureStorageDir(cfg, kvFS, tsFS); !ok(err, nil) {
 		return nil, err
@@ -301,6 +354,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	// Neither store syncs the path to the storage directory, nor Cesium's entry in it.
 	syncStorageDir(cfg, tsFS)
+	l.PointerLogEnabled = *cfg.PointerLogEnabled
 	l.Update = update
 	return l, nil
 }
@@ -444,6 +498,9 @@ func checkData(cfg LayerConfig, lockFS vfs.FS, fs xfs.FS) (*Update, error) {
 	if err = backups.checkRestore(); err != nil {
 		return nil, err
 	}
+	if *cfg.UpdateDisabled {
+		return nil, backups.checkCommitted(cfg.Version)
+	}
 	if err = backups.checkUpdate(cfg.Version); err != nil {
 		return nil, err
 	}
@@ -454,8 +511,32 @@ func checkData(cfg LayerConfig, lockFS vfs.FS, fs xfs.FS) (*Update, error) {
 // that process exits succeeds.
 var ErrLocked = errors.New("data locked")
 
+// lockFile is the file of a data directory that its lock holds.
+const lockFile = "LOCK"
+
+// Layout returns the names of the files and directories that storage writes in a data
+// directory, the temporary files that a crash can leave included.
+func Layout() []string {
+	return []string{
+		kvDir,
+		cesiumDir,
+		backupsDir,
+		lockFile,
+		stagedKVDir,
+		retiredKVDir,
+		versionFile,
+		xfs.TempName(versionFile),
+		updateMarkerFile,
+		xfs.TempName(updateMarkerFile),
+		failedUpdateFile,
+		xfs.TempName(failedUpdateFile),
+		restoreMarkerFile,
+		xfs.TempName(restoreMarkerFile),
+	}
+}
+
 func acquireLock(dirname string, fs vfs.FS) (io.Closer, error) {
-	fName := fs.PathJoin(dirname, "LOCK")
+	fName := fs.PathJoin(dirname, lockFile)
 	release, err := fs.Lock(fName)
 	if err == nil {
 		return release, nil
@@ -575,10 +656,41 @@ func openTS(ctx context.Context, cfg LayerConfig, fs xfs.FS) (*cesium.DB, error)
 			cfg.TSEngine,
 		)
 	}
-	return cesium.Open(
-		ctx,
-		path.Join(cfg.Dirname, cesiumDir),
+	opts := []cesium.Option{
 		cesium.WithFS(fs),
 		cesium.WithInstrumentation(cfg.Child("ts")),
-	)
+	}
+	if cfg.ErrorHandler != nil {
+		opts = append(opts, cesium.WithErrorHandler(cfg.ErrorHandler))
+	}
+	if cfg.Clock != nil {
+		opts = append(opts, cesium.WithClock(cfg.Clock))
+	}
+	if cfg.Random != nil {
+		opts = append(opts, cesium.WithRandom(cfg.Random))
+	}
+	if cfg.Executor != nil {
+		opts = append(opts, cesium.WithExecutor(cfg.Executor))
+	}
+	if *cfg.PointerLogEnabled {
+		opts = append(opts, cesium.WithPointerLog())
+	}
+	if cfg.LogFileSize != 0 {
+		opts = append(opts, cesium.WithLogFileSize(cfg.LogFileSize))
+	}
+	return cesium.Open(ctx, path.Join(cfg.Dirname, cesiumDir), opts...)
+}
+
+// checkHoldsData returns an error that wraps validate.ErrValidation when dir holds no
+// key-value data, which a Core writes at its first start.
+func checkHoldsData(kvFS vfs.FS, dir string) error {
+	info, err := kvFS.Stat(kvFS.PathJoin(dir, kvDir))
+	if err == nil && info.IsDir() {
+		return nil
+	}
+	missing := errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+	if err != nil && !missing {
+		return err
+	}
+	return errors.Wrapf(validate.ErrValidation, "found no data of a Core in %s", dir)
 }

@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package start holds the command that starts a Synnax Core. It reads the Core
+// configuration from flags, files, and the environment, then opens and runs every layer
+// of the Core.
 package start
 
 import (
@@ -34,6 +37,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/fault"
 	"github.com/synnaxlabs/synnax/pkg/service/license"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/storage"
@@ -222,7 +226,7 @@ func (c CoreConfig) Override(other CoreConfig) CoreConfig {
 	}
 }
 
-const secretsKeyFileName = "secrets.key"
+const secretsKeyFilename = "secrets.key"
 
 // resolveSecretsKey returns the key that encrypts stored secrets: the key setting, the
 // key file setting, a random key for a Core in memory, or the key file in the data
@@ -237,7 +241,7 @@ func (c CoreConfig) resolveSecretsKey() (secret.EncryptionKey, error) {
 	if *c.memBacked {
 		return secret.NewEncryptionKey(), nil
 	}
-	return secret.LoadEncryptionKey(filepath.Join(c.dataPath, secretsKeyFileName))
+	return secret.LoadEncryptionKey(filepath.Join(c.dataPath, secretsKeyFilename))
 }
 
 // stopTimeout bounds the whole stop of the layer lifetimes at shutdown: the wait for
@@ -278,8 +282,7 @@ func BootupCore(
 		zap.Time("build", version.Time()),
 	)
 
-	// Any data stored on the node is considered sensitive, so we need to set the
-	// permission mask for all files appropriately.
+	// The data stored on the Core is sensitive, so restrict the permission mask.
 	DisablePermissionBits()
 
 	var (
@@ -365,6 +368,9 @@ func BootupCore(
 	}
 	cfg.L.Info("using working directory", zap.String("dir", workDir))
 
+	// The storage layer reports its faults before the status service opens, so the
+	// reporter holds them until the service layer binds it.
+	faults := fault.New(fault.Config{Instrumentation: cfg.Child("fault")})
 	var storageLife context.Context
 	storageLayer, err := storage.OpenLayer(stop, storage.LayerConfig{
 		Instrumentation:      cfg.Child("storage"),
@@ -372,6 +378,7 @@ func BootupCore(
 		Dirname:              cfg.dataPath,
 		Version:              vsn,
 		UpdateBackupDisabled: cfg.updateBackupDisabled,
+		ErrorHandler:         faults.Handle,
 	})
 	if err == nil {
 		update = storageLayer.Update
@@ -431,12 +438,22 @@ func BootupCore(
 		SecretsDir:             cfg.secretsDir,
 		EmbeddedDriverDisabled: !cfg.driverEnabled() || !driver.Bundled(),
 	})
+	var serviceLife context.Context
 	if err == nil {
-		lifetimes.Go(distributionLife, "service", serviceLayer.Run, serviceLayer.Close)
+		serviceLife = lifetimes.Go(
+			distributionLife,
+			"service",
+			serviceLayer.Run,
+			serviceLayer.Close,
+		)
 	}
 	if !ok(err, nil) {
 		return err
 	}
+	faults.Bind(distributionLayer.DB, serviceLayer.Status)
+	// The reporter writes through the service and storage layers, so it stops before
+	// they close.
+	lifetimes.Go(serviceLife, "fault", faults.Run, nil)
 
 	// No client reaches the data before the commit, so an undo loses no writes.
 	if update != nil {
@@ -491,12 +508,13 @@ func BootupCore(
 		return err
 	}
 
-	// The framer drops a command sent before the Driver takes commands.
-	select {
-	case <-serviceLayer.Driver.Ready():
-	case <-stop.Done():
-		return nil
-	case <-lifetimes.Failed():
+	// The framer drops a command sent before the Driver takes commands, and a change
+	// committed before the signals writer opens publishes nothing.
+	if !lifetimes.Await(
+		stop,
+		serviceLayer.Driver.Ready(),
+		serviceLayer.Signals.Ready(),
+	) {
 		return nil
 	}
 	rootServer, err := server.Serve(

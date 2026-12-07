@@ -9,6 +9,7 @@
 
 @cpp output "x/cpp/net"
 @go output  "x/go/net"
+@pb
 @py output  "x/py/x/net"
 @ts output  "x/ts/src/net"
 

@@ -109,14 +109,17 @@ func writeRecord(w io.Writer, kind byte, payload []byte) error {
 // rangeIterator reads a list of time ranges through one iterator, in order, as if they
 // were one range.
 type rangeIterator struct {
-	iter   *svcframer.Iterator
+	iter *svcframer.Iterator
+	// name names the channels in the errors of iter.
+	name   func(error) error
 	ranges []telem.TimeRange
 	// current is the index of the range the iterator reads.
 	current int
 }
 
 // openRanges opens an iterator over keys that reads ranges, which holds at least one
-// range, and reads the keys of untimed with no time. The caller must close it.
+// range, and reads the keys of untimed with no time. Its errors name their channels
+// through res.Name. The caller must close it.
 func openRanges(
 	ctx context.Context,
 	res ReadResponse,
@@ -124,11 +127,12 @@ func openRanges(
 	ranges []telem.TimeRange,
 	untimed channel.Keys,
 ) (*rangeIterator, error) {
+	name := func(err error) error { return res.Name(ctx, err) }
 	iter, err := res.OpenIterator(ctx, keys, ranges[0], untimed)
 	if err != nil {
-		return nil, err
+		return nil, name(err)
 	}
-	return &rangeIterator{iter: iter, ranges: ranges}, nil
+	return &rangeIterator{iter: iter, name: name, ranges: ranges}, nil
 }
 
 // SeekFirst seeks to the first sample of the ranges, and reports whether they hold one.
@@ -156,7 +160,7 @@ func (r *rangeIterator) Prev(span telem.TimeSpan) bool { return r.iter.Prev(span
 func (r *rangeIterator) Value() Frame { return r.iter.Value() }
 
 // Close closes the iterator and returns the error that stopped its reads.
-func (r *rangeIterator) Close() error { return r.iter.Close() }
+func (r *rangeIterator) Close() error { return r.name(r.iter.Close()) }
 
 // seek seeks to the nearest sample of the first range, from the i-th on in the
 // direction of step, that holds one, and reports whether one does. A step of 1 seeks to

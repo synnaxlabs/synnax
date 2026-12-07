@@ -9,6 +9,37 @@
 
 import type { enumeration, icd } from "@synnaxlabs/client";
 
+/** A JSON field that can link an enumeration. */
+export type Linkable =
+  | icd.FloatJSONField
+  | icd.IntegerJSONField
+  | icd.UnsignedJSONField
+  | icd.BooleanJSONField;
+
+const LINKABLE: Record<Linkable["type"], true> = {
+  float: true,
+  integer: true,
+  unsigned: true,
+  boolean: true,
+};
+
+/** @returns whether the field can link an enumeration. */
+export const isLinkable = (field: icd.JSONField): field is Linkable =>
+  field.type in LINKABLE;
+
+/** A JSON field whose device uses words for the entries of its enumeration. */
+export type Worded = Linkable & { states: icd.States };
+
+/** @returns whether the field links an enumeration and has at least one word. */
+export const hasWords = (field: icd.JSONField): field is Worded =>
+  isLinkable(field) && field.states != null && field.states.words.length > 0;
+
+/** The raw value that a field of each linkable type stores for an entry value. */
+export const RAW_VALUES: Record<
+  Linkable["type"],
+  (value: number) => number | string | boolean
+> = { float: (v) => v, integer: String, unsigned: String, boolean: (v) => v !== 0 };
+
 /**
  * @returns words moved from the entries of one enumeration to the entries of another
  * with the same value, in order. A word whose value no entry of `to` has drops.

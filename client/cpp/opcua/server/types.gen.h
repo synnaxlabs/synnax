@@ -29,7 +29,7 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/opcua/server/pb/opcua_server.pb.h"
@@ -368,7 +368,7 @@ struct SecuredChannel {
     /// for the Driver certificate.
     std::optional<::synnax::certificate::Key> client_certificate;
     /// @brief server_trust is which server certificates the Driver trusts.
-    ServerTrust server_trust = FirstUseServerTrust{};
+    ServerTrust server_trust = ServerTrust{std::in_place_type<FirstUseServerTrust>};
 
     static SecuredChannel parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -383,7 +383,8 @@ struct SecuredChannel {
 
 /// @brief Order is a sort of servers.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -460,7 +461,7 @@ security_from_proto(const ::service::opcua_server::pb::Security &pb);
 struct RetrieveOptions {
     /// @brief search_term keeps the servers that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the servers. An absent order sorts them by key.
+    /// @brief order sorts the servers. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the servers strictly past this position in their order.
     std::optional<Cursor> after;
@@ -477,7 +478,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the servers that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the servers. An absent order sorts them by key.
+    /// @brief order sorts the servers. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the servers strictly past this position in their order.
     std::optional<Cursor> after;
@@ -513,9 +514,9 @@ struct Connection {
     /// @brief endpoint is the endpoint URL of the server.
     std::string endpoint;
     /// @brief auth is how the Driver logs in.
-    Auth auth = AnonymousAuth{};
+    Auth auth = Auth{std::in_place_type<AnonymousAuth>};
     /// @brief security is the message security of the connection.
-    Security security = NoneSecurity{};
+    Security security = Security{std::in_place_type<NoneSecurity>};
     /// @brief client_timeout is the timeout of each request and connection attempt.
     ::x::telem::TimeSpan client_timeout = ::x::telem::TimeSpan(5000000000);
     /// @brief secure_channel_lifetime is the lifetime of the secure channel.
@@ -569,6 +570,9 @@ struct Server {
 struct RetrieveResponse {
     /// @brief servers are the servers the request selects.
     std::vector<Server> servers;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

@@ -20,7 +20,6 @@ from synnax.ni.device.types_gen import (
     Order,
     RetrieveRequest,
     RetrieveResponse,
-    Update,
     Where,
 )
 from synnax.util import request_where, returns_one, sole
@@ -36,15 +35,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     devices: list[Device] = Field(default_factory=list)
-
-
-class _UpdateRequest(BaseModel):
-    key: Key
-    update: Update
-
-
-class _UpdateResponse(BaseModel):
-    device: Device
 
 
 class _DispatchRequest(BaseModel):
@@ -146,7 +136,7 @@ class Client:
         :param where: A filter tree that the devices must also match.
         :param search_term: A fuzzy search term matched against device names.
         :param limit: The maximum number of devices to retrieve.
-        :param order: The order of the devices. Defaults to key order.
+        :param order: The order of the devices. Defaults to no set order.
         :param after: Retrieves the devices past this position in the order.
         :param include_status: Whether to populate the status of each device.
         :param one: Returns one device for any filter.
@@ -168,19 +158,6 @@ class Client:
         )
         res = self._client.send("/ni/device/retrieve", req, RetrieveResponse)
         return sole("NI device", req, res.devices) if single else res.devices
-
-    def update(self, key: Key, update: Update) -> Device:
-        """Writes one field group of an NI device and keeps the other group as stored.
-        The update replaces the whole group, so a field it leaves out is cleared, such
-        as the chassis of an identity update.
-
-        :param key: The key of the device.
-        :param update: The identity or configuration group to write.
-        :returns: The device as stored after the update.
-        :raises NotFoundError: If no device has the key.
-        """
-        req = _UpdateRequest(key=key, update=update)
-        return self._client.send("/ni/device/update", req, _UpdateResponse).device
 
     def dispatch(self, key: Key, actions: Action | list[Action]) -> None:
         """Applies actions to an NI device, in order, in one transaction. Each action

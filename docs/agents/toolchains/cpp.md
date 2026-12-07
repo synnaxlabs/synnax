@@ -8,8 +8,8 @@
 ## Bazel
 
 ```bash
-bazel build //...               # everything
-bazel build //driver/cmd:driver # specific target
+bazel build //...    # everything
+bazel build //driver # specific target
 bazel build //driver/... --define platform=nilinuxrt
 bazel test //driver/...
 ```
@@ -19,6 +19,13 @@ for sources (`daemon_linux.cpp` vs `daemon_darwin.cpp`), deps (Modbus excluded o
 Linux Real-Time), and linkopts (`ws2_32.lib`, `Iphlpapi.lib`). First-party targets set
 no `copts`: `.bazelrc` gives all workspace code `WIN32_LEAN_AND_MEAN`, `NOMINMAX`, and
 `_WIN32_WINNT=0x0A00` on Windows, so never define them in a target or a source file.
+
+## Dependencies
+
+<!-- R-279a15 ruled Q0182 -->
+
+- When a library's newer major version is stable, you SHOULD move to it instead of
+  staying on the old one.
 
 ## Style
 
@@ -91,6 +98,8 @@ if (err) return {nullptr, err.wrap("failed to perform operation")};
 
 ## Testing (Google Test + testutil)
 
+Name a test file after its source file (`foo.h` → `foo_test.cpp`), never a feature.
+
 `*_test.cpp` co-located with source. `TEST` / `TEST_F` with `SetUp`/`TearDown` fixtures;
 mock via interface implementations. Utilities from `x/cpp/testutil/testutil.h`:
 
@@ -108,7 +117,7 @@ mock via interface implementations. Utilities from `x/cpp/testutil/testutil.h`:
 ## Gotchas
 
 - SDKs required to compile: LabJack LJM, NI-DAQmx.
-- Modbus is excluded on NI Linux Real-Time via Bazel config.
+- LabJack and Modbus are excluded on NI Linux Real-Time via Bazel config.
 - Include paths differ per platform — conditional includes where unavoidable.
 - Check leaks with valgrind/ASAN. `#pragma once` or traditional guards.
 - Target platforms: Windows, macOS, Linux, NI Linux Real-Time.

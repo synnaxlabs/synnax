@@ -16,6 +16,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -27,6 +28,7 @@ import (
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -162,6 +164,9 @@ func (s *Service) NewStream(
 	p := plumber.New()
 	channels, err := s.retrieveChannels(ctx, cfg.Keys)
 	if err != nil {
+		return nil, err
+	}
+	if err = refuseVirtual(channels); err != nil {
 		return nil, err
 	}
 	indexes := timeIndexes(cfg, channels)
@@ -300,6 +305,7 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 // whose channels are channels, and rewrites cfg.Keys to the concrete channels those
 // calculations read. When cfg aggregates, it also returns the group sizer for the
 // transform's output. It returns nil for both when cfg requests no calculated channels.
+// It fails when a calculation of cfg reads a leased virtual channel.
 func (s *Service) newCalculationTransform(
 	ctx context.Context,
 	cfg *Config,
@@ -330,6 +336,9 @@ func (s *Service) newCalculationTransform(
 			ctx,
 			concreteBaseKeys.Slice(),
 		); err != nil {
+			return nil, nil, err
+		}
+		if err = refuseVirtual(concreteBaseChannels); err != nil {
 			return nil, nil, err
 		}
 	}
@@ -364,7 +373,6 @@ func (s *Service) newCalculationTransform(
 	return transform, sizer, nil
 }
 
-// retrieveChannels returns the channels with keys.
 func (s *Service) retrieveChannels(
 	ctx context.Context,
 	keys []channel.Key,
@@ -379,6 +387,20 @@ func (s *Service) retrieveChannels(
 		return nil, err
 	}
 	return channels, nil
+}
+
+// refuseVirtual returns an error for the first leased virtual channel of channels. Such
+// a channel has no storage to read.
+func refuseVirtual(channels []channel.Channel) error {
+	for _, ch := range channels {
+		if ch.Distribution().LeasedVirtual() {
+			return distchannel.Error{Key: ch.Key(), Err: errors.Wrap(
+				query.ErrUnsupported,
+				"cannot open iterator on virtual channel",
+			)}
+		}
+	}
+	return nil
 }
 
 // retrieveFreeIndexOwners returns the calculated channels that write the free indexes

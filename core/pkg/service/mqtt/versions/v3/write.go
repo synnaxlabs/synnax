@@ -88,13 +88,15 @@ func NoteLift(ins alamos.Instrumentation, key uuid.UUID) func(path, change strin
 // which the caller must create, and false when cfg holds no inline targets. The channel
 // field of a target takes the kind of its channel, read through snap with channels.
 // When that channel does not exist, its binding holds no channel and the data type of a
-// new one. note receives the path and each change of a field.
+// new one. A channel field with enum values gets states through intern, as
+// icd.LiftWrite gives them. note receives the path and each change of a field.
 func ResolveWriteConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	channels icdv0.Channels,
 	name string,
 	cfg *WriteConfig,
+	intern icd.Intern,
 	note func(path, change string),
 ) (icd.ICD, bool, error) {
 	if cfg.Inline == nil {
@@ -118,7 +120,9 @@ func ResolveWriteConfig(
 	}
 	names := make(set.Set[string])
 	for i, t := range staged {
-		msg, write, err := icd.LiftWrite(ctx, inlineWrite(t, note), found, note)
+		msg, write, err := icd.LiftWrite(
+			ctx, inlineWrite(t, note), found, name, intern, note,
+		)
 		if err != nil {
 			return icd.ICD{}, false, err
 		}

@@ -31,6 +31,8 @@ func (cb *CommandBinding) PatchKey() string { return cb.Key }
 // Patch applies the path action at c, which is not done, to the value.
 func (e *Edge) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "z_index":
+		return patch.Value(&e.ZIndex, c.Next())
 	case "config":
 		if c = c.Next(); c.Done() {
 			return patch.Value(&e.Config, c)
@@ -63,6 +65,8 @@ func (el *EdgeLabel) Patch(c patch.Cursor) error {
 // Patch applies the path action at c, which is not done, to the value.
 func (n *Node) Patch(c patch.Cursor) error {
 	switch c.Segment() {
+	case "z_index":
+		return patch.Value(&n.ZIndex, c.Next())
 	case "config":
 		if c = c.Next(); c.Done() {
 			return patch.Value(&n.Config, c)
@@ -70,6 +74,8 @@ func (n *Node) Patch(c patch.Cursor) error {
 		return n.Config.Patch(c)
 	case "parent":
 		return patch.OptionalValue(&n.Parent, c.Next())
+	case "locked":
+		return patch.Value(&n.Locked, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -1882,8 +1888,8 @@ func (tnc *TankNodeConfig) Patch(c patch.Cursor) error {
 // Patch applies the path action at c, which is not done, to the value.
 func (gbnc *GroupBoxNodeConfig) Patch(c patch.Cursor) error {
 	switch c.Segment() {
-	case "locked":
-		return patch.Value(&gbnc.Locked, c.Next())
+	case "name":
+		return patch.Value(&gbnc.Name, c.Next())
 	default:
 		return c.UnknownField()
 	}
@@ -1946,6 +1952,8 @@ func (snc *SymbolNodeConfig) Patch(c patch.Cursor) error {
 		}
 		snc.Control = &next
 		return nil
+	case "mirrored":
+		return patch.Value(&snc.Mirrored, c.Next())
 	default:
 		return c.UnknownField()
 	}

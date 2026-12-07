@@ -27,7 +27,13 @@ from pydantic import BaseModel, Field
 
 import synnax.channel.payload as channel
 from synnax.exceptions import MultipleFoundError, NotFoundError, ValidationError
-from synnax.telem import CrudeSeries, MultiSeries, Series, TypedCrudeSeries
+from synnax.telem import (
+    CrudeSeries,
+    DataType,
+    MultiSeries,
+    Series,
+    TypedCrudeSeries,
+)
 
 
 class FramePayload(BaseModel):
@@ -296,8 +302,8 @@ class Frame:
         )
 
     def to_payload(self) -> FramePayload:
-        """Converts the frame to its payload representation for transport over the
-        network. This method should typically only be used internally.
+        """Converts the frame to its payload for transport over the network, for
+        internal use.
         :raises: ValidationError if the frame is keyed by channel name instead of key.
         """
         if not all(isinstance(k, channel.Key) for k in self.channels):
@@ -335,7 +341,7 @@ class Frame:
         for k in cols:
             idx = self._index(k)
             if idx is None or (idx not in self and idx not in self._times):
-                return DataFrame({names[k]: _column_values(self[k]) for k in cols})
+                return DataFrame({names[k]: _column(self[k]) for k in cols})
             indexes[k] = idx
         index_cols = {idx: k for k, idx in indexes.items() if self._key(k) == idx}
         stamps = {idx: self._stamps(idx) for idx in set(indexes.values())}
@@ -352,12 +358,10 @@ class Frame:
             if k in index_cols.values():
                 continue
             t = _time_index(_sample_times(self[k], stamps[indexes[k]]))
-            values = _column_values(self[k])
             if len(t) == len(merged):
-                data[names[k]] = pd.Series(values, index=t)
+                data[names[k]] = _column(self[k], t)
             else:
-                col = pd.Series(values, index=t, dtype=_nullable_dtype(values))
-                data[names[k]] = col.reindex(merged)
+                data[names[k]] = _column(self[k], t, blanks=True).reindex(merged)
         return DataFrame(data, index=merged)
 
     def _stamps(self, index: channel.Key) -> MultiSeries:
@@ -379,10 +383,19 @@ class Frame:
         return not self._columns(key).isdisjoint(self.channels)
 
 
-def _column_values(series: MultiSeries) -> npt.NDArray[np.generic] | list[object]:
+def _column(
+    series: MultiSeries, index: pd.DatetimeIndex | None = None, *, blanks: bool = False
+) -> pd.Series:
+    dtype: ExtensionDtype | np.dtype | None
     if series.data_type is not None and series.data_type.has_np:
-        return series.to_numpy()
-    return list(series)
+        values = series.to_numpy()
+        # An integer column that will hold blanks needs a nullable dtype.
+        dtype = _nullable_ints().get(values.dtype) if blanks else None
+        return pd.Series(values, index=index, dtype=dtype)
+    # pandas would turn the nulls of a JSON column into NaN and its integers into
+    # floats, so the column keeps each sample as is.
+    dtype = np.dtype(object) if series.data_type == DataType.JSON else None
+    return pd.Series(list(series), index=index, dtype=dtype)
 
 
 def _alignments(series: MultiSeries) -> npt.NDArray[np.uint64]:
@@ -432,14 +445,6 @@ def _nullable_ints() -> Mapping[np.dtype, ExtensionDtype]:
         np.dtype(np.uint32): pd.UInt32Dtype(),
         np.dtype(np.uint64): pd.UInt64Dtype(),
     }
-
-
-def _nullable_dtype(
-    values: npt.NDArray[np.generic] | list[object],
-) -> ExtensionDtype | None:
-    if isinstance(values, list):
-        return None
-    return _nullable_ints().get(values.dtype)
 
 
 # Bound per call, so a typed mapping of keys, names, payloads, or a mix matches.

@@ -1,5 +1,29 @@
 {
-  "description": "An enum label on a scaled field writes its value unscaled, and a number is scaled.",
+  "description": "A word on a scaled field writes the value of its entry unscaled, and a number is scaled.",
+  "enumerations": [
+    {
+      "key": "00000000-0000-4000-8000-000000000101",
+      "name": "Temp",
+      "entries": [
+        {
+          "key": "low",
+          "value": 1,
+          "name": "Low"
+        }
+      ]
+    },
+    {
+      "key": "00000000-0000-4000-8000-000000000102",
+      "name": "Count",
+      "entries": [
+        {
+          "key": "max",
+          "value": 9007199254740992,
+          "name": "Max"
+        }
+      ]
+    }
+  ],
   "messages": [
     {
       "name": "reading",
@@ -14,12 +38,15 @@
             "units": "",
             "pointer": "/temp",
             "type": "float",
-            "enum_values": [
-              {
-                "label": "LOW",
-                "value": 1
-              }
-            ]
+            "states": {
+              "enumeration": "00000000-0000-4000-8000-000000000101",
+              "words": [
+                {
+                  "text": "LOW",
+                  "entry": "low"
+                }
+              ]
+            }
           },
           {
             "key": "00000000-0000-4000-8000-000000000002",
@@ -29,12 +56,15 @@
             "units": "",
             "pointer": "/count",
             "type": "integer",
-            "enum_values": [
-              {
-                "label": "MAX",
-                "value": "9007199254740993"
-              }
-            ]
+            "states": {
+              "enumeration": "00000000-0000-4000-8000-000000000102",
+              "words": [
+                {
+                  "text": "MAX",
+                  "entry": "max"
+                }
+              ]
+            }
           }
         ]
       },

@@ -38,6 +38,9 @@ import (
 type Read struct {
 	// Path is the path of the read in its config.
 	Path []string
+	// Name names the read in an error, such as topic "plant/x", or is empty for a read
+	// with no name.
+	Name string
 	// ICD is the key of the ICD that holds the messages.
 	ICD icd.Key
 	// Messages are the messages to read and the channel of each field.
@@ -45,24 +48,6 @@ type Read struct {
 	// Framed is true when the task splits a byte stream into messages with the framing
 	// of the ICD, so an edit to the framing changes the hash.
 	Framed bool
-}
-
-// Entries returns the framed read of each enabled entry of entries, at entries.i of a
-// config.
-func Entries(entries []icd.ReadEntry) []Read {
-	var reads []Read
-	for i, e := range entries {
-		if e.Disabled {
-			continue
-		}
-		reads = append(reads, Read{
-			Path:     []string{"entries", strconv.Itoa(i)},
-			ICD:      e.ICD,
-			Messages: e.Messages,
-			Framed:   true,
-		})
-	}
-	return reads
 }
 
 // Resolver checks and hashes reads against the ICDs and the channels that they name.
@@ -79,15 +64,17 @@ func NewResolver(icds *icd.Service, channels icdv0.Channels) Resolver {
 
 // NewChecker returns the Checker of reads and of tags, the channels that Tag takes
 // beyond the bindings of reads. It holds each ICD from icds or else retrieved through
-// snap, the enumerations that their fields link, and the channels of the bindings and
-// the tags. Read and Tag skip an ICD or a channel that does not exist, which the
-// reference check of the write reports.
+// snap, the enumerations that their fields link from enumerations or else retrieved
+// through snap, and the channels of the bindings and the tags. icds and enumerations
+// hold what a write has yet to create. Read and Tag skip an ICD or a channel that does
+// not exist, which the reference check of the write reports.
 func (r Resolver) NewChecker(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	reads []Read,
 	tags []channel.Key,
 	icds map[icd.Key]icd.ICD,
+	enumerations []enumeration.Enumeration,
 ) (Checker, error) {
 	c := Checker{
 		icds:    make(map[icd.Key]icd.ICD, len(icds)),
@@ -127,9 +114,16 @@ func (r Resolver) NewChecker(
 		}
 	}
 	held := slices.Collect(maps.Values(c.icds))
-	if c.enumerations, err = r.icds.Enumerations(ctx, snap, held...); err != nil {
+	found, err := r.icds.Enumerations(ctx, snap, held...)
+	if err != nil {
 		return Checker{}, err
 	}
+	c.enumerations = lo.Assign(
+		found,
+		lo.KeyBy(enumerations, func(en enumeration.Enumeration) enumeration.Key {
+			return en.Key
+		}),
+	)
 	return c, nil
 }
 
@@ -175,6 +169,7 @@ func (r Resolver) Hash(
 
 // Check checks each of reads, in order, against its ICD, from icds or else retrieved
 // through snap, and its channels, and claims the index channels that each read writes.
+// enumerations holds the enumerations that a write has yet to create, as in NewChecker.
 // The framed reads share one stream, so they must then frame it the same way, read each
 // message once, and read messages of one format. It returns the validation error of the
 // first problem.
@@ -183,8 +178,9 @@ func (r Resolver) Check(
 	snap gorp.Snapshot,
 	reads []Read,
 	icds map[icd.Key]icd.ICD,
+	enumerations []enumeration.Enumeration,
 ) error {
-	c, err := r.NewChecker(ctx, snap, reads, nil, icds)
+	c, err := r.NewChecker(ctx, snap, reads, nil, icds, enumerations)
 	if err != nil {
 		return err
 	}
@@ -291,7 +287,7 @@ func (c Checker) Read(rd Read) error {
 	var first icd.Message
 	for j, rm := range rd.Messages {
 		path := slices.Concat(rd.Path, []string{"messages", strconv.Itoa(j)})
-		msg, err := c.message(rm, ic, path)
+		msg, err := c.message(rm, ic, rd.Name, path)
 		if err != nil {
 			return err
 		}
@@ -346,12 +342,12 @@ func (c Checker) Tag(
 }
 
 // Bind returns the Source of rd, a read that passes Read and is not framed, and claims
-// each index channel whose timestamps rd writes. Run it after Read and Tag of the whole
-// config, so that a claim error is at the path of the message that does not bind the
-// index channel. Bind returns a validation error at the path of the problem when the
-// ICD of rd or the channel of a binding does not exist, a binding has no channel, rd
-// reads no messages, a message binds no fields, or the decoder cannot tell two messages
-// apart.
+// each index channel whose timestamps rd writes. Run Bind after Read and Tag of the
+// whole config, so that a claim error is at the path of the message that does not bind
+// the index channel. Bind returns a validation error at the path of the problem when
+// the ICD of rd or the channel of a binding does not exist, a binding has no channel,
+// rd reads no messages, it reads no fields of a message, or the decoder cannot tell two
+// messages apart.
 func (c Checker) Bind(rd Read) (*Source, error) {
 	ic, ok := c.icds[rd.ICD]
 	if !ok {
@@ -361,10 +357,11 @@ func (c Checker) Bind(rd Read) (*Source, error) {
 		)
 	}
 	if len(rd.Messages) == 0 {
-		return nil, validate.PathedError(
-			validate.Errorf("reads no messages"),
-			rd.Path...,
-		)
+		err := validate.Errorf("reads no messages")
+		if rd.Name != "" {
+			err = errors.Wrap(err, rd.Name)
+		}
+		return nil, validate.PathedError(err, rd.Path...)
 	}
 	if err := c.claimIndexes(rd); err != nil {
 		return nil, err
@@ -425,10 +422,12 @@ func (c Checker) BindTag(key channel.Key, path []string) (icdv0.Channel, error) 
 }
 
 // message checks rm, at path, against its message in ic and the channels of its
-// bindings, claims each channel of a binding, and returns the message.
+// bindings, claims each channel of a binding, and returns the message. name names the
+// read of rm in the error of a message that ic does not have.
 func (c Checker) message(
 	rm icd.ReadMessage,
 	ic icd.ICD,
+	name string,
 	path []string,
 ) (icd.Message, error) {
 	at := func(err error, segment string) error {
@@ -436,9 +435,11 @@ func (c Checker) message(
 	}
 	msg, ok := ic.Message(rm.Message)
 	if !ok {
-		return icd.Message{}, at(validate.Errorf(
-			"message %s does not exist in ICD %s", rm.Message, ic.Name,
-		), "message")
+		err := validate.Errorf("the ICD %s does not have the message", ic.Name)
+		if name != "" {
+			err = errors.Wrap(err, name)
+		}
+		return icd.Message{}, at(err, "message")
 	}
 	fields := fieldsOf(msg.Payload)
 	if rm.Index != nil {

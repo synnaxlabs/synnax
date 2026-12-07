@@ -649,14 +649,10 @@ TEST(Reader, ReadsNothingWithNoMessages) {
 /// @brief it should reject a read of a message that the ICD does not hold.
 TEST(Reader, RejectsMessageNotInICD) {
     auto e = reading();
-    const auto key = x::uuid::create();
-    e.reads[0].message = key;
+    e.reads[0].message = x::uuid::create();
     const auto err = e.create().second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(
-        err.data(),
-        "message " + key.to_string() + " does not exist in ICD sensors"
-    );
+    ASSERT_EQ(err.data(), "the ICD sensors does not have the message");
 }
 
 /// @brief it should reject two reads of one message.
@@ -677,13 +673,23 @@ TEST(Reader, RejectsMessagesOfDifferentFormats) {
     ASSERT_EQ(err.data(), "messages reading and frame have different formats");
 }
 
-/// @brief it should reject a message that binds no fields.
-TEST(Reader, RejectsMessageThatBindsNoFields) {
+/// @brief it should reject a read that reads no fields of its message.
+TEST(Reader, RejectsReadOfNoFields) {
     auto e = reading();
     e.reads[0].bindings.clear();
     const auto err = e.create().second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_EQ(err.data(), "message reading binds no fields");
+    ASSERT_EQ(err.data(), "the task reads no fields of message \"reading\"");
+}
+
+/// @brief it should reject a read of a message with no fields.
+TEST(Reader, RejectsMessageWithNoFields) {
+    auto e = reading();
+    e.reads[0].bindings.clear();
+    std::visit([](auto &p) { p.fields.clear(); }, e.ic.messages[0].payload);
+    const auto err = e.create().second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(err.data(), "message \"reading\" has no fields");
 }
 
 /// @brief it should reject a binding whose channel does not exist.

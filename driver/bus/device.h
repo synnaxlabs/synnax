@@ -31,6 +31,8 @@ struct Device {
     std::string name;
     /// @brief props is the properties of the transport of the device.
     Properties props;
+    /// @brief rack is the key of the rack of the device.
+    synnax::rack::Key rack = 0;
 };
 
 /// @brief opens the transport of a device with the given properties.
@@ -52,14 +54,18 @@ public:
     /// @brief acquires the connection to dev, and opens it when no task on dev holds it
     /// open. A device that cannot be reached does not fail, since each turn on the
     /// connection opens it again.
+    /// @param report gets each change in whether the tasks on dev reach it.
     /// @returns transport::CONFIG_ERROR when another task holds dev with other
     /// properties, and the error of an open that reopening cannot fix.
     std::pair<std::shared_ptr<transport::Connection>, x::errors::Error>
-    acquire(const Device<Properties> &dev) {
+    acquire(const Device<Properties> &dev, const transport::Report &report = nullptr) {
         return this->connections.acquire(
             dev.key,
             dev.props.to_json(),
-            {.open = [open = this->open, props = dev.props] { return open(props); }}
+            {
+                .open = [open = this->open, props = dev.props] { return open(props); },
+                .report = report,
+            }
         );
     }
 };
@@ -75,7 +81,12 @@ retrieve_device(const synnax::device::Client &devices, const std::string &key) {
     x::json::Parser parser(x::json::json(dev.properties));
     auto props = Properties::parse(parser);
     return {
-        Device<Properties>{.key = dev.key, .name = dev.name, .props = std::move(props)},
+        Device<Properties>{
+            .key = dev.key,
+            .name = dev.name,
+            .props = std::move(props),
+            .rack = dev.rack,
+        },
         parser.error(),
     };
 }

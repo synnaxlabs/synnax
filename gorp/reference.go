@@ -74,6 +74,9 @@ type Link struct {
 	Target Target
 	// Kind is what the link says about the record that holds it.
 	Kind LinkKind
+	// Tag is the tag of the reference that holds the link. Gorp gives it no meaning,
+	// but a change of the tag alone shows as a removed link and an added link.
+	Tag uint8
 }
 
 // FormatKey returns the text form of k: the string itself for a string key, base 10
@@ -466,7 +469,7 @@ func (r *reference[K, E, T]) targets(e *E) []Target {
 
 func (r *reference[K, E, T]) links(out []Link, e *E) []Link {
 	for _, t := range r.targetsOf(e) {
-		out = append(out, Link{Target: r.format(t), Kind: r.kind})
+		out = append(out, Link{Target: r.format(t), Kind: r.kind, Tag: r.tag})
 	}
 	return out
 }
@@ -477,7 +480,7 @@ func (r *reference[K, E, T]) indexedLinks(out []Link, tx Tx, k K) ([]Link, bool)
 		return out, false
 	}
 	for _, t := range held {
-		out = append(out, Link{Target: r.format(t), Kind: r.kind})
+		out = append(out, Link{Target: r.format(t), Kind: r.kind, Tag: r.tag})
 	}
 	return out, true
 }
@@ -668,6 +671,12 @@ func (r *reference[K, E, T]) dependents(
 	targets []Target,
 	typed any,
 ) ([][]string, error) {
+	if err := checkOpen(snap); err != nil {
+		return nil, err
+	}
+	if r.store.Empty(scopeOf(snap)) {
+		return nil, nil
+	}
 	values, positions := r.values(targets, typed)
 	keys, err := probeEach(ctx, r.store, snap, values)
 	if err != nil || keys == nil {
@@ -688,11 +697,10 @@ func (r *reference[K, E, T]) dependents(
 			}
 			texts[i] = text
 		}
-		at := j
 		if positions != nil {
-			at = positions[j]
+			j = positions[j]
 		}
-		out[at] = texts
+		out[j] = texts
 	}
 	return out, nil
 }
@@ -703,6 +711,12 @@ func (r *reference[K, E, T]) dependentsOf(
 	snap Snapshot,
 	target Target,
 ) ([]string, error) {
+	if err := checkOpen(snap); err != nil {
+		return nil, err
+	}
+	if r.store.Empty(scopeOf(snap)) {
+		return nil, nil
+	}
 	t, ok := r.parse(target)
 	if !ok {
 		return nil, nil
@@ -718,6 +732,7 @@ func (r *reference[K, E, T]) dependentsOf(
 	for i, k := range keys[0] {
 		out[i] = FormatKey(k)
 	}
+	slices.Sort(out)
 	return out, nil
 }
 

@@ -50,7 +50,10 @@ func loadV55(fixture string) v0.Log {
 	rawKey, ok := m["key"].(string)
 	Expect(ok).To(BeTrue())
 	key := MustSucceed(uuid.Parse(rawKey))
-	name, _ := m["name"].(string)
+	var name string
+	if n, ok := m["name"].(string); ok {
+		name = n
+	}
 	return v0.Log{Key: key, Name: name, Data: m}
 }
 

@@ -23,6 +23,24 @@ export const createICD = async (
   c: Client = client,
 ): Promise<icd.ICD> => await c.icds.create({ name: uniqueName("icd"), messages });
 
+/** Creates a write task that sends the message of the ICD. */
+export const createWriteTask = async (
+  ic: icd.Key,
+  message: icd.MessageKey,
+): Promise<task.Task> => {
+  const target = mqtt.plainWriteTargetZ.parse({
+    type: "plain",
+    topic: "plant/valve/set",
+    icd: ic,
+    message: { message, bindings: [] },
+  });
+  return await client.tasks.create({
+    name: uniqueName("task"),
+    type: "mqtt_write",
+    config: mqtt.writeConfigZ.parse({ targets: [target] }),
+  });
+};
+
 /**
  * Creates an ICD that holds a Command message and the other messages, and a write task
  * that sends Command.
@@ -36,17 +54,7 @@ export const createUsedICD = async (
     payload: { format: "json", fields: [] },
   });
   const ic = await createICD([message, ...others]);
-  const target = mqtt.plainWriteTargetZ.parse({
-    type: "plain",
-    topic: "plant/valve/set",
-    icd: ic.key,
-    message: { message: message.key, bindings: [] },
-  });
-  const used = await client.tasks.create({
-    name: uniqueName("task"),
-    type: "mqtt_write",
-    config: mqtt.writeConfigZ.parse({ targets: [target] }),
-  });
+  const used = await createWriteTask(ic.key, message.key);
   return { ic, used };
 };
 

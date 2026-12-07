@@ -46,12 +46,12 @@ var primitiveMapper = pbprimitives.Mapper()
 type Plugin struct{ Options Options }
 
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "types.gen.proto",
+		FilenamePattern: "types.gen.proto",
 	}
 }
 
@@ -381,7 +381,7 @@ func processEnum(e resolution.Type) enumData {
 			number = int(v.IntValue())
 		}
 		ed.Values = append(ed.Values, enumValueData{
-			Name:   prefix + toScreamingSnake(v.Name),
+			Name:   enum.PBValueName(e.Name, v.Name),
 			Number: number,
 		})
 	}

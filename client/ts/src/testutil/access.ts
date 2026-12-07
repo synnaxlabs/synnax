@@ -32,8 +32,17 @@ const logAllButDenials = (err: Error): void => {
  * refuses restricted subjects by design, and the change-stream refusal logs at any
  * time, even after teardown, which vitest counts as an unhandled error.
  */
-export const createTestClientAs = (username: string, password: string): Synnax =>
-  createTestClient({ username, password, onInternalError: logAllButDenials });
+export const createTestClientAs = (
+  username: string,
+  password: string,
+  params?: Partial<SynnaxParams>,
+): Synnax =>
+  createTestClient({
+    ...params,
+    username,
+    password,
+    onInternalError: logAllButDenials,
+  });
 
 /**
  * Connects as a new user and primes its policy cache. Denials are tolerated by default,

@@ -23,6 +23,6 @@ class TCPRead(BusReadCase[tcp.ReadTask]):
     channel_prefix = "tcp_sim"
 
     def task(
-        self, *, name: str, device: sy.device.Key, entries: list[sy.icd.ReadEntry]
+        self, *, name: str, device: sy.device.Key, entries: list[sy.bus.ReadEntry]
     ) -> tcp.ReadTask:
         return tcp.ReadTask(name=name, device=device, entries=entries)

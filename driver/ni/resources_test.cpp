@@ -98,7 +98,7 @@ Device scanned(const synnax::rack::Key rack, const bool simulated) {
     dev.key = simulated ? dev.resource_name : x::uuid::create().to_string();
     dev.model = "9205";
     dev.name = "NI 9205";
-    dev.location = "Dev" + dev.resource_name.substr(0, 4);
+    dev.alias = "Dev" + dev.resource_name.substr(0, 4);
     return dev;
 }
 
@@ -140,7 +140,7 @@ TEST(FoundDevices, PutsModulesUnderTheirChassis) {
     ASSERT_FALSE(devices.at(1).chassis.has_value());
     ASSERT_FALSE(devices.at(1).serial.has_value());
     ASSERT_EQ(devices.at(1).resource_name, standalone.resource_name);
-    ASSERT_EQ(devices.at(0).alias, module.location);
+    ASSERT_EQ(devices.at(0).alias, module.alias);
 }
 
 /// @brief it should store a scanned chassis and its module under it.
@@ -176,13 +176,13 @@ TEST(Resources, StoresRenamedAlias) {
     auto dev = scanned(rack.key, false);
     const auto resources = create_resources(client, rack.key);
     ASSERT_NIL(resources->sync({dev}));
-    dev.location = "Renamed" + dev.resource_name.substr(0, 4);
+    dev.alias = "Renamed" + dev.resource_name.substr(0, 4);
     ASSERT_NIL(resources->sync({dev}));
     const auto stored = ASSERT_NIL_P(client->ni.devices.retrieve(
         synnax::ni::device::Where{.serial = dev.key},
         x::filter::one
     ));
-    ASSERT_EQ(stored.alias, dev.location);
+    ASSERT_EQ(stored.alias, dev.alias);
 }
 
 /// @brief it should track a device that a set signal carries.
@@ -299,12 +299,10 @@ TEST(Resources, KeepsModuleChassisWhileAnotherRackHoldsIt) {
         synnax::ni::chassis::Where{.serial = chassis.key},
         x::filter::one
     ));
-    synnax::ni::chassis::IdentityUpdate moved;
-    moved.rack = other.key;
-    moved.serial = stored_chassis.serial;
-    moved.resource_name = stored_chassis.resource_name;
-    moved.model = stored_chassis.model;
-    ASSERT_NIL_P(client->ni.chassis.update(stored_chassis.key, moved));
+    ASSERT_NIL(client->ni.chassis.dispatch(
+        stored_chassis.key,
+        {synnax::ni::chassis::set({.path = {"rack"}, .value = other.key})}
+    ));
     ASSERT_NIL(resources->sync({chassis, module}));
     const auto stored_module = ASSERT_NIL_P(client->ni.devices.retrieve(
         synnax::ni::device::Where{.serial = module.key},

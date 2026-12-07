@@ -14,6 +14,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/apikey"
@@ -38,6 +39,7 @@ var _ = Describe("ServiceConfig", func() {
 			APIKey:          &apikey.Service{},
 			Password:        &password.Service{},
 			Rack:            &rack.Service{},
+			Namer:           &apichannel.Namer{},
 		}
 	}
 
@@ -98,6 +100,11 @@ var _ = Describe("ServiceConfig", func() {
 				func(c *apiframer.ServiceConfig) { c.Rack = nil },
 				"rack: must be non-nil",
 			),
+			Entry(
+				"namer",
+				func(c *apiframer.ServiceConfig) { c.Namer = nil },
+				"namer: must be non-nil",
+			),
 		)
 	})
 
@@ -114,6 +121,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.APIKey).To(BeIdenticalTo(cfg.APIKey))
 			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 			Expect(merged.Rack).To(BeIdenticalTo(cfg.Rack))
+			Expect(merged.Namer).To(BeIdenticalTo(cfg.Namer))
 			Expect(merged.Meta).To(Equal(cfg.Meta))
 		})
 
@@ -129,6 +137,7 @@ var _ = Describe("ServiceConfig", func() {
 			Expect(merged.APIKey).To(BeIdenticalTo(cfg.APIKey))
 			Expect(merged.Password).To(BeIdenticalTo(cfg.Password))
 			Expect(merged.Rack).To(BeIdenticalTo(cfg.Rack))
+			Expect(merged.Namer).To(BeIdenticalTo(cfg.Namer))
 			Expect(merged.Meta).To(Equal(cfg.Meta))
 		})
 	})

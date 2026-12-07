@@ -12,15 +12,13 @@
 package device
 
 import (
-	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/validate"
 	"regexp"
+	"strconv"
 )
 
 // Device is an NI module in a chassis, or a standalone USB or PCIe device.
@@ -28,9 +26,6 @@ type Device = versions.Device
 
 // Key uniquely identifies an NI device.
 type Key = versions.Key
-
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = versions.CommandStatePair
 
 // AnalogInputPorts holds the channels that a device reads analog input into.
 type AnalogInputPorts = versions.AnalogInputPorts
@@ -188,8 +183,7 @@ type Identity struct {
 	Model string `json:"model" msgpack:"model"`
 	// Chassis is the chassis that holds the device. Absent for a standalone device.
 	Chassis *chassis.Key `json:"chassis,omitzero" msgpack:"chassis,omitempty"`
-	// Hardware is what the Driver read from DAQmx about the device. An update without
-	// it keeps the stored value.
+	// Hardware is what the Driver read from DAQmx about the device.
 	Hardware *Hardware `json:"hardware,omitzero" msgpack:"hardware,omitempty"`
 }
 
@@ -236,150 +230,10 @@ func (c Configuration) Validate() error {
 	if c.Identifier != nil {
 		v.Ternary("identifier", !validatePattern0.MatchString(string(*c.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
 	}
-	return v.Error()
-}
-
-// UpdateType is the "group" value that selects a variant of Update.
-type UpdateType string
-
-const (
-	// IdentityUpdateType writes the fields that the scanner owns.
-	IdentityUpdateType UpdateType = "identity"
-	// ConfigurationUpdateType replaces the fields that the user owns. A client sends
-	// the whole group, because a field it leaves out is cleared.
-	ConfigurationUpdateType UpdateType = "configuration"
-)
-
-// UpdateVariant is implemented by every Update variant.
-type UpdateVariant interface {
-	isUpdateVariant()
-}
-
-// IdentityUpdate writes the fields that the scanner owns.
-type IdentityUpdate struct {
-	Identity
-}
-
-func (IdentityUpdate) isUpdateVariant() {}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (i IdentityUpdate) Validate() error {
-	v := validate.New("IdentityUpdate")
-	v.Exec(i.Identity.Validate)
-	return v.Error()
-}
-
-// ConfigurationUpdate replaces the fields that the user owns. A client sends the whole
-// group, because a field it leaves out is cleared.
-type ConfigurationUpdate struct {
-	Configuration
-}
-
-func (ConfigurationUpdate) isUpdateVariant() {}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (c ConfigurationUpdate) Validate() error {
-	v := validate.New("ConfigurationUpdate")
-	v.Exec(c.Configuration.Validate)
-	return v.Error()
-}
-
-// Update is a write to one field group of a device.
-type Update struct {
-	Variant UpdateVariant
-}
-
-// MarshalJSONTo encodes the active variant with its "group" tag injected.
-func (u Update) MarshalJSONTo(enc *jsontext.Encoder) error {
-	switch v := u.Variant.(type) {
-	case nil:
-		return enc.WriteToken(jsontext.Null)
-	case IdentityUpdate:
-		return json.MarshalEncode(enc, struct {
-			Type UpdateType `json:"group"`
-			IdentityUpdate
-		}{Type: IdentityUpdateType, IdentityUpdate: v})
-	case ConfigurationUpdate:
-		return json.MarshalEncode(enc, struct {
-			Type UpdateType `json:"group"`
-			ConfigurationUpdate
-		}{Type: ConfigurationUpdateType, ConfigurationUpdate: v})
-	default:
-		return errors.Newf("Update: unknown variant %T", v)
-	}
-}
-
-// UnmarshalJSONFrom decodes the variant selected by the "group" field.
-func (u *Update) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	data, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	if data.Kind() == 'n' {
-		u.Variant = nil
-		return nil
-	}
-	opts := dec.Options()
-	var disc struct {
-		Type UpdateType `json:"group"`
-	}
-	if err := json.Unmarshal(
-		data, &disc, opts, json.RejectUnknownMembers(false),
-	); err != nil {
-		return err
-	}
-	switch disc.Type {
-	case IdentityUpdateType:
-		var v struct {
-			Type UpdateType `json:"group"`
-			IdentityUpdate
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.IdentityUpdate
-	case ConfigurationUpdateType:
-		var v struct {
-			Type UpdateType `json:"group"`
-			ConfigurationUpdate
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.ConfigurationUpdate
-	default:
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"Update: unknown group %q",
-			disc.Type,
-		)
-	}
-	return nil
-}
-
-// Group returns the group of the active variant, or an empty group when there is none.
-func (u Update) Group() UpdateType {
-	switch u.Variant.(type) {
-	case IdentityUpdate:
-		return IdentityUpdateType
-	case ConfigurationUpdate:
-		return ConfigurationUpdateType
-	}
-	return ""
-}
-
-// Validate returns an error wrapping validate.ErrValidation if no variant is active or
-// the active variant violates its schema constraints.
-func (u Update) Validate() error {
-	v := validate.New("Update")
-	v.Ternary("group", u.Variant == nil, "required")
-	switch variant := u.Variant.(type) {
-	case IdentityUpdate:
-		v.Exec(variant.Validate)
-	case ConfigurationUpdate:
-		v.Exec(variant.Validate)
+	for key, value := range c.DigitalOutput {
+		v.Exec(func() error {
+			return validate.PathedError(value.Validate(), "digital_output", strconv.FormatUint(uint64(key), 10))
+		})
 	}
 	return v.Error()
 }

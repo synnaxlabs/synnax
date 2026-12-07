@@ -8,13 +8,20 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/schematic/clipboard";
+export * from "@/schematic/DragScope";
 export * from "@/schematic/edge";
 export * from "@/schematic/editor";
 export * from "@/schematic/element";
 export * from "@/schematic/group";
 export * from "@/schematic/haul";
+export { useHighlight } from "@/schematic/highlight";
 export * from "@/schematic/Icons";
+export * from "@/schematic/layers";
+export * from "@/schematic/lock";
+export * from "@/schematic/menu";
+export * from "@/schematic/mirror";
 export * from "@/schematic/node";
+export * from "@/schematic/order";
 export * from "@/schematic/queries";
 export * from "@/schematic/Schematic";
 export { Scope } from "@/schematic/scope";

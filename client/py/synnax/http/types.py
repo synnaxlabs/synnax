@@ -43,7 +43,7 @@ class ExpectedResponse(BaseModel):
 class HealthCheck(BaseModel):
     """Health check configuration for an HTTP device.
 
-    The driver periodically pings each HTTP device using this config. If the request
+    The Driver periodically pings each HTTP device using this config. If the request
     fails or the response does not match, the device is marked unhealthy.
 
     :param method: HTTP method for the health check ("GET" or "POST").

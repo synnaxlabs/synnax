@@ -69,6 +69,7 @@ var _ = Describe("Typed cluster scan", func() {
 		GinkgoHelper()
 		dt := MustSucceed(f.ConfigureTask(ctx, scanTask, driver.NoCommand))
 		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		StartRun(dt.Run)
 		return dt
 	}
 	// brokers returns the addresses that the brokers of fake listen on.
@@ -191,7 +192,7 @@ var _ = Describe("Typed cluster scan", func() {
 	) {
 		password := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "Cluster password file"},
-			FileName: "missing-password.txt",
+			Filename: "missing-password.txt",
 			Rack:     rackKey,
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -430,7 +431,7 @@ var _ = Describe("Typed cluster scan", func() {
 		) {
 			password := secret.Secret{Variant: secret.FileSecret{
 				Base:     secret.Base{Name: "Cluster password file"},
-				FileName: "password.txt",
+				Filename: "password.txt",
 				Rack:     rackKey,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -643,7 +644,7 @@ var _ = Describe("Typed cluster scan", func() {
 	) {
 		password := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "Cluster password file"},
-			FileName: "password.txt",
+			Filename: "password.txt",
 			Rack:     rackKey,
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

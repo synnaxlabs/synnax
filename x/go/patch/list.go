@@ -39,8 +39,9 @@ func List[T any, P Entry[T]](dst *[]T, c Cursor) error {
 			return moveEntry[T, P](dst, c)
 		case kindSet, kindRemove:
 			return whole(dst, c)
+		default:
+			panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 		}
-		panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 	}
 	key := c.Segment()
 	next := c.Next()
@@ -60,8 +61,9 @@ func List[T any, P Entry[T]](dst *[]T, c Cursor) error {
 			return removeEntry[T, P](dst, key, c)
 		case kindInsert, kindMove:
 			return c.notList()
+		default:
+			panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 		}
-		panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 	}
 	entries := make([]T, len(list))
 	copy(entries, list)
@@ -212,8 +214,9 @@ func Values[T any](dst *[]T, c Cursor) error {
 			return moveValue(dst, keys, c)
 		case kindSet, kindRemove:
 			return whole(dst, c)
+		default:
+			panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 		}
-		panic(fmt.Sprintf("patch: invalid action kind %d", c.kind))
 	}
 	key := c.Segment()
 	i := slices.Index(keys, key)

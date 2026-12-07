@@ -176,9 +176,8 @@ jobs:
           token: ${{ github.token }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: ./.github/actions/setup-uv
         with:
-          version: latest-known
           # A project outside the workspace, such as scripts/runners, has its own lock.
           cache-dependency-glob: |
             uv.lock

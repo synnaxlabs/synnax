@@ -12,6 +12,7 @@ import socket
 import ssl
 import sys
 import threading
+import warnings
 from collections.abc import Iterator
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -22,12 +23,14 @@ import trustme
 from websockets.asyncio import server as async_server
 from websockets.sync.server import ServerConnection, serve
 
+import synnax as sy
 from alamos import NOOP
 from freighter import URL, Empty, Unreachable
 from freighter.websocket import Message
+from synnax import transport
 from synnax.exceptions import create_registry
 from synnax.telem import CrudeTimeSpan, TimeSpan
-from synnax.transport import Transport
+from synnax.transport import PostQuantumTLSWarning, Transport
 from x.codec import JSONCodec
 
 
@@ -224,6 +227,19 @@ class TestTLS:
         """Should trust a Core certificate that ca_cert signs."""
         await _connect(tls_endpoints, ca_cert)
 
+    async def test_hybrid_key_exchange(
+        self,
+        tls_endpoints: tuple[URL, URL],
+        server_ctx: ssl.SSLContext,
+        ca_cert: str,
+    ) -> None:
+        """Should negotiate X25519MLKEM768 with a Core that offers only that group."""
+        if sys.version_info >= (3, 15):
+            server_ctx.set_groups("X25519MLKEM768")
+            await _connect(tls_endpoints, ca_cert)
+        else:
+            pytest.skip("A server can limit its key exchange groups from Python 3.15")
+
     async def test_untrusted(self, tls_endpoints: tuple[URL, URL]) -> None:
         """Should reject a Core certificate that the system store does not trust."""
         http_url, ws_url = tls_endpoints
@@ -260,6 +276,55 @@ class TestTLS:
         monkeypatch.setenv("SSL_CERT_FILE", ca_cert)
         with pytest.raises(Unreachable):
             _transport(tls_endpoints[0]).unary.send("/", Empty(), Empty)
+
+
+def _post_quantum_warnings(
+    *, secure: bool, openssl_version: tuple[int, ...]
+) -> list[warnings.WarningMessage]:
+    """Builds two transports and returns the post-quantum warnings that they raise.
+    The warning filters change before each build, which clears the record of the
+    default filter."""
+    with warnings.catch_warnings(record=True) as caught:
+        for _ in range(2):
+            warnings.simplefilter("always")
+            Transport(
+                url=URL(host="localhost", port=9090),
+                instrumentation=NOOP,
+                registry=create_registry(),
+                secure=secure,
+                openssl_version=openssl_version,
+            )
+    return [w for w in caught if issubclass(w.category, PostQuantumTLSWarning)]
+
+
+class TestPostQuantumWarning:
+    @pytest.fixture(autouse=True)
+    def _clear_warned(self) -> Iterator[None]:
+        """Lets each spec warn as the first build in the process."""
+        transport._warn_post_quantum.cache_clear()
+        yield
+        transport._warn_post_quantum.cache_clear()
+
+    def test_old_openssl(self) -> None:
+        """Should warn once per process when TLS is on and OpenSSL is before 3.5, also
+        after the warning filters change."""
+        caught = _post_quantum_warnings(secure=True, openssl_version=(3, 0, 13, 0, 15))
+        assert len(caught) == 1
+        assert "OpenSSL 3.0.13" in str(caught[0].message)
+
+    @pytest.mark.parametrize("version", [(3, 5, 0, 0, 15), (4, 0, 0, 0, 15)])
+    def test_new_openssl(self, version: tuple[int, ...]) -> None:
+        """Should not warn when OpenSSL is 3.5 or later."""
+        assert _post_quantum_warnings(secure=True, openssl_version=version) == []
+
+    def test_insecure(self) -> None:
+        """Should not warn when TLS is off."""
+        caught = _post_quantum_warnings(secure=False, openssl_version=(3, 0, 13, 0, 15))
+        assert caught == []
+
+    def test_exported(self) -> None:
+        """Should export the warning class so that users can filter it."""
+        assert sy.PostQuantumTLSWarning is PostQuantumTLSWarning
 
 
 class _UnreachableHandler(BaseHTTPRequestHandler):

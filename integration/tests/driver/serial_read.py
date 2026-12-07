@@ -30,6 +30,6 @@ class SerialRead(BusReadCase[serial.ReadTask]):
         super().setup()
 
     def task(
-        self, *, name: str, device: sy.device.Key, entries: list[sy.icd.ReadEntry]
+        self, *, name: str, device: sy.device.Key, entries: list[sy.bus.ReadEntry]
     ) -> serial.ReadTask:
         return serial.ReadTask(name=name, device=device, entries=entries)

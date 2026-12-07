@@ -477,6 +477,26 @@ func f() {
     }
 }`,
 	}
+	// PathClash is a dotted name that is both a member of an imported module and the
+	// path of a channel.
+	PathClash = diagnostics.Kind{
+		Code:     "E4010",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "module member and channel share a name",
+		Problem: "A dotted name is both a member of an imported module and the path " +
+			"of a channel.",
+		Example: `import math
+
+math.inf -> sensor_avg`,
+	}
+	// ChannelUndefined is a channel name that no channel holds.
+	ChannelUndefined = diagnostics.Kind{
+		Code:     "E4011",
+		Severity: protocol.DiagnosticSeverityError,
+		Message:  "does not exist",
+		Problem:  "The code names a channel by a path that no channel has.",
+		Example:  `sensor -> stand.valve_cmd`,
+	}
 	// UnusedImport is an imported module that nothing references.
 	UnusedImport = diagnostics.Kind{
 		Code:     "W4000",
@@ -551,7 +571,7 @@ source() -> sink()`,
 		Severity: protocol.DiagnosticSeverityError,
 		Message:  "invalid transition target",
 		Problem: "A transition has a target that the code cannot reach from there, " +
-			"such as `next` outside a sequence or in the last stage.",
+			"such as `next` outside a sequence.",
 		Example: `sensor > 10 => next`,
 	}
 	// FlowOperator is a => where the flow needs a ->.
@@ -758,6 +778,8 @@ var All = []diagnostics.Kind{
 	ModuleFlow,
 	ExportOutsideModule,
 	UnnamedExport,
+	PathClash,
+	ChannelUndefined,
 	UnusedImport,
 	DeprecatedSymbol,
 	AuthorityPlacement,

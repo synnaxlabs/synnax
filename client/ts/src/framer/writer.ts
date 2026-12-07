@@ -113,7 +113,7 @@ const netWriterConfigZ = baseWriterConfigZ.extend({
 
 export type NetWriterConfig = z.input<typeof netWriterConfigZ>;
 
-// Intermediate utility type to allow for the use of paramsZ in the writer config.
+// The writer config schema, with channels given as params.
 const intermediateWriterConfigZ = baseWriterConfigZ.extend({
   channels: channel.paramsZ,
 });
@@ -125,7 +125,7 @@ export const writerConfigZ = intermediateWriterConfigZ.or(
   ),
 );
 
-/** Config for a writer. Pass it to `client.telem.openWriter`. */
+/** Config for a writer. Pass it to `client.openWriter`. */
 export type WriterConfig = z.input<typeof writerConfigZ>;
 
 const reqZ = z.object({
@@ -300,9 +300,10 @@ export class Writer {
   }
 
   /**
-   * Commits the written frames to the database. Commit is synchronous, meaning that it
-   * will not return until all frames have been committed to the database.
-   * @returns the timestamp of the last sample written to the writer.
+   * Commits the written frames to the database, and returns once the Core answers.
+   * @returns the end of the committed time range. Zero if the commit lacked control or
+   * the writer writes only virtual channels. Use `commitResult` to learn whether the
+   * Core refused data.
    * @throws if the commit fails or any previous writer method has thrown. Once commit
    * throws, the writer must be closed and re-opened to continue use.
    */

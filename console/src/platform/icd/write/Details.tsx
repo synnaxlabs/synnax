@@ -38,8 +38,9 @@ import { OpenInEditor } from "@/platform/icd/OpenInEditor";
 import { DefaultText } from "@/platform/icd/Options";
 import { rawBounds } from "@/platform/icd/range";
 import { type Field, fieldsPath, jsonFields } from "@/platform/icd/read";
-import { hasWords, useStartValue, WordValue } from "@/platform/icd/States";
+import { useStartValue, WordValue } from "@/platform/icd/States";
 import { ValueField } from "@/platform/icd/ValueField";
+import { hasWords } from "@/platform/icd/words";
 import { unselected } from "@/platform/icd/write/write";
 import { Task } from "@/platform/task";
 
@@ -187,7 +188,7 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
     binding?.type === "channel" && primitive.isNonZero(binding.channel)
       ? binding.channel
       : stored;
-  // The Core refuses a message that binds no channels.
+  // The Core refuses a message that puts no field on a channel.
   const only =
     binding?.type === "channel" &&
     bindings.filter(({ type }) => type === "channel").length === 1;

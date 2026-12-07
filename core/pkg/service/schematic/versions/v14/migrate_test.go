@@ -12,6 +12,7 @@ package v14_test
 import (
 	"embed"
 	"encoding/hex"
+	"slices"
 	"strings"
 	"uuid"
 
@@ -415,7 +416,24 @@ var _ = Describe("MigrateNode", func() {
 			box, ok := out.Config.Variant.(v14.BoxNodeConfig)
 			Expect(ok).To(BeTrue())
 			Expect(box.StrokeColor).To(Equal(fixed(1)))
+			Expect(out.Locked).To(BeFalse())
 		},
+	)
+	DescribeTable("Should move the lock of a group box onto its node",
+		func(ctx SpecContext, locked bool) {
+			out := MustSucceed(v14.MigrateNode(ctx, v13.Node{
+				Key:    "g",
+				ZIndex: -1,
+				Config: v13.NodeConfig{
+					Variant: v13.GroupBoxNodeConfig{Locked: locked},
+				},
+			}))
+			Expect(out.Locked).To(Equal(locked))
+			Expect(out.ZIndex).To(BeEquivalentTo(-1))
+			Expect(out.Config.Variant).To(Equal(v14.GroupBoxNodeConfig{}))
+		},
+		Entry("locked", true),
+		Entry("unlocked", false),
 	)
 })
 
@@ -514,6 +532,48 @@ var _ = Describe("MigrateSchematic", func() {
 				{end("right", "2"), end("valve", "1")},
 				{end("valve", "2"), end("bottom", "1")},
 				{end("left", "1"), end("bottom", "2")},
+			}))
+		},
+	)
+	It(
+		"Should give a repeated key a new key and keep each end on the first node "+
+			"with the key",
+		func(ctx SpecContext) {
+			valve := v13.NodeConfig{Variant: v13.ValveNodeConfig{}}
+			var turned v13.SwitchNodeConfig
+			turned.Orientation = spatial.OuterLocationRight
+			end := func(node, param string) v13.Handle {
+				return v13.Handle{Node: node, Param: param}
+			}
+			out := MustSucceed(v14.MigrateSchematic(ctx, v13.Schematic{
+				Nodes: []v13.Node{
+					{Key: "a", Config: valve},
+					{Key: "b", Config: valve},
+					{Key: "b", Config: v13.NodeConfig{Variant: turned}},
+				},
+				Edges: []v13.Edge{
+					{Key: "a", Source: end("a", "1"), Target: end("b", "1")},
+					{Key: "e", Source: end("b", "2"), Target: end("a", "2")},
+					{Key: "e", Source: end("a", "1"), Target: end("b", "2")},
+				},
+			}))
+			keys := slices.Concat(
+				lo.Map(out.Nodes, func(n v14.Node, _ int) string { return n.Key }),
+				lo.Map(out.Edges, func(e v14.Edge, _ int) string { return e.Key }),
+			)
+			Expect(lo.Uniq(keys)).To(Equal(keys))
+			Expect(keys[:2]).To(Equal([]string{"a", "b"}))
+			Expect(keys[4]).To(Equal("e"))
+			for _, k := range []string{keys[2], keys[3], keys[5]} {
+				Expect(MustSucceed(uuid.Parse(k)).String()).To(Equal(k))
+			}
+			ends := lo.Map(out.Edges, func(e v14.Edge, _ int) [2]v14.Handle {
+				return [2]v14.Handle{e.Source, e.Target}
+			})
+			Expect(ends).To(Equal([][2]v14.Handle{
+				{end("a", "1"), end("b", "1")},
+				{end("b", "2"), end("a", "2")},
+				{end("a", "1"), end("b", "2")},
 			}))
 		},
 	)

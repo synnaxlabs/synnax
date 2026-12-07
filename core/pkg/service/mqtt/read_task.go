@@ -46,7 +46,7 @@ func qosLevel(q QoS) (byte, error) {
 	case QoSExactlyOnce:
 		return 2, nil
 	default:
-		return 0, errors.Wrapf(validate.ErrValidation, "qos: unknown value %q", q)
+		return 0, validate.Errorf("unknown QoS %q", q)
 	}
 }
 
@@ -54,7 +54,7 @@ func qosLevel(q QoS) (byte, error) {
 // one topic, so that a message maps to one set of channels.
 func validateTopic(topic string) error {
 	if topic == "" {
-		return errors.Wrap(validate.ErrValidation, "topic: required")
+		return validate.Errorf("the topic is empty")
 	}
 	if strings.ContainsAny(topic, "+#") {
 		return errors.Wrapf(

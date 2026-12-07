@@ -17,7 +17,7 @@ const LogoutCommand = Command.create({
   name: "Log out",
   icon: <Icon.Logout />,
   useVisible: () => true,
-  useOnSelect: Core.useLogout,
+  useOnSelect: Core.useLogOut,
 });
 
 export const COMMANDS = [LogoutCommand];

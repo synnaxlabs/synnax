@@ -72,7 +72,8 @@ var _ = Describe("Group", Ordered, func() {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		svc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB: db,
+			NameRules: nameRules,
+			DB:        db,
 		}))
 	})
 
@@ -126,7 +127,7 @@ var _ = Describe("Group", Ordered, func() {
 		It(
 			"Should reject a scope that differs from the parent's",
 			func(ctx SpecContext) {
-				parent := create(ctx, "parent", nil)
+				parent := create(ctx, "scope-parent", nil)
 				child := group.Group{
 					Name:   "child",
 					Scope:  resource.TypeDevice,
@@ -169,7 +170,7 @@ var _ = Describe("Group", Ordered, func() {
 		})
 
 		It("Should refuse a group whose key exists", func(ctx SpecContext) {
-			parent := create(ctx, "parent", nil)
+			parent := create(ctx, "nest-parent", nil)
 			g := create(ctx, "child", &parent)
 			again := group.Group{
 				Key:   g.Key,

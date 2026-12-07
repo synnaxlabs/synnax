@@ -25,14 +25,17 @@
 #include "client/cpp/enumeration/enumeration.h"
 #include "client/cpp/ethercat/client.h"
 #include "client/cpp/framer/framer.h"
+#include "client/cpp/http/client.h"
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/labjack/client.h"
+#include "client/cpp/modbus/client.h"
 #include "client/cpp/ni/client.h"
 #include "client/cpp/opcua/client.h"
 #include "client/cpp/rack/rack.h"
 #include "client/cpp/ranger/ranger.h"
 #include "client/cpp/secret/secret.h"
 #include "client/cpp/status/status.h"
+#include "client/cpp/tcp/client.h"
 #include "client/cpp/transport.h"
 #include "client/cpp/version/version.h"
 #include "freighter/cpp/grpc/grpc.h"
@@ -104,10 +107,12 @@ struct Config {
             this->secure = secure;
             this->ca_cert = ca_cert;
         }
-        this->clock_skew_threshold = x::telem::TimeSpan(parser.field(
+        this->clock_skew_threshold = x::telem::span_field(
+            parser,
             "clock_skew_threshold",
-            this->clock_skew_threshold.nanoseconds()
-        ));
+            this->clock_skew_threshold,
+            x::telem::NANOSECOND
+        );
         this->max_retries = parser.field("max_retries", this->max_retries);
         this->api_key = parser.field("api_key", this->api_key);
     }
@@ -223,6 +228,12 @@ public:
     ::synnax::ethercat::Client ethercat;
     /// @brief Clients for managing OPC UA servers.
     ::synnax::opcua::Client opcua;
+    /// @brief Clients for managing HTTP servers.
+    ::synnax::http::Client http;
+    /// @brief Clients for managing Modbus servers.
+    ::synnax::modbus::Client modbus;
+    /// @brief Clients for managing TCP servers.
+    ::synnax::tcp::Client tcp;
     /// @brief Client for managing statuses.
     status::Client statuses;
     /// @brief Client for reading secrets.
@@ -309,14 +320,12 @@ public:
             .devices = ::synnax::ni::device::Client(
                 std::move(this->t.ni_device_create),
                 std::move(this->t.ni_device_retrieve),
-                std::move(this->t.ni_device_update),
                 std::move(this->t.ni_device_dispatch),
                 std::move(this->t.ni_device_delete)
             ),
             .chassis = ::synnax::ni::chassis::Client(
                 std::move(this->t.ni_chassis_create),
                 std::move(this->t.ni_chassis_retrieve),
-                std::move(this->t.ni_chassis_update),
                 std::move(this->t.ni_chassis_dispatch),
                 std::move(this->t.ni_chassis_delete)
             ),
@@ -337,8 +346,27 @@ public:
         },
         opcua{
             .servers = ::synnax::opcua::server::Client(
+                std::move(this->t.opcua_server_create),
                 std::move(this->t.opcua_server_retrieve),
                 std::move(this->t.opcua_server_dispatch)
+            ),
+        },
+        http{
+            .servers = ::synnax::http::server::Client(
+                std::move(this->t.http_server_create),
+                std::move(this->t.http_server_retrieve)
+            ),
+        },
+        modbus{
+            .servers = ::synnax::modbus::server::Client(
+                std::move(this->t.modbus_server_create),
+                std::move(this->t.modbus_server_retrieve)
+            ),
+        },
+        tcp{
+            .servers = ::synnax::tcp::server::Client(
+                std::move(this->t.tcp_server_create),
+                std::move(this->t.tcp_server_retrieve)
             ),
         },
         statuses(
@@ -355,9 +383,9 @@ public:
             this->t.certificate_dispatch,
             this->t.certificate_delete
         ),
-        arcs(this->t.arc_retrieve, this->t.arc_create),
+        arcs(this->t.arc_retrieve, this->t.arc_create, this->t.arc_calculations),
         control(this->t.control_retrieve),
-        icds(this->t.icd_create, this->t.icd_retrieve),
+        icds(this->t.icd_create, this->t.icd_retrieve, this->t.icd_shapes),
         enumerations(this->t.enumeration_retrieve) {
         details::check_little_endian();
     }
@@ -369,7 +397,7 @@ public:
         if (this->connectivity) this->connectivity->stop();
         // The destructor is the client's close, so the session ends here. It cannot
         // report a failure, and a session it cannot reach idles out on its own.
-        if (this->auth) this->auth->logout();
+        if (this->auth) this->auth->log_out();
     }
 };
 }

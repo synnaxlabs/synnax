@@ -9,25 +9,30 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import type { ReactElement } from "react";
+
+import { DUPLICATE_COMMAND } from "@/vis/diagram/Commands";
 
 /** Props for {@link ClipboardItems}. */
 export interface ClipboardItemsProps {
   cut: () => void;
   copy: () => void;
   paste: () => void;
+  /** Duplicates the selection. Without it, the menu has no Duplicate. */
+  duplicate?: () => void;
   hasSelection: boolean;
 }
 
 /**
- * Renders the cut, copy, and paste entries of a diagram context menu, wired to the
- * triggers from the diagram's useClipboard. Render inside a {@link Menu}.
+ * Renders the cut, copy, paste, and duplicate entries of a diagram context menu, each
+ * showing the keys of its command. Render inside a {@link Menu}.
  */
 export const ClipboardItems = ({
   cut,
   copy,
   paste,
+  duplicate,
   hasSelection,
 }: ClipboardItemsProps): ReactElement => (
   <>
@@ -35,7 +40,7 @@ export const ClipboardItems = ({
       itemKey="cut"
       onClick={cut}
       disabled={!hasSelection}
-      triggerIndicator={Triggers.CUT}
+      shortcut={Shortcut.CUT_COMMAND}
     >
       <Icon.Cut />
       Cut
@@ -44,14 +49,25 @@ export const ClipboardItems = ({
       itemKey="copy"
       onClick={copy}
       disabled={!hasSelection}
-      triggerIndicator={Triggers.COPY}
+      shortcut={Shortcut.COPY_COMMAND}
     >
       <Icon.Copy />
       Copy
     </Menu.Item>
-    <Menu.Item itemKey="paste" onClick={paste} triggerIndicator={Triggers.PASTE}>
+    <Menu.Item itemKey="paste" onClick={paste} shortcut={Shortcut.PASTE_COMMAND}>
       <Icon.Paste />
       Paste
     </Menu.Item>
+    {duplicate != null && (
+      <Menu.Item
+        itemKey="duplicate"
+        onClick={duplicate}
+        disabled={!hasSelection}
+        shortcut={DUPLICATE_COMMAND}
+      >
+        <Icon.Copy />
+        Duplicate
+      </Menu.Item>
+    )}
   </>
 );

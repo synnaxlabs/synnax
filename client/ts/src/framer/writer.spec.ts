@@ -121,9 +121,7 @@ describe("Writer", () => {
         randomSeries(10, DataType.FLOAT64),
       );
       await expect(write).rejects.toThrow(NotFoundError);
-      await expect(write).rejects.toThrow(
-        'Found no channel where name = "nonexistent_channel"',
-      );
+      await expect(write).rejects.toThrow("nonexistent_channel does not exist");
       await writer.close();
     });
 

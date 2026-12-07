@@ -21,7 +21,8 @@
 #include "client/cpp/opcua/types.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::opcua {
@@ -105,8 +106,9 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
         ::x::telem::Rate(25)
     );
     result.device = parser.field<::synnax::device::Key>("device", "");
-    result.sampling = parser.has("sampling") ? parse_sampling(parser.child("sampling"))
-                                             : Sampling{UnarySampling{}};
+    result.sampling = parser.has("sampling")
+                        ? parse_sampling(parser.child("sampling"))
+                        : Sampling{std::in_place_type<UnarySampling>};
     result.channels = parser.field<std::vector<ReadChannel>>(
         "channels",
         std::vector<ReadChannel>{}

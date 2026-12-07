@@ -12,17 +12,12 @@
 package slave
 
 import (
-	"encoding/json/jsontext"
-	"encoding/json/v2"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
-	"strconv"
 )
 
 // Key uniquely identifies an EtherCAT slave.
@@ -140,6 +135,36 @@ type Float64StartupParameter = versions.Float64StartupParameter
 // WriteBinding is the pair of channels that a slave maps for one output entry.
 type WriteBinding = versions.WriteBinding
 
+// Address is the address of a CoE object of a slave.
+type Address = versions.Address
+
+// Condition is a test of the value of a setting.
+type Condition = versions.Condition
+
+// Option is a value that a setting takes.
+type Option = versions.Option
+
+// Setting is a CoE object of a slave that the user sets by name.
+type Setting = versions.Setting
+
+// Requirement is a rule that rejects a set of setting values.
+type Requirement = versions.Requirement
+
+// Calibration is how the Driver turns the raw counts of an entry into physical values.
+type Calibration = versions.Calibration
+
+// CatalogEntry is an input entry that the catalog of a slave describes.
+type CatalogEntry = versions.CatalogEntry
+
+// CatalogInput is an input of a slave and its settings.
+type CatalogInput = versions.CatalogInput
+
+// CatalogMode is the mode of a slave at the scan, as its catalog describes it.
+type CatalogMode = versions.CatalogMode
+
+// Settings are the settings that the catalog of a slave describes.
+type Settings = versions.Settings
+
 // Slave is an EtherCAT slave: one module on the bus of a master.
 type Slave = versions.Slave
 
@@ -156,7 +181,7 @@ type Where struct {
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Serial selects by serial.
-	Serial *filter.Ordered[uint32] `json:"serial,omitzero" msgpack:"serial,omitempty"`
+	Serial *filter.Ordered[uint64] `json:"serial,omitzero" msgpack:"serial,omitempty"`
 	// VendorID selects by vendor_id.
 	VendorID *filter.Ordered[uint32] `json:"vendor_id,omitzero" msgpack:"vendor_id,omitempty"`
 	// ProductCode selects by product_code.
@@ -172,7 +197,7 @@ type Identity struct {
 	// Rack is the key of the rack the slave is connected to.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Serial is the serial number of the slave. 0 when the slave reports none.
-	Serial uint32 `json:"serial" msgpack:"serial"`
+	Serial uint64 `json:"serial" msgpack:"serial"`
 	// VendorID is the EtherCAT vendor ID of the slave.
 	VendorID uint32 `json:"vendor_id" msgpack:"vendor_id"`
 	// ProductCode is the product code of the slave.
@@ -185,6 +210,8 @@ type Identity struct {
 	PDOs PDOs `json:"pdos" msgpack:"pdos"`
 	// OpModes are the synchronization modes that the slave lists in its SII.
 	OpModes []OpMode `json:"op_modes" msgpack:"op_modes"`
+	// Settings are the settings that the catalog describes, read at the scan.
+	Settings *Settings `json:"settings,omitzero" msgpack:"settings,omitempty"`
 	// SwitchedAt is when the Driver last switched the slave to Synnax only. Absent when
 	// it never has.
 	SwitchedAt *telem.TimeStamp `json:"switched_at,omitzero" msgpack:"switched_at,omitempty"`
@@ -197,201 +224,8 @@ func (i Identity) Validate() error {
 	v.NonZero("rack", i.Rack)
 	v.NonZero("master", i.Master)
 	v.Exec(func() error { return validate.PathedError(i.PDOs.Validate(), "pdos") })
-	return v.Error()
-}
-
-// Configuration holds the slave fields that the user owns.
-type Configuration struct {
-	// Name is a human-readable name for the slave.
-	Name string `json:"name" msgpack:"name"`
-	// Identifier is the prefix of the slave's channel names. The slave is unconfigured
-	// while it is empty.
-	Identifier string `json:"identifier" msgpack:"identifier"`
-	// Disabled is whether the Driver leaves the slave out of the tasks it runs.
-	Disabled bool `json:"disabled" msgpack:"disabled"`
-	// OpMode is the synchronization mode the Driver sets up. Absent lets the Driver
-	// pick it.
-	OpMode *OpModeChoice `json:"op_mode,omitzero" msgpack:"op_mode,omitempty"`
-	// StartupParameters are the CoE objects the Driver writes to the slave in PRE-OP.
-	StartupParameters []StartupParameter `json:"startup_parameters" msgpack:"startup_parameters"`
-	// ReadIndex is the index channel of the channels that the slave reads into.
-	ReadIndex *channel.Key `json:"read_index,omitzero" msgpack:"read_index,omitempty"`
-	// WriteStateIndex is the index channel of the state channels of the slave's
-	// outputs.
-	WriteStateIndex *channel.Key `json:"write_state_index,omitzero" msgpack:"write_state_index,omitempty"`
-	// ReadBindings are the channels of the input entries.
-	ReadBindings []ReadBinding `json:"read_bindings" msgpack:"read_bindings"`
-	// WriteBindings are the channels of the output entries.
-	WriteBindings []WriteBinding `json:"write_bindings" msgpack:"write_bindings"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (c Configuration) Validate() error {
-	v := validate.New("Configuration")
-	v.NotEmptyString("name", c.Name)
-	if c.OpMode != nil {
-		v.Exec(func() error { return validate.PathedError(c.OpMode.Validate(), "op_mode") })
-	}
-	for i := range c.StartupParameters {
-		v.Exec(func() error {
-			return validate.PathedError(c.StartupParameters[i].Validate(), "startup_parameters", strconv.Itoa(i))
-		})
-	}
-	for i := range c.ReadBindings {
-		v.Exec(func() error {
-			return validate.PathedError(c.ReadBindings[i].Validate(), "read_bindings", strconv.Itoa(i))
-		})
-	}
-	for i := range c.WriteBindings {
-		v.Exec(func() error {
-			return validate.PathedError(c.WriteBindings[i].Validate(), "write_bindings", strconv.Itoa(i))
-		})
-	}
-	return v.Error()
-}
-
-// UpdateType is the "group" value that selects a variant of Update.
-type UpdateType string
-
-const (
-	// IdentityUpdateType writes the fields that the scanner owns.
-	IdentityUpdateType UpdateType = "identity"
-	// ConfigurationUpdateType replaces the fields that the user owns. A client sends
-	// the whole group, because a field it leaves out is cleared.
-	ConfigurationUpdateType UpdateType = "configuration"
-)
-
-// UpdateVariant is implemented by every Update variant.
-type UpdateVariant interface {
-	isUpdateVariant()
-}
-
-// IdentityUpdate writes the fields that the scanner owns.
-type IdentityUpdate struct {
-	Identity
-}
-
-func (IdentityUpdate) isUpdateVariant() {}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (i IdentityUpdate) Validate() error {
-	v := validate.New("IdentityUpdate")
-	v.Exec(i.Identity.Validate)
-	return v.Error()
-}
-
-// ConfigurationUpdate replaces the fields that the user owns. A client sends the whole
-// group, because a field it leaves out is cleared.
-type ConfigurationUpdate struct {
-	Configuration
-}
-
-func (ConfigurationUpdate) isUpdateVariant() {}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (c ConfigurationUpdate) Validate() error {
-	v := validate.New("ConfigurationUpdate")
-	v.Exec(c.Configuration.Validate)
-	return v.Error()
-}
-
-// Update is a write to one field group of a slave.
-type Update struct {
-	Variant UpdateVariant
-}
-
-// MarshalJSONTo encodes the active variant with its "group" tag injected.
-func (u Update) MarshalJSONTo(enc *jsontext.Encoder) error {
-	switch v := u.Variant.(type) {
-	case nil:
-		return enc.WriteToken(jsontext.Null)
-	case IdentityUpdate:
-		return json.MarshalEncode(enc, struct {
-			Type UpdateType `json:"group"`
-			IdentityUpdate
-		}{Type: IdentityUpdateType, IdentityUpdate: v})
-	case ConfigurationUpdate:
-		return json.MarshalEncode(enc, struct {
-			Type UpdateType `json:"group"`
-			ConfigurationUpdate
-		}{Type: ConfigurationUpdateType, ConfigurationUpdate: v})
-	default:
-		return errors.Newf("Update: unknown variant %T", v)
-	}
-}
-
-// UnmarshalJSONFrom decodes the variant selected by the "group" field.
-func (u *Update) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
-	data, err := dec.ReadValue()
-	if err != nil {
-		return err
-	}
-	if data.Kind() == 'n' {
-		u.Variant = nil
-		return nil
-	}
-	opts := dec.Options()
-	var disc struct {
-		Type UpdateType `json:"group"`
-	}
-	if err := json.Unmarshal(
-		data, &disc, opts, json.RejectUnknownMembers(false),
-	); err != nil {
-		return err
-	}
-	switch disc.Type {
-	case IdentityUpdateType:
-		var v struct {
-			Type UpdateType `json:"group"`
-			IdentityUpdate
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.IdentityUpdate
-	case ConfigurationUpdateType:
-		var v struct {
-			Type UpdateType `json:"group"`
-			ConfigurationUpdate
-		}
-		if err := json.Unmarshal(data, &v, opts); err != nil {
-			return err
-		}
-		u.Variant = v.ConfigurationUpdate
-	default:
-		return errors.Wrapf(
-			validate.ErrValidation,
-			"Update: unknown group %q",
-			disc.Type,
-		)
-	}
-	return nil
-}
-
-// Group returns the group of the active variant, or an empty group when there is none.
-func (u Update) Group() UpdateType {
-	switch u.Variant.(type) {
-	case IdentityUpdate:
-		return IdentityUpdateType
-	case ConfigurationUpdate:
-		return ConfigurationUpdateType
-	}
-	return ""
-}
-
-// Validate returns an error wrapping validate.ErrValidation if no variant is active or
-// the active variant violates its schema constraints.
-func (u Update) Validate() error {
-	v := validate.New("Update")
-	v.Ternary("group", u.Variant == nil, "required")
-	switch variant := u.Variant.(type) {
-	case IdentityUpdate:
-		v.Exec(variant.Validate)
-	case ConfigurationUpdate:
-		v.Exec(variant.Validate)
+	if i.Settings != nil {
+		v.Exec(func() error { return validate.PathedError(i.Settings.Validate(), "settings") })
 	}
 	return v.Error()
 }

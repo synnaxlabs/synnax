@@ -12,6 +12,7 @@ import { Labels } from "@/schematic/edge/common/lines/labels";
 
 export {
   Context,
+  useHot,
   useLine,
   useMeet,
   useStore,

@@ -44,10 +44,11 @@ import {
   SelectSecurityMode,
   type SelectSecurityModeProps,
 } from "@/feature/opcua/device/SelectSecurityMode";
-import { SelectSecurityPolicy } from "@/feature/opcua/device/SelectSecurityPolicy";
 import {
-  BASIC128_RSA15_SECURITY_POLICY,
-  BASIC256_SECURITY_POLICY,
+  SecurityPolicyWarning,
+  SelectSecurityPolicy,
+} from "@/feature/opcua/device/SelectSecurityPolicy";
+import {
   BASIC256_SHA256_SECURITY_POLICY,
   type ConnectionConfig,
   type Device,
@@ -153,11 +154,6 @@ const { useUpdate: useTrust } = Flux.createUpdate<TrustParams, certificate.Key>(
     return (await client.certificates.create({ name, source: "stored", pem })).key;
   },
 });
-
-const DEPRECATED_SECURITY_POLICIES = new Set<SecurityPolicy>([
-  BASIC256_SECURITY_POLICY,
-  BASIC128_RSA15_SECURITY_POLICY,
-]);
 
 export const Connect = ({
   deviceKey,
@@ -378,20 +374,18 @@ export const Connect = ({
                       privateKeyRequired
                     />
                   )}
-                  <Flex.Box y gap={2}>
-                    <DeviceCertificateField
-                      path={path.properties.connection.serverCertificate}
-                      label="Server certificate"
-                      role="server certificate"
-                      padHelpText={false}
-                      allowNone
-                    />
-                    <ServerCertificate
-                      trusted={!primitive.isZero(serverCertificate)}
-                      offer={serverCertificateOffer}
-                      onTrust={handleTrust}
-                    />
-                  </Flex.Box>
+                  <DeviceCertificateField
+                    path={path.properties.connection.serverCertificate}
+                    label="Server certificate"
+                    role="server certificate"
+                    padHelpText={false}
+                    allowNone
+                  />
+                  <ServerCertificate
+                    trusted={!primitive.isZero(serverCertificate)}
+                    offer={serverCertificateOffer}
+                    onTrust={handleTrust}
+                  />
                   <ValidationField />
                 </>
               )}
@@ -445,11 +439,7 @@ export const useConnectModal = PlatformDevice.createConnectModal(
 const SecurityPolicyField = ({ value, onChange }: Input.Control<SecurityPolicy>) => (
   <>
     <SelectSecurityPolicy value={value} onChange={onChange} />
-    {DEPRECATED_SECURITY_POLICIES.has(value) && (
-      <Input.HelpText variant="warning">
-        Use only if the server supports nothing newer.
-      </Input.HelpText>
-    )}
+    <SecurityPolicyWarning policy={value} />
   </>
 );
 
