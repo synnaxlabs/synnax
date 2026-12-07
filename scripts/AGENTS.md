@@ -160,6 +160,16 @@ runners belong to the organization. A seat stops itself when it is idle. Each se
 starts gets a usable Claude login from `logins.py`, the shared pool of subscription
 tokens in Secrets Manager.
 
+The Core on the box stores the scaler log in `runner_scaler_history`, one line per
+sample, timestamped by `runner_scaler_history_time`. Each line names its pool or runner.
+`<Pool>: N jobs queued, ...` logs each change in a pool's queue. It ends with
+`starting <runners>` when the scaler starts instances, `none needed` when runners cover
+the queue, `none ready to start` when a stopped instance waits out its last command, and
+`none to start` when no stopped instance is left. `<Pool>: 0 jobs queued` ends the
+queue. A closed gate hides the queue, so it logs no end.
+`<runner> online <span> after its start` is when a runner in a `starting` line connects.
+Read it next to `runner_<pool>_queue_wait`.
+
 Deploy with the `Deploy - Runners` workflow. Its checkboxes select the controller, a
 Core release or dev build, a backup of the Core, and the runner agents, and the steps
 run in one fixed order. It copies the `RUNNERS_*` repo secrets into Parameter Store and

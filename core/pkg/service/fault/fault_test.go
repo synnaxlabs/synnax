@@ -98,6 +98,7 @@ var _ = Describe("Reporter", func() {
 			w := layer.Status.NewWriter(tx)
 			for _, key := range []string{
 				"storage_fault/remove",
+				"storage_fault/clean",
 				"storage_fault/metadata/7",
 				"storage_fault/torn/9",
 				"storage_fault/log_sync",
@@ -124,6 +125,8 @@ var _ = Describe("Reporter", func() {
 			_, err := raised(ctx, "storage_fault/remove")
 			return err
 		}).Should(MatchError(query.ErrNotFound))
+		Expect(raised(ctx, "storage_fault/clean")).Error().
+			To(MatchError(query.ErrNotFound))
 		Expect(raised(ctx, "storage_fault/metadata/7")).
 			To(HaveField("Message", Not(Equal("From an earlier run"))))
 		MustSucceed(raised(ctx, "channel_kept_data"))
@@ -204,6 +207,18 @@ var _ = Describe("Reporter", func() {
 			Equal("disk failed"),
 		),
 		Entry(
+			"a failed clean of files that hold no data",
+			cleanFailed(),
+			"storage_fault/clean",
+			"Failed to clean unused storage files",
+			SatisfyAll(
+				ContainSubstring("clean the files, or the ends of files, that"),
+				ContainSubstring("or for old logs a later log switch"),
+				ContainSubstring("clears at the next start that does not report"),
+				ContainSubstring("disk failed a removal"),
+			),
+		),
+		Entry(
 			"damaged records of deletes",
 			errors.Wrap(cesium.ErrDeletesDamaged, "2 damaged batches"),
 			"storage_fault/deletes",
@@ -281,6 +296,18 @@ func truncateFailed(key cesium.ChannelKey) error {
 			"failed to truncate a channel to the samples its index has stamps for",
 		),
 		cesium.ErrTruncateFailed,
+	)
+}
+
+// cleanFailed returns the error that Cesium hands to its error handler when it fails to
+// remove the file of a segment with no live data.
+func cleanFailed() error {
+	return errors.Mark(
+		errors.Wrap(
+			errors.New("disk failed a removal"),
+			"failed to unlink the file of a dead segment",
+		),
+		cesium.ErrCleanFailed,
 	)
 }
 

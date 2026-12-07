@@ -53,4 +53,13 @@ x::errors::Error Client::create(ICD &ic) const {
     ic = std::move(created);
     return x::errors::NIL;
 }
+
+std::pair<ShapesResponse, x::errors::Error>
+Client::shapes(const ShapesRequest &req) const {
+    auto [pb, pb_err] = req.to_proto();
+    if (pb_err) return {ShapesResponse{}, pb_err};
+    auto [res, err] = this->shapes_client->send("/icd/shapes", pb);
+    if (err) return {ShapesResponse{}, err};
+    return ShapesResponse::from_proto(res);
+}
 }

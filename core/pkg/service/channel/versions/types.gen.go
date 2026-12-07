@@ -27,9 +27,6 @@ type LocalKey = v2.LocalKey
 // unique across channels.
 type Name = v2.Name
 
-// Rewire is one past holder of a channel's path.
-type Rewire = v2.Rewire
-
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
 // channel made at the path later can take its place.
 type Tombstone = v2.Tombstone

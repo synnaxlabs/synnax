@@ -35,9 +35,6 @@ type LocalKey = versions.LocalKey
 // unique across channels.
 type Name = versions.Name
 
-// Rewire is one past holder of a channel's path.
-type Rewire = versions.Rewire
-
 // Tombstone keeps the path of a deleted channel that a display still holds, so a
 // channel made at the path later can take its place.
 type Tombstone = versions.Tombstone

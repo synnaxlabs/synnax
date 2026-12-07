@@ -102,21 +102,25 @@ withdrawn finding out until its file changes. For a finding with no thread, they
 evidence in a PR comment that mentions `@sedosaur`. A comment starts no review: the
 review of the next push, or of a `repeat=true` dispatch, weighs it. Sedosaur answers any
 other reply of a writer or an agent, such as "Fixed in <commit>", with how to dismiss.
-The gate does not wait for a human approval on either tier, except on a fork. A pull
-request Dependabot opened and wrote every commit of passes the gate without a review.
-`OK` is the CI workflow's last job: it fails when any check the PR's paths select
-failed. A merge into `main` goes through a merge queue, which reruns CI with the
-integration suite added before the branch moves. A queue entry's CI builds `main` with
-the entries ahead of it and the entry itself, and selects checks from the entry's own
-change. An entry skips the integration suite when its own change touches only unit
-tests. The queue merges an entry only after it and every entry ahead of it pass. GitHub
-refuses a queue on a wildcard branch pattern, so a `release/**` merge goes in directly,
-and CI runs again on the pushed commit. The queue also runs the gate again on each
-entry. A release runs the integration suite itself. Nobody bypasses the rules on `main`:
-when Sedosaur is down, pull requests wait for it. The gate script is
-`.github/scripts/check_review.sh`, the rulesets `.github/rulesets/main.json` and
-`.github/rulesets/release.json`. An admin applies a changed ruleset file by hand; the
-`Check - Rulesets` workflow fails each day until GitHub matches the files.
+The gate does not wait for a human approval on either tier, except on a fork. A change
+request blocks the merge until its reviewer approves. When a person who wrote the PR
+asks that reviewer for a new review, `Dismiss - Review` dismisses the change request at
+once. The PR can then merge before the reviewer looks again, so ask only when the fix is
+in. An agent's request dismisses nothing. A pull request Dependabot opened and wrote
+every commit of passes the gate without a review. `OK` is the CI workflow's last job: it
+fails when any check the PR's paths select failed. A merge into `main` goes through a
+merge queue, which reruns CI with the integration suite added before the branch moves. A
+queue entry's CI builds `main` with the entries ahead of it and the entry itself, and
+selects checks from the entry's own change. An entry skips the integration suite when
+its own change touches only unit tests. The queue merges an entry only after it and
+every entry ahead of it pass. GitHub refuses a queue on a wildcard branch pattern, so a
+`release/**` merge goes in directly, and CI runs again on the pushed commit. The queue
+also runs the gate again on each entry. A release runs the integration suite itself.
+Nobody bypasses the rules on `main`: when Sedosaur is down, pull requests wait for it.
+The gate script is `.github/scripts/check_review.sh`, the rulesets
+`.github/rulesets/main.json` and `.github/rulesets/release.json`. An admin applies a
+changed ruleset file by hand; the `Check - Rulesets` workflow fails each day until
+GitHub matches the files.
 
 A pull request into `main` also cannot merge while CodeQL finds a new alert in its
 changes with a security severity of medium or higher, or a severity of error. Alerts

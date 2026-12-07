@@ -110,9 +110,11 @@ jobs:
               echo "url=$url" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            # A build failure repeats, so only a dropped connection gets a retry.
-            grep -q "fetch failed" "$log" || exit 1
-            echo "Deploy attempt $attempt lost its connection"
+            # A build failure repeats, so only a dropped connection or a Vercel fault
+            # gets a retry.
+            grep -qE "fetch failed|Unexpected error. Please try again later" "$log" ||
+              exit 1
+            echo "Deploy attempt $attempt failed with a transient error"
             sleep 10
           done
           exit 1

@@ -62,6 +62,62 @@ func StringEntriesFromPB(pbs []*StringEntry) ([]payload.StringEntry, error) {
 	return result, nil
 }
 
+// FormatToPB converts payload.Format to Format.
+func FormatToPB(v payload.Format) (Format, error) {
+	switch v {
+	case payload.FormatJSON:
+		return Format_FORMAT_JSON, nil
+	case payload.FormatText:
+		return Format_FORMAT_TEXT, nil
+	case payload.FormatBinary:
+		return Format_FORMAT_BINARY, nil
+	default:
+		return 0, errors.Newf("unrecognized payload.Format value: %v", v)
+	}
+}
+
+// FormatFromPB converts Format to payload.Format.
+func FormatFromPB(v Format) (payload.Format, error) {
+	switch v {
+	case Format_FORMAT_JSON:
+		return payload.FormatJSON, nil
+	case Format_FORMAT_TEXT:
+		return payload.FormatText, nil
+	case Format_FORMAT_BINARY:
+		return payload.FormatBinary, nil
+	default:
+		return payload.Format(""), errors.Newf("unrecognized Format value: %v", v)
+	}
+}
+
+// JSONTypeToPB converts payload.JSONType to JSONType.
+func JSONTypeToPB(v payload.JSONType) (JSONType, error) {
+	switch v {
+	case payload.JSONTypeNumber:
+		return JSONType_JSON_TYPE_NUMBER, nil
+	case payload.JSONTypeString:
+		return JSONType_JSON_TYPE_STRING, nil
+	case payload.JSONTypeBoolean:
+		return JSONType_JSON_TYPE_BOOLEAN, nil
+	default:
+		return 0, errors.Newf("unrecognized payload.JSONType value: %v", v)
+	}
+}
+
+// JSONTypeFromPB converts JSONType to payload.JSONType.
+func JSONTypeFromPB(v JSONType) (payload.JSONType, error) {
+	switch v {
+	case JSONType_JSON_TYPE_NUMBER:
+		return payload.JSONTypeNumber, nil
+	case JSONType_JSON_TYPE_STRING:
+		return payload.JSONTypeString, nil
+	case JSONType_JSON_TYPE_BOOLEAN:
+		return payload.JSONTypeBoolean, nil
+	default:
+		return payload.JSONType(""), errors.Newf("unrecognized JSONType value: %v", v)
+	}
+}
+
 // KindToPB converts payload.Kind to Kind.
 func KindToPB(v payload.Kind) (Kind, error) {
 	switch v {

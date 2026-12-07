@@ -10,7 +10,9 @@
 package icd_test
 
 import (
+	"bytes"
 	"os"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -26,10 +28,14 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
+	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
+
+// displayLimit is the most bytes of a document that a sample shows.
+const displayLimit = 16 << 10
 
 var icdType = resource.ID{Type: resource.TypeICD}
 
@@ -288,6 +294,73 @@ var _ = Describe("ICD", func() {
 				apiicd.CheckRequest{ICD: icd.ICD{Name: "Bus"}},
 			)).Error().To(MatchError(access.ErrDenied))
 		})
+	})
+
+	Describe("Shapes", func() {
+		It("Should return the shapes of the JSON documents", func(ctx SpecContext) {
+			res := MustSucceed(shapes(ctx, apiicd.ShapesRequest{Documents: [][]byte{
+				[]byte(`{"pressure":1.5}`),
+				[]byte(`{"pressure":2.5}`),
+			}}))
+			Expect(res.Shapes).To(HaveLen(1))
+			Expect(res.Shapes[0].Fields).To(HaveLen(1))
+			Expect(res.Shapes[0].Fields[0].Pointer).To(Equal("/pressure"))
+			Expect(res.Shapes[0].Fields[0].Type).To(Equal(payload.JSONTypeNumber))
+		})
+
+		It("Should give a shape only for the JSON documents", func(ctx SpecContext) {
+			res := MustSucceed(shapes(ctx, apiicd.ShapesRequest{Documents: [][]byte{
+				[]byte("ok"),
+				[]byte(`{"v":1}`),
+			}}))
+			Expect(res.Samples).To(Equal([]apiicd.Sample{
+				{Format: payload.FormatText, Payload: "ok"},
+				{Format: payload.FormatJSON, Payload: `{"v":1}`},
+			}))
+			Expect(res.Shapes).To(HaveLen(1))
+			Expect(res.Shapes[0].Fields[0].Pointer).To(Equal("/v"))
+		})
+
+		It("Should return nothing for no documents", func(ctx SpecContext) {
+			res := MustSucceed(shapes(ctx, apiicd.ShapesRequest{}))
+			Expect(res.Samples).To(BeEmpty())
+			Expect(res.Shapes).To(BeEmpty())
+		})
+
+		DescribeTable(
+			"Should show a document as a person reads it",
+			func(ctx SpecContext, doc []byte, sample apiicd.Sample) {
+				res := MustSucceed(shapes(
+					ctx,
+					apiicd.ShapesRequest{Documents: [][]byte{doc}},
+				))
+				Expect(res.Samples).To(Equal([]apiicd.Sample{sample}))
+			},
+			Entry(
+				"JSON as text",
+				[]byte(`{"v":1}`),
+				apiicd.Sample{Format: payload.FormatJSON, Payload: `{"v":1}`},
+			),
+			Entry(
+				"text",
+				[]byte("ok"),
+				apiicd.Sample{Format: payload.FormatText, Payload: "ok"},
+			),
+			Entry(
+				"bytes that are not text as hex digits",
+				[]byte{0xff, 0x01},
+				apiicd.Sample{Format: payload.FormatBinary, Payload: "ff01"},
+			),
+			Entry(
+				"the start of a document over the limit",
+				bytes.Repeat([]byte("a"), displayLimit+1),
+				apiicd.Sample{
+					Format:    payload.FormatText,
+					Payload:   strings.Repeat("a", displayLimit),
+					Truncated: true,
+				},
+			),
+		)
 	})
 
 	Describe("Dispatch", func() {
