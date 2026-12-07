@@ -165,6 +165,8 @@ void DeviceStatusCache::set(synnax::status::Status<x::json::json> status) {
         throw std::invalid_argument(
             "the device status cache has no lookup for owners of type " + owner.type
         );
+    if (!status.details.is_null() && !status.details.is_object())
+        throw std::invalid_argument("the details of a device status must be an object");
     std::lock_guard lock{this->mu};
     this->entries[std::move(owner)] = Entry{
         .status = std::move(status),

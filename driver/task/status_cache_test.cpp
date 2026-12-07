@@ -682,6 +682,9 @@ protected:
     std::shared_ptr<DeviceSetClient> transport = std::make_shared<DeviceSetClient>();
     std::shared_ptr<std::vector<std::vector<std::string>>>
         looked_up = std::make_shared<std::vector<std::vector<std::string>>>();
+    /// @brief errors that the next lookups of TCP servers return, in order.
+    std::shared_ptr<std::deque<x::errors::Error>>
+        lookup_failures = std::make_shared<std::deque<x::errors::Error>>();
     std::unique_ptr<DeviceStatusCache> cache;
 
     void SetUp() override {
@@ -705,9 +708,16 @@ protected:
                      return std::pair{found, err};
                  }},
                 {"tcp_server",
-                 [looked_up = this->looked_up](const std::vector<std::string> &keys) {
+                 [looked_up = this->looked_up, failures = this->lookup_failures](
+                     const std::vector<std::string> &keys
+                 ) {
                      looked_up->push_back(keys);
                      std::unordered_map<std::string, StatusOwner> found;
+                     if (!failures->empty()) {
+                         const auto err = failures->front();
+                         failures->pop_front();
+                         return std::pair{found, err};
+                     }
                      for (const auto &key: keys)
                          if (key == "feed")
                              found[key] = {.name = "Telemetry feed", .rack = 1};
@@ -760,6 +770,41 @@ TEST_F(TypedStatusCacheTest, ForgetsATypedDeviceItsLookupDoesNotFind) {
     ASSERT_NIL(this->cache->flush());
     ASSERT_NIL(this->cache->resend());
     EXPECT_TRUE(this->transport->sent().empty());
+}
+
+/// @brief it should write the statuses of other types when the lookup of one type
+/// fails, and write the statuses of that type on the next flush.
+TEST_F(TypedStatusCacheTest, LookupFailureOfOneTypeLeavesTheOthers) {
+    this->lookup_failures->push_back(freighter::UNREACHABLE);
+    this->cache->set(server_status("feed"));
+    this->cache->set(device_status("a", "Device connected"));
+    ASSERT_OCCURRED_AS(this->cache->flush(), freighter::UNREACHABLE);
+    auto sent = this->transport->sent();
+    ASSERT_EQ(sent.size(), 1);
+    EXPECT_EQ(sent[0].owner->type, "device");
+    ASSERT_NIL(this->cache->flush());
+    sent = this->transport->sent();
+    ASSERT_EQ(sent.size(), 2);
+    EXPECT_EQ(sent[1].owner->type, "tcp_server");
+    EXPECT_EQ(sent[1].name, "Telemetry feed");
+}
+
+/// @brief it should refuse a status whose details are not an object.
+TEST_F(TypedStatusCacheTest, RefusesDetailsThatAreNotAnObject) {
+    auto status = server_status("feed");
+    status.details = x::json::json::array({1, 2});
+    EXPECT_THROW(this->cache->set(status), std::invalid_argument);
+}
+
+/// @brief it should write a typed status with no details and the rack added.
+TEST_F(TypedStatusCacheTest, WritesATypedStatusWithNoDetails) {
+    auto status = server_status("feed");
+    status.details = nullptr;
+    this->cache->set(status);
+    ASSERT_NIL(this->cache->flush());
+    const auto sent = this->transport->sent();
+    ASSERT_EQ(sent.size(), 1);
+    EXPECT_EQ(sent[0].details["rack"], 1);
 }
 
 /// @brief it should refuse a status whose owner has a type with no lookup.

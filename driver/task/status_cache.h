@@ -170,7 +170,8 @@ public:
     /// to write. Never waits for the Core.
     /// @param status a status whose owner is its device. Throws
     /// std::bad_optional_access when it has no owner, and std::invalid_argument when
-    /// the cache has no lookup for the type of the owner.
+    /// the cache has no lookup for the type of the owner or the details are not an
+    /// object.
     void set(synnax::status::Status<x::json::json> status);
 
     /// @brief keeps the status of a legacy device as set does.
