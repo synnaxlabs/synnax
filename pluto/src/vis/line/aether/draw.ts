@@ -117,7 +117,9 @@ export const touching = (a: DrawOperation, b: DrawOperation): boolean =>
  */
 export const joins = (a: DrawOperation, b: DrawOperation): boolean => {
   if (a.stretch == null || b.stretch == null) return touching(a, b);
-  return a.clock === b.clock && a.stretch === b.stretch && a.span.end.beforeEq(b.span.start);
+  return (
+    a.clock === b.clock && a.stretch === b.stretch && a.span.end.beforeEq(b.span.start)
+  );
 };
 
 /**

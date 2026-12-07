@@ -1250,7 +1250,10 @@ describe("line", () => {
       const resumed = start.add(TimeSpan.seconds(70));
       const live = createWindowed(keys.data, dynamicWindow(TimeSpan.seconds(100)));
       await settle(live.x, live.y);
-      const writer = await synnax.openWriter({ start, channels: [keys.time, keys.data] });
+      const writer = await synnax.openWriter({
+        start,
+        channels: [keys.time, keys.data],
+      });
       for (const from of [start, resumed])
         await writer.write({
           [keys.time]: Array.from({ length: count }, (_, k) => from.add(step.mult(k))),

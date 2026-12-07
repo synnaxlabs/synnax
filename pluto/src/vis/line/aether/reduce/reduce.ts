@@ -552,7 +552,8 @@ export class Reducer {
       const reduced = pair.update(chainOf(op, after, groupSize), preceded);
       const last = out.at(-1);
       const { span, clock, stretch } = op;
-      if (reduced.length > 0) reduced.forEach((r) => out.push({ ...r, span, clock, stretch }));
+      if (reduced.length > 0)
+        reduced.forEach((r) => out.push({ ...r, span, clock, stretch }));
       else if (last != null && touching(last, op))
         out[out.length - 1] = {
           ...last,
