@@ -205,12 +205,15 @@ func detectCallCycles(
 	}
 }
 
-// buildCallGraph maps each caller to its outgoing edges, sorted by callee name.
+// buildCallGraph maps each caller to its outgoing edges, sorted by callee name. It keys
+// each function by its qualified name, so a call to a module member never matches a
+// local function of the same name.
 func buildCallGraph(edges []acontext.CallEdge) map[string][]callEdgeInfo {
 	callGraph := make(map[string][]callEdgeInfo)
 	for _, edge := range edges {
-		callGraph[edge.Caller.Name] = append(callGraph[edge.Caller.Name], callEdgeInfo{
-			callee:   edge.Callee.Name,
+		caller := edge.Caller.QualifiedName()
+		callGraph[caller] = append(callGraph[caller], callEdgeInfo{
+			callee:   edge.Callee.QualifiedName(),
 			callSite: edge.CallSite,
 		})
 	}
@@ -242,7 +245,8 @@ func sccHasExit(
 	for _, node := range scc {
 		var sites []antlr.ParserRuleContext
 		for _, e := range edges {
-			if e.Caller.Name == node && sccSet.Contains(e.Callee.Name) {
+			if e.Caller.QualifiedName() == node &&
+				sccSet.Contains(e.Callee.QualifiedName()) {
 				sites = append(sites, e.CallSite)
 			}
 		}
