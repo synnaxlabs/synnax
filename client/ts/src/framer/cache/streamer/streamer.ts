@@ -484,8 +484,8 @@ export class Multiplexed {
     store.restartSignals();
     const missed = this.missed;
     this.missed = new Map();
-    // The joins wake once every span is applied, so no catch-up read begins between
-    // the spans of one index's channels.
+    // The joins wake once every span is applied, so no catch-up round takes its waits
+    // between the spans of one index's channels.
     const waiting = new Set<channel.Key>();
     for (const [key, tr] of missed)
       joins.invalidate(key, tr, true).forEach((index) => waiting.add(index));

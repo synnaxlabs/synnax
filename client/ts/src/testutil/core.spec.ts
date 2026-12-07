@@ -295,20 +295,14 @@ describe("SyntheticCore", () => {
         [DOMAIN + 990n, 10],
         [DOMAIN + 1010n, 10],
       ]);
-      expect(() =>
-        core.read(new TimeRange(ms(990), ms(1020)), [key], {
-          variant: "limit",
-          aggregation: "min_max",
-          pointLimit: 2,
-        }),
-      ).toThrow(new Error("synthetic core does not reduce a paused channel"));
       streamer.close();
     });
 
     it.each([
-      ["starts", new TimeRange(ms(1000), ms(1020))],
-      ["ends", new TimeRange(ms(990), ms(1010))],
-    ])("should refuse a reduced read that %s inside a pause", (_, tr) => {
+      ["crosses", new TimeRange(ms(990), ms(1020))],
+      ["starts inside", new TimeRange(ms(1000), ms(1020))],
+      ["ends inside", new TimeRange(ms(990), ms(1010))],
+    ])("should refuse a reduced read that %s a pause", (_, tr) => {
       const core = createCore();
       const [{ key }] = core.data;
       core.pause([key], TimeSpan.milliseconds(10));
