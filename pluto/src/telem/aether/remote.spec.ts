@@ -162,7 +162,7 @@ describe("remote", () => {
       await expect.poll(counts, POLL).toEqual([2, 2]);
     });
 
-    it("should notify a rewrite of the newest sample at its time and count", async () => {
+    it("should notify a rewrite of the newest sample at its end and count", async () => {
       const core = createCore();
       const { key } = core.data[0];
       let reads = 0;

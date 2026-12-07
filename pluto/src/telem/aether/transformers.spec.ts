@@ -112,7 +112,7 @@ describe("RollingAverage", () => {
     expect(t.value().data).toBe(3);
   });
 
-  it("should add a sample whose appended count grows while its time holds", () => {
+  it("should add a sample whose appended count grows while its end holds", () => {
     const t = new telem.RollingAverage({ windowSize: 3 });
     const source = new telemTest.TestSource(0);
     t.setSources({ in: source });

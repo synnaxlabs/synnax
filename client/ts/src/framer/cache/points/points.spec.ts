@@ -280,7 +280,7 @@ describe("Points", () => {
       }
     });
 
-    it("should keep the series and move the time as the stream grows", async () => {
+    it("should keep the series and move the end as the stream grows", async () => {
       const core = createCore();
       const { store, joins, subscribe, close } = createPoints(core);
       const key = core.index.key;
@@ -306,7 +306,7 @@ describe("Points", () => {
       }
     });
 
-    it("should keep the time of a waiting join's samples when the status changes", async () => {
+    it("should keep the end of a waiting join's samples when the status changes", async () => {
       const core = createCore();
       const { promise: gate, resolve: release } = Promise.withResolvers<void>();
       const { subscribe, close } = createPoints(core, async (tr, keys, reduction) => {
@@ -390,7 +390,7 @@ describe("Points", () => {
         end,
       });
 
-    it("should end a dynamic window's time at the newest stored sample", async () => {
+    it("should end a dynamic window at the newest stored sample", async () => {
       const core = createIdle();
       const { subscribe, close } = createPoints(core);
       const points = subscribe(core.data[0].key, window, RAW);
@@ -449,7 +449,7 @@ describe("Points", () => {
       }
     });
 
-    it("should report no time for a channel that stores no samples", async () => {
+    it("should report no end for a channel that stores no samples", async () => {
       const core = createIdle(START);
       const { subscribe, close } = createPoints(core);
       const points = subscribe(core.data[0].key, window, RAW);
@@ -486,7 +486,7 @@ describe("Points", () => {
       }
     });
 
-    it("should end the time of a static window that streams at its newest stored sample", async () => {
+    it("should end a static window that streams at its newest stored sample", async () => {
       const core = createIdle();
       const { subscribe, close } = createPoints(core);
       const open = staticWindow(new TimeRange(START, TimeStamp.MAX));
@@ -1428,6 +1428,37 @@ describe("Points", () => {
         const { series, time } = points.value();
         expect(series.length).toBeGreaterThan(100);
         expect(time?.series).toHaveLength(series.series.length);
+        series.series.forEach((s, i) =>
+          expect(pairs(key, s, time!.series[i])).toBe(true),
+        );
+      } finally {
+        await close();
+      }
+    });
+
+    it("should grow the time of the series that the stream grows", async () => {
+      const core = createCore();
+      const { store, joins, subscribe, close } = createPoints(core);
+      const key = core.data[0].key;
+      const window = dynamicWindow(TimeSpan.seconds(30));
+      // The index joins first, so the data's buffer starts inside the index's buffer.
+      subscribe(core.index.key, window, RAW);
+      const servesBuffer = (points: cachePoints.Points): boolean =>
+        points.value().series.series.at(-1) === leadingOf(store, key);
+      try {
+        await expect.poll(() => joins.joined(core.index.key), POLL).toBe(true);
+        core.advance(TimeSpan.milliseconds(100));
+        const points = subscribe(key, window, RAW);
+        await expect.poll(() => joins.joined(key), POLL).toBe(true);
+        core.advance(TimeSpan.milliseconds(100));
+        await expect.poll(() => servesBuffer(points), POLL).toBe(true);
+        const before = points.value();
+        core.advance(TimeSpan.milliseconds(100));
+        await expect
+          .poll(() => points.value().series.length, POLL)
+          .toBe(before.series.length + 10);
+        const { series, time } = points.value();
+        expect(series).toBe(before.series);
         series.series.forEach((s, i) =>
           expect(pairs(key, s, time!.series[i])).toBe(true),
         );

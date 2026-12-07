@@ -223,7 +223,7 @@ export class Points {
   /**
    * @returns the samples to draw for the current window and limit. The snapshot stays
    * the same object until its samples or status change. A stream that only grows the
-   * newest series keeps the snapshot's series and moves its time.
+   * newest series keeps the snapshot's series and moves its end.
    */
   value(): Snapshot {
     const now = this.props.now();

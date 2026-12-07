@@ -53,7 +53,7 @@ export interface Result {
   series: MultiSeries;
   /**
    * The time of each series, with the same length, reduced with the samples. Undefined
-   * when the channel has no clock.
+   * when the read brought no time for a series.
    */
   time?: MultiSeries;
 }

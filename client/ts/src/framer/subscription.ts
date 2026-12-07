@@ -73,8 +73,10 @@ export interface Snapshot {
   series: MultiSeries;
   /**
    * The time of each sample: one series for each series of series, with the same
-   * length. Undefined while the time of one sample is unknown, or for a channel with no
-   * clock.
+   * length. Undefined while the time of one sample is unknown. A points request gives
+   * no time for a channel with no clock. For a latest request, the first read of time
+   * starts to load it, and the subscription notifies when it arrives. A latest request
+   * times a channel with no index by the stamps of its writes.
    */
   time?: MultiSeries;
   /**
