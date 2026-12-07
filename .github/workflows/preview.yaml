@@ -86,6 +86,48 @@ jobs:
           TAG="pr-$PR-$SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           echo "image=$REGISTRY/synnax-preview:$TAG" >> "$GITHUB_OUTPUT"
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/go.mod
+          cache: false
+
+      - name: Key the Go caches
+        id: go-key
+        env:
+          SUM: ${{ hashFiles('core/go.sum') }}
+        run: |
+          {
+            echo "build=$(go env GOCACHE)"
+            echo "modules=$(go env GOMODCACHE)"
+            echo "sum=go-build-core-$SUM-"
+          } >> "$GITHUB_OUTPUT"
+
+      # The Core image build of warm.go.yaml saves these caches on main with the same
+      # flags, so only the packages that changed since then compile.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: |
+            ${{ steps.go-key.outputs.build }}
+            ${{ steps.go-key.outputs.modules }}
+          key: ${{ steps.go-key.outputs.sum }}${{ github.run_id }}
+          restore-keys: |
+            ${{ steps.go-key.outputs.sum }}
+            go-build-core-
+
+      - name: Build the Core
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          CONSOLE_ENABLED: true
+          GIT_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          .github/scripts/go_mod_download.sh core
+          if [ -s core/pkg/driver/assets/driver ]; then
+            export DRIVER_ENABLED=true
+          fi
+          mkdir "$RUNNER_TEMP/binary"
+          cd core && ./docker-build.sh "$RUNNER_TEMP/binary"
+
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
@@ -95,6 +137,7 @@ jobs:
           platforms: linux/amd64
           push: true
           tags: ${{ steps.tag.outputs.image }}
+          build-contexts: binary=${{ runner.temp }}/binary
           build-args: |
             CONSOLE_ENABLED=true
             GIT_COMMIT=${{ github.event.pull_request.head.sha }}
