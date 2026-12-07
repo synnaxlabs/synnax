@@ -140,9 +140,8 @@ func (r CreateRequest) Named() []resource.ID {
 // one to make. It returns an error wrapping query.ErrNotFound when an output that a
 // calculation names does not exist, and an error wrapping access.ErrDenied when the
 // subject cannot retrieve an output that a calculation names, or the data of a channel
-// that a calculation reads, directly or through another calculation. An error names no
-// channel that the subject cannot retrieve, by allowed, which the request does not
-// name.
+// that a calculation reads, directly or through another calculation. An error names a
+// channel that allowed refuses only when the request names that channel.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -286,8 +285,8 @@ type DispatchResponse = actions.DispatchResponse[calculation.Action]
 // calculation action signals receive them after the transaction commits. It returns an
 // error wrapping access.ErrDenied when the subject cannot retrieve the data of a
 // channel that the calculation reads after the actions, directly or through another
-// calculation. An error names no channel that the subject cannot retrieve, by allowed,
-// which the request does not name.
+// calculation. An error names a channel that allowed refuses only when the request
+// names that channel.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
