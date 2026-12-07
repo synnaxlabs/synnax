@@ -129,23 +129,43 @@ var _ = Describe("Kept channels", func() {
 		return a.AnalyzeExpression(ctx, out.output(), expression, false, kept...)
 	}
 
-	DescribeTable("Should refuse a bare name of a kept channel in a folder",
-		func(ctx SpecContext, place string, expected func(name string) string) {
+	DescribeTable("Should refuse a bare name of a kept channel in a folder, and "+
+		"return the channel that the name read",
+		func(
+			ctx SpecContext,
+			place string,
+			readsKept bool,
+			expected func(name string) string,
+		) {
 			name := channeltestutil.UniqueChannelName()
-			create(ctx, "", name)
+			top := create(ctx, "", name)
 			kept := create(ctx, place, name)
+			read := top
+			if readsKept {
+				read = kept
+			}
 			a := newAnalyzer().WithChannels(channelSvc, nil)
 			res, err := keep(ctx, a, "return "+name+" * 2", kept)
 			Expect(err).To(MatchError(ContainSubstring(expected(name))))
-			Expect(res.Deps).To(BeEmpty())
+			Expect(res.Deps).To(ConsistOf(read))
 		},
-		Entry("whose path Arc cannot read", "Stand A", func(name string) string {
-			return `"` + name + `" reads channel "Stand A.` + name + `"`
-		}),
-		Entry("that the name read before it moved", "plant", func(name string) string {
-			return `"` + name + `" now reads a channel that is not in a folder, but ` +
-				`it read channel "plant.` + name + `" before`
-		}),
+		Entry(
+			"whose path Arc cannot read",
+			"Stand A",
+			true,
+			func(name string) string {
+				return `"` + name + `" reads channel "Stand A.` + name + `"`
+			},
+		),
+		Entry(
+			"that the name read before it moved",
+			"plant",
+			false,
+			func(name string) string {
+				return `"` + name + `" now reads a channel that is not in a folder, ` +
+					`but it read channel "plant.` + name + `" before`
+			},
+		),
 	)
 
 	It("Should read a kept channel by its path", func(ctx SpecContext) {

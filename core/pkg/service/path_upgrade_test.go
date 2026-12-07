@@ -261,7 +261,7 @@ var _ = Describe("Path upgrade", func() {
 					[]string{"pt", "pt", "sum"},
 					func(cs []channelv1.Channel) {
 						cs[1].Group = &plant.Key
-						cs[2].Expression = "y := pt * 1\npt := 2.0\nreturn y + pt"
+						cs[2].Expression = "y := pt * 1\npt := y\nreturn y + pt"
 					},
 					plant,
 				)
@@ -273,7 +273,7 @@ var _ = Describe("Path upgrade", func() {
 				ctx SpecContext,
 			) {
 				c := calculationOf(ctx, n, l.Calculation, stored[2].Key())
-				Expect(c.Expression).To(Equal("y := pt * 1\npt := 2.0\nreturn y + pt"))
+				Expect(c.Expression).To(Equal("y := pt * 1\npt := y\nreturn y + pt"))
 				Expect(c.Reads).To(Equal([]channel.Key{stored[1].Key()}))
 				Expect(statusDescriptions(ctx, n, kept)).To(ConsistOf(
 					ContainSubstring(
@@ -298,7 +298,7 @@ var _ = Describe("Path upgrade", func() {
 					n,
 					l,
 					stored[2].Key(),
-					setExpression("y := plant.pt * 1\npt := 2.0\nreturn y + pt"),
+					setExpression("y := plant.pt * 1\npt := y\nreturn y + pt"),
 				)).To(Succeed())
 				Expect(calculationOf(ctx, n, l.Calculation, stored[2].Key()).Reads).
 					To(Equal([]channel.Key{stored[1].Key()}))

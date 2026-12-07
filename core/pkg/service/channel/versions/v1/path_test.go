@@ -265,9 +265,14 @@ var _ = Describe("Path rename", func() {
 
 		It("Should list as reads the channels that the kept references of a text "+
 			"that does not analyze bind", func(ctx SpecContext) {
-			reads, writes := held(ctx, program(
-				"func copy() { out = pt }\npt -> missing() -> out",
-			))
+			w := pathRewriter(
+				map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("out")},
+				map[v1.Key]string{1: "Stand A.pt", 2: "Stand A.out"},
+			)
+			src := program("func copy() { out = pt }\npt -> missing() -> out")
+			reads, writes := MustSucceed2(
+				w.Held(ctx, src, MustSucceed(w.Rewrite(ctx, src))),
+			)
 			Expect(reads).To(Equal([]v1.Key{1, 2}))
 			Expect(writes).To(BeEmpty())
 		})
