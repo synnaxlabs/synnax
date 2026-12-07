@@ -38,7 +38,7 @@ const ClearSelectionCommand = Command.create({
 });
 
 const PauseCommand = Command.create({
-  key: Log.PAUSE_COMMAND,
+  key: Log.HOLD_COMMAND,
   name: "Pause or resume log scrolling",
   icon: <Icon.Pause />,
   keys: ["H"],
