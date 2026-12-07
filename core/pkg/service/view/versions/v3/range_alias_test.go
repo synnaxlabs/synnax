@@ -45,7 +45,9 @@ var _ = Describe("RangeAliasMigration", func() {
 			Where(gorp.MatchKeys[v3.Key, v3.View](view.GorpKey())).
 			Entry(&out).
 			Exec(ctx, db)).To(Succeed())
-		return out.Variant.(v3.StatusView).Where
+		s, ok := out.Variant.(v3.StatusView)
+		Expect(ok).To(BeTrue())
+		return s.Where
 	}
 
 	It("Should remove each range alias owner at every depth", func(ctx SpecContext) {
