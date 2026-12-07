@@ -10,7 +10,7 @@
 import { type rack, task, TimeSpan } from "@synnaxlabs/client";
 import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { page, server as browser } from "vitest/browser";
 
@@ -133,6 +133,63 @@ const offerCertificate = async (scan: task.Task): Promise<void> => {
   pressSubmit();
   await offered.answered;
   await screen.findByText(SERVER_CERTIFICATE.subject);
+};
+
+const ENDPOINTS: OPCUA.Device.Endpoint[] = [
+  {
+    url: "opc.tcp://plc:4840",
+    securityMode: "None",
+    securityPolicy: "None",
+    userTokenTypes: ["anonymous"],
+    securityLevel: 0,
+  },
+  {
+    url: "opc.tcp://plc:4840",
+    securityMode: "Sign",
+    securityPolicy: "ECC_nistP256",
+    userTokenTypes: ["anonymous"],
+    securityLevel: 2,
+  },
+  {
+    url: "opc.tcp://plc:4840",
+    securityMode: "SignAndEncrypt",
+    securityPolicy: "Aes256_Sha256_RsaPss",
+    userTokenTypes: ["anonymous", "username"],
+    securityLevel: 3,
+  },
+  {
+    url: "opc.tcp://10.0.0.2:4840",
+    securityMode: "SignAndEncrypt",
+    securityPolicy: "Aes256_Sha256_RsaPss",
+    userTokenTypes: ["username", "certificate"],
+    securityLevel: 3,
+  },
+];
+
+const GET_ENDPOINTS = { type: OPCUA.Device.GET_ENDPOINTS_COMMAND_TYPE };
+
+// The endpoint select sits in the Mode field, beside the security mode buttons.
+const findEndpointTrigger = async (): Promise<HTMLElement> =>
+  await waitFor(() => {
+    const trigger = getInputItem("Mode").querySelector<HTMLElement>(
+      '[aria-haspopup="dialog"]',
+    );
+    if (trigger == null) throw new Error("the endpoint select is not shown");
+    return trigger;
+  });
+
+/** Lists ENDPOINTS through Find endpoints and opens the endpoint select. */
+const listEndpoints = async (scan: task.Task): Promise<HTMLElement> => {
+  const listed = await answerNextCommand(client, scan, {
+    ...GET_ENDPOINTS,
+    data: { endpoints: ENDPOINTS },
+  });
+  fireEvent.click(await screen.findByText("Find endpoints"));
+  await listed.answered;
+  fireEvent.click(await findEndpointTrigger());
+  const list = await waitFor(() => screen.getAllByRole("dialog").at(-1));
+  if (list == null) throw new Error("the endpoint list did not open");
+  return list;
 };
 
 describe("OPCUA.Server.useConnectModal", () => {
@@ -692,5 +749,68 @@ describe("OPCUA.Server.useConnectModal", () => {
       mode: "sign_and_encrypt",
       policy: "Aes256_Sha256_RsaPss",
     });
+  });
+  it("should set the security mode and policy from an endpoint the server lists", async () => {
+    const { scan, result } = await openOnRunningRack();
+    const list = await listEndpoints(scan);
+    fireEvent.click(
+      within(list).getByText("Sign and encrypt, AES 256-bit with SHA-256"),
+    );
+    await screen.findByText("Client certificate");
+    const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSubmit();
+    await answered;
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a server");
+    const server = await client.opcua.servers.retrieve({ key });
+    expect(server.connection.security).toEqual({
+      mode: "sign_and_encrypt",
+      policy: "Aes256_Sha256_RsaPss",
+      serverTrust: { type: "first_use" },
+    });
+  });
+
+  it("should merge the endpoints, sort them, and mark unsupported policies", async () => {
+    const { scan } = await openOnRunningRack();
+    const list = await listEndpoints(scan);
+    const names = within(list)
+      .getAllByRole("option")
+      .map((option) => option.textContent);
+    expect(names).toEqual([
+      "Sign and encrypt, AES 256-bit with SHA-256Anonymous, Username, Certificate",
+      "Sign, ECC_nistP256 (not supported)Anonymous",
+      "NoneAnonymous",
+    ]);
+  });
+
+  it("should show why the server endpoints could not be listed", async () => {
+    const { scan } = await openOnRunningRack();
+    const failed = await answerNextCommand(client, scan, {
+      ...GET_ENDPOINTS,
+      variant: "error",
+      message: "Failed to get endpoints",
+      description: "Could not establish a network connection to remote server.",
+    });
+    fireEvent.click(await screen.findByText("Find endpoints"));
+    await failed.answered;
+    expect(
+      await screen.findByText(
+        "Could not establish a network connection to remote server.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("should send the connection of the form to find the endpoints", async () => {
+    const { scan } = await openOnRunningRack();
+    const listed = await answerNextCommand(client, scan, {
+      ...GET_ENDPOINTS,
+      data: { endpoints: [] },
+    });
+    fireEvent.click(await screen.findByText("Find endpoints"));
+    const cmd = await listed.answered;
+    expect(cmd.args).toMatchObject({
+      serverConnection: { endpoint: "opc.tcp://plc:4840" },
+    });
+    expect(await screen.findByText("The server lists no endpoints.")).toBeTruthy();
   });
 });

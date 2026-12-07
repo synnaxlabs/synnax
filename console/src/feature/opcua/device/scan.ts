@@ -103,6 +103,19 @@ export const testConnectionResponseZ = z.object({
   clientCertificateRejected: z.boolean().optional(),
 });
 
+const endpointZ = z.object({
+  url: z.string(),
+  securityMode: z.string(),
+  securityPolicy: z.string(),
+  userTokenTypes: z.array(z.string()),
+  securityLevel: z.number(),
+});
+
+/** A way that a server accepts connections, as the server describes it. */
+export interface Endpoint extends z.infer<typeof endpointZ> {}
+
+export const endpointsResponseZ = z.object({ endpoints: z.array(endpointZ) });
+
 export const TEST_CONNECTION_COMMAND_TYPE = "test_connection";
 
 export const BROWSE_COMMAND_TYPE = "browse";
@@ -110,6 +123,8 @@ export const BROWSE_COMMAND_TYPE = "browse";
 export const BROWSE_VARIABLES_COMMAND_TYPE = "browse_variables";
 
 export const READ_NODE_COMMAND_TYPE = "read_node";
+
+export const GET_ENDPOINTS_COMMAND_TYPE = "get_endpoints";
 
 export const GET_CERTIFICATE_COMMAND_TYPE = "get_certificate";
 
