@@ -44,9 +44,9 @@ var _ = Describe("Hybrid key exchange", func() {
 		}
 	})
 
-	// serve opens a TLS listener with the provider's config. Each accepted connection
-	// runs its handshake and then closes.
-	serve := func(required bool) net.Listener {
+	// serve opens a TLS listener with the provider's config. It sends the handshake
+	// result of each accepted connection on handshakes.
+	serve := func(required bool) (net.Listener, chan error) {
 		GinkgoHelper()
 		var core zapcore.Core
 		core, logs = observer.New(zapcore.WarnLevel)
@@ -54,10 +54,11 @@ var _ = Describe("Hybrid key exchange", func() {
 			ZapLogger: zap.New(core),
 		}))
 		prov := MustSucceed(security.NewProvider(security.ProviderConfig{
-			LoaderConfig: cert.LoaderConfig{
-				FS:              certFS,
-				Instrumentation: alamos.New("security", alamos.WithLogger(logger)),
-			},
+			FS: certFS,
+			Instrumentation: alamos.New(
+				"security",
+				alamos.WithLogger(logger),
+			),
 			Insecure:                  new(false),
 			HybridKeyExchangeRequired: new(required),
 		}))
@@ -66,8 +67,12 @@ var _ = Describe("Hybrid key exchange", func() {
 			"/usr/local/synnax/certs/node.key",
 		))
 		lis := MustSucceed(tls.Listen("tcp", "127.0.0.1:0", prov.TLSConfigFor(src)))
-		done := make(chan struct{})
+		var (
+			handshakes = make(chan error, 4)
+			done       = make(chan struct{})
+		)
 		go func() {
+			defer GinkgoRecover()
 			defer close(done)
 			for {
 				conn, err := lis.Accept()
@@ -75,17 +80,16 @@ var _ = Describe("Hybrid key exchange", func() {
 					return
 				}
 				tlsConn, ok := conn.(*tls.Conn)
-				if ok {
-					_ = tlsConn.Handshake()
-				}
-				_ = conn.Close()
+				Expect(ok).To(BeTrue())
+				handshakes <- tlsConn.Handshake()
+				Expect(conn.Close()).To(Succeed())
 			}
 		}()
 		DeferCleanup(func() {
 			Expect(lis.Close()).To(Succeed())
 			Eventually(done).Should(BeClosed())
 		})
-		return lis
+		return lis, handshakes
 	}
 
 	dial := func(lis net.Listener, curves ...tls.CurveID) error {
@@ -103,21 +107,26 @@ var _ = Describe("Hybrid key exchange", func() {
 
 	Context("When the option is on", func() {
 		It("Should accept a client that offers X25519MLKEM768", func() {
-			lis := serve(true)
+			lis, handshakes := serve(true)
 			Expect(dial(lis, tls.X25519MLKEM768, tls.X25519)).To(Succeed())
+			Eventually(handshakes).Should(Receive(BeNil()))
 			Expect(logs.All()).To(BeEmpty())
 		})
 
 		It("Should refuse a client that offers only X25519", func() {
-			lis := serve(true)
+			lis, handshakes := serve(true)
 			Expect(dial(lis, tls.X25519)).
 				To(MatchError(ContainSubstring("handshake failure")))
+			Eventually(handshakes).
+				Should(Receive(MatchError(ContainSubstring("no key exchanges supported"))))
 		})
 
 		It("Should log one warning for each refused remote host", func() {
-			lis := serve(true)
-			Expect(dial(lis, tls.X25519)).ToNot(Succeed())
-			Expect(dial(lis, tls.CurveP256)).ToNot(Succeed())
+			lis, _ := serve(true)
+			Expect(dial(lis, tls.X25519)).
+				To(MatchError(ContainSubstring("handshake failure")))
+			Expect(dial(lis, tls.CurveP256)).
+				To(MatchError(ContainSubstring("handshake failure")))
 			entries := logs.FilterMessageSnippet("hybrid key exchange").All()
 			Expect(entries).To(HaveLen(1))
 			Expect(entries[0].ContextMap()).
@@ -125,7 +134,7 @@ var _ = Describe("Hybrid key exchange", func() {
 		})
 
 		It("Should limit the key exchange to X25519MLKEM768", func() {
-			lis := serve(true)
+			lis, _ := serve(true)
 			conn := MustSucceed(tls.Dial("tcp", lis.Addr().String(), &tls.Config{
 				RootCAs:    roots,
 				ServerName: "localhost",
@@ -137,11 +146,14 @@ var _ = Describe("Hybrid key exchange", func() {
 
 	Context("When the option is off", func() {
 		It("Should accept a client that offers X25519MLKEM768", func() {
-			Expect(dial(serve(false), tls.X25519MLKEM768)).To(Succeed())
+			lis, _ := serve(false)
+			Expect(dial(lis, tls.X25519MLKEM768)).To(Succeed())
 		})
 
 		It("Should accept a client that offers only X25519", func() {
-			Expect(dial(serve(false), tls.X25519)).To(Succeed())
+			lis, handshakes := serve(false)
+			Expect(dial(lis, tls.X25519)).To(Succeed())
+			Eventually(handshakes).Should(Receive(BeNil()))
 			Expect(logs.All()).To(BeEmpty())
 		})
 	})
