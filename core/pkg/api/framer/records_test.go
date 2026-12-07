@@ -741,8 +741,8 @@ var _ = Describe("Change channels", func() {
 			}
 		}()
 		// The create of a label that the subject cannot retrieve leaves a frame with no
-		// record, which Send drops. Each carries the total, so a carry of a dropped
-		// one would add to the next.
+		// record, which Send drops. Each carries the total, so a carry of a dropped one
+		// would add to the next.
 		for range 10 {
 			createLabels(ctx, newLabel())
 		}
