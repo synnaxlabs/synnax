@@ -128,16 +128,16 @@ Port struct {
         @doc value "uniquely identifies the port."
         @key
     }
-    rack   rack.Key {
+    rack   rack.Key                  {
         @doc value "is the key of the rack whose Driver opens the port."
     }
-    name   string   {
+    name   string                    {
         @doc value "is a human-readable name for the port."
     }
-    path   string   {
+    path   string                    {
         @doc value "is the path that opens the port, such as /dev/ttyUSB0 or COM3."
     }
-    line   Line     {
+    line   Line                      {
         @doc value "is the framing and speed of the characters on the port."
     }
     reads  map<string, ReadChannels> = {} {
@@ -154,7 +154,7 @@ Port struct {
             as <target>#<field>. The next deploy reuses them.
         """
     }
-    status Status?  {
+    status Status?                   {
         @doc value  "is the current status of the port."
         @go marshal omit
     }
