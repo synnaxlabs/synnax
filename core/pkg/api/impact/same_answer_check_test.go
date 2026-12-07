@@ -299,6 +299,13 @@ var _ = Describe(
 			}
 			return SatisfyAll(matchers...)
 		}
+		// answerOf returns the error of a refused request, and expects the request to
+		// give no response with it, so a denial carries no plan.
+		answerOf := func(res apiimpact.Response, err error) error {
+			GinkgoHelper()
+			Expect(res).To(BeZero(), "a refused request gave a response")
+			return err
+		}
 		// expectOneAnswer expects the answer to a request about a hidden record and the
 		// answer to the same request about a missing record to be one denial, which
 		// names none of hidden.
@@ -317,14 +324,14 @@ var _ = Describe(
 					ch := createChannel(ctx, UniqueChannelName(), nil)
 					t := createRunningTask(ctx, ch.Key())
 					u := createUser(ctx, channel.ResourceID(ch.Key()))
-					_, ofHidden := plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
+					ofHidden := answerOf(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
 						Change: deleteOf(ch),
 						Picks:  pickOf(t.ResourceID(), pick),
-					})
-					_, ofMissing := plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
+					}))
+					ofMissing := answerOf(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
 						Change: deleteOf(ch),
 						Picks:  pickOf(task.ResourceID(uuid.New()), pick),
-					})
+					}))
 					expectOneAnswer(ofHidden, ofMissing, t.Key.String())
 					expectHeld(ctx, ch, t)
 				},
@@ -346,14 +353,18 @@ var _ = Describe(
 						channel.ResourceID(missingCh.Key()),
 					)
 					commands := streamCommands(ctx)
-					_, ofHidden := apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
-						Change: deleteOf(hiddenCh),
-						Picks:  pickOf(hiddenTask.ResourceID(), pick),
-					})
-					_, ofMissing := apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
-						Change: deleteOf(missingCh),
-						Picks:  pickOf(task.ResourceID(uuid.New()), pick),
-					})
+					ofHidden := answerOf(
+						apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+							Change: deleteOf(hiddenCh),
+							Picks:  pickOf(hiddenTask.ResourceID(), pick),
+						}),
+					)
+					ofMissing := answerOf(
+						apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+							Change: deleteOf(missingCh),
+							Picks:  pickOf(task.ResourceID(uuid.New()), pick),
+						}),
+					)
 					expectOneAnswer(
 						ofHidden,
 						ofMissing,
@@ -420,14 +431,14 @@ var _ = Describe(
 				func(ctx SpecContext, pick impact.Effect) {
 					g, dead, live, s := setUp(ctx)
 					u := createUser(ctx, seen(g, dead, live)...)
-					_, ofHidden := plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
+					ofHidden := answerOf(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
 						Change: moveTo(g, live),
 						Picks:  pickOf(schematic.ResourceID(s), pick),
-					})
-					_, ofMissing := plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
+					}))
+					ofMissing := answerOf(plan(AuthedCtx(ctx, u), apiimpact.PlanRequest{
 						Change: moveTo(g, live),
 						Picks:  pickOf(schematic.ResourceID(uuid.New()), pick),
-					})
+					}))
 					expectOneAnswer(ofHidden, ofMissing, s.String())
 					expectKept(ctx, dead, live, s)
 				},
@@ -445,14 +456,18 @@ var _ = Describe(
 						seen(hiddenG, hiddenDead, hiddenLive),
 						seen(missingG, missingDead, missingLive)...,
 					)...)
-					_, ofHidden := apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
-						Change: moveTo(hiddenG, hiddenLive),
-						Picks:  pickOf(schematic.ResourceID(hiddenS), pick),
-					})
-					_, ofMissing := apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
-						Change: moveTo(missingG, missingLive),
-						Picks:  pickOf(schematic.ResourceID(uuid.New()), pick),
-					})
+					ofHidden := answerOf(
+						apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+							Change: moveTo(hiddenG, hiddenLive),
+							Picks:  pickOf(schematic.ResourceID(hiddenS), pick),
+						}),
+					)
+					ofMissing := answerOf(
+						apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+							Change: moveTo(missingG, missingLive),
+							Picks:  pickOf(schematic.ResourceID(uuid.New()), pick),
+						}),
+					)
 					expectOneAnswer(
 						ofHidden,
 						ofMissing,
@@ -504,14 +519,14 @@ var _ = Describe(
 					records,
 					impact.PlanOptions{},
 				)).Token))
-				_, ofRight := apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+				ofRight := answerOf(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 					Change: deleteOf(ch),
 					Token:  right,
-				})
-				_, ofWrong := apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+				}))
+				ofWrong := answerOf(apply(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
 					Change: deleteOf(ch),
 					Token:  guess(task.ResourceID(uuid.New())),
-				})
+				}))
 				expectOneAnswer(ofRight, ofWrong, t.Key.String())
 				expectHeld(ctx, ch, t)
 			})
