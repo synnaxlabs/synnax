@@ -67,24 +67,30 @@ class TestReadSurfaces:
         )
 
     def test_treats_a_missing_report_as_an_error(self, tmp_path: Path) -> None:
-        (tmp_path / "jobs").write_text("Compare core\n")
+        (tmp_path / "jobs").write_text("Compare Core flags and config keys\n")
         surfaces = {s.name: s for s in read_surfaces(tmp_path)}
         assert surfaces["core"].status == "error"
 
     def test_skips_a_surface_the_run_has_no_job_for(self, tmp_path: Path) -> None:
+        (tmp_path / "jobs").write_text("Compare Core flags and config keys\n")
+        surfaces = {s.name: s for s in read_surfaces(tmp_path)}
+        assert surfaces["core-windows"].status == "skipped"
+
+    def test_reads_the_job_names_of_an_older_branch(self, tmp_path: Path) -> None:
         (tmp_path / "jobs").write_text("Compare core\n")
         surfaces = {s.name: s for s in read_surfaces(tmp_path)}
+        assert surfaces["core"].status == "error"
         assert surfaces["core-windows"].status == "skipped"
 
     def test_treats_a_run_with_no_surface_jobs_as_an_error(
         self, tmp_path: Path
     ) -> None:
-        (tmp_path / "jobs").write_text("Compare ${{ matrix.surface }}\n")
+        (tmp_path / "jobs").write_text("Compare ${{ matrix.title }}\n")
         surfaces = {s.name: s for s in read_surfaces(tmp_path)}
         assert surfaces["core"].status == "error"
 
     def test_reads_a_skipped_report(self, tmp_path: Path) -> None:
-        (tmp_path / "jobs").write_text("Compare core\n")
+        (tmp_path / "jobs").write_text("Compare Core flags and config keys\n")
         d = tmp_path / "surface-core"
         d.mkdir()
         (d / "status").write_text("skipped\n")
@@ -331,7 +337,7 @@ class TestMain:
             d = tmp_path / f"surface-{name}"
             d.mkdir()
             (d / "status").write_text("same\n")
-        jobs = "".join(f"Compare {name}\n" for name in classify.SURFACES)
+        jobs = "".join(f"Compare {title}\n" for title in classify.SURFACES.values())
         (tmp_path / "jobs").write_text(jobs)
         fake = FakeGH()
         monkeypatch.setattr(classify, "gh", fake)
