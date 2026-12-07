@@ -246,6 +246,39 @@ TEST(ForwarderTest, BlocksAWriteToAFullQueueUntilTheCoreTakesAFrame) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
+/// @brief it should not wait for space that another forwarder holds through a Core
+/// outage.
+TEST(ForwarderTest, IgnoresTheBytesOfAnOutageWhenItWaits) {
+    const auto budget = std::make_shared<Budget>(4 * FRAME_SIZE);
+    Forwarder stranded(
+        factory(std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)),
+        {.channels = {1}},
+        {.budget = budget,
+         .drain_timeout = SHORT_DRAIN,
+         .breaker = {.base_interval = x::telem::MILLISECOND}}
+    );
+    for (int i = 0; i < 4; i++)
+        ASSERT_NIL(stranded.write(frame(static_cast<float>(i))));
+    ASSERT_EQ(budget->used(), 4 * FRAME_SIZE);
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder live(server, {.channels = {1}}, {.budget = budget});
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(live.opened());
+    auto wrote = std::async(std::launch::async, [&] {
+        for (int i = 0; i < 4; i++)
+            if (auto err = live.write(frame(static_cast<float>(i)))) return err;
+        return x::errors::NIL;
+    });
+    ASSERT_EQ(wrote.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    ASSERT_NIL(wrote.get());
+    ASSERT_EQ(stranded.dropped().full, 0);
+    server->allow(4);
+    ASSERT_NIL(live.close());
+    ASSERT_EQ(server->written, 4);
+    ASSERT_EQ(live.dropped().total(), 0);
+    ASSERT_NIL(stranded.close());
+}
+
 /// @brief it should end a write that waits for space on interrupt, and still deliver
 /// the frame.
 TEST(ForwarderTest, EndsABlockedWriteOnInterrupt) {
@@ -880,7 +913,42 @@ TEST(ForwarderTest, CancelsOnlyTheFirstOpen) {
     ASSERT_EVENTUALLY_EQ(server->opens(), 2);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->cancelers[0], canceler);
-    ASSERT_EQ(server->cancelers[1], nullptr);
+    ASSERT_NE(server->cancelers[1], canceler);
+}
+
+namespace {
+/// @brief opens Core writers only once their canceler is cancelled, as a Core that
+/// never answers does.
+class SilentFactory final : public ::driver::pipeline::WriterFactory {
+public:
+    std::atomic<size_t> opens = 0;
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        this->opens++;
+        std::promise<void> cancelled;
+        auto done = cancelled.get_future();
+        auto hold = canceler->hold([&cancelled] { cancelled.set_value(); });
+        if (hold) done.wait();
+        return {nullptr, x::errors::CANCELLED};
+    }
+};
+}
+
+/// @brief it should cancel a Core open that does not answer once its drain timeout
+/// passes, so a stop never waits on it longer.
+TEST(ForwarderTest, CancelsAnOpenAtTheDrainDeadline) {
+    const auto server = std::make_shared<SilentFactory>();
+    Forwarder forwarder(server, {.channels = {1}}, {.drain_timeout = SHORT_DRAIN});
+    ASSERT_EVENTUALLY_EQ(server->opens.load(), 1);
+    ASSERT_NIL(forwarder.write(frame(1)));
+    auto closed = std::async(std::launch::async, [&] { return forwarder.close(); });
+    ASSERT_EQ(closed.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    ASSERT_NIL(closed.get());
+    ASSERT_EQ(forwarder.dropped().stopped, 1);
 }
 
 /// @brief it should name the budget in the unit that fits it.

@@ -181,10 +181,15 @@ class Forwarder {
     bool urgent = false;
     /// @brief the open Core writer, which close() cancels at the drain deadline.
     ::driver::pipeline::Writer *current = nullptr;
+    /// @brief ends the Core open in progress, which close() cancels at the drain
+    /// deadline. Null between opens.
+    std::shared_ptr<freighter::Canceler> opening;
     /// @brief true once the forwarder thread ends.
     bool done = false;
     std::condition_variable done_cv;
     /// @brief true while a Core writer is open, so a write to a full queue waits.
+    /// Changed only under mu. While it is false, the budget counts the bytes of the
+    /// queue as stranded.
     std::atomic<bool> reachable = false;
     /// @brief true once interrupt() ends the writes that wait for space.
     std::atomic<bool> interrupted = false;
@@ -231,6 +236,7 @@ class Forwarder {
     bool push_locked(Entry entry) {
         if (this->queue.empty()) this->first_queued = std::chrono::steady_clock::now();
         const bool below = this->pending_bytes < this->forward_size;
+        if (!this->reachable) this->budget->strand(entry.bytes);
         this->pending_bytes += entry.bytes;
         this->queue_bytes.fetch_add(entry.bytes, std::memory_order_relaxed);
         this->queue.push_back(std::move(entry));
@@ -365,6 +371,19 @@ class Forwarder {
         this->batch.clear();
     }
 
+    /// @brief moves the bytes of the queue in or out of the stranded bytes of the
+    /// budget, which wakes a write that waits for space. Requires mu.
+    void set_reachable(const bool value) {
+        this->reachable = value;
+        const auto bytes = this->queue_bytes.load();
+        if (value)
+            this->budget->unstrand(bytes);
+        else {
+            this->budget->strand(bytes);
+            this->budget->wake();
+        }
+    }
+
     /// @brief drops every waiting frame and counts it under cause.
     void drop_queue(size_t Drops::*cause) {
         std::lock_guard lock(this->mu);
@@ -375,7 +394,9 @@ class Forwarder {
         this->queue.clear();
         this->pending_bytes = 0;
         this->urgent = false;
-        this->budget->release(this->queue_bytes.exchange(0));
+        const auto bytes = this->queue_bytes.exchange(0);
+        if (!this->reachable) this->budget->unstrand(bytes);
+        this->budget->release(bytes);
     }
 
     /// @brief waits out the backoff after a transient Core error, and reports the queue
@@ -470,10 +491,18 @@ class Forwarder {
         });
         while (true) {
             this->report();
-            auto [writer, open_err] = this->server->open_writer(
-                this->config,
-                std::exchange(this->open_canceler, nullptr)
-            );
+            auto canceler = std::exchange(this->open_canceler, nullptr);
+            if (canceler == nullptr) canceler = std::make_shared<freighter::Canceler>();
+            {
+                std::lock_guard lock(this->mu);
+                if (this->closing && this->expired()) canceler->cancel();
+                this->opening = canceler;
+            }
+            auto [writer, open_err] = this->server->open_writer(this->config, canceler);
+            {
+                std::lock_guard lock(this->mu);
+                this->opening = nullptr;
+            }
             if (open_err) {
                 if (this->wait(open_err)) continue;
                 return;
@@ -481,8 +510,8 @@ class Forwarder {
             {
                 std::lock_guard lock(this->mu);
                 this->current = writer.get();
+                this->set_reachable(true);
             }
-            this->reachable = true;
             this->settle();
             this->failures = 0;
             this->refusals.record(x::errors::NIL);
@@ -491,8 +520,10 @@ class Forwarder {
                 op_err = this->send(*writer);
                 this->unsent();
             }
-            this->reachable = false;
-            this->budget->wake();
+            {
+                std::lock_guard lock(this->mu);
+                this->set_reachable(false);
+            }
             const auto close_err = writer->close();
             {
                 std::lock_guard lock(this->mu);
@@ -559,9 +590,11 @@ public:
     x::errors::Error write(x::telem::Frame &fr) {
         const auto bytes = frame_bytes(fr);
         const auto fits = [&] {
-            const bool alone = bytes > this->budget->size() &&
-                               this->queue_bytes.load(std::memory_order_relaxed) == 0;
-            return this->budget->reserve(bytes, alone);
+            if (bytes > this->budget->size() &&
+                this->queue_bytes.load(std::memory_order_relaxed) == 0)
+                return this->budget->reserve(bytes, true);
+            if (this->reachable) return this->budget->reserve_live(bytes);
+            return this->budget->reserve(bytes);
         };
         bool reserved = fits();
         if (!reserved && this->reachable) {
@@ -646,13 +679,12 @@ public:
                 );
             }
             this->cv.notify_one();
-            if (!this->done_cv.wait_until(
-                    lock,
-                    this->deadline(),
-                    [this] { return this->done; }
-                ) &&
-                this->current != nullptr)
-                this->current->cancel();
+            if (!this->done_cv.wait_until(lock, this->deadline(), [this] {
+                    return this->done;
+                })) {
+                if (this->current != nullptr) this->current->cancel();
+                if (this->opening != nullptr) this->opening->cancel();
+            }
         }
         if (this->thread.joinable()) this->thread.join();
         std::lock_guard lock(this->mu);
