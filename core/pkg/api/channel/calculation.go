@@ -242,8 +242,11 @@ func (s *Service) applyChannel(
 		return computed, nil
 	}
 	dataType, err := s.applyCalculation(ctx, tx, dispatchKey, key, calcActs)
-	if err != nil || dataType == nil {
-		return computed, err
+	if err != nil {
+		return nil, err
+	}
+	if dataType == nil {
+		return computed, nil
 	}
 	return slices.Concat(computed, []channel.Action{*dataType}), nil
 }

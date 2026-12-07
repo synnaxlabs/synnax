@@ -177,32 +177,35 @@ func (w Writer) checkOutput(
 		Where(channel.MatchKeys(key)).
 		Entry(&ch).
 		Exec(ctx, w.tx); err != nil {
-		return ch, err
+		return channel.Channel{}, err
 	}
 	switch {
 	case !ch.Virtual:
-		return ch, outputError(
+		return channel.Channel{}, outputError(
 			"channel %s stores its samples, so no calculation writes it",
 			ch,
 		)
 	case ch.IsIndex:
-		return ch, outputError(
+		return channel.Channel{}, outputError(
 			"channel %s is an index, so no calculation writes it",
 			ch,
 		)
 	case w.channels.IsBuiltIn(key):
-		return ch, outputError(
+		return channel.Channel{}, outputError(
 			"the Core writes channel %s, so no calculation writes it",
 			ch,
 		)
 	}
 	uses, err := w.channels.Uses(ctx, w.tx, []channel.Key{key})
 	if err != nil {
-		return ch, err
+		return channel.Channel{}, err
 	}
 	for _, u := range uses[0] {
 		if u.Direction == channel.DirectionWrite {
-			return ch, outputError("another record already writes channel %s", ch)
+			return channel.Channel{}, outputError(
+				"another record already writes channel %s",
+				ch,
+			)
 		}
 	}
 	return ch, nil
