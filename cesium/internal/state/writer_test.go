@@ -1012,6 +1012,26 @@ var _ = Describe("Writer", func() {
 			},
 		)
 
+		DescribeTable("Should give a later writer an open segment only when its last "+
+			"stamp is before the start of the writer", func(at int64, held bool) {
+			w := open(clockWriter(100, false, 5))
+			id := MustSucceed(w.NewSegment(5))
+			n := MustSucceed(w.NewAlignment())
+			c := commit(2, n, 0, 100, 110, slot(id, 16))
+			Expect(w.Commit(c)).To(Succeed())
+			durable(create(id, 5, 5), c)
+			Expect(w.Close()).To(Succeed())
+			later := open(clockWriter(at, false, 5))
+			seg, ok := MustSucceed2(later.Held(5))
+			Expect(ok).To(Equal(held))
+			if held {
+				Expect(seg.ID).To(Equal(id))
+			}
+		},
+			Entry("after the last stamp", int64(111), true),
+			Entry("before the first stamp", int64(50), false),
+		)
+
 		// unheld commits a segment of key 5 of length 8 and one of key 6 of length 4,
 		// then closes their writer, so no writer holds them.
 		unheld := func() (uint64, uint64) {

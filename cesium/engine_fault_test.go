@@ -154,13 +154,20 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		commitUntil(ctx, MatchError(errRemoveFault))
 		faults.logRemoves.Store(false)
 	}
-	// unlinkFails leaves an open segment with no commit, which the next writer of idx
-	// seals and the state buries, and fails the unlink of its file once the log covers
-	// the seal.
+	// unlinkFails leaves an open segment with no commit and opens on an image of the
+	// files taken before the close, as after a crash. The Restart of that open seals
+	// the
+	// segment and the state buries it, and the unlink of its file fails once the log
+	// covers the Restart.
 	unlinkFails := func(ctx context.Context) {
 		GinkgoHelper()
 		Expect(write(ctx, false)).To(Succeed())
+		image := xfs.NewMem()
+		Expect(xfs.CopyDir(mem, image, "")).To(Succeed())
+		Expect(shut()).To(Succeed())
+		mem = image
 		faults.segmentRemoves.Store(true)
+		open(ctx)
 		commitUntil(ctx, MatchError(ContainSubstring("dead segment")))
 		faults.segmentRemoves.Store(false)
 	}

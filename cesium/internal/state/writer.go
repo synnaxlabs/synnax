@@ -236,20 +236,28 @@ func (c *core) liveIntent(keys []uint32) error {
 	return nil
 }
 
-// takeOver gives w, for each key it writes, the first open segment that no writer holds
-// and whose commits are all durable, with the clock, data type, and version of w.
+// takeOver gives w, for each key it writes, the first open segment that no writer
+// holds, whose commits are all durable, and whose last stamp is before the start of w,
+// with the clock, data type, and version of w.
 func (s *State) takeOver(w *Writer) {
 	for key, t := range w.types {
 		for _, seg := range s.core.channels[key].segs {
 			if seg.holder == nil && !seg.vis.Sealed && seg.vis.Clock == w.cfg.Clock &&
 				seg.vis.DataType == t && seg.vis.Version == s.cfg.Version &&
-				seg.dur.created && seg.dur.length == seg.vis.Length {
+				seg.dur.created && seg.dur.length == seg.vis.Length &&
+				endsBefore(seg.vis, w.cfg.Start) {
 				seg.holder = w
 				w.held[key] = seg
 				break
 			}
 		}
 	}
+}
+
+// endsBefore returns true when the last stamp of seg is before at, or seg has none.
+func endsBefore(seg Segment, at telem.TimeStamp) bool {
+	n := len(seg.Pointers)
+	return n == 0 || seg.Pointers[n-1].Last < at
 }
 
 // Held returns the open segment that w holds for key, and false when it holds none. It

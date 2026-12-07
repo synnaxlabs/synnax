@@ -167,6 +167,30 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		}
 	}
 
+	It("Should start a new segment for a session whose first stamp is before the last "+
+		"stamp of the open segment, and read both in time order", func(
+		ctx SpecContext,
+	) {
+		session(ctx, 20*telem.SecondTS, 32)
+		session(ctx, 10*telem.SecondTS, 32)
+		expectSegments(2)
+		session(ctx, 30*telem.SecondTS, 32)
+		expectSegments(2)
+		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, fixed))
+		var values []int64
+		for _, s := range fr.Get(fixed).Series {
+			values = append(values, s.Unmarshal[int64]()...)
+		}
+		want := make([]int64, 0, 9)
+		for _, start := range []telem.TimeStamp{10, 20, 30} {
+			for i := range telem.TimeStamp(3) {
+				want = append(want, int64((start+i)*telem.SecondTS))
+			}
+		}
+		Expect(values).To(Equal(want))
+		expectWritten(ctx, 0)
+	})
+
 	It("Should append the sessions of one clock to one segment per key", func(
 		ctx SpecContext,
 	) {
