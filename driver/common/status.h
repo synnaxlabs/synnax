@@ -306,8 +306,8 @@ private:
         this->status.description = description;
     }
 
-    /// @brief sets the status text for err, and replaces the data with its field errors.
-    /// Requires mu.
+    /// @brief sets the status text for err, and replaces the data with its field
+    /// errors. Requires mu.
     void set_err_text(const std::string &message, const x::errors::Error &err) {
         this->set_text(message, config_err_description(err));
         this->status.details.data = field_errors(err);
