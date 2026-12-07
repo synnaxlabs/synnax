@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import contextlib
 import socket
 import threading
 from collections.abc import Iterator
@@ -151,6 +152,50 @@ class TestSeverableProxy:
             assert target.closed.wait(timeout=5)
             assert target.received == [b"ping"]
 
+    def test_should_drop_a_link_whose_target_refuses(self) -> None:
+        with socket.create_server(("127.0.0.1", 0)) as closed:
+            port = int(closed.getsockname()[1])
+        proxy = SeverableProxy(target_host="127.0.0.1", target_port=port)
+        try:
+            with _connect(proxy) as conn:
+                _expect_closed(conn)
+        finally:
+            proxy.close()
+
+    def test_should_drop_a_link_held_by_a_stall_when_severed(
+        self, proxy: SeverableProxy, target: Target
+    ) -> None:
+        proxy.stall()
+        with _connect(proxy) as conn:
+            conn.sendall(b"held")
+            _expect_silent(conn)
+            proxy.sever()
+            _expect_closed(conn)
+            # The held link connects to the target once the stall ends, then drops.
+            assert target.closed.wait(timeout=5)
+            assert target.received == []
+
+    def test_should_drop_a_link_accepted_after_a_sever(
+        self, proxy: SeverableProxy
+    ) -> None:
+        proxy.sever()
+        listener = socket.create_server(("127.0.0.1", 0))
+        conn = socket.create_connection(listener.getsockname(), timeout=5)
+        loop = threading.Thread(
+            target=proxy._accept_loop, args=(listener,), daemon=True
+        )
+        loop.start()
+        try:
+            _expect_closed(conn)
+        finally:
+            conn.close()
+            # Linux wakes a blocked accept only on a shutdown, not on a close.
+            with contextlib.suppress(OSError):
+                listener.shutdown(socket.SHUT_RDWR)
+            listener.close()
+            loop.join(timeout=5)
+        assert not loop.is_alive()
+
     def test_should_end_a_stall_when_severed(self, proxy: SeverableProxy) -> None:
         proxy.stall()
         proxy.sever()
@@ -181,6 +226,13 @@ def _external_host() -> str | None:
             if addr.family == socket.AF_INET and not addr.address.startswith("127."):
                 return str(addr.address)
     return None
+
+
+def _expect_closed(conn: socket.socket) -> None:
+    try:
+        assert conn.recv(1024) == b""
+    except ConnectionResetError:
+        pass
 
 
 def _expect_silent(conn: socket.socket) -> None:
