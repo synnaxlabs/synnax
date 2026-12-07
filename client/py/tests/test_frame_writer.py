@@ -767,6 +767,44 @@ class TestWriter:
         assert list(f[text.key]) == ["hello", "world"]
         assert list(f[ints.key]) == [1, 2]
 
+    @pytest.mark.parametrize("dtype", ["str", "string", "object"])
+    def test_write_frame_of_data_frame_text_and_nullable_columns(
+        self, client: sy.Synnax, dtype: str
+    ) -> None:
+        """Should write a Frame built from a DataFrame with text, nullable integer,
+        and JSON-bound text columns through a writer and client.write"""
+        idx = client.channels.create(
+            name=random_name(), is_index=True, data_type=sy.DataType.TIMESTAMP
+        )
+        text, ints, js = (
+            client.channels.create(name=random_name(), index=idx.key, data_type=dt)
+            for dt in (sy.DataType.STRING, sy.DataType.INT64, sy.DataType.JSON)
+        )
+
+        def frame(start: int) -> sy.Frame:
+            df = pd.DataFrame(
+                {
+                    idx.name: seconds_linspace(start, count=2),
+                    text.name: pd.Series(["hello", "world"], dtype=dtype),
+                    ints.name: pd.Series([1, 2], dtype="Int64"),
+                    js.name: pd.Series(["a", "b"], dtype=dtype),
+                }
+            )
+            return sy.Frame(df)
+
+        with client.open_writer(
+            start=1 * sy.TimeSpan.SECOND,
+            channels=[idx.key, text.key, ints.key, js.key],
+            suppress_warnings=True,
+        ) as w:
+            w.write(frame(1))
+            w.commit()
+        client.write(3 * sy.TimeSpan.SECOND, frame(3))
+        f = client.read(sy.TimeRange.MAX, [text.key, ints.key, js.key])
+        assert list(f[text.key]) == ["hello", "world"] * 2
+        assert list(f[ints.key]) == [1, 2] * 2
+        assert list(f[js.key]) == ["a", "b"] * 2
+
     def test_write_json_channel(self, client: sy.Synnax) -> None:
         """Should write and read persisted JSON data"""
         idx = client.channels.create(

@@ -718,20 +718,20 @@ class TestWriteFrameAdapter:
             ("Int64", sy.DataType.INT64),
         ],
     )
-    def test_refuse_pandas_column_with_blanks(
+    def test_refuse_pandas_column_with_missing_values(
         self,
         pandas_channels: dict[sy.DataType, sy.Channel],
         pandas_adapters: dict[bool, WriteFrameAdapter],
         dtype: str,
         data_type: sy.DataType,
     ) -> None:
-        """Should refuse a pandas column with blank values and name its channel."""
+        """Should refuse a pandas column with missing values and name its column."""
         ch = pandas_channels[data_type]
         adapter = pandas_adapters[False]
         values: list[Any] = [1, None] if dtype == "Int64" else ["a", None]
         col = pd.Series(values, dtype=dtype)
-        with pytest.raises(sy.ValidationError, match="blank values"):
-            adapter.adapt({ch.key: col})
+        with pytest.raises(ValueError, match=f"'{ch.name}' has missing values"):
+            adapter.adapt(pd.DataFrame({ch.name: col}))
 
     def test_refuse_pandas_column_of_other_type_when_strict(
         self,
@@ -756,8 +756,20 @@ class TestWriteFrameAdapter:
         """Should refuse a pandas text column for a channel of a fixed density type."""
         ch = pandas_channels[sy.DataType.INT64]
         adapter = pandas_adapters[False]
-        with pytest.raises(sy.ValidationError, match="holds"):
+        with pytest.raises(TypeError, match="Cannot convert a string series"):
             adapter.adapt({ch.key: pd.Series(["1", "2"], dtype="string")})
+
+    def test_adapt_pandas_text_column_to_json(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should convert a pandas text column to JSON strings for a JSON channel."""
+        ch = pandas_channels[sy.DataType.JSON]
+        col = pd.Series(["a", "b"], dtype="string")
+        f = pandas_adapters[False].adapt(sy.Frame({ch.key: col}))
+        assert f.series[0].data_type == sy.DataType.JSON
+        assert list(f.series[0]) == ["a", "b"]
 
     def test_adaptation_of_dict_float(
         self, adapter: tuple[WriteFrameAdapter, sy.Channel]

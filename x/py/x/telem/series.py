@@ -344,18 +344,24 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
                     "converted to a Series"
                 )
         elif isinstance(data, np.ndarray) or _is_pandas_series(data):
-            if _is_pandas_series(data) and isinstance(data.dtype, pd.DatetimeTZDtype):
-                data = data.dt.tz_convert(None)
-            if data_type is None and not isinstance(data.dtype, np.dtype):
-                raise TypeError(f"Cannot convert {data.dtype} to DataType")
-            arr = data.to_numpy() if _is_pandas_series(data) else data
-            data_type = data_type or DataType(arr.dtype)
-            if arr.dtype.kind == "M":
-                arr = arr.astype("datetime64[ns]")
-            if data_type.has_np:
-                data_ = arr.astype(data_type.np).tobytes()
+            arr: np.ndarray
+            if _is_pandas_series(data):
+                arr, text = _from_pandas(data)
+                data_type = data_type or text
             else:
-                data_ = _encode_samples(arr.tolist(), data_type)
+                arr = data
+            if arr.dtype.kind == "O":
+                samples = arr.tolist()
+                data_type = data_type or DataType(samples)
+                data_ = _encode_samples(samples, data_type)
+            else:
+                data_type = data_type or DataType(arr.dtype)
+                if arr.dtype.kind == "M":
+                    arr = arr.astype("datetime64[ns]")
+                if data_type.has_np:
+                    data_ = arr.astype(data_type.np).tobytes()
+                else:
+                    data_ = _encode_samples(arr.tolist(), data_type)
         elif isinstance(data, list):
             data_type = data_type or DataType(data)
             data_ = _encode_samples(data, data_type)
@@ -540,8 +546,22 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
         )
 
     def astype(self, data_type: DataType) -> Series:
+        """Converts the Series to data_type. Numeric and timestamp types convert to
+        each other, and STRING converts to JSON, where each sample is a JSON string.
+
+        :raises TypeError: When the Series cannot convert to data_type.
+        """
+        data: list[Any] | np.ndarray
+        if self.data_type.has_np and data_type.has_np:
+            data = self.__array__().astype(data_type.np)
+        elif self.data_type == DataType.STRING and data_type == DataType.JSON:
+            data = list(self)
+        else:
+            raise TypeError(
+                f"[Series] - Cannot convert a {self.data_type} series to {data_type}"
+            )
         return Series(
-            data=self.__array__().astype(data_type.np),
+            data=data,
             data_type=data_type,
             time_range=self.time_range,
             alignment=self.alignment,
@@ -551,6 +571,28 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
 
     def to_datetime(self) -> list[datetime]:
         return [pd.Timestamp(t).to_pydatetime() for t in self.__array__()]
+
+
+def _from_pandas(data: pd.Series) -> tuple[np.ndarray, DataType | None]:
+    """Returns the samples of a pandas column as a NumPy array, and STRING when the
+    column holds text.
+
+    :raises ValueError: When a column with no NumPy dtype has missing values.
+    """
+    dtype = data.dtype
+    if isinstance(dtype, pd.DatetimeTZDtype):
+        return data.dt.tz_convert(None).to_numpy(), None
+    if isinstance(dtype, np.dtype) and dtype.kind != "O":
+        return data.to_numpy(), None
+    if data.isna().any():
+        name = "" if data.name is None else f" {data.name!r}"
+        raise ValueError(f"[Series] - pandas column{name} has missing values")
+    if isinstance(dtype, pd.StringDtype):
+        return data.to_numpy(dtype=object), DataType.STRING
+    np_dtype = getattr(dtype, "numpy_dtype", None)
+    if isinstance(np_dtype, np.dtype):
+        return data.to_numpy(dtype=np_dtype), None
+    return data.to_numpy(dtype=object), None
 
 
 def _is_pandas_series(data: object) -> TypeIs[pd.Series]:
