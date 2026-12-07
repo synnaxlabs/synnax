@@ -68,9 +68,9 @@ type compiledFunction struct {
 // exports.
 //
 // Parameters:
-//   - ctx_: Go context for cancellation
+//   - ctx: Go context for cancellation
 //   - program: Arc IR containing functions, stages, symbol table, and type information
-//   - opts: Optional compiler configuration (e.g., DisableHostImport())
+//   - opts: Optional compiler configuration (e.g., WithConfig(cfg))
 //
 // Returns:
 //   - Output: Contains WASM bytecode and memory base addresses for multi-output stages

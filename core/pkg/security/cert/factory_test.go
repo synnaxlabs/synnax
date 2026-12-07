@@ -11,6 +11,7 @@ package cert_test
 
 import (
 	"crypto/rand"
+	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
@@ -407,10 +408,58 @@ var _ = Describe("Factory", func() {
 	})
 })
 
+func rsaBits(k any) int {
+	GinkgoHelper()
+	rsaKey, ok := k.(*rsa.PrivateKey)
+	Expect(ok).To(BeTrue())
+	return rsaKey.N.BitLen()
+}
+
 var _ = Describe("DefaultFactoryConfig", func() {
 	It("Should return a new value on each call", func() {
 		first := cert.DefaultFactoryConfig()
 		*first.AllowKeyReuse = true
 		Expect(*cert.DefaultFactoryConfig().AllowKeyReuse).To(BeFalse())
+	})
+	It("Should make RSA-3072 keys for a new CA and node certificate", func() {
+		f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+			FS:    xfs.NewMem(),
+			Hosts: []address.Address{"synnaxlabs.com"},
+		}))
+		Expect(f.Config().KeyAlgorithm).To(Equal(cert.KeyAlgorithmRSA))
+		Expect(f.Config().KeySize).To(Equal(3072))
+		Expect(f.CreateAll()).To(Succeed())
+		_, caKey := MustSucceed2(f.Loader.LoadCAPair())
+		Expect(rsaBits(caKey)).To(Equal(3072))
+		_, nodeKey := MustSucceed2(f.Loader.LoadNodePair())
+		Expect(rsaBits(nodeKey)).To(Equal(3072))
+	})
+	It("Should make an RSA-3072 key for an in-memory node certificate", func() {
+		f := MustSucceed(cert.NewFactory(cert.FactoryConfig{FS: xfs.NewMem()}))
+		Expect(f.CreateCAPair()).To(Succeed())
+		tlsC := MustSucceed(f.SignNodeCert([]address.Address{"synnaxlabs.com"}))
+		Expect(rsaBits(tlsC.PrivateKey)).To(Equal(3072))
+	})
+	It("Should keep and serve existing RSA-2048 certificate files", func() {
+		fs := xfs.NewMem()
+		hosts := []address.Address{"synnaxlabs.com"}
+		old := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+			FS:      fs,
+			Hosts:   hosts,
+			KeySize: 2048,
+		}))
+		Expect(old.CreateAll()).To(Succeed())
+		caBefore, _ := MustSucceed2(old.Loader.LoadCAPair())
+		nodeBefore, _ := MustSucceed2(old.Loader.LoadNodePair())
+		f := MustSucceed(cert.NewFactory(cert.FactoryConfig{FS: fs, Hosts: hosts}))
+		Expect(f.CreateAll()).To(Succeed())
+		caAfter, caKey := MustSucceed2(f.Loader.LoadCAPair())
+		Expect(caAfter.Equal(caBefore)).To(BeTrue())
+		Expect(rsaBits(caKey)).To(Equal(2048))
+		nodeAfter, nodeKey := MustSucceed2(f.Loader.LoadNodePair())
+		Expect(nodeAfter.Equal(nodeBefore)).To(BeTrue())
+		Expect(rsaBits(nodeKey)).To(Equal(2048))
+		tlsC := MustSucceed(f.Loader.LoadNodeTLS())
+		Expect(rsaBits(tlsC.PrivateKey)).To(Equal(2048))
 	})
 })

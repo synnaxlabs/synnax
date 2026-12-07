@@ -17,9 +17,11 @@ import { NotFoundError, PathError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { schematic } from "@/schematic";
 import {
+  countRequests,
   createTestClient,
   expectDeleted,
   expectLive,
+  RECONCILE_RETRY,
   waitForCacheCurrent,
   waitForStreamLive,
 } from "@/testutil";
@@ -415,6 +417,53 @@ describe("enumeration.Client", () => {
         off();
       }
     });
+
+    it(
+      "should fetch a list that reads uses again only for a foreign enumeration it matches",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const prefix = id.create();
+        const otherName = id.create();
+        const c = createTestClient();
+        await waitForStreamLive(c.connection);
+        const list = c.enumerations.watch({
+          name: { startsWith: prefix },
+          includeUses: true,
+        });
+        // Lists the foreign enumeration that the list with uses does not match.
+        const others = c.enumerations.watch({ name: { eq: otherName } });
+        const offs = [list.onChange(() => {}), others.onChange(() => {})];
+        try {
+          await list.retrieve();
+          await others.retrieve();
+          const count = await countRequests(c);
+          const other = await remote.enumerations.create({
+            name: otherName,
+            entries: [],
+          });
+          await expect
+            .poll(() => others.getCached()?.records.map(({ key }) => key))
+            .toEqual([other.key]);
+          // Past the debounce of a refetch that the enumeration could start.
+          await sleep.sleep(TimeSpan.milliseconds(250));
+          const listFetches = count
+            .to("/enumeration/retrieve")
+            .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
+          expect(listFetches).toHaveLength(0);
+          const matched = await remote.enumerations.create({
+            name: `${prefix}-0`,
+            entries: [],
+          });
+          await expect
+            .poll(() =>
+              list.getCached()?.records.map(({ key, uses }) => ({ key, uses })),
+            )
+            .toEqual([{ key: matched.key, uses: [] }]);
+        } finally {
+          offs.forEach((off) => off());
+        }
+      },
+    );
 
     it("should keep the uses of an enumeration when a create of its key fails", async () => {
       const created = await createEnumeration();

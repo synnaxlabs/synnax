@@ -98,14 +98,7 @@ class Server2NetworkDrop(Server2Case):
         message = sy.icd.Message(
             name="line", payload=sy.icd.TextPayload(fields=[field])
         )
-        ic = self.client.icds.create(
-            sy.icd.ICD(
-                name="HITL Arduino",
-                messages=[message],
-                framing=sy.icd.DelimitedFraming(),
-            )
-        )
-        self.track_test_icds([ic])
+        ic = self.create_test_line_icd("HITL Arduino", message)
         tsk = serial.ReadTask(
             name=name,
             device=device.key,

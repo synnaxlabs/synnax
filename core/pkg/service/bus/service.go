@@ -206,9 +206,15 @@ func (s *Service[R, W]) resolveRead(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	_ string,
-	cfg *R,
+	stored, cfg *R,
 ) (func(context.Context, gorp.Tx) error, error) {
-	return nil, s.checkRead(ctx, snap, cfg)
+	keep, err := config.Ratchet(stored, cfg, func(c *R, keep config.Keep) error {
+		return s.checkRead(ctx, snap, c, keep)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return nil, s.checkRead(ctx, snap, cfg, keep)
 }
 
 // detachRead removes from the entries of cfg each part that points at a part that its
@@ -225,8 +231,9 @@ func (s *Service[R, W]) checkRead(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *R,
+	keep config.Keep,
 ) error {
-	return s.reads.Check(ctx, snap, framedReads(s.entries(cfg)), nil, nil)
+	return s.reads.Check(ctx, snap, framedReads(s.entries(cfg)), nil, nil, keep)
 }
 
 // checkReadStart checks cfg as checkRead does, and that each message of an entry binds
@@ -236,7 +243,7 @@ func (s *Service[R, W]) checkReadStart(
 	snap gorp.Snapshot,
 	cfg *R,
 ) error {
-	if err := s.checkRead(ctx, snap, cfg); err != nil {
+	if err := s.checkRead(ctx, snap, cfg, nil); err != nil {
 		return err
 	}
 	return s.reads.CheckBound(ctx, snap, framedReads(s.entries(cfg)))
@@ -257,9 +264,15 @@ func (s *Service[R, W]) resolveWrite(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	_ string,
-	cfg *W,
+	stored, cfg *W,
 ) (func(context.Context, gorp.Tx) error, error) {
-	return nil, s.checkWrite(ctx, snap, cfg)
+	keep, err := config.Ratchet(stored, cfg, func(c *W, keep config.Keep) error {
+		return s.checkWrite(ctx, snap, c, keep)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return nil, s.checkWrite(ctx, snap, cfg, keep)
 }
 
 // detachWrite removes from the targets of cfg each part that points at a part that its
@@ -276,8 +289,9 @@ func (s *Service[R, W]) checkWrite(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *W,
+	keep config.Keep,
 ) error {
-	return s.writes.Check(ctx, snap, framedWrites(s.targets(cfg)), nil, nil)
+	return s.writes.Check(ctx, snap, framedWrites(s.targets(cfg)), nil, nil, keep)
 }
 
 // checkWriteStart checks cfg as checkWrite does, and refuses a target of a message with
@@ -287,7 +301,7 @@ func (s *Service[R, W]) checkWriteStart(
 	snap gorp.Snapshot,
 	cfg *W,
 ) error {
-	if err := s.checkWrite(ctx, snap, cfg); err != nil {
+	if err := s.checkWrite(ctx, snap, cfg, nil); err != nil {
 		return err
 	}
 	return s.writes.CheckBound(ctx, snap, framedWrites(s.targets(cfg)))

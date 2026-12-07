@@ -113,7 +113,7 @@ func checkRead(
 		// Only a framed read takes a message that is not JSON.
 		Framed:   format != "json",
 		Messages: []icd.ReadMessage{rm},
-	}}, map[icd.Key]icd.ICD{ic.Key: ic}, nil)
+	}}, map[icd.Key]icd.ICD{ic.Key: ic}, nil, nil)
 }
 
 // checkWrite returns the error of an encoder of the JSON field of c from a channel of

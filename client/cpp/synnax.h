@@ -35,6 +35,7 @@
 #include "client/cpp/ranger/ranger.h"
 #include "client/cpp/secret/secret.h"
 #include "client/cpp/status/status.h"
+#include "client/cpp/tcp/client.h"
 #include "client/cpp/transport.h"
 #include "client/cpp/version/version.h"
 #include "freighter/cpp/grpc/grpc.h"
@@ -231,6 +232,8 @@ public:
     ::synnax::http::Client http;
     /// @brief Clients for managing Modbus servers.
     ::synnax::modbus::Client modbus;
+    /// @brief Clients for managing TCP servers.
+    ::synnax::tcp::Client tcp;
     /// @brief Client for managing statuses.
     status::Client statuses;
     /// @brief Client for reading secrets.
@@ -358,6 +361,12 @@ public:
             .servers = ::synnax::modbus::server::Client(
                 std::move(this->t.modbus_server_create),
                 std::move(this->t.modbus_server_retrieve)
+            ),
+        },
+        tcp{
+            .servers = ::synnax::tcp::server::Client(
+                std::move(this->t.tcp_server_create),
+                std::move(this->t.tcp_server_retrieve)
             ),
         },
         statuses(

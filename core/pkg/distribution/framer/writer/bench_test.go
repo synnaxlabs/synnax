@@ -11,14 +11,18 @@ package writer_test
 
 import (
 	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	xtestutil "github.com/synnaxlabs/x/testutil"
@@ -61,7 +65,7 @@ var paths = []struct {
 
 func BenchmarkWrite(b *testing.B) {
 	for _, path := range paths {
-		for _, channels := range []int{1, 100} {
+		for _, channels := range []int{1, 100, 500} {
 			for _, samples := range []int{1, 1000} {
 				name := fmt.Sprintf(
 					"%s/channels=%d/samples=%d",
@@ -139,11 +143,25 @@ func BenchmarkOpen(b *testing.B) {
 }
 
 // openStored opens a node with an index channel and n data channels on it, all stored,
-// and returns the keys of the index and then of the data channels.
-func openStored(b *testing.B, n int) (testutil.Node, channel.Keys) {
+// on the pointer log when pointerLog is set, and returns the keys of the index and then
+// of the data channels.
+func openStored(b *testing.B, n int, pointerLog bool) (testutil.Node, channel.Keys) {
 	b.Helper()
 	gomega.RegisterTestingT(b)
-	dist := testutil.OpenNode(b.Context())
+	var overrides []distribution.LayerConfig
+	if pointerLog {
+		layer := storagetestutil.OpenLayer(
+			b.Context(),
+			storage.LayerConfig{PointerLogEnabled: new(true)},
+		)
+		b.Cleanup(func() {
+			if err := layer.Close(); err != nil {
+				b.Error(err)
+			}
+		})
+		overrides = append(overrides, distribution.LayerConfig{Storage: layer.Layer})
+	}
+	dist := testutil.OpenNode(b.Context(), overrides...)
 	b.Cleanup(func() {
 		if err := dist.Close(); err != nil {
 			b.Error(err)
@@ -180,27 +198,35 @@ func storedFrame(keys channel.Keys, ts telem.TimeStamp) frame.Frame {
 // BenchmarkWriteStored writes stored channels through the skip predicate. With
 // contended set, a writer with less authority writes the same channels once before each
 // write of the holder, and Cesium skips its every write. The steps are in turn, so the
-// allocations of an op do not move with scheduling.
+// allocations of an op do not move with scheduling. On the pointer log, the writers
+// share the writer of the clock.
 func BenchmarkWriteStored(b *testing.B) {
-	for _, contended := range []bool{false, true} {
-		for _, channels := range []int{1, 100} {
-			name := fmt.Sprintf("channels=%d", channels)
-			if contended {
-				name += "/contended"
+	for _, pointerLog := range []bool{false, true} {
+		for _, contended := range []bool{false, true} {
+			for _, channels := range []int{1, 100, 500} {
+				name := fmt.Sprintf("channels=%d", channels)
+				if contended {
+					name += "/contended"
+				}
+				if pointerLog {
+					name = "pointer_log/" + name
+				}
+				b.Run(name, func(b *testing.B) {
+					benchWriteStored(b, channels, contended, pointerLog)
+				})
 			}
-			b.Run(name, func(b *testing.B) { benchWriteStored(b, channels, contended) })
 		}
 	}
 }
 
-func benchWriteStored(b *testing.B, channels int, contended bool) {
+func benchWriteStored(b *testing.B, channels int, contended, pointerLog bool) {
 	b.Helper()
-	dist, keys := openStored(b, channels)
+	dist, keys := openStored(b, channels, pointerLog)
 	open := func(subject string, auth control.Authority) *writer.Writer {
 		return xtestutil.MustSucceed(dist.Framer.OpenWriter(
 			b.Context(),
 			writer.Config{
-				ControlSubject: control.Subject{Key: subject},
+				ControlSubject: control.Subject{Key: subject, Name: subject},
 				Keys:           keys,
 				Start:          10 * telem.SecondTS,
 				Authorities:    []control.Authority{auth},
@@ -237,5 +263,93 @@ func benchWriteStored(b *testing.B, channels int, contended bool) {
 	}
 	if err := w.Close(); err != nil {
 		b.Fatal(err)
+	}
+}
+
+// BenchmarkTakeover times a takeover of virtual channels, the first write of the new
+// holder, and the return of control. With contended set, the old holder writes in a
+// loop meanwhile, so a takeover can land while its write is in progress, and the new
+// holder's first write then waits for it.
+func BenchmarkTakeover(b *testing.B) {
+	for _, contended := range []bool{false, true} {
+		for _, channels := range []int{1, 100} {
+			name := fmt.Sprintf("channels=%d", channels)
+			if contended {
+				name += "/contended"
+			}
+			b.Run(name, func(b *testing.B) { benchTakeover(b, channels, contended) })
+		}
+	}
+}
+
+// virtualFrame returns a frame of one sample for each channel of keys.
+func virtualFrame(keys channel.Keys) frame.Frame {
+	series := make([]telem.Series, len(keys))
+	for i := range series {
+		series[i] = telem.NewSeries([]int64{int64(i)})
+	}
+	return frame.NewMulti(keys, series)
+}
+
+func benchTakeover(b *testing.B, channels int, contended bool) {
+	b.Helper()
+	dist, keys := openVirtual(b, 0, channels)
+	open := func(subject string, auth control.Authority) *writer.Writer {
+		return xtestutil.MustSucceed(dist.Framer.OpenWriter(
+			b.Context(),
+			writer.Config{
+				ControlSubject: control.Subject{Key: subject, Name: subject},
+				Keys:           keys,
+				Start:          10 * telem.SecondTS,
+				Authorities:    []control.Authority{auth},
+				Sync:           new(true),
+			},
+		))
+	}
+	low, high := open("low", 2), open("high", 1)
+	var (
+		done = make(chan struct{})
+		wg   sync.WaitGroup
+	)
+	if contended {
+		wg.Go(func() {
+			for {
+				select {
+				case <-done:
+					return
+				default:
+				}
+				if _, err := low.Write(virtualFrame(keys)); err != nil {
+					b.Error(err)
+					return
+				}
+			}
+		})
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if err := high.SetAuthority(writer.Config{
+			Authorities: []control.Authority{3},
+		}); err != nil {
+			b.Fatal(err)
+		}
+		authorized, err := high.Write(virtualFrame(keys))
+		if err != nil || !authorized {
+			b.Fatalf("write failed: authorized=%v, err=%v", authorized, err)
+		}
+		if err := high.SetAuthority(writer.Config{
+			Authorities: []control.Authority{1},
+		}); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.StopTimer()
+	close(done)
+	wg.Wait()
+	for _, w := range []*writer.Writer{low, high} {
+		if err := w.Close(); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

@@ -1055,6 +1055,15 @@ describe("TimeStamp", () => {
       for (const text of invalid) expect(TimeStamp.parse(text), text).toBeNull();
     });
 
+    it("should return null for a day that does not exist in text with a zone", () => {
+      const invalid = [
+        "2026-02-29T00:00:00Z",
+        "2026-02-31T12:00:00+02:00",
+        "2026-04-31 10:00Z",
+      ];
+      for (const text of invalid) expect(TimeStamp.parse(text), text).toBeNull();
+    });
+
     describe("in a time zone with daylight saving time", () => {
       let originalTZ: string | undefined;
       beforeEach(() => {

@@ -16,6 +16,11 @@ import { createTestClient, createTestClientWithPolicy } from "@/testutil";
 
 const client = createTestClient();
 
+const createSchematic = async () => {
+  const proj = await client.projects.create({ name: "test" });
+  return await client.schematics.create({ project: proj.key, name: "test" });
+};
+
 describe("schematic", () => {
   describe("access control", () => {
     it("should deny access when no retrieve policy exists", async () => {
@@ -24,13 +29,7 @@ describe("schematic", () => {
         objects: [],
         actions: [],
       });
-      const proj = await client.projects.create({
-        name: "test",
-      });
-      const randomSchematic = await client.schematics.create({
-        project: proj.key,
-        name: "test",
-      });
+      const randomSchematic = await createSchematic();
       await expect(
         userClient.schematics.retrieve(randomSchematic.key),
       ).rejects.toSatisfy(AccessDeniedError.matches);
@@ -42,13 +41,7 @@ describe("schematic", () => {
         objects: [schematic.resourceID("")],
         actions: ["retrieve"],
       });
-      const proj = await client.projects.create({
-        name: "test",
-      });
-      const randomSchematic = await client.schematics.create({
-        project: proj.key,
-        name: "test",
-      });
+      const randomSchematic = await createSchematic();
       const retrieved = await userClient.schematics.retrieve(randomSchematic.key);
       expect(retrieved.key).toBe(randomSchematic.key);
       expect(retrieved.name).toBe(randomSchematic.name);
@@ -93,13 +86,7 @@ describe("schematic", () => {
     });
 
     it("should allow the caller to delete schematics with the correct policy", async () => {
-      const proj = await client.projects.create({
-        name: "test",
-      });
-      const randomSchematic = await client.schematics.create({
-        project: proj.key,
-        name: "test",
-      });
+      const randomSchematic = await createSchematic();
       const userClient = await createTestClientWithPolicy(client, [
         {
           name: "test",
@@ -120,13 +107,7 @@ describe("schematic", () => {
         objects: [schematic.resourceID("")],
         actions: ["delete"],
       });
-      const proj = await client.projects.create({
-        name: "test",
-      });
-      const randomSchematic = await client.schematics.create({
-        project: proj.key,
-        name: "test",
-      });
+      const randomSchematic = await createSchematic();
       await expect(userClient.schematics.delete(randomSchematic.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
       );
@@ -138,13 +119,7 @@ describe("schematic", () => {
         objects: [schematic.resourceID("")],
         actions: [],
       });
-      const proj = await client.projects.create({
-        name: "test",
-      });
-      const randomSchematic = await client.schematics.create({
-        project: proj.key,
-        name: "test",
-      });
+      const randomSchematic = await createSchematic();
       await expect(userClient.schematics.delete(randomSchematic.key)).rejects.toSatisfy(
         AccessDeniedError.matches,
       );

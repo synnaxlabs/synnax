@@ -499,7 +499,7 @@ class TestOPCServerResource:
         )
         security = server.connection.security
         assert isinstance(security, sy.opcua.server.SignSecurity)
-        assert isinstance(security.server_trust, sy.opcua.server.FirstUseServerTrust)
+        assert isinstance(security.server_trust, sy.opcua.server.FirstUseTrust)
 
     @pytest.mark.parametrize(
         "change",

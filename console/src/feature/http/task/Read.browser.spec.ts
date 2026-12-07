@@ -255,6 +255,14 @@ describe("Read", () => {
     expect(within(details).queryByRole("button", { name: "Add endpoint" })).toBeNull();
   });
 
+  it("should focus the tree on a new endpoint", async () => {
+    await renderWithDevice();
+    await addEndpoint();
+    const item = await screen.findByRole("treeitem", { name: /New endpoint/ });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
+    expect(item.getAttribute("aria-selected")).toBe("true");
+  });
+
   it("should make an ICD named after the task for the message of a new endpoint", async () => {
     const { draft } = await renderWithDevice();
     await addEndpoint();
@@ -1645,6 +1653,44 @@ describe("Add data", () => {
         "/temp",
         "/state",
       ]),
+    );
+  });
+
+  it("should add the timestamp of a response whose only value it is", async () => {
+    const ep = await createEndpoint({ key: "ep1", path: "/status" });
+    const icdKey = ep.icd;
+    assertDefined(icdKey, "the endpoint reads no ICD");
+    const { scan, draft } = await renderScanned([ep]);
+    const [time] = RESPONSE.shapes[0].fields;
+    const { dialog } = await openAddData(scan, "/status", {
+      data: {
+        samples: [
+          { format: "json", payload: `{"time": ${time.sample}}`, truncated: false },
+        ],
+        shapes: [{ ...RESPONSE.shapes[0], fields: [time] }],
+      },
+    });
+    fireEvent.click(await dialog.findByRole("checkbox", { name: "Record /time" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    await waitFor(async () => {
+      const fields = await retrieveFields(icdKey);
+      expect(fields).toMatchObject([{ pointer: "/time", type: "timestamp" }]);
+      const [{ messages }] = await retrieveEndpoints(draft.key);
+      expect(messages[0].index).toBe(fields[0].key);
+    });
+  });
+
+  it("should add nothing when the user clears the last picked value", async () => {
+    const { scan } = await renderScanned([
+      await createEndpoint({ key: "ep1", path: "/status" }),
+    ]);
+    const { dialog } = await openAddData(scan, "/status");
+    const temp = await dialog.findByRole("checkbox", { name: "Record /temp" });
+    fireEvent.click(temp);
+    await waitFor(() => expect(temp).toBeChecked());
+    fireEvent.click(temp);
+    await waitFor(() =>
+      expect(dialog.getByRole("button", { name: "Add fields" })).toBeDisabled(),
     );
   });
 

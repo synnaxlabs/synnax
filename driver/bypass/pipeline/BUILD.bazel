@@ -61,3 +61,18 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "factory_test",
+    srcs = ["factory_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        "//client/cpp/testutil",
+        "//driver/bypass",
+        "//driver/bypass/pipeline",
+        "//driver/control",
+        "//driver/task",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)

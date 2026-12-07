@@ -603,4 +603,20 @@ describe("arc", () => {
         .toEqual(deployed.configHash);
     });
   });
+
+  describe("cache", () => {
+    it("should report a Arc that another client deletes", async () => {
+      const created = await client.arcs.create(
+        newTextArc(`deleted-arc-${id.create()}`),
+      );
+      const other = createTestClient();
+      await other.arcs.retrieve({ key: created.key });
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.arcs.onDelete((key) => deleted.push(key));
+      await client.arcs.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
+    });
+  });
 });

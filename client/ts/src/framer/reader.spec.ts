@@ -18,7 +18,6 @@ const client = createTestClient();
 
 const delimiter = "\n";
 
-/** Helper to collect stream into a string */
 const streamToString = async (stream: ReadableStream<Uint8Array>): Promise<string> => {
   const reader = stream.getReader();
   const chunks: Uint8Array[] = [];

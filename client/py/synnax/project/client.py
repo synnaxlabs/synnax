@@ -25,7 +25,7 @@ from synnax.project.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.fs import FilePath
 from x.lists import normalize
@@ -37,16 +37,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     projects: list[Project]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
 
 
 class _ExportRequest(BaseModel):
@@ -121,7 +111,7 @@ class Client:
         :param keys: A single project key or a list of keys to delete.
         """
         self._client.send(
-            "/project/delete", _DeleteRequest(keys=normalize(keys)), Empty
+            "/project/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )
 
     def rename(self, key: Key, name: str) -> None:
@@ -131,7 +121,7 @@ class Client:
         :param name: The new name for the project.
         """
         action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = _DispatchRequest(key=key, actions=[action])
+        req = DispatchRequest[Key, actions_gen.Action](key=key, actions=[action])
         self._client.send("/project/dispatch", req, Empty)
 
     def export(

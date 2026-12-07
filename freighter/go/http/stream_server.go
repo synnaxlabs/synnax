@@ -47,9 +47,9 @@ type additionalCodec struct {
 // stateful codecs whose state lives for the duration of a single WebSocket connection;
 // per-request construction is supported.
 type streamServerOptions struct {
-	// additionalCodecs are codecs registered alongside the defaults. They are matched
-	// by content type before the default registry, with a fresh codec instance
-	// constructed per request via the registered factory.
+	// additionalCodecs are the codecs the server can negotiate, matched by content type
+	// in order. JSON is registered first. Each connection gets a fresh codec from the
+	// registered factory.
 	additionalCodecs []additionalCodec
 }
 

@@ -281,7 +281,7 @@ var _ = Describe("PipeToLogger", func() {
 		Expect(entries).To(HaveLen(1))
 		Expect(entries[0]).To(And(
 			HaveKeyWithValue("L", "WARN"),
-			HaveKeyWithValue("M", "received empty log line from driver"),
+			HaveKeyWithValue("M", "received empty log line from the Driver"),
 			Not(HaveKey("caller")),
 		))
 	})

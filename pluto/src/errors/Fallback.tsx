@@ -32,7 +32,7 @@ export interface FallbackProps extends PropsWithChildren {
   componentStack?: string | null;
   /** Function to reset the error boundary and retry rendering. */
   resetErrorBoundary: () => void;
-  /** Whether to show the Synnax logo above the error details. Defaults to false. */
+  /** Not read. The fallback always shows the Synnax logo. */
   showLogo?: boolean;
   /** Extra information to copying to the clipboard when the user clicks the "Copy"
    * button. */
@@ -56,14 +56,13 @@ const causeChain = (err: Error): string[] =>
 
 /**
  * Default error fallback component. Can be used standalone or with ErrorBoundary.
- * Supports both compact (for mosaic leafs) and full (for page overlays) variants.
  *
  * @example
  * // With default retry button
  * <Fallback error={error} resetErrorBoundary={reset} />
  * @example
  * // With custom actions
- * <Fallback error={error} resetErrorBoundary={reset} icon={<Logo.Logo />}>
+ * <Fallback error={error} resetErrorBoundary={reset}>
  *   <Button onClick={reset}>Try again</Button>
  *   <Button onClick={clear}>Clear storage</Button>
  * </Fallback>

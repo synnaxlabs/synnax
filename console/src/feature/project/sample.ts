@@ -215,7 +215,7 @@ const deploy = async (client: Synnax, key: arc.Key): Promise<void> => {
     integrations: "arc",
     embedded: true,
   });
-  if (racks.length === 0) throw new NotFoundError("No rack can run Arc programs");
+  if (racks.length === 0) throw new NotFoundError("No Driver can run Arc programs");
   const task = await client.arcs.updateTask(key, { rack: racks[0].key });
   if (task == null) throw new UnexpectedError(`Arc ${key} has no task`);
   // A start leaves a running Arc alone, so the stop resets its stage and state. The

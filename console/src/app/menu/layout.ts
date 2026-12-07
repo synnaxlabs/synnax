@@ -10,6 +10,7 @@
 import { Diagram, Panel as PPanel } from "@synnaxlabs/pluto";
 import type { PredefinedMenuItemOptions } from "@tauri-apps/api/menu";
 
+import { Settings } from "@/app/settings";
 import { Toolbars } from "@/app/toolbars";
 import { Command } from "@/feature/command";
 import { Panel } from "@/feature/panel";
@@ -44,7 +45,7 @@ export const LAYOUT: Submenu[] = [
     items: [
       { native: { About: null } },
       SEPARATOR,
-      "open_settings",
+      "settings_open",
       SEPARATOR,
       { native: "Services" },
       SEPARATOR,
@@ -59,7 +60,7 @@ export const LAYOUT: Submenu[] = [
     name: "File",
     items: [
       PPanel.CREATE_TAB_COMMAND,
-      "import",
+      "component_import",
       SEPARATOR,
       "project_create",
       "project_import",
@@ -96,7 +97,7 @@ export const LAYOUT: Submenu[] = [
       Diagram.ZOOM_COMMANDS.selection,
       Diagram.ZOOM_COMMANDS.actual,
       SEPARATOR,
-      "select_color_theme",
+      "theme_select",
       SEPARATOR,
       { native: "Fullscreen" },
     ],
@@ -121,12 +122,12 @@ export const LAYOUT: Submenu[] = [
     name: "Help",
     role: "help",
     items: [
-      "read_the_docs",
+      "docs_read",
       Command.SHEET_COMMAND,
-      "open_keyboard_settings",
+      Settings.OPEN_KEYBOARD_COMMAND,
       SEPARATOR,
-      "open_version_info",
-      "open_license_info",
+      "version_info_show",
+      "license_info_show",
     ],
   },
 ];

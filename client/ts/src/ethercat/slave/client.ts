@@ -137,7 +137,9 @@ export class Client extends query.Retriever<
     const single = cache.queries<RetrieveSingleParams, Slave, Key, Slave>({
       name: "ethercat.slave",
       table: composed,
-      fetch: async (q) => [(await this.fetchSingle(q)).key],
+      fetch: async (q) => [
+        (await util.retrieveSingleWithStatus(this.store, "EtherCAT slave", q)).key,
+      ],
       compose: (records, q) =>
         q.includeStatus === true ? records[0] : stripStatus(records[0]),
       keyOf: (q) => q.key,
@@ -247,16 +249,12 @@ export class Client extends query.Retriever<
 
   /** Subscribes to every slave set delivered to the cache. Statuses excluded. */
   onSet(handler: (slave: Stored) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
-    });
+    return util.onSet(this.store, (value) => handler(value));
   }
 
   /** Subscribes to every slave delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private compose(cached: Stored, includeStatus: boolean): Slave {
@@ -268,36 +266,17 @@ export class Client extends query.Retriever<
   private async fetchThrough(
     req: RetrieveParams | OneParams | FilterParams,
   ): Promise<Slave[]> {
-    const { store: statuses } = this.cfg.statuses;
-    return await this.store.track(
-      async (since) =>
-        await statuses.track(async (statusSince) => {
-          const { slaves, seq } = await this.cfg.unary.send(
-            "/ethercat/slave/retrieve",
-            req,
-            retrieveParamsZ,
-            retrieveResponseZ,
-          );
-          this.store.ingest(slaves.map(stripStatus), { since, seq });
-          slaves.forEach(({ status: st }) => {
-            if (st != null) statuses.ingest(st, { since: statusSince });
-          });
-          return slaves;
-        }),
+    return await util.fetchWithStatuses(
+      { store: this.store, statuses: this.cfg.statuses.store, strip: stripStatus },
+      async () => {
+        const { slaves, seq } = await this.cfg.unary.send(
+          "/ethercat/slave/retrieve",
+          req,
+          retrieveParamsZ,
+          retrieveResponseZ,
+        );
+        return { records: slaves, seq };
+      },
     );
-  }
-
-  private async fetchSingle(q: RetrieveSingleParams): Promise<Stored> {
-    // The refresh covers a cached slave whose status has not synced.
-    const slaves = await this.store.retrieve([q.key], {
-      refresh: q.includeStatus === true,
-    });
-    util.checkForMultipleOrNoResults(
-      "EtherCAT slave",
-      { where: { key: { eq: q.key } } },
-      slaves,
-      true,
-    );
-    return slaves[0];
   }
 }

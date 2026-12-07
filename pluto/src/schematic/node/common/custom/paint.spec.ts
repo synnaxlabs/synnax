@@ -377,7 +377,7 @@ describe("Custom.usePaints", () => {
       });
 
     it("should band an entry fill on a built-in drawing", async () => {
-      expect(await renderPaints(createEntryFillSpec(), 1, { builtIn: true })).toEqual([
+      expect(await renderPaints(createEntryFillSpec(), 1, { builtin: true })).toEqual([
         {
           selectors: [".body"],
           stroke: BANDED_WHITE,
@@ -417,14 +417,14 @@ describe("Custom.usePaints", () => {
       });
 
     it("should draw the node color for an entry with no color on a built-in drawing", async () => {
-      const options = { builtIn: true, nodeColor: NODE };
+      const options = { builtin: true, nodeColor: NODE };
       expect(await renderPaints(createNoColorSpec(), 0, options)).toEqual([
         { selectors: [".body"], fill: BANDED_NODE },
       ]);
     });
 
     it("should draw the theme gray for an entry with no color on a built-in drawing", async () => {
-      expect(await renderPaints(createNoColorSpec(), 0, { builtIn: true })).toEqual([
+      expect(await renderPaints(createNoColorSpec(), 0, { builtin: true })).toEqual([
         { selectors: [".body"], fill: theme.legible(LIGHT.colors.gray.l11, LIGHT) },
       ]);
     });
@@ -446,11 +446,11 @@ describe("Custom.usePaints", () => {
       [false, color.construct(NODE)],
     ])(
       "should band a node fill only on a built-in drawing: %s",
-      async (builtIn, fill) => {
+      async (builtin, fill) => {
         const spec = createSpec({
           looks: [{ key: "fill", part: "body", fill: { type: "node" } }],
         });
-        expect(await renderPaints(spec, 0, { builtIn, nodeColor: NODE })).toEqual([
+        expect(await renderPaints(spec, 0, { builtin, nodeColor: NODE })).toEqual([
           { selectors: [".body"], fill },
         ]);
       },
@@ -467,7 +467,7 @@ describe("Custom.usePaints", () => {
           },
         ],
       });
-      const options = { builtIn: true, nodeColor: "#ffffff" };
+      const options = { builtin: true, nodeColor: "#ffffff" };
       expect(await renderPaints(spec, 0, options)).toEqual([
         { selectors: [".body"], stroke: color.construct("#ffffffe6") },
       ]);

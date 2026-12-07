@@ -10,7 +10,6 @@
 package writer
 
 import (
-	"cmp"
 	"context"
 	"slices"
 	"sync"
@@ -23,15 +22,23 @@ import (
 	"go.uber.org/zap"
 )
 
-// clockEntry is the Cesium writer of one live clock, which the session that holds the
+// clockEntry orders the calls of the sessions on one live clock against the transfers
+// of its control. A transfer takes mu to write. A call through the entry's writer, and
+// an end of domain, hold mu to read across the call. A write or commit through an own
+// writer holds it only to read control of its channels, so no transfer waits for its
+// Cesium call. Each call thus reads control of its channels on the clock at one state,
+// and a session that is refused does not wait for the holder. On the pointer log, the
+// entry also holds the Cesium writer of the clock, which the session that holds the
 // clock's control writes through. Each transfer of the clock hands the writer to the
 // new holder as one event, under mu. A transfer drops the uncommitted samples of the
 // old holder with a warning, and the next commit or end of domain of the old holder
-// reports a refusal. A transfer takes mu to write, and a call of a session takes it to
-// read, so a session that is refused does not wait for the holder.
+// reports a refusal.
 //
 // Lock order: mu, then a Cesium claim, then a gate region. The skip predicate of a
 // session never takes mu, and no path takes mu while it holds a claim or a region lock.
+// An open and an end of domain also take controls.mu, and then a controller, under mu.
+// A write waits for the writes that lost control to it only while it holds none of
+// these locks.
 type clockEntry struct {
 	mu    sync.RWMutex
 	clock cesium.ChannelKey
@@ -172,9 +179,9 @@ func (e *clockEntry) leave(m *clockMember) error {
 }
 
 // clockWriter is the handle of a session on the Cesium writer of one clock: its own, or
-// the writer of the clock's entry, which only the holder of the clock writes through.
-// On the pointer log, a session that holds a gate on the clock and keeps its own writer
-// still follows the entry, since its transfers move the shared writer.
+// the writer of the clock's entry, which only the holder of the clock writes through. A
+// session that holds gates follows the entry even with its own writer: it reads control
+// under the entry's lock, and on the pointer log its transfers move the shared writer.
 type clockWriter struct {
 	clock  cesium.ChannelKey
 	own    *cesium.Writer
@@ -182,6 +189,11 @@ type clockWriter struct {
 	member *clockMember
 	// shares is true when the session writes through the entry's writer.
 	shares bool
+	// lacked holds the keys of member that the session lacked control of when the
+	// running call read control.
+	lacked []cesium.ChannelKey
+	// skipLacked reports from lacked. It is nil unless the handle follows an entry.
+	skipLacked func(cesium.ChannelKey) bool
 }
 
 // held returns the writer that the session may use, or nil when another session holds
@@ -213,13 +225,64 @@ func (c *clockWriter) unlock() {
 	}
 }
 
+// readControl returns the skip of a Cesium call. For a handle that follows an entry, it
+// reads skip for each key of the session on the clock under the entry's read lock, and
+// returns skipLacked, which reports what it read. Otherwise it returns skip.
+func (c *clockWriter) readControl(
+	skip func(cesium.ChannelKey) bool,
+) func(cesium.ChannelKey) bool {
+	if c.skipLacked == nil {
+		return skip
+	}
+	c.entry.mu.RLock()
+	defer c.entry.mu.RUnlock()
+	c.lacked = c.lacked[:0]
+	for _, key := range c.member.keys {
+		if skip(key) {
+			c.lacked = append(c.lacked, key)
+		}
+	}
+	return c.skipLacked
+}
+
+// lackedAtRead reports whether the session lacked control of key when the running call
+// read control.
+func (c *clockWriter) lackedAtRead(key cesium.ChannelKey) bool {
+	return slices.Contains(c.lacked, key)
+}
+
+// readWrite reads control for a write of the clock, as readControl does. A handle that
+// follows an entry then waits with drain, with no lock held, and reads the whole clock
+// again when drain dropped one of its channels.
+func (c *clockWriter) readWrite(
+	ctx context.Context,
+	skip func(cesium.ChannelKey) bool,
+	drain func(context.Context, []cesium.ChannelKey) (bool, error),
+) (func(cesium.ChannelKey) bool, error) {
+	for {
+		read := c.readControl(skip)
+		if c.skipLacked == nil {
+			return read, nil
+		}
+		again, err := drain(ctx, c.member.keys)
+		if err != nil || !again {
+			return read, err
+		}
+	}
+}
+
 // Write writes fr through the writer of the clock, and leaves out the keys of the clock
-// when the session does not hold it.
+// when the session does not hold it. It reads control and waits as readWrite does.
 func (c *clockWriter) Write(
 	ctx context.Context,
 	fr cesium.Frame,
 	skip func(cesium.ChannelKey) bool,
+	drain func(context.Context, []cesium.ChannelKey) (bool, error),
 ) (cesium.Frame, bool, error) {
+	skip, err := c.readWrite(ctx, skip, drain)
+	if err != nil {
+		return fr, false, err
+	}
 	c.lock()
 	defer c.unlock()
 	w, err := c.held()
@@ -262,8 +325,17 @@ func (c *clockWriter) Commit(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
 ) (telem.TimeStamp, bool, error) {
+	skip = c.readControl(skip)
 	c.lock()
 	defer c.unlock()
+	return c.commitLocked(ctx, skip)
+}
+
+// commitLocked is Commit for a caller that holds the entry's lock for a shared writer.
+func (c *clockWriter) commitLocked(
+	ctx context.Context,
+	skip func(cesium.ChannelKey) bool,
+) (telem.TimeStamp, bool, error) {
 	w, err := c.held()
 	switch {
 	case err != nil:
@@ -316,32 +388,50 @@ func (c *clockWriter) Sync() error {
 	return w.Sync()
 }
 
-// EndDomain commits the writer of the clock and ends its domain when the session holds
-// it, as cesium.Writer.EndDomain does. It returns true when the clock keeps its domain:
-// for skip, when the session does not hold the clock, or once after a handoff dropped
-// samples of the session.
+// EndDomain ends the domain of the clock as cesium.Writer.EndDomain does, when decide
+// reports that the session writes the clock's index and does not refuse the end. It
+// commits the clock when decide refuses the end. The decision and the call run under
+// one hold of the entry's read lock, so no transfer on the clock lands between them.
+// EndDomain returns false when decide refuses the end, or when the clock keeps its
+// domain: for skip, when the session does not hold the clock, or once after a handoff
+// dropped samples of the session.
 func (c *clockWriter) EndDomain(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
+	decide func(cesium.ChannelKey) (writes, refused bool),
 ) (bool, error) {
-	c.lock()
-	defer c.unlock()
+	if c.entry != nil {
+		c.entry.mu.RLock()
+		defer c.entry.mu.RUnlock()
+	}
+	writes, refused := decide(c.clock)
+	if !writes {
+		return true, nil
+	}
+	if refused {
+		_, _, err := c.commitLocked(ctx, skip)
+		return false, err
+	}
 	w, err := c.held()
 	switch {
 	case err != nil:
 		return false, err
 	case w == nil || c.takeDropped():
-		return true, nil
+		return false, nil
 	case c.own == nil:
 		if _, skipped, err := c.commit(ctx, w, skip); err != nil || skipped {
-			return skipped, err
+			return false, err
 		}
 	}
-	return w.EndDomain(ctx, skip)
+	kept, err := w.EndDomain(ctx, skip)
+	if err != nil {
+		return false, err
+	}
+	return !kept, nil
 }
 
-// lockEntries locks the entries of ws in rising order of clock, and returns the
-// function that unlocks them.
+// lockEntries locks the entries of ws, which clockWriters returns in rising order of
+// clock, and returns the function that unlocks them.
 func lockEntries(ws []*clockWriter) func() {
 	entries := make([]*clockEntry, 0, len(ws))
 	for _, c := range ws {
@@ -349,9 +439,6 @@ func lockEntries(ws []*clockWriter) func() {
 			entries = append(entries, c.entry)
 		}
 	}
-	slices.SortFunc(entries, func(a, b *clockEntry) int {
-		return cmp.Compare(a.clock, b.clock)
-	})
 	for _, e := range entries {
 		e.mu.Lock()
 	}

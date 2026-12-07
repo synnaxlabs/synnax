@@ -66,7 +66,7 @@ TEST(FromServer, SignPinned) {
     srv::SignSecurity security;
     security.policy = srv::SECURITY_POLICY_BASIC_256_SHA_256;
     security.client_certificate = client;
-    security.server_trust = srv::PinnedServerTrust{.certificate = pinned};
+    security.server_trust = srv::PinnedTrust{.certificate = pinned};
     const srv::Connection conn{.endpoint = "opc.tcp://plc:4840", .security = security};
     const auto cfg = from_server(conn);
     ASSERT_EQ(cfg.security_mode, "Sign");
@@ -94,7 +94,7 @@ TEST(FromServer, SignAndEncryptFirstUse) {
 TEST(FromServer, ValidationDisabled) {
     srv::SignSecurity security;
     security.policy = srv::SECURITY_POLICY_BASIC_256_SHA_256;
-    security.server_trust = srv::ValidationDisabledServerTrust{};
+    security.server_trust = srv::ValidationDisabledTrust{};
     const srv::Connection conn{.endpoint = "opc.tcp://plc:4840", .security = security};
     const auto cfg = from_server(conn);
     ASSERT_TRUE(cfg.certificate_validation_disabled);

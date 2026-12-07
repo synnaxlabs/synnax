@@ -194,6 +194,7 @@ func (s *session) write(
 	ctx context.Context,
 	fr frame.Frame,
 ) (authorized bool, err error) {
+	defer s.gates.end()
 	fr, leased := s.split(fr)
 	leased, leasedRefused := s.gates.exclude(leased)
 	st := fr.ToStorage()
@@ -206,7 +207,8 @@ func (s *session) write(
 	// commit session, an own writer commits in its write, and a shared one here.
 	for _, w := range s.ws {
 		var clockRefused bool
-		if st, clockRefused, err = w.Write(ctx, st, s.lacks); err != nil {
+		st, clockRefused, err = w.Write(ctx, st, s.gates.skipWrite, s.gates.drain)
+		if err != nil {
 			return false, s.fail(err)
 		}
 		if s.autoCommit && w.shares {
@@ -223,7 +225,12 @@ func (s *session) write(
 			return false, err
 		}
 	}
-	refused = refused || leasedRefused
+	// The writes that lost control to this one send first. The leased virtual channels
+	// wait here, and each clock waited before its call.
+	if _, err = s.gates.drain(ctx, nil); err != nil {
+		return false, err
+	}
+	refused = refused || leasedRefused || len(s.gates.dropped) > 0
 	s.writeRefused = s.writeRefused || refused
 	return !refused, s.relay(ctx, st, leased)
 }
@@ -275,23 +282,18 @@ func (s *session) commit(ctx context.Context) (telem.TimeStamp, bool, error) {
 // clock, or when a clock keeps its domain because the session lacks control of one of
 // its channels.
 func (s *session) endDomain(ctx context.Context, indexes channel.Keys) (bool, error) {
-	ended, refused := s.gates.endDomain(indexes)
-	kept := false
+	authorized := true
 	for _, w := range s.ws {
-		switch {
-		case slices.Contains(refused, w.clock):
-			if _, _, err := w.Commit(ctx, s.lacks); err != nil {
-				return false, s.fail(err)
-			}
-		case slices.Contains(ended, w.clock):
-			clockKept, err := w.EndDomain(ctx, s.lacks)
-			if err != nil {
-				return false, s.fail(err)
-			}
-			kept = kept || clockKept
+		if !slices.Contains(indexes, channel.Key(w.clock)) {
+			continue
 		}
+		ended, err := w.EndDomain(ctx, s.lacks, s.gates.endsDomain)
+		if err != nil {
+			return false, s.fail(err)
+		}
+		authorized = authorized && ended
 	}
-	return len(refused) == 0 && !kept, nil
+	return authorized, nil
 }
 
 // fail names the holder in a refusal of err for a time range that another writer holds.
@@ -332,6 +334,7 @@ func (s *session) relay(
 			fr = fr.Append(key, series)
 		}
 	}
+	fr = s.gates.discard(fr)
 	return sendWrite(ctx, s.writes, s.relayStopped, relay.Response{
 		Frame: fr,
 		Group: s.group,

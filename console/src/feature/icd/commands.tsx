@@ -16,7 +16,7 @@ import { useImportNew } from "@/feature/icd/useImport";
 import { Command } from "@/platform/command";
 
 const CreateCommand = Command.create({
-  key: "create_icd",
+  key: "icd_create",
   name: "Create ICD",
   icon: <ICD.CreateIcon />,
   useVisible: () => Access.useCreateGranted(icd.TYPE_RESOURCE_ID),
@@ -31,7 +31,7 @@ const useImportVisible = (): boolean => {
 };
 
 const ImportCommand = Command.create({
-  key: "import_icd",
+  key: "icd_import",
   name: "Import ICD",
   icon: <Icon.Import />,
   useVisible: useImportVisible,

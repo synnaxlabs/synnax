@@ -339,4 +339,14 @@ describe("Toolbar", () => {
       expect(screen.queryByLabelText("Change symbol")).toBeNull();
     });
   });
+
+  describe("naming a selected symbol", () => {
+    it("should give a selected symbol with no label no name", async () => {
+      const { schematic: created } = await renderSelected({
+        n1: createValveNode({ label: { label: "" } }),
+      });
+      await screen.findByText(created.name);
+      expect(document.querySelectorAll(".lyra-breadcrumb__segment")).toHaveLength(1);
+    });
+  });
 });

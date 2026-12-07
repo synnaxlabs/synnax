@@ -21,7 +21,6 @@ import (
 	"github.com/synnaxlabs/arc/compiler/resolve"
 	. "github.com/synnaxlabs/arc/compiler/testutil"
 	. "github.com/synnaxlabs/arc/compiler/wasm"
-	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
@@ -710,16 +709,7 @@ var _ = Describe("Identifier Compilation", func() {
 				ctx := NewContext(bCtx)
 				ctx.Resolver.RegisterLocal("getVal", 5)
 
-				funcType := types.Function(types.FunctionProperties{
-					Outputs: types.Params{
-						{Name: ir.DefaultOutputParam, Type: types.I64()},
-					},
-				})
-				MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-					Name: "getVal",
-					Kind: symbol.KindFunction,
-					Type: funcType,
-				}))
+				MustSucceed(ctx.Scope.Add(ctx, funcSymbol("getVal", types.I64())))
 
 				byteCode, exprType := compileWithCtx(ctx, "getVal()")
 				Expect(byteCode).To(MatchOpcodes(OpCall, uint32(5)))
@@ -731,18 +721,12 @@ var _ = Describe("Identifier Compilation", func() {
 			ctx := NewContext(bCtx)
 			ctx.Resolver.RegisterLocal("add", 3)
 
-			funcType := types.Function(types.FunctionProperties{
-				Inputs: types.Params{
-					{Name: "a", Type: types.I64()},
-					{Name: "b", Type: types.I64()},
-				},
-				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.I64()}},
-			})
-			MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-				Name: "add",
-				Kind: symbol.KindFunction,
-				Type: funcType,
-			}))
+			MustSucceed(ctx.Scope.Add(ctx, funcSymbol(
+				"add",
+				types.I64(),
+				types.Param{Name: "a", Type: types.I64()},
+				types.Param{Name: "b", Type: types.I64()},
+			)))
 
 			byteCode, exprType := compileWithCtx(ctx, "add(10, 32)")
 			Expect(byteCode).To(MatchOpcodes(
@@ -758,33 +742,12 @@ var _ = Describe("Identifier Compilation", func() {
 			ctx.Resolver.RegisterLocal("inner", 2)
 			ctx.Resolver.RegisterLocal("outer", 3)
 
-			innerType := types.Function(types.FunctionProperties{
-				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.I64()}},
-			})
-			outerType := types.Function(types.FunctionProperties{
-				Inputs:  types.Params{{Name: "x", Type: types.I64()}},
-				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.I64()}},
-			})
-			MustSucceed(
-				ctx.Scope.Add(
-					ctx,
-					symbol.Symbol{
-						Name: "inner",
-						Kind: symbol.KindFunction,
-						Type: innerType,
-					},
-				),
-			)
-			MustSucceed(
-				ctx.Scope.Add(
-					ctx,
-					symbol.Symbol{
-						Name: "outer",
-						Kind: symbol.KindFunction,
-						Type: outerType,
-					},
-				),
-			)
+			MustSucceed(ctx.Scope.Add(ctx, funcSymbol("inner", types.I64())))
+			MustSucceed(ctx.Scope.Add(ctx, funcSymbol(
+				"outer",
+				types.I64(),
+				types.Param{Name: "x", Type: types.I64()},
+			)))
 
 			byteCode, exprType := compileWithCtx(ctx, "outer(inner())")
 			Expect(byteCode).To(MatchOpcodes(
@@ -798,14 +761,7 @@ var _ = Describe("Identifier Compilation", func() {
 			ctx := NewContext(bCtx)
 			ctx.Resolver.RegisterLocal("getValue", 7)
 
-			funcType := types.Function(types.FunctionProperties{
-				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.I64()}},
-			})
-			MustSucceed(ctx.Scope.Add(ctx, symbol.Symbol{
-				Name: "getValue",
-				Kind: symbol.KindFunction,
-				Type: funcType,
-			}))
+			MustSucceed(ctx.Scope.Add(ctx, funcSymbol("getValue", types.I64())))
 
 			byteCode, exprType := compileWithCtx(ctx, "getValue() + 5")
 			Expect(byteCode).To(MatchOpcodes(

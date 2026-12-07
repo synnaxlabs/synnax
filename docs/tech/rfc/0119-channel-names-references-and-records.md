@@ -157,15 +157,15 @@ Channel struct {
   name at the root, or creates it, and adds the key to a set on the channel service
   (precedent: `core/pkg/service/task/service.go:231-250`). The delete and rename guards
   (`writer.go:979`, `:1027`), a new guard that refuses a move of a built-in, Arc
-  (`resolver.go:44`, `:82`), the `Hidden` hook (`resource.go:26`), and the `built_in`
+  (`resolver.go:44`, `:82`), the `Hidden` hook (`resource.go:26`), and the `builtin`
   filter line read the set. No route serves it: the filter line is the one way to ask.
-  The line becomes a typed line of an operator type, `built_in filter.Bool`, which
-  Oracle generates like a bare line in every client, so a caller writes `built_in=False`
-  or `{eq: false}`. Built-in is the one word in every layer: `built_in` on the wire and
-  in Python, `builtIn` in TypeScript, and `BuiltIn` in Go. The create parameter
-  `internal` goes from both clients. The TypeScript client keeps the set privately for
-  its cache, filled by one retrieve with `builtIn` true per epoch. `Declare` takes the
-  key out of the set that the license check counts (`service.go:119-121`).
+  The line becomes a typed line of an operator type, `builtin filter.Bool`, which Oracle
+  generates like a bare line in every client, so a caller writes `builtin=False` or
+  `{eq: false}`. Built-in is the one word in every layer: `builtin` on the wire and in
+  Python and TypeScript, and `Builtin` in Go. The create parameter `internal` goes from
+  both clients. The TypeScript client keeps the set privately for its cache, filled by
+  one retrieve with `builtin` true per epoch. `Declare` takes the key out of the set
+  that the license check counts (`service.go:119-121`).
 - **Name clash with a built-in**: `Declare` adopts a channel at the root with the same
   name, `data_type`, and `virtual`, unless a calculation computes it. Any other holder
   of the name is a user channel: `Declare` renames it with the first free suffix, writes
@@ -740,16 +740,20 @@ or without the flag.
   choices for each, and the default. Key holders that need no change and offer no choice
   are one `kept` count, not entries.
 - **Effects**: One closed list holds every effect and every choice, in words that fit
-  any record. `restrict`, `cascade`, `detach`, `rename`, `drop`, and `update_text` are
-  effects only. `cancel`, which cancels the whole action, is a choice only. `delete`,
+  any record. `restrict`, `cascade`, `detach`, `rename`, and `update_text` are effects
+  only. `cancel`, which cancels the whole action, is a choice only. `delete`, `drop`,
   `retarget`, and `keep` are both. A plan checks the words that each kind of entry
   allows. A restrict holder offers `cancel` (default) or `delete`, and `delete` only
-  when its type has a `Deleter`. So a device holder offers only `cancel`, and a delete
-  of a channel that a device binds is refused, as on `main`. A `delete` pick on a record
-  with no entry that offers it fails as an invalid choice (Routes, below). A heal link
-  offers `retarget` (default) or `keep`. A text holder gets `update_text`, or `keep`
-  when it has only notes, with no choice (§4.5). Each entry names its record by resource
-  ID. A tombstone entry uses the dead channel's ID and carries its path.
+  when its type has a `Deleter`. A task holder also offers `drop`: the task stays, and
+  each entry of its config that holds a deleted record goes, with no field reset to
+  zero. A running task that a pick deletes or drops from stops first and stays stopped.
+  The Core names the types whose holders offer `drop` (only a task), and an entry offers
+  it only when each of its links can drop. So a device holder offers only `cancel`, and
+  a delete of a channel that a device binds is refused, as on `main`. A `delete` pick on
+  a record with no entry that offers it fails as an invalid choice (Routes, below). A
+  heal link offers `retarget` (default) or `keep`. A text holder gets `update_text`, or
+  `keep` when it has only notes, with no choice (§4.5). Each entry names its record by
+  resource ID. A tombstone entry uses the dead channel's ID and carries its path.
 - **Policies**: Each pair of a Gorp table and a reference with a channel link maps to
   exactly one policy: `retarget`, `keep`, or a text holder. The wiring site gives
   `channel/tree` the map and injects the two text holders, Arc and calculation. The
@@ -835,12 +839,13 @@ or without the flag.
   holder written since the plan's lex, and one that gains an entry changes the plan. A
   changed plan fails with `impact.PlanChangedError`, which carries the new plan. One
   action commits in one transaction.
-- **Defaults**: A delete: a task holder `cancel`s (default) or is deleted too, a
-  schematic symbol or table cell keeps the dead key and shows "deleted channel", and a
-  line plot or log keeps it too from Phase 33 (it detaches before). A rename or a move:
-  the text pass (§4.5). A create, rename, or move onto a tombstone's path: the heal
-  (§4.12). A rename onto a taken path fails, and so does a request whose renames chain
-  or swap names, as on `main` (`core/pkg/service/channel/writer.go:1317`).
+- **Defaults**: A delete: a task holder `cancel`s (default), drops the deleted channels
+  from its config, or is deleted too, a schematic symbol or table cell keeps the dead
+  key and shows "deleted channel", and a line plot or log keeps it too from Phase 33 (it
+  detaches before). A rename or a move: the text pass (§4.5). A create, rename, or move
+  onto a tombstone's path: the heal (§4.12). A rename onto a taken path fails, and so
+  does a request whose renames chain or swap names, as on `main`
+  (`core/pkg/service/channel/writer.go:1317`).
 
 ### 4.12 Tombstones and heals
 
