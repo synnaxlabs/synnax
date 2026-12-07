@@ -219,9 +219,52 @@ jobs:
       updater_channel: ${{ inputs.prerelease && 'next' || 'stable' }}
     secrets: inherit
 
+  # The builds run many npm, Cargo, and Bazel build scripts, so they never get the
+  # updater key. Only this job reads it, from the release-signing environment, and it
+  # builds nothing. A bundle signature carries the app version, which the updater
+  # compares with the manifest.
+  sign-console:
+    name: Sign Console bundles
+    needs: [resolve, build-console]
+    environment: release-signing
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ needs.resolve.outputs.console_tag }}
+      VERSION: ${{ needs.resolve.outputs.console_version }}
+    steps:
+      - name: Download updater bundles
+        run: |
+          APP_VERSION="${VERSION/-rc./-}"
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          gh release download "$TAG" --dir files --pattern Synnax.app.tar.gz \
+            --pattern "Synnax_${APP_VERSION}_x64-setup.exe" \
+            --pattern "Synnax_${APP_VERSION}_x64_en-US.msi"
+
+      - name: Sign files
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::release-signing has no TAURI_PRIVATE_KEY"
+            exit 1
+          fi
+          for FILE in files/*; do
+            # A rerun downloads the signatures of the first run too.
+            case "$FILE" in *.sig) continue ;; esac
+            npx --yes @tauri-apps/cli@2.12.6 signer sign --app-version "$APP_VERSION" \
+              "$FILE"
+          done
+
+      - name: Upload signatures
+        run: gh release upload --clobber "$TAG" files/*.sig
+
   publish-console:
     name: Publish Console
-    needs: [resolve, build-console]
+    needs: [resolve, sign-console]
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.resolve.outputs.console_tag }}

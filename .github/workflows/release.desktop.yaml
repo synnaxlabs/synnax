@@ -138,9 +138,67 @@ jobs:
       updater_channel: ${{ inputs.prerelease && 'next' || 'stable' }}
     secrets: inherit
 
+  # The build runs many npm, Cargo, and Bazel build scripts, so it never gets the
+  # updater key. Only this job reads it, from the release-signing environment, and it
+  # builds nothing. A bundle signature carries the app version, which the updater
+  # compares with the manifest. The signatures go to publish as an artifact.
+  sign:
+    name: Sign Desktop bundles
+    needs: [resolve, build]
+    environment: release-signing
+    permissions:
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.resolve.outputs.version }}
+    steps:
+      - name: Download updater bundles
+        uses: actions/download-artifact@v8
+        with:
+          pattern: synnax-desktop-*
+          merge-multiple: true
+          path: bundles
+
+      - name: Pick updater bundles
+        run: |
+          APP_VERSION="${VERSION/-rc./-}"
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+          mkdir files
+          for FILE in Synnax-Desktop.app.tar.gz \
+            "Synnax-Desktop_${APP_VERSION}_x64-setup.exe" \
+            "Synnax-Desktop_${APP_VERSION}_x64_en-US.msi"; do
+            mv "bundles/$FILE" files/
+          done
+
+      - name: Sign files
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
+        run: |
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::error::release-signing has no TAURI_PRIVATE_KEY"
+            exit 1
+          fi
+          for FILE in files/*; do
+            # A rerun downloads the signatures of the first run too.
+            case "$FILE" in *.sig) continue ;; esac
+            npx --yes @tauri-apps/cli@2.12.6 signer sign --app-version "$APP_VERSION" \
+              "$FILE"
+          done
+
+      - name: Upload signatures as artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: synnax-desktop-signatures
+          path: files/*.sig
+          retention-days: 7
+          if-no-files-found: error
+          overwrite: true
+
   publish:
     name: Publish Desktop
-    needs: [resolve, build]
+    needs: [resolve, sign]
     runs-on: ubuntu-latest
     env:
       TAG: ${{ needs.resolve.outputs.tag }}
