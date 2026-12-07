@@ -59,15 +59,16 @@ jobs:
         working-directory: ${{ runner.temp }}/wheels
         run: uvx twine@7.0.0 check --strict dist/*
 
-      # Each package holds a copy of the repo licenses, since PEP 639 only takes license
-      # files inside the package. A copy that differs from the repo fails here.
+      # Each package holds a copy of the repo license notice and texts, since PEP 639
+      # only takes license files inside the package. A copy that differs from the repo
+      # fails here.
       - name: Check the licenses in the packages
         working-directory: ${{ runner.temp }}/wheels
         run: |
           for wheel in dist/*.whl; do
-            for license in BSL APL; do
-              unzip -p "$wheel" "*.dist-info/licenses/licenses/$license.txt" |
-                cmp - "$GITHUB_WORKSPACE/licenses/$license.txt"
+            for license in LICENSE licenses/BSL.txt licenses/APL.txt; do
+              unzip -p "$wheel" "*.dist-info/licenses/$license" |
+                cmp - "$GITHUB_WORKSPACE/$license"
             done
           done
 

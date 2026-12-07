@@ -16,7 +16,7 @@ keywords = ["synnax"]
 authors = [{ name = "Emiliano Bonilla", email = "ebonilla@synnaxlabs.com" }]
 requires-python = ">=3.13,<4"
 license = "BUSL-1.1"
-license-files = ["licenses/BSL.txt", "licenses/APL.txt"]
+license-files = ["LICENSE", "licenses/BSL.txt", "licenses/APL.txt"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Operating System :: OS Independent",
