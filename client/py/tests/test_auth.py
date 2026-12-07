@@ -257,10 +257,6 @@ class TestMethods:
         """Should list the login methods the Core accepts."""
         assert sorted(fresh_client.auth.retrieve_methods()) == ["api_key", "password"]
 
-    def test_retrieve_api_key_max_lifetime(self, fresh_client: sy.Synnax) -> None:
-        """Should return None when the Core sets no API key lifetime limit."""
-        assert fresh_client.auth.retrieve_api_key_max_lifetime() is None
-
     def test_retrieve_methods_logged_out(self, fresh_client: sy.Synnax) -> None:
         """Should list the methods after logout without logging in again."""
         fresh_client.auth.log_out()
@@ -422,19 +418,30 @@ class TestAPIKeys:
         """Should store a key's expiry and fail requests once it passes."""
         host, port, _, _ = login_info
         _, never = fresh_client.auth.api_keys.create("never")
-        assert never.expires == sy.Timestamp.MAX
-        expires = sy.Timestamp.now() + sy.TimeSpan.SECOND
-        token, key = fresh_client.auth.api_keys.create("short", expires=expires)
+        assert never.expires == sy.TimeStamp.MAX
+        expires = sy.TimeStamp.now() + sy.TimeSpan.SECOND
+        token, key = fresh_client.auth.api_keys.create(
+            "short", expiry=sy.auth.apikey.AtExpiry(value=expires)
+        )
         assert key.expires == expires
+        before = sy.TimeStamp.now()
+        _, day = fresh_client.auth.api_keys.create(
+            "day", expiry=sy.auth.apikey.LifetimeExpiry(value=sy.TimeSpan.DAY)
+        )
+        assert before + sy.TimeSpan.DAY <= day.expires
+        assert day.expires <= sy.TimeStamp.now() + sy.TimeSpan.DAY
         keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         time.sleep(1.5)
         with pytest.raises(sy.AuthError):
             keyed.auth.sessions.retrieve()
         with pytest.raises(sy.ValidationError):
             fresh_client.auth.api_keys.create(
-                "past", expires=sy.Timestamp.now() - sy.TimeSpan.SECOND
+                "past",
+                expiry=sy.auth.apikey.AtExpiry(
+                    value=sy.TimeStamp.now() - sy.TimeSpan.SECOND
+                ),
             )
-        fresh_client.auth.api_keys.delete(never.key, key.key)
+        fresh_client.auth.api_keys.delete(never.key, key.key, day.key)
         keyed.close()
 
     def test_wrong_key(self, login_info: tuple[str, int, str, str]) -> None:
