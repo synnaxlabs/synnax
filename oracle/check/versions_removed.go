@@ -12,6 +12,8 @@ package check
 import (
 	"bytes"
 	"fmt"
+	"go/scanner"
+	"go/token"
 	"io/fs"
 	"maps"
 	"os"
@@ -22,6 +24,7 @@ import (
 
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/oracle/versions"
+	"github.com/synnaxlabs/x/set"
 )
 
 // removedKey is a migration key that a `@removed` expression names.
@@ -64,13 +67,14 @@ func checkRemovedMigrations(
 	if len(wanted) == 0 {
 		return
 	}
-	found, err := goStringLiterals(repoRoot, slices.Collect(maps.Keys(wanted)))
+	keys := set.New(slices.Collect(maps.Keys(wanted))...)
+	found, err := goStringLiterals(repoRoot, keys)
 	if err != nil {
 		r.fail(Finding{Severity: SeverityError, Message: err.Error()})
 		return
 	}
 	for _, k := range slices.Sorted(maps.Keys(wanted)) {
-		if found[k] {
+		if found.Contains(k) {
 			continue
 		}
 		for _, at := range wanted[k] {
@@ -89,34 +93,50 @@ func checkRemovedMigrations(
 	}
 }
 
-// goStringLiterals reports which of keys a non-test Go file under root holds as a
-// quoted string literal.
-func goStringLiterals(root string, keys []string) (map[string]bool, error) {
-	found := make(map[string]bool, len(keys))
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+// goStringLiterals returns the members of keys that a non-test Go file under root holds
+// as a string literal. Comments do not count.
+func goStringLiterals(root string, keys set.Set[string]) (set.Set[string], error) {
+	found := make(set.Set[string], len(keys))
+	fsys := os.DirFS(root)
+	err := fs.WalkDir(fsys, ".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
 		if d.IsDir() {
-			if path != root &&
+			if path != "." &&
 				(strings.HasPrefix(d.Name(), ".") || d.Name() == "node_modules") {
-				return filepath.SkipDir
+				return fs.SkipDir
 			}
 			return nil
 		}
 		if filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") {
 			return nil
 		}
-		src, err := os.ReadFile(path)
+		src, err := fs.ReadFile(fsys, path)
 		if err != nil {
 			return err
 		}
-		for _, k := range keys {
-			if !found[k] && bytes.Contains(src, []byte(strconv.Quote(k))) {
-				found[k] = true
+		if !slices.ContainsFunc(slices.Collect(maps.Keys(keys)), func(k string) bool {
+			return bytes.Contains(src, []byte(k))
+		}) {
+			// Most files hold no key, so they skip the scan.
+			return nil
+		}
+		var s scanner.Scanner
+		file := token.NewFileSet().AddFile(path, -1, len(src))
+		s.Init(file, src, nil, 0)
+		for {
+			_, tok, lit := s.Scan()
+			if tok == token.EOF {
+				return nil
+			}
+			if tok != token.STRING {
+				continue
+			}
+			if v, err := strconv.Unquote(lit); err == nil && keys.Contains(v) {
+				found.Add(v)
 			}
 		}
-		return nil
 	})
 	return found, err
 }

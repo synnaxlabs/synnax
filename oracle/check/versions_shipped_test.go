@@ -686,12 +686,22 @@ Channel struct {
 				write(root, v0Path, removedMode)
 			})
 
-			It("Should pass a member that @removed names with a migration", func() {
+			DescribeTable("Should pass a member that @removed names with a migration",
+				func(src string) {
+					write(root, "core/migrate.go", "package core\n\n"+src+"\n")
+					Expect(messages()).To(BeEmpty())
+				},
+				Entry("in a quoted string", `const key = "v1_drop_write_modes"`),
+				Entry("in a raw string", "const key = `v1_drop_write_modes`"),
+			)
+
+			It("Should fail a migration key that only a comment holds", func() {
 				write(root, "core/migrate.go", `package core
 
-const key = "v1_drop_write_modes"
+// "v1_drop_write_modes"
+const key = "other"
 `)
-				Expect(messages()).To(BeEmpty())
+				Expect(messages()).To(HaveLen(1))
 			})
 
 			It("Should fail a removed member whose migration key no Go file holds",

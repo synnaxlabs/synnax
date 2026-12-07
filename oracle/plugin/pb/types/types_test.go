@@ -466,6 +466,40 @@ var _ = Describe("Plugin", func() {
 						error = 3
 						@pb legacy_numbers
 					}`, "VARIANT_SUCCESS = 0;", "VARIANT_ERROR = 3;"),
+				Entry("a string enum that skips its reserved numbers", `Variant enum {
+						success = "success"
+						error = "error"
+						@pb legacy_numbers
+						@pb reserved 1
+					}`, "reserved 1;", "VARIANT_SUCCESS = 0;", "VARIANT_ERROR = 2;"),
+			)
+
+			DescribeTable("Should fail @pb reserved on an enum with its own numbers",
+				func(enum string) {
+					req := MustGenerateRequest(`
+					@go output "core/pkg/service/status"
+					@pb
+
+					`+enum+`
+
+					Status struct {
+						variant Variant
+					}
+				`, "test", loader)
+					Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+						"@pb reserved on an enum needs @pb legacy_numbers and string " +
+							"members",
+					)))
+				},
+				Entry("an enum with no legacy numbers", `Variant enum {
+						success = "success"
+						@pb reserved 2
+					}`),
+				Entry("an int enum", `Variant enum {
+						success = 0
+						@pb legacy_numbers
+						@pb reserved 2
+					}`),
 			)
 
 			It("Should keep an enum's own unspecified first member at zero", func() {
