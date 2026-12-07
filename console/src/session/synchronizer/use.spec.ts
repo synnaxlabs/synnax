@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { label } from "@synnaxlabs/client";
+import { type connection, label } from "@synnaxlabs/client";
 import {
   createProxiedTestClient,
   createTestClient,
@@ -342,6 +342,64 @@ describe("Synchronizer.use", () => {
     expect(denied.connection.status.details.streamDenied).toBe(true);
     expect(denied.connection.status.details.epoch).toEqual(0);
     expect(reconciles).toEqual(1);
+    await denied.close();
+  });
+
+  it("should verify again when another Core takes the address of a denied stream", async () => {
+    const denied = await createTestClientWithPolicy(client, {
+      name: "test",
+      objects: [label.resourceID("")],
+      actions: ["retrieve"],
+    });
+    await expect.poll(() => denied.connection.status.details.streamDenied).toBe(true);
+    // One Core serves the specs, so the spec publishes what the next Cores report.
+    const listeners: Array<(status: connection.Status) => void> = [];
+    vi.spyOn(denied.connection, "onChange").mockImplementation((listener) => {
+      listeners.push(listener);
+      return () => {};
+    });
+    const publish = (details: Partial<connection.StatusDetails>): void => {
+      const status = denied.connection.status;
+      if (status.variant === "error") throw new Error(status.message);
+      const next = { ...status, details: { ...status.details, ...details } };
+      listeners.forEach((listener) => listener(next));
+    };
+    const gates = [
+      Promise.withResolvers<void>(),
+      Promise.withResolvers<void>(),
+      Promise.withResolvers<void>(),
+    ];
+    gates[0].resolve();
+    gates[2].resolve();
+    let passes = 0;
+    const { wrapper } = await createConsoleWrapper({ client: denied });
+    const { result } = renderHook(
+      () =>
+        Synchronizer.use([
+          {
+            name: "gated",
+            use: () => ({
+              reconcile: async () => {
+                const gate = gates[passes++];
+                await gate.promise;
+              },
+            }),
+          },
+        ]),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current).toBe(true));
+    publish({ clusterKey: "second", streamDenied: false, epoch: 0 });
+    await waitFor(() => expect(result.current).toBe(false));
+    publish({ clusterKey: "second", streamDenied: true });
+    await waitFor(() => expect(passes).toEqual(2));
+    publish({ clusterKey: "third", streamDenied: false });
+    gates[1].resolve();
+    await scheduler.nextTask();
+    expect(result.current).toBe(false);
+    publish({ clusterKey: "third", streamDenied: true });
+    await waitFor(() => expect(result.current).toBe(true));
+    expect(passes).toEqual(3);
     await denied.close();
   });
 
