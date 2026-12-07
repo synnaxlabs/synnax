@@ -159,7 +159,9 @@ package or needing broader context:
 
 - A compound word in a name SHOULD keep its English spelling. When the dictionary or the
   standard library writes it as one word, it is one word: `Timestamp`, `Metadata`,
-  `Filename`, `Builtin`. When it is two words, it is two: `TimeSpan`, `TimeZone`.
+  `Filename`, `Builtin`. When it is two words, it is two: `TimeSpan`, `TimeZone`. Until
+  a planned rename lands, use the name the code has now. Stored and wire keys keep their
+  spelling.
 
 <!-- R-675081 ruled Q2149 -->
 
