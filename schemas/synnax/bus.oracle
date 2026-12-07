@@ -29,8 +29,7 @@ ReadChannels struct {
     }
 
     @cpp omit
-    @doc value  "holds the channels that a deploy made for one message."
-    @go marshal
+    @doc value "holds the channels that a deploy made for one message."
 }
 
 Poll struct {

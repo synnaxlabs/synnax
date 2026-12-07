@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/synnax/pkg/service/bus"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp/server"
 	"github.com/synnaxlabs/x/net"
@@ -29,10 +28,10 @@ var _ = Describe("Server", func() {
 		Rack:    1,
 		Name:    "Telemetry feed",
 		Address: net.Endpoint{Host: "10.0.0.5", Port: 5020},
-		Reads: map[string]bus.ReadChannels{
+		Reads: map[string]server.ReadChannels{
 			"a#m": {Index: 1, Channels: map[string]channel.Key{"/x": 2}},
 		},
-		Writes: map[string]channel.Key{"t#f": 3},
+		Writes: map[string]server.WriteChannel{"t#f": {Channel: 3}},
 	}
 	with := func(change func(*server.Server)) server.Server {
 		s := valid

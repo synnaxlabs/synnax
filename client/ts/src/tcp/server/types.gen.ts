@@ -12,24 +12,31 @@
 import { caseconv, filter, net, uuid, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { bus } from "@/bus";
 import { channel } from "@/channel";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
 
-export const ORDER_FIELDS = ["name"] as const;
-export const orderFieldZ = z.enum(ORDER_FIELDS);
-export type OrderField = z.infer<typeof orderFieldZ>;
-
-/** Order is a sort of servers. */
-export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort in storage order. */
-  field: orderFieldZ,
-  /** descending sorts from the greatest value to the least. */
-  descending: z.boolean().default(false),
+/** ReadChannels holds the channels that a deploy made for one message. */
+export const readChannelsZ = z.object({
+  /** index is the index channel of the message's fields. */
+  index: channel.keyZ.default(0),
+  /**
+   * channels maps the pointer of each JSON field, and the key of each other field, to
+   * the channel that holds it.
+   */
+  channels: caseconv.preserveKeys(
+    z.record(z.string(), channel.keyZ).default(() => ({})),
+  ),
 });
-export interface Order extends z.infer<typeof orderZ> {}
+export interface ReadChannels extends z.infer<typeof readChannelsZ> {}
+
+/** WriteChannel holds the command channel that a deploy made for one bound field. */
+export const writeChannelZ = z.object({
+  /** channel is the command channel of the bound field. */
+  channel: channel.keyZ.default(0),
+});
+export interface WriteChannel extends z.infer<typeof writeChannelZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
@@ -81,8 +88,6 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
 export const cursorZ = z.object({
   /** key is the key of the server at the position. */
   key: keyZ,
-  /** name is the name of the server at the position, when the order sorts by it. */
-  name: z.string().optional(),
 });
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
@@ -95,8 +100,6 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the servers that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the servers. An absent order returns them in no set order. */
-  order: orderZ.optional(),
   /** after starts the servers strictly past this position in their order. */
   after: cursorZ.optional(),
   /** limit is the most servers to return. */
@@ -121,15 +124,15 @@ export const serverZ = z.object({
    * the key of the read entry and the key of the message joined as <entry>#<message>.
    * The next deploy reuses them.
    */
-  reads: caseconv.preserveKeys(
-    z.record(z.string(), bus.readChannelsZ).default(() => ({})),
-  ),
+  reads: caseconv.preserveKeys(z.record(z.string(), readChannelsZ).default(() => ({}))),
   /**
    * writes holds the command channel that deploying write tasks made for each bound
    * field, keyed by the key of the write target and the key of the field joined as
    * <target>#<field>. The next deploy reuses them.
    */
-  writes: caseconv.preserveKeys(z.record(z.string(), channel.keyZ).default(() => ({}))),
+  writes: caseconv.preserveKeys(
+    z.record(z.string(), writeChannelZ).default(() => ({})),
+  ),
   /** status is the current connection status of the server. */
   status: statusZ.optional(),
 });

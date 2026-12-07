@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import "schemas/synnax/bus"
 import "schemas/synnax/channel"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
@@ -23,6 +22,44 @@ import "schemas/x/patch"
 
 Key = uuid {
     @doc value "uniquely identifies a TCP server."
+}
+
+ReadChannels struct {
+    index    channel.Key = 0 {
+        @doc value     "is the index channel of the message's fields."
+        @ref direction write
+        @ref kind      use
+        @ref on_delete detach
+    }
+    channels map<string, channel.Key> = {} {
+        @doc value        """
+            maps the pointer of each JSON field, and the key of each other field, to the
+            channel that holds it.
+        """
+        @ref direction    write
+        @ref kind         use
+        @ref on_delete    detach
+        @ts preserve_keys
+    }
+
+    @cpp omit
+    @doc value  "holds the channels that a deploy made for one message."
+    @go marshal
+    @pb omit
+}
+
+WriteChannel struct {
+    channel channel.Key = 0 {
+        @doc value     "is the command channel of the bound field."
+        @ref direction read
+        @ref kind      use
+        @ref on_delete detach
+    }
+
+    @cpp omit
+    @doc value  "holds the command channel that a deploy made for one bound field."
+    @go marshal
+    @pb omit
 }
 
 StatusDetails struct {
@@ -48,14 +85,14 @@ Server struct {
         @doc value "uniquely identifies the server."
         @key
     }
-    rack    rack.Key                      {
+    rack    rack.Key                  {
         @doc value         "is the key of the rack whose Driver connects to the server."
         @patch
         @ref kind          place
         @ref on_delete     restrict
         @validate required
     }
-    name    string                        {
+    name    string                    {
         @doc value         "is a human-readable name for the server."
         @filter
         @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
@@ -64,11 +101,11 @@ Server struct {
         @search
         @validate required
     }
-    address net.Endpoint                  {
+    address net.Endpoint              {
         @doc value "is the host and port of the server."
         @patch
     }
-    reads   map<string, bus.ReadChannels> = {} {
+    reads   map<string, ReadChannels> = {} {
         @cpp omit
         @doc value        """
             holds the channels that deploying read tasks made for each message, keyed by
@@ -78,7 +115,7 @@ Server struct {
         @patch
         @ts preserve_keys
     }
-    writes  map<string, channel.Key> = {} {
+    writes  map<string, WriteChannel> = {} {
         @cpp omit
         @doc value        """
             holds the command channel that deploying write tasks made for each bound
@@ -88,7 +125,7 @@ Server struct {
         @patch
         @ts preserve_keys
     }
-    status  Status?                       {
+    status  Status?                   {
         @doc value  "is the current connection status of the server."
         @go marshal omit
         @include

@@ -16,11 +16,36 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from synnax import bus, channel, rack as rack_, status as status_
+from synnax import channel as channel_, rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter, net
 
 Key: TypeAlias = UUID
+
+
+class ReadChannels(BaseModel):
+    """Holds the channels that a deploy made for one message.
+
+    Attributes:
+        index: Is the index channel of the message's fields.
+        channels: Maps the pointer of each JSON field, and the key of each other field,
+            to the channel that holds it.
+    """
+
+    index: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    channels: dict[str, Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=dict
+    )
+
+
+class WriteChannel(BaseModel):
+    """Holds the command channel that a deploy made for one bound field.
+
+    Attributes:
+        channel: Is the command channel of the bound field.
+    """
+
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
 
 
 class StatusDetails(BaseModel):
@@ -129,10 +154,8 @@ class Server(BaseModel):
     rack: rack_.Key = Field(gt=0, le=4294967295)
     name: str = Field(min_length=1)
     address: net.Endpoint
-    reads: dict[str, bus.ReadChannels] = Field(default_factory=dict)
-    writes: dict[str, Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
-        default_factory=dict
-    )
+    reads: dict[str, ReadChannels] = Field(default_factory=dict)
+    writes: dict[str, WriteChannel] = Field(default_factory=dict)
     status: Status | None = None
 
     @_override

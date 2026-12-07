@@ -141,17 +141,6 @@ func mapFields(root string) []string {
 	return found
 }
 
-// storedFields are map fields in config version files that no task config holds. A TCP
-// server stores bus.ReadChannels, and no legacy import reads a TCP server.
-var storedFields = []string{"bus/versions/v0/types.gen.go:ReadChannels.Channels"}
-
-// isStoredField reports whether found names one of storedFields.
-func isStoredField(found string) bool {
-	return slices.ContainsFunc(storedFields, func(f string) bool {
-		return strings.HasSuffix(filepath.ToSlash(found), "/"+f)
-	})
-}
-
 // Task config records must never store a map whose keys are data: legacy import
 // converts unknown camelCase keys to snake_case, so a user-defined key (a header
 // name, an enum label) stored in key position gets silently rewritten. Data-bearing
@@ -163,7 +152,7 @@ var _ = Describe("Config record shapes", func() {
 		found := make([][]string, len(dirs))
 		for i, dir := range dirs {
 			Expect(MustSucceed(filepath.Glob(dir))).ToNot(BeEmpty(), dir)
-			found[i] = slices.DeleteFunc(mapFields(dir), isStoredField)
+			found[i] = mapFields(dir)
 		}
 		Expect(slices.Concat(found...)).To(BeEmpty())
 	})

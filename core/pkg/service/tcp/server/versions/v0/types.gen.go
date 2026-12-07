@@ -15,7 +15,6 @@ import (
 	"regexp"
 	"uuid"
 
-	bus "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
@@ -27,6 +26,21 @@ var validatePattern0 = regexp.MustCompile("[^[:space:]]")
 
 // Key uniquely identifies a TCP server.
 type Key = uuid.UUID
+
+// ReadChannels holds the channels that a deploy made for one message.
+type ReadChannels struct {
+	// Index is the index channel of the message's fields.
+	Index channel.Key `json:"index" msgpack:"index"`
+	// Channels maps the pointer of each JSON field, and the key of each other field, to
+	// the channel that holds it.
+	Channels map[string]channel.Key `json:"channels" msgpack:"channels"`
+}
+
+// WriteChannel holds the command channel that a deploy made for one bound field.
+type WriteChannel struct {
+	// Channel is the command channel of the bound field.
+	Channel channel.Key `json:"channel" msgpack:"channel"`
+}
 
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails struct {
@@ -54,11 +68,11 @@ type Server struct {
 	// Reads holds the channels that deploying read tasks made for each message, keyed
 	// by the key of the read entry and the key of the message joined as
 	// <entry>#<message>. The next deploy reuses them.
-	Reads map[string]bus.ReadChannels `json:"reads" msgpack:"reads"`
+	Reads map[string]ReadChannels `json:"reads" msgpack:"reads"`
 	// Writes holds the command channel that deploying write tasks made for each bound
 	// field, keyed by the key of the write target and the key of the field joined as
 	// <target>#<field>. The next deploy reuses them.
-	Writes map[string]channel.Key `json:"writes" msgpack:"writes"`
+	Writes map[string]WriteChannel `json:"writes" msgpack:"writes"`
 	// Status is the current connection status of the server.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 }

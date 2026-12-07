@@ -252,9 +252,14 @@ describe("TCP server", async () => {
     });
 
     it("should replace the reads and writes that deploys made", async () => {
+      const [index, y, cmd] = await client.channels.create([
+        { name: uuid.create(), dataType: "timestamp", isIndex: true },
+        { name: uuid.create(), dataType: "float64", virtual: true },
+        { name: uuid.create(), dataType: "float64", virtual: true },
+      ]);
       const s = await create();
-      const reads = { "a#m": { index: 3, channels: { "/y": 4 } } };
-      const writes = { "t#f": 9 };
+      const reads = { "a#m": { index: index.key, channels: { "/y": y.key } } };
+      const writes = { "t#f": { channel: cmd.key } };
       await client.tcp.servers.retrieve({ key: s.key });
       const sent = client.tcp.servers.dispatch(s.key, [
         tcp.server.set({ path: ["reads"], value: reads }),
