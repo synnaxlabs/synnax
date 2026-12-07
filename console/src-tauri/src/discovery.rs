@@ -48,7 +48,8 @@ impl Serialize for File {
         file.serialize_field("host", &self.host)?;
         file.serialize_field("port", &self.port)?;
         file.serialize_field("insecure", &self.insecure)?;
-        // Clients of Synnax 0.62 read only `secure`. Drop it when 0.62 support ends.
+        // Clients read only `secure` until 0.63, which reads `insecure` and falls back to
+        // `secure`. Drop `secure` when no supported client reads only it.
         file.serialize_field("secure", &!self.insecure)?;
         file.serialize_field("api_key_helper", &self.api_key_helper)?;
         file.end()
