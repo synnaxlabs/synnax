@@ -42,6 +42,7 @@
 #endif
 
 #include "driver/bypass/outage.h"
+#include "driver/common/common.h"
 #include "driver/common/sample_clock.h"
 #include "driver/ethercat/ethercat.h"
 #include "driver/file/file.h"

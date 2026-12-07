@@ -344,7 +344,8 @@ public:
         const std::shared_ptr<bypass::Bus> &bus = nullptr,
         const std::shared_ptr<control::States> &control_states = nullptr,
         const synnax::rack::Key rack_key = 0,
-        const bypass::OutageConfig &outage = {}
+        const bypass::OutageConfig &outage = {},
+        const x::telem::TimeSpan core_warning_delay = DEFAULT_CORE_WARNING_DELAY
     ):
         Context(client),
         bypass_bus(bus),
@@ -676,7 +677,8 @@ public:
             std::make_shared<bypass::Bus>(),
             this->control_states,
             this->rack.key,
-            outage
+            outage,
+            cfg.core_warning_delay
         )),
         factory(std::move(factory)),
         op_timeout(cfg.op_timeout),
