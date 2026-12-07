@@ -283,6 +283,33 @@ describe("tile", () => {
       reader.close();
     });
 
+    it("should count the bytes of a tile's time against the budget", async () => {
+      const start = TimeStamp.seconds(1_000_000);
+      const core = new SyntheticCore({
+        rate: Rate.hz(100),
+        start,
+        now: start.add(TimeSpan.minutes(10)),
+      });
+      const { reader, store } = createReader({
+        readRemote: async (tr, keys, reduction) =>
+          await core.readTimed(tr, keys, reduction),
+      });
+      const level = 18;
+      const spec = createSpec({
+        key: core.data[0].key,
+        level,
+        tile: grid.tileAt(start, level) + 1,
+      });
+      const { series, time } = await reader.read(spec);
+      expect(time).toBeDefined();
+      const bytes = [...series.series, ...time!.series].reduce(
+        (sum, s) => sum + s.byteCapacity.valueOf(),
+        0,
+      );
+      expect(store.get(cacheTile.storeKey(spec))?.bytes).toBe(bytes);
+      reader.close();
+    });
+
     it("should leave out the time of a series that the read left untimed", async () => {
       const { reader } = createReader();
       const { series, time } = await reader.read(createSpec());

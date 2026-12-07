@@ -201,7 +201,7 @@ export class Latest {
   /**
    * @returns the newest samples, trimmed to the count and the window. The snapshot
    * stays the same object until its samples or status change. A stream that only grows
-   * the newest series keeps the snapshot's series and moves its time.
+   * the newest series keeps the snapshot's series and moves its end.
    */
   value(): Snapshot {
     const snapshot = this.current();

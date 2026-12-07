@@ -124,7 +124,7 @@ describe("Latest", () => {
       }
     });
 
-    it("should keep the series and move the time as the stream grows", async () => {
+    it("should keep the series and move the end as the stream grows", async () => {
       const core = createCore();
       const { open, close } = createLatest(core);
       const latest = open(100, undefined, core.index.key);
