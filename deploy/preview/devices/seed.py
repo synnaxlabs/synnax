@@ -241,15 +241,9 @@ def seed_mqtt(client: sy.Synnax) -> None:
 def seed_records(client: sy.Synnax) -> None:
     """Creates NI and LabJack devices that no hardware backs, so their forms open."""
     ni = running_rack(client, "ni").key
-    chassis = client.devices.create(
-        sy.Device(
-            key="preview-cdaq-9178",
-            rack=ni,
-            name="cDAQ-9178",
-            make="NI",
-            model="cDAQ-9178",
-            location="cDAQ1",
-            properties={"is_chassis": True, "is_simulated": True},
+    chassis = client.ni.chassis.create(
+        sy.ni.chassis.Chassis(
+            rack=ni, name="cDAQ-9178", resource_name="cDAQ1", model="cDAQ-9178"
         )
     )
     modules = [
@@ -257,32 +251,32 @@ def seed_records(client: sy.Synnax) -> None:
         ("NI 9263", "cDAQ1Mod2"),
         ("NI 9401", "cDAQ1Mod3"),
     ]
-    client.devices.create(
+    client.ni.devices.create(
         [
-            sy.Device(
-                key=f"preview-{model.replace(' ', '-').lower()}",
+            sy.ni.device.Device(
                 rack=ni,
                 name=model,
-                make="NI",
                 model=model,
-                location=resource,
-                parent=chassis.key,
-                properties={"is_simulated": True, "resource_name": resource},
+                resource_name=resource,
+                alias=resource,
+                identifier=resource,
+                chassis=chassis.key,
             )
             for model, resource in modules
         ]
         + [
-            sy.Device(
-                key="preview-usb-6289",
+            sy.ni.device.Device(
                 rack=ni,
                 name="USB-6289",
-                make="NI",
                 model="USB-6289",
-                location="Dev1",
-                properties={"is_simulated": True, "resource_name": "Dev1"},
+                resource_name="Dev1",
+                alias="Dev1",
+                identifier="Dev1",
             )
         ]
     )
+    # The Console reads LabJacks from the device table until its typed LabJack flag is
+    # on.
     labjack = running_rack(client, "labjack").key
     client.devices.create(
         [
