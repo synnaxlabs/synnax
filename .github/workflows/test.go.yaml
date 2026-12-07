@@ -104,8 +104,10 @@ jobs:
     name:
       Lint (${{ matrix.goos }}${{ inputs.shards > 1 && format(', {0}/{1}', matrix.shard,
       inputs.shards) || '' }})
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-build-bot
     timeout-minutes: 60
+    env:
+      GOFLAGS: -p=4
     strategy:
       fail-fast: false
       matrix:
@@ -152,9 +154,13 @@ jobs:
       # compile overflows the disk they leave free.
       - name: Free disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
+          integration/scripts/clean_build_caches.sh 25
+          du -sh ~/.cache/go-build ~/.cache/golangci-lint || true
+          sudo dmesg | grep -iE "out of memory|killed process" | tail -5 || true
+
+      - name: Log memory
+        run: |
+          nohup bash -c 'while sleep 15; do echo "$(date +%T) $(free -m | awk "/Mem/{print \$3\"MB used \"\$7\"MB avail\"}") $(ps -eo rss=,comm= --sort=-rss | head -3 | tr "\n" " ")"; done' > "$RUNNER_TEMP/mem.log" 2>&1 &
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -185,6 +191,7 @@ jobs:
       # cache of the module.
       - name: Restore the Go caches
         id: cache
+        if: false
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: &lint-cache |
@@ -200,6 +207,7 @@ jobs:
       # mtime is over an hour old, so the restored entries get one two hours old.
       - name: Mark the start of the build
         id: start
+        if: false
         run: |
           start=$(date +%s)
           for dir in ~/.cache/go-build ~/.cache/golangci-lint; do
@@ -338,6 +346,13 @@ jobs:
           read -ra packages <<< "${packages//$'\n'/ }"
           lint --new-from-merge-base= --disable "$COMPLEXITY" "${packages[@]}"
           lint --enable-only "$COMPLEXITY" "${packages[@]}"
+
+      - name: Show memory
+        if: always()
+        run: |
+          awk 'NR % 4 == 1' "$RUNNER_TEMP/mem.log" || true
+          sort -k2 -n "$RUNNER_TEMP/mem.log" | tail -3 || true
+          sudo dmesg | grep -iE "out of memory|killed process" | tail -10 || true
 
       # Each save holds every entry it restored, so stale builds pile up until their
       # extraction fills the disk. An entry with an mtime from before the build did not
