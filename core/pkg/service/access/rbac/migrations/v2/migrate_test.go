@@ -1,0 +1,129 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package v2_test
+
+import (
+	"uuid"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/builtin"
+	v2 "github.com/synnaxlabs/synnax/pkg/service/access/rbac/migrations/v2"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
+)
+
+var _ = Describe("Built-in key migration", func() {
+	var (
+		db       *gorp.DB
+		roles    *role.Service
+		policies *policy.Service
+	)
+	BeforeEach(func(ctx SpecContext) {
+		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
+		roles = MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
+		policies = MustOpen(policy.OpenService(ctx, policy.ServiceConfig{
+			DB:   db,
+			Role: roles,
+		}))
+	})
+	migrate := func(ctx SpecContext) {
+		GinkgoHelper()
+		MustSucceed(builtin.Provision(ctx, db, policies, roles))
+		Expect(gorp.Migrate(ctx, gorp.MigrateConfig{
+			DB:        db,
+			Namespace: "RBAC",
+			Migrations: []gorp.Migration{
+				v2.NewMigration(v2.MigrationConfig{Role: roles, Policy: policies}),
+			},
+		})).To(Succeed())
+	}
+	store := func(ctx SpecContext, r role.Role, ps ...policy.Policy) {
+		GinkgoHelper()
+		Expect(gorp.WrapWriter[role.Key, role.Role](db).Set(ctx, r)).To(Succeed())
+		Expect(gorp.WrapWriter[policy.Key, policy.Policy](db).Set(ctx, ps...)).
+			To(Succeed())
+	}
+	exists := func(ctx SpecContext, key role.Key) bool {
+		GinkgoHelper()
+		return MustSucceed(roles.NewRetrieve().Where(role.MatchKeys(key)).Exists(ctx, db))
+	}
+	retrievePolicy := func(ctx SpecContext, key policy.Key) policy.Policy {
+		GinkgoHelper()
+		var p policy.Policy
+		Expect(policies.NewRetrieve().
+			Where(policy.MatchKeys(key)).
+			Entry(&p).
+			Exec(ctx, db)).To(Succeed())
+		return p
+	}
+
+	It("Should replace a stored Host role with the Driver role", func(ctx SpecContext) {
+		host := role.Role{Key: uuid.New(), Name: "Host", Internal: true}
+		hostPolicy := policy.Policy{
+			Key:      uuid.New(),
+			Name:     "Host Edit Access",
+			Role:     host.Key,
+			Objects:  []resource.ID{{Type: resource.TypeTask}},
+			Actions:  []access.Action{access.ActionRetrieve},
+			Internal: true,
+		}
+		added := policy.Policy{
+			Key:     uuid.New(),
+			Name:    "added",
+			Role:    host.Key,
+			Objects: []resource.ID{role.ResourceID(host.Key), {Type: resource.TypeLabel}},
+			Actions: []access.Action{access.ActionRetrieve},
+		}
+		store(ctx, host, hostPolicy, added)
+		migrate(ctx)
+		Expect(exists(ctx, host.Key)).To(BeFalse())
+		Expect(policies.NewRetrieve().
+			Where(policy.MatchKeys(hostPolicy.Key)).
+			Exists(ctx, db)).To(BeFalse())
+		moved := retrievePolicy(ctx, added.Key)
+		Expect(moved.Role).To(Equal(builtin.DriverKey))
+		Expect(moved.Objects).To(Equal([]resource.ID{
+			role.ResourceID(builtin.DriverKey),
+			{Type: resource.TypeLabel},
+		}))
+	})
+
+	It("Should leave a role that is not internal", func(ctx SpecContext) {
+		custom := role.Role{Key: uuid.New(), Name: "Owner"}
+		p := policy.Policy{
+			Key:     uuid.New(),
+			Name:    "custom",
+			Role:    custom.Key,
+			Objects: []resource.ID{role.ResourceID(custom.Key)},
+			Actions: []access.Action{access.ActionRetrieve},
+		}
+		store(ctx, custom, p)
+		migrate(ctx)
+		Expect(exists(ctx, custom.Key)).To(BeTrue())
+		Expect(retrievePolicy(ctx, p.Key)).To(Equal(p))
+	})
+
+	It("Should change nothing on a store with only the fixed keys", func(ctx SpecContext) {
+		migrate(ctx)
+		for _, b := range builtin.Roles() {
+			Expect(exists(ctx, b.Role.Key)).To(BeTrue())
+			for _, p := range b.Policies {
+				Expect(retrievePolicy(ctx, p.Key)).To(Equal(p))
+			}
+		}
+	})
+})
