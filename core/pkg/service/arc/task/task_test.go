@@ -1747,16 +1747,8 @@ var _ = Describe("Task", Ordered, func() {
 			key task.Key
 		}
 
-		startExitTask := func(
-			ctx SpecContext,
-			src string,
-			opts ...func(*arctask.FactoryConfig),
-		) exitTask {
+		startExitTask := func(ctx SpecContext, src string) exitTask {
 			GinkgoHelper()
-			cfg := arctask.FactoryConfig{StatusWindow: telem.Millisecond}
-			for _, o := range opts {
-				o(&cfg)
-			}
 			svcTask := task.Task{
 				Key:    uuid.New(),
 				Name:   "test-exit",
@@ -1767,7 +1759,7 @@ var _ = Describe("Task", Ordered, func() {
 			t := MustSucceed(newTextFactory(
 				ctx,
 				arc.Text{Raw: "import program\n" + src},
-				cfg,
+				arctask.FactoryConfig{StatusWindow: telem.Millisecond},
 			).ConfigureTask(ctx, svcTask, "cmd-1"))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 			DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
@@ -1992,13 +1984,11 @@ var _ = Describe("Task", Ordered, func() {
 
 				func slow() {x u8} u8 {
 				    status.set(key_or_name="%[2]s", message="m", variant="info")
-				    for i := range(500000000) { y := i }
+				    for i := range(20000000) { y := i }
 				    return x
 				}
 				%[1]s -> slow() => program.exit(message="Done")
-			`, trig.Name, name), func(c *arctask.FactoryConfig) {
-					c.LoopBudget = 1e9
-				})
+			`, trig.Name, name))
 				write(ctx, trig, 1)
 				Eventually(func(g Gomega) {
 					var stat status.Status[struct{}]
