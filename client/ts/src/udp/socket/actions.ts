@@ -19,13 +19,15 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/udp/socket/actions.gen";
-import type { Socket } from "@/udp/socket/types.gen";
+import { readChannelsZ, type Socket, writeChannelZ } from "@/udp/socket/types.gen";
 
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
   local: net.bindAddressZ,
   remote: net.endpointZ.optional(),
+  reads: z.record(z.string(), readChannelsZ),
+  writes: z.record(z.string(), writeChannelZ),
 });
 
 const applyPath = (state: Draft<Socket>, action: patch.Action): HandlerResult =>
