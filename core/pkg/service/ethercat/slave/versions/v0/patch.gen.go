@@ -14,6 +14,44 @@ package v0
 import "github.com/synnaxlabs/x/patch"
 
 // Patch applies the path action at c, which is not done, to the value.
+func (cm *CatalogMode) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "index":
+		return patch.Value(&cm.Address.Index, c.Next())
+	case "sub_index":
+		return patch.Value(&cm.Address.SubIndex, c.Next())
+	case "value":
+		return patch.Value(&cm.Value, c.Next())
+	case "unlisted":
+		return patch.Value(&cm.Unlisted, c.Next())
+	case "shared":
+		return patch.Value(&cm.Shared, c.Next())
+	case "shared_with":
+		return patch.OptionalValue(&cm.SharedWith, c.Next())
+	case "only_read_by":
+		return patch.OptionalValue(&cm.OnlyReadBy, c.Next())
+	case "bus":
+		return patch.OptionalValue(&cm.Bus, c.Next())
+	case "op_mode":
+		if c = c.Next(); c.Done() || cm.OpMode == nil {
+			return patch.OptionalValue(&cm.OpMode, c)
+		}
+		next := *cm.OpMode
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		cm.OpMode = &next
+		return nil
+	case "unlisted_assign_activate":
+		return patch.OptionalValue(&cm.UnlistedAssignActivate, c.Next())
+	case "switch":
+		return patch.Value(&cm.Switch, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
 func (omc *OpModeChoice) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	case "index":
@@ -36,6 +74,28 @@ func (pdo *PDOs) Patch(c patch.Cursor) error {
 		return patch.Value(&pdo.Inputs, c.Next())
 	case "outputs":
 		return patch.Value(&pdo.Outputs, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (s *Settings) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "device":
+		return patch.Value(&s.Device, c.Next())
+	case "channels":
+		return patch.Value(&s.Channels, c.Next())
+	case "mode":
+		if c = c.Next(); c.Done() || s.Mode == nil {
+			return patch.OptionalValue(&s.Mode, c)
+		}
+		next := *s.Mode
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		s.Mode = &next
+		return nil
 	default:
 		return c.UnknownField()
 	}
@@ -69,6 +129,16 @@ func (s *Slave) Patch(c patch.Cursor) error {
 		return patch.Value(&s.OpModes, c.Next())
 	case "switched_at":
 		return patch.OptionalValue(&s.SwitchedAt, c.Next())
+	case "settings":
+		if c = c.Next(); c.Done() || s.Settings == nil {
+			return patch.OptionalValue(&s.Settings, c)
+		}
+		next := *s.Settings
+		if err := next.Patch(c); err != nil {
+			return err
+		}
+		s.Settings = &next
+		return nil
 	case "identifier":
 		return patch.Value(&s.Identifier, c.Next())
 	case "disabled":

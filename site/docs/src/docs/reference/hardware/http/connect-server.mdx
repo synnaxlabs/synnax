@@ -127,7 +127,8 @@ result as the server status in the devices toolbar. For the messages, see
   pointer**, such as `/status`, the **Value type** (**String**, **Number**, **Boolean**,
   or **Null**), and the **Expected value**, such as `ok`. A **Null** value type expects
   `null` and has no expected value. The status is "Health check failed" when the value
-  is different.
+  is different. The Console requires a pointer. In Python, an empty pointer compares the
+  whole response body with the expected value.
 
 <Divider.Divider x />
 

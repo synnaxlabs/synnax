@@ -35,12 +35,16 @@ namespace arc::stl::math {
 inline constexpr const char *MODULE_NAME = "math";
 inline constexpr const char *RESET_INPUT_PARAM = "reset";
 
-/// @brief raises base to exp in O(log exp) steps. The result wraps on overflow, and a
-/// negative exp gives 1.
+/// @brief raises base to exp in O(log exp) steps. The result wraps on overflow. A
+/// negative exp truncates 1/base^-exp toward zero, and 0 to a negative exp gives 0.
 template<typename T>
 T int_pow(T base, T exp) {
     if constexpr (std::is_signed_v<T>)
-        if (exp < 0) return 1;
+        if (exp < 0) {
+            if (base == 1) return 1;
+            if (base == -1) return exp % 2 == 0 ? 1 : -1;
+            return 0;
+        }
     // Unsigned math wraps instead of overflowing, and unsigned int stops a narrow type
     // from promoting to int.
     using N = std::make_unsigned_t<T>;

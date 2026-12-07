@@ -1405,11 +1405,11 @@ func analyzeSeriesCompoundAssignment(
 		return
 	}
 
-	if exprType.Kind == types.KindVariable || elemType.Kind == types.KindVariable {
-		valueType := exprType
-		if exprType.Kind == types.KindSeries {
-			valueType = *exprType.Elem
-		}
+	valueType := exprType
+	if exprType.Kind == types.KindSeries {
+		valueType = *exprType.Elem
+	}
+	if valueType.Kind == types.KindVariable || elemType.Kind == types.KindVariable {
 		if err := atypes.Check(ctx.Constraints, elemType, valueType, ctx.AST,
 			"series compound assignment type compatibility"); err != nil {
 			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))

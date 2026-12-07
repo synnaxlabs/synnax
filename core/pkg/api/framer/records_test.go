@@ -717,19 +717,25 @@ var _ = Describe("Change channels", func() {
 		Expect(received()).To(Equal([]resource.ID{held.ResourceID()}))
 	}, SpecTimeout(10*time.Second))
 
-	It("Should carry a key update past a frame of records that it drops", func(
+	It("Should send the total after a frame of records that it drops", func(
 		ctx SpecContext,
 	) {
 		readable := newLabel()
 		find(ctx, "sy_label_action_set")
 		createLabels(ctx, readable)
 		open(ctx, newUser(ctx, label.ResourceID(readable.Key)))
-		// With no keys, no frame of ch passes until the next key update applies. The
-		// ack shows that the relay applied the empty keys.
+		// With no keys, no frame of ch passes until the next key update applies.
 		Expect(client.Send(apiframer.StreamerRequest{AckRequested: true})).To(Succeed())
-		Expect(MustSucceed(client.Receive()).Ack).To(BeTrue())
-		Expect(client.Send(apiframer.StreamerRequest{Keys: channel.Keys{ch.Key()}})).
-			To(Succeed())
+		ack := MustSucceed(client.Receive())
+		Expect(ack.Ack).To(BeTrue())
+		Expect(ack.Applied).To(Equal(1))
+		Expect(client.Send(apiframer.StreamerRequest{
+			Keys:         channel.Keys{ch.Key()},
+			AckRequested: true,
+		})).To(Succeed())
+		ack = MustSucceed(client.Receive())
+		Expect(ack.Ack).To(BeTrue())
+		Expect(ack.Applied).To(Equal(2))
 		responses := make(chan apiframer.StreamerResponse, 16)
 		c := client
 		go func() {
@@ -744,8 +750,8 @@ var _ = Describe("Change channels", func() {
 			}
 		}()
 		// The create of a label that the subject cannot retrieve leaves a frame with no
-		// record, which Send drops. The first frame of ch after the key update carries
-		// its Applied, so a dropped one passes it on.
+		// record, which Send drops. Each carries the total, so a carry of a dropped one
+		// would add to the next.
 		for range 10 {
 			createLabels(ctx, newLabel())
 		}
@@ -764,7 +770,7 @@ var _ = Describe("Change channels", func() {
 			g.Expect(responses).To(Receive(&res))
 		}).WithTimeout(10 * time.Second).WithPolling(20 * time.Millisecond).
 			Should(Succeed())
-		Expect(res.Applied).To(Equal(1))
+		Expect(res.Applied).To(Equal(2))
 	}, SpecTimeout(15*time.Second))
 
 	It("Should send the records of a channel that a key update adds", func(

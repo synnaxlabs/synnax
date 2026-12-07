@@ -8,12 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { act, renderHook } from "@testing-library/react";
-import type { PropsWithChildren, ReactElement } from "react";
-import { Provider } from "react-redux";
 import { describe, expect, it } from "vitest";
 
 import { Status } from "@/session/status";
-import { createMinimalStore } from "@/testutil";
+import { createMinimalStore, createStoreWrapper } from "@/testutil";
 
 const storeWith = (...actions: Status.Action[]) => {
   const store = createMinimalStore({
@@ -23,19 +21,12 @@ const storeWith = (...actions: Status.Action[]) => {
   return store;
 };
 
-const wrapperFor = (store: ReturnType<typeof storeWith>) => {
-  const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-    <Provider store={store}>{children}</Provider>
-  );
-  return Wrapper;
-};
-
 describe("status selectors", () => {
   describe("useSelectFavorites", () => {
     it("should track additions to the favorites list", () => {
       const store = storeWith(Status.addFavorites("a"));
       const { result } = renderHook(() => Status.useSelectFavorites(), {
-        wrapper: wrapperFor(store),
+        wrapper: createStoreWrapper(store),
       });
       expect(result.current).toEqual(["a"]);
       act(() => {
@@ -49,7 +40,7 @@ describe("status selectors", () => {
     it("should expose the favorites as a set", () => {
       const store = storeWith(Status.addFavorites(["a", "b"]));
       const { result } = renderHook(() => Status.useSelectFavoriteSet(), {
-        wrapper: wrapperFor(store),
+        wrapper: createStoreWrapper(store),
       });
       expect(result.current).toBeInstanceOf(Set);
       expect([...result.current]).toEqual(["a", "b"]);
@@ -60,7 +51,7 @@ describe("status selectors", () => {
     it("should reflect toggling a key on and off", () => {
       const store = storeWith();
       const { result } = renderHook(() => Status.useSelectIsFavorite("a"), {
-        wrapper: wrapperFor(store),
+        wrapper: createStoreWrapper(store),
       });
       expect(result.current).toBe(false);
       act(() => {
