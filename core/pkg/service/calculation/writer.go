@@ -64,13 +64,6 @@ func (w Writer) WithAllowed(allowed func(resource.ID) bool) Writer {
 	return w
 }
 
-// Announce attaches a set of the expression and the operations of c for its output to
-// the transaction of w on the channel stream, as one batch that goes only to a subject
-// who reads c.
-func (w Writer) Announce(c Calculation) {
-	w.svc.announceFields(w.tx, w.channelWriter(), c, true)
-}
-
 func (w Writer) channelWriter() channel.Writer {
 	return w.channels.NewWriter(w.tx).WithDispatchKey(w.dispatchKey)
 }
@@ -236,11 +229,13 @@ func outputError(format string, ch channel.Channel) error {
 }
 
 // Apply applies the actions to the calculation with the given key, and the commit
-// broadcasts them. It returns an error wrapping validate.ErrValidation when an action
-// is a create or the result is not valid, and an error wrapping query.ErrNotFound when
-// no calculation has the key. It fails as compile does, and sets the data type of the
-// output to the type of the expression. It returns the actions it adds to acts, such as
-// a set of the reads that the new expression changed.
+// broadcasts them. When the expression or the operations change, the commit also sends
+// all the calculation fields of the output on the channel stream to each subject who
+// reads the calculation. It returns an error wrapping validate.ErrValidation when an
+// action is a create or the result is not valid, and an error wrapping
+// query.ErrNotFound when no calculation has the key. It fails as compile does, and sets
+// the data type of the output to the type of the expression. It returns the actions it
+// adds to acts, such as a set of the reads that the new expression changed.
 func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
 	var c Calculation
 	if err := w.table.NewRetrieve().
@@ -291,6 +286,12 @@ func (w Writer) ApplyTo(
 		}))
 	}
 	w.attach(next, slices.Concat(acts, computed)...)
+	if next.Expression != c.Expression || !slices.Equal(
+		ToChannelOperations(next.Operations),
+		ToChannelOperations(c.Operations),
+	) {
+		w.svc.announceFields(w.tx, w.channelWriter(), next, true)
+	}
 	return next, computed, nil
 }
 
