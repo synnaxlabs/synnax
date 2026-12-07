@@ -13,6 +13,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/cesium/internal/lru"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Cache", func() {
@@ -21,9 +22,7 @@ var _ = Describe("Cache", func() {
 	// value returns the value of k, which c must hold.
 	value := func(k string) int {
 		GinkgoHelper()
-		v, ok := c.Get(k)
-		Expect(ok).To(BeTrue())
-		return v
+		return MustBeOk(c.Get(k))
 	}
 	// evicted takes out every value that Evict gives, in order.
 	evicted := func(held func(int) bool) []int {

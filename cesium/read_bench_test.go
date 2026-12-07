@@ -336,6 +336,7 @@ func BenchmarkPointReadsPointerLogChecked(b *testing.B) {
 
 // pointReadCases runs pointReads for each clock size and reader count.
 func pointReadCases(b *testing.B, opts ...cesium.Option) {
+	b.Helper()
 	for _, n := range []int{1_000_000, 10_000_000} {
 		for _, goroutines := range []int{1, 16} {
 			name := fmt.Sprintf("stamps=%d/goroutines=%d", n, goroutines)
