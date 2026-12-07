@@ -114,10 +114,11 @@ queue entry's CI builds `main` with the entries ahead of it and the entry itself
 selects checks from the entry's own change. An entry skips the integration suite when
 its own change touches only unit tests. The queue merges an entry only after it and
 every entry ahead of it pass. GitHub refuses a queue on a wildcard branch pattern, so a
-`release/**` merge goes in directly, and CI runs again on the pushed commit. The queue
-also runs the gate again on each entry. A release runs the integration suite itself.
-Nobody bypasses the rules on `main`: when Sedosaur is down, pull requests wait for it.
-The gate script is `.github/scripts/check_review.sh`, the rulesets
+`release/**` merge goes in directly, and CI runs again on the pushed commit. A pull
+request into a `release/**` branch must be up to date with that branch before it merges.
+The queue also runs the gate again on each entry. A release runs the integration suite
+itself. Nobody bypasses the rules on `main`: when Sedosaur is down, pull requests wait
+for it. The gate script is `.github/scripts/check_review.sh`, the rulesets
 `.github/rulesets/main.json` and `.github/rulesets/release.json`. An admin applies a
 changed ruleset file by hand; the `Check - Rulesets` workflow fails each day until
 GitHub matches the files.
