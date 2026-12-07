@@ -7,38 +7,46 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { labjack } from "@synnaxlabs/client";
+import { labjack, query, task } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access } from "@synnaxlabs/pluto";
 
-import {
-  HARDWARE,
-  TYPED_ADAPTER,
-  TYPED_HARDWARE,
-} from "@/feature/labjack/device/hardware";
-import { useDelete, useRename, useRetrieve } from "@/feature/labjack/device/queries";
+import { Device } from "@/feature/labjack/device";
+import { Task } from "@/feature/labjack/task";
 import { ContextMenu } from "@/platform/context-menu";
-import { Device } from "@/platform/device";
+import { Device as PlatformDevice } from "@/platform/device";
 import { Tree } from "@/platform/tree";
 
 const useDeleteDevice = Tree.createUseDelete({
   type: "LabJack device",
-  useUpdate: useDelete,
+  useUpdate: Device.useDelete,
   convertKey: String,
 });
 
 const useRenameDevice = Tree.createUseRename({
-  useUpdate: useRename,
+  useUpdate: Device.useRename,
   resourceID: labjack.device.resourceID,
   convertKey: String,
 });
 
-const ConfigureMenuItem = Device.createConfigureMenuItem(TYPED_ADAPTER);
+const ConfigureMenuItem = PlatformDevice.createConfigureMenuItem(Device.ADAPTER);
 
-const ChangeIdentifierMenuItem = Device.createChangeIdentifierMenuItem({
-  adapter: TYPED_ADAPTER,
+const ChangeIdentifierMenuItem = PlatformDevice.createChangeIdentifierMenuItem({
+  adapter: Device.ADAPTER,
   icon: "Logo.LabJack",
+});
+
+const ReadTaskItem = PlatformDevice.createTaskContextMenuItem({
+  itemKey: "labjack.readTask",
+  label: "Create read task",
+  useCreate: Task.useCreateRead,
+});
+
+const WriteTaskItem = PlatformDevice.createTaskContextMenuItem({
+  itemKey: "labjack.writeTask",
+  label: "Create write task",
+  useCreate: Task.useCreateWrite,
 });
 
 const TreeContextMenu: Tree.ContextMenu = (props) => {
@@ -51,8 +59,15 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const handleDelete = useDeleteDevice(props);
   const resources = Tree.useResources(props.state, ids);
   const rename = useRenameDevice();
-  const configure = Device.useConfigureModal();
+  const hasCreateTaskPermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
+  const configure = PlatformDevice.useConfigureModal();
   if (ids.length === 0) return null;
+  const deviceKeys = [ids[0].key];
+  const configureIfNeeded = () => {
+    const dev = props.client.labjack.devices.watch(ids[0].key).getCached();
+    if (!query.isLive(dev) || dev.identifier === "")
+      configure({ deviceKey: ids[0].key, hardware: Device.HARDWARE });
+  };
   return (
     <ContextMenu.Menu>
       {ids.length === 1 && (
@@ -60,11 +75,18 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           <ConfigureMenuItem
             {...props}
             onConfigure={(deviceKey) =>
-              configure({ deviceKey, hardware: TYPED_HARDWARE })
+              configure({ deviceKey, hardware: Device.HARDWARE })
             }
           />
           <ChangeIdentifierMenuItem {...props} />
           <Menu.Divider />
+          {hasCreateTaskPermission && (
+            <>
+              <ReadTaskItem deviceKeys={deviceKeys} beforeCreate={configureIfNeeded} />
+              <WriteTaskItem deviceKeys={deviceKeys} beforeCreate={configureIfNeeded} />
+              <Menu.Divider />
+            </>
+          )}
         </>
       )}
       {hasUpdatePermission && ids.length === 1 && (
@@ -84,15 +106,15 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
 };
 
 const Content = ({ resource, icon: _icon, ...rest }: Tree.ContentProps) => {
-  const { data: device } = useRetrieve({ key: resource.id.key });
+  const { data: device } = Device.useRetrieve({ key: resource.id.key });
   return (
-    <Device.TreeItemContent
+    <PlatformDevice.TreeItemContent
       {...rest}
       resource={resource}
-      logo={HARDWARE.icon}
+      logo={Device.HARDWARE.icon}
       deviceStatus={device?.status}
       location={device?.connection ?? ""}
-      locationFormat={HARDWARE.location}
+      locationFormat={Device.HARDWARE.location}
       renamable
     />
   );

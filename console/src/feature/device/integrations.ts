@@ -39,11 +39,14 @@ interface Menus {
 
 export interface Network extends PlatformDevice.Network, Menus {}
 
-export interface Hardware extends PlatformDevice.Hardware, Menus {
+/** Hardware that the connect picker finds, configures, and creates tasks for. */
+export interface Findable extends PlatformDevice.Hardware {
   useCreateRead: Task.UseCreate;
   /** Creates a write task, for an integration whose devices can have outputs. */
   useCreateWrite?: Task.UseCreate;
 }
+
+export interface Hardware extends Findable, Menus {}
 
 export type Integration = Network | Hardware;
 
@@ -73,39 +76,26 @@ const withNIMenus = (hardware: PlatformDevice.Hardware): Hardware => ({
 
 const NI_HARDWARE = withNIMenus(NI.Device.HARDWARE);
 
-const withLabJackMenus = (hardware: PlatformDevice.Hardware): Hardware => ({
-  ...hardware,
-  ContextMenuItems: LabJack.ContextMenuItems,
-  useCreateRead: LabJack.Task.useCreateRead,
-});
+const ETHERCAT_HARDWARE: Hardware = {
+  ...EtherCAT.Device.HARDWARE,
+  ContextMenuItems: EtherCAT.ContextMenuItems,
+  useCreateRead: EtherCAT.Task.useCreateRead,
+  useCreateWrite: EtherCAT.Task.useCreateWrite,
+};
 
-const LABJACK_HARDWARE = withLabJackMenus(LabJack.Device.HARDWARE);
-
-export const HARDWARE: Hardware[] = [
-  NI_HARDWARE,
-  LABJACK_HARDWARE,
-  {
-    ...EtherCAT.Device.HARDWARE,
-    ContextMenuItems: EtherCAT.ContextMenuItems,
-    useCreateRead: EtherCAT.Task.useCreateRead,
-    useCreateWrite: EtherCAT.Task.useCreateWrite,
-  },
-];
+export const HARDWARE: Hardware[] = [NI_HARDWARE, ETHERCAT_HARDWARE];
 
 export const INTEGRATIONS: Integration[] = [...NETWORK, ...HARDWARE];
 
-const typed = (h: Hardware): Hardware => {
-  if (h === NI_HARDWARE) return withNIMenus(NI.Device.TYPED_HARDWARE);
-  if (FLAGS.typedLabJackDevices && h === LABJACK_HARDWARE)
-    return withLabJackMenus(LabJack.Device.TYPED_HARDWARE);
-  return h;
-};
-
 /**
- * The hardware that the connect picker finds and configures. NI lists and configures
- * the typed device table, and LabJack does too with `typedLabJackDevices` on.
+ * The hardware that the connect picker finds and configures, from the typed device
+ * tables of NI and LabJack.
  */
-export const FIND_HARDWARE: Hardware[] = HARDWARE.map(typed);
+export const FIND_HARDWARE: Findable[] = [
+  withNIMenus(NI.Device.TYPED_HARDWARE),
+  { ...LabJack.Device.HARDWARE, useCreateRead: LabJack.Task.useCreateRead },
+  ETHERCAT_HARDWARE,
+];
 
 const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
   ...(FLAGS.typedTCPServers

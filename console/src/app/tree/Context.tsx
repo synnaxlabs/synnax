@@ -64,7 +64,7 @@ const TREE_ITEMS: Tree.Items = {
   ...(FLAGS.typedHTTPServers ? HTTP.Server.TREE_ITEMS : {}),
   ...EtherCAT.Master.TREE_ITEMS,
   ...EtherCAT.Slave.TREE_ITEMS,
-  ...(FLAGS.typedLabJackDevices ? LabJack.Device.TREE_ITEMS : {}),
+  ...LabJack.TREE_ITEMS,
   ...Modbus.TREE_ITEMS,
   ...(FLAGS.typedTCPServers ? TCP.Server.TREE_ITEMS : {}),
   ...(FLAGS.typedSerialPorts ? Serial.Port.TREE_ITEMS : {}),

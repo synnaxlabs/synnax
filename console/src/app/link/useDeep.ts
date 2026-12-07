@@ -34,10 +34,6 @@ import { FLAGS } from "@/flags";
 import { Session } from "@/session";
 
 const useNoLinks = () => ({});
-const useTypedLabJackDeviceLinks = () => ({ labjack_device: LabJack.Device.useLink() });
-const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
-  ? useTypedLabJackDeviceLinks
-  : useNoLinks;
 const useTypedHTTPLinks = () => ({ http_server: HTTP.Server.useLink() });
 const useHTTPLinks = FLAGS.typedHTTPServers ? useTypedHTTPLinks : useNoLinks;
 const useTypedSerialLinks = () => ({ serial_port: Serial.Port.useLink() });
@@ -62,7 +58,7 @@ const useLinks = (): void => {
       ethercat_slave: EtherCAT.Slave.useLink(),
       ...useHTTPLinks(),
       icd: ICD.useLink(),
-      ...useLabJackDeviceLinks(),
+      labjack_device: LabJack.Device.useLink(),
       lineplot: LinePlot.useLink(),
       log: Log.useLink(),
       modbus_server: Modbus.Server.useLink(),

@@ -36,7 +36,7 @@ import (
 	kafkaversions "github.com/synnaxlabs/synnax/pkg/service/kafka/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	ljdevice "github.com/synnaxlabs/synnax/pkg/service/labjack/device"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -250,6 +250,30 @@ func (w watchedRefs) detach(
 	return true, nil
 }
 
+// createLabJackDevice creates a typed LabJack device on rack for LabJack configs to
+// reference and returns its key.
+func createLabJackDevice(
+	ctx context.Context,
+	db *gorp.DB,
+	lj *labjack.Service,
+	rack rack.Key,
+	serial uint32,
+) ljdevice.Key {
+	GinkgoHelper()
+	dev := ljdevice.Device{
+		Rack:       rack,
+		Name:       "T7",
+		Serial:     serial,
+		Connection: ljdevice.ConnectionUSB,
+		Model:      ljdevice.ModelT7,
+		Ports:      ljdevice.Ports{Variant: ljdevice.T7Ports{}},
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return lj.Devices.NewWriter(tx).Create(ctx, &dev)
+	})).To(Succeed())
+	return dev.Key
+}
+
 // setStatus stores an info status under key with the given message.
 func setStatus(
 	ctx context.Context,
@@ -280,6 +304,7 @@ var _ = Describe("Task", Ordered, func() {
 		stat        *status.Service
 		configs     config.Registry
 		testArc     arc.Key
+		ljDevice    ljdevice.Key
 		names       []string
 		// frozenNow pins the clock of the rack monitor when it is not zero.
 		frozenNow atomic.Int64
@@ -337,11 +362,6 @@ var _ = Describe("Task", Ordered, func() {
 		lj := MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
 			DB:     db,
 			Status: stat,
-			Device: MustOpen(device.OpenService(ctx, device.ServiceConfig{
-				DB:     db,
-				Status: stat,
-				Rack:   rackService,
-			})),
 		}))
 		named := MustOpen(
 			config.OpenService(ctx, config.ServiceConfig[kafka.ReadConfig]{
@@ -380,6 +400,7 @@ var _ = Describe("Task", Ordered, func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return rackService.NewWriter(tx).Create(ctx, testRack)
 		})).To(Succeed())
+		ljDevice = createLabJackDevice(ctx, db, lj, testRack.Key, 470010001)
 		for _, k := range []status.Key{"st-1", "st-2", "st-a", "st-b"} {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return stat.NewWriter(tx).Set(ctx, &status.Status[any]{
@@ -584,6 +605,7 @@ var _ = Describe("Task", Ordered, func() {
 			func(ctx SpecContext) {
 				createRead := func(config msgpack.EncodedJSON) string {
 					GinkgoHelper()
+					config["device"] = ljDevice.String()
 					t := &task.Task{
 						Type:   "labjack_read",
 						Rack:   testRack.Key,
@@ -695,7 +717,7 @@ var _ = Describe("Task", Ordered, func() {
 			func(
 				ctx SpecContext,
 				taskType string,
-				cfg msgpack.EncodedJSON,
+				cfg func() msgpack.EncodedJSON,
 				field string,
 				value any,
 			) {
@@ -703,7 +725,7 @@ var _ = Describe("Task", Ordered, func() {
 					Type:   taskType,
 					Rack:   testRack.Key,
 					Name:   "Edited Task",
-					Config: cfg,
+					Config: cfg(),
 				}
 				Expect(w.Create(ctx, t)).To(Succeed())
 				Expect(w.Apply(ctx, t.Key, task.NewSetAction(task.SetPayload{
@@ -711,11 +733,15 @@ var _ = Describe("Task", Ordered, func() {
 					Value: value,
 				}))).Error().To(WithTransform(errorPath, Equal([]string{"config", field})))
 			},
-			Entry("on validation", "labjack_read",
-				msgpack.EncodedJSON{"sample_rate": 50}, "stream_rate", -5),
-			Entry("on write", testType,
-				msgpack.EncodedJSON{"routing_key": routingKey1}, "routing_key",
-				uuid.New().String()),
+			Entry("on validation", "labjack_read", func() msgpack.EncodedJSON {
+				return msgpack.EncodedJSON{
+					"device":      ljDevice.String(),
+					"sample_rate": 50,
+				}
+			}, "stream_rate", -5),
+			Entry("on write", testType, func() msgpack.EncodedJSON {
+				return msgpack.EncodedJSON{"routing_key": routingKey1}
+			}, "routing_key", uuid.New().String()),
 		)
 		It(
 			"Should keep a config edit error that names no path as it is",

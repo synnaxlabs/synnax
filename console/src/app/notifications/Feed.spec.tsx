@@ -195,7 +195,7 @@ describe("Notifications.useForward", () => {
     expect(await screen.findByText(message)).toBeTruthy();
   });
 
-  it("should notify a LabJack device warning only after 5 s", async () => {
+  it("should notify a configured LabJack device warning only after 5 s", async () => {
     vi.useFakeTimers({
       toFake: ["setTimeout", "clearTimeout"],
       shouldAdvanceTime: true,
@@ -209,6 +209,7 @@ describe("Notifications.useForward", () => {
       connection: "LJM_ctUSB",
       model: "t7",
       ports: { model: "t7" },
+      identifier: "dev1",
     });
     await settleWrites(client);
     expect(screen.queryByText("Waiting for the Driver")).toBeNull();
