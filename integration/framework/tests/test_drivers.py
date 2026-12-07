@@ -181,3 +181,12 @@ class TestProcess:
         process.restart(binary=other)
         process.stop()
         assert log_path.read_text().splitlines().count("next") == 1
+
+    def test_stop_after_failed_restart(self, binary: Path, tmp_path: Path) -> None:
+        """Should clean up on stop after a restart that failed to launch."""
+        process = start(binary, tmp_path / "driver.log")
+        state = process._state
+        with pytest.raises(FileNotFoundError):
+            process.restart(binary=tmp_path / "missing")
+        process.stop()
+        assert not state.exists()

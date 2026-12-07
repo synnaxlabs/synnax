@@ -18,6 +18,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+import psutil
+
 from framework.models import SynnaxConnection
 
 _READY_TIMEOUT = 60.0
@@ -90,10 +92,21 @@ class Process:
         self._wait_exited()
 
     def kill(self) -> None:
-        """Kills the Core with no clean close: SIGKILL, or TerminateProcess on Windows.
-        Keeps the log and the data directory for start."""
+        """Kills the Core and its embedded Driver with no clean close: SIGKILL, or
+        TerminateProcess on Windows. Keeps the log and the data directory for start."""
+        if self._popen.poll() is not None:
+            return
+        # The Driver runs in a process group of its own, so it outlives the Core
+        # unless it is killed by itself.
+        children = psutil.Process(self._popen.pid).children(recursive=True)
         self._popen.kill()
+        for child in children:
+            try:
+                child.kill()
+            except psutil.NoSuchProcess:
+                pass
         self._popen.wait()
+        psutil.wait_procs(children, timeout=_STOP_TIMEOUT)
 
     def start(self, binary: Path | None = None) -> None:
         """Starts the stopped Core on the same address and data directory, and blocks

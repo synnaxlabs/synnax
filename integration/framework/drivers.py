@@ -93,6 +93,9 @@ class Process:
         shutil.rmtree(self._state, ignore_errors=True)
 
     def _halt(self) -> None:
+        # A restart that failed to launch leaves the halted process behind.
+        if self._popen.returncode is not None:
+            return
         stdin = self._popen.stdin
         assert stdin is not None
         try:
