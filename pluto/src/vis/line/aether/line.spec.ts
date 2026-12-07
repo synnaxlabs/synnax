@@ -1245,10 +1245,10 @@ describe("line", () => {
       const keys = await createChannels();
       const count = 100;
       const step = TimeSpan.milliseconds(10);
-      const start = TimeStamp.now().sub(TimeSpan.seconds(150));
+      const start = TimeStamp.now();
       // The pause is longer than a raw block, so the samples after it start another.
       const resumed = start.add(TimeSpan.seconds(70));
-      const live = createWindowed(keys.data, dynamicWindow(TimeSpan.seconds(300)));
+      const live = createWindowed(keys.data, dynamicWindow(TimeSpan.seconds(100)));
       await settle(live.x, live.y);
       const writer = await synnax.openWriter({ start, channels: [keys.time, keys.data] });
       for (const from of [start, resumed])
