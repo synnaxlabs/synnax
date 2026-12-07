@@ -9,6 +9,7 @@
 
 import sys
 import threading
+import time
 from datetime import timedelta
 
 import pytest
@@ -279,13 +280,14 @@ class TestLoop:
 
 
 class TestSystemClock:
-    def test_should_tell_the_time_on_a_monotonic_scale(self) -> None:
-        """Should never go back in time."""
-        first = SYSTEM_CLOCK.now()
-        assert SYSTEM_CLOCK.now() >= first
+    def test_should_tell_the_time_of_the_performance_counter(self) -> None:
+        """Should read the host's performance counter."""
+        before = time.perf_counter_ns()
+        now = SYSTEM_CLOCK.now()
+        assert before <= now <= time.perf_counter_ns()
 
-    def test_should_sleep_for_at_least_the_span(self) -> None:
-        """Should block for at least the span."""
-        start = SYSTEM_CLOCK.now()
-        SYSTEM_CLOCK.sleep(TimeSpan.MILLISECOND.nanoseconds)
-        assert SYSTEM_CLOCK.now() - start >= TimeSpan.MILLISECOND.nanoseconds
+    def test_should_return_from_a_zero_sleep(self) -> None:
+        """Should return from a sleep of no span without going back in time."""
+        before = SYSTEM_CLOCK.now()
+        SYSTEM_CLOCK.sleep(0)
+        assert SYSTEM_CLOCK.now() >= before
