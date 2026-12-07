@@ -57,8 +57,8 @@ var _ = Describe("Delete", func() {
 		Context("FS: "+fsName, func() {
 			// Each spec opens its own DB, and Close waits for each removal, so no
 			// removal outlives its spec. A spec checks that a removal ended only after
-			// closeDB. Once a spec arms hold, each removal holds at its root sync until
-			// closeDB.
+			// closeDB. Once armed, hold holds each sync of the root until closeDB. A
+			// create syncs the root, so a spec arms hold after its creates.
 			var (
 				db      *cesium.DB
 				fs      holdRootSyncFS
@@ -82,13 +82,6 @@ var _ = Describe("Delete", func() {
 					Expect(db.Close()).To(Succeed())
 				}
 			})
-			// createAgain creates ch once the delete of its key that an earlier step
-			// started has finished, since a create refuses a key whose delete has not.
-			createAgain := func(ctx SpecContext, ch cesium.Channel) {
-				GinkgoHelper()
-				Eventually(func() error { return db.CreateChannel(ctx, ch) }).
-					Should(Succeed())
-			}
 			Describe("Delete Channel", func() {
 				var (
 					uChannelKey = GenerateChannelKey()
@@ -294,6 +287,7 @@ var _ = Describe("Delete", func() {
 							Eventually(fs.Exists).
 								WithArguments(channelKeyToPath(dependee)).
 								Should(BeFalse())
+							Eventually(hold.held).Should(BeClosed())
 							closeDB()
 							Expect(fs.Exists(channelKeyToPath(dependent))).To(BeFalse())
 						},
@@ -411,6 +405,7 @@ var _ = Describe("Delete", func() {
 						Expect(fs.Exists(channelKeyToPath(key))).To(BeTrue())
 
 						By("Deleting the channel")
+						hold.armed.Store(true)
 						Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 
 						By("Eventually, the deletion should be completed")
@@ -423,13 +418,15 @@ var _ = Describe("Delete", func() {
 						).Error().
 							To(MatchError(cesium.ErrChannelNotFound))
 
-						By("We can also create a channel of the same key")
-						createAgain(ctx, cesium.Channel{
+						By("Creating a channel of the same key once the DB reopens")
+						closeDB()
+						reopened := mustOpenDBOnFS(ctx, fs)
+						Expect(reopened.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
 							IsIndex:  true,
 							DataType: telem.TimestampT,
-						})
-						ch := MustSucceed(db.RetrieveChannel(ctx, key))
+						})).To(Succeed())
+						ch := MustSucceed(reopened.RetrieveChannel(ctx, key))
 						Expect(ch.Key).To(Equal(key))
 						Expect(fs.Exists(channelKeyToPath(key))).To(BeTrue())
 					})
@@ -451,6 +448,7 @@ var _ = Describe("Delete", func() {
 							),
 						).To(Succeed())
 						Expect(fs.Exists(channelKeyToPath(key))).To(BeTrue())
+						hold.armed.Store(true)
 						Expect(db.Delete([]cesium.ChannelKey{key})).To(Succeed())
 						Eventually(
 							fs.Exists,
@@ -461,12 +459,14 @@ var _ = Describe("Delete", func() {
 						).Error().
 							To(MatchError(cesium.ErrChannelNotFound))
 
-						createAgain(ctx, cesium.Channel{
+						closeDB()
+						reopened := mustOpenDBOnFS(ctx, fs)
+						Expect(reopened.CreateChannel(ctx, cesium.Channel{
 							Key:      key,
 							IsIndex:  true,
 							DataType: telem.TimestampT,
-						})
-						ch := MustSucceed(db.RetrieveChannel(ctx, key))
+						})).To(Succeed())
+						ch := MustSucceed(reopened.RetrieveChannel(ctx, key))
 						Expect(ch.Key).To(Equal(key))
 						Expect(fs.Exists(channelKeyToPath(key))).To(BeTrue())
 					})
