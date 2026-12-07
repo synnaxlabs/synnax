@@ -127,8 +127,9 @@ export const DragButton = ({
       const next = scrub(b, elRef.current);
       startRef.current = null;
       Cursor.clearGlobalStyle();
-      onDragEnd?.(next);
+      // A gated input commits the drag on blur, which must come before the end.
       rest.onBlur?.();
+      onDragEnd?.(next);
     },
   });
 

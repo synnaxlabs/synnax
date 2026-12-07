@@ -284,8 +284,11 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
           isIndex: true,
         });
         dev.properties.writeStateIndex = stateIndex.key;
-        dev.properties.DO.channels = {};
-        dev.properties.AO.channels = {};
+        for (const pair of [
+          ...Object.values(dev.properties.DO.channels),
+          ...Object.values(dev.properties.AO.channels),
+        ])
+          pair.state = 0;
         // A later refused write must not lose the index, or its name blocks the next
         // one.
         await Device.writeProperties(client, dev.key, before, dev.properties);

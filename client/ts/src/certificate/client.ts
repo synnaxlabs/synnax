@@ -227,20 +227,18 @@ export class Client extends query.Retriever<
    * secret of its private key.
    */
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
+      commit: async (keys) =>
         await this.cfg.unary.send(
           "/certificate/delete",
-          { keys: keysArr },
+          { keys },
           deleteReqZ,
           emptyResZ,
         ),
     });
-    drop();
   }
 
   private async fetchThrough(req: RetrieveRequest): Promise<query.Answer<Certificate>> {

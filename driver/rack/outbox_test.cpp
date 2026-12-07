@@ -109,13 +109,10 @@ TEST_F(OutboxFailureTest, UnknownFlag) {
 /// @brief it should tell the user to move a damaged outbox aside.
 TEST_F(OutboxFailureTest, Corrupt) {
     ASSERT_NIL_P(outbox::Outbox::open({.dir = this->dir}));
-    ASSERT_NIL(
-        journal::commit_offset(
-            this->dir / "offset",
-            outbox::OFFSET_MAGIC,
-            {.segment = 0, .pos = 1 << 30}
-        )
-    );
+    ASSERT_NIL(ASSERT_NIL_P(
+                   journal::OffsetFile::open(this->dir / "offset", outbox::OFFSET_MAGIC)
+    )
+                   ->commit({.segment = 0, .pos = 1 << 30}));
     const auto err = this->open_err();
     ASSERT_OCCURRED_AS(err, journal::CORRUPT);
     const auto failure = outbox_failure(this->dir, err);

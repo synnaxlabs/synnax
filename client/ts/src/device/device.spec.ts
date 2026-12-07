@@ -1457,4 +1457,26 @@ describe("Device", async () => {
       expect(client.devices.watch({ searchTerm: make }).getCached()).toBeUndefined();
     });
   });
+
+  describe("cache", () => {
+    it("should report a device that another client deletes", async () => {
+      const created = await client.devices.create({
+        rack: testRack.key,
+        location: "Dev1",
+        key: id.create(),
+        name: "on-delete",
+        make: "ni",
+        model: "dog",
+        properties: {},
+      });
+      const other = createTestClient();
+      await other.devices.retrieve({ key: created.key });
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.devices.onDelete((key) => deleted.push(key));
+      await client.devices.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
+    });
+  });
 });

@@ -227,7 +227,6 @@ const Form: FC = () => {
 
 const READ_INDEX_OPTIONS = {
   indexProperty: "readIndex" as const,
-  bindingsProperty: "readBindings" as const,
   nameSuffix: "_time" as const,
 };
 

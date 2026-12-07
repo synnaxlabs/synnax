@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/stl/wasm"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/distribution/control"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -57,6 +58,10 @@ type FactoryConfig struct {
 	//
 	// [REQUIRED]
 	Framer *framer.Service
+	// Control observes who controls the channels that tasks write.
+	//
+	// [REQUIRED]
+	Control *control.Service
 	// Status is used by the Arc status module.
 	//
 	// [REQUIRED]
@@ -108,6 +113,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.Framer = override.Nil(c.Framer, other.Framer)
+	c.Control = override.Nil(c.Control, other.Control)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.GetProgram = override.Nil(c.GetProgram, other.GetProgram)
 	c.Ranger = override.Nil(c.Ranger, other.Ranger)
@@ -123,6 +129,7 @@ func (c FactoryConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("channel", c.Channel)
 	v.NotNil("framer", c.Framer)
+	v.NotNil("control", c.Control)
 	v.NotNil("status", c.Status)
 	v.NotNil("get_program", c.GetProgram)
 	v.NotNil("ranger", c.Ranger)

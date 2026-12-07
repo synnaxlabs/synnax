@@ -581,12 +581,9 @@ x::errors::Error Reader::commit() {
             BASE_ERROR,
             "segment " + std::to_string(this->key) + " is removed"
         );
-    return journal::commit_offset(
-        this->spool.offset_path(this->key),
-        OFFSET_MAGIC,
-        {.segment = this->key, .pos = this->pos},
-        this->spool.cfg.on_create
-    );
+    auto [file, err] = this->spool.offset_file(this->key);
+    if (err) return err;
+    return file->commit({.segment = this->key, .pos = this->pos});
 }
 
 Spool::Spool(Config cfg, std::unique_ptr<x::fs::Lock> lock):
@@ -692,6 +689,22 @@ std::filesystem::path Spool::segment_path(const std::uint64_t key) const {
 
 std::filesystem::path Spool::offset_path(const std::uint64_t key) const {
     return this->cfg.dir / (std::to_string(key) + OFFSET_EXT);
+}
+
+std::pair<journal::OffsetFile *, x::errors::Error>
+Spool::offset_file(const std::uint64_t key) {
+    if (const auto it = this->offsets.find(key); it != this->offsets.end())
+        return {it->second.get(), x::errors::NIL};
+    auto [file, err] = journal::OffsetFile::open(
+        this->offset_path(key),
+        OFFSET_MAGIC,
+        this->cfg.on_create
+    );
+    if (err) return {nullptr, err};
+    return {
+        this->offsets.emplace(key, std::move(file)).first->second.get(),
+        x::errors::NIL
+    };
 }
 
 x::errors::Error Spool::reserve(const std::uint64_t bytes) {
@@ -835,9 +848,10 @@ Spool::open_reader(const std::uint64_t key) {
     reader->types = types_of(*header);
     reader->header = std::move(*header);
     reader->pos = file->pos();
-    auto [offset, o_err] = journal::read_offset(this->offset_path(key), OFFSET_MAGIC);
-    offset_lock.unlock();
+    auto [offset_file, o_err] = this->offset_file(key);
     if (o_err) return {nullptr, o_err};
+    const auto offset = offset_file->offset();
+    offset_lock.unlock();
     if (offset) {
         if (offset->segment != key)
             return {
@@ -872,6 +886,8 @@ x::errors::Error Spool::remove(const std::uint64_t key) {
             BASE_ERROR,
             "segment " + std::to_string(key) + " is not closed"
         );
+    // Windows removes the name of a file only once every handle to it closes.
+    this->offsets.erase(key);
     if (const auto err = this->remove_files(key)) return err;
     this->forget(key);
     return x::errors::NIL;
@@ -894,6 +910,7 @@ Spool::set_aside(const std::uint64_t key, const x::errors::Error &cause) {
             BASE_ERROR,
             "segment " + std::to_string(key) + " is not closed"
         );
+    this->offsets.erase(key);
     if (const auto err = this->set_aside_files(this->segment_path(key), cause))
         return err;
     this->forget(key);

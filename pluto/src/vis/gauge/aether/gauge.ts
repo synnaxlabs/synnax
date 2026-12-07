@@ -42,7 +42,6 @@ const gaugeState = staleness.stateZ.extend({
   location: location.xy.default({ x: "left", y: "center" }),
   units: z.string().default(""),
   bounds: endpoints.endpointsZ.default({ lower: 0, upper: 100 }),
-  // New gauge configuration properties
   barWidth: z.number().default(12), // Width of the gauge bar in pixels
 });
 
@@ -115,10 +114,11 @@ export class Gauge
     i.outerRadius = baseRadius - 8;
     i.innerRadius = i.outerRadius - barWidth;
 
-    // Calculate gauge angles (270-degree arc with 90-degree gap at top)
-    const gapSize = Math.PI / 2; // 90 degree gap
-    i.gaugeStartAngle = (3 * Math.PI) / 4; // Start from top-left (135 degrees)
-    i.gaugeAngleRange = 2 * Math.PI - gapSize; // Total arc is 270 degrees
+    // The arc spans 270 degrees, with a 90 degree gap at the bottom. It starts at the
+    // lower left (135 degrees) and runs clockwise.
+    const gapSize = Math.PI / 2;
+    i.gaugeStartAngle = (3 * Math.PI) / 4;
+    i.gaugeAngleRange = 2 * Math.PI - gapSize;
     i.gaugeEndAngle = i.gaugeStartAngle + i.gaugeAngleRange;
 
     i.labelRadius = i.outerRadius + 12;

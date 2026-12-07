@@ -365,7 +365,7 @@ export class Client {
    * @throws {Error} when the Core cannot be reached or rejects the delete for another
    * reason.
    */
-  async logout(): Promise<void> {
+  async logOut(): Promise<void> {
     // a login still in flight would open a session this logout never ends
     if (!this.authState.authenticated) await this.authenticating;
     const { authState } = this;
@@ -396,6 +396,11 @@ export class Client {
     }
   }
 
+  /** @deprecated Use `logOut`. The next minor release removes it. */
+  async logout(): Promise<void> {
+    await this.logOut();
+  }
+
   private forget(): void {
     this.credentials = undefined;
     this.apiKey = undefined;
@@ -415,7 +420,7 @@ export class Client {
     if (!this.authState.authenticated) await this.authenticating;
     const owned =
       this.authState.authenticated && this.authState.session.key === this.ownedSession;
-    if (owned && !this.persistent) return await this.logout();
+    if (owned && !this.persistent) return await this.logOut();
     this.authState = { authenticated: false };
     this.authenticating = undefined;
   }

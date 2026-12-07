@@ -285,11 +285,9 @@ export class GLProgram extends render.GLProgram {
   }
 
   /**
-   * We apply stroke width by drawing the line multiple times, each time with a slight
-   * transformation. This is done as simply as possible. We draw the "centered" line and
-   * then four more lines: one to the left, one to the right, one above, and one below.
-   * We can repeat this process an arbitrary number of times to make the line thicker.
-   * As we increase the stroke width, we also increase the cost of drawing the line.
+   * Applies stroke width by drawing the line several times, each with a slight offset:
+   * once centered, then once left, right, above, and below. More passes make the line
+   * thicker and cost more to draw.
    */
   private attrStrokeWidth(strokeWidth: number): number {
     const { gl } = this.renderCtx;
@@ -303,12 +301,10 @@ export class GLProgram extends render.GLProgram {
 }
 
 interface Programs {
-  // Uint8 hybrid program is used for high performance rendering of uint8 data along
-  // with float32 timestamp data. It's used as a hot path optimization for common
-  // channel such as actuator states.
+  // Draws uint8 data with float32 timestamps. It is the fast path for common channels
+  // such as actuator states.
   uint8Hybrid: GLProgram;
-  // Float32 program is used for rendering float32 data. It's used for all other
-  // channel types.
+  // Draws float32 data, and the data of every other channel type.
   float32: GLProgram;
 }
 
@@ -804,9 +800,7 @@ const reaches = (
   return pixels <= HOVER_DISTANCE;
 };
 
-/**
- * Just makes sure that the lines we draw to make stuff thick are really close together.
- */
+/** Keeps the offset copies of a thick line close together. */
 const THICKNESS_DIVISOR = 5000;
 
 const newTranslationBuffer = (aspect: number, strokeWidth: number): Float32Array =>

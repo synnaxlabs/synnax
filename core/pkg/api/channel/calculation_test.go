@@ -289,6 +289,28 @@ var _ = Describe("Calculation records", func() {
 		Expect(recordsOf(ctx, ch.Key)).To(BeEmpty())
 	})
 
+	It("Should store a calculated channel whose key is not stored", func(
+		ctx SpecContext,
+	) {
+		req := calculated(createChannel(ctx, telem.Float32T))
+		req.Key = channel.Key(60000)
+		output := create(ctx, apichannel.CreateRequest{
+			Channels: []apichannel.Channel{req},
+		})
+		Expect(recordsOf(ctx, output.Key)).To(HaveLen(1))
+		var stored, index channel.Channel
+		Expect(channelSvc.NewRetrieve().
+			Where(channel.MatchKeys(output.Key)).
+			Entry(&stored).
+			Exec(ctx, db)).To(Succeed())
+		Expect(stored.Name).To(Equal(req.Name))
+		Expect(channelSvc.NewRetrieve().
+			Where(channel.MatchKeys(stored.Index())).
+			Entry(&index).
+			Exec(ctx, db)).To(Succeed())
+		Expect(index.Name).To(Equal(req.Name + "_time"))
+	})
+
 	It("Should keep one record when a create finds the channel by name", func(
 		ctx SpecContext,
 	) {

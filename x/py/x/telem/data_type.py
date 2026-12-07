@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import uuid
 from enum import StrEnum
-from typing import Any, ClassVar, TypeAlias, override
+from typing import Any, ClassVar, Final, TypeAlias, override
 
 import numpy as np
 from numpy.typing import DTypeLike
@@ -38,6 +38,9 @@ from x.telem.types_gen import (
     DATA_TYPE_NAME_UINT64,
     DATA_TYPE_NAME_UUID,
 )
+
+JSON_SAMPLE_TYPES: Final[tuple[type, ...]] = (list, dict, str, int, float, type(None))
+"""The types of a decoded JSON sample. None is JSON null."""
 
 
 class DataType(StrEnum):
@@ -81,6 +84,16 @@ class DataType(StrEnum):
         if isinstance(value, list):
             if len(value) == 0:
                 raise ValueError("Cannot extract a data type from an empty list")
+            # Lists and dicts have no scalar type, so samples that include them are
+            # JSON. A mix of plain scalars stays an error.
+            kinds = set(map(type, value))
+            if any(issubclass(k, (list, dict)) for k in kinds) and all(
+                issubclass(k, JSON_SAMPLE_TYPES) for k in kinds
+            ):
+                return DataType.JSON
+            # The type of a sample alone sets its data type.
+            if len(kinds) == 1:
+                return DataType._from_sample(value[0])
 
             types = {DataType._from_sample(v) for v in value}
             if len(types) == 1:

@@ -88,6 +88,14 @@ WriteEndpoint endpoint(
     return ep;
 }
 
+/// @returns the config of a write task on test-device that sends endpoints.
+WriteTaskConfig write_config(std::vector<WriteEndpoint> endpoints) {
+    WriteTaskConfig cfg;
+    cfg.device = "test-device";
+    cfg.endpoints = std::move(endpoints);
+    return cfg;
+}
+
 /// @brief builds a WriteTaskSink that sends the enabled endpoints of cfg, each made by
 /// endpoint with ic, to the server at base_url.
 std::pair<std::unique_ptr<WriteTaskSink>, std::shared_ptr<Processor>> make_sink(
@@ -171,9 +179,7 @@ testutil::ReceivedRequest send_once(const synnax::icd::ICD &ic) {
     );
     EXPECT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.endpoints = {endpoint("POST", "/api/control", 1, ic)};
+    auto cfg = write_config({endpoint("POST", "/api/control", 1, ic)});
     auto [sink, processor] = make_sink(cfg, server.base_url(), ic);
     x::telem::Frame frame;
     frame.emplace(synnax::channel::Key(1), x::telem::Series(std::vector<double>{42.5}));
@@ -198,10 +204,7 @@ testutil::ServerConfig control_server() {
 
 /// @brief config for one POST endpoint at /api/control that sends channel 1.
 WriteTaskConfig single_endpoint_cfg() {
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.endpoints = {endpoint("POST", "/api/control", 1)};
-    return cfg;
+    return write_config({endpoint("POST", "/api/control", 1)});
 }
 }
 
@@ -478,15 +481,9 @@ TEST(HTTPWriteTask, MultipleEndpointsFireIndependently) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
 
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.auto_start = false;
-
     auto ep1 = endpoint("POST", "/api/temp", 1);
-
     auto ep2 = endpoint("PUT", "/api/pressure", 2);
-
-    cfg.endpoints = {ep1, ep2};
+    auto cfg = write_config({ep1, ep2});
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
@@ -534,17 +531,10 @@ TEST(HTTPWriteTask, ParallelMultipleEndpoints) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
 
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.auto_start = false;
-
     auto ep1 = endpoint("POST", "/api/temp", 1);
-
     auto ep2 = endpoint("POST", "/api/pressure", 2);
-
     auto ep3 = endpoint("POST", "/api/humidity", 3);
-
-    cfg.endpoints = {ep1, ep2, ep3};
+    auto cfg = write_config({ep1, ep2, ep3});
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
@@ -605,15 +595,9 @@ TEST(HTTPWriteTask, ParallelBatchPartialFailure) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
 
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.auto_start = false;
-
     auto ep1 = endpoint("POST", "/api/good", 1);
-
     auto ep2 = endpoint("POST", "/api/bad", 2);
-
-    cfg.endpoints = {ep1, ep2};
+    auto cfg = write_config({ep1, ep2});
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
@@ -655,15 +639,9 @@ TEST(HTTPWriteTask, ParallelBatchAllFailures) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
 
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.auto_start = false;
-
     auto ep1 = endpoint("POST", "/api/client-err", 1);
-
     auto ep2 = endpoint("POST", "/api/server-err", 2);
-
-    cfg.endpoints = {ep1, ep2};
+    auto cfg = write_config({ep1, ep2});
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
@@ -915,15 +893,10 @@ TEST(HTTPWriteTask, DisabledEndpointSkipped) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
 
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.auto_start = false;
-
     auto ep1 = endpoint("POST", "/api/active", 1);
     auto ep2 = endpoint("POST", "/api/inactive", 2);
     ep2.disabled = true;
-
-    cfg.endpoints = {ep1, ep2};
+    auto cfg = write_config({ep1, ep2});
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
@@ -948,14 +921,9 @@ TEST(HTTPWriteTask, EndpointHeaders) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
 
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.auto_start = false;
-
     auto ep = endpoint("POST", "/api/control", 1);
     ep.headers = std::vector<::x::http::Header>{{"X-Custom", "test-val"}};
-
-    cfg.endpoints = {ep};
+    auto cfg = write_config({ep});
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
@@ -977,17 +945,13 @@ TEST(HTTPWriteTask, EndpointQueryParams) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
 
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.auto_start = false;
-
     auto ep = endpoint("POST", "/api/control", 1);
     ep.query_params = std::vector<::x::http::QueryParam>{
         {"key", "abc"},
         {"verbose", "true"}
     };
 
-    cfg.endpoints = {ep};
+    auto cfg = write_config({ep});
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
@@ -1029,12 +993,10 @@ TEST(HTTPWriteTask, FailingEndpointDropsItsLaterCommands) {
     );
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.endpoints = {
+    auto cfg = write_config({
         endpoint("POST", "/api/good", 1),
         endpoint("POST", "/api/bad", 2),
-    };
+    });
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
     x::telem::Frame frame;
@@ -1091,15 +1053,9 @@ TEST(HTTPWriteTask, TemporaryFailuresSendOnce) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
 
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.auto_start = false;
-
     auto ep1 = endpoint("POST", "/api/a", 1);
-
     auto ep2 = endpoint("POST", "/api/b", 2);
-
-    cfg.endpoints = {ep1, ep2};
+    auto cfg = write_config({ep1, ep2});
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
@@ -1138,12 +1094,10 @@ TEST(HTTPWriteTask, ClientErrorStopsTaskAfterOtherEndpoints) {
     );
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.endpoints = {
+    auto cfg = write_config({
         endpoint("POST", "/api/rejected", 1),
         endpoint("POST", "/api/good", 2),
-    };
+    });
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
@@ -1220,15 +1174,9 @@ TEST(HTTPWriteTask, AllCriticalNoRetry) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
 
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.auto_start = false;
-
     auto ep1 = endpoint("POST", "/api/a", 1);
-
     auto ep2 = endpoint("POST", "/api/b", 2);
-
-    cfg.endpoints = {ep1, ep2};
+    auto cfg = write_config({ep1, ep2});
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
 

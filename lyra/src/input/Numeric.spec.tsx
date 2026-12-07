@@ -237,6 +237,26 @@ describe("Input.Numeric", () => {
         expect(onChange).toHaveBeenCalledWith(50);
       });
 
+      it("should report the end of a drag after its change", () => {
+        const onChange = vi.fn();
+        const onDragEnd = vi.fn();
+        const c = render(
+          <Input.Numeric
+            value={0}
+            onChange={onChange}
+            onDragEnd={onDragEnd}
+            dragScale={UNIT_SCALE}
+            onlyChangeOnBlur
+          />,
+        );
+        const btn = dragButtonOf(c);
+        dragTo(btn, 100);
+        release(btn, 100);
+        const [change] = onChange.mock.invocationCallOrder;
+        const [end] = onDragEnd.mock.invocationCallOrder;
+        expect(change).toBeLessThan(end);
+      });
+
       it("should emit the typed value on blur", () => {
         const onChange = vi.fn();
         const c = render(

@@ -200,6 +200,18 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	}
 	drt.startReading = timer.Now()
 	drt.writeKeys = deps.Writes.Slice()
+	authorities := buildAuthorities(t.prog.Program.Authorities, drt.writeKeys)
+	if len(drt.writeKeys) > 0 {
+		if drt.blocked, err = t.openBlocked(
+			ctx,
+			deps,
+			drt.writeKeys,
+			authorities,
+			&closers,
+		); err != nil {
+			return nil, err
+		}
+	}
 	pipeline := plumber.New()
 	ticker, err := t.newTicker(drt)
 	if err != nil {
@@ -227,29 +239,38 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	if err = in.flow(ctx, sCtx, opts...); err != nil {
 		return nil, err
 	}
-	if err = t.connectWriter(ctx, pipeline, deps.Writes); err != nil {
+	if err = t.connectWriter(ctx, pipeline, drt.writeKeys, authorities); err != nil {
 		return nil, err
 	}
 	t.sCtx = sCtx
-	// Closers run in reverse order, so the writer stops after the runtime has ended.
-	scopesCtx, stopScopes := context.WithCancel(context.Background())
-	scopesDone := make(chan struct{})
-	go func() {
-		defer close(scopesDone)
-		t.writeScopes(scopesCtx, scopes)
-	}()
+	// A runtime that fails cancels sCtx and writes no status, so the status writers
+	// stop with it.
+	statusCtx, stopStatus := context.WithCancel(sCtx)
+	var statusWG sync.WaitGroup
+	statusWG.Go(func() { t.writeScopes(statusCtx, scopes) })
+	if drt.blocked != nil {
+		statusWG.Go(func() { t.writeBlocked(statusCtx, drt.blocked) })
+	}
+	// Closers run in reverse order. The status writers stop first, since the writer
+	// releases control as it stops, and a stop or delete must write no status. The
+	// writer stops after the runtime has ended.
 	closers = append(
 		closers,
-		xio.CloserFunc(func() error {
-			stopScopes()
-			<-scopesDone
-			return nil
-		}),
 		signal.NewGracefulShutdown(sCtx, cancel),
 		in.closeSignal,
+		xio.CloserFunc(func() error {
+			stopStatus()
+			statusWG.Wait()
+			return nil
+		}),
 	)
 	t.closer, closers = closers, nil
-	return func() { pipeline.Flow(sCtx, opts...) }, nil
+	return func() {
+		if drt.blocked != nil {
+			drt.blocked.start()
+		}
+		pipeline.Flow(sCtx, opts...)
+	}, nil
 }
 
 // newWASMRuntime returns the WASM runtime of the program and adds its closer to
@@ -594,31 +615,24 @@ func (in input) flow(
 	return ctx.Err()
 }
 
-// connectWriter adds a writer of the channels in writes to pipeline, fed by the
-// runtime. It adds nothing when writes is empty.
+// connectWriter adds a writer of writeKeys to pipeline, fed by the runtime. It adds
+// nothing when writeKeys is empty.
 func (t *impl) connectWriter(
 	ctx context.Context,
 	pipeline *plumber.Pipeline,
-	writes set.Set[channel.Key],
+	writeKeys channel.Keys,
+	authorities []control.Authority,
 ) error {
-	if len(writes) == 0 {
+	if len(writeKeys) == 0 {
 		return nil
 	}
-	// Critical: ToSlice is extracted from a map, so we need to convert it to a slice
-	// ONCE in order go guarantee stable order.
-	writeKeys := writes.Slice()
 	writerCfg := framer.WriterConfig{
 		ControlSubject: control.Subject{
 			Name: t.prog.Name,
 			Key:  t.task.Key.String(),
 		},
-		Keys: writeKeys,
-	}
-	if authorities := buildAuthorities(
-		t.prog.Program.Authorities,
-		writeKeys,
-	); len(authorities) > 0 {
-		writerCfg.Authorities = authorities
+		Keys:        writeKeys,
+		Authorities: authorities,
 	}
 	wrt, err := t.factoryCfg.Framer.NewStreamWriter(ctx, writerCfg)
 	if err != nil {
@@ -905,6 +919,34 @@ func (t *impl) setScopes(ctx context.Context, paths [][]string) {
 	}
 }
 
+// writeBlocked shows a warning while writes are blocked, at each change of the blocked
+// channels, until ctx ends. It writes a failed warning again after StatusWindow.
+func (t *impl) writeBlocked(ctx context.Context, b *blocked) {
+	var retry <-chan stdtime.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-b.changed:
+		case <-retry:
+		}
+		// A run that failed writes no status, so a change that waited for this loop
+		// must not write.
+		if ctx.Err() != nil {
+			return
+		}
+		retry = nil
+		// A stop waits for the write in progress instead of canceling it.
+		if err := t.status.SetBackground(
+			context.WithoutCancel(ctx),
+			b.warning(),
+		); err != nil {
+			t.factoryCfg.L.Error("failed to set blocked writes warning", zap.Error(err))
+			retry = stdtime.After(t.factoryCfg.StatusWindow.Duration())
+		}
+	}
+}
+
 func (t *impl) setRuntimeError(ctx context.Context, nodeKey string, err error) {
 	nodeType := nodeKey
 	if n, ok := t.prog.Program.Nodes.Find(nodeKey); ok {
@@ -956,7 +998,10 @@ type dataRuntime struct {
 	// code calls without a node Context, returns the same value as everything else.
 	timeMod   *time.Host
 	writeKeys channel.Keys
-	state     state
+	// blocked tracks the written channels that other writers control. It is nil when
+	// the program writes no channels.
+	blocked *blocked
+	state   state
 	// budget limits the loop iterations and function calls of each cycle.
 	budget runtime.Budget
 	// errorLogs limits the log lines of each node.
@@ -1029,6 +1074,11 @@ func (d *dataRuntime) flushAuthorityChanges(ctx context.Context) error {
 			}
 		}
 	}
+	// A change that leaves the task out of control moves no control, so the tracker
+	// learns of it here.
+	if d.blocked != nil {
+		d.blocked.setAuthorities(cfg.Keys, cfg.Authorities)
+	}
 	req := framer.WriterRequest{Command: framer.WriterCommandSetAuthority, Config: cfg}
 	return signal.SendUnderContext(ctx, d.Out.Inlet(), req)
 }
@@ -1059,6 +1109,11 @@ func (r *tickerRuntime) Flow(sCtx signal.Context, opts ...confluence.Option) {
 		o.AttachClosables(r.Out)
 	}
 	sCtx.Go(func(ctx context.Context) (err error) {
+		// The outputs close after this returns, also on a panic, and the writer then
+		// releases control.
+		if r.blocked != nil {
+			defer r.blocked.stop()
+		}
 		t, err := timer.New(r.spin)
 		if err != nil {
 			return err

@@ -56,7 +56,7 @@ var _ config.Config[FactoryConfig] = FactoryConfig{}
 func DefaultFactoryConfig() FactoryConfig {
 	return FactoryConfig{
 		LoaderConfig:  DefaultLoaderConfig,
-		KeySize:       2048,
+		KeySize:       3072,
 		KeyAlgorithm:  KeyAlgorithmRSA,
 		AllowKeyReuse: new(false),
 	}

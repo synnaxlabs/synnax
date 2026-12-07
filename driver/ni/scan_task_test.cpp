@@ -41,7 +41,6 @@
 namespace driver::ni {
 /// @brief it should parse scan task configuration with defaults and custom values.
 TEST(ScanTaskTest, testConfigParse) {
-    // Test default configuration
     x::json::json j = {{"disabled", false}};
     auto p = x::json::Parser(j);
     ScanTaskConfig cfg(p);
@@ -49,7 +48,6 @@ TEST(ScanTaskTest, testConfigParse) {
     EXPECT_FALSE(cfg.disabled);
     EXPECT_EQ(cfg.rate.hz(), common::DEFAULT_SCAN_RATE.hz());
 
-    // Test custom configuration
     x::json::json j2 = {{"disabled", true}, {"rate", 10.0}};
     auto p2 = x::json::Parser(j2);
     ScanTaskConfig cfg2(p2);
@@ -256,14 +254,12 @@ std::string unique_serial() {
     return x::uuid::create().to_string().substr(0, 8);
 }
 
-/// @brief returns a new rack on the Core.
 synnax::rack::Rack create_rack(synnax::Synnax &client) {
     synnax::rack::Rack rack{.name = "ni_scan_rack"};
     EXPECT_NIL(client.racks.create(rack));
     return rack;
 }
 
-/// @brief returns the scan task config.
 ScanTaskConfig scan_config(x::json::json j = {{"disabled", false}}) {
     auto p = x::json::Parser(std::move(j));
     return ScanTaskConfig(p);
