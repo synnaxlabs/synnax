@@ -51,6 +51,11 @@ The certificate covers only the `--listen` host. It does not cover `localhost` o
 names of the computer. If you change the host, the next start replaces `node.crt` and
 `node.key` with a pair signed by the same CA, so clients need no new CA certificate.
 
+By default, the Core makes RSA-3072 keys. Earlier releases made RSA-2048 keys. The Core
+keeps and serves the files that an earlier release made. To get RSA-3072 keys, move
+`ca.crt`, `ca.key`, `node.crt`, and `node.key` out of the certificate folder, start the
+Core, and install the new `ca.crt` on each client computer.
+
 <Note.Note variant="warning">
   `--auto-cert` replaces a `node.crt` that does not cover the `--listen` host, that
   `ca.crt` did not sign, or whose subject matches its issuer, even one you supplied. Do
@@ -91,8 +96,7 @@ such as
 Do not use a CA with an ECDSA P-256 key. From March 15, 2027,
 [Chrome intends to stop trusting these CA keys](https://blog.google/security/keeping-https-connections-safe-in-chrome/),
 so use a CA with an RSA, P-384, or [ML-DSA](#use-ml-dsa-certificates) key. For a new RSA
-CA, use 3072 bits or more, because NIST deprecates 2048-bit RSA after 2030. To get this
-from `--auto-cert`, set `--key-size=3072`.
+CA, use 3072 bits or more, because NIST deprecates 2048-bit RSA after 2030.
 
 The Core needs no CA files for your own certificate. When you replace the certificate
 files, the Core uses the new files for the next connection, with no restart.
@@ -180,7 +184,7 @@ The Core in the image runs as user and group `65532`.
 ## Use ML-DSA certificates
 
 ML-DSA is a post-quantum signature algorithm, defined in FIPS 204. By default,
-`--auto-cert` makes RSA-2048 keys. To make ML-DSA keys, set `--key-algorithm`:
+`--auto-cert` makes RSA-3072 keys. To make ML-DSA keys, set `--key-algorithm`:
 
 ```bash
 synnax start --listen=synnax.example.com:9090 --auto-cert --no-driver \
