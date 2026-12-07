@@ -106,8 +106,8 @@ export interface Result<V> {
   /** The end of the newest sample's span. */
   end?: TimeStamp;
   /**
-   * The stretch of each series in data, in its order. A new writer of a clock starts a
-   * new stretch. Undefined when one is unknown, and while the source loads.
+   * The stretch of each series in data, in its order: the alignment number of its
+   * samples on its clock. Undefined when one is unknown, and while the source loads.
    */
   stretches?: bigint[];
   /**
