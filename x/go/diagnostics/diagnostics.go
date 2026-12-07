@@ -89,11 +89,7 @@ func rangeOf(ctx antlr.ParserRuleContext) protocol.Range {
 	}
 	start := ctx.GetStart()
 	stop := ctx.GetStop()
-	// ANTLR lines are 1-indexed; store 0-indexed to match protocol.Position.
-	r := protocol.Range{Start: protocol.Position{
-		Line:      xmath.MustNarrow[uint32](start.GetLine() - 1),
-		Character: xmath.MustNarrow[uint32](start.GetColumn()),
-	}}
+	r := protocol.Range{Start: position(start)}
 	if stop == nil {
 		stop = start
 	}
@@ -101,14 +97,20 @@ func rangeOf(ctx antlr.ParserRuleContext) protocol.Range {
 	return r
 }
 
+// position returns the start of t. ANTLR lines are 1-indexed, so the line drops by one.
+// A token with no place in the source, at line 0 or column -1, starts at 0.
+func position(t antlr.Token) protocol.Position {
+	return protocol.Position{
+		Line:      xmath.MustNarrow[uint32](max(t.GetLine()-1, 0)),
+		Character: xmath.MustNarrow[uint32](max(t.GetColumn(), 0)),
+	}
+}
+
 // tokenEnd returns the position just past t. Characters count code points to match
 // the ANTLR column of the start.
 func tokenEnd(t antlr.Token) protocol.Position {
 	text := t.GetText()
-	end := protocol.Position{
-		Line:      xmath.MustNarrow[uint32](t.GetLine() - 1),
-		Character: xmath.MustNarrow[uint32](t.GetColumn()),
-	}
+	end := position(t)
 	if i := strings.LastIndexByte(text, '\n'); i >= 0 {
 		end.Line += xmath.MustNarrow[uint32](strings.Count(text, "\n"))
 		end.Character = 0

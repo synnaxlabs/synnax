@@ -661,6 +661,13 @@ var _ = Describe("Diagnostics", func() {
 			Expect(d.String()).To(Equal("1:0 error: m"))
 		})
 
+		It("Should start a token with no place in the source at 0", func() {
+			ctx := ruleCtxAt(&fakeToken{line: 0, column: -1, text: "x"}, nil)
+			Expect(diagnostics.Errorf(ctx, "m").Range).To(Equal(protocol.Range{
+				End: protocol.Position{Character: 1},
+			}))
+		})
+
 		It("Should keep the position set by WithRange", func() {
 			var d diagnostics.Diagnostics
 			d.Add(diagnostics.Error(errors.New("m"), nil).WithRange(
