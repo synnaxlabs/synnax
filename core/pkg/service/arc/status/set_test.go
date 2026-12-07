@@ -761,6 +761,7 @@ var _ = Describe("WASM host functions", func() {
 				).To(Succeed())
 				Expect(s.Name).To(Equal(name))
 				Expect(s.Variant).To(Equal(status.VariantInfo))
+				Expect(s.Message).To(Equal("from wasm"))
 			},
 		)
 
