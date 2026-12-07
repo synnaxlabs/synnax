@@ -728,11 +728,10 @@ The steps:
    (§5.2), the step logs no Seal: it seals each segment in memory only, so no takeover
    passes the seal (§5.8). The Tombstone or Drop that empties such a segment carries its
    Seal in the same entry, so a delete still frees the file with no restart (§5.2). The
-   next frame that the log takes carries the Seals of the rest: after an ENOSPC refusal,
-   on the same log once space frees, and past the commit limit, the first frame of the
-   next log (§5.3 step 2). Until then a close writes no clean mark, so the Restart of
-   the next start seals them (§5.5 step 9). The writer's next write that stores starts
-   new segments.
+   first frame of the next log carries the Seals of the rest (§5.3 step 2). A log that
+   refused a Seal writes no clean mark at its close, even after a delete or the next log
+   logged that Seal, so the Restart of the next start seals what is left (§5.5 step 9).
+   The writer's next write that stores starts new segments.
 5. If not, `Sync` queues its pending list to the log owner, in list order, with the
    order of §5.2 inside each entry. An entry is queued only after the syncs of its
    segments pass (invariant 4), so no entry passes an earlier one, and the `Sync` task
