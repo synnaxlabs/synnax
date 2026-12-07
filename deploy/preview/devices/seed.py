@@ -282,20 +282,33 @@ def seed_records(client: sy.Synnax) -> None:
             )
         ]
     )
-    # The Console reads LabJacks from the device table until its typed LabJack flag is
-    # on.
     labjack = running_rack(client, "labjack").key
-    client.devices.create(
+    client.labjack.devices.create(
         [
-            sy.Device(
-                key=f"preview-labjack-{model.lower()}",
+            sy.labjack.device.Device(
                 rack=labjack,
-                name=f"LabJack {model}",
-                make=sy.labjack.MAKE,
-                model=f"LJM_dt{model}",
-                location="USB",
-            )
-            for model in ("T4", "T7", "T8")
+                name="LabJack T4",
+                serial=1,
+                connection=sy.labjack.device.CONNECTION_USB,
+                model=sy.labjack.device.MODEL_T4,
+                ports=sy.labjack.device.T4Ports(),
+            ),
+            sy.labjack.device.Device(
+                rack=labjack,
+                name="LabJack T7",
+                serial=2,
+                connection=sy.labjack.device.CONNECTION_USB,
+                model=sy.labjack.device.MODEL_T7,
+                ports=sy.labjack.device.T7Ports(),
+            ),
+            sy.labjack.device.Device(
+                rack=labjack,
+                name="LabJack T8",
+                serial=3,
+                connection=sy.labjack.device.CONNECTION_USB,
+                model=sy.labjack.device.MODEL_T8,
+                ports=sy.labjack.device.T8Ports(),
+            ),
         ]
     )
 
