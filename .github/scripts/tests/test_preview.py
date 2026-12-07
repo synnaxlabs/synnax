@@ -452,6 +452,17 @@ class TestWorkflowSwitch:
         step = self.step(deploy, "run_preview_command.sh")
         assert step["env"]["DRIVER_FOUND"] == "${{ steps.push.outputs.devices }}"
 
+    def test_should_read_registries_with_a_private_docker_config(
+        self, build: dict[str, Any]
+    ) -> None:
+        steps = [yaml.safe_dump(s) for s in build["steps"]]
+        private = next(i for i, s in enumerate(steps) if "DOCKER_CONFIG=" in s)
+        assert "$RUNNER_TEMP/" in steps[private]
+        assert "docker login" not in "".join(steps)
+        docker = ("preview_core_image.sh", "docker pull", "docker/", "docker-build.sh")
+        first = min(i for i, s in enumerate(steps) if any(d in s for d in docker))
+        assert private < first
+
     def test_should_keep_the_aws_role_off_the_build_bots(
         self, build: dict[str, Any], deploy: dict[str, Any]
     ) -> None:
