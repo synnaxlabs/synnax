@@ -321,6 +321,23 @@ var _ = Describe("Calculation records", func() {
 		Expect(recordsOf(ctx, first.Key)).To(HaveLen(1))
 	})
 
+	It("Should find a channel by name only in the folder of the create", func(
+		ctx SpecContext,
+	) {
+		input := createChannel(ctx, telem.Float32T)
+		stand := createChannelGroup(ctx, UniqueChannelName())
+		req := apichannel.CreateRequest{
+			Channels:             []apichannel.Channel{calculated(input)},
+			RetrieveIfNameExists: true,
+		}
+		atTop := create(ctx, req)
+		req.Channels[0].Group = &stand.Key
+		inStand := create(ctx, req)
+		Expect(inStand.Key).ToNot(Equal(atTop.Key))
+		Expect(create(ctx, req).Key).To(Equal(inStand.Key))
+		Expect(recordsOf(ctx, inStand.Key)).To(HaveLen(1))
+	})
+
 	It("Should update the record when a dispatch sets the expression", func(
 		ctx SpecContext,
 	) {

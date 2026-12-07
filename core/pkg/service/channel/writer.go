@@ -694,6 +694,26 @@ func (w Writer) resetStored(
 	return reset, nil
 }
 
+// Existing returns, by position in channels, the stored channel that a create with
+// RetrieveIfNameExists returns for each of channels that exists. A channel whose key
+// holds a stored channel of the same name finds that channel. Any other finds the
+// channel that holds its name in its folder.
+func (w Writer) Existing(
+	ctx context.Context,
+	channels []Channel,
+) (map[int]Channel, error) {
+	found := slices.Clone(channels)
+	reset, err := w.resetStored(ctx, found, KeysFromChannels(channels))
+	if err != nil {
+		return nil, err
+	}
+	existing := make(map[int]Channel, len(reset))
+	for i := range reset {
+		existing[i] = found[i]
+	}
+	return existing, nil
+}
+
 // synthesizeIndexes returns a new index channel for each channel that needs a free
 // index and has none, the positions of those channels in channels, and the position of
 // the channel of each new index channel.

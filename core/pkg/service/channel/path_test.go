@@ -415,29 +415,39 @@ var _ = Describe("PathRename", func() {
 })
 
 var _ = Describe("Create over stored duplicates", func() {
-	It("Should retrieve a channel by its key before the namesake in its folder", func(
-		ctx SpecContext,
-	) {
+	var (
+		db              *gorp.DB
+		svc             *channel.Service
+		dir             group.Group
+		atTop, inFolder channel.Channel
+	)
+	BeforeEach(func(ctx SpecContext) {
 		fresh := testutil.NewNode(ctx)
+		db = fresh.DB
 		cfg, groupSvc := serviceConfig(ctx, fresh, fresh.DB)
-		dir := group.Group{Name: "stand", Scope: resource.TypeChannel}
-		Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		dir = group.Group{Name: "stand", Scope: resource.TypeChannel}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return groupSvc.NewWriter(tx).Create(ctx, &dir)
 		})).To(Succeed())
-		atTop := channel.Channel{
+		atTop = channel.Channel{
 			Name:        "pt_01",
 			Leaseholder: node.KeyFree,
 			LocalKey:    7,
 			DataType:    telem.Float32T,
 			Virtual:     true,
 		}
-		inFolder := atTop
+		inFolder = atTop
 		inFolder.LocalKey, inFolder.Group = 8, &dir.Key
-		createStored(ctx, fresh.DB, atTop, inFolder)
-		svc := MustOpen(channel.OpenService(ctx, cfg))
+		createStored(ctx, db, atTop, inFolder)
+		svc = MustOpen(channel.OpenService(ctx, cfg))
+	})
+
+	It("Should retrieve a channel by its key before the namesake in its folder", func(
+		ctx SpecContext,
+	) {
 		retrieveOrCreate := func(ch channel.Channel) channel.Key {
 			GinkgoHelper()
-			Expect(fresh.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.NewWriter(tx).
 					Create(ctx, &ch, channel.RetrieveIfNameExists())
 			})).To(Succeed())
@@ -450,5 +460,37 @@ var _ = Describe("Create over stored duplicates", func() {
 		byName := byKey
 		byName.LocalKey = 0
 		Expect(retrieveOrCreate(byName)).To(Equal(atTop.Key()))
+	})
+
+	Describe("Existing", func() {
+		It("Should return the channel that a create finds for each that exists", func(
+			ctx SpecContext,
+		) {
+			byKey := inFolder
+			byKey.Group = nil
+			byName := byKey
+			byName.LocalKey = 0
+			inDir := byName
+			inDir.Group = &dir.Key
+			missing := byName
+			missing.Name = "pt_02"
+			var existing map[int]channel.Channel
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
+				existing, err = svc.NewWriter(tx).Existing(
+					ctx,
+					[]channel.Channel{byKey, byName, inDir, missing},
+				)
+				return err
+			})).To(Succeed())
+			keys := make(map[int]channel.Key, len(existing))
+			for i, ch := range existing {
+				keys[i] = ch.Key()
+			}
+			Expect(keys).To(Equal(map[int]channel.Key{
+				0: inFolder.Key(),
+				1: atTop.Key(),
+				2: inFolder.Key(),
+			}))
+		})
 	})
 })
