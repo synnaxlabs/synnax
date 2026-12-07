@@ -421,7 +421,7 @@ var (
 )
 
 // unnamed returns err, an error of recompile, as an error that names no channel. An
-// error of storage or of the context passes unchanged, since it names none.
+// error that names none, such as one of storage or of the context, passes unchanged.
 func unnamed(err error) error {
 	_, diagnosed := errors.AsType[*diagnostics.Diagnostics](err)
 	switch {
