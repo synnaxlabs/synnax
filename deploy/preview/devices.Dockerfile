@@ -7,9 +7,9 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Runs the shared device simulators of the preview host (devices/simulate.py), and seeds
-# a preview Core with devices and tasks on them (devices/seed.py <Core URL>). Build it
-# from the repository root.
+# Runs the device simulators of the preview host (devices/simulate.py <host>), and seeds
+# a preview Core with devices and tasks on them (devices/seed.py <Core URL> <host>).
+# Build it from the repository root.
 
 FROM ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d AS uv
 

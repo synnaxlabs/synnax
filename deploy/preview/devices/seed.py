@@ -10,11 +10,13 @@
 """Seeds a preview Core with devices and read tasks on the shared simulators, and with
 NI and LabJack device records that no hardware backs.
 
-Usage: seed.py <Core URL>
+Usage: seed.py <Core URL> <simulator host>
 """
 
 import signal
+import socket
 import sys
+from functools import partial
 from urllib.parse import urlparse
 
 import common
@@ -22,6 +24,7 @@ import synnax as sy
 from synnax import http, modbus, mqtt, opcua
 
 DRIVER_TIMEOUT = 90 * sy.TimeSpan.SECOND
+SIM_TIMEOUT = 60 * sy.TimeSpan.SECOND
 TASK_TIMEOUT = 30 * sy.TimeSpan.SECOND
 # The seed runs under the host lock, so a hung seed holds every preview command.
 SEED_TIMEOUT_SECONDS = 180
@@ -38,6 +41,30 @@ def connect(url: str) -> sy.Synnax:
         password="seldon",
         secure=parsed.scheme == "https",
     )
+
+
+def listening(host: str, port: int) -> bool | None:
+    """Returns True if the port accepts a connection, else None."""
+    try:
+        with socket.create_connection((host, port), timeout=1):
+            return True
+    except OSError:
+        return None
+
+
+def wait_for_simulators(host: str) -> None:
+    """Waits until every simulator port accepts connections, as the host can start the
+    simulators just before the seed.
+
+    :raises TimeoutError: If a port does not accept connections within SIM_TIMEOUT.
+    """
+
+    for port in common.PORTS:
+        if (
+            sy.poll(partial(listening, host, port), timeout=SIM_TIMEOUT, interval=1)
+            is None
+        ):
+            raise TimeoutError(f"no simulator listens on {host}:{port}")
 
 
 def running_rack(client: sy.Synnax, integration: str) -> sy.Rack:
@@ -87,12 +114,12 @@ def create_channels(
     )
 
 
-def seed_opcua(client: sy.Synnax) -> None:
+def seed_opcua(client: sy.Synnax, host: str) -> None:
     dev = client.devices.create(
         opcua.Device(
-            endpoint=common.OPCUA_ENDPOINT,
+            endpoint=common.opcua_endpoint(host),
             name="OPC UA Simulator",
-            location=common.OPCUA_ENDPOINT,
+            location=common.opcua_endpoint(host),
             rack=running_rack(client, "opc").key,
         )
     )
@@ -115,13 +142,13 @@ def seed_opcua(client: sy.Synnax) -> None:
     )
 
 
-def seed_modbus(client: sy.Synnax) -> None:
+def seed_modbus(client: sy.Synnax, host: str) -> None:
     dev = client.devices.create(
         modbus.Device(
-            host=common.HOST,
+            host=host,
             port=common.MODBUS_PORT,
             name="Modbus Simulator",
-            location=f"{common.HOST}:{common.MODBUS_PORT}",
+            location=f"{host}:{common.MODBUS_PORT}",
             rack=running_rack(client, "modbus").key,
             swap_bytes=False,
             swap_words=False,
@@ -149,10 +176,10 @@ def seed_modbus(client: sy.Synnax) -> None:
     )
 
 
-def seed_http(client: sy.Synnax) -> None:
+def seed_http(client: sy.Synnax, host: str) -> None:
     dev = client.devices.create(
         http.Device(
-            host=f"{common.HOST}:{common.HTTP_PORT}",
+            host=f"{host}:{common.HTTP_PORT}",
             secure=False,
             verify_ssl=False,
             timeout_ms=5000,
@@ -196,10 +223,10 @@ def seed_http(client: sy.Synnax) -> None:
     )
 
 
-def seed_mqtt(client: sy.Synnax) -> None:
+def seed_mqtt(client: sy.Synnax, host: str) -> None:
     dev = client.devices.create(
         mqtt.Device(
-            host=common.HOST,
+            host=host,
             port=common.MQTT_PORT,
             name="MQTT Simulator",
             rack=running_rack(client, "mqtt").key,
@@ -294,14 +321,16 @@ def seed_records(client: sy.Synnax) -> None:
 
 
 def main() -> None:
-    if len(sys.argv) != 2:
-        sys.exit("usage: seed.py <Core URL>")
+    if len(sys.argv) != 3:
+        sys.exit("usage: seed.py <Core URL> <simulator host>")
+    url, host = sys.argv[1:]
     signal.alarm(SEED_TIMEOUT_SECONDS)
-    client = connect(sys.argv[1])
-    seed_opcua(client)
-    seed_modbus(client)
-    seed_http(client)
-    seed_mqtt(client)
+    client = connect(url)
+    wait_for_simulators(host)
+    seed_opcua(client, host)
+    seed_modbus(client, host)
+    seed_http(client, host)
+    seed_mqtt(client, host)
     seed_records(client)
 
 

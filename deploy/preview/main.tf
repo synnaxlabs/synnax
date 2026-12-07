@@ -94,13 +94,16 @@ variable "ttl_days" {
   default     = 2
 }
 
-# The defaults fit a t3.large (2 vCPUs, 8 GiB). Twenty previews may take 6400 MiB, and
-# the shared simulators 256 MiB, which leaves about 1.4 GiB for Caddy, Docker, and the
-# SSM agent. An idle Core uses about 65 MiB and 1% of a vCPU, so the CPU limit is a
-# ceiling for a starting Core. The embedded Driver adds about 50 MiB, and the Core
-# about 30 MiB more for the seeded tasks. The sample simulator stores about 16 MiB a
-# day in memory, and the seeded tasks store nothing. GOMEMLIMIT makes the Go GC hold
-# the heap under the container limit, so a Core keeps about 8 days of it.
+# The defaults fit a t3.large (2 vCPUs, 8 GiB). Twenty previews may take 6400 MiB and
+# one simulator container 256 MiB. A deploy also runs the sample or the seed container,
+# one at a time, for up to 320 MiB. That leaves about 1.2 GiB for Caddy, Docker, and the
+# SSM agent. Each other simulator version that a preview uses takes 256 MiB more. An
+# idle Core uses about 65 MiB and 1% of a vCPU, so the CPU limit is a ceiling for a
+# starting Core. The embedded Driver uses about 50 MiB outside the Go heap, and the
+# seeded tasks add about 30 MiB to the heap. The sample simulator stores about 16 MiB a
+# day in memory, and the seeded tasks store nothing. GOMEMLIMIT makes the Go GC hold the
+# heap under 200 MiB, so a Core with devices keeps about 6 days of sample data, and one
+# without keeps about 8.
 variable "max_previews" {
   description = "Previews the host runs at once. At the cap, a new one evicts one."
   type        = number

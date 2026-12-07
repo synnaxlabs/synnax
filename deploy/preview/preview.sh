@@ -17,9 +17,9 @@
 #                             At the cap, it first removes a preview: ones not marked
 #                             human before ones marked human, and within each, the
 #                             one deployed or viewed longest ago. With a devices
-#                             image, the Core runs its embedded Driver, the shared
-#                             simulators run from the image, and the image seeds
-#                             devices and tasks on them.
+#                             image, the Core runs its embedded Driver, the
+#                             simulators of the image's version run, and the image
+#                             seeds devices and tasks on them.
 #   preview mark <pr> human|none <time>
 #                             Sets whether a pull request waits on a human review, as
 #                             its labels showed at <time> (Unix seconds). A mark older
@@ -55,8 +55,7 @@ flock 9
 
 container() { echo "synnax-pr-$1"; }
 
-# The seed points the devices of every preview at this name.
-SIM="preview-sim"
+# A devices image carries the hash of its simulator sources in this label.
 SIM_LABEL=synnax.preview.sim
 
 # Each deploy pulls a new image, so the replaced one must go or the disk fills.
@@ -205,24 +204,49 @@ pr-$1.$PREVIEW_DOMAIN {
 SITE
 }
 
-# Starts the shared simulators from devices image $1, or replaces them when the image
-# has other simulator sources. A replacement drops the connections of every preview,
-# and their Drivers reconnect.
+# Holds the simulator container that pull request $1 uses.
+sim_file() { echo "$PREVIEW_SITES/pr-$1.sim"; }
+
+# Prints the simulator container of devices image $1. Each version of the simulator
+# sources gets its own container, so a deploy never replaces the simulators that other
+# previews read from.
+sim_name() {
+    local hash
+    hash=$(docker image inspect -f "{{index .Config.Labels \"$SIM_LABEL\"}}" "$1")
+    if [[ ! $hash =~ ^[0-9a-f]{12,}$ ]]; then
+        echo "devices image $1 has no simulator label" >&2
+        exit 1
+    fi
+    echo "preview-sim-${hash:0:12}"
+}
+
+# Starts simulator container $1 from devices image $2, unless it runs with the current
+# limits, so a limit change reaches it on the next deploy.
 start_sim() {
-    local want have
-    want=$(docker image inspect -f "{{index .Config.Labels \"$SIM_LABEL\"}}" "$1")
-    have=$(docker inspect -f "{{.State.Running}} {{index .Config.Labels \"$SIM_LABEL\"}}" \
-        "$SIM" 2> /dev/null || true)
-    if [[ $have == "true $want" ]]; then return; fi
-    docker rm --force "$SIM" > /dev/null 2>&1 || true
-    docker run --detach --name "$SIM" --network preview --restart unless-stopped \
+    local limits="$PREVIEW_SIM_CPUS $PREVIEW_SIM_MEMORY" have
+    have=$(docker inspect -f \
+        "{{.State.Running}} {{index .Config.Labels \"$SIM_LABEL.limits\"}}" "$1" \
+        2> /dev/null || true)
+    if [[ $have == "true $limits" ]]; then return; fi
+    docker rm --force "$1" > /dev/null 2>&1 || true
+    docker run --detach --name "$1" --network preview --restart unless-stopped \
         --memory "$PREVIEW_SIM_MEMORY" --memory-swap "$PREVIEW_SIM_MEMORY" \
         --cpus "$PREVIEW_SIM_CPUS" --log-opt max-size=10m \
-        "$1" devices/simulate.py > /dev/null
+        --label "$SIM_LABEL.limits=$limits" "$2" devices/simulate.py "$1" > /dev/null
+}
+
+# Removes the simulator containers that no preview uses.
+prune_sims() {
+    local sim used
+    used=$(cat "$PREVIEW_SITES"/pr-*.sim 2> /dev/null || true)
+    for sim in $(docker ps --all --filter "label=$SIM_LABEL.limits" \
+        --format '{{.Names}}'); do
+        if ! grep -qxF "$sim" <<< "$used"; then docker rm --force "$sim" > /dev/null; fi
+    done
 }
 
 up() {
-    local pr=$1 image=$2 sample=$3 devices=${6:-} name driver=(--no-driver)
+    local pr=$1 image=$2 sample=$3 devices=${6:-} name sim
     check_pr "$pr"
     mark "$pr" "${4:-none}" "${5:-0}"
     name=$(container "$pr")
@@ -243,7 +267,8 @@ up() {
         # No prune here: it would delete the image pulled above.
         remove "${others[i]}"
     done
-    if [[ -n $devices ]]; then driver=(); fi
+    local flags=(--listen 0.0.0.0:9090 --insecure --mem)
+    if [[ -z $devices ]]; then flags+=(--no-driver); fi
     docker rm --force "$name" > /dev/null
     # In-memory storage: each deploy starts from an empty Core.
     docker run --detach --name "$name" --network preview --restart unless-stopped \
@@ -251,13 +276,18 @@ up() {
         --cpus "$PREVIEW_CPUS" --env SYNNAX_LICENSE_KEY \
         --env GOMEMLIMIT="$PREVIEW_GO_MEMORY" \
         --label synnax.preview="$pr" --label synnax.preview.deployed="$(date +%s)" \
-        "$image" --listen 0.0.0.0:9090 --insecure --mem "${driver[@]}" > /dev/null
+        "$image" "${flags[@]}" > /dev/null
     prune_images
     # Pulled after the prune, which would delete it.
     if [[ -n $devices ]]; then
         docker pull --quiet "$devices" > /dev/null
-        start_sim "$devices"
+        sim=$(sim_name "$devices")
+        start_sim "$sim" "$devices"
+        echo "$sim" > "$(sim_file "$pr")"
+    else
+        rm -f "$(sim_file "$pr")"
     fi
+    prune_sims
     for _ in $(seq 60); do
         if docker exec "$name" curl -fsS -o /dev/null -X POST \
             -H "Content-Type: application/json" -d '{}' \
@@ -268,10 +298,11 @@ up() {
             # while the sample still needs it.
             docker run --rm --network preview --memory "$PREVIEW_MEMORY" \
                 --cpus "$PREVIEW_CPUS" "$sample" "http://$name:9090"
+            # Under an init process the seed is not PID 1, so its alarm can stop it.
             if [[ -n $devices ]]; then
-                docker run --rm --network preview --memory "$PREVIEW_SIM_MEMORY" \
-                    --cpus "$PREVIEW_CPUS" "$devices" devices/seed.py \
-                    "http://$name:9090"
+                docker run --rm --init --network preview \
+                    --memory "$PREVIEW_SIM_MEMORY" --cpus "$PREVIEW_CPUS" "$devices" \
+                    devices/seed.py "http://$name:9090" "$sim"
             fi
             return
         fi
@@ -284,13 +315,15 @@ up() {
 
 remove() {
     docker rm --force "$(container "$1")" > /dev/null
-    rm -f "$PREVIEW_SITES/pr-$1.caddy" "$PREVIEW_LOGS/pr-$1.log" "$(mark_file "$1")"
+    rm -f "$PREVIEW_SITES/pr-$1.caddy" "$PREVIEW_LOGS/pr-$1.log" "$(mark_file "$1")" \
+        "$(sim_file "$1")"
     reload_caddy
 }
 
 down() {
     check_pr "$1"
     remove "$1"
+    prune_sims
     prune_images
 }
 
