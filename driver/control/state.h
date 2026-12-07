@@ -647,8 +647,8 @@ public:
         // A writer that fails to reopen must not hold back the gates after it.
         this->advance_locked(subject.key);
         // A writer whose stream the set saw as open rejoins the reopen chain.
-        if (this->connected && !this->signalled.contains(subject.key) &&
-            !this->chain_waits_locked())
+        if (this->connected && this->gates.contains(subject.key) &&
+            !this->signalled.contains(subject.key) && !this->chain_waits_locked())
             this->connect_next_locked();
         const auto it = this->gates.find(subject.key);
         if (it == this->gates.end()) return;

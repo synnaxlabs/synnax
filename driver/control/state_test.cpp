@@ -1200,4 +1200,25 @@ TEST(StatesTest, AWriterWhoseStreamWasLostRejoinsAfterTheSet) {
     states.closed_on_core(ARC);
     ASSERT_EQ(calls.size(), 1);
 }
+
+/// @brief it should not let a writer whose gate closed rejoin the reopen chain on its
+/// last close, so it never wakes the backoff of a newer writer.
+TEST(StatesTest, AClosedGateDoesNotRejoinOnItsLastClose) {
+    States states;
+    std::vector<std::string> calls;
+    states.open_gate(ARC, {1}, {100}, [&calls] {
+        calls.emplace_back("arc");
+        return true;
+    });
+    states.opened_on_core(ARC);
+    states.disconnect();
+    states.set({});
+    states.open_gate(OPERATOR, {1}, {100}, [&calls] {
+        calls.emplace_back("operator");
+        return true;
+    });
+    states.close_gate(ARC);
+    states.closed_on_core(ARC);
+    ASSERT_TRUE(calls.empty());
+}
 }
