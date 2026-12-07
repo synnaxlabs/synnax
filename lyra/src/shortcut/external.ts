@@ -22,6 +22,7 @@ export {
   type ContextValue,
   COPY_COMMAND,
   CUT_COMMAND,
+  DEFAULT_BINDINGS,
   PASTE_COMMAND,
   Provider,
   type ProviderProps,

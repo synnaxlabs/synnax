@@ -195,7 +195,8 @@ export const CUT_COMMAND = "cut";
  */
 export const PASTE_COMMAND = "paste";
 
-const DEFAULT_BINDINGS: Record<string, string[]> = {
+/** The keys of Lyra's own commands, which {@link ProviderProps.bindings} can replace. */
+export const DEFAULT_BINDINGS = {
   [CANCEL_COMMAND]: ["Escape"],
   [SUBMIT_COMMAND]: ["Mod+Enter"],
   [UNDO_COMMAND]: ["Mod+Z"],
@@ -203,7 +204,7 @@ const DEFAULT_BINDINGS: Record<string, string[]> = {
   [COPY_COMMAND]: ["Mod+C"],
   [CUT_COMMAND]: ["Mod+X"],
   [PASTE_COMMAND]: ["Mod+V"],
-};
+} satisfies Record<string, string[]>;
 
 const [PendingContext, usePending] = context.create<Binding>({
   defaultValue: [],
