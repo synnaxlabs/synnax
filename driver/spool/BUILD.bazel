@@ -9,6 +9,7 @@
 
 load("@protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
@@ -50,5 +51,48 @@ cc_test(
         "//x/cpp/testutil",
         "@abseil-cpp//absl/crc:crc32c",
         "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "drainer",
+    srcs = ["drainer.cpp"],
+    hdrs = ["drainer.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":spool",
+        "//client/cpp:synnax",
+        "//client/cpp/errors",
+        "//freighter/cpp:freighter",
+        "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
+        "//x/cpp/thread",
+        "//x/cpp/uuid",
+        "@abseil-cpp//absl/log",
+    ],
+)
+
+cc_test(
+    name = "drainer_test",
+    srcs = ["drainer_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":drainer",
+        "//client/cpp/testutil",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "drainer_bench",
+    srcs = ["drainer_bench.cpp"],
+    deps = [
+        ":drainer",
+        "//client/cpp/testutil",
+        "//x/cpp/uuid",
+        "@google_benchmark//:benchmark_main",
     ],
 )

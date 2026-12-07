@@ -1,0 +1,254 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#include <algorithm>
+#include <set>
+#include <string>
+#include <utility>
+
+#include "absl/log/log.h"
+
+#include "client/cpp/errors/errors.h"
+#include "x/cpp/thread/thread.h"
+
+#include "driver/spool/drainer.h"
+
+namespace driver::spool {
+namespace {
+std::uint64_t byte_size(const x::telem::Frame &fr) {
+    std::uint64_t size = 0;
+    for (std::size_t i = 0; i < fr.size(); i++)
+        size += fr.series->at(i).byte_size();
+    return size;
+}
+
+/// @returns true when the Core refuses err only for now, so the drainer sends the
+/// frames again later: a transient or interrupted Core error, or a refusal for control
+/// that an old live writer still holds.
+bool retries(const x::errors::Error &err) {
+    const auto kind = synnax::errors::classify(err);
+    return kind == synnax::errors::Kind::TRANSIENT ||
+           kind == synnax::errors::Kind::INTERRUPTED ||
+           err.matches(x::errors::UNAUTHORIZED) || err.matches(x::errors::CANCELLED);
+}
+}
+
+std::optional<x::telem::TimeStamp>
+first_timestamp(const Header &header, const x::telem::Frame &fr) {
+    std::set<std::uint32_t> indexes;
+    for (std::size_t i = 0; i < header.channels.size(); i++)
+        if (header.indexes[i] == header.channels[i]) indexes.insert(header.channels[i]);
+    std::optional<x::telem::TimeStamp> first;
+    std::optional<x::telem::TimeStamp> range_start;
+    for (std::size_t i = 0; i < fr.size(); i++) {
+        const auto &series = fr.series->at(i);
+        if (indexes.contains(fr.channels->at(i)) && !series.empty()) {
+            const auto ts = x::telem::TimeStamp(series.at<std::int64_t>(0));
+            if (!first || ts < *first) first = ts;
+        }
+        const auto start = series.time_range.start;
+        if (start != x::telem::TimeStamp(0) && (!range_start || start < *range_start))
+            range_start = start;
+    }
+    return first ? first : range_start;
+}
+
+Drainer::Drainer(DrainerConfig cfg): cfg(std::move(cfg)) {
+    this->thread = std::thread([this] { this->run(); });
+}
+
+Drainer::~Drainer() {
+    {
+        std::lock_guard lock(this->mu);
+        this->stopped = true;
+    }
+    this->cv.notify_all();
+    this->canceler->cancel();
+    this->thread.join();
+}
+
+Losses Drainer::lost() {
+    std::lock_guard lock(this->mu);
+    return this->losses;
+}
+
+void Drainer::count(std::uint64_t Losses::*cause, const std::uint64_t n) {
+    std::lock_guard lock(this->mu);
+    this->losses.*cause += n;
+}
+
+bool Drainer::wait(const x::telem::TimeSpan span) {
+    std::unique_lock lock(this->mu);
+    return !this->cv.wait_for(lock, span.chrono(), [this] { return this->stopped; });
+}
+
+void Drainer::run() {
+    x::thread::set_name("spool.drainer");
+    std::size_t failures = 0;
+    Losses reported;
+    std::size_t reported_bad = 0;
+    while (true) {
+        x::errors::Error err;
+        for (const auto key: this->cfg.spool->segments()) {
+            err = this->drain(key);
+            if (err) break;
+        }
+        const auto lost = this->lost();
+        const auto bad = this->cfg.spool->bad_segments();
+        if (lost.frames != reported.frames || lost.segments != reported.segments ||
+            bad.size() != reported_bad) {
+            reported = lost;
+            reported_bad = bad.size();
+            this->cfg.on_loss(lost, bad);
+        }
+        if (!err) failures = 0;
+        else if (!this->canceler->is_cancelled()) {
+            failures++;
+            LOG(WARNING) << "[spool.drainer] retry " << failures << " in "
+                         << this->cfg.retry.interval(failures).seconds()
+                         << " s: " << err;
+        }
+        const auto interval = err ? this->cfg.retry.interval(failures)
+                                  : this->cfg.poll_interval;
+        if (!this->wait(interval)) return;
+    }
+}
+
+std::pair<synnax::framer::Writer, x::errors::Error>
+Drainer::open(const Header &header, const x::telem::TimeStamp start) const {
+    return this->cfg.client->telem.open_writer(
+        {
+            .channels = header.channels,
+            .start = start,
+            .subject = {
+                .key = x::uuid::create().to_string(),
+                .name = header.subject.name + " (spool)",
+                .group = header.subject.group,
+            },
+            .mode = synnax::framer::PersistOnly,
+            .enable_auto_commit = false,
+        },
+        this->canceler
+    );
+}
+
+x::errors::Error Drainer::flush_each(
+    const Header &header,
+    std::vector<x::telem::Frame> &frames
+) {
+    for (const auto &fr: frames) {
+        const auto start = first_timestamp(header, fr);
+        if (!start) {
+            this->count(&Losses::frames, 1);
+            continue;
+        }
+        auto [writer, err] = this->open(header, *start);
+        if (!err) {
+            err = writer.write(fr);
+            if (!err) err = writer.commit().second;
+            if (const auto close_err = writer.close(); !err) err = close_err;
+        }
+        if (!err) continue;
+        if (retries(err)) return err;
+        LOG(WARNING) << "[spool.drainer] the Core refused a frame of "
+                     << header.subject.name << ": " << err;
+        this->count(&Losses::frames, 1);
+    }
+    frames.clear();
+    return x::errors::NIL;
+}
+
+x::errors::Error Drainer::flush(
+    const Header &header,
+    std::optional<synnax::framer::Writer> &writer,
+    std::vector<x::telem::Frame> &frames
+) {
+    if (frames.empty()) return x::errors::NIL;
+    x::errors::Error err;
+    if (!writer) {
+        const auto start = first_timestamp(header, frames.front());
+        if (!start) return this->flush_each(header, frames);
+        auto [opened, open_err] = this->open(header, *start);
+        if (open_err) err = open_err;
+        else
+            writer = std::move(opened);
+    }
+    for (std::size_t i = 0; !err && i < frames.size(); i++)
+        err = writer->write(frames[i]);
+    if (!err) err = writer->commit().second;
+    if (!err) {
+        frames.clear();
+        return x::errors::NIL;
+    }
+    if (writer) {
+        static_cast<void>(writer->close());
+        writer.reset();
+    }
+    if (retries(err)) return err;
+    return this->flush_each(header, frames);
+}
+
+x::errors::Error Drainer::drain(const std::uint64_t key) {
+    auto [reader, err] = this->cfg.spool->open_reader(key);
+    if (err) {
+        if (!is_bad(err)) return err;
+        return this->cfg.spool->set_aside(key, err);
+    }
+    if (reader->header.cluster != this->cfg.cluster) {
+        LOG(WARNING) << "[spool.drainer] deleting a segment of " << reader->header.subject.name
+                     << " for cluster " << reader->header.cluster << ", not "
+                     << this->cfg.cluster;
+        reader.reset();
+        if (const auto rm_err = this->cfg.spool->remove(key)) return rm_err;
+        this->count(&Losses::segments, 1);
+        return x::errors::NIL;
+    }
+    const auto header = reader->header;
+    std::optional<synnax::framer::Writer> writer;
+    std::vector<x::telem::Frame> frames;
+    std::uint64_t bytes = 0;
+    const auto commit = [&]() -> x::errors::Error {
+        if (const auto flush_err = this->flush(header, writer, frames)) return flush_err;
+        bytes = 0;
+        return reader->commit();
+    };
+    const auto finish = [&](const x::errors::Error &cause) {
+        if (writer) {
+            if (const auto close_err = writer->close(); !cause && close_err)
+                return close_err;
+        }
+        return cause;
+    };
+    while (true) {
+        {
+            std::lock_guard lock(this->mu);
+            if (this->stopped) return finish(x::errors::CANCELLED);
+        }
+        auto [fr, read_err] = reader->read();
+        if (read_err) {
+            if (!is_bad(read_err)) return finish(read_err);
+            if (const auto commit_err = commit()) return finish(commit_err);
+            if (const auto close_err = finish(x::errors::NIL)) return close_err;
+            writer.reset();
+            reader.reset();
+            return this->cfg.spool->set_aside(key, read_err);
+        }
+        if (!fr) break;
+        bytes += byte_size(*fr);
+        frames.push_back(std::move(*fr));
+        if (bytes < this->cfg.commit_bytes) continue;
+        if (const auto commit_err = commit()) return finish(commit_err);
+    }
+    if (const auto commit_err = commit()) return finish(commit_err);
+    if (const auto close_err = finish(x::errors::NIL)) return close_err;
+    writer.reset();
+    reader.reset();
+    return this->cfg.spool->remove(key);
+}
+}
