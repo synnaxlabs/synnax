@@ -255,9 +255,23 @@ jobs:
         with:
           fetch-depth: 0
 
+      # GitHub refuses the Actions token when a release points at a commit whose
+      # workflow files differ from main's, as on a release branch. So each job that
+      # creates or publishes a release mints this token.
+      - &mint
+        name: Mint the release token
+        id: mint
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_PRIVATE_KEY }}
+          permission-contents: write
+          permission-workflows: write
+
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
+          token: ${{ steps.mint.outputs.token }}
           tag: ${{ needs.resolve.outputs.console_tag }}
           title: Console v${{ needs.resolve.outputs.console_version }}
           previous_tag: ${{ needs.resolve.outputs.console_previous_tag }}
@@ -322,7 +336,11 @@ jobs:
           version: ${{ needs.resolve.outputs.console_version }}
           app: Synnax
 
+      - *mint
+
       - name: Publish release
+        env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
         run: gh release edit "$TAG" --draft=false --latest=false
 
   draft-driver:
@@ -343,9 +361,12 @@ jobs:
         with:
           fetch-depth: 0
 
+      - *mint
+
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
+          token: ${{ steps.mint.outputs.token }}
           tag: ${{ needs.resolve.outputs.driver_tag }}
           title: Driver v${{ needs.resolve.outputs.driver_version }}
           previous_tag: ${{ needs.resolve.outputs.driver_previous_tag }}
@@ -399,7 +420,11 @@ jobs:
     env:
       TAG: ${{ needs.resolve.outputs.driver_tag }}
     steps:
+      - *mint
+
       - name: Publish release
+        env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
         run: gh release edit "$TAG" --draft=false --latest=false
 
   # Packages have no candidate channel, so a candidate run never publishes them. The
@@ -631,9 +656,12 @@ jobs:
         with:
           fetch-depth: 0
 
+      - *mint
+
       - name: Draft release
         uses: ./.github/actions/draft-release
         with:
+          token: ${{ steps.mint.outputs.token }}
           tag: ${{ needs.resolve.outputs.core_tag }}
           title: Core v${{ needs.resolve.outputs.core_version }}
           previous_tag: ${{ needs.resolve.outputs.core_previous_tag }}
@@ -755,8 +783,11 @@ jobs:
     steps:
       # The repo has one Latest badge, and a publish takes it by default. It belongs to
       # the newest stable Core, so a Console, Driver, or Desktop publish declines it.
+      - *mint
+
       - name: Publish release
         env:
+          GH_TOKEN: ${{ steps.mint.outputs.token }}
           LATEST:
             ${{ inputs.prerelease && 'false' || needs.resolve.outputs.core_latest }}
         run: gh release edit "$TAG" --draft=false --latest="$LATEST"
