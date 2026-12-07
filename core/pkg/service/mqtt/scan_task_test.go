@@ -328,7 +328,7 @@ var _ = Describe("Scan task", func() {
 				// The Core cannot read a file secret of another rack.
 				file := secret.Secret{Variant: secret.FileSecret{
 					Base:     secret.Base{Name: "Broker password file"},
-					FileName: "password.txt",
+					Filename: "password.txt",
 					Rack:     rackKey,
 				}}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
