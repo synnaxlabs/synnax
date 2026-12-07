@@ -229,11 +229,11 @@ the Monaco re-dispatch to `window`, whose synthetic events hid the focused field
 Monaco rules that leave the page's keys unbound (§4.2, `pluto/src/code/Editor.tsx`).
 
 Phase 6 deletes the held-key set and the numeric priorities. It cuts the page's
-prevent-default list to four keys whose browser action the Console never wants: print
-(Mod+P, Mod+Shift+P) and find next and previous (Mod+G, Mod+Shift+G). The Provider
-blocks them even under a modal, where no command runs them. Phase 6 drops three other
-blocks. Mod+U (view source) stays with the browser in the browser Console, and the
-desktop Console blocks it with the webview's other keys
+prevent-default list to four keys that the Console binds by default: Mod+P, Mod+Shift+P,
+Mod+G, and Mod+Shift+G. The Provider blocks them even under a modal, where no command
+runs them, so the press never prints or finds in place of its command. Phase 6 drops
+three other blocks. The Console binds no Mod+U, so view source stays with the browser in
+the browser Console, and the desktop Console blocks Ctrl+U with the webview's other keys
 (`tauri-plugin-prevent-default`). Ctrl+click needs no block, because the Console draws
 its own context menu (`lyra/src/menu/ContextMenu.tsx`). The arrow keys lose their global
 block, because each list blocks the arrows that move its cursor
