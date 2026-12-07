@@ -118,6 +118,18 @@ var _ = Describe("ImEx paths", func() {
 		Expect(b.Writes).To(BeEmpty())
 	})
 
+	It("Should list the channel in a folder that an older file that does not parse "+
+		"reads by a bare name", func(ctx SpecContext) {
+		name := channeltestutil.UniqueChannelName()
+		createIn(ctx, "", name)
+		ch := createIn(ctx, "plant_"+rand.Text(), name)
+		text := "func f() f32 { return " + name
+		b := importText(ctx, 4, "arc", "paths", text)
+		Expect(rawOf(b)).To(Equal(text))
+		Expect(b.Reads).To(Equal([]channel.Key{ch.Key()}))
+		Expect(b.Writes).To(BeEmpty())
+	})
+
 	DescribeTable(
 		"Should refuse to compile an imported bare name of a channel in a folder that "+
 			"Arc cannot read",

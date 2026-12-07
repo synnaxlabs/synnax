@@ -181,6 +181,26 @@ var _ = Describe("Path upgrade", func() {
 		Expect(statusDescriptions(ctx, n, kept)).To(BeEmpty())
 	})
 
+	It("Should list the channel in a folder that the text of an Arc that does not "+
+		"parse reads by a bare name", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		plant := folder("plant")
+		stored := storeV062(
+			ctx,
+			n,
+			[]string{"pt", "pt"},
+			func(cs []channelv1.Channel) { cs[1].Group = &plant.Key },
+			plant,
+		)
+		text := "func f() f32 { return pt"
+		arcs := storeArcs(ctx, n, []string{text}, nil)
+		MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		Expect(sourceOf(ctx, n, arcs[0])).To(Equal(text))
+		Expect(listsOf(ctx, n, arcs[0])).
+			To(Equal([2][]channel.Key{{stored[1].Key()}, nil}))
+		Expect(statusDescriptions(ctx, n, kept)).To(HaveLen(1))
+	})
+
 	Describe(
 		"A calculation that reads a channel in a folder that Arc cannot read",
 		func() {

@@ -137,9 +137,6 @@ func (p *pathPass) arc(
 		if err := p.reportKept(ctx, w, "Arc", b.Name, src.Function, res); err != nil {
 			return err
 		}
-		if !res.Parsed {
-			return nil
-		}
 		r, wr, err := rw.Held(ctx, src, res)
 		if err != nil {
 			return err

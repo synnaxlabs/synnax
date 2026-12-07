@@ -95,9 +95,6 @@ func (s *Service) writePaths(
 	}
 	w := channelv1.Rewriter{Renames: renames, Config: cfg, Ambient: standardSymbols()}
 	done := func(src channelv1.Source, res channelv1.Result) error {
-		if !res.Parsed {
-			return nil
-		}
 		r, wr, err := w.Held(ctx, src, res)
 		if err != nil {
 			return err
