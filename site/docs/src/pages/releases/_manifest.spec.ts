@@ -58,5 +58,45 @@ describe("releases manifest", () => {
         "https://github.com/synnaxlabs/synnax/releases/download/console/v0.61.0/latest.json",
       );
     });
+
+    describe("on a train", () => {
+      const releases = listing(
+        "console/v0.58.4",
+        "console/v0.58.10",
+        "console/v0.58.11-rc.1",
+        "console/v0.62.1",
+        "console/v0.63.0-rc.1",
+        "core/v0.58.12",
+      );
+      const base = "https://github.com/synnaxlabs/synnax/releases/download";
+
+      it("should redirect to the highest stable release on the train", async () => {
+        const res = await manifest(releases, "console", "stable", "0.58");
+        expect(res.status).toEqual(302);
+        expect(res.headers.get("Location")).toEqual(
+          `${base}/console/v0.58.10/latest.json`,
+        );
+      });
+
+      it("should include candidates on the train for next", async () => {
+        const res = await manifest(releases, "console", "next", "0.58");
+        expect(res.headers.get("Location")).toEqual(
+          `${base}/console/v0.58.11-rc.1/latest.json`,
+        );
+      });
+
+      it("should answer 503 when the train has no release", async () => {
+        const res = await manifest(releases, "console", "stable", "0.59");
+        expect(res.status).toEqual(503);
+        expect(await res.text()).toEqual(
+          "GitHub lists no stable console release on train 0.59",
+        );
+      });
+
+      it("should answer 404 for a malformed train", async () => {
+        const res = await manifest(releases, "console", "stable", "latest");
+        expect(res.status).toEqual(404);
+      });
+    });
   });
 });
