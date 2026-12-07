@@ -149,7 +149,7 @@ func (e *env) createFile(
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.FileSecret{
 		Base:     secret.Base{Name: name},
-		FileName: filename,
+		Filename: filename,
 		Rack:     r,
 	}}
 	Expect(e.write(ctx, func(w secret.Writer) error {
@@ -219,7 +219,7 @@ var _ = Describe("Service", func() {
 				Expect(e.retrieve(ctx, base.Key)).To(Equal(secret.Secret{
 					Variant: secret.FileSecret{
 						Base:     base,
-						FileName: "k",
+						Filename: "k",
 						Rack:     coreRack,
 					},
 				}))

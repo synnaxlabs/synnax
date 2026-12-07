@@ -196,13 +196,13 @@ describe("Secret", () => {
       const s = await client.secrets.create({
         name: "Client key",
         source: "file",
-        fileName: "client.key",
+        filename: "client.key",
         rack: r.key,
       });
       expect(s).toMatchObject({
         name: "Client key",
         source: "file",
-        fileName: "client.key",
+        filename: "client.key",
         rack: r.key,
       });
     });
@@ -212,7 +212,7 @@ describe("Secret", () => {
       const r = await client.racks.create({ name: "Multiple secrets" });
       const secrets = await client.secrets.create([
         { name: "Token", source: "stored", value: "abc" },
-        { name: "Key file", source: "file", fileName: "key.pem", rack: r.key },
+        { name: "Key file", source: "file", filename: "key.pem", rack: r.key },
       ]);
       expect(secrets).toHaveLength(2);
       expect(secrets[0]).toMatchObject({ name: "Token", source: "stored" });
@@ -269,8 +269,8 @@ describe("Secret", () => {
         client.racks.create({ name: "Other" }),
       ]);
       const [kept] = await client.secrets.create([
-        { name: "On rack", source: "file", fileName: "a", rack: r.key },
-        { name: "On other rack", source: "file", fileName: "b", rack: other.key },
+        { name: "On rack", source: "file", filename: "a", rack: r.key },
+        { name: "On other rack", source: "file", filename: "b", rack: other.key },
         { name: "Stored", source: "stored", value: "c" },
       ]);
       expect(await createTestClient().secrets.retrieve({ racks: [r.key] })).toEqual([
@@ -289,8 +289,8 @@ describe("Secret", () => {
       try {
         expect((await list.retrieve()).records).toEqual([]);
         const [added] = await client.secrets.create([
-          { name: "Watched", source: "file", fileName: "a", rack: r.key },
-          { name: "Unwatched", source: "file", fileName: "b", rack: other.key },
+          { name: "Watched", source: "file", filename: "a", rack: r.key },
+          { name: "Unwatched", source: "file", filename: "b", rack: other.key },
         ]);
         await vi.waitFor(() =>
           expect(expectLive(list.getCached()).records).toEqual([added]),
@@ -920,7 +920,7 @@ describe("Secret", () => {
       const r = await client.racks.create({ name: "Delete" });
       const secrets = await client.secrets.create([
         { name: "Delete 1", source: "stored", value: "a" },
-        { name: "Delete 2", source: "file", fileName: "b", rack: r.key },
+        { name: "Delete 2", source: "file", filename: "b", rack: r.key },
       ]);
       const keys = secrets.map((s) => s.key);
       await client.secrets.delete(keys);
