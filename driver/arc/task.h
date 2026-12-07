@@ -717,8 +717,8 @@ class Task final : public task::Task {
     };
 
     /// @brief sink that asks for a reload of the calculations when a channel they use
-    /// changes, and each time its streamer opens, so that edits made during an outage
-    /// apply.
+    /// or the calculation of one changes, and each time its streamer opens, so that
+    /// edits made during an outage apply.
     class Watch final : public pipeline::Sink {
         Task &task;
         Signals signals;
@@ -1044,22 +1044,22 @@ public:
             );
         }
         if (task->control && !cfg.calculations.empty()) {
-            auto [signals, signals_err] = ctx->client->channels.retrieve(
+            auto [channels, channels_err] = ctx->client->channels.retrieve(
                 std::vector{
                     synnax::channel::SET_CHANNEL,
                     synnax::channel::DELETE_CHANNEL,
                     synnax::arc::CALCULATION_SET_CHANNEL,
                 }
             );
-            if (signals_err) return {nullptr, signals_err};
-            Signals keys;
-            for (const auto &ch: signals)
+            if (channels_err) return {nullptr, channels_err};
+            Signals signals;
+            for (const auto &ch: channels)
                 if (ch.name == synnax::channel::SET_CHANNEL)
-                    keys.channel_set = ch.key;
+                    signals.channel_set = ch.key;
                 else if (ch.name == synnax::channel::DELETE_CHANNEL)
-                    keys.channel_delete = ch.key;
+                    signals.channel_delete = ch.key;
                 else if (ch.name == synnax::arc::CALCULATION_SET_CHANNEL)
-                    keys.calculation_set = ch.key;
+                    signals.calculation_set = ch.key;
             if (!watch_factory)
                 watch_factory = std::make_shared<pipeline::SynnaxStreamerFactory>(
                     ctx->client
@@ -1080,12 +1080,12 @@ public:
                 synnax::framer::StreamerConfig{
                     .channels =
                         {
-                            keys.channel_set,
-                            keys.channel_delete,
-                            keys.calculation_set,
+                            signals.channel_set,
+                            signals.channel_delete,
+                            signals.calculation_set,
                         }
                 },
-                std::make_unique<Watch>(*task, keys),
+                std::make_unique<Watch>(*task, signals),
                 x::breaker::default_config("arc_watch"),
                 "arc_watch"
             );
