@@ -896,7 +896,7 @@ TEST_F(RackConfigTest, OutageConfigDefaults) {
 
 /// @brief it should load the outage config from the config file.
 TEST_F(RackConfigTest, LoadOutageConfigFromFile) {
-    const std::string config_path = "/tmp/rack-config-test/outage-config.json";
+    const std::string config_path = DIR + "/outage-config.json";
     std::ofstream config_file(config_path);
     config_file << R"({"outage": {
         "queue_size": 1048576,
@@ -925,7 +925,7 @@ TEST_F(RackConfigTest, LoadOutageConfigFromFile) {
 
 /// @brief it should reject an outage interval of 0, which would spin the forwarders.
 TEST_F(RackConfigTest, RejectsAZeroOutageInterval) {
-    const std::string config_path = "/tmp/rack-config-test/outage-zero.json";
+    const std::string config_path = DIR + "/outage-zero.json";
     std::ofstream config_file(config_path);
     config_file << R"({"outage": {"reopen_interval": 0}})";
     config_file.close();
