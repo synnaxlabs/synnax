@@ -46,7 +46,7 @@ var DefaultConfig = Config{
 	URL: "https://github.com/synnaxlabs/synnax/releases/download",
 	PublicKeys: []string{
 		"RWQV5XnypGZee6srtdT2W0j01RTgCv5QJtt1kpgMiwLJFuyO4f4ptFyf",
-		"RWQgxxfjVfpFyJKxsLvQ4hcTpvkSs4DJq0kIvcvdk49PTCCkovyHWZr1",
+		"RWQV5XnypGZee6srtdT2W0j01RTgCv5QJtt1kpgMiwLJFuyO4f4ptFyf",
 	},
 	StallTimeout: time.Minute,
 }
