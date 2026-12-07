@@ -73,10 +73,3 @@ var _ = Describe("KeysFromChannels", func() {
 		Expect(channel.KeysFromChannels(nil)).To(BeEmpty())
 	})
 })
-
-var _ = Describe("Names", func() {
-	It("Should return the names of the given channels", func() {
-		channels := []channel.Channel{{Name: "alpha"}, {Name: "beta"}}
-		Expect(channel.Names(channels)).To(Equal([]string{"alpha", "beta"}))
-	})
-})

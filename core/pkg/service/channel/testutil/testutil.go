@@ -14,6 +14,7 @@ import (
 	"context"
 	"crypto/rand"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -33,6 +34,11 @@ func NameRules() map[resource.Type]group.NameRule {
 // uniqueness itself is enforced by the channel service during creation.
 func UniqueChannelName() string {
 	return "test_ch_" + rand.Text()
+}
+
+// Names returns the names of channels, in order.
+func Names(channels []channel.Channel) []string {
+	return lo.Map(channels, func(c channel.Channel, _ int) string { return c.Name })
 }
 
 // CreateVirtual creates count virtual channels with unique names through svc in db and

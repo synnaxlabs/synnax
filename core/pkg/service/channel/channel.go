@@ -43,8 +43,3 @@ func ParseKey(s string) (Key, error) {
 func KeysFromChannels(channels []Channel) Keys {
 	return lo.Map(channels, func(ch Channel, _ int) Key { return ch.Key() })
 }
-
-// Names returns the names of the channels.
-func Names(channels []Channel) []string {
-	return lo.Map(channels, func(channel Channel, _ int) string { return channel.Name })
-}
