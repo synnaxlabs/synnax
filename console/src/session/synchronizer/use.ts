@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { Action } from "@reduxjs/toolkit";
+import type { connection } from "@synnaxlabs/client";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Synnax } from "@synnaxlabs/pluto";
 import { destructor } from "@synnaxlabs/x";
@@ -16,14 +17,24 @@ import { useStore } from "react-redux";
 
 import type { Callbacks, Params, Synchronizers } from "@/session/synchronizer/create";
 
+/**
+ * Whether the client made first contact with the Core since its last cold reset: its
+ * stream of changes went live, or the Core denied the stream. A denial starts no epoch.
+ */
+export const madeContact = ({
+  epoch,
+  streamDenied,
+}: connection.StatusDetails): boolean => epoch >= 1 || streamDenied;
+
 interface Mounted<S, A extends Action> extends Callbacks<S, A> {
   name: string;
 }
 
 /**
  * Mounts the given synchronizers in a single effect. Listeners mount before the first
- * reconcile; reconciles run sequentially in array order at client-ready and on every
- * epoch bump. Remounts only on client change.
+ * reconcile; reconciles run sequentially in array order at first contact, on every
+ * epoch bump, and when the Core denies the stream of changes. Remounts only on client
+ * change.
  * @returns whether a full reconcile pass has completed since the last return-to-cold:
  * false until the first pass finishes, reset on client change and on the epoch
  * returning to 0 (Core replacement).
@@ -76,13 +87,19 @@ export const use = <S, A extends Action>(
     };
     // The connection machine demands the change stream itself; the host only
     // reacts to the continuity epochs it publishes. Epoch 0 means cold: the
-    // mirror was reset, so nothing verified against it still holds.
+    // mirror was reset, so nothing verified against it still holds. A denied
+    // stream starts no epoch, so the denial starts a pass of its own.
     const { connection } = client;
-    let epoch = connection.status.details.epoch;
-    if (epoch > 0) void reconcile();
+    let { epoch, streamDenied } = connection.status.details;
+    if (madeContact(connection.status.details)) void reconcile();
     destructors.push(
       connection.onChange(({ details }) => {
-        if (details.epoch === epoch) return;
+        const denied = details.streamDenied && !streamDenied;
+        streamDenied = details.streamDenied;
+        if (details.epoch === epoch) {
+          if (denied) void reconcile();
+          return;
+        }
         epoch = details.epoch;
         if (epoch === 0) {
           generation += 1;
