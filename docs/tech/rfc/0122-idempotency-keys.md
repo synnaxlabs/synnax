@@ -26,12 +26,11 @@ The key is the `Idempotency-Key` header of
 UUIDv4 advised. Freighter params carry it on every transport: an HTTP header, and gRPC
 metadata as `idempotency-key`, since gRPC allows only lowercase keys
 (`client/cpp/auth/auth.h:35`). The Core reads both, as it does for `Authorization`
-(`core/pkg/api/auth/middleware.go:113`). Creates are unary, so streams reject it. Under
-RFC 0123 the header applies to `POST` (creates and custom write methods such as
-`:dispatch` and `:batchDelete`) and `PATCH`. `PUT` and `DELETE` are idempotent by
-method, and `GET` and `QUERY` are safe, so they reject it. This RFC defines replay only
-for creates; every other route rejects the header (1.2) until a later RFC defines its
-replay.
+(`core/pkg/api/auth/middleware.go:113`). Under RFC 0123 the header can apply to `POST`
+(creates and custom write methods such as `:dispatch` and `:batchDelete`) and `PATCH`.
+`PUT` and `DELETE` are idempotent by method, and `GET` and `QUERY` are safe, so they
+never take it. This RFC defines replay only for creates. Every other route, streams
+included, rejects the header (§1.2) until a later RFC defines its replay.
 
 The draft defines the value as an RFC 9651 Structured Field String, so it is quoted:
 `Idempotency-Key: "8e03978e-..."`. Every client sends the quoted form. The Core parses
@@ -55,23 +54,21 @@ not collide.
 
 A converted create binds with `bind.Create(s, t.RackCreate, create, replay)`. Each
 Freighter unary and stream server rejects a request that carries the header with a
-validation error, unless the server accepts keys; `bind.Create` binds the handler and
-marks that one server as accepting them, in the same call. The check sits on the server
-object, not on a path, so a `GET` that shares a create's path still rejects the key, and
-every route outside `bind`, streams included, rejects it too. `bind.Create` hashes the
-request with HMAC-SHA256, under a key derived with HKDF from the persisted `SecretsKey`
-(`core/pkg/service/layer.go:164`), without `dispatch_key`. In the create's transaction:
+validation error. `bind.Create` binds the handler and marks that one server as accepting
+keys. The mark is on the server object, so a `GET` that shares a create's path still
+rejects the key. `bind.Create` hashes the request with HMAC-SHA256, under a key derived
+with HKDF from the persisted `SecretsKey` (`core/pkg/service/layer.go:164`), without
+`dispatch_key`. In the create's transaction:
 
 1. A miss: the create runs as today and writes the index entry.
 2. A hit with another hash: `idempotency.ErrMismatch`.
 3. A hit with the same hash: the replay retrieves the stored keys from its own table and
-   returns them, with no write; the API key replay (1.4) is the one exception. A deleted
-   entity is a not-found error, as with any read.
+   returns them, with no write; the API key replay (§1.4) is the one exception. A
+   deleted entity is a not-found error, as with any read.
 
-**Access.** A replay runs the same checks as the first call, against the caller's access
-at replay time: create access on the request, and retrieve access on the response
-through `bind.Returns`, which each converted response implements. A key never grants
-access.
+A replay runs the same access checks as the first call, against the caller's access at
+replay time: create access on the request, and retrieve access on the response through
+`bind.Returns`, which each converted response implements. A key never grants access.
 
 A replay returns current state, not a stored response; AIP-155 allows this when the
 first response cannot be given again. Stripe stores responses, but here the entities are
@@ -80,10 +77,9 @@ already stored, and a stored API key response would hold a token in plain text.
 A failed or invalid create rolls back whole and leaves no entry. A replay sends no
 action broadcast, so a client settles a keyed create on its response.
 
-**In progress.** `bind.Create` keeps an in-memory set of the scope, request type, and
-key of each call in flight, and removes it when the call ends. A second call with a key
-in the set gets `idempotency.ErrInProgress` at once, without waiting on the Gorp lock,
-and retries.
+`bind.Create` keeps an in-memory set of the scope, request type, and key of each call in
+flight, and removes it when the call ends. A second call with a key in the set gets
+`idempotency.ErrInProgress` at once, without waiting on the Gorp lock, and retries.
 
 ### 1.3 Errors
 
@@ -110,12 +106,12 @@ have no action broadcast, so it sends none.
 
 ### 1.5 Expiry
 
-`--idempotency-ttl`, default 14 days, the top of Adyen's 7 to 14 days. Every TTL / 24,
-14 hours by default and never under one second, a Core routine calls a Gorp sweep that
-deletes older entries from each table's index. 14 days covers most Driver offline
-periods; a retry after that can still create a second rack. A TTL shorter than the
-14-day retry window of the Driver can create a second rack. The Core rejects a TTL that
-is not positive when it starts. The docs publish the TTL.
+`--idempotency-ttl` sets how long an entry lives: 14 days by default, the top of Adyen's
+range, to cover most Driver offline periods. The Core rejects a TTL that is not positive
+when it starts, and the docs publish it. Every TTL / 24 (at least 1 s), a Core routine
+runs a Gorp sweep that deletes older entries from each table's index. The Driver drops
+its keys after 14 days (§1.6), so a shorter TTL lets a late Driver retry create a second
+rack.
 
 ### 1.6 The Driver
 
