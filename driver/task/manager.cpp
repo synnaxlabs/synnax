@@ -216,7 +216,8 @@ x::errors::Error Manager::run(const std::function<void()> &on_started) {
         ++this->runs;
         if (!this->breaker.running()) this->start_workers();
         err = this->serve(on_started);
-        if (synnax::errors::is_unreachable(err)) this->control_states->disconnect();
+        if (synnax::errors::classify(err) == synnax::errors::Kind::TRANSIENT)
+            this->control_states->disconnect();
     }
     // Only stop ends the Driver. Any other end of serve is a lost Core connection, and
     // the tasks run on until the next run reconciles them.
