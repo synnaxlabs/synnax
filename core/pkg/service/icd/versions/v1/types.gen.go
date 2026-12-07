@@ -21,6 +21,7 @@ import (
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	enumeration "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions/v0"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
+	resource "github.com/synnaxlabs/synnax/pkg/service/resource/versions/v0"
 	"github.com/synnaxlabs/x/errors"
 	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -2489,6 +2490,9 @@ type ICD struct {
 	// Framing is how a byte stream splits into the ICD's messages, or absent when each
 	// message arrives whole.
 	Framing *Framing `json:"framing,omitzero" msgpack:"framing,omitempty"`
+	// Uses are the tasks that use the ICD and that the caller can read, filled only
+	// when a retrieve request asks for them.
+	Uses []resource.ID `json:"uses,omitzero" msgpack:"uses,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

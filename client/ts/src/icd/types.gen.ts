@@ -661,6 +661,8 @@ export const retrieveRequestZ = z.strictObject({
   after: cursorZ.optional(),
   /** limit is the most icds to return. */
   limit: z.uint32().optional(),
+  /** includeUses includes the uses of each record. */
+  includeUses: z.boolean().optional(),
 });
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
@@ -1082,6 +1084,11 @@ export const icdZ = z.object({
    * message arrives whole.
    */
   framing: zod.nullToUndefined(framingZ),
+  /**
+   * uses are the tasks that use the ICD and that the caller can read, filled only when
+   * a retrieve request asks for them.
+   */
+  uses: zod.nullToUndefined(resource.idZ.array()),
 });
 export interface ICD extends z.infer<typeof icdZ> {}
 export interface New extends z.input<typeof icdZ> {}
