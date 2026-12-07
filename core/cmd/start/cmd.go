@@ -252,7 +252,7 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 		oidcProviders:        oidcProviders,
 		authMethods:          authMethodsFromViper(),
 		hybridKeyExchangeRequired: new(
-			viper.GetBool(FlagHybridKeyExchangeRequired),
+			viper.GetBool(flagHybridKeyExchangeRequired),
 		),
 	}), nil
 }

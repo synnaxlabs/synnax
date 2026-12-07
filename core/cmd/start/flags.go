@@ -82,7 +82,7 @@ func AddFlags(cmd *cobra.Command) {
 		"Restrict password hashing to PBKDF2, the one password hash NIST approves",
 	)
 	cmd.Flags().Bool(
-		FlagHybridKeyExchangeRequired,
+		flagHybridKeyExchangeRequired,
 		false,
 		"Accept only TLS clients that use the hybrid post-quantum key exchange "+
 			"X25519MLKEM768",
@@ -194,9 +194,9 @@ func AddDataFlag(cmd *cobra.Command) {
 	)
 }
 
-// FlagHybridKeyExchangeRequired limits the TLS key exchange of each listener to
+// flagHybridKeyExchangeRequired limits the TLS key exchange of each listener to
 // X25519MLKEM768.
-const FlagHybridKeyExchangeRequired = "hybrid-key-exchange-required"
+const flagHybridKeyExchangeRequired = "hybrid-key-exchange-required"
 
 const (
 	FlagLicenseKey  = "license-key"

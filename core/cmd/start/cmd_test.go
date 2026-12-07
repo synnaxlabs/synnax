@@ -122,7 +122,7 @@ var _ = Describe("GetCoreConfigFromViper", func() {
 	Describe("Hybrid key exchange", func() {
 		It("Should reject the option with insecure", func() {
 			viper.Set(start.FlagInsecure, true)
-			viper.Set(start.FlagHybridKeyExchangeRequired, true)
+			viper.Set("hybrid-key-exchange-required", true)
 			cfg := MustSucceed(start.GetCoreConfigFromViper(alamos.Instrumentation{}))
 			Expect(cfg.Validate()).To(MatchError(
 				ContainSubstring("cannot be used with insecure"),
