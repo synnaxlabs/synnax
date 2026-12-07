@@ -300,9 +300,10 @@ export class Writer {
   }
 
   /**
-   * Commits the written frames to the database, and returns once the database holds
-   * them.
-   * @returns the end of the committed time range.
+   * Commits the written frames to the database, and returns once the Core answers.
+   * @returns the end of the committed time range. Zero if the commit lacked control or
+   * the writer writes only virtual channels. Use `commitResult` to learn whether the
+   * Core refused data.
    * @throws if the commit fails or any previous writer method has thrown. Once commit
    * throws, the writer must be closed and re-opened to continue use.
    */
