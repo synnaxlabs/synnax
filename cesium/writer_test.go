@@ -4987,10 +4987,8 @@ var _ = Describe("Writer commit at the stamp of its last commit", func() {
 	read := func(ctx SpecContext) ([]telem.TimeStamp, []int64) {
 		GinkgoHelper()
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
-		var (
-			stamps []telem.TimeStamp
-			values []int64
-		)
+		stamps := make([]telem.TimeStamp, 0, fr.Get(idx).Len())
+		values := make([]int64, 0, fr.Get(data).Len())
 		for _, s := range fr.Get(idx).Series {
 			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 		}
@@ -5070,10 +5068,8 @@ var _ = Describe("Writer commit over another writer's commit", func() {
 	read := func(ctx SpecContext, tr telem.TimeRange) ([]telem.TimeStamp, []int64) {
 		GinkgoHelper()
 		fr := MustSucceed(db.Read(ctx, tr, keys...))
-		var (
-			stamps []telem.TimeStamp
-			values []int64
-		)
+		stamps := make([]telem.TimeStamp, 0, fr.Get(idx).Len())
+		values := make([]int64, 0, fr.Get(data).Len())
 		for _, s := range fr.Get(idx).Series {
 			stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 		}

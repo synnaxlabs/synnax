@@ -312,7 +312,7 @@ func (w *idxWriter) Commit(
 	}
 	dataSkipped := false
 	if !indexSkipped {
-		dataCommitted := false
+		var dataCommitted bool
 		dataSkipped, dataCommitted, err = w.commitData(ctx, end.Lower, skip)
 		if err != nil {
 			return 0, false, err
