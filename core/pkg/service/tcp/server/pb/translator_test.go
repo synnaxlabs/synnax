@@ -14,6 +14,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp/server"
@@ -48,6 +49,7 @@ var _ = Describe("Translator", func() {
 				Variant: status.VariantSuccess,
 				Message: "Connected",
 				Details: server.StatusDetails{Rack: r, Server: key},
+				Labels:  []label.Key{uuid.New()},
 			},
 		}
 		encoded := MustSucceed(pb.ServerToPB(s))
