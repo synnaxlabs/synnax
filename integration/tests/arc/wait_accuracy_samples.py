@@ -61,7 +61,7 @@ class _WaitSamples(ArcCase):
     arc_name_prefix = "ArcWaitAccuracySamples"
     start_cmd_channel = "ws_start_cmd"
     subscribe_channels = ["ws_cmd"]
-    start: sy.TimeStamp
+    start: sy.Timestamp
     waits_ms: list[int]
     limits: Limits
 
@@ -75,7 +75,7 @@ class _WaitSamples(ArcCase):
         self.waits_ms = profile * REPEATS
         self.arc_source = create_source(self.waits_ms)
         create_indexed_pair(self.client, "ws_cmd", data_type=sy.DataType.UINT8)
-        self.start = sy.TimeStamp.now()
+        self.start = sy.Timestamp.now()
         super().setup()
 
     def verify_sequence_execution(self) -> None:
@@ -83,7 +83,7 @@ class _WaitSamples(ArcCase):
         self.wait_for_eq("ws_cmd", writes[-1], timeout=30 * sy.TimeSpan.SECOND)
         # The Driver stamps samples with its own clock, which can run ahead of this one.
         frame = self.client.read(
-            sy.TimeRange(self.start, sy.TimeStamp.MAX), ["ws_cmd_time", "ws_cmd"]
+            sy.TimeRange(self.start, sy.Timestamp.MAX), ["ws_cmd_time", "ws_cmd"]
         )
         times = frame["ws_cmd_time"].to_numpy().astype(np.int64)
         values = frame["ws_cmd"].to_numpy().tolist()

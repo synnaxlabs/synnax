@@ -116,7 +116,7 @@ class MQTTCase(ConsoleTaskCase):
             self.client, keys, duration=self.TASK_DURATION, frame_size=1
         )
         self.stop(page)
-        time_range = sy.TimeRange(start, sy.TimeStamp.now())
+        time_range = sy.TimeRange(start, sy.Timestamp.now())
         expected = int(float(self.SAMPLE_RATE) * self.TASK_DURATION.seconds)
         for key in keys:
             assert_sample_counts_in_range(

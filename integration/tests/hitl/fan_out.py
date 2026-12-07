@@ -103,14 +103,14 @@ class CommandFanOut(CXCase):
         with (
             self.client.open_streamer([loop.input for loop in _LOOPS]) as streamer,
             self.client.open_writer(
-                sy.TimeStamp.now(),
+                sy.Timestamp.now(),
                 [name for loop in _LOOPS for name in (loop.cmd, f"{loop.cmd}_time")],
                 enable_auto_commit=True,
             ) as writer,
         ):
             for i in range(_WARMUP + _COMMANDS):
                 high = i % 2 == 1
-                now = sy.TimeStamp.now()
+                now = sy.Timestamp.now()
                 start = time.perf_counter()
                 writer.write(
                     {

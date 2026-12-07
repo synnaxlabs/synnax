@@ -81,7 +81,7 @@ class TestSiftUpload:
     ) -> None:
         """Should send the time range to the Core, which rejects a future one."""
         _, data = indexed_pair
-        start = sy.TimeStamp.now() + sy.TimeSpan.HOUR
+        start = sy.Timestamp.now() + sy.TimeSpan.HOUR
         with pytest.raises(RuntimeError, match="starts in the future"):
             sy.sift.upload(
                 client.tasks,
@@ -99,7 +99,7 @@ class TestSiftUpload:
     ) -> None:
         """Should upload a range, and name the status after it."""
         _, data = indexed_pair
-        end = sy.TimeStamp.now() - sy.TimeSpan.SECOND
+        end = sy.Timestamp.now() - sy.TimeSpan.SECOND
         rng = client.ranges.create(
             name=random_name(),
             time_range=sy.TimeRange(end - sy.TimeSpan.SECOND, end),
@@ -131,7 +131,7 @@ class TestSiftUpload:
                 dev,
                 asset="Stand 1",
                 channels=[1],
-                time_range=sy.TimeRange(sy.TimeStamp(0), sy.TimeStamp(1)),
+                time_range=sy.TimeRange(sy.Timestamp(0), sy.Timestamp(1)),
             )
 
     def test_returns_status_key(
@@ -142,7 +142,7 @@ class TestSiftUpload:
     ) -> None:
         """Should return the key of the status that reports the upload."""
         _, data = indexed_pair
-        end = sy.TimeStamp.now() - sy.TimeSpan.SECOND
+        end = sy.Timestamp.now() - sy.TimeSpan.SECOND
         key = sy.sift.upload(
             client.tasks,
             sift_device,

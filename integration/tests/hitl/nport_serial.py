@@ -115,13 +115,13 @@ class NPortSerialLoopback(HardwareCase):
             write.run(timeout=_TASK_TIMEOUT),
             self.client.open_streamer(readback) as streamer,
             self.client.open_writer(
-                sy.TimeStamp.now(), [cmd, cmd_idx.key], enable_auto_commit=True
+                sy.Timestamp.now(), [cmd, cmd_idx.key], enable_auto_commit=True
             ) as writer,
         ):
             for value in _SETPOINTS:
                 self.log(f"Testing: {value} comes back through the jumper")
                 timer = sy.Timer()
-                writer.write({cmd: value, cmd_idx.key: sy.TimeStamp.now()})
+                writer.write({cmd: value, cmd_idx.key: sy.Timestamp.now()})
                 self._wait_for_readback(streamer, readback, value)
                 self.log(f"Read {value} back in {timer.elapsed()}")
             frame = streamer.read(timeout=_QUIET_WINDOW)

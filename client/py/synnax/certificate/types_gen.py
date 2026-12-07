@@ -43,8 +43,8 @@ class Details(BaseModel):
 
     subject: str
     issuer: str
-    not_before: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
-    not_after: telem.TimeStamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    not_before: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
+    not_after: telem.Timestamp = Field(ge=-9223372036854775808, le=9223372036854775807)
     sha1: str
     sha256: str
 

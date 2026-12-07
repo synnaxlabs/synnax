@@ -78,7 +78,7 @@ class TestAuthRetry:
                 key=uuid4(),
                 subject=sy.resource.ID(key=str(user_key), type="user"),
                 credential=uuid4(),
-                last_active=sy.TimeStamp(0),
+                last_active=sy.Timestamp(0),
             ),
             user=sy.User(key=user_key, name="Synnax Labs", role=uuid4()),
         )
@@ -139,7 +139,7 @@ class TestAuthRetry:
             key=uuid4(),
             subject=sy.resource.ID(key=str(uuid4()), type="user"),
             credential=uuid4(),
-            last_active=sy.TimeStamp(0),
+            last_active=sy.Timestamp(0),
         )
         login = MockUnaryClient(
             responses=[
@@ -176,7 +176,7 @@ def _slow_login(count: int) -> tuple[sy.auth.Client, MockUnaryClient]:
         key=uuid4(),
         subject=sy.resource.ID(key=str(uuid4()), type="user"),
         credential=uuid4(),
-        last_active=sy.TimeStamp(0),
+        last_active=sy.Timestamp(0),
     )
     login = MockUnaryClient(
         responses=[_SessionCreateResponse(token="abc", session=session)] * count
@@ -418,8 +418,8 @@ class TestAPIKeys:
         """Should store a key's expiry and fail requests once it passes."""
         host, port, _, _ = login_info
         _, never = fresh_client.auth.api_keys.create("never")
-        assert never.expires == sy.TimeStamp.MAX
-        expires = sy.TimeStamp.now() + sy.TimeSpan.SECOND
+        assert never.expires == sy.Timestamp.MAX
+        expires = sy.Timestamp.now() + sy.TimeSpan.SECOND
         token, key = fresh_client.auth.api_keys.create("short", expires=expires)
         assert key.expires == expires
         keyed = sy.Synnax(host=host, port=port, api_key=token, secure=False)
@@ -428,7 +428,7 @@ class TestAPIKeys:
             keyed.auth.sessions.retrieve()
         with pytest.raises(sy.ValidationError):
             fresh_client.auth.api_keys.create(
-                "past", expires=sy.TimeStamp.now() - sy.TimeSpan.SECOND
+                "past", expires=sy.Timestamp.now() - sy.TimeSpan.SECOND
             )
         fresh_client.auth.api_keys.delete(never.key, key.key)
         keyed.close()

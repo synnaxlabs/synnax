@@ -22,7 +22,7 @@ from x.telem import (
     CrudeSeries,
     CrudeSize,
     CrudeTimeSpan,
-    CrudeTimeStamp,
+    CrudeTimestamp,
     DataType,
     Density,
     LimitReduction,
@@ -37,12 +37,13 @@ from x.telem import (
     TimeRange,
     TimeSpan,
     TimeSpanUnits,
-    TimeStamp,
+    Timestamp,
     TypedCrudeSeries,
     convert_time_units,
     elapsed_seconds,
     seconds_linspace,
 )
+from x.telem.timestamp import renamed
 
 __all__ = [
     "Aggregation",
@@ -58,7 +59,7 @@ __all__ = [
     "CrudeSeries",
     "CrudeSize",
     "CrudeTimeSpan",
-    "CrudeTimeStamp",
+    "CrudeTimestamp",
     "DataType",
     "Density",
     "LimitReduction",
@@ -73,9 +74,13 @@ __all__ = [
     "TimeRange",
     "TimeSpan",
     "TimeSpanUnits",
-    "TimeStamp",
+    "Timestamp",
     "TypedCrudeSeries",
     "convert_time_units",
     "elapsed_seconds",
     "seconds_linspace",
 ]
+
+
+def __getattr__(name: str) -> object:
+    return renamed(__name__, name)

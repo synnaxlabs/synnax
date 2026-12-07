@@ -22,7 +22,7 @@ from x.testutil import untyped
 def rng(client: sy.Synnax) -> sy.Range:
     return client.ranges.create(
         name=random_name(),
-        time_range=sy.TimeStamp.now().span_range(sy.TimeSpan.SECOND),
+        time_range=sy.Timestamp.now().span_range(sy.TimeSpan.SECOND),
     )
 
 

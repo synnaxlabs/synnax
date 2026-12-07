@@ -46,12 +46,12 @@ RATE = 100 * sy.Rate.HZ
 SAMPLE_COUNT = 1000
 # A second run reuses the same channels, so start one period after any data that an
 # earlier run wrote past now. Writing over stored data fails.
-start = sy.TimeStamp.now()
+start = sy.Timestamp.now()
 latest = client.read_latest(time_channel.key)
 if len(latest) > 0:
-    start = max(start, sy.TimeStamp(int(latest.to_numpy()[-1]) + int(RATE.period)))
+    start = max(start, sy.Timestamp(int(latest.to_numpy()[-1]) + int(RATE.period)))
 time_data = int(start) + np.arange(SAMPLE_COUNT, dtype=np.int64) * int(RATE.period)
-end = sy.TimeStamp(int(time_data[-1]) + int(RATE.period))
+end = sy.Timestamp(int(time_data[-1]) + int(RATE.period))
 data = np.sin(sy.elapsed_seconds(time_data))
 
 # Write the data to the Synnax cluster through the channels. Note that we need to write

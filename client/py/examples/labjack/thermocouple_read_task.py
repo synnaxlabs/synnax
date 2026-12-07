@@ -119,7 +119,7 @@ try:
 
     with tsk.run():
         with client.open_streamer(["thermocouple_0", "thermocouple_1"]) as streamer:
-            start_time = sy.TimeStamp.now()
+            start_time = sy.Timestamp.now()
 
             while True:
                 frame = streamer.read()
@@ -127,7 +127,7 @@ try:
                 if "thermocouple_0" in frame and len(frame["thermocouple_0"]) > 0:
                     temp_c = frame["thermocouple_0"].as_(np.float32)[-1]
                     temp_f = frame["thermocouple_1"].as_(np.float32)[-1]
-                    elapsed = sy.TimeStamp.now().span(start_time).seconds
+                    elapsed = sy.Timestamp.now().span(start_time).seconds
 
                     sample_count += 1
                     print(

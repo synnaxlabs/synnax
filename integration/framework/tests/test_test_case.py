@@ -88,7 +88,7 @@ class TestTaskStatus:
                 key="status",
                 variant="info",
                 message="Burn complete",
-                time=sy.TimeStamp.now(),
+                time=sy.Timestamp.now(),
                 owner=sy.task.resource_id(key),
                 details=sy.task.StatusDetails(running=False),
             ).model_dump(mode="json")

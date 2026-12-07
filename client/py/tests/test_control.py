@@ -992,7 +992,7 @@ class TestRetrieve:
             retrieve_if_name_exists=True,
         )
         with client.open_writer(
-            start=sy.TimeStamp.now(), channels=[ch.key], name="philadelphia"
+            start=sy.Timestamp.now(), channels=[ch.key], name="philadelphia"
         ):
             state = client.control.retrieve(key=ch.key)
             assert state is not None
@@ -1007,7 +1007,7 @@ class TestRetrieve:
             virtual=True,
             retrieve_if_name_exists=True,
         )
-        with client.open_writer(start=sy.TimeStamp.now(), channels=[ch.key]):
+        with client.open_writer(start=sy.Timestamp.now(), channels=[ch.key]):
             state = client.control.retrieve(key=ch.key)
             assert state is not None
             assert client.auth.user is not None
@@ -1036,7 +1036,7 @@ class TestRetrieve:
             retrieve_if_name_exists=True,
         )
         with client.open_writer(
-            start=sy.TimeStamp.now(), channels=[ch.key], name="denver"
+            start=sy.Timestamp.now(), channels=[ch.key], name="denver"
         ):
             state = client.control.retrieve(name=ch.name)
             assert state is not None
@@ -1051,7 +1051,7 @@ class TestRetrieve:
             retrieve_if_name_exists=True,
         )
         with client.open_writer(
-            start=sy.TimeStamp.now(), channels=[ch.key], name="austin"
+            start=sy.Timestamp.now(), channels=[ch.key], name="austin"
         ):
             states = client.control.retrieve()
             assert any(s.resource == ch.key for s in states)
@@ -1071,7 +1071,7 @@ class TestRetrieve:
             retrieve_if_name_exists=True,
         )
         with client.open_writer(
-            start=sy.TimeStamp.now(), channels=[held.key], name="boulder"
+            start=sy.Timestamp.now(), channels=[held.key], name="boulder"
         ):
             states = client.control.retrieve(keys=[held.key, free.key])
             assert [s.resource for s in states] == [held.key]

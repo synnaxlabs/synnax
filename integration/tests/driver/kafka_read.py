@@ -197,7 +197,7 @@ class KafkaReadDecodeFailure(KafkaReadTaskCase):
         )
         if message is None or description is None or not is_running(warning):
             raise AssertionError(f"Unexpected warning: {status_text(warning)}")
-        span = sy.TimeRange(start, sy.TimeStamp.now())
+        span = sy.TimeRange(start, sy.Timestamp.now())
         counts = [to_int(c) for c in self.client.channels.retrieve(count).read(span)]
         if counts != list(range(counts[0], counts[0] + len(counts))):
             raise AssertionError(f"The count group dropped records: {counts}")

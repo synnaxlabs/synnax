@@ -89,7 +89,7 @@ print("Task configured. Publishing Synnax/Example. Press Ctrl+C to stop.")
 try:
     with tsk.run():
         with client.open_writer(
-            start=sy.TimeStamp.now(),
+            start=sy.Timestamp.now(),
             channels=[edge_time.key, temperature.key, setpoint.key],
         ) as writer:
             with client.open_streamer([setpoint_cmd.key]) as streamer:
@@ -101,7 +101,7 @@ try:
                         current_setpoint = frame[setpoint_cmd.key].to_numpy()[-1]
                     writer.write(
                         {
-                            edge_time.key: sy.TimeStamp.now(),
+                            edge_time.key: sy.Timestamp.now(),
                             temperature.key: 23.5 + 5 * math.sin(t),
                             setpoint.key: current_setpoint,
                         }

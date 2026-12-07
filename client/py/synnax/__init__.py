@@ -149,7 +149,7 @@ from synnax.telem import (
     CrudeRate,
     CrudeSeries,
     CrudeTimeSpan,
-    CrudeTimeStamp,
+    CrudeTimestamp,
     DataType,
     Density,
     LimitReduction,
@@ -163,7 +163,7 @@ from synnax.telem import (
     TimeRange,
     TimeSpan,
     TimeSpanUnits,
-    TimeStamp,
+    Timestamp,
     convert_time_units,
     elapsed_seconds,
 )
@@ -175,6 +175,7 @@ from synnax.view import View
 from x import filter as filter
 from x.color import Color
 from x.exceptions import ContiguityError, Error
+from x.telem.timestamp import renamed
 
 __version__ = VERSION
 
@@ -202,7 +203,7 @@ __all__ = [
     "CrudeRate",
     "CrudeSeries",
     "CrudeTimeSpan",
-    "CrudeTimeStamp",
+    "CrudeTimestamp",
     "DataType",
     "Density",
     "Device",
@@ -260,8 +261,8 @@ __all__ = [
     "TimeRange",
     "TimeSpan",
     "TimeSpanUnits",
-    "TimeStamp",
     "Timer",
+    "Timestamp",
     "UnauthorizedError",
     "UnexpectedError",
     "User",
@@ -302,3 +303,7 @@ __all__ = [
     "tls",
     "udp",
 ]
+
+
+def __getattr__(name: str) -> object:
+    return renamed(__name__, name)

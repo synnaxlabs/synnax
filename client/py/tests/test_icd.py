@@ -182,7 +182,7 @@ class TestICD:
                 name="time",
                 pointer="/ts",
                 time_format="unix_ns",
-                default=sy.icd.ConstantTimestampDefault(value=sy.TimeStamp(2**62 + 1)),
+                default=sy.icd.ConstantTimestampDefault(value=sy.Timestamp(2**62 + 1)),
             ),
             sy.icd.TimestampJSONField(
                 name="sent",

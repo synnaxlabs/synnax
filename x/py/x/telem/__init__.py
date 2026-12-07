@@ -35,7 +35,12 @@ from x.telem.time_span import (
     TimeSpanUnits,
     convert_time_units,
 )
-from x.telem.timestamp import CrudeTimeStamp, TimeStamp, seconds_linspace
+from x.telem.timestamp import (
+    CrudeTimestamp,
+    Timestamp,
+    renamed,
+    seconds_linspace,
+)
 from x.telem.types_gen import (
     Aggregation,
     DataTypeCode,
@@ -68,7 +73,7 @@ __all__ = [
     "CrudeSeries",
     "CrudeSize",
     "CrudeTimeSpan",
-    "CrudeTimeStamp",
+    "CrudeTimestamp",
     "DataType",
     "DataTypeCode",
     "DataTypeName",
@@ -89,8 +94,8 @@ __all__ = [
     "TimeRange",
     "TimeSpan",
     "TimeSpanUnits",
-    "TimeStamp",
     "TimeZone",
+    "Timestamp",
     "TimestampFormat",
     "TypedCrudeSeries",
     "Window",
@@ -103,3 +108,7 @@ __all__ = [
     "to_float",
     "to_int",
 ]
+
+
+def __getattr__(name: str) -> object:
+    return renamed(__name__, name)

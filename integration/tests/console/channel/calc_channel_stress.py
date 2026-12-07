@@ -22,7 +22,7 @@ from framework.utils import (
     create_time_index,
 )
 
-CrudeFrame = dict[int, sy.TimeStamp | float | np.floating]
+CrudeFrame = dict[int, sy.Timestamp | float | np.floating]
 
 # Fixed names shared by every rate instance; the channel_stress sequence runs
 # serially so concurrent instances never contend for the same writers.
@@ -132,13 +132,13 @@ class CalcChannelStress(ConsoleCase):
         def write_loop() -> None:
             loop = sy.Loop(sy.Rate.HZ * self.rate)
             with client.open_writer(
-                sy.TimeStamp.now(),
+                sy.Timestamp.now(),
                 channels=[ch.key for ch in all_channels],
             ) as writer:
                 for i, _ in enumerate(loop):
                     if self._stop_event.is_set():
                         break
-                    current_time = sy.TimeStamp.now()
+                    current_time = sy.Timestamp.now()
                     data_to_write: CrudeFrame = {timestamp_channel.key: current_time}
 
                     for j, ch in enumerate(constant_channels):

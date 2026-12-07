@@ -21,7 +21,7 @@ from freighter.transport import P
 from synnax.framer.adapter import ReadFrameAdapter
 from synnax.framer.codec import LOW_PERF_SPECIAL_CHAR, WSCodec
 from synnax.framer.frame import Frame, FramePayload
-from synnax.telem import Reduction, TimeRange, TimeSpan, TimeStamp
+from synnax.telem import Reduction, TimeRange, TimeSpan, Timestamp
 
 AUTO_SPAN = TimeSpan(-1)
 
@@ -48,7 +48,7 @@ class _Request(BaseModel):
     command: _Command
     span: TimeSpan | None = None
     bounds: TimeRange | None = None
-    stamp: TimeStamp | None = None
+    stamp: Timestamp | None = None
     keys: list[channel.Key] | None = None
     untimed_keys: list[channel.Key] | None = None
     chunk_size: int | None = None
@@ -188,7 +188,7 @@ class Iterator:
         """
         return self._exec(_Request(command=_Command.SEEK_LAST))
 
-    def seek_le(self, stamp: TimeStamp) -> bool:
+    def seek_le(self, stamp: Timestamp) -> bool:
         """Seeks the iterator to the first segment whose start is less than or equal to
         the provided timestamp. Also invalidates the iterator. The iterator will not be
         considered valid until a call to next or prev.
@@ -198,7 +198,7 @@ class Iterator:
         """
         return self._exec(_Request(command=_Command.SEEK_LE, stamp=stamp))
 
-    def seek_ge(self, stamp: TimeStamp) -> bool:
+    def seek_ge(self, stamp: Timestamp) -> bool:
         """Seeks the iterator to the first segment whose start is greater than or equal
         to the provided timestamp. Also invalidates the iterator. The iterator will not
         be considered valid until a call to next or prev.

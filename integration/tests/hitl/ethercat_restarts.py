@@ -220,7 +220,7 @@ class EtherCATCrashWithScanTasks(_Restart):
                 f"{[t.type for t in scans]}"
             )
         with StatusWatch(self.client, [t.key for t in scans]) as watch:
-            killed = sy.TimeStamp.now()
+            killed = sy.Timestamp.now()
             self._wait_for_driver(self._kill_driver())
             owner = sy.task.resource_id(ethercat.key)
             watch.wait(

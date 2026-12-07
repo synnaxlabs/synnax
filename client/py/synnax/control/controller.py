@@ -18,7 +18,7 @@ import numpy as np
 
 from synnax import channel as channel_, framer
 from synnax.exceptions import UnexpectedError, ValidationError
-from synnax.telem import CrudeSample, CrudeTimeSpan, TimeSpan, TimeStamp
+from synnax.telem import CrudeSample, CrudeTimeSpan, TimeSpan, Timestamp
 from synnax.timing import sleep
 from x.control import CrudeAuthority
 from x.params import deprecate_positional
@@ -219,7 +219,7 @@ class Controller:
         if isinstance(channel, dict):
             values = list(channel.values())
             channels = [self._resolve(ch) for ch in channel]
-            now = TimeStamp.now()
+            now = Timestamp.now()
             updated = {channels[i].key: values[i] for i in range(len(channels))}
             updated_idx = {
                 channels[i].index: now
@@ -232,7 +232,7 @@ class Controller:
         assert value is not None
         to_write: dict[channel_.Key, CrudeSample] = {ch.key: value}
         if not ch.virtual:
-            to_write[ch.index] = TimeStamp.now()
+            to_write[ch.index] = Timestamp.now()
         self._writer.write(to_write)
 
     @overload

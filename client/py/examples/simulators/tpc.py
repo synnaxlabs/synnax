@@ -121,7 +121,7 @@ class TPCSimDAQ(SimDAQ):
             retrieve_if_name_exists=True,
         )
 
-        now = sy.TimeStamp.now()
+        now = sy.Timestamp.now()
         # Sensors start at the simulation's real initial values: a 0.0 seed would
         # write a spurious spike that pollutes plot auto-bounds.
         initial_state: dict[str, CrudeSeries] = {DAQ_TIME: [now]}
@@ -144,7 +144,7 @@ class TPCSimDAQ(SimDAQ):
         fuel_mpv_last_open = None
 
         def introduce_randomness(state: dict[str, float]) -> dict[str, float]:
-            now = sy.TimeStamp.now()
+            now = sy.Timestamp.now()
             for sensor in SENSORS:
                 state[sensor] += (
                     np.random.uniform(-0.1, 0.1)
@@ -169,7 +169,7 @@ class TPCSimDAQ(SimDAQ):
 
         with self.client.open_streamer(list(VALVES.keys())) as streamer:
             with self.client.open_writer(
-                sy.TimeStamp.now(),
+                sy.Timestamp.now(),
                 channels=[*SENSORS, *list(VALVES.values()), DAQ_TIME],
                 name="TPC Sim DAQ",
             ) as writer:
@@ -187,12 +187,12 @@ class TPCSimDAQ(SimDAQ):
 
                     # Track MPV open times
                     if daq_state[OX_MPV_CMD] == 1 and ox_mpv_last_open is None:
-                        ox_mpv_last_open = sy.TimeStamp.now()
+                        ox_mpv_last_open = sy.Timestamp.now()
                     elif daq_state[OX_MPV_CMD] == 0:
                         ox_mpv_last_open = None
 
                     if daq_state[FUEL_MPV_CMD] == 1 and fuel_mpv_last_open is None:
-                        fuel_mpv_last_open = sy.TimeStamp.now()
+                        fuel_mpv_last_open = sy.Timestamp.now()
                     elif daq_state[FUEL_MPV_CMD] == 0:
                         fuel_mpv_last_open = None
 
@@ -233,7 +233,7 @@ class TPCSimDAQ(SimDAQ):
                     if daq_state[OX_MPV_CMD] == 1 and ox_mpv_last_open is not None:
                         delta = (
                             0.1
-                            * sy.TimeSpan(sy.TimeStamp.now() - ox_mpv_last_open).seconds
+                            * sy.TimeSpan(sy.Timestamp.now() - ox_mpv_last_open).seconds
                         )
                         daq_state[OX_PT_1] -= delta
                         daq_state[OX_PT_2] -= delta
@@ -242,7 +242,7 @@ class TPCSimDAQ(SimDAQ):
                         delta = (
                             0.1
                             * sy.TimeSpan(
-                                sy.TimeStamp.now() - fuel_mpv_last_open
+                                sy.Timestamp.now() - fuel_mpv_last_open
                             ).seconds
                         )
                         daq_state[FUEL_PT_1] -= delta
@@ -251,7 +251,7 @@ class TPCSimDAQ(SimDAQ):
                     clamped = clamp_pts(daq_state)
                     randomized = introduce_randomness(clamped)
                     translated = translate_valves(randomized)
-                    translated[DAQ_TIME] = sy.TimeStamp.now()
+                    translated[DAQ_TIME] = sy.Timestamp.now()
                     writer.write(translated)
 
                     loop_count += 1

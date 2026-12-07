@@ -34,7 +34,7 @@ class HoldToActuate(ConsoleCase):
 
     def run(self) -> None:
         suffix = random_name()
-        self.start = sy.TimeStamp.now()
+        self.start = sy.Timestamp.now()
         self.fire_ch = f"btn_fire_{suffix}"
         self.momentary_ch = f"btn_momentary_{suffix}"
         self.pulse_ch = f"btn_pulse_{suffix}"
@@ -115,7 +115,7 @@ class HoldToActuate(ConsoleCase):
         self.pulse_btn.press()
         self.wait_for_eq(self.pulse_ch, 0)
         series = self.client.read(
-            sy.TimeRange(self.start, sy.TimeStamp.now()), self.pulse_ch
+            sy.TimeRange(self.start, sy.Timestamp.now()), self.pulse_ch
         )
         values = list(series)
         assert values == [1.0, 0.0], f"pulse should write [1, 0], got {values}"

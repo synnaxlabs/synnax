@@ -148,7 +148,7 @@ class LogLifecycle(ConsoleCase):
 
         for i in range(5):
             self.writer.write(
-                {self.idx_name: sy.TimeStamp.now(), self.data_name: (42.0 + i)}
+                {self.idx_name: sy.Timestamp.now(), self.data_name: (42.0 + i)}
             )
             hold(0.1, reason="paces the writes")
 
@@ -169,7 +169,7 @@ class LogLifecycle(ConsoleCase):
         )
 
         for _ in range(5):
-            self.writer.write(self.timestamp_name, sy.TimeStamp.now())
+            self.writer.write(self.timestamp_name, sy.Timestamp.now())
             hold(0.1, reason="paces the writes")
 
         assert log.wait_until_streaming(), (

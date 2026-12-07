@@ -32,8 +32,8 @@ REFUSALS = [(150.0, "150 is above the max 100"), (-5.0, "-5 is below the min 0")
 
 def write_commands(client: sy.Synnax, commands: list[tuple[sy.Channel, float]]) -> None:
     """Write each command in one frame, with the time now on its index."""
-    now = sy.TimeStamp.now()
-    frame: dict[int, float | sy.TimeStamp] = {}
+    now = sy.Timestamp.now()
+    frame: dict[int, float | sy.Timestamp] = {}
     for ch, value in commands:
         frame[ch.index] = now
         frame[ch.key] = value

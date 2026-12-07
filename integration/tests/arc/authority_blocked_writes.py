@@ -128,7 +128,7 @@ class AuthorityBlockedWrites(ArcCase):
     def _open_holder(self, channel: str, authority: int = 100) -> None:
         self._holders.append(
             self.client.open_writer(
-                sy.TimeStamp.now(), [channel], authorities=authority, name=HOLDER
+                sy.Timestamp.now(), [channel], authorities=authority, name=HOLDER
             )
         )
 
