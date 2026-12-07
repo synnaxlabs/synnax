@@ -262,14 +262,10 @@ func (c Context[AST]) withReplacement(
 	if module := repl.Parent; module != nil && module.Kind == symbol.KindModule {
 		name, imports = c.ModuleMember(module.Name, repl.Name)
 	}
-	line, column := uint32(token.GetLine()-1), uint32(token.GetColumn())
 	replacement := protocol.TextEdit{
 		Range: protocol.Range{
-			Start: protocol.Position{Line: line, Character: column},
-			End: protocol.Position{
-				Line:      line,
-				Character: column + uint32(len(token.GetText())),
-			},
+			Start: diagnostics.TokenStart(token),
+			End:   diagnostics.TokenEnd(token),
 		},
 		NewText: name,
 	}

@@ -19,6 +19,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
@@ -178,11 +179,7 @@ func (s *Server) tokenRenameEdits(
 		if tokenText != name {
 			continue
 		}
-		start := protocol.Position{
-			Line:      uint32(t.GetLine() - 1),
-			Character: uint32(t.GetColumn()),
-		}
-		scope := doc.findScopeAtPosition(start)
+		scope := doc.findScopeAtPosition(diagnostics.TokenStart(t))
 		sym, err := scope.ResolveName(
 			ctx,
 			parser.Name{Head: tokenText, Callee: calleeAt(tokens, i)},
