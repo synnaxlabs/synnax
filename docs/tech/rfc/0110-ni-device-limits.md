@@ -11,20 +11,23 @@
 An NI task form shows only the choices that a device supports, and a value that the
 device rejects shows as an error on its field. The probe data decides the choices:
 channel types, terminal configurations, and now input ranges, through a new Lyra
-`Bounds.Select`. The Driver decides the values. At Start, it runs DAQmx Verify and sends
-each DAQmx error back as a field error. The Console copies no DAQmx limit.
+`Bounds.Select`. The Driver has the final word on values. At Start, it runs DAQmx Verify
+and sends each DAQmx error back as a field error. The Console checks a value only
+against a limit that the hardware data gives exactly, and a limit that can be wrong only
+warns.
 
 ## 1 Motivation
 
 Today a bad value shows as "Failed to start task" with the raw DAQmx text, and the user
-must find the field. The Console also copies some DAQmx rules, and the copies are wrong
-on real hardware:
+must find the field. Some limits in the static device data are also wrong on real
+hardware:
 
-- The NI 9211 reports a 14.29 Hz multi-channel maximum. DAQmx Verify accepts 100 Hz on
-  four channels, but the Console shows an error (`checks.ts:75-100`).
+- The NI 9211 reports a 14.29 Hz multi-channel maximum, but DAQmx Verify accepts 100 Hz
+  on four channels. The Console check of this limit only warns
+  (`console/src/feature/ni/task/checks.ts:85-114`).
 - The NI 9229 runs a requested 1000 Hz at 1612.9 Hz and 1700 Hz at 1724.14 Hz, with no
   error. The Driver stamps samples from the configured rate
-  (`driver/common/sample_clock.h:184-212`), so the timestamps are wrong.
+  (`driver/common/sample_clock.h:181-216`), so the timestamps are wrong.
 - No device on the test station reports current ranges, but current channels work. The
   limit is the voltage range over a 249 Ω shunt.
 
@@ -39,10 +42,12 @@ values before a run.
 
 ## 2 Principles
 
-1. **Static data decides the choices, the Driver decides the values**: A select lists
-   only what the probe reported. DAQmx checks each number once, in the Driver.
-2. **No copied rules**: The Console holds no DAQmx limit. A copy drifts from DAQmx and
-   is wrong on some devices.
+1. **Static data decides the choices, the Driver has the final word on values**: A
+   select lists only what the probe reported. DAQmx Verify checks each number at Start.
+2. **Exact limits only**: The Console gives an error only for a limit that the hardware
+   data gives exactly, such as the minimum rate or the outer bounds of the input ranges.
+   A limit that can be wrong on some devices, such as the multi-channel rate, only
+   warns, so it never blocks a start that DAQmx accepts.
 3. **Errors land on fields**: An error that names a field shows on that field. The task
    status still says what failed.
 4. **No test tasks in the probe**: The probe reads what DAQmx reports. It does not try
@@ -53,7 +58,7 @@ values before a run.
 ### 3.0 Verify at Start
 
 The Driver configures a task only at boot and at Start (RFC 0056), and the NI Driver
-makes the DAQmx task only at Start (`driver/ni/read_task.h:306-311`). After it adds the
+makes the DAQmx task only at Start (`driver/ni/read_task.h:315-327`). After it adds the
 channels and the timing, it now calls `DAQmxTaskControl` with `DAQmx_Val_Task_Verify`. A
 failure stops the start, as any start error does today.
 
@@ -69,10 +74,12 @@ config parse errors (`x::json::Parser::error_json`):
 ```
 
 The common `StatusHandler` puts this object in `status.details.data` and writes each
-error as a `path: message` line in the description. Each status that it sends replaces
-`details.data`, so a status with no field errors clears them. `handle_config_err` does
-the same for parse errors at configure. So every integration that returns a validation
-error gets field errors.
+error as a `path: message` line in the description. An error status replaces
+`details.data` with its field errors, or clears it when the error has none, and the next
+start drops them with the error. A status with no error keeps the task data, such as the
+scope data of an Arc task. `handle_config_err` does the same for parse errors at
+configure, also when the task still runs its last config. So every integration that
+returns a validation error gets field errors.
 
 ### 3.2 From DAQmx property to field
 
@@ -121,8 +128,8 @@ its sample clock by dividing a timebase by a whole number, so many rates are not
 The tolerance is one step of that division, rate² / `DAQmx_SampClk_Timebase_Rate`, but
 at most 0.1 % of the rate. If the read back differs from the configured rate by more,
 the start fails with a `sample_rate` field error that gives the rate the device would
-use. This check replaces the Driver minimum rate check (`driver/ni/read_task.h:196-225`)
-and the Console rate checks.
+use. This check replaces the Driver minimum rate check
+(`driver/ni/read_task.h:196-225`).
 
 | Device       | Timebase   | Configured | Read back       | Result |
 | ------------ | ---------- | ---------- | --------------- | ------ |
@@ -143,12 +150,12 @@ The task form wrapper (`console/src/platform/task/Form.tsx`) reads
 `status.details.data.errors` from each new status. It changes each path to a form path
 (a `config.` prefix, camel case, and the entry key in place of an array index) and calls
 `form.setStatus`. Lyra clears such a status when the field value changes
-(`lyra/src/form/state.ts:248`). Each new status replaces all Driver field errors, and a
-start clears them first, so an old error never blocks the next start. The code is
-generic, and every task status schema accepts the shape through `Task.fieldErrorsZ`, so
-any integration that sends field errors gets them on its form. An input that hides its
-help text, such as the NI minimum and maximum, shows its error with a red border and a
-tooltip.
+(`lyra/src/form/state.ts:258-266`). Each new status replaces all Driver field errors,
+and a start clears them first, so an old error never blocks the next start. The code is
+generic. The task types with their own status schema accept the shape through
+`Task.fieldErrorsZ`, and the others accept any status data, so any integration that
+sends field errors gets them on its form. An input that hides its help text, such as the
+NI minimum and maximum, shows its error with a red border and a tooltip.
 
 The Driver names a list item by its index in the config that it started. The form maps
 that index against its values when the status arrives. An edit to the list in between
@@ -158,17 +165,18 @@ send entry keys, which no integration sends.
 
 ### 3.6 `Bounds.Select`
 
-A new Lyra component picks one item from a list of `x` `bounds.Bounds`. It knows nothing
-about NI or Synnax. The NI minimum and maximum fields show it when the device reports
-ranges for the channel, that is, when the list is not empty:
+A new Lyra component picks one item from a list of `x` `closedBounds.ClosedBounds`. It
+knows nothing about NI or Synnax. The NI minimum and maximum fields show it when the
+device reports ranges for the channel, that is, when the list is not empty:
 
 - AI voltage with no custom scale: `ai_voltage_ranges`.
 - AI current with no custom scale: `ai_current_ranges`.
 - AO voltage and current: `ao_voltage_ranges` and `ao_current_ranges`.
 
 A pick sets the minimum and maximum. The two numbers stay free, because DAQmx accepts
-any minimum and maximum inside a range. The stored `Hardware` already holds the ranges,
-so there is no schema change and no new probe.
+any minimum and maximum inside a range, and the Console range check still applies. The
+`hardware` of the typed NI device already holds the ranges, so there is no schema change
+and no new probe.
 
 ## 4 What this RFC does not cover
 
@@ -180,15 +188,13 @@ so there is no schema change and no new probe.
 
 ## 5 Implementation phases
 
-| Phase | Scope                                          | Touches                     | Depends on |
-| ----- | ---------------------------------------------- | --------------------------- | ---------- |
-| 1     | Show Driver field errors on task forms         | `console/src/platform/task` | -          |
-| 2     | Send validation field errors in task statuses  | `driver/common`             | 1          |
-| 3     | Send DAQmx Verify errors as field errors       | `driver/ni`                 | 2          |
-| 4     | Fail an NI start on a coerced sample rate      | `driver/ni`                 | 3          |
-| 5     | Remove the NI Console sample rate checks       | `console/src/feature/ni`    | 4          |
-| 6     | Add a Lyra bounds select                       | `lyra/src/bounds`           | -          |
-| 7     | Pick NI minimum and maximum from device ranges | `console/src/feature/ni`    | 6          |
+| Phase | Scope                                          | Touches                          | Depends on |
+| ----- | ---------------------------------------------- | -------------------------------- | ---------- |
+| 1     | Show Driver field errors on task forms         | `console/src/platform/task`      | -          |
+| 2     | Send validation field errors in task statuses  | `driver/common`                  | 1          |
+| 3     | Send DAQmx Verify errors as field errors       | `driver/ni`                      | 2          |
+| 4     | Fail an NI start on a coerced sample rate      | `driver/ni`                      | 3          |
+| 5     | Pick NI minimum and maximum from device ranges | `lyra`, `console/src/feature/ni` | -          |
 
 ## 6 Resolved decisions
 
@@ -203,8 +209,14 @@ so there is no schema change and no new probe.
 3. **A coerced rate fails the start**: The other choice was to run at the read-back
    rate. That changes the timestamp code and leaves the config with a rate that the
    device does not use.
-4. **The Console rate checks go**: They are copies of DAQmx rules, and the NI 9211 shows
-   that they are wrong. Verify and the read back cover the same cases exactly.
+4. **The Console keeps its exact checks**: The NI checks in the Console show an error
+   while the user edits, with no wait for a Start. The hardware data shows that the
+   minimum rate and the outer range bounds are exact. The multi-channel rate is wrong on
+   the NI 9211, so that check only warns, and a warning never blocks a deploy
+   (`console/src/platform/task/check.ts`). The other choice was to remove every Console
+   check and let Verify find each bad value at Start. The trade is real: the Console
+   holds a copy of some DAQmx limits, and a new device can show one of them is wrong.
+   Verify and the read back stay the final check.
 5. **Per-channel Verify only after a failure**: A Verify after each channel names the
    channel at once, but every good start then pays one Verify for each channel.
 6. **`Bounds`, not `Range`**: A range is a Synnax domain object. The component is named
