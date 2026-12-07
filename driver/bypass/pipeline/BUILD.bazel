@@ -80,3 +80,17 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_binary(
+    name = "e2e_bench",
+    srcs = ["e2e_bench.cpp"],
+    deps = [
+        ":pipeline",
+        "//client/cpp:synnax",
+        "//client/cpp/testutil",
+        "//driver/bypass",
+        "//driver/control",
+        "//driver/pipeline",
+        "//x/cpp/telem",
+    ],
+)
