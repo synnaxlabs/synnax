@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.uber.org/zap"
@@ -105,6 +106,32 @@ var _ = Describe("Hybrid key exchange", func() {
 		return conn.Close()
 	}
 
+	// isHandshakeFailure reports whether err is the handshake_failure alert that a TLS
+	// server sends when the client and the server share no key exchange.
+	isHandshakeFailure := func(err error) bool {
+		var opErr *net.OpError
+		return errors.As(err, &opErr) &&
+			opErr.Op == "remote error" &&
+			opErr.Err.Error() == "tls: handshake failure"
+	}
+
+	// expectRefused checks that a client that offers only curves fails the handshake
+	// because the client and the Core share no key exchange.
+	expectRefused := func(
+		lis net.Listener,
+		handshakes chan error,
+		curves ...tls.CurveID,
+	) {
+		GinkgoHelper()
+		Expect(dial(lis, curves...)).To(MatchError(
+			isHandshakeFailure,
+			"a handshake_failure alert from the Core",
+		))
+		Eventually(handshakes).Should(Receive(
+			MatchError(ContainSubstring("no key exchanges supported")),
+		))
+	}
+
 	Context("When the option is on", func() {
 		It("Should accept a client that offers X25519MLKEM768", func() {
 			lis, handshakes := serve(true)
@@ -115,18 +142,15 @@ var _ = Describe("Hybrid key exchange", func() {
 
 		It("Should refuse a client that offers only X25519", func() {
 			lis, handshakes := serve(true)
-			Expect(dial(lis, tls.X25519)).
-				To(MatchError(ContainSubstring("handshake failure")))
-			Eventually(handshakes).
-				Should(Receive(MatchError(ContainSubstring("no key exchanges supported"))))
+			expectRefused(lis, handshakes, tls.X25519)
+			Expect(dial(lis, tls.X25519MLKEM768)).To(Succeed())
+			Eventually(handshakes).Should(Receive(BeNil()))
 		})
 
 		It("Should log one warning for each refused remote host", func() {
-			lis, _ := serve(true)
-			Expect(dial(lis, tls.X25519)).
-				To(MatchError(ContainSubstring("handshake failure")))
-			Expect(dial(lis, tls.CurveP256)).
-				To(MatchError(ContainSubstring("handshake failure")))
+			lis, handshakes := serve(true)
+			expectRefused(lis, handshakes, tls.X25519)
+			expectRefused(lis, handshakes, tls.CurveP256)
 			entries := logs.FilterMessageSnippet("hybrid key exchange").All()
 			Expect(entries).To(HaveLen(1))
 			Expect(entries[0].ContextMap()).
