@@ -473,4 +473,38 @@ var _ = Describe("Channels", func() {
 		})).To(Succeed())
 		Expect(retrieve(ctx, p.Key).Reads).To(Equal(reads))
 	})
+
+	It("Should replace the writes as one set", func(ctx SpecContext) {
+		p := createWithChannels(ctx)
+		writes := map[string]port.WriteChannel{"target#valve": {Channel: ch[2]}}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Apply(ctx, p.Key, port.NewSetAction(
+				port.SetPayload{Path: []string{"writes"}, Value: writes},
+			))
+		})).To(Succeed())
+		Expect(retrieve(ctx, p.Key).Writes).To(Equal(writes))
+	})
+
+	DescribeTable(
+		"Should refuse a path into one entry of the maps",
+		func(
+			ctx SpecContext,
+			path []string,
+		) {
+			p := createWithChannels(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Apply(ctx, p.Key, port.NewSetAction(
+					port.SetPayload{Path: path, Value: ch[0]},
+				))
+			})).To(MatchError(validate.ErrValidation))
+			got := retrieve(ctx, p.Key)
+			Expect(got.Reads).To(Equal(p.Reads))
+			Expect(got.Writes).To(Equal(p.Writes))
+		},
+		Entry("an index of reads", []string{"reads", "entry#message", "index"}),
+		Entry(
+			"a command channel of writes",
+			[]string{"writes", "target#cmd", "channel"},
+		),
+	)
 })
