@@ -180,33 +180,38 @@ Cesium's lifecycle is two calls: `Delete` and `Keys`. All delete policy is the C
 `Delete` keeps one rule: stamps stay while a kept segment of another key names their key
 as its clock, and the intent of such a key stays until they go. Meanwhile a read of a
 data key reads those stamps through its own segments. `DeleteTimeRange` refuses a clock
-key while a live pointer of another key names it, as today (`cesium/delete.go:265-279`).
+key while a live pointer of another key names it, as today (`cesium/delete.go:332-349`).
 
 **The end of a clock** (RFC 0120 Phase 27): A clock that has no record ends with its
-last user. `DB.Clocks` (NEW) takes keys and returns each clock that their segments name
-and that no segment of a key outside the call names, other than the clock's own, where a
-key with a live intent, or a key of an open pending-drop note, counts as gone; the
-channel service passes the keys of the open notes under the lock of step 2, so two
-deletes, one after another, of the keys of one clock end it. So two deletes whose first
-Drop a reader pins still end the clock, and a spec covers that case. In step 2 the
-channel service adds each such clock that has no record to the note and to the `Delete`
-call, so one log entry holds the Intents of the keys and of their clocks. Cesium logs
-the Drop of a clock after the Drops of the keys that it times. No writer can make a new
-user of such a clock while the claim is held: continuation picks only a clock that a key
-of the group already names. A `synnax purge` adds the clocks of its keys in the same
-way. A range delete also ends each clock that it leaves with no user: it passes the
-clocks that its Tombstones cut to `DB.Clocks`, and the Core adds each such clock that
-has no record and that no live pointer of a kept key names, so one entry holds the
-Tombstones and the clock's Intent. The stamps that only a deleted key used stay until
-the clock's last user goes, which a channel delete or a range delete reaches, so a clock
-with stamps and no user arises on no path, the open check's cut and repair's clock range
-included. The end of a clock reads no key range, since from RFC 0120 Phase 50 channels
-and clocks share one counter, and a spec keeps a channel made after Phase 50 whole
-across a restart and an undo. Specs: a channel delete of `a`, then a range delete of the
-clock's other key `b`, whose entry ends the clock; two deletes, one after another, of
-one clock's keys; and a 7-day script whose keys share a clock in alternate calls, whose
-channel delete is one entry. Before RFC 0120 Phase 50 an index channel has a record, so
-its stamps stay until its own delete.
+last user. `DB.Clocks` (NEW) takes keys and an optional time range (below). With no
+range, it returns each clock that their segments name and that no segment of a key
+outside the call names, other than the clock's own, where a key with a live intent, or a
+key of an open pending-drop note, counts as gone; the channel service passes the keys of
+the open notes under the lock of step 2, so two deletes, one after another, of the keys
+of one clock end it. So two deletes whose first Drop a reader pins still end the clock,
+and a spec covers that case. In step 2 the channel service adds each such clock that has
+no record to the note and to the `Delete` call, so one log entry holds the Intents of
+the keys and of their clocks. Cesium logs the Drop of a clock after the Drops of the
+keys that it times. No writer can make a new user of such a clock while the claim is
+held: continuation picks only a clock that a key of the group already names. A
+`synnax purge` adds the clocks of its keys in the same way. A range delete also ends
+each clock that it leaves with no user, with no Intent and no note. `DB.Clocks` takes an
+optional time range: with one, it returns each clock that the keys' segments in that
+range name. The Core passes each such clock that has no record to `DeleteTimeRange` as a
+clock to cut, which the refusal above never applies to: in the same entry as the
+Tombstones of the keys, Cesium logs a Tombstone of the clock over each part of the range
+that no live pointer of another key names (§5.6). So a clock whose last user goes keeps
+no live pointer, its segments unlink, and Cesium forgets the key with its last segment
+(§4.0). The stamps that only a deleted key used stay until the clock's last user goes,
+which a channel delete or a range delete reaches, so a clock with stamps and no user
+arises on no path, the open check's cut and repair's clock range included. The end of a
+clock reads no key range, since from RFC 0120 Phase 50 channels and clocks share one
+counter, and a spec keeps a channel made after Phase 50 whole across a restart and an
+undo. Specs: a channel delete of `a`, then a range delete of the clock's other key `b`,
+whose entry ends the clock; two deletes, one after another, of one clock's keys; and a
+7-day script whose keys share a clock in alternate calls, whose channel delete is one
+entry. Before RFC 0120 Phase 50 an index channel has a record, so its stamps stay until
+its own delete.
 
 **The intent on the old layout** (Phase 5): The root holds one append-only file,
 `delete-intents`, which is never renamed or rewritten, since a rename is not durable
@@ -258,13 +263,13 @@ of the first head.
 | `DB.Handoff`                                                          | NEW                           | Pointer log only; on the old layout it fails. Moves keys from one writer to another as one event. The writer that loses a key commits its samples of the key first, then the claim moves, so no sample waits across the move. A same-clock handoff moves every open segment of the loser on that clock, the left segments of a pause move included, with every key of the loser on that clock, to the gainer in one step, and the gainer's predicate skips the keys that its session lacks (§12), so records and segments move together (invariant 6). Under the locks of both writers, taken in order of writer identity, the gainer takes the loser's records of that clock that are not yet queued, from the pending list and then the entry, in order. They go to the end of the gainer's pending list, ahead of its current entry, as a run of entries cut at the 4 MiB limit (§5.4, invariant 8). Records that the loser already queued are ahead of them in the log owner's queue. So the log keeps commit order, no sync waits, and the moved records become durable with the gainer's entries. The loser's `Sync` and `Close` then no longer cover them, and a failure of their segments sends its status to both sessions. On another clock the key continues the segment that the gainer's open made ready for it (§5.8), and the loser keeps its own segment of the key until its `Close` (§5.4, invariant 6). A handoff starts a new stretch. A key that stays, which is a key on another clock, keeps its uncommitted samples for the next commit. A start in stored data is refused, as at an open. The old holder's commit does no I/O, but the rules of §5.8 can refuse it, as when a `Bounded` writer shares the clock until RFC 0120 Phase 50: the samples of that clock write then drop, as at any refused commit (§5.1), the keys still move, and the old holder's session gets the refusal, which stays its error as on `main` (§5.4). A later `Sync` that fails takes back every sample it covered, the old holder's included, as any visible sample that no `Sync` covered is lost (§5.4), returns the error to the session that called it, and raises one Core status through the error handler of §7 that names the channels and the time range; the old holder's session gets no error for it |
 | `DB.SetRecordedClocks`                                                | NEW                           | From RFC 0120 Phase 50. Takes the clocks that have a channel record, which continuation and pause moves never pick (§5.8). The Core calls it after its start check and before any writer opens                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `DB.Types`                                                            | NEW                           | Takes a key and a time range, and returns the types of the key's segments in it, from the pointer sets with no data read. Sift widens a flow's type from it (RFC 0120 §4.6)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `DB.OpenIterator`, `DB.Read`                                          | Kept                          | One series per pointer, in time order, with its stored type, clock key, and alignment. A series runs from its pointer's first stamp to its last stamp plus 1 ns, so the left part of a series that a delete cuts ends 1 ns after its last kept stamp. `cesium.Iterator` is the one iterator: the stream iterator (`cesium/iterator_stream.go`) leaves Cesium, and the framer builds its stream stage over `cesium.Iterator`. Each read step loads every key of the read on one clock, and that clock, from one state step. A cursor never offers a range outside its current load                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `DB.OpenIterator`, `DB.Read`                                          | Kept                          | One series per pointer, in time order, with its stored type, clock key, and alignment. A series runs from its pointer's first stamp to its last stamp plus 1 ns, so the left part of a series that a delete cuts ends 1 ns after its last kept stamp. `cesium.Iterator` is the one iterator: the stream iterator left Cesium in #8058, and the framer builds its stream stage over `cesium.Iterator`. Each read step loads every key of the read on one clock, and that clock, from one state step. A cursor never offers a range outside its current load                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `DB.DeleteTimeRange`                                                  | Kept                          | §5.6                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `DB.Delete`, `DB.Keys`, `DB.Clocks`                                   | NEW                           | §4.1. `DB.Clocks` arrives with RFC 0120 Phase 27                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `cesium.Repair`                                                       | NEW                           | `Repair(ctx, dir, confirm, opts...)` runs §6.0 on a closed database: it builds the report of step 4, calls `confirm` with it, and writes only when `confirm` returns true                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `DB.OnHistoryChange`                                                  | Kept (`cesium/history.go:32`) | Reports a time range for a commit before the newest stored stamp of its key (a backfill), for a delete, and for each take-back of §5.4 step 4 that removes visible samples, after a failed sync, a refused entry, or a failing log. Compaction and progression encoding change no sample and report nothing. Cesium calls the handlers only after it releases its own locks, and a live commit that is not a backfill does no extra work                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `DB.Write`, `DB.WriteSeries`                                          | Gone                          | `cesium/db.go:78`, `:105`. No Core code calls them                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Relay, streamer, stream writer, control, virtual channels, meta files | Gone                          | `cesium/relay.go`, `cesium/streamer.go`, `cesium/writer_stream.go:110-133`, `cesium/control.go`, `cesium/internal/virtual`, `cesium/internal/meta`. The framer runs sessions, the relay, virtual channels, and control                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Relay, streamer, stream writer, control, virtual channels, meta files | Gone                          | The relay, the streamer, and the stream writer left Cesium in #8654, control in #8879, and virtual channels in #9081. `cesium/internal/meta` goes. The framer runs sessions, the relay, virtual channels, and control                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 
 The errors `ErrCorrupt` and `ErrDiskFull` are NEW. The framer calls `Sync` on the
 interval of auto commit from a background task per writer, so a write and the relay
@@ -276,22 +281,22 @@ a control handoff, its region owner calls `DB.Handoff` as one event (RFC 0120 §
 
 ### 4.3 Package boundaries
 
-| Package                                   | Owns                                                                                                                                                                              | May import                                 | Must not import                      |
-| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------ |
-| `x/go/io/fs`                              | `FS`, `File`, `SyncDir`, the memory file system                                                                                                                                   | The standard library, `x/go`               | `cesium`, `core`                     |
-| `x/go/io/fs/testutil/fault` (NEW)         | The fault file system                                                                                                                                                             | `x/go/io/fs`                               | No production package imports it     |
-| `x/go/telem`                              | `Alignment`, and the constant that splits its numbers at 2^31 (moves from Cesium)                                                                                                 | The standard library                       | `cesium`, `core`                     |
-| `cesium`                                  | The API of §4.2, open and recovery order, the four owners of §7, the background passes, `Repair`, the clock of each group, alignment numbers of unstored samples of stored keys   | `cesium/internal`, `x/go`                  | `core`, `gorp`, OS-specific code     |
-| `cesium/internal/claim` (NEW)             | The time ranges that the writers of one channel hold, and the join, with no authority                                                                                             | `x/go/telem`                               | Every other `cesium` package         |
-| `cesium/internal/place` (NEW)             | The place, the CRC rule of §5.0, and `ErrCorrupt`                                                                                                                                 | The standard library                       | Every other `cesium` package         |
-| `cesium/internal/segment` (NEW)           | Segment files, checked reads, the progression codec, the handle budget, the sync pool                                                                                             | `place`, `x/go/io/fs`, `x/go/telem`        | `log`, `state`, `checkpoint`         |
-| `cesium/internal/log` (NEW)               | The log file, frames, the record codec                                                                                                                                            | `place`, `x/go/io/fs`                      | `segment`, `state`, `checkpoint`     |
-| `cesium/internal/state` (NEW)             | Pointer sets, claims, the counters, and the rules that apply or refuse a record                                                                                                   | `log`, `claim`, `channel`, `x/go/telem`    | `segment`, `checkpoint`              |
-| `core/cmd/purge`, `core/cmd/repair` (NEW) | The offline commands, the directory lock, the prompt                                                                                                                              | `core/pkg/storage`, `cesium`               | `cesium/internal`                    |
-| `cesium/internal/checkpoint` (NEW)        | Heads, parts, the part cache, the files of logs                                                                                                                                   | `place`, `state`, `log`, `x/go/io/fs`      | `segment`                            |
-| `cesium/internal/convert` (NEW)           | The old-layout reader and the first head and log                                                                                                                                  | `state`, `checkpoint`, `log`, `x/go/io/fs` | `segment`                            |
-| `core/pkg/distribution/framer`            | Sessions, relay, the stream stage, virtual channels, control (the controller of `cesium/internal/control`, on `channel.Key`), the delete claim, alignment numbers of virtual keys | `cesium`, channel key types                | `cesium/internal`, the service layer |
-| `core/pkg/service/channel`                | Channel records, delete order, the pending-drop notes, the clocks a delete ends, the start check of §4.1, the retired index table, the lookup it gives the framer                 | `gorp`, `cesium`, the framer               | `cesium/internal`                    |
+| Package                                   | Owns                                                                                                                                                                                   | May import                                 | Must not import                      |
+| ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------------------ |
+| `x/go/io/fs`                              | `FS`, `File`, `SyncDir`, the memory file system                                                                                                                                        | The standard library, `x/go`               | `cesium`, `core`                     |
+| `x/go/io/fs/testutil/fault` (NEW)         | The fault file system                                                                                                                                                                  | `x/go/io/fs`                               | No production package imports it     |
+| `x/go/telem`                              | `Alignment`, and the constant that splits its numbers at 2^31 (moves from Cesium)                                                                                                      | The standard library                       | `cesium`, `core`                     |
+| `cesium`                                  | The API of §4.2, open and recovery order, the four owners of §7, the background passes, `Repair`, the clock of each group, alignment numbers of unstored samples of stored keys        | `cesium/internal`, `x/go`                  | `core`, `gorp`, OS-specific code     |
+| `cesium/internal/claim` (NEW)             | The time ranges that the writers of one channel hold, and the join, with no authority                                                                                                  | `x/go/telem`                               | Every other `cesium` package         |
+| `cesium/internal/place` (NEW)             | The place, the CRC rule of §5.0, and `ErrCorrupt`                                                                                                                                      | The standard library                       | Every other `cesium` package         |
+| `cesium/internal/segment` (NEW)           | Segment files, checked reads, the progression codec, the handle budget, the sync pool                                                                                                  | `place`, `x/go/io/fs`, `x/go/telem`        | `log`, `state`, `checkpoint`         |
+| `cesium/internal/log` (NEW)               | The log file, frames, the record codec                                                                                                                                                 | `place`, `x/go/io/fs`                      | `segment`, `state`, `checkpoint`     |
+| `cesium/internal/state` (NEW)             | Pointer sets, claims, the counters, and the rules that apply or refuse a record                                                                                                        | `log`, `claim`, `channel`, `x/go/telem`    | `segment`, `checkpoint`              |
+| `core/cmd/purge`, `core/cmd/repair` (NEW) | The offline commands, the directory lock, the prompt                                                                                                                                   | `core/pkg/storage`, `cesium`               | `cesium/internal`                    |
+| `cesium/internal/checkpoint` (NEW)        | Heads, parts, the part cache, the files of logs                                                                                                                                        | `place`, `state`, `log`, `x/go/io/fs`      | `segment`                            |
+| `cesium/internal/convert` (NEW)           | The old-layout reader and the first head and log                                                                                                                                       | `state`, `checkpoint`, `log`, `x/go/io/fs` | `segment`                            |
+| `core/pkg/distribution/framer`            | Sessions, relay, the stream stage, virtual channels, control (`core/pkg/distribution/framer/writer/controller`, on `channel.Key`), the delete claim, alignment numbers of virtual keys | `cesium`, channel key types                | `cesium/internal`, the service layer |
+| `core/pkg/service/channel`                | Channel records, delete order, the pending-drop notes, the clocks a delete ends, the start check of §4.1, the retired index table, the lookup it gives the framer                      | `gorp`, `cesium`, the framer               | `cesium/internal`                    |
 
 `log` decodes structure only: lengths, counts bounded by lengths, zero fields, and
 record types. `state` applies the value rules of §5.2, with the segment format versions
@@ -447,30 +452,30 @@ a format version it does not know.
 A log file is 64 MiB of zeros, written and synced before use (§5.3): `fs.FS` has no
 allocate call, and a written file gives each log sync no size change. Every entry stops
 1 MiB before the end, at the commit limit, except the entries of the delete reserve: a
-delete (Tombstone, Intent, Drop), a Restart, and the Seals that free the files of a
-delete. So a delete can be logged on a full disk of a file system that overwrites in
-place (§6). Those Seals are the Seal of a segment that a Tombstone left with no live
-pointer, and the Seals of a take-back (§5.4 step 4): a delete frees nothing until its
-segment is sealed. The last 64 KiB of that room take only Restarts and the frames of the
-open check. Every frame stops two blocks before the end of the file, so the idle mark
-after a frame past the commit limit still fits, and it covers that frame at once. The
-log owner takes its size as a `Config` field: 64 MiB in a database, and at least 8 MiB,
-so a 4 MiB entry fits before three quarters. `C` makes the file of the next log right
-after each switch, so a switch at three quarters finds it ready. A batch goes out as
-frames of at most 16 MiB, and a frame never ends past the commit limit unless it holds
-only entries of the delete reserve, and never past the end of the file. A frame that
-would cross three quarters goes to the next log once its file is ready; until then
-frames stop at those limits. The first commit entry that does not fit before them is
-refused, and so is every later commit entry until the next log is ready, so the log
-stays a prefix of queue order for commits; each refused writer takes §5.4 step 4 and
-gets the error, as `main` returns a failed write. A log write that fails with ENOSPC is
-refused the same way: it leaves no synced byte in doubt, so each `Sync` tries the frame
-again. The entries of the delete reserve still go, and each `Sync` asks `C` to try the
-next log again, with one try in flight. The log owner sends a refusal only after the
-acks of each entry ahead of it. An entry larger than a frame is refused, so the
-compactor and progression encoding try no rewrite whose Replace would be larger than a
-frame. The file header is 64 bytes at offset 0, and again at 4,096. Frames start at
-8,192.
+delete (Tombstone, Intent, Drop), its own Seals, and a Restart. So a delete can be
+logged on a full disk of a file system that overwrites in place (§6). A delete's own
+Seals are the Seal of an open segment that its Tombstone left with no live pointer
+(§5.6), and the Seal that its Tombstone or Drop carries for a segment that §5.4 step 4
+sealed in memory: a delete frees nothing until its segment is sealed. The last 64 KiB of
+that room take only Restarts and the frames of the open check. Every frame stops two
+blocks before the end of the file, so the idle mark after a frame past the commit limit
+still fits, and it covers that frame at once. The log owner takes its size as a `Config`
+field: 64 MiB in a database, and at least 8 MiB, so a 4 MiB entry fits before three
+quarters. `C` makes the file of the next log right after each switch, so a switch at
+three quarters finds it ready. A batch goes out as frames of at most 16 MiB, and a frame
+never ends past the commit limit unless it holds only entries of the delete reserve, and
+never past the end of the file. A frame that would cross three quarters goes to the next
+log once its file is ready; until then frames stop at those limits. The first commit
+entry that does not fit before them is refused, and so is every later commit entry until
+the next log is ready, so the log stays a prefix of queue order for commits; each
+refused writer takes §5.4 step 4 and gets the error, as `main` returns a failed write. A
+log write that fails with ENOSPC is refused the same way: it leaves no synced byte in
+doubt, so each `Sync` tries the frame again. The entries of the delete reserve still go,
+and each `Sync` asks `C` to try the next log again, with one try in flight. The log
+owner sends a refusal only after the acks of each entry ahead of it. An entry larger
+than a frame is refused, so the compactor and progression encoding try no rewrite whose
+Replace would be larger than a frame. The file header is 64 bytes at offset 0, and again
+at 4,096. Frames start at 8,192.
 
 | Offset | Size | Type     | Meaning                                                      |
 | ------ | ---- | -------- | ------------------------------------------------------------ |
@@ -641,13 +646,15 @@ end limits, so a delete can still be logged on a file system that overwrites in 
    same step it marks sealed each open segment that no writer holds and that has reached
    a limit of §5.1, or whose first stamp is more than 7 days from the injected clock,
    before or after it, and sends those segments to `L`, which logs a Seal for each in
-   log `g + 1`. Every other unheld open segment stays open, so a later session takes it
-   over (§5.8). While the pointers of unheld open segments in the durable view pass 16
-   MiB (a config default), it also seals the unheld open segments with the most
-   pointers, largest first. So the head holds open segments of at most 4,096 pointers
-   each, unheld ones of at most 7 days and at most 16 MiB of pointers in all. It sends
-   the durable view, as references to immutable channel states, to `C`. `L` sends later
-   batches to log `g + 1`. A crash now recovers from head `g` and both logs.
+   log `g + 1`. The first frame of log `g + 1` holds the Seal of each segment that §5.4
+   step 4 sealed in memory and that no entry has sealed. Every other unheld open segment
+   stays open, so a later session takes it over (§5.8). While the pointers of unheld
+   open segments in the durable view pass 16 MiB (a config default), it also seals the
+   unheld open segments with the most pointers, largest first. So the head holds open
+   segments of at most 4,096 pointers each, unheld ones of at most 7 days and at most 16
+   MiB of pointers in all. It sends the durable view, as references to immutable channel
+   states, to `C`. `L` sends later batches to log `g + 1`. A crash now recovers from
+   head `g` and both logs.
 3. `C`, when the sealed records pass 8 MiB or a part must be written again: create
    `<p>.part`, write its body, sync, write its header sector, sync. A part that fails a
    read during its rewrite stays as it is, with its marks in the head.
@@ -716,10 +723,13 @@ The steps:
    it is valid on disk, or else removes them in the orphan pass (§6). A writer takes
    this path only for segments that it holds: when a loser's sync fails on a segment
    that a handoff moved, the failed mark stays, and the holder's next `Sync` sees it and
-   takes the path. Past the commit limit the Seals of the step go in the delete reserve
-   (§5.2), so the durable view seals each segment at once, and a delete that empties it
-   frees its file with no restart. The writer's next write that stores starts new
-   segments.
+   takes the path. Past the commit limit the step logs no Seal: it seals each segment in
+   memory only, so no takeover passes the seal (§5.8). The Tombstone or Drop that
+   empties such a segment carries its Seal in the same entry, so a delete still frees
+   the file with no restart (§5.2). The first frame of the next log carries the Seals of
+   the rest (§5.3 step 2). Until then a close writes no clean mark, so the Restart of
+   the next start seals them (§5.5 step 9). The writer's next write that stores starts
+   new segments.
 5. If not, `Sync` queues its pending list to the log owner, in list order, with the
    order of §5.2 inside each entry. An entry is queued only after the syncs of its
    segments pass (invariant 4), so no entry passes an earlier one, and the `Sync` task
@@ -807,7 +817,9 @@ to a writer, and the Core and its other writers go on.
 ### 5.6 Seal, deletes, and compaction
 
 - **Seal**: One Seal record, in the next entry of the writer, or in an entry of its own
-  on the failure path (§5.4 step 4). The file is not written.
+  on the failure path (§5.4 step 4). Past the commit limit the failure path seals in
+  memory, and a delete's entry, the next log, or a Restart logs the Seal later. The file
+  is not written.
 - **Delete of a time range**: One Tombstone per key. The delete is refused, with the
   claim error, while the claim of an open writer holds part of the range (RFC 0095
   §4.0), or while a pointer in the range is visible and not durable, which also covers a
@@ -818,11 +830,12 @@ to a writer, and the Core and its other writers go on.
   that leaves an open segment that no writer holds with no live pointer, it seals that
   segment in the same step, the step that serves takeovers, and sends the Seal to the
   log owner (§5.4, invariant 7). So no takeover passes the Seal, and the segment unlinks
-  too. From RFC 0120 Phase 27 the Core adds each clock of the keys that has no record,
-  and Cesium logs, in the same entry, a Tombstone of the clock over each part of the
-  range that no live pointer of another key names, judged by alignment (§5.2).
+  too. From RFC 0120 Phase 27 the Core adds each clock that `DB.Clocks` returns for the
+  keys and the range and that has no record (§4.1), and Cesium logs, in the same entry,
+  a Tombstone of the clock over each part of the range that no live pointer of another
+  key names, judged by alignment (§5.2). A range delete logs no Intent.
 - **Compaction**: When a rewrite of a sealed segment would free more than the threshold
-  of its length (today `GCConfig`, `cesium/delete.go:32`), with its padding counted, the
+  of its length (today `GCConfig`, `cesium/delete.go:35`), with its padding counted, the
   compactor copies the live ranges to a new segment, syncs the file and its directory,
   and logs a Create and a Replace in one entry. Time ranges and alignments do not
   change. Progression encoding is the same copy and Replace. Both skip version 0
@@ -838,18 +851,19 @@ to a writer, and the Core and its other writers go on.
 ### 5.7 Alignment
 
 An alignment is a `uint64`: a number in the high 32 bits and a sample index in the low
-32 (`x/go/telem/alignment.go:28`). Today a read takes the list position of the pointer
+32 (`x/go/telem/alignment.go:30`). Today a read takes the list position of the pointer
 (`cesium/internal/unary/iterator.go:683`), and a live write takes 2^31 plus a counter
-that starts again at each restart (`cesium/internal/alignment/alignment.go:23`, `:33`).
+that starts again at each restart (`x/go/telem/alignment.go:74`, `:93`,
+`cesium/internal/unary/open.go:125`).
 
 - **One counter**: Numbers come from one 64-bit count for the database, reserved through
   the log. A number is the count modulo 2^31 - 1, plus 1, so it stays in [1, 2^31).
   Numbers from 2^31 up are for data that is not stored, and the constant moves to
   `x/go/telem`. Cesium numbers the unstored samples of a stored key: those of an
   `Unstored` writer, and a sample with no stored stamp. The framer numbers a session of
-  virtual keys only (`writer/free.go:53` today), except a calculation's outputs, which
-  keep their primary's numbers (RFC 0120 §4.5). So each key takes its numbers from one
-  owner.
+  virtual keys only (`core/pkg/distribution/framer/writer/free.go:51` today), except a
+  calculation's outputs, which keep their primary's numbers (RFC 0120 §4.5). So each key
+  takes its numbers from one owner.
 - **One step per stretch**: The counter steps at the first sample of a writer session on
   each of its clocks, after `EndStretch`, after a take-back (§5.4 step 4), and when a
   stretch reaches 2^32 - 1 samples. Readers see that last step as a gap, so a 1 MHz
@@ -1428,68 +1442,69 @@ directory name that is not a key (`cesium/open.go:69-78`).
 Phases 1 to 4 build the test base: `SyncDir`, the fault file system with the faults of
 §6, the crash harness with its durable-ack oracle (run first on today's Cesium), Pebble
 on the same event counter, decoder fuzz tests, and an invariants build. Phase 5 moves
-`cesium/internal/control` into the framer writer in one step, on `channel.Key` with no
-type parameter. `Gate` loses `PeekResource`, `Subject`, and `Authority`, and callers
-read the resource through `Controller.ResourceAt`. On the old layout, Cesium then holds
-each channel's claims and the join in `cesium/internal/claim` (NEW), with no authority.
-It builds §4 on the old layout, except that `CreateChannel` stays, `OpenWriter` keeps
-the key set of today, and a writer that opens inside a live claim joins it, as today,
-with no authority in Cesium: the framer gates each session per channel. `Write` and
-`Commit` take a predicate over the keys that the session lacks (nil skips nothing; one
-method each), which Cesium calls under each channel's claim lock, with the lock order
-claim, then the framer's gate, so a write never lands after a new holder's. A group
-whose index the session lacks is skipped whole, as today
-(`cesium/writer_stream.go:687-693`), so no write lands at another session's stamps, and
-a narrowed `EndDomain` still reports that the session is not authorized. Data that the
-session wrote before it lost the index stays pending, as on `main` since #5906: it
-commits alone once another holder's commit covers its last stamp, as a write against
-stored stamps (§5.8) with that path's checks, or with the index once the session holds
-the index again, and it drops at `Close` otherwise; and the framer names to `EndDomain`
-only the indexes whose groups it fully controls, so a write or a commit never reaches a
-channel that another session controls. From Phase 6, on the pointer log only, the framer
-opens one Cesium writer per live clock, for the session that holds the clock, over that
-session's keys on it. A handoff of the clock moves its keys to the new holder's writer
-through `DB.Handoff` (§4.2), as one event, until RFC 0120 Phase 50 gives each command
-channel a clock of its own. The old layout keeps each session's own Cesium writer and
-old Cesium's claim join until Phase 8. The framer reads the layout from one storage
-config field, which goes when Phase 8 makes the new layout the only one. The predicate
-stays for data channels that the holder lacks until RFC 0120 Phase 50. One clock per
-writer and the refusal of an overlapping writer (§5.8) arrive with Phase 6, on the
-pointer log. Phase 6 builds the log, heads, `Sync` and the framer's call to it,
-recovery, the state owner, the handle budget, version 1 segments, and replay from a run
-key, behind a Cesium open option that keeps the old layout the default. The specs of
-Phases 6 and 8, and of RFC 0120 Phases 2 to 4 and 24 to 27, test each invariant of §5.4
-with crash cases and interleavings on the tools of Phases 2 and 3, which are on `main`
-(#7754, #7755): `crash.Run` (`x/go/io/fs/testutil/crash/run.go:72`) under each of its
-profiles, and the fault file system (`x/go/io/fs/testutil/fault/fs.go:31`). Its
-`SyncErrorAt` (`:55`) fails a chosen sync, its `Crash` (`fault/crash.go:58`) takes the
-disk at a chosen point, and it gives a failed sync to each open handle once
-(`fault/fs.go:44-48`). The injected executor of §7 sets the order of owner steps and
-syncs from the run key, so each interleaving case replays. Phase 6 extends `crash.Run`,
-and adds no other test framework: a stream per record with R3 per stream, a fault gate
-on R0 and R3 for Visible acks, which a failed `Sync` takes back by design, a delete
-whose records never come back, a handoff event that moves records between streams with
-R3 per clock as well as per stream, and a `FullDisk` case at the commit limit, with EIO
-and read-only cases. W1-N2's order is its own case: the loser's sync of a shared handle
-fails first, and the gainer's sync of it then returns that error. RFC 0120 Phases 2 to 4
-then build takeover at open, one number per clock per session with continued stretches,
-and the commit-first handoff (§5.7, §5.8) on the pointer log. Phase 7 builds the read
-fixes of the storage branch: with checks off, a search step reads only the 8 bytes it
-needs, not the whole block; the block cache splits its lock; and the cause of the
-`ReadSamples` gap is found and fixed. Phase 8 merges only after a box run shows every
-read within 15% of `main` in time, bytes, and allocations, at 1 and 8 readers. Phase 8
-builds parts, versions 0 and 2, tombstones, compaction, the conversion with a crash test
-at each of its steps, the backup change, `synnax repair` with its two ways on (§6.0,
-§9.0), the Core's repair at start, and makes the new layout the only one that opens. It
-moves the create checks into the channel service, then removes `CreateChannel`, the
-channel list, and the channel file (§4.0, §5.0). RFC 0120 Phase 24 leases clock keys,
-Phase 25 opens each writer on groups (§4.2, §5.8), Phase 26 moves often paused keys,
-Phase 27 ends a clock with its last user (§4.1), and Phase 53 deletes the old code,
-except the old-layout reader of the conversion. Phases 5, 6, and 8 are the exceptions to
-one PR per phase. Phase 5 lands as the pieces of SY-6397. Phases 6 and 8 each land as
-their reviewed pieces, one PR of about 2,000 hand-written lines each, behind the open
-option until the last piece of Phase 8 switches the layout, so each piece merges alone
-and leaves `main` green. Every other phase is one PR.
+`cesium/internal/control` into the framer writer in one step (#8879, now
+`core/pkg/distribution/framer/writer/controller`), on `channel.Key` with no type
+parameter. `Gate` loses `PeekResource`, `Subject`, and `Authority`, and callers read the
+resource through `Controller.ResourceAt`. On the old layout, Cesium then holds each
+channel's claims and the join in `cesium/internal/claim` (NEW), with no authority. It
+builds §4 on the old layout, except that `CreateChannel` stays, `OpenWriter` keeps the
+key set of today, and a writer that opens inside a live claim joins it, as today, with
+no authority in Cesium: the framer gates each session per channel. `Write` and `Commit`
+take a predicate over the keys that the session lacks (nil skips nothing; one method
+each), which Cesium calls under each channel's claim lock, with the lock order claim,
+then the framer's gate, so a write never lands after a new holder's. A group whose index
+the session lacks is skipped whole, as today (`cesium/writer_group.go:140-144`), so no
+write lands at another session's stamps, and a narrowed `EndDomain` still reports that
+the session is not authorized. Data that the session wrote before it lost the index
+stays pending, as on `main` since #5906: it commits alone once another holder's commit
+covers its last stamp, as a write against stored stamps (§5.8) with that path's checks,
+or with the index once the session holds the index again, and it drops at `Close`
+otherwise; and the framer names to `EndDomain` only the indexes whose groups it fully
+controls, so a write or a commit never reaches a channel that another session controls.
+From Phase 6, on the pointer log only, the framer opens one Cesium writer per live
+clock, for the session that holds the clock, over that session's keys on it. A handoff
+of the clock moves its keys to the new holder's writer through `DB.Handoff` (§4.2), as
+one event, until RFC 0120 Phase 50 gives each command channel a clock of its own. The
+old layout keeps each session's own Cesium writer and old Cesium's claim join until
+Phase 8. The framer reads the layout from one storage config field, which goes when
+Phase 8 makes the new layout the only one. The predicate stays for data channels that
+the holder lacks until RFC 0120 Phase 50. One clock per writer and the refusal of an
+overlapping writer (§5.8) arrive with Phase 6, on the pointer log. Phase 6 builds the
+log, heads, `Sync` and the framer's call to it, recovery, the state owner, the handle
+budget, version 1 segments, and replay from a run key, behind a Cesium open option that
+keeps the old layout the default. The specs of Phases 6 and 8, and of RFC 0120 Phases 2
+to 4 and 24 to 27, test each invariant of §5.4 with crash cases and interleavings on the
+tools of Phases 2 and 3, which are on `main` (#7754, #7755): `crash.Run`
+(`x/go/io/fs/testutil/crash/run.go:74`) under each of its profiles, and the fault file
+system (`x/go/io/fs/testutil/fault/fs.go:31`). Its `SyncErrorAt` (`:55`) fails a chosen
+sync, its `Crash` (`fault/crash.go:58`) takes the disk at a chosen point, and it gives a
+failed sync to each open handle once (`fault/fs.go:44-48`). The injected executor of §7
+sets the order of owner steps and syncs from the run key, so each interleaving case
+replays. Phase 6 extends `crash.Run`, and adds no other test framework: a stream per
+record with R3 per stream, a fault gate on R0 and R3 for Visible acks, which a failed
+`Sync` takes back by design, a delete whose records never come back, a handoff event
+that moves records between streams with R3 per clock as well as per stream, and a
+`FullDisk` case at the commit limit, with EIO and read-only cases. W1-N2's order is its
+own case: the loser's sync of a shared handle fails first, and the gainer's sync of it
+then returns that error. RFC 0120 Phases 2 to 4 then build takeover at open, one number
+per clock per session with continued stretches, and the commit-first handoff (§5.7,
+§5.8) on the pointer log. Phase 7 builds the read fixes of the storage branch: with
+checks off, a search step reads only the 8 bytes it needs, not the whole block; the
+block cache splits its lock; and the cause of the `ReadSamples` gap is found and fixed.
+Phase 8 merges only after a box run shows every read within 15% of `main` in time,
+bytes, and allocations, at 1 and 8 readers. Phase 8 builds parts, versions 0 and 2,
+tombstones, compaction, the conversion with a crash test at each of its steps, the
+backup change, `synnax repair` with its two ways on (§6.0, §9.0), the Core's repair at
+start, and makes the new layout the only one that opens. It moves the create checks into
+the channel service, then removes `CreateChannel`, the channel list, and the channel
+file (§4.0, §5.0). RFC 0120 Phase 24 leases clock keys, Phase 25 opens each writer on
+groups (§4.2, §5.8), Phase 26 moves often paused keys, Phase 27 ends a clock with its
+last user (§4.1), and Phase 53 deletes the old code, except the old-layout reader of the
+conversion. Phases 5, 6, and 8 are the exceptions to one PR per phase. Phase 5 lands as
+the pieces of SY-6397. Phases 6 and 8 each land as their reviewed pieces, one PR of
+about 2,000 hand-written lines each, behind the open option until the last piece of
+Phase 8 switches the layout, so each piece merges alone and leaves `main` green. Every
+other phase is one PR.
 
 Dependencies on other RFCs: the phase table names only phases of this RFC, so the issues
 of these phases take their blockers from this table too.
