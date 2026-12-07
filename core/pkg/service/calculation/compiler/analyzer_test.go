@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -449,7 +448,7 @@ var _ = Describe("Analyze", func() {
 				a := compiler.NewAnalyzer(StaticResolver{}, nil)
 				Expect(a.AnalyzeExpression(
 					ctx,
-					channel.Channel{Name: "calc", Group: new(group.Key(uuid.New()))},
+					channel.Channel{Name: "calc", Group: new(uuid.New())},
 					"return 1.0",
 					false,
 				)).Error().To(MatchError(
