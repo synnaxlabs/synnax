@@ -16,6 +16,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -23,6 +24,7 @@ import (
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	udpsocket "github.com/synnaxlabs/synnax/pkg/service/udp/socket"
 	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/telem"
 )
 
 var _ = Describe("Rack outages", func() {
@@ -30,7 +32,9 @@ var _ = Describe("Rack outages", func() {
 		ctx SpecContext,
 	) {
 		node := testutil.NewNode(ctx)
-		layer := svctestutil.StartLayer(ctx, node)
+		layer := svctestutil.StartLayer(ctx, node, service.LayerConfig{
+			RackHealthCheckInterval: 250 * telem.Millisecond,
+		})
 		r := rack.Rack{Name: "Remote rack"}
 		server := tcpserver.Server{
 			Name:    "PLC",

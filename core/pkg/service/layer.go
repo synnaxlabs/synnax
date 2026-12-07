@@ -101,6 +101,7 @@ import (
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
@@ -179,6 +180,11 @@ type LayerConfig struct {
 	//
 	// [OPTIONAL] - Defaults to false.
 	EmbeddedDriverDisabled bool
+	// RackHealthCheckInterval is how long a rack can go without a status before the
+	// Core reports it as not running.
+	//
+	// [OPTIONAL] - Defaults to 5 seconds.
+	RackHealthCheckInterval telem.TimeSpan
 	// Instrumentation is for logging, tracing, metrics, etc.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -218,6 +224,10 @@ func (c LayerConfig) Override(other LayerConfig) LayerConfig {
 		other.SecretsKey != secret.EncryptionKey{},
 	)
 	c.SecretsDir = override.String(c.SecretsDir, other.SecretsDir)
+	c.RackHealthCheckInterval = override.Numeric(
+		c.RackHealthCheckInterval,
+		other.RackHealthCheckInterval,
+	)
 	return c
 }
 
@@ -798,6 +808,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		Status:                 l.Status,
 		DriverRole:             roles.Builtin.DriverKey,
 		EmbeddedDriverDisabled: cfg.EmbeddedDriverDisabled,
+		HealthCheckInterval:    cfg.RackHealthCheckInterval,
 	}); !ok(err, l.Rack) {
 		return nil, err
 	}

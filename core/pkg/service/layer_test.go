@@ -632,6 +632,13 @@ var _ = Describe("Layer", func() {
 		)))
 	})
 
+	It("Should refuse a negative rack health check interval", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		Expect(svctestutil.OpenLayer(ctx, node, service.LayerConfig{
+			RackHealthCheckInterval: -telem.Second,
+		})).Error().To(MatchError(ContainSubstring("health")))
+	})
+
 	It("Should delete a stored snapshot task", func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		legacyDB := gorp.Wrap(node.DB.KV(), gorp.WithCodec(msgpack.Codec))
