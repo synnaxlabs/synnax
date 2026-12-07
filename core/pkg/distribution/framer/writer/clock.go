@@ -421,7 +421,9 @@ func (c *clockWriter) Sync() error {
 // commits the clock when decide refuses the end. The decision and the call run under
 // one hold of the entry's read lock, so no transfer on the clock lands between them.
 // EndDomain returns false when decide refuses the end, or when the clock keeps its
-// domain: for skip, or when the session does not hold the clock.
+// domain: for skip, or when the session does not hold the clock. A session that holds
+// the clock before its first write returns true, since the handoff at that write ends
+// the domain.
 func (c *clockWriter) EndDomain(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
@@ -444,7 +446,7 @@ func (c *clockWriter) EndDomain(
 	case err != nil:
 		return false, err
 	case w == nil:
-		return false, nil
+		return c.due(), nil
 	case c.own == nil:
 		if _, skipped, err := c.commit(ctx, w, skip); err != nil || skipped {
 			return false, err

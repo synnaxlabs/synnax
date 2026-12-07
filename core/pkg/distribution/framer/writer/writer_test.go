@@ -1272,6 +1272,29 @@ var _ = Describe("Writer", func() {
 				Entry("on the pointer log", true),
 			)
 			It(
+				"Should end the domain of a session that took a clock before its "+
+					"first write, and keep the samples of the last holder",
+				func(ctx SpecContext) {
+					openNode(ctx, true, alamos.Instrumentation{}, nil)
+					holder := open(ctx, "holder", 100)
+					write(holder, 10, 11, 12, 13)
+					taker := open(ctx, "taker", 200)
+					Expect(taker.EndDomain(channel.Keys{idx.Key()})).To(BeTrue())
+					write(taker, 14)
+					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
+					Expect(taker.Close()).To(Succeed())
+					Expect(holder.Close()).To(Succeed())
+					iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
+						Keys:   keys,
+						Bounds: telem.TimeRangeMax,
+					}))
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+					Expect(iter.Value().Get(data.Key()).Len()).To(Equal(int64(5)))
+					Expect(iter.Close()).To(Succeed())
+				},
+			)
+			It(
 				"Should start the next holder of a clock after the samples that an end "+
 					"of domain committed, and leave the old holder nothing to commit",
 				func(ctx SpecContext) {
@@ -1475,7 +1498,8 @@ var _ = Describe("Writer", func() {
 						int64(5), int64(4),
 					),
 					Entry(
-						"commit the data on a retry after another writer commits the index",
+						"commit the data on a retry after another writer commits the "+
+							"index",
 						func(w1, w2 *writer.Writer, _, index frameBuilder) {
 							Expect(w2.Write(index(nil, 14))).To(BeTrue())
 							MustSucceed2(w2.Commit())
