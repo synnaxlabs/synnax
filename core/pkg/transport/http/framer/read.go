@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	xhttp "github.com/synnaxlabs/x/http"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/unsafe"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -360,13 +361,10 @@ func rowRanges(
 		}
 		if err = drainer(res)(iter, func(fr Frame) error {
 			for _, s := range fr.Get(index).Series {
-				stamps = slices.Grow(stamps, int(s.Len()))
-				for i := 0; i < len(s.Data); i += 8 {
-					stamps = append(
-						stamps,
-						telem.TimeStamp(telem.ByteOrder.Uint64(s.Data[i:])),
-					)
-				}
+				stamps = append(
+					stamps,
+					unsafe.CastSlice[byte, telem.TimeStamp](s.Data)...,
+				)
 			}
 			return nil
 		}); err != nil {
