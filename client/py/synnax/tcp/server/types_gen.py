@@ -29,10 +29,12 @@ class StatusDetails(BaseModel):
     Attributes:
         rack: Is the key of the rack the server belongs to.
         server: Is the key of the server.
+        connected: Is true when a task on the server holds an open connection to it.
     """
 
     rack: rack_.Key = Field(ge=0, le=4294967295)
     server: Key
+    connected: bool = False
 
 
 class Where(BaseModel):
