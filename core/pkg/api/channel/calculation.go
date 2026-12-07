@@ -325,12 +325,12 @@ func edited(
 	var err error
 	for _, a := range acts {
 		if doc, err = editDocument(doc, a); err != nil {
-			return doc, nil, err
+			return calculationDocument{}, nil, err
 		}
 	}
 	ops, err := calculation.FromChannelOperations(doc.Operations)
 	if err != nil {
-		return doc, nil, validate.PathedError(err, "operations")
+		return calculationDocument{}, nil, validate.PathedError(err, "operations")
 	}
 	return doc, ops, nil
 }
@@ -341,11 +341,13 @@ func (s *Service) channelOf(
 	key channel.Key,
 ) (channel.Channel, error) {
 	var ch channel.Channel
-	err := s.internal.NewRetrieve().
+	if err := s.internal.NewRetrieve().
 		Where(channel.MatchKeys(key)).
 		Entry(&ch).
-		Exec(ctx, tx)
-	return ch, err
+		Exec(ctx, tx); err != nil {
+		return channel.Channel{}, err
+	}
+	return ch, nil
 }
 
 // editsCalculation reports whether a edits the expression or the operations of a
