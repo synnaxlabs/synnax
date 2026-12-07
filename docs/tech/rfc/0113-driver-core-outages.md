@@ -278,8 +278,9 @@ spooled span and the live span after reconnect have no gap, and no sample repeat
   After reconnect, the Core holds the status and the range with times in the outage, and
   the range has the key that the Arc returned. The outbox keeps every call on disk, so
   this check allows no loss.
-- **`driver/outage_spool_full`** (phase 7): The Driver config caps the spool at 256 kB,
-  with 64 kB segments and both sync limits at 16 kB, and the counting Arc runs on a 1 ms
+- **`driver/outage_spool_full`** (phase 7): The test sets the byte settings of
+  `spool::Config` in the Driver config: `cap` to 256 kB, `segment_bytes` to 64 kB, and
+  `sync_bytes` to 16 kB. `sync_interval` stays at 1 s. The counting Arc runs on a 1 ms
   interval, so the spool fills in about 15 s. An outage long enough to fill the default
   cap takes hours, and the rack spec `WaitsForAnUnreachableCorePastTheRetryLimit` covers
   the wait with no limit. The drained span has no gap but the one at its start. The
@@ -296,9 +297,14 @@ spooled span and the live span after reconnect have no gap, and no sample repeat
   stamped Core on the same data directory. The rack shows "Driver needs an update", the
   Driver takes no start command, and the counting Arc keeps running. The test then
   replaces the stamped Driver with the dev Driver on the same state directory, as an
-  operator updates one, and the counts drain into the newer Core with no gap after the
-  minor change. The test never goes back to an older Core. It proves that tasks run on
-  past a new minor and that the updated Driver drains what the old one kept.
+  operator updates one. The new Driver starts with no tasks (principle 2), so the
+  counting Arc starts again at 1 once the Core deploys it. The test checks two spans
+  apart. The span of the old Driver drains into the newer Core with no gap after the
+  minor change and ends at the last count before the swap. The span of the new Driver
+  starts at 1 with no gap. The time between them is at most the time from the stop of
+  the old Driver to the next running status of the Arc task. The test never goes back to
+  an older Core. It proves that tasks run on past a new minor and that the updated
+  Driver drains what the old one kept.
 
 The HITL tests prove the same on real hardware, whose vendor drivers and timing a
 simulator does not copy. They never stop the shared Core, so they cut the network
