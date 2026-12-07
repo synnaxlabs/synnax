@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "client/cpp/synnax.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 
 #include "driver/pipeline/base.h"
@@ -93,8 +94,12 @@ public:
     /// an error if one occurs. After a transient or interrupted error
     /// (synnax::errors::classify), the control pipeline backs off and retries with no
     /// retry limit. Any other error is permanent, and the pipeline exits.
-    virtual std::pair<std::unique_ptr<Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig config) = 0;
+    /// @param canceler ends an open that waits on the Core, which then returns
+    /// x::errors::CANCELLED. Null means the open cannot be cancelled.
+    virtual std::pair<std::unique_ptr<Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) = 0;
 
     virtual ~StreamerFactory() = default;
 };
@@ -135,8 +140,10 @@ public:
     explicit SynnaxStreamerFactory(const std::shared_ptr<synnax::Synnax> &client);
 
     /// @brief implements pipeline::StreamerFactory to open a Synnax streamer.
-    std::pair<std::unique_ptr<Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig config) override;
+    std::pair<std::unique_ptr<Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override;
 };
 
 /// @brief A pipeline that reads incoming data over the network and writes to a sink.

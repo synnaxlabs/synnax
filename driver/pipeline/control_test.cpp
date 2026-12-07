@@ -391,8 +391,10 @@ public:
     explicit ScriptedStreamerFactory(std::vector<x::errors::Error> errors):
         errors(std::move(errors)) {}
 
-    std::pair<std::unique_ptr<Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig) override {
+    std::pair<std::unique_ptr<Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         return {nullptr, this->errors.at(this->opens.fetch_add(1))};
     }
 };
