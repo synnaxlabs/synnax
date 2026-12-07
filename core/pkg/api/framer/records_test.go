@@ -713,8 +713,11 @@ var _ = Describe("Change channels", func() {
 	) {
 		readable := newLabel()
 		find(ctx, "sy_label_action_set")
-		createLabels(ctx, readable)
 		open(ctx, newUser(ctx, label.ResourceID(readable.Key)))
+		// The frame of a create before open can reach the stream after open, so the
+		// spec creates readable here and reads its frame before the ack below.
+		createLabels(ctx, readable)
+		Expect(received()).To(Equal([]resource.ID{label.ResourceID(readable.Key)}))
 		// With no keys, no frame of ch passes until the next key update applies.
 		Expect(client.Send(apiframer.StreamerRequest{AckRequested: true})).To(Succeed())
 		ack := MustSucceed(client.Receive())
