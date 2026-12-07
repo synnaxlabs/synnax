@@ -226,7 +226,7 @@ jobs:
             lint: true
     runs-on: ${{ matrix.os }}
     # An expression cannot add, so a raised step bound gets the larger job bound.
-    timeout-minutes: ${{ inputs.test_timeout > 20 && 120 || 45 }}
+    timeout-minutes: ${{ inputs.test_timeout > 20 && 120 || 35 }}
     steps:
       # The matrix holds five shards, so a larger count would skip test files.
       - name: Check the shard count
