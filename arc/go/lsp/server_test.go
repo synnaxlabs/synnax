@@ -29,6 +29,20 @@ import (
 	"go.lsp.dev/uri"
 )
 
+// initializeParams returns the params of an initialize request from a client that sets
+// workspace.semanticTokens.refreshSupport to refresh.
+func initializeParams(refresh bool) *protocol.InitializeParams {
+	return &protocol.InitializeParams{
+		Capabilities: protocol.ClientCapabilities{
+			Workspace: &protocol.WorkspaceClientCapabilities{
+				SemanticTokens: &protocol.SemanticTokensWorkspaceClientCapabilities{
+					RefreshSupport: new(refresh),
+				},
+			},
+		},
+	}
+}
+
 var _ = Describe("Server Diagnostics", func() {
 	var (
 		server *lsp.Server
@@ -339,6 +353,7 @@ var _ = Describe("Debounced Diagnostics", func() {
 	It(
 		"Should refresh semantic tokens after debounced analysis",
 		func(ctx SpecContext) {
+			MustSucceed(server.Initialize(ctx, initializeParams(true)))
 			OpenArcDocument(server, ctx, docURI, "func test() {}")
 			baseline := client.SemanticRefreshCount()
 
@@ -551,6 +566,7 @@ var _ = Describe("External Change Notifications", func() {
 	It(
 		"Should refresh semantic tokens when external state changes",
 		func(ctx SpecContext) {
+			MustSucceed(server.Initialize(ctx, initializeParams(true)))
 			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
 			baseline := client.SemanticRefreshCount()
 
@@ -564,6 +580,32 @@ var _ = Describe("External Change Notifications", func() {
 			Eventually(
 				func() int { return client.SemanticRefreshCount() },
 			).Should(BeNumerically(">", baseline))
+		},
+	)
+
+	DescribeTable(
+		"Should not refresh semantic tokens for a client that does not take them",
+		func(ctx SpecContext, params *protocol.InitializeParams) {
+			if params != nil {
+				MustSucceed(server.Initialize(ctx, params))
+			}
+			OpenArcDocument(server, ctx, docURI, "func test() {\n\tx := my_channel\n}")
+			published := client.PublishCount()
+			observer.Notify(ctx, struct{}{})
+			Eventually(client.PublishCount).Should(BeNumerically(">", published))
+			Consistently(client.SemanticRefreshCount).Should(BeZero())
+		},
+		Entry("a client that sent no initialize", nil),
+		Entry("a client with no workspace capabilities", &protocol.InitializeParams{}),
+		Entry("a client that declares no refresh support", initializeParams(false)),
+	)
+
+	It(
+		"Should not refresh semantic tokens when no document is open",
+		func(ctx SpecContext) {
+			MustSucceed(server.Initialize(ctx, initializeParams(true)))
+			observer.Notify(ctx, struct{}{})
+			Consistently(client.SemanticRefreshCount).Should(BeZero())
 		},
 	)
 

@@ -551,3 +551,108 @@ class TestScaler:
         monkeypatch.setattr(Writer, "close", close)
         offline_pair_step(s, found)
         assert started(client) == [A]
+
+
+class TestScalerLog:
+    """Tests for the lines that let the log measure queue waits per pool."""
+
+    def test_should_name_the_runners_it_starts(self, client: Client) -> None:
+        s = scaler(client)
+        found = {"i-0aaa": instance("stopped"), "i-0bbb": instance("stopped")}
+        offline_pair_step(s, found)
+        assert client.written("log")[0] == [
+            f"Ubuntu Build: 1 jobs queued, 0 runners idle or booting, "
+            f"2 instances offline, starting {A}"
+        ]
+
+    def test_should_log_none_to_start_with_no_stopped_instance(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        s.step(
+            known={A},
+            status={A: BUSY},
+            labels={A: LABELS},
+            queued={POOL: 1},
+            found={"i-0aaa": instance("running")},
+            running={A},
+        )
+        assert client.written("log") == [
+            [
+                "Ubuntu Build: 1 jobs queued, 0 runners idle or booting, "
+                "0 instances offline, none to start"
+            ]
+        ]
+
+    def test_should_log_when_the_queue_empties(self, client: Client) -> None:
+        s = scaler(client)
+        found = {"i-0aaa": instance("stopped"), "i-0bbb": instance("stopped")}
+        offline_pair_step(s, found)
+        offline_pair_step(s, found, queued={})
+        assert client.written("log")[-1] == ["Ubuntu Build: 0 jobs queued"]
+
+    def test_should_log_a_started_runner_once_it_is_online(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        found = {"i-0aaa": instance("stopped"), "i-0bbb": instance("stopped")}
+        offline_pair_step(s, found)
+        found["i-0aaa"] = instance("running")
+        client.elapsed += 30 * sy.TimeSpan.SECOND
+        for _ in range(2):
+            s.step(
+                known={A, B},
+                status={A: IDLE, B: OFFLINE},
+                labels={A: LABELS, B: LABELS},
+                queued={POOL: 1},
+                found=found,
+                running=set(),
+            )
+        online = [f for f in client.written("log") if "online" in str(f)]
+        assert online == [[f"{A} online 30s after its start"]]
+
+    def test_should_log_none_needed_when_runners_cover_the_queue(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        s.step(
+            known={A, B},
+            status={A: IDLE, B: OFFLINE},
+            labels={A: LABELS, B: LABELS},
+            queued={POOL: 1},
+            found={"i-0aaa": instance("running"), "i-0bbb": instance("stopped")},
+            running=set(),
+        )
+        assert client.written("log")[-1] == [
+            "Ubuntu Build: 1 jobs queued, 1 runners idle or booting, "
+            "1 instances offline, none needed"
+        ]
+
+    def test_should_log_none_ready_to_start_while_a_stop_settles(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        s.commander.commanded[A] = (sy.TimeStamp.now(), False)
+        s.step(
+            known={A},
+            status={A: OFFLINE},
+            labels={A: LABELS},
+            queued={POOL: 1},
+            found={"i-0aaa": instance("stopped")},
+            running=set(),
+        )
+        assert started(client) == []
+        assert client.written("log")[-1] == [
+            "Ubuntu Build: 1 jobs queued, 0 runners idle or booting, "
+            "1 instances offline, none ready to start"
+        ]
+
+    def test_should_not_end_the_queue_while_the_gate_is_closed(
+        self, client: Client
+    ) -> None:
+        s = scaler(client)
+        found = {"i-0aaa": instance("stopped"), "i-0bbb": instance("stopped")}
+        offline_pair_step(s, found)
+        s.gate.enabled = False
+        offline_pair_step(s, found, queued={})
+        assert all("0 jobs queued" not in str(f) for f in client.written("log"))

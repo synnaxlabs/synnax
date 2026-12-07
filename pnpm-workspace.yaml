@@ -245,7 +245,8 @@ catalog:
 catalogs:
   ts6:
     typescript: ^6.0.3
-  # Undici 8 does not load on Node 22.12, the oldest Node the published packages run on.
+  # TODO(SY-7249): remove this Undici 7 pin. Undici 8 needs Node.js 22.19 or later,
+  # which the floor of the published packages now meets.
   node22:
     undici: ^7.30.2
 # Dependencies do not install agent skills into the repository.
