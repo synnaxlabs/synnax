@@ -210,7 +210,8 @@ class SimulatorCase(HardwareCase):
         try:
             existing = self.client.modbus.servers.retrieve(name=server.name)
             # A sim server only exists for its sim, so one found here is a leftover
-            # from a killed teardown; adopt it so this run's teardown reclaims it.
+            # from a killed teardown; adopt it so this run's teardown reclaims it. Its
+            # bindings keep the channels that _reclaim_channels deletes.
             self.client.modbus.servers.dispatch(
                 existing.key,
                 [
@@ -222,6 +223,12 @@ class SimulatorCase(HardwareCase):
                             path=["connection"],
                             value=server.connection.model_dump(mode="json"),
                         )
+                    ),
+                    *(
+                        sy.modbus.server.set(
+                            sy.modbus.server.SetPayload(path=[path], value=[])
+                        )
+                        for path in ("reads", "writes")
                     ),
                 ],
             )
