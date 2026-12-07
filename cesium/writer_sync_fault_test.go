@@ -12,14 +12,12 @@ package cesium_test
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/samber/lo"
 	alamostestutil "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -186,13 +184,8 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(shut()).To(MatchError(errSyncFault))
 		open(ctx)
 		Expect(stored(ctx)).To(Equal(want))
-		segments := func() int {
-			infos := MustSucceed(mem.List(strconv.Itoa(int(data))))
-			return len(lo.Filter(infos, func(info xfs.FileInfo, _ int) bool {
-				return strings.HasSuffix(info.Name(), ".seg")
-			}))
-		}
-		Eventually(segments).Should(Equal(len(want) / 2))
+		// A takeover may append a session to the segment of the one before it, so the
+		// files of the key follow no count per session.
 		Expect(write(ctx, 40, 41)).To(Succeed())
 		Expect(stored(ctx)).To(Equal(append(want, 40, 41)))
 	},

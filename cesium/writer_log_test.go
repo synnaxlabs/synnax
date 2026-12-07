@@ -1236,19 +1236,17 @@ var _ = Describe("Close on the pointer log", func() {
 			},
 			cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
 		)).To(Succeed())
-		for _, start := range []telem.TimeStamp{10, 20} {
-			w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    idx,
-				Start:    start * telem.SecondTS,
-			}))
-			mustWrite(ctx, w, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(start, start+1),
-				telem.NewSeriesV[int64](1, 2),
-			}))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
-		}
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    10 * telem.SecondTS,
+		}))
+		mustWrite(ctx, w, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11),
+			telem.NewSeriesV[int64](1, 2),
+		}))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
 		fs.arm()
 		Expect(db.DeleteTimeRange(
 			ctx,

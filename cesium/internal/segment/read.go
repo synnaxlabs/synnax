@@ -48,11 +48,12 @@ func NewReader() *Reader {
 
 // Read reads len(p) stream bytes from stream offset off of the committed segment s in
 // r, and checks every block that it reads: a full block against its trailer, and the
-// unfinished last block against s.TailCRC. It reads each block with one ReadAt, and
-// reads a block that fails its check once more before it decides. A block that fails
-// twice returns an error that wraps place.ErrCorrupt and names the key, the segment,
-// and the stream offset of the block. The bytes must lie in s. A read of a file that is
-// shorter than s.Length returns an error that wraps place.ErrCorrupt.
+// unfinished last block against its tail checksum. It reads each block with one ReadAt,
+// and reads a block that fails its check once more before it decides. A block that
+// fails twice returns an error that wraps place.ErrCorrupt and names the key, the
+// segment, and the stream offset of the block. The bytes must lie in s. A read of a
+// file
+// that is shorter than s.Length returns an error that wraps place.ErrCorrupt.
 func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
 	for len(p) > 0 {
 		start := off - off%BlockSize
@@ -147,6 +148,16 @@ func (s *Committed) ReadError(err error, off int64) error {
 		"of key %d", off, s.ID, s.Key)
 }
 
+// tailCRC returns the running checksum of the unfinished last block of s: TailCRC, or
+// the start sum of block 0 when s holds no byte, which a segment that no commit wrote
+// stores as 0.
+func (s *Committed) tailCRC() uint32 {
+	if s.Length == 0 {
+		return s.place(0).Start()
+	}
+	return s.TailCRC
+}
+
 // corruptIfShort replaces err with place.ErrCorrupt when it is the error of a file that
 // is shorter than its segment. The result does not wrap err, since the readers of a
 // range take io.EOF as its end.
@@ -158,14 +169,10 @@ func corruptIfShort(err error) error {
 }
 
 // readChecked reads the block at stream offset start into b, which holds the block and
-// its trailer, or the unfinished last block, and checks it. It reads once more when the
-// first read fails.
+// its trailer, or the unfinished last block, and checks it as readTwice does.
 func (rd *Reader) readChecked(r io.ReaderAt, s Committed, start int64, b []byte) error {
-	err := rd.readBlock(r, s, start, b)
+	err := s.readTwice(r, start, b, checkData)
 	if err == nil {
-		return nil
-	}
-	if err = rd.readBlock(r, s, start, b); err == nil {
 		return nil
 	}
 	err = corruptIfShort(err)
@@ -176,12 +183,48 @@ func (rd *Reader) readChecked(r io.ReaderAt, s Committed, start int64, b []byte)
 	return err
 }
 
-func (rd *Reader) readBlock(r io.ReaderAt, s Committed, start int64, b []byte) error {
+// check names what readTwice checks a block against.
+type check uint8
+
+const (
+	// checkData checks a full block against the crc of its trailer, and the unfinished
+	// last block against TailCRC.
+	checkData check = iota
+	// checkTrailer checks as checkData does, and also the trailer of a variable-density
+	// full block against its own checksum.
+	checkTrailer
+)
+
+// readTwice reads b at stream offset start of s from r, and checks it as c says. It
+// reads once more when the first read or its check fails, and returns the error of the
+// second.
+func (s *Committed) readTwice(
+	r io.ReaderAt,
+	start int64,
+	b []byte,
+	c check,
+) (err error) {
 	fileOff := s.FileOffset(start)
-	if _, err := r.ReadAt(b, fileOff); err != nil {
-		return err
+	for range 2 {
+		var n int
+		// io.ReaderAt allows io.EOF with a full read at the end of a file.
+		if n, err = r.ReadAt(b, fileOff); err == nil ||
+			(errors.Is(err, io.EOF) && n == len(b)) {
+			if err = s.checkBlock(fileOff, b); err == nil && c == checkTrailer {
+				err = s.checkTrailer(fileOff, b)
+			}
+			if err == nil {
+				return nil
+			}
+		}
 	}
-	data, want := b, s.TailCRC
+	return err
+}
+
+// checkBlock checks b, read at file offset fileOff of s: a full block against the crc
+// of its trailer, or the unfinished last block against its tail checksum.
+func (s *Committed) checkBlock(fileOff int64, b []byte) error {
+	data, want := b, s.tailCRC()
 	if len(b) > BlockSize {
 		data = b[:BlockSize]
 		want = binary.LittleEndian.Uint32(b[BlockSize+crcOffset(s.Variable):])

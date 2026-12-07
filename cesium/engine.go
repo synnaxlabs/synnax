@@ -148,15 +148,14 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	}, snapshot); err != nil {
 		return nil, nil, err
 	}
+	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
+		return nil, nil, err
+	}
 	if err = e.recover(r); err != nil {
 		return nil, nil, err
 	}
 	// Readers see the recovered state before Run.
-	recovered := e.state.EndReplay()
-	if e.budget, err = segment.NewBudget(handleLimit, syncWidth, e.exec); err != nil {
-		return nil, nil, err
-	}
-	return e, recovered, nil
+	return e, e.state.EndReplay(), nil
 }
 
 // create makes a new database in a root with no head that passes: it removes the head
@@ -201,7 +200,7 @@ func (e *engine) recover(r *recovery) (err error) {
 	if err = r.rewrite(); err != nil {
 		return err
 	}
-	sequence, records, switched, err := r.restart()
+	sequence, records, switched, err := e.restart(r)
 	if err != nil {
 		return err
 	}
@@ -240,8 +239,23 @@ func (e *engine) recover(r *recovery) (err error) {
 		OnPrepared: e.log.Prepared,
 		OnFailed:   func(_ uint64, err error) { e.errorHandler(err) },
 		Executor:   e.exec,
+		Parts:      r.parts,
+		Live:       r.head.Generation,
 	})
 	return err
+}
+
+// restart logs the Restart of recovery r after an unclean stop, with the Tombstones of
+// the repair of damaged tails in its entry, and returns what r.restart returns.
+func (e *engine) restart(r *recovery) (uint64, []log.Record, bool, error) {
+	if r.fresh || r.clean {
+		return r.restart(nil)
+	}
+	repair, err := e.repairRecords()
+	if err != nil {
+		return 0, nil, false, err
+	}
+	return r.restart(repair)
 }
 
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }
@@ -503,8 +517,8 @@ func segmentFile(name string) bool {
 }
 
 // orphans removes each segment and check file of a channel directory that snapshot does
-// not name, and cuts each named segment file to its committed length. In the root, it
-// keeps what a switch keeps.
+// not name, and cuts each named segment file to its committed length. The checkpointer
+// cleans the root.
 func (e *engine) orphans(snapshot *state.Snapshot) error {
 	named := make(map[string]state.Segment)
 	for _, ch := range snapshot.Channels {
@@ -525,7 +539,7 @@ func (e *engine) orphans(snapshot *state.Snapshot) error {
 			return err
 		}
 	}
-	return checkpoint.Clean(e.fs, e.head)
+	return nil
 }
 
 func (e *engine) orphansOf(key ChannelKey, named map[string]state.Segment) error {

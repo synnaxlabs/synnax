@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -196,8 +197,7 @@ func (db *DB) readLogChannels(
 }
 
 // openState opens the state writer of w on stateCfg, with the start and bound of cfg,
-// and seals each open segment of its keys that the state hands over, since a writer
-// starts a new segment for each key.
+// and takes over the open segments of its keys that the state hands over.
 func (w *logWriter) openState(
 	ctx context.Context,
 	db *DB,
@@ -215,17 +215,49 @@ func (w *logWriter) openState(
 		return err
 	}
 	w.st = st
+	if err = w.takeOver(); err != nil {
+		for _, lk := range w.keys {
+			if lk.h != nil {
+				err = errors.Join(err, lk.h.Close())
+			}
+		}
+		return errors.Join(err, st.Close())
+	}
+	return nil
+}
+
+// takeOver appends to each open segment of the keys of w that the state hands over. A
+// damaged tail drops the samples it can reach, as an open after a crash does, and the
+// key seals the segment and starts a new one.
+func (w *logWriter) takeOver() error {
 	for _, lk := range w.keys {
-		_, held, err := st.Held(lk.ch.Key)
+		seg, held, err := w.st.Held(lk.ch.Key)
 		if err != nil {
-			return errors.Join(err, st.Close())
+			return err
 		}
 		if !held {
 			continue
 		}
-		seal, err := st.Seal(lk.ch.Key)
+		d, damaged, err := w.e.checkTail(lk.ch.Key, seg)
 		if err != nil {
-			return errors.Join(err, st.Close())
+			return err
+		}
+		if damaged {
+			err = w.e.dropDamaged([]damage{d})
+		} else if err = w.resume(lk, seg); err == nil {
+			continue
+		} else if errors.Is(err, place.ErrCorrupt) {
+			w.e.errorHandler(
+				errors.Wrapf(err, "sealed segment %d of key %d", seg.ID, lk.ch.Key),
+			)
+			err = nil
+		}
+		if err != nil {
+			return err
+		}
+		seal, err := w.st.Seal(lk.ch.Key)
+		if err != nil {
+			return err
 		}
 		w.entry.Add(&seal)
 		w.pendingSeals = append(w.pendingSeals, seal)
@@ -481,6 +513,20 @@ func (w *logWriter) track(
 		first:     first,
 		last:      last,
 	})
+}
+
+// resume continues seg, the held segment of lk, where its last commit ends.
+func (w *logWriter) resume(lk *logKey, seg state.Segment) error {
+	h, err := w.e.budget.OpenHeld(w.e.fs, segmentName(lk.ch.Key, seg.ID))
+	if err != nil {
+		return err
+	}
+	sw, err := segment.Resume(h, w.e.committed(lk.ch.Key, seg))
+	if err != nil {
+		return errors.Join(err, h.Close())
+	}
+	lk.h, lk.w, lk.id, lk.committed = h, sw, seg.ID, int64(seg.Length)
+	return nil
 }
 
 // closeRange closes the open range of lk at the end of the bytes in its segment.

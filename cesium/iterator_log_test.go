@@ -241,8 +241,8 @@ func (f *refuseFS) Remove(name string) error {
 }
 
 var _ = Describe("Reads on the pointer log", func() {
-	// keptRead opens a DB on a refuseFS whose error handler sends to errs, writes two
-	// segments to data, and opens a read of data that loads both.
+	// keptRead opens a DB on a refuseFS whose error handler sends to errs, writes one
+	// segment to data, and opens a read of data that loads it.
 	type keptRead struct {
 		db        *cesium.DB
 		fs        *refuseFS
@@ -268,19 +268,17 @@ var _ = Describe("Reads on the pointer log", func() {
 			},
 			cesium.Channel{Key: r.data, Index: r.idx, DataType: telem.Int64T},
 		)).To(Succeed())
-		for _, start := range []telem.TimeStamp{10, 20} {
-			w := MustSucceed(r.db.OpenWriter(ctx, cesium.WriterConfig{
-				Channels: keys,
-				Clock:    r.idx,
-				Start:    start * telem.SecondTS,
-			}))
-			MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
-				telem.NewSeriesSecondsTSV(start, start+1),
-				telem.NewSeriesV[int64](1, 2),
-			}), nil))
-			MustSucceed2(w.Commit(ctx, nil))
-			Expect(w.Close()).To(Succeed())
-		}
+		w := MustSucceed(r.db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    r.idx,
+			Start:    10 * telem.SecondTS,
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11),
+			telem.NewSeriesV[int64](1, 2),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
 		r.iter = MustSucceed(r.db.OpenIterator(cesium.IteratorConfig{
 			Bounds:   telem.TimeRangeMax,
 			Channels: []cesium.ChannelKey{r.data},
