@@ -49,4 +49,54 @@ describe("TCP server queries", async () => {
       ).resolves.toEqual([]);
     });
   });
+
+  describe("useForm", () => {
+    it("should keep one key across a retried create", async () => {
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const name = uniqueName("tcp_server");
+      const missingRack = 4_000_000;
+      const { result } = renderHook(
+        () =>
+          TCP.Server.useForm({
+            query: null,
+            initialValues: {
+              ...TCP.Server.INITIAL_VALUES,
+              name,
+              rack: missingRack,
+              address: { host: "10.0.0.7", port: 5030 },
+            },
+          }),
+        { wrapper },
+      );
+      const { formPath } = TCP.Server;
+      expect(await act(async () => await result.current.saveAsync())).toBe(false);
+      const key = result.current.form.get(formPath.key).value;
+      expect(key).not.toBe("");
+      act(() => result.current.form.set(formPath.rack, rack.key));
+      expect(await act(async () => await result.current.saveAsync())).toBe(true);
+      expect(result.current.form.get(formPath.key).value).toBe(key);
+      const servers = await client.tcp.servers.retrieve({
+        where: { name: { eq: name } },
+      });
+      expect(servers.map((s) => s.key)).toEqual([key]);
+    });
+
+    it("should update a server whose create committed before a lost reply", async () => {
+      const server = await createServer(client, rack.key);
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const name = uniqueName("renamed");
+      const { result } = renderHook(
+        () =>
+          TCP.Server.useForm({
+            query: null,
+            initialValues: { ...TCP.Server.formSchema.parse(server), name },
+          }),
+        { wrapper },
+      );
+      expect(await act(async () => await result.current.saveAsync())).toBe(true);
+      const stored = await client.tcp.servers.retrieve({ key: server.key });
+      expect(stored.name).toBe(name);
+      expect(stored.address).toEqual(server.address);
+    });
+  });
 });
