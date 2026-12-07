@@ -17,19 +17,15 @@ import pytest
 from framework.proxy import SeverableProxy
 
 
-def _echo(conn: socket.socket) -> None:
-    with conn:
-        while data := conn.recv(1024):
-            conn.sendall(data)
-
-
 class Target:
-    """An echo server that keeps each connection it accepts."""
+    """An echo server that keeps each connection it accepts and the bytes it gets."""
 
     def __init__(self) -> None:
         self.listener = socket.create_server(("127.0.0.1", 0))
         self.port = int(self.listener.getsockname()[1])
         self.conns: list[socket.socket] = []
+        self.received: list[bytes] = []
+        self.closed = threading.Event()
         threading.Thread(target=self._serve, daemon=True).start()
 
     def _serve(self) -> None:
@@ -39,7 +35,18 @@ class Target:
             except OSError:
                 return
             self.conns.append(conn)
-            threading.Thread(target=_echo, args=(conn,), daemon=True).start()
+            threading.Thread(target=self._echo, args=(conn,), daemon=True).start()
+
+    def _echo(self, conn: socket.socket) -> None:
+        try:
+            with conn:
+                while data := conn.recv(1024):
+                    self.received.append(data)
+                    conn.sendall(data)
+        except OSError:
+            pass
+        finally:
+            self.closed.set()
 
 
 @pytest.fixture
@@ -131,6 +138,18 @@ class TestSeverableProxy:
                 assert conn.recv(1024) == b""
             except ConnectionResetError:
                 pass
+
+    def test_should_drop_held_bytes_when_severed(
+        self, proxy: SeverableProxy, target: Target
+    ) -> None:
+        with _connect(proxy) as conn:
+            assert _round_trip(conn, b"ping") == b"ping"
+            proxy.stall()
+            conn.sendall(b"held")
+            _expect_silent(conn)
+            proxy.sever()
+            assert target.closed.wait(timeout=5)
+            assert target.received == [b"ping"]
 
     def test_should_end_a_stall_when_severed(self, proxy: SeverableProxy) -> None:
         proxy.stall()
