@@ -132,12 +132,12 @@ so every candidate of the first hybrid release has both halves.
 - **Ed25519 half**: The key (`7B5E66A4F279E515`) does not change. `TAURI_PRIVATE_KEY`
   and `TAURI_KEY_PASSWORD` are in the `release-signing` environment. The key is only in
   the sign jobs of `release.yaml` (`sign-console`, `sign-driver`, `sign-core`, and
-  `sign-desktop`), which build nothing. `tauri build` fails with no key, so the Tauri
-  build signs with a throwaway key, and the sign jobs sign the bundles again. CI,
-  nightly, and integration runs never get the key.
+  `sign-desktop`), which build nothing. `tauri build` fails with no key, so a signed
+  Tauri build signs with a throwaway key, and the sign jobs sign the bundles again. CI,
+  nightly, and integration runs build unsigned and never get the key.
 - **ML-DSA half**: A new ML-DSA-87 key. The owner makes the 32-byte seed with the
   signing tool on a trusted computer and stores it in the secret `RELEASE_ML_DSA_KEY` of
-  a new `release-signing` environment, open only to `main` and `release/*`. Only the
+  the `release-signing` environment, open only to `main` and `release/*`. Only the
   ML-DSA signing jobs get it. It never goes in a shell history or log.
 - **Signing tool**: `core/cmd/release/sign`, a `main` package like
   `core/cmd/surface/dump`, with `release.Sign` beside the verifier, as `license.Sign`.
@@ -146,10 +146,13 @@ so every candidate of the first hybrid release has both halves.
   and Desktop bundles). These jobs read only `RELEASE_ML_DSA_KEY` and run only the
   signing tool built from the checkout, so no job holds both keys. The `sign-ml-dsa` job
   downloads the binaries by exact name, so a rerun signs no `.sig` or `.mldsa` file.
+  `sign-core` and `sign-driver` download by glob, so their sign step skips `*.mldsa` as
+  it skips `*.sig`.
 - **Environment**: A job that calls a reusable workflow cannot set `environment`. So
   each signing job sets it: the four Ed25519 sign jobs of `release.yaml` and the ML-DSA
-  signing jobs. No build job runs in the environment, so CI can call the builds from
-  refs that the branch rule rejects.
+  signing jobs. No build job runs in the environment, and `sign-ml-dsa` runs only when
+  `inputs.sign_binaries` is true, so CI can call the builds from refs that the branch
+  rule rejects.
 - **ML-DSA rotation**: Add the new public key to both key lists in one release. From
   then on, CI signs with both keys (one statement each), so an install that skips that
   release, or a patch on an older `release/X.Y`, still checks. Stop signing with the old
@@ -171,15 +174,15 @@ so every candidate of the first hybrid release has both halves.
 
 ## 5 Implementation phases
 
-| Phase | Scope                                              | Touches                                                                                                                                                                                                                                                             | Depends on |
-| ----- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Add ML-DSA release statements and the signing tool | `core/pkg/release`, `core/cmd/release`                                                                                                                                                                                                                              | -          |
-| 2     | Sign with ML-DSA and keep signing keys to releases | `.github/workflows/build.synnax.yaml`, `.github/workflows/build.tauri.yaml`, `.github/workflows/release.yaml`, `.github/workflows/ci.yaml`, `.github/workflows/nightly.yaml`, `.github/workflows/test.integration.yaml`, `.github/actions/publish-updater-manifest` | 1          |
-| 3     | Carry the ML-DSA signature in the Core's manifest  | `core/pkg/console`                                                                                                                                                                                                                                                  | -          |
-| 4     | Require both signatures in `synnax update`         | `core/pkg/release`, `core/cmd/update`                                                                                                                                                                                                                               | 2          |
-| 5     | Require both signatures in the Console updater     | `console/src-tauri`, `console/src/platform/version`                                                                                                                                                                                                                 | 2, 3       |
+| Phase | Scope                                              | Touches                                                                                                             | Depends on |
+| ----- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Add ML-DSA release statements and the signing tool | `core/pkg/release`, `core/cmd/release`                                                                              | -          |
+| 2     | Sign releases with ML-DSA                          | `.github/workflows/build.synnax.yaml`, `.github/workflows/release.yaml`, `.github/actions/publish-updater-manifest` | 1          |
+| 3     | Carry the ML-DSA signature in the Core's manifest  | `core/pkg/console`                                                                                                  | -          |
+| 4     | Require both signatures in `synnax update`         | `core/pkg/release`, `core/cmd/update`                                                                               | 2          |
+| 5     | Require both signatures in the Console updater     | `console/src-tauri`, `console/src/platform/version`                                                                 | 2, 3       |
 
-Before phase 2 merges, the owner makes the key and the `release-signing` environment.
+Before phase 2 merges, the owner makes the key and adds it to `release-signing`.
 Compatibility: the first release with phases 4 and 5 is the first candidate checked by
 hand from Core 0.62 (`synnax update <version>`) and from Console 0.62; §3.4 holds for
 each.
@@ -204,9 +207,9 @@ each.
    phase 5 checks it, and `ml-dsa` is the fallback.
 7. **A GitHub environment secret, not a cloud KMS**: CI has no KMS link today, and a KMS
    adds a network call to each release. The trade is real: the seed can leave CI.
-8. **Only release runs get a signing key**: Both keys live in `release-signing`, and CI
-   and nightly runs build unsigned. Keeping the Ed25519 key in every CI run was
-   rejected: each run is one more place it can leak.
+8. **Only release runs get a signing key**: Both keys live in `release-signing`, and
+   only its sign jobs read them. CI and nightly runs build unsigned. Keeping the Ed25519
+   key in every CI run was rejected: each run is one more place it can leak.
 9. **A list of statements, not one**: With one `kid` per file, the release that adds a
    key becomes a bridge that every install must pass through.
 
