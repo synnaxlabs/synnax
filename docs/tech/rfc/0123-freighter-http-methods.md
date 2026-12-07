@@ -260,24 +260,30 @@ the browser uses 5 s (Fetch §4.8). The web Console that the Core serves is same
   compress, so the hand-written `/api/v1` secret routes (`auth/session/create`,
   `auth/session/renew`, `auth/api-key/create`, `secret/*`) stay as they are today.
 - **Body limit**: The Core sets no limit today, so Fiber uses 4 MiB (v3.7.0
-  `app.go:659`). fasthttp reads a body before routing, so before auth, and the limit
-  holds for the whole app. The app limit stays 4 MiB, set explicitly as
-  `--http-body-limit`, so a caller with no session cannot make the Core buffer more.
-  Frame writes use streams, with their own 256 MiB limit (`router.go:49`). Only imports
-  need more: the largest schematic in the fixtures is 222 kB
-  (`schematic/versions/v7/testdata/v5_operator.json`), and a project holds many. The
-  Core sets `StreamRequestBody`, so a larger body reaches the handler as a stream. The
-  unary server does not read such a body with `BodyRaw`, which returns error text as the
-  body when it passes the limit (Fiber v3.7.0 `req.go:1868`). When
-  `Request.IsBodyStream()` is true, it reads `BodyStream()` through an `io.LimitReader`
-  at `App().Config().BodyLimit` plus one byte, and a longer read answers
-  `content_too_large`. So a chunked body with no `Content-Length` is cut off while it is
-  read, and the check uses the length, not error text. Each import route reads the
-  stream after auth, up to `--http-import-body-limit` (default 64 MiB). The phase
-  measures a large real project export before it fixes that default. A larger body gets
-  `413` (RFC 9110 §15.5.14) with a problem body. A spec sends a body over 4 MiB, with
-  and without `Content-Length`, to the login route and to another route that is not an
-  import.
+  `app.go:659`). The app limit stays 4 MiB, set explicitly as `--http-body-limit`. Frame
+  writes use streams, with their own 256 MiB limit (`router.go:49`). Only imports need
+  more: the largest schematic in the fixtures is 222 kB
+  (`schematic/versions/v7/testdata/v5_operator.json`), and a project holds many.
+  - **Before routing**: The Core sets `StreamRequestBody`. fasthttp then reads a body up
+    to the app limit before routing, and hands a larger body to the handler as a stream.
+    So a caller with no session makes the Core buffer at most 4 MiB.
+  - **Route limit**: Each unary route has a body limit, which is the app limit unless
+    the route sets its own. The Oracle route declaration gives the import routes
+    (`POST /projects:import`, `POST /schematic-symbols:importGroup`,
+    `POST /icds:import`, `POST /imex:import`) the limit `--http-import-body-limit`
+    (default 64 MiB). The phase measures a large real project export before it fixes
+    that default.
+  - **Read after auth**: The unary server decodes the body in its finalizer, after the
+    middleware chain and so after auth (`unary_server.go:143`). When
+    `Request.IsBodyStream()` is true, it reads `BodyStream()` through an
+    `io.LimitReader` at the route limit plus one byte. A longer read answers `413` (RFC
+    9110 §15.5.14) with the problem type `content_too_large`. It does not use `BodyRaw`
+    for a stream, because `BodyRaw` applies the app limit and returns error text as the
+    body (Fiber v3.7.0 `req.go:1868`). A chunked body with no `Content-Length` is cut
+    off while it is read.
+  - **Specs**: A body over 4 MiB, with and without `Content-Length`, gets `413` on the
+    login route and on another route that is not an import. A body over 4 MiB passes on
+    an import route after auth, and gets `401` with no session.
 - **ETag and If-Match**: A `GET`, `PUT`, or `PATCH` response sends a strong `ETag` (RFC
   9110 §8.8.3), a hash of the stored encoding of the record, since Gorp keeps no record
   version. A `PUT`, `PATCH`, or `DELETE` with `If-Match` compares it in the write
@@ -395,7 +401,7 @@ each one is one small PR. Phase 20 is last, and it waits for the HTTP/3 gates in
 | 12    | Accept trace context and return trace IDs           | `alamos/go`, `freighter/go/alamos`, `freighter/go/http`, `core/cmd/start`                                                                                                                         | 6          |
 | 13    | Add an opt-in HSTS setting for TLS responses        | `core/pkg/server`, `core/cmd/start`                                                                                                                                                               | -          |
 | 14    | Compress unary responses with zstd and gzip         | `freighter/go/http`, `oracle`, `schemas/synnax`                                                                                                                                                   | 5          |
-| 15    | Set a configurable unary body limit                 | `core/pkg/server`, `core/pkg/transport/http`, `freighter/go/http`, `core/cmd/start`                                                                                                               | 6          |
+| 15    | Set a configurable unary body limit                 | `core/pkg/server`, `core/pkg/transport/http`, `freighter/go/http`, `oracle`, `schemas/synnax`, `core/cmd/start`                                                                                   | 5, 6       |
 | 16    | Send ETag and check If-Match on v2 writes           | `gorp`, `core/pkg/api`, `freighter/go/http`                                                                                                                                                       | 5          |
 | 17    | Add Referrer-Policy and tighten the Console CSP     | `core/pkg/console`                                                                                                                                                                                | -          |
 | 18    | Answer 503 with Retry-After at startup and shutdown | `core/pkg/server`, `freighter/ts/src`, `freighter/py/freighter`                                                                                                                                   | 6          |
