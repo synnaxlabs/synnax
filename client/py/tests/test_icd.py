@@ -15,7 +15,7 @@ import pytest
 from pydantic import ValidationError
 
 import synnax as sy
-from tests.bus import create_write_target
+from tests.bus import create_server, create_write_target
 from tests.task_targets import TaskTargets
 from x import payload
 from x.payload import Float, Integer, Unsigned
@@ -556,7 +556,11 @@ class TestICD:
     def test_retrieve_uses(self, client: sy.Synnax, task_targets: TaskTargets) -> None:
         """Should retrieve the tasks that use an ICD."""
         target = create_write_target(client)
-        task = sy.tcp.WriteTask(name="Write", device="some-server", targets=[target])
+        task = sy.tcp.WriteTask(
+            name="Write",
+            device=create_server(client, task_targets.rack),
+            targets=[target],
+        )
         task_targets.attach(task.config)
         client.tasks.configure(task)
         res = client.icds.retrieve(keys=[target.icd], include_uses=True)

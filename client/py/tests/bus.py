@@ -84,6 +84,17 @@ def new_server(rack: sy.Rack, name: str = "PLC") -> tcp.server.Server:
     )
 
 
+def create_server(client: sy.Synnax, rack: sy.rack.Key) -> tcp.server.Key:
+    """Creates a TCP server with a random name on rack and returns its key."""
+    return client.tcp.servers.create(
+        tcp.server.Server(
+            rack=rack,
+            name=random_name(),
+            address=net.Endpoint(host="10.0.0.2", port=502),
+        )
+    ).key
+
+
 def new_port(rack: sy.Rack, name: str = "Scale") -> serial.port.Port:
     return serial.port.Port(
         rack=rack.key,
