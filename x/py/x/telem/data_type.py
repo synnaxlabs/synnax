@@ -86,10 +86,14 @@ class DataType(StrEnum):
                 raise ValueError("Cannot extract a data type from an empty list")
             # Lists and dicts have no scalar type, so samples that include them are
             # JSON. A mix of plain scalars stays an error.
-            if any(isinstance(v, (list, dict)) for v in value) and all(
-                isinstance(v, JSON_SAMPLE_TYPES) for v in value
+            kinds = set(map(type, value))
+            if any(issubclass(k, (list, dict)) for k in kinds) and all(
+                issubclass(k, JSON_SAMPLE_TYPES) for k in kinds
             ):
                 return DataType.JSON
+            # The type of a sample alone sets its data type.
+            if len(kinds) == 1:
+                return DataType._from_sample(value[0])
 
             types = {DataType._from_sample(v) for v in value}
             if len(types) == 1:

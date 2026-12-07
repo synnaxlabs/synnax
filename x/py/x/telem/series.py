@@ -14,11 +14,12 @@ __lazy_modules__ = ["pandas"]
 
 import copy
 import json
+import operator
 import sys
 import uuid
 from collections.abc import Callable, Iterator, Sequence
 from datetime import datetime
-from itertools import islice
+from itertools import islice, repeat
 from types import UnionType
 from typing import (
     Any,
@@ -359,11 +360,12 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
                 arr = data
             if arr.dtype.kind == "O":
                 samples = arr.tolist()
+                has_none = any(map(operator.is_, samples, repeat(None)))
                 if data_type is None:
-                    present = [s for s in samples if s is not None]
+                    present = [s for s in samples if s is not None] if has_none else []
                     data_type = DataType(present or samples)
                 # None is JSON null, and a missing value for any other type.
-                if data_type != DataType.JSON and any(s is None for s in samples):
+                if data_type != DataType.JSON and has_none:
                     raise _missing_values(data)
                 data_ = _encode_samples(samples, data_type)
             else:
@@ -601,8 +603,11 @@ def _from_pandas(data: pd.Series) -> tuple[np.ndarray, DataType | None]:
     if isinstance(dtype, np.dtype) and dtype.kind != "O":
         return data.to_numpy(), None
     # None stays, since it is JSON null. Series refuses it for other types.
-    if any(m and v is not None for m, v in zip(data.isna(), data, strict=True)):
-        raise _missing_values(data)
+    missing = data.isna().to_numpy()
+    if missing.any():
+        values = data.to_numpy(dtype=object)[missing]
+        if any(v is not None for v in values):
+            raise _missing_values(data)
     if isinstance(dtype, pd.StringDtype):
         return data.to_numpy(dtype=object), DataType.STRING
     np_dtype = getattr(dtype, "numpy_dtype", None)

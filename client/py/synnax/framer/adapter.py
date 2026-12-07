@@ -318,7 +318,7 @@ class WriteFrameAdapter:
                 return Frame([key], [self._series(key, series)])
             # For a JSON channel, a list of lists is one series of array samples.
             if self._is_json(key) and all(
-                isinstance(s, JSON_SAMPLE_TYPES) for s in series
+                issubclass(t, JSON_SAMPLE_TYPES) for t in set(map(type, series))
             ):
                 samples = np.empty(len(series), dtype=object)
                 for i, s in enumerate(series):
