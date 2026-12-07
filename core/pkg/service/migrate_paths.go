@@ -167,9 +167,9 @@ func (p *pathPass) arc(
 	return true, nil
 }
 
-// calculations rewrites the expression of each calculation, and sets its reads to the
-// channels that the expression read before the upgrade. A compile then refuses a bare
-// name that still reads a channel in a folder of the reads (resolver.BareGuard).
+// calculations rewrites the expression of each calculation. Its reads become the
+// channels that the expression read before the upgrade, and each channel in a folder
+// that it still names bare, which a compile then refuses (resolver.BareGuard).
 func (p *pathPass) calculations(
 	ctx context.Context,
 	tx gorp.Tx,

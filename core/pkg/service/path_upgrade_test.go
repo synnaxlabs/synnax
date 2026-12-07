@@ -307,7 +307,7 @@ var _ = Describe("Path upgrade", func() {
 	)
 
 	DescribeTable("Should set the reads of a calculation to the channels that its "+
-		"text read before the upgrade",
+		"text read before the upgrade, and each channel in a folder that it names bare",
 		func(
 			ctx SpecContext,
 			names []string,
@@ -362,6 +362,14 @@ var _ = Describe("Path upgrade", func() {
 			"return pt * 2",
 			[]int{1},
 			0,
+		),
+		Entry(
+			"of a name kept bare that the text writes",
+			[]string{"out", "out", "flow", "product"},
+			1,
+			"out = flow\nreturn 1.0",
+			[]int{1, 2},
+			1,
 		),
 	)
 

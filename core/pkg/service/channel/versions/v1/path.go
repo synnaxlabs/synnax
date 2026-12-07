@@ -133,9 +133,9 @@ func (w Rewriter) Unreadable(ctx context.Context, src Source) ([]Reference, erro
 
 // Held returns each channel in a folder that the text of src, which res rewrote, still
 // reads and writes by a bare name, each sorted with no repeats. When the text does not
-// compile without the modules of a Core, it returns as reads each channel in a folder
-// that a kept reference of res, or a reference that Arc cannot read, binds, and no
-// writes.
+// parse or bind, or a program does not compile without the modules of a Core, it
+// returns as reads each channel in a folder that a kept reference of res, or a
+// reference that Arc cannot read, binds, and no writes.
 func (w Rewriter) Held(
 	ctx context.Context,
 	src Source,
@@ -153,15 +153,21 @@ func (w Rewriter) Held(
 }
 
 // Reads returns each channel that the text of src, which res rewrote, reads as
-// w.Renames binds its names, sorted with no repeats. When the text does not compile, it
-// returns each channel in a folder that a kept reference of res, or a reference that
-// Arc cannot read, binds.
+// w.Renames binds its names, and each channel in a folder that a kept reference of res,
+// or a reference that Arc cannot read, binds, sorted with no repeats. When the text
+// does not parse or bind, or a program does not compile, it returns only the latter.
 func (w Rewriter) Reads(ctx context.Context, src Source, res Result) ([]Key, error) {
-	reads, _, analyzed, err := w.channels(ctx, src)
-	if err != nil || analyzed {
-		return reads, err
+	reads, _, _, err := w.channels(ctx, src)
+	if err != nil {
+		return nil, err
 	}
-	return w.keptReads(ctx, src, res)
+	kept, err := w.keptReads(ctx, src, res)
+	if err != nil {
+		return nil, err
+	}
+	reads = append(reads, kept...)
+	slices.Sort(reads)
+	return slices.Compact(reads), nil
 }
 
 // keptReads returns each channel in a folder that a kept reference of res, or a
@@ -199,7 +205,8 @@ func (w Rewriter) Kept(refs []Reference) []Key {
 // channels returns the channels that the text of src reads and writes as w.Renames
 // binds its names, each sorted with no repeats: of a program, those of its nodes and
 // functions, of a graph function, those of its body, and of a calculation, those of its
-// expression. It reports false when the text does not compile.
+// expression. It reports false when a program does not compile, or another text does
+// not parse or bind.
 func (w Rewriter) channels(
 	ctx context.Context,
 	src Source,

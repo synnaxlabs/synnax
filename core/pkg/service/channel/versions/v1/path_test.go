@@ -319,7 +319,8 @@ var _ = Describe("Path rename", func() {
 	})
 
 	Describe("Reads", func() {
-		DescribeTable("Should return each channel that a calculation read",
+		DescribeTable("Should return each channel that a calculation read, and each "+
+			"channel in a folder that it names bare",
 			func(ctx SpecContext, folder, text string, reads []v1.Key) {
 				w := pathRewriter(
 					map[v1.Key]v1.TextChannel{
@@ -351,17 +352,29 @@ var _ = Describe("Path rename", func() {
 				"y := pt * 1\npt := y\nreturn y + pt",
 				[]v1.Key{2},
 			),
+			Entry(
+				"by no name that an earlier local takes",
+				"plant",
+				"pt := 2.0\nreturn pt * flow",
+				[]v1.Key{3},
+			),
+			Entry(
+				"by the name that the rewrite kept, which the text writes",
+				"Stand A",
+				"pt = flow\nreturn 1.0",
+				[]v1.Key{2, 3},
+			),
 		)
 
 		It("Should return the channels in a folder that the kept references of a "+
 			"text that does not parse bind", func(ctx SpecContext) {
 			w := pathRewriter(
-				map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("flow")},
-				map[v1.Key]string{1: "plant.pt"},
+				map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("flow"), 3: f64("ox")},
+				map[v1.Key]string{1: "plant.pt", 3: "Stand A.ox"},
 			)
-			src := calculation("return pt * flow +")
+			src := calculation("return pt * flow + ox +")
 			Expect(w.Reads(ctx, src, MustSucceed(w.Rewrite(ctx, src)))).
-				To(Equal([]v1.Key{1}))
+				To(Equal([]v1.Key{1, 3}))
 		})
 	})
 
