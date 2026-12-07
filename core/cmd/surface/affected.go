@@ -84,7 +84,7 @@ func affects(base, head, p string, dirs, embeds set.Set[string]) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return !SameCode(a, b), nil
+	return !sameCode(a, b), nil
 }
 
 // addInputs adds the directory of each package that pkg imports from inside root to
@@ -121,9 +121,11 @@ func addInputs(
 		if err != nil {
 			return err
 		}
+		// On Windows, GOROOT and the module cache can sit on another drive than the
+		// root, and Rel fails across drives.
 		rel, err := filepath.Rel(root, dir)
 		if err != nil {
-			return err
+			continue
 		}
 		rel = filepath.ToSlash(rel)
 		if rel == ".." || strings.HasPrefix(rel, "../") {
@@ -141,16 +143,20 @@ type lexeme struct {
 	lit string
 }
 
-// SameCode reports whether the Go source files a and b hold the same tokens when
-// comments that are not directives are left out. Go builds the same package from two
-// such files. A file that imports "C" keeps every comment, since cgo reads them.
-func SameCode(a, b []byte) bool {
-	la, okA := lex(a)
-	lb, okB := lex(b)
-	return okA && okB && slices.Equal(la, lb)
+// sameCode reports whether the Go source files a and b hold the same tokens when
+// comments that are not directives are left out. When a directive comes before the
+// package clause, the text before the clause must match too: a blank line or a block
+// comment there decides whether Go reads a build constraint. A file that imports "C"
+// keeps every comment, since cgo reads them.
+func sameCode(a, b []byte) bool {
+	la, ha, okA := lex(a)
+	lb, hb, okB := lex(b)
+	return okA && okB && slices.Equal(la, lb) && bytes.Equal(ha, hb)
 }
 
-func lex(src []byte) ([]lexeme, bool) {
+// lex returns the tokens of src and, when a directive comes before the package clause,
+// the text before that clause.
+func lex(src []byte) ([]lexeme, []byte, bool) {
 	fset := token.NewFileSet()
 	file := fset.AddFile("", fset.Base(), len(src))
 	failed := false
@@ -162,13 +168,24 @@ func lex(src []byte) ([]lexeme, bool) {
 		scanner.ScanComments,
 	)
 	var (
-		out []lexeme
-		cgo bool
+		out             []lexeme
+		header          []byte
+		cgo, inHeader   = false, true
+		headerDirective bool
 	)
 	for {
-		_, tok, lit := s.Scan()
+		pos, tok, lit := s.Scan()
 		if tok == token.EOF {
 			break
+		}
+		if inHeader && tok == token.PACKAGE {
+			inHeader = false
+			if headerDirective {
+				header = src[:file.Offset(pos)]
+			}
+		}
+		if inHeader && tok == token.COMMENT && directive(lit) {
+			headerDirective = true
 		}
 		if tok == token.STRING && lit == `"C"` {
 			cgo = true
@@ -180,7 +197,7 @@ func lex(src []byte) ([]lexeme, bool) {
 			return l.tok == token.COMMENT && !directive(l.lit)
 		})
 	}
-	return out, !failed
+	return out, header, !failed
 }
 
 // directive matches the comments that the Go toolchain reads: //go:build, //go:embed,

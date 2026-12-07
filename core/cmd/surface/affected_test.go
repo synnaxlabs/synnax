@@ -28,63 +28,6 @@ const Name = "a" // trailing
 var data string
 `
 
-var _ = Describe("SameCode", func() {
-	DescribeTable(
-		"Should ignore only comments that are not directives",
-		func(a, b string, same bool) {
-			Expect(surface.SameCode([]byte(a), []byte(b))).To(Equal(same))
-		},
-		Entry("same file", lib, lib, true),
-		Entry("changed doc comment",
-			lib, `package lib
-
-// Name is the name of the thing, with more words.
-const Name = "a"
-
-//go:embed data.txt
-var data string
-`, true),
-		Entry("added block comment", "package lib\n\nvar x = 1\n",
-			"package lib\n\n/* a\nb */\nvar x = 1\n", true),
-		Entry("changed code", lib, `package lib
-
-// Name is the name.
-const Name = "b" // trailing
-
-//go:embed data.txt
-var data string
-`, false),
-		Entry("changed go:embed directive", lib, `package lib
-
-// Name is the name.
-const Name = "a" // trailing
-
-//go:embed other.txt
-var data string
-`, false),
-		Entry("changed build constraint",
-			"//go:build linux\n\npackage lib\n", "//go:build windows\n\npackage lib\n",
-			false),
-		Entry("changed line directive",
-			"package lib\n\n//line a.go:1\nvar x = 1\n",
-			"package lib\n\n//line b.go:1\nvar x = 1\n", false),
-		Entry("comment that joins two tokens",
-			"package lib\n\nvar a/**/b = 1\n", "package lib\n\nvar ab = 1\n", false),
-		Entry("comment with a newline in an expression",
-			"package lib\n\nvar x = 1 +\n2\n", "package lib\n\nvar x = 1 /*\n*/ + 2\n",
-			false),
-		Entry("cgo preamble",
-			"package lib\n\n// #include <a.h>\nimport \"C\"\n",
-			"package lib\n\n// #include <b.h>\nimport \"C\"\n", false),
-		Entry(
-			"invalid source",
-			"package lib\n\nvar x = \"\n",
-			"package lib\n\nvar x = \"\n",
-			false,
-		),
-	)
-})
-
 var _ = Describe("Affected", func() {
 	var base, head string
 
@@ -117,6 +60,67 @@ func main() {}
 		GinkgoHelper()
 		return MustSucceed(surface.Affected(ctx, base, head, "app", changed))
 	}
+
+	DescribeTable("Should ignore only the comments that are not directives",
+		func(ctx SpecContext, a, b string, affects bool) {
+			write(base, "lib/extra.go", a)
+			write(head, "lib/extra.go", b)
+			expected := ""
+			if affects {
+				expected = "lib/extra.go"
+			}
+			Expect(affected(ctx, "lib/extra.go")).To(Equal(expected))
+		},
+		Entry("same file", lib, lib, false),
+		Entry("changed doc comment", lib, `package lib
+
+// Name is the name of the thing, with more words.
+const Name = "a"
+
+//go:embed data.txt
+var data string
+`, false),
+		Entry("added block comment", "package lib\n\nvar x = 1\n",
+			"package lib\n\n/* a\nb */\nvar x = 1\n", false),
+		Entry("changed code", lib, `package lib
+
+// Name is the name.
+const Name = "b" // trailing
+
+//go:embed data.txt
+var data string
+`, true),
+		Entry("changed go:embed directive", lib, `package lib
+
+// Name is the name.
+const Name = "a" // trailing
+
+//go:embed README.md
+var data string
+`, true),
+		Entry("changed build constraint",
+			"//go:build linux\n\npackage lib\n", "//go:build windows\n\npackage lib\n",
+			true),
+		Entry("removed blank line after a build constraint",
+			"//go:build ignore\n\npackage lib\n", "//go:build ignore\npackage lib\n",
+			true),
+		Entry("block comment before a build constraint",
+			"//go:build ignore\n\npackage lib\n",
+			"/* a */\n//go:build ignore\n\npackage lib\n", true),
+		Entry("changed line directive",
+			"package lib\n\n//line a.go:1\nvar x = 1\n",
+			"package lib\n\n//line b.go:1\nvar x = 1\n", true),
+		Entry("comment that joins two tokens",
+			"package lib\n\nvar a/**/b = 1\n", "package lib\n\nvar ab = 1\n", true),
+		Entry("comment with a newline in an expression",
+			"package lib\n\nvar x = 1 +\n2\n", "package lib\n\nvar x = 1 /*\n*/ + 2\n",
+			true),
+		Entry("cgo preamble",
+			"package lib\n\n// #include <a.h>\nimport \"C\"\n",
+			"package lib\n\n// #include <b.h>\nimport \"C\"\n", true),
+		Entry("invalid source",
+			"package lib\n\nvar x = \"\n", "package lib\n\nvar x = \"\n", true),
+	)
 
 	It("Should return nothing when no file changed", func(ctx SpecContext) {
 		Expect(affected(ctx)).To(BeEmpty())
