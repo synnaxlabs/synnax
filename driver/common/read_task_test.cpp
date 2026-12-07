@@ -756,7 +756,6 @@ TEST(TestCommonReadTask, testErrorOnFirstStartupNominalSecondStartup) {
         1
     );
 
-    // Stop the task
     const std::string stop_cmd_key = "stop_cmd";
     ASSERT_TRUE(read_task.stop(stop_cmd_key, true));
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
@@ -796,7 +795,6 @@ TEST(TestCommonReadTask, testErrorOnFirstStopNominalSecondStop) {
         mock_writer_factory
     );
 
-    // Start the task
     const std::string start_cmd_key = "start_cmd";
     ASSERT_TRUE(read_task.start(start_cmd_key, cancel));
     x::defer::defer stop([&] { read_task.stop("", false); });
@@ -823,7 +821,6 @@ TEST(TestCommonReadTask, testErrorOnFirstStopNominalSecondStop) {
     EXPECT_EQ(stop_state1.message, "Failed to stop task");
     EXPECT_EQ(stop_state1.description, "first stop error");
 
-    // Start the task again
     const std::string start_cmd_key2 = "start_cmd2";
     ASSERT_TRUE(read_task.start(start_cmd_key2, cancel));
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 3);
@@ -1223,12 +1220,10 @@ TEST(TestCommonReadTask, testTransferBufIntegerType) {
 
     transfer_buf(buf, fr, 2, 2);
 
-    // Check first channel
     EXPECT_EQ(fr.series->at(0).size(), 2);
     EXPECT_EQ(fr.series->at(0).at<int32_t>(0), 1);
     EXPECT_EQ(fr.series->at(0).at<int32_t>(1), 2);
 
-    // Check second channel
     EXPECT_EQ(fr.series->at(1).size(), 2);
     EXPECT_EQ(fr.series->at(1).at<int32_t>(0), 3);
     EXPECT_EQ(fr.series->at(1).at<int32_t>(1), 4);

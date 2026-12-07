@@ -215,6 +215,8 @@ class Outbox {
     bool segment_sent = false;
     /// @brief the last offset on the disk. Used only by the sync thread.
     std::optional<journal::Offset> saved;
+    /// @brief the file of saved. Used only by the sync thread.
+    std::unique_ptr<journal::OffsetFile> offset_file;
     std::atomic<std::uint64_t> dropped_count = 0;
     std::atomic<std::uint64_t> refused_count = 0;
     std::uint64_t cut_bytes = 0;
@@ -271,7 +273,7 @@ class Outbox {
     /// offset at its start, and then removes the old segments.
     void compact();
     /// @brief saves offset as the send position on the disk.
-    [[nodiscard]] x::errors::Error save(const journal::Offset &offset) const;
+    [[nodiscard]] x::errors::Error save(const journal::Offset &offset);
     /// @brief removes the segment files of keys, and syncs the directory once.
     void remove_segments(const std::vector<std::uint64_t> &keys) const;
     /// @brief removes the segments whose calls were all sent, and keeps a segment that

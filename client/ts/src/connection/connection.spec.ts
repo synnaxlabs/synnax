@@ -281,7 +281,7 @@ describe("connection", () => {
         port: testClientParams().port,
         secure: false,
       });
-      expect(status.details.clientVersion).toBeDefined();
+      expect(status.details.clientVersion).toBe(__VERSION__);
       expect(status.details.clientServerCompatible).toBe(true);
     });
 

@@ -20,7 +20,7 @@
 #include <utility>
 
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
 
 namespace x::telem {
 namespace {

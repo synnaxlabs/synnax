@@ -37,10 +37,17 @@ on:
         default: 10
       min_time:
         description:
-          The least time each case runs per round, as Google Benchmark reads it
+          The least time each repetition of a case runs, as Google Benchmark reads it
         required: false
         type: string
-        default: 0.25s
+        default: 0.1s
+      repetitions:
+        description:
+          The number of times each run of a binary repeats each case, in a random order.
+          A case with a fixed iteration count sets its own number of repetitions.
+        required: false
+        type: number
+        default: 3
       rounds:
         description:
           The number of times each binary of each build runs. A binary with a regressed
@@ -134,9 +141,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           MIN_TIME: ${{ inputs.min_time }}
           PR: ${{ github.event.pull_request.number }}
+          REPETITIONS: ${{ inputs.repetitions }}
           ROUNDS: ${{ inputs.rounds }}
         run: |
-          flags=(--rounds "$ROUNDS" --budget "$BUDGET" --min-time "$MIN_TIME")
+          flags=(--rounds "$ROUNDS" --budget "$BUDGET" --min-time "$MIN_TIME"
+            --repetitions "$REPETITIONS")
           if [ -n "$PR" ]; then
             labels=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels \
               --jq '.labels[].name')

@@ -261,5 +261,25 @@ func (d *document) resolveSymbolAtPosition(
 	if word == "" {
 		return nil, nil
 	}
-	return scope.Resolve(ctx, word, symbol.WithoutUsageTracking)
+	return scope.ResolveName(
+		ctx,
+		parser.Name{Head: word, Callee: d.calleeAt(pos)},
+		symbol.WithoutUsageTracking,
+	)
+}
+
+// calleeAt reports whether a call follows the name of code that holds pos.
+func (d *document) calleeAt(pos protocol.Position) bool {
+	tokens := d.tokens.of(d.displayContent()).tokens
+	for i, t := range tokens {
+		if t.GetTokenType() != parser.ArcLexerIDENTIFIER {
+			continue
+		}
+		col := uint32(t.GetColumn())
+		if uint32(t.GetLine()-1) == pos.Line && col <= pos.Character &&
+			pos.Character <= col+uint32(len(t.GetText())) {
+			return calleeAt(tokens, i)
+		}
+	}
+	return false
 }

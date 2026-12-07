@@ -12,7 +12,7 @@ from x.telem.alignment import Alignment, CrudeAlignment
 from x.telem.bounds import Bounds
 from x.telem.clock_skew import ClockSkewCalculator
 from x.telem.code import code_of, data_type_of
-from x.telem.data_type import CrudeDataType, DataType
+from x.telem.data_type import JSON_SAMPLE_TYPES, CrudeDataType, DataType
 from x.telem.density import CrudeDensity, Density
 from x.telem.rate import CrudeRate, Rate
 from x.telem.series import (
@@ -53,6 +53,7 @@ from x.telem.types_gen import (
 )
 
 __all__ = [
+    "JSON_SAMPLE_TYPES",
     "Aggregation",
     "Alignment",
     "Authority",

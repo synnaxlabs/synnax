@@ -286,12 +286,8 @@ describe("Arc LSP", () => {
       receivedMessages.push(msg);
     }
 
-    expect(receivedMessages.length).toBeGreaterThanOrEqual(3);
-
-    for (const msg of receivedMessages) {
-      expect(msg.jsonrpc).toBe("2.0");
-      expect(msg.id).toBeDefined();
-    }
+    expect(receivedMessages.map((msg) => msg.id)).toEqual([1, 10, 11]);
+    for (const msg of receivedMessages) expect(msg.jsonrpc).toBe("2.0");
 
     stream.closeSend();
     await client.close();

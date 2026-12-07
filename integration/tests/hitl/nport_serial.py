@@ -60,14 +60,7 @@ class NPortSerialLoopback(HardwareCase):
             name="setpoint",
             payload=sy.icd.TextPayload(prefix="SET", fields=[field]),
         )
-        ic = self.client.icds.create(
-            sy.icd.ICD(
-                name=device.name,
-                messages=[message],
-                framing=sy.icd.DelimitedFraming(),
-            )
-        )
-        self.track_test_icds([ic])
+        ic = self.create_test_line_icd(device.name, message)
         cmd_idx = create_index(self.client, "hitl_nport_setpoint_cmd_time")
         cmd = create_channel(
             self.client,

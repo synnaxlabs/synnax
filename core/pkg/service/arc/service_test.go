@@ -778,16 +778,18 @@ var _ = Describe("Build", func() {
 			root *symbol.Symbol,
 			opts ...arclang.Option,
 		) (arclang.Program, error) {
-			compiles.Add(1)
 			if lockHeld(ctx) {
 				locked.Add(1)
 			}
+			// The count rises after the lock check, so locked is final once it does.
+			compiles.Add(1)
 			return compileText(ctx, a, root, opts...)
 		})
 		createTempChannel(ctx, "build_out")
 		a := createAutomation(ctx, s)
 		// Every Service on the table resyncs an Arc that any of them edits, so s
-		// compiles at the resync of this edit as well as at the deploy.
+		// compiles at the resync of this edit as well as at the Build. Another Service
+		// can write the program first, so the spec waits for the count.
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return s.NewWriter(tx).
 				Apply(ctx, a.Base().Key, insert("build_in -> build_out")...)
@@ -796,7 +798,7 @@ var _ = Describe("Build", func() {
 		createTempChannel(ctx, "build_in")
 		tsk := deploy(ctx, s, a, b)
 		Eventually(programOf(ctx, tsk.Key)).Should(Equal(programHash(ctx, a)))
-		Expect(compiles.Load()).To(BeNumerically(">=", 2))
+		Eventually(compiles.Load).Should(BeNumerically(">=", 2))
 		Expect(locked.Load()).To(BeZero())
 	})
 

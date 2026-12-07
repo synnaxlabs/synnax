@@ -176,14 +176,12 @@ func (c Context[AST]) WithConfig(cfg parser.Config) Context[AST] {
 	return c
 }
 
-// ResolveQualified resolves a possibly-qualified name. head is the first
-// segment (always present); tail is the second segment, empty when the
-// reference is bare. When tail is non-empty, ResolveQualified follows
-// the head and then resolves tail through it; an alias head transparently
-// dispatches to its Target inside Resolve. Deprecation warnings fire on
-// whichever segment resolved to the deprecated symbol.
-func (c Context[AST]) ResolveQualified(head, tail string) (*symbol.Symbol, error) {
-	sym, err := c.Scope.ResolveMember(c, head, tail)
+// ResolveCallee resolves the function that a call or a flow node names, as
+// Symbol.ResolveCallee does. head is the first segment; tail is the rest, empty when
+// the name is bare. Deprecation warnings fire on whichever segment resolved to the
+// deprecated symbol.
+func (c Context[AST]) ResolveCallee(head, tail string) (*symbol.Symbol, error) {
+	sym, err := c.Scope.ResolveCallee(c, head, tail)
 	if err != nil {
 		return nil, err
 	}

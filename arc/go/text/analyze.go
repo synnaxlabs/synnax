@@ -1345,7 +1345,7 @@ func analyzeFunctionNode(
 	if tail != "" {
 		name = head + "." + tail
 	}
-	sym, err := ctx.ResolveQualified(head, tail)
+	sym, err := ctx.ResolveCallee(head, tail)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return nodeResult{}, false
@@ -2024,7 +2024,7 @@ func calleeChannelReads[T antlr.ParserRuleContext](
 	fn parser.IFunctionContext,
 	args []symbol.Argument,
 ) map[uint32]string {
-	callee, err := ctx.ResolveQualified(parser.FunctionNameParts(fn))
+	callee, err := ctx.ResolveCallee(parser.FunctionNameParts(fn))
 	if err != nil {
 		return nil
 	}

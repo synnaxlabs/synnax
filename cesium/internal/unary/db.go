@@ -31,7 +31,6 @@ import (
 type DB struct {
 	// domain is the underlying domain database on which writes will be executed.
 	domain *domain.DB
-	// claims holds the claims of the channel's writers.
 	claims *claim.Set[*sharedWriter]
 	// idx is the index used for resolving timestamp positions on this channel.
 	idx       *index.Domain
@@ -44,7 +43,7 @@ type DB struct {
 	// resolver handles sample-to-byte offset translation. Fixed-density channels
 	// carry a zero cache; variable-length channels carry a per-domain offset cache.
 	resolver *offsetResolver
-	// Config contains validated configuration parameters for the DB.
+	// cfg is the validated configuration of the DB.
 	cfg Config
 }
 

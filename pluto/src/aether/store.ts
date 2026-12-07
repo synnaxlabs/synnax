@@ -214,8 +214,8 @@ export class Store {
   /** Entries attached since the last flush, in attach order. */
   private queued: Entry[] = [];
   private readonly outbound: aether.Batcher<aether.MainMessage>;
-  /** Active worker comms. {@link NOOP_WORKER} when `workerEnabled: false` or between
-   * {@link dispose} and the next send (lazy re-attach). */
+  /** Active worker comms. {@link aether.NOOP_MAIN_COMMS} when `workerEnabled: false`
+   * or between {@link dispose} and the next send (lazy re-attach). */
   private worker: aether.MainComms = aether.NOOP_MAIN_COMMS;
   private invokeTracker = new InvokeTracker();
   /** Most recent worker-reported error. Buffered so it survives the gap between a

@@ -613,7 +613,8 @@ var _ = Describe("Migrated states", func() {
 			pressure := variantOf[v1.FloatJSONField](field(ic, "pressure"))
 			Expect(pressure.Default).To(Equal(new(payload.Float(-8))))
 			valve := variantOf[v1.BooleanJSONField](field(ic, "valve"))
-			Expect(valve.States).ToNot(BeNil())
+			e = enumerationOf(ctx, enums, valve.States)
+			Expect(names(e)).To(Equal([]string{"OPEN", "SHUT"}))
 			Expect(valve.Default).To(BeNil())
 
 			state := variantOf[v1.StringJSONField](field(ic, "state"))

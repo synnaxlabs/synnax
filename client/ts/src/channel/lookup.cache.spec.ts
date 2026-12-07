@@ -340,7 +340,6 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     });
 
     it("should send the whole list to the Core when a path misses the cache", async () => {
-      // The change stream never tells the client of a channel made before it connects.
       const missed = await createChannel(remote);
       const local = await createCurrentClient();
       const cached = await createChannel(local);
@@ -371,7 +370,6 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
     });
 
     it("should send the whole list to the Core when a pending rename gives a name", async () => {
-      // The change stream never tells the client of a channel made before it connects.
       const other = await createChannel(remote);
       const local = await createCurrentClient();
       const ch = await createChannel(local);
@@ -408,7 +406,6 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
 
   describe("edits that the Core has not applied", () => {
     it("should send a name that a pending rename gives to the Core", async () => {
-      // The change stream never tells the client of a channel made before it connects.
       const other = await createChannel(remote);
       const local = await createCurrentClient();
       const ch = await createChannel(local);
