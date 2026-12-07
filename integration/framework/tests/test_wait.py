@@ -45,9 +45,9 @@ def status(time: sy.TimeStamp, variant: str = "success") -> Any:
     return SimpleNamespace(time=time, variant=variant)
 
 
-def fake(**attrs: object) -> Any:
-    """A client with only attrs."""
-    return SimpleNamespace(**attrs)
+def fake(**fields: object) -> Any:
+    """A client with only fields."""
+    return SimpleNamespace(**fields)
 
 
 class Racks:
