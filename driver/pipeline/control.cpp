@@ -77,7 +77,14 @@ bool Control::run_once() {
         std::lock_guard lock{this->streamer_mu};
         config = this->config;
     }
-    auto [s, open_err] = this->factory->open_streamer(config, nullptr);
+    auto [s, open_err] = this->factory->open_streamer(config, this->start_open());
+    if (this->end_open()) {
+        if (s != nullptr) {
+            if (const auto err = s->close(); err && !err.matches(x::errors::CANCELLED))
+                LOG(WARNING) << "[control] failed to close streamer: " << err;
+        }
+        return false;
+    }
     x::errors::Error set_err;
     {
         std::lock_guard lock{this->streamer_mu};

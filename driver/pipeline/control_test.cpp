@@ -9,11 +9,15 @@
 
 #include <atomic>
 #include <future>
+#include <memory>
 #include <thread>
 
 #include "gtest/gtest.h"
 
 #include "client/cpp/errors/errors.h"
+#include "client/cpp/testutil/pipe.h"
+#include "client/cpp/testutil/testutil.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
@@ -488,5 +492,45 @@ TEST(ControlPipeline, WaitsForLicensePastLimit) {
     control.stop();
     ASSERT_EQ(factory->opens.load(), 3);
     ASSERT_MATCHES(sink->stop_err, x::errors::UNKNOWN);
+}
+
+namespace {
+/// @brief opens streamers through a frame client, as SynnaxStreamerFactory does.
+class ClientStreamerFactory final : public StreamerFactory {
+    synnax::framer::Client client;
+
+public:
+    explicit ClientStreamerFactory(synnax::framer::Client client):
+        client(std::move(client)) {}
+
+    std::pair<std::unique_ptr<Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        auto [streamer, err] = this->client.open_streamer(config, canceler);
+        if (err) return {nullptr, err};
+        return {std::make_unique<SynnaxStreamer>(std::move(streamer)), x::errors::NIL};
+    }
+};
+}
+
+/// @brief it should stop with no error while its streamer open waits on a Core that
+/// does not answer.
+TEST(ControlPipeline, StopsDuringOpenToSilentCore) {
+    CorePipe pipe(test_client_config().port);
+    pipe.hold();
+    const auto sink = std::make_shared<testutil::Sink>();
+    auto control = Control(
+        std::make_shared<ClientStreamerFactory>(
+            unauthenticated_framer_client(pipe.port)
+        ),
+        synnax::framer::StreamerConfig{},
+        sink,
+        x::breaker::Config{.base_interval = x::telem::MICROSECOND * 10}
+    );
+    ASSERT_TRUE(control.start());
+    ASSERT_EVENTUALLY_TRUE(pipe.held() > 0);
+    control.stop();
+    ASSERT_NIL(sink->stop_err);
 }
 }
