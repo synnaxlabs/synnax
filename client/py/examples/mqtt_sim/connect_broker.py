@@ -10,8 +10,8 @@
 """
 This script registers an MQTT broker as a device in Synnax.
 
-MQTT tasks run on the driver inside the Core, so the device goes on the rack of that
-driver. If the broker is already registered, the script exits.
+MQTT tasks run on the Driver inside the Core, so the device goes on the rack of that
+Driver. If the broker is already registered, the script exits.
 
 Before running this example:
 1. Start the mock MQTT plant (or use your own broker):

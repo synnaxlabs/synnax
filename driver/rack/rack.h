@@ -324,7 +324,7 @@ struct Config {
         err = cfg.load_remote();
         if (err) return {cfg, err};
         LOG(INFO) << x::log::BLUE() << "successfully reached cluster at "
-                  << cfg.connection.address() << ". Continuing with driver startup"
+                  << cfg.connection.address() << ". Continuing with Driver startup"
                   << x::log::RESET();
         LOG(INFO) << "remote info" << "\n"
                   << x::log::SHALE() << "  rack: " << x::log::RESET() << cfg.rack.name
