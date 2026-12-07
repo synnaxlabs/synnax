@@ -787,18 +787,20 @@ TEST(WriterTest, OpensWhileChannelsCannotBeRetrieved) {
     auto bus = std::make_shared<Bus>();
     auto sub = bus->subscribe({2});
     auto retrieves = std::make_shared<std::atomic<int>>(0);
-    const RetrieveChannels retrieve =
-        [retrieves](const std::vector<synnax::channel::Key> &) {
-            if (retrieves->fetch_add(1) < 3)
-                return std::pair{
-                    std::vector<synnax::channel::Channel>{},
-                    x::errors::Error(freighter::UNREACHABLE)
-                };
-            std::vector<synnax::channel::Channel> channels(1);
-            channels[0].key = 2;
-            channels[0].index = 1;
-            return std::pair{channels, x::errors::NIL};
-        };
+    const RetrieveChannels retrieve = [retrieves](
+                                          const std::vector<synnax::channel::Key> &,
+                                          const std::shared_ptr<freighter::Canceler> &
+                                      ) {
+        if (retrieves->fetch_add(1) < 3)
+            return std::pair{
+                std::vector<synnax::channel::Channel>{},
+                x::errors::Error(freighter::UNREACHABLE)
+            };
+        std::vector<synnax::channel::Channel> channels(1);
+        channels[0].key = 2;
+        channels[0].index = 1;
+        return std::pair{channels, x::errors::NIL};
+    };
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(
         mock_factory,
