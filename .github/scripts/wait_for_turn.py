@@ -32,11 +32,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-# Must match the job names in ci.yaml and test.integration.yaml.
+# Must match the job names in ci.yaml and test.integration.yaml. A group ahead can run
+# a ci.yaml from before the integration job had a name, so its id names the job there.
 CI = "CI"
-INTEGRATION = "integration"
-GATE = "integration / Wait for turn"
-TEST_BOT_JOBS = "integration / Test (ubuntu) / "
+INTEGRATION = ("Integration", "integration")
+GATE = " / Wait for turn"
+TEST_BOT_JOBS = " / Test (ubuntu) / "
 POLL_SECONDS = 30
 MAX_BACKOFF_SECONDS = 300
 REQUEST_TIMEOUT_SECONDS = 30
@@ -154,17 +155,22 @@ class GitHub:
             page += 1
 
 
+def _integration(jobs: dict[str, dict[str, Any]], suffix: str = "") -> dict[str, Any]:
+    """The job of the integration suite whose name ends in suffix, or an empty dict."""
+    return next((jobs[n + suffix] for n in INTEGRATION if n + suffix in jobs), {})
+
+
 def through(jobs: dict[str, dict[str, Any]]) -> bool:
     """True when a group that runs the integration suite queued its test bot jobs or
     never will. A gate that failed or was cancelled counts, because a failed group
     stays in the queue until GitHub removes it."""
-    gate = jobs.get(GATE, {})
+    gate = _integration(jobs, GATE)
     if gate.get("status") != "completed":
         return False
     if gate.get("conclusion") != "success":
         return True
     return any(
-        name.startswith(TEST_BOT_JOBS)
+        name.startswith(tuple(n + TEST_BOT_JOBS for n in INTEGRATION))
         and job["status"] in ("queued", "in_progress", "completed")
         for name, job in jobs.items()
     )
@@ -189,7 +195,7 @@ def ready(github: GitHub, *, sha: str, slots: int) -> bool:
         return True
     for ahead in reversed(shas[: rank - 1]):
         jobs = github.jobs(ahead)
-        if jobs.get(INTEGRATION, {}).get("status") != "completed":
+        if _integration(jobs).get("status") != "completed":
             return through(jobs)
     return True
 
