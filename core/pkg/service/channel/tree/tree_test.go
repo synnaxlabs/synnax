@@ -517,6 +517,31 @@ var _ = Describe("Service", Ordered, func() {
 					Expect(ungrouped.Token).ToNot(Equal(deleted.Token))
 				},
 			)
+
+			It("Should move the members of a stored folder cycle to the top", func(
+				ctx SpecContext,
+			) {
+				// A v0.62 Core moved a folder with no check of its own chain.
+				first, second := createFolder(ctx, nil), createFolder(ctx, nil)
+				first.Parent = new(second.ResourceID())
+				second.Parent = new(first.ResourceID())
+				w := gorp.WrapWriter[group.Key, group.Group](db)
+				Expect(w.Set(ctx, first, second)).To(Succeed())
+				DeferCleanup(func(ctx SpecContext) {
+					Expect(w.Delete(ctx, first.Key, second.Key)).To(Succeed())
+				})
+				done := make(chan error, 1)
+				go func() {
+					_, err := svc.PlanUngroup(
+						ctx,
+						db,
+						[]group.Key{first.Key, second.Key},
+						nil,
+					)
+					done <- err
+				}()
+				Eventually(done).WithTimeout(time.Second).Should(Receive(Succeed()))
+			})
 		})
 
 		Describe("ApplyUngroup", func() {

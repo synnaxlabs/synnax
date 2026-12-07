@@ -540,6 +540,8 @@ class Controller:
             """) from None
 
     def __getattr__(self, item: str) -> np.number | int | float:
+        if item.startswith("_"):
+            raise AttributeError(item)
         return self[item]
 
     def __enter__(self) -> Controller:

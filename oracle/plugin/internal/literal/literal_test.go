@@ -27,3 +27,19 @@ var _ = Describe("Float", func() {
 		Entry("a long fraction", 0.1234567, "0.1234567"),
 	)
 })
+
+var _ = Describe("CppString", func() {
+	DescribeTable("Should render a C++ literal that holds the string",
+		func(s, expected string) {
+			Expect(literal.CppString(s)).To(Equal(expected))
+		},
+		Entry("plain text", "task", `"task"`),
+		Entry("named escapes", "a\tb\"c\\d", `"a\tb\"c\\d"`),
+		Entry("a hex escape before a hex digit", "\x01F", `"\x01""F"`),
+		Entry("a hex escape before other text", "\x01z", `"\x01z"`),
+		Entry("a hex escape at the end", "a\x01", `"a\x01"`),
+		Entry("two hex escapes in a row", "\x01\x02", `"\x01\x02"`),
+		Entry("an escaped backslash before an x", "\\x01F", `"\\x01F"`),
+		Entry("a unicode escape", "\u0085F", `"\u0085F"`),
+	)
+})

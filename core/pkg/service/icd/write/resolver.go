@@ -114,19 +114,24 @@ func (r Resolver) NewChecker(
 	return c, nil
 }
 
-// Check builds the encoder of each of writes from its ICD, from icds or else retrieved
-// through snap, and the data types of the channels that the lookup finds. enumerations
-// holds the enumerations that a write has yet to create, as in NewChecker. It skips a
-// write whose ICD does not exist, which the reference check of the write reports. It
-// also skips a write with no bindings of a message with no fields, so a draft of it
-// saves, and CheckBound reports it. It returns the validation error of the first write
-// that does not build, at the path of its message.
+// Check checks the encoder of each of writes, built from its ICD, from icds or else
+// retrieved through snap, and the data types of the channels that the lookup finds.
+// enumerations holds the enumerations that a write has yet to create, as in NewChecker.
+// It skips a write whose ICD does not exist, which the reference check of the write
+// reports. It also skips a write with no bindings of a message with no fields, so a
+// draft of it saves, and CheckBound reports it. It checks each write fully, and returns
+// the first validation error that keep, when not nil, does not go on past. Each error
+// is at the path of the value that the user changes to fix it: the binding of a field,
+// the key of a field under the bindings when no binding names it, or the message key
+// for an error of the ICD alone. The error of a message that its ICD lacks names the
+// write.
 func (r Resolver) Check(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	writes []Write,
 	icds map[icd.Key]icd.ICD,
 	enumerations []enumeration.Enumeration,
+	keep func(err error) bool,
 ) error {
 	c, err := r.NewChecker(ctx, snap, writes, nil, icds, enumerations)
 	if err != nil {
@@ -141,16 +146,8 @@ func (r Resolver) Check(
 		if !ok || unfilled(ic, w.Message) {
 			continue
 		}
-		path := slices.Concat(w.Path, []string{"message"})
-		if _, ok = ic.Message(w.Message.Message); !ok {
-			err = noMessage(ic)
-			if w.Name != "" {
-				err = errors.Wrap(err, w.Name)
-			}
-			return validate.PathedError(err, path...)
-		}
-		if _, err = newEncoder(w.Message, ic, dataTypes, c.enumerations); err != nil {
-			return validate.PathedError(err, path...)
+		if err = check(w, ic, dataTypes, c.enumerations, keep); err != nil {
+			return err
 		}
 	}
 	return nil

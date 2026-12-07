@@ -19,10 +19,9 @@ from alamos.noop import Noop, noop as noopd
 
 class Logger:
     """
-    Logger wraps Python's logging implementation to provide an opinionated formatter and
-    no-op logging functionality. A child logger adds the key and path of its
-    instrumentation to the extra fields of each record, so a formatter can show them
-    with %(key)s and %(path)s.
+    Logger wraps Python's logging implementation to provide no-op logging functionality.
+    A child logger adds the key and path of its instrumentation to the extra fields of
+    each record, so a formatter can show them with %(key)s and %(path)s.
     """
 
     noop: bool = True

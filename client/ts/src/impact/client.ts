@@ -62,7 +62,10 @@ export interface ClientConfig {
   unaryNoRetry: UnaryClient;
 }
 
-/** Lists every record that a delete of records touches, and carries the delete out. */
+/**
+ * Lists every record that a change to records touches, such as a delete, a move, or a
+ * rename, and carries the change out.
+ */
 export class Client {
   private readonly unary: UnaryClient;
   private readonly unaryNoRetry: UnaryClient;

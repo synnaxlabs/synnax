@@ -157,7 +157,6 @@ const Form: FC = () => {
 
 const WRITE_INDEX_OPTIONS = {
   indexProperty: "writeStateIndex" as const,
-  bindingsProperty: "writeBindings" as const,
   nameSuffix: "_state_time" as const,
 };
 

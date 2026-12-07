@@ -670,7 +670,7 @@ var _ = Describe("Service", func() {
 		Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 		file := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "API token"},
-			FileName: "token",
+			Filename: "token",
 			Rack:     other.Key,
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &file, nil)).To(Succeed())

@@ -15,7 +15,6 @@ import (
 	"bytes"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/samber/lo"
@@ -31,6 +30,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/enum"
 	"github.com/synnaxlabs/oracle/plugin/internal/arrays"
+	"github.com/synnaxlabs/oracle/plugin/internal/literal"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/plugin/pb/instance"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
@@ -1773,7 +1773,7 @@ func narrowMapKey(backward, keyType string) string {
 func checkMapKey(backward string, members []string) string {
 	quoted := make([]string, len(members))
 	for i, m := range members {
-		quoted[i] = strconv.Quote(m)
+		quoted[i] = literal.CppString(m)
 	}
 	check := fmt.Sprintf(`
         if (auto key_err = x::pb::member(k, {%s}); key_err) return {{}, key_err};`,

@@ -317,6 +317,30 @@ describe("resolvePath", () => {
     expect(deep.resolvePath("a.0.b.0.c", obj)).toEqual("a.x.b.y.c");
   });
 
+  it("should keep an index when the entry key is a number", () => {
+    const obj = {
+      a: [
+        { key: 7, b: 1 },
+        { key: 3, b: 2 },
+      ],
+    };
+    const path = deep.resolvePath("a.1.b", obj);
+    expect(path).toEqual("a.1.b");
+    expect(deep.get(obj, path)).toEqual(2);
+  });
+
+  it("should keep an index when the entry key names another entry", () => {
+    const obj = {
+      a: [
+        { key: "1", b: 1 },
+        { key: "0", b: 2 },
+      ],
+    };
+    const path = deep.resolvePath("a.0.b", obj);
+    expect(path).toEqual("a.0.b");
+    expect(deep.get(obj, path)).toEqual(1);
+  });
+
   it("should keep the parts past where the path leaves the object", () => {
     const obj = { a: [{ key: "x" }] };
     expect(deep.resolvePath("a.0.missing.deeper", obj)).toEqual("a.x.missing.deeper");

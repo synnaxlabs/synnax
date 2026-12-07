@@ -42,7 +42,9 @@ class Harness:
             "GITHUB_REPOSITORY": "synnaxlabs/synnax",
         }
 
-    def group(self, workflows: list[str], *, restricted: bool = True) -> None:
+    def group(
+        self, workflows: list[str], *, restricted: bool = True, repositories: int = 1
+    ) -> None:
         self.gh.serve(
             "api orgs/synnaxlabs/actions/runner-groups/5",
             {
@@ -53,6 +55,10 @@ class Harness:
                 "restricted_to_workflows": restricted,
                 "selected_workflows": workflows,
             },
+        )
+        self.gh.serve(
+            "api orgs/synnaxlabs/actions/runner-groups/5/repositories",
+            {"total_count": repositories},
         )
 
     def branches(self, *names: str) -> None:
@@ -83,7 +89,8 @@ class Harness:
         assert body["restricted_to_workflows"] is True
         # GitHub's schema requires the name and defaults the settings left out.
         assert body["name"] == "agent-runners"
-        assert body["visibility"] == "selected"
+        # A visibility in the update clears the group's repositories.
+        assert "visibility" not in body
         assert body["allows_public_repositories"] is True
         workflows: list[str] = body["selected_workflows"]
         return workflows
@@ -104,6 +111,14 @@ class TestSyncRunnerGroup:
         assert result.returncode == 0, result.stderr
         assert harness.patched() == sorted(MAIN + entries("release/0.62"))
         assert f"added {WORKFLOWS}/agent.yaml@refs/heads/release/0.62" in result.stdout
+
+    def test_fails_when_the_group_has_no_repositories(self, harness: Harness) -> None:
+        harness.group(MAIN + entries("release/0.62"), repositories=0)
+        harness.branches("release/0.62")
+        result = harness.run()
+        assert result.returncode != 0
+        assert "runner group 5 has no repositories" in result.stderr
+        assert harness.patched() is None
 
     def test_removes_the_entries_of_a_deleted_release_branch(
         self, harness: Harness

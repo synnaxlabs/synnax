@@ -8,10 +8,11 @@
 // included in the file licenses/APL.txt.
 
 import { Device } from "@/feature/serial/device";
+import { Bus } from "@/platform/bus";
 
 /** What the bus task forms need from the serial device module. */
 export const DEVICE = {
-  SCHEMAS: Device.SCHEMAS,
+  channels: Bus.createDeviceChannels(Device.SCHEMAS),
   use: Device.use,
   useConnectModal: Device.useConnectModal,
   useNoneSelected: Device.useNoneSelected,

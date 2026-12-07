@@ -110,6 +110,12 @@ class TestWriter:
                 }
             )
             w.commit()
+        frame = client.read(sy.TimeRange.MAX, [idx_ch.key, data_ch.key])
+        assert list(frame[idx_ch.key]) == [
+            1 * sy.TimeSpan.SECOND,
+            2 * sy.TimeSpan.SECOND,
+        ]
+        assert list(frame[data_ch.key]) == [123.4, 123.5]
 
     def test_write_without_start(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
@@ -155,6 +161,7 @@ class TestWriter:
                 )
             )
             w.commit()
+        assert list(client.read(sy.TimeRange.MAX, data_ch.key)) == [253.2, 253.3]
 
     def test_write_by_name_sends_no_retrieves(
         self, counted_client: tuple[sy.Synnax, RetrieveCounter]
@@ -736,6 +743,146 @@ class TestWriter:
         """Should write and read persisted string data"""
         f = _write_variable(client, sy.DataType.STRING, ["hello", "world"])
         assert list(f) == ["hello", "world"]
+
+    def test_write_data_frame_text_and_nullable_columns(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should write a DataFrame whose columns pandas holds as text and as nullable
+        integers to channels of those types"""
+        idx = client.channels.create(
+            name=random_name(),
+            is_index=True,
+            data_type=sy.DataType.TIMESTAMP,
+        )
+        text = client.channels.create(
+            name=random_name(), index=idx.key, data_type=sy.DataType.STRING
+        )
+        ints = client.channels.create(
+            name=random_name(), index=idx.key, data_type=sy.DataType.INT64
+        )
+        df = pd.DataFrame(
+            {
+                idx.name: seconds_linspace(1, count=2),
+                text.name: pd.Series(["hello", "world"], dtype="string"),
+                ints.name: pd.Series([1, 2], dtype="Int64"),
+            }
+        )
+        client.write(1 * sy.TimeSpan.SECOND, df)
+        f = client.read(sy.TimeRange.MAX, [text.key, ints.key])
+        assert list(f[text.key]) == ["hello", "world"]
+        assert list(f[ints.key]) == [1, 2]
+
+    @pytest.mark.parametrize("dtype", ["str", "string", "object"])
+    def test_write_frame_of_data_frame_text_and_nullable_columns(
+        self, client: sy.Synnax, dtype: str
+    ) -> None:
+        """Should write a Frame built from a DataFrame with text, nullable integer,
+        and JSON-bound text columns through a writer and client.write"""
+        idx = client.channels.create(
+            name=random_name(), is_index=True, data_type=sy.DataType.TIMESTAMP
+        )
+        text, ints, js = (
+            client.channels.create(name=random_name(), index=idx.key, data_type=dt)
+            for dt in (sy.DataType.STRING, sy.DataType.INT64, sy.DataType.JSON)
+        )
+
+        def frame(start: int) -> sy.Frame:
+            df = pd.DataFrame(
+                {
+                    idx.name: seconds_linspace(start, count=2),
+                    text.name: pd.Series(["hello", "world"], dtype=dtype),
+                    ints.name: pd.Series([1, 2], dtype="Int64"),
+                    js.name: pd.Series(["a", "b"], dtype=dtype),
+                }
+            )
+            return sy.Frame(df)
+
+        with client.open_writer(
+            start=1 * sy.TimeSpan.SECOND,
+            channels=[idx.key, text.key, ints.key, js.key],
+            suppress_warnings=True,
+        ) as w:
+            w.write(frame(1))
+            w.commit()
+        client.write(3 * sy.TimeSpan.SECOND, frame(3))
+        f = client.read(sy.TimeRange.MAX, [text.key, ints.key, js.key])
+        assert list(f[text.key]) == ["hello", "world"] * 2
+        assert list(f[ints.key]) == [1, 2] * 2
+        assert list(f[js.key]) == ["a", "b"] * 2
+
+    @pytest.mark.parametrize("how", ["data_frame", "frame_of_df", "frame_of_dict"])
+    def test_write_back_json_channels_read_to_data_frame(
+        self, client: sy.Synnax, how: str
+    ) -> None:
+        """Should write back a DataFrame read from JSON channels whose samples are
+        arrays, numbers, nulls, or a mix of objects and strings, as a DataFrame, a
+        Frame of it, or a Frame of NumPy arrays. A Frame has no channel types, so it
+        cannot tell a null among scalars from a missing value."""
+        samples: list[list[Any]] = [
+            [[1, 2], [3], []],
+            [1, 2, 3],
+            [{"a": 1}, "b", 2],
+            [{"a": 1}, None, [3]],
+        ]
+        if how == "data_frame":
+            samples += [[1, None, 2.5], ["a", None, "b"]]
+
+        def create() -> tuple[sy.Channel, list[sy.Channel]]:
+            idx = client.channels.create(
+                name=random_name(), is_index=True, data_type=sy.DataType.TIMESTAMP
+            )
+            return idx, [
+                client.channels.create(
+                    name=random_name(), index=idx.key, data_type=sy.DataType.JSON
+                )
+                for _ in samples
+            ]
+
+        src_idx, src = create()
+        dst_idx, dst = create()
+        data: dict[sy.channel.Key, CrudeSeries] = {
+            src_idx.key: seconds_linspace(1, count=3)
+        }
+        data.update({ch.key: s for ch, s in zip(src, samples, strict=True)})
+        client.write(1 * sy.TimeSpan.SECOND, data)
+        read = client.read(sy.TimeRange.MAX, [src_idx.key, *(c.key for c in src)])
+        pairs = zip([src_idx, *src], [dst_idx, *dst], strict=True)
+        names = {a.name: b.name for a, b in pairs}
+        df = read.to_df().reset_index().rename(columns=names)
+        written: pd.DataFrame | sy.Frame = df
+        if how == "frame_of_df":
+            written = sy.Frame(df)
+        elif how == "frame_of_dict":
+            cols: dict[sy.channel.Key, pd.Series | np.ndarray] = {
+                dst_idx.key: df[dst_idx.name]
+            }
+            cols.update({ch.key: df[ch.name].to_numpy() for ch in dst})
+            written = sy.Frame(cols)
+        client.write(1 * sy.TimeSpan.SECOND, written)
+        f = client.read(sy.TimeRange.MAX, [c.key for c in dst])
+        for ch, s in zip(dst, samples, strict=True):
+            assert list(f[ch.key]) == s
+
+    @pytest.mark.parametrize(
+        "values", [[[1, 2], [3]], [[1, 2], None], [{"a": 1}, None]]
+    )
+    def test_write_json_arrays_to_single_key(
+        self, client: sy.Synnax, values: list[CrudeSeries]
+    ) -> None:
+        """Should write a list of lists or of JSON nulls for one JSON channel as its
+        samples"""
+        idx = client.channels.create(
+            name=random_name(), is_index=True, data_type=sy.DataType.TIMESTAMP
+        )
+        js = client.channels.create(
+            name=random_name(), index=idx.key, data_type=sy.DataType.JSON
+        )
+        with client.open_writer(
+            start=sy.TimeStamp.now(), channels=[js.key], auto_index=True
+        ) as w:
+            w.write(js.key, values)
+            w.commit()
+        assert list(client.read(sy.TimeRange.MAX, js.key)) == values
 
     def test_write_json_channel(self, client: sy.Synnax) -> None:
         """Should write and read persisted JSON data"""

@@ -385,12 +385,16 @@ func (e *crashEngine) Commit(
 	return crash.Durable, e.removed(cesium.ChannelKey(scratch.Key()))
 }
 
+// removalTimeout bounds the wait of removed. Under the race detector on a loaded CI
+// runner, a removal can take more than a second.
+const removalTimeout = 30 * time.Second
+
 // removed waits until Cesium removed the directory of each of keys and cleared their
 // intents, so the removals add their events before the next commit. A delete through
 // the channel service reaches Cesium on its drops routine after the commit, and the
 // directory stays until then.
 func (e *crashEngine) removed(keys ...cesium.ChannelKey) error {
-	for range 1000 {
+	for deadline := time.Now().Add(removalTimeout); time.Now().Before(deadline); {
 		infos, err := e.ts.List("")
 		if err != nil {
 			return err

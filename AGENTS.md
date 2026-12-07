@@ -468,10 +468,6 @@ replace them in that maintainer's own sessions; they stay as written for everyon
   Auto-merge skips every PR in a stack, so queue each `review/bot` PR with
   `gh stack merge <pr>` once it passes the gate.
 
-<!-- R-4610c7 inherited patrick -->
-
-- Unfinished work SHOULD merge hidden behind a flag in `console/src/flags/flags.ts`.
-
 <!-- R-6db601 inherited patrick -->
 
 - Mechanical changes SHOULD ship alone. A refactor SHOULD land before the fix that

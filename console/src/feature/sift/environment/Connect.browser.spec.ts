@@ -161,7 +161,7 @@ describe("Sift.Environment.useConnectModal", () => {
     );
     await screen.findByDisplayValue(env.name);
     fireEvent.click(await findDialogTriggerByText(rack.name));
-    fireEvent.click(await findOption("driver", other.name));
+    fireEvent.click(await findOption("Driver", other.name));
     pressSubmit();
     await waitFor(async () =>
       expect(await client.sift.environments.retrieve({ key: env.key })).toMatchObject({

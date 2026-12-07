@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package impact serves the plan and apply routes of the delete of records.
+// Package impact serves the plan and apply routes of a change to records, such as a
+// delete, a move, or a rename.
 package impact
 
 import (

@@ -81,6 +81,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/secret"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/status"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/task"
+	grpctcpserver "github.com/synnaxlabs/synnax/pkg/transport/grpc/tcp/server"
 )
 
 // Bind constructs the gRPC transport for every API service, binds the API layer's
@@ -114,6 +115,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		opcuaserver.New(&t, errs),
 		grpchttpserver.New(&t, errs),
 		grpcmodbusserver.New(&t, errs),
+		grpctcpserver.New(&t, errs),
 		secret.New(&t, errs),
 		certificate.New(&t, errs),
 		grpcicd.New(&t, errs),
@@ -239,14 +241,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.MQTTBrokerDelete = noop.UnaryServer[mqttbroker.DeleteRequest, struct{}]{}
 
 	// TCP SERVER
-	t.TCPServerCreate = noop.UnaryServer[
-		apitcpserver.CreateRequest,
-		apitcpserver.CreateResponse,
-	]{}
-	t.TCPServerRetrieve = noop.UnaryServer[
-		apitcpserver.RetrieveRequest,
-		apitcpserver.RetrieveResponse,
-	]{}
 	t.TCPServerDispatch = noop.UnaryServer[apitcpserver.DispatchRequest, struct{}]{}
 	t.TCPServerDelete = noop.UnaryServer[apitcpserver.DeleteRequest, struct{}]{}
 

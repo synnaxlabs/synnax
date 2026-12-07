@@ -120,10 +120,9 @@ const PREFERENCES: position.LocationPreference[] = [
  *
  * @returns visible - Whether the menu is visible.
  * @returns close - A function to close the menu.
- * @returns open - A function to open the menu. The function accepts an XY coordinate
- * and an optional set of keys to set as the selected menu items. These keys override
- * the default behavior of the menu, which the documentation for
- * {@link Menu.ContextMenu} explains.
+ * @returns open - A function to open the menu at a point or at a contextmenu event. For
+ * an event, the menu reads its keys from the right-clicked target, as the
+ * documentation for {@link Menu.ContextMenu} explains.
  */
 export const useContextMenu = (): UseContextMenuReturn => {
   const menuRef = useRef<HTMLDivElement | null>(null);

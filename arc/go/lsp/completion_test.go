@@ -10,10 +10,13 @@
 package lsp_test
 
 import (
+	"fmt"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc/lsp"
 	. "github.com/synnaxlabs/arc/lsp/testutil"
+	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
@@ -56,6 +59,25 @@ var _ = Describe("Completion", func() {
 	})
 
 	Describe("Context-Aware Completion", func() {
+		It(
+			"should offer only types that parse in a type annotation",
+			func(ctx SpecContext) {
+				OpenArcDocument(server, ctx, docURI, "func foo(x ")
+				completions := Completion(server, ctx, docURI, 0, 11)
+				Expect(
+					HasCompletion(completions.Items, "str"),
+				).To(BeTrue(), "should offer str")
+				for _, item := range completions.Items {
+					typ := item.Label
+					if typ == "chan" || typ == "series" {
+						typ += " f64"
+					}
+					_, diag := parser.Parse(fmt.Sprintf("func foo(x %s) {}", typ))
+					Expect(diag).ToNot(HaveOccurred(), "%q does not parse", item.Label)
+				}
+			},
+		)
+
 		It(
 			"should return empty completions in single-line comment",
 			func(ctx SpecContext) {
@@ -765,6 +787,28 @@ var _ = Describe("Completion", func() {
 				HasCompletion(completions.Items, "timeout"),
 			).To(BeFalse(), "Should NOT suggest 'timeout' not matching prefix 'th'")
 		})
+
+		It(
+			"should suggest the parameters of a built-in func that a channel shares a "+
+				"name with",
+			func(ctx SpecContext) {
+				server = MustSucceed(lsp.New(lsp.Config{
+					NewRoot: func() *symbol.Symbol {
+						return NewRoot(StaticResolver{{
+							Name: "stable_for",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F64()),
+							ID:   44,
+						}})
+					},
+				}))
+				server.SetClient(&MockClient{})
+				OpenArcDocument(server, ctx, docURI, "stable_for()")
+				completions := Completion(server, ctx, docURI, 0, 11)
+				Expect(completions).ToNot(BeNil())
+				Expect(HasCompletion(completions.Items, "duration")).To(BeTrue())
+			},
+		)
 
 		It("should show type details for input parameters", func(ctx SpecContext) {
 			content := "myTask()"

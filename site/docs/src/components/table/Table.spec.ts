@@ -149,6 +149,16 @@ describe("Table", () => {
       expect(columns[1].map(rawText)).toEqual(["", ""]);
     });
 
+    it("should keep a cell that names an Object method as text", async () => {
+      const { columns } = await render(
+        ["Name", "Method"],
+        ["a", "<code>constructor</code>"],
+        ["b", "toString"],
+      );
+      expect(columns[1].map(mark)).toEqual([undefined, undefined]);
+      expect(columns[1].map(text)).toEqual(["constructor", "toString"]);
+    });
+
     it("should keep Yes and No as text in the first column", async () => {
       const { columns } = await render(["Name", "Value"], ["Yes", "a"], ["No", "b"]);
       expect(columns[0].map(mark)).toEqual([undefined, undefined]);

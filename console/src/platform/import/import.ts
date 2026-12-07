@@ -61,7 +61,7 @@ export const use = (): ((projectKey?: string) => void) => {
         importItem: async (file) =>
           await client.imex.import(await file.read(), {
             ...imex.JSON_OPTIONS,
-            fileName: file.name,
+            filename: file.name,
             parent: project.resourceID(activeProjectKeyAfter),
           }),
       });

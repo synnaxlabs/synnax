@@ -200,6 +200,6 @@ describe("Losing the session with the built-in key fetch in flight", () => {
   });
 
   it("should not report the fetch when it fails after a logout", async () => {
-    expect(await loseSession(async (client) => await client.auth.logout())).toEqual([]);
+    expect(await loseSession(async (client) => await client.auth.logOut())).toEqual([]);
   });
 });

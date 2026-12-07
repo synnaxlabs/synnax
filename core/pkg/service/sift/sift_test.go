@@ -114,7 +114,7 @@ var _ = Describe("APIKeyReference", func() {
 			GinkgoHelper()
 			s := secret.Secret{Variant: secret.FileSecret{
 				Base:     secret.Base{Name: "API key file"},
-				FileName: "sift.key",
+				Filename: "sift.key",
 				Rack:     r,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {

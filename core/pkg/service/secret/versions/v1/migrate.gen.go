@@ -29,8 +29,7 @@ func autoMigrateSecret(_ context.Context, old v0.Secret) (Secret, error) {
 		}}, nil
 	case v0.FileSecret:
 		return Secret{Variant: FileSecret{
-			Base:     variant.Base,
-			FileName: variant.FileName,
+			Base: variant.Base,
 		}}, nil
 	default:
 		return Secret{}, errors.Newf("unknown Secret variant %T", variant)

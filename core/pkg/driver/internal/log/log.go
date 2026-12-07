@@ -188,7 +188,7 @@ type forwarder struct {
 func (f *forwarder) forward(b []byte) {
 	if len(b) == 0 {
 		if f.crashLines == nil {
-			f.logger.Warn("received empty log line from driver")
+			f.logger.Warn("received empty log line from the Driver")
 		}
 		return
 	}

@@ -78,18 +78,15 @@ export const ChannelIcon = ({
   );
 };
 
-export interface TreeWarningProps {
+export interface TreeErrorProps {
   message: string;
   description: string;
 }
 
-/** Marks a tree item with a warning, which its tooltip explains. */
-export const TreeWarning = ({
-  message,
-  description,
-}: TreeWarningProps): ReactElement => (
-  <Message variant="warning" message={message} description={description}>
-    <Status.Indicator variant="warning" role="img" aria-label={message}>
+/** Marks a tree item with an error, which its tooltip explains. */
+export const TreeError = ({ message, description }: TreeErrorProps): ReactElement => (
+  <Message variant="error" message={message} description={description}>
+    <Status.Indicator variant="error" role="img" aria-label={message}>
       <Icon.Warning />
     </Status.Indicator>
   </Message>

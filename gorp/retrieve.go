@@ -188,16 +188,17 @@ func (r Retrieve[K, E]) runValidators(ctx Context, entries []E) error {
 	return nil
 }
 
-// Entries binds a slice that the Params will fill results into. Repeated calls to Entry
-// or Entries will override all previous calls to Entries or Entry.
+// Entries binds a slice that Exec fills with results. Repeated calls to Entry or
+// Entries will override all previous calls to Entries or Entry.
 func (r Retrieve[K, E]) Entries(entries *[]E) Retrieve[K, E] {
 	r.entries.bindMultiple(entries)
 	return r
 }
 
-// Entry binds the entry that the Params will fill results into. Repeated calls to Entry
-// or Entries will override all previous calls to Entries or Entry. If isMultiple
-// results are returned by the query, entry will be set to the last result.
+// Entry binds the entry that Exec fills with a result. Repeated calls to Entry or
+// Entries will override all previous calls to Entries or Entry. If the query matches
+// several entries, entry is set to the last one, or to the first one for a query with
+// OrderBy.
 func (r Retrieve[K, E]) Entry(entry *E) Retrieve[K, E] {
 	r.entries.bindSingle(entry)
 	return r

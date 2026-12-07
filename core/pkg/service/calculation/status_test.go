@@ -16,11 +16,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/telem"
 )
 
 var _ = Describe("Status", func() {
 	Describe("StatusFromError", func() {
 		It("Should build a status with the correct fields", func() {
+			before := telem.Now()
 			st := calculation.StatusFromError(
 				channel.Key(42),
 				"my_channel",
@@ -32,7 +34,8 @@ var _ = Describe("Status", func() {
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Message).To(Equal("Failed to compile calculation"))
 			Expect(st.Description).To(Equal("unexpected token"))
-			Expect(st.Time).ToNot(BeZero())
+			Expect(st.Time).To(BeNumerically(">=", before))
+			Expect(st.Time).To(BeNumerically("<=", telem.Now()))
 		})
 	})
 })

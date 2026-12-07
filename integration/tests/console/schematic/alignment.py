@@ -91,48 +91,24 @@ def assert_distribution(
     ]
 
     if distribution == "horizontal":
-        sorted_data = sorted(
-            zip(symbols, positions, strict=True), key=lambda x: box_left(x[1])
-        )
-        sorted_symbols = [item[0] for item in sorted_data]
-        sorted_positions = [item[1] for item in sorted_data]
-
-        gaps = []
-        for i in range(len(sorted_positions) - 1):
-            current_right = box_right(sorted_positions[i])
-            next_left = box_left(sorted_positions[i + 1])
-            gaps.append(next_left - current_right)
-
-        first_gap = gaps[0]
-        for i, gap in enumerate(gaps):
-            diff = abs(gap - first_gap)
-            assert diff <= tolerance, (
-                f"Horizontal gap {i} is not equal to first gap!\n"
-                f"Expected gap: {first_gap} (±{tolerance})\n"
-                f"Actual gap: {gap}\n"
-                f"Difference: {diff}\n"
-                f"Gap between '{sorted_symbols[i].label}' and "
-                f"'{sorted_symbols[i + 1].label}'"
-            )
-        return
-
+        start, end, axis = box_left, box_right, "Horizontal"
+    else:
+        start, end, axis = box_top, box_bottom, "Vertical"
     sorted_data = sorted(
-        zip(symbols, positions, strict=True), key=lambda x: box_top(x[1])
+        zip(symbols, positions, strict=True), key=lambda x: start(x[1])
     )
     sorted_symbols = [item[0] for item in sorted_data]
     sorted_positions = [item[1] for item in sorted_data]
-
-    gaps = []
-    for i in range(len(sorted_positions) - 1):
-        current_bottom = box_bottom(sorted_positions[i])
-        next_top = box_top(sorted_positions[i + 1])
-        gaps.append(next_top - current_bottom)
+    gaps = [
+        start(sorted_positions[i + 1]) - end(sorted_positions[i])
+        for i in range(len(sorted_positions) - 1)
+    ]
 
     first_gap = gaps[0]
     for i, gap in enumerate(gaps):
         diff = abs(gap - first_gap)
         assert diff <= tolerance, (
-            f"Vertical gap {i} is not equal to first gap!\n"
+            f"{axis} gap {i} is not equal to first gap!\n"
             f"Expected gap: {first_gap} (±{tolerance})\n"
             f"Actual gap: {gap}\n"
             f"Difference: {diff}\n"

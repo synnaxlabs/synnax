@@ -40,9 +40,9 @@ type Store interface {
 	// Type returns the task type whose records the store owns.
 	Type() string
 	// Prepare decodes data into the store's record type under key and validates it
-	// against snap, writing nothing. name is the name of the task that owns the
-	// record. It returns the record to write, or an error wrapping
-	// validate.ErrValidation when data does not decode or fails validation.
+	// against snap, writing nothing. name is the name of the task that owns the record.
+	// It returns the record to write, or an error wrapping validate.ErrValidation when
+	// data does not decode or fails validation.
 	Prepare(
 		ctx context.Context,
 		snap gorp.Snapshot,
@@ -50,12 +50,16 @@ type Store interface {
 		name string,
 		data msgpack.EncodedJSON,
 	) (Record, error)
-	// Edit applies the path actions at cursors to the record stored under key, then
-	// prepares the result as Prepare does. Each cursor is past the segment that names
-	// the config. Edit returns the record to write, and whether it differs from the
-	// result of the actions alone, such as by a filled default. It returns an error
-	// wrapping query.ErrNotFound when no record exists, or validate.ErrValidation when
-	// an action or the result is not valid.
+	// Edit applies the path actions at cursors to the record stored under key, removes
+	// each part that references a part of a record that no longer exists, as Detach
+	// does, then prepares the result as Prepare does. An error of a check against other
+	// records passes when the stored record had one at the same path, with the same
+	// value there, so an edit keeps a break that the record already had and refuses a
+	// new one. Each cursor is past the segment that names the config. Edit returns the
+	// record to write, and whether it differs from the result of the actions alone,
+	// such as by a filled default or a removed part. It returns an error wrapping
+	// query.ErrNotFound when no record exists, or validate.ErrValidation when an action
+	// or the result is not valid.
 	Edit(
 		ctx context.Context,
 		snap gorp.Snapshot,
@@ -189,7 +193,8 @@ type ServiceConfig[E gorp.Entry[uuid.UUID]] struct {
 	CheckReferences func(ctx context.Context, snap gorp.Snapshot, e *E) error
 	// DetachReferences removes from e each part that references a part of a record of
 	// HashedTables that no longer exists, read through snap. It reports whether it
-	// changed e.
+	// changed e. Edit runs it before ResolveEntry, so it must keep a reference to a
+	// record that ResolveEntry creates.
 	//
 	// [OPTIONAL] - nil when e references no part of a record.
 	DetachReferences func(ctx context.Context, snap gorp.Snapshot, e *E) (bool, error)
@@ -215,15 +220,17 @@ type ServiceConfig[E gorp.Entry[uuid.UUID]] struct {
 	Legacy *legacy.Rewrite
 	// ResolveEntry fills fields of a decoded entry from other resources, read through
 	// snap, before the entry is validated. name is the name of the task that owns the
-	// entry. It returns nil, or a write that Record.Write runs in its transaction
-	// before it stores the entry.
+	// entry, and stored is the entry that e replaces, or nil for a new entry. A check
+	// of e against other resources runs with the Keep that Ratchet returns for stored.
+	// It returns nil, or a write that Record.Write runs in its transaction before it
+	// stores the entry.
 	//
 	// [OPTIONAL] - nil when the entry depends on no other resource.
 	ResolveEntry func(
 		ctx context.Context,
 		snap gorp.Snapshot,
 		name string,
-		e *E,
+		stored, e *E,
 	) (func(context.Context, gorp.Tx) error, error)
 	// ReconcileEntry changes a normalized entry, such as to agree with other resources
 	// read through tx, so that a config from an older version or another Core passes
@@ -413,7 +420,7 @@ func (s *Service[E]) Prepare(
 			validate.ErrValidation, "decoding %s config: %s", s.cfg.Type, err,
 		)
 	}
-	return s.prepare(ctx, snap, key, name, &e)
+	return s.prepare(ctx, snap, key, name, nil, &e)
 }
 
 // Edit implements Store.
@@ -425,6 +432,10 @@ func (s *Service[E]) Edit(
 	cursors []patch.Cursor,
 ) (Record, bool, error) {
 	e, err := s.retrieve(ctx, snap, key)
+	if err != nil {
+		return Record{}, false, err
+	}
+	stored, err := s.retrieve(ctx, snap, key)
 	if err != nil {
 		return Record{}, false, err
 	}
@@ -443,7 +454,7 @@ func (s *Service[E]) Edit(
 	if e, err = redecode(e); err != nil {
 		return Record{}, false, err
 	}
-	rec, err := s.prepare(ctx, snap, key, name, &e)
+	rec, err := s.prepare(ctx, snap, key, name, &stored, &e)
 	if err != nil {
 		return Record{}, false, err
 	}
@@ -465,19 +476,29 @@ func redecode[E any](e E) (E, error) {
 	return out, nil
 }
 
-// prepare gives e key, resolves, and validates it.
+// prepare gives e key, then resolves and validates it. stored is the entry that e
+// replaces, or nil for a new entry. For a replacement, prepare first removes from
+// stored and e each part that references a part of a record that no longer exists, so
+// such a part is not a break that stored already had.
 func (s *Service[E]) prepare(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key uuid.UUID,
 	name string,
-	e *E,
+	stored, e *E,
 ) (Record, error) {
 	s.cfg.SetEntryKey(e, key)
+	if stored != nil && s.cfg.DetachReferences != nil {
+		for _, c := range []*E{stored, e} {
+			if _, err := s.cfg.DetachReferences(ctx, snap, c); err != nil {
+				return Record{}, err
+			}
+		}
+	}
 	var resolved func(context.Context, gorp.Tx) error
 	if s.cfg.ResolveEntry != nil {
 		var err error
-		if resolved, err = s.cfg.ResolveEntry(ctx, snap, name, e); err != nil {
+		if resolved, err = s.cfg.ResolveEntry(ctx, snap, name, stored, e); err != nil {
 			return Record{}, err
 		}
 	}

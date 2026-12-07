@@ -136,10 +136,10 @@ export interface AreaProps extends PropsWithChildren {
 
 /**
  * Provides the commands of its subtree while active is true and every area around it
- * is active. A key runs the command of the deepest active area that provides one for
- * it. At equal depth, the area mounted last wins. An overlay wins over the page and
- * over each overlay opened before it. Then an area that holds the focus wins over the
- * areas outside it.
+ * is active. A key runs the command of the active area that ranks highest among those
+ * that provide one for it. An overlay wins over the page and over each overlay opened
+ * before it. Under the same overlay, an area that holds the focus wins, then the
+ * deeper area, then the area mounted last.
  */
 export const Area = ({
   active,

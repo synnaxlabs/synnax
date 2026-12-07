@@ -14,10 +14,9 @@
 #include <condition_variable>
 #include <mutex>
 
-/// @brief shutdown implements a utility for listening to various shutdown signals
-/// in order to gracefully exit a program. By default, it listens to SIGINT, SIGTERM,
-/// and for the user to type STOP into stdin. These can be enabled or disabled as
-/// needed.
+/// @brief shutdown implements a utility for listening to various shutdown signals to
+/// gracefully exit a program. By default, it listens to SIGINT, SIGTERM, and for the
+/// user to type STOP into stdin. These can be enabled or disabled as needed.
 namespace x::shutdown {
 /// @brief internal namespace. do not use directly.
 namespace details {
