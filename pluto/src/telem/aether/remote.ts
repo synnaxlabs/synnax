@@ -445,7 +445,8 @@ export class ChannelData
       aggregation: this.aggregation(),
       sorted: time || ch.isIndex,
       edge: timestamps ? this.edge() : undefined,
-      stretches,
+      // A gap in a source that loads can hold samples not yet read.
+      stretches: status.variant === "success" ? stretches : undefined,
     };
   }
 

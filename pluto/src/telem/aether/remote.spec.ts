@@ -62,6 +62,29 @@ const newest = (core: SyntheticCore, key: channel.Key): Series =>
 
 const ns = (t: TimeStamp): number => Number(t.valueOf());
 
+// Returns the bridges that join the ops of a line of x and y, as [x1, y1, x2, y2].
+const bridgesOf = (x: telem.ChannelData, y: telem.ChannelData): number[][] => {
+  const { data, stretches } = y.value();
+  const ops = line.buildDrawOperations(
+    x.value().data[1],
+    data[1],
+    line.DEFAULT_OVERLAP_THRESHOLD,
+    stretches,
+  );
+  const v = Array.from(line.bridgeVertices(ops, scale.XY.IDENTITY));
+  return Array.from({ length: v.length / 4 }, (_, i) => v.slice(i * 4, i * 4 + 4));
+};
+
+// Returns the separate lines that x and y draw: their ops less the bridges that join
+// them.
+const linesOf = (x: telem.ChannelData, y: telem.ChannelData): number =>
+  line.buildDrawOperations(
+    x.value().data[1],
+    y.value().data[1],
+    line.DEFAULT_OVERLAP_THRESHOLD,
+    y.value().stretches,
+  ).length - bridgesOf(x, y).length;
+
 describe("remote", () => {
   const closers: Array<() => Promise<void> | void> = [];
   afterEach(async () => {
@@ -388,6 +411,40 @@ describe("remote", () => {
       props?: telem.ValueProps,
     ): Promise<void> =>
       await expect.poll(() => source.value(props).status.variant, POLL).toBe("success");
+
+    it("should not join a line across a span whose tiles have not loaded", async () => {
+      const home = new TimeRange(START, START.add(TimeSpan.hours(1)));
+      const core = createCore({ now: home.end });
+      const hole = new TimeRange(
+        START.add(TimeSpan.minutes(25)),
+        START.add(TimeSpan.minutes(35)),
+      );
+      const { promise: released, resolve: release } = Promise.withResolvers<void>();
+      const client = connect(core, {
+        readRemote: async (tr, keys, reduction) => {
+          if (tr.overlapsWith(hole)) await released;
+          return await core.readTimed(tr, keys, reduction);
+        },
+      });
+      const props = { channel: core.data[0].key, window: staticWindow(home) };
+      const x = create(client, { ...props, time: true });
+      const y = create(client, props);
+      // True when the source holds series before and after the hole, and none in it.
+      const around = (source: telem.ChannelData): boolean => {
+        const { series } = source.value().data[1];
+        const before = series.some((s) => s.timeRange.end.beforeEq(hole.start));
+        const after = series.some((s) => s.timeRange.start.afterEq(hole.end));
+        return before && after && !series.some((s) => s.timeRange.overlapsWith(hole));
+      };
+      await expect.poll(() => around(y) && around(x), POLL).toBe(true);
+      const across = bridgesOf(x, y).filter(
+        ([from, , to]) => from < ns(hole.start) && to > ns(hole.end),
+      );
+      expect(across).toEqual([]);
+      release();
+      await Promise.all([settle(x), settle(y)]);
+      expect(linesOf(x, y)).toBe(1);
+    });
 
     // Counts the reductions of every read the Core serves.
     const connectCounting = (core: SyntheticCore) => {
@@ -949,10 +1006,7 @@ describe("remote", () => {
       ): [telem.ChannelData, telem.ChannelData] => {
         const client = connect(core);
         const props = { channel: core.data[0].key, window: dynamicWindow(SPAN) };
-        return [
-          create(client, { ...props, time: true }),
-          create(client, props),
-        ];
+        return [create(client, { ...props, time: true }), create(client, props)];
       };
 
       it("should end its bounds at the newest stored sample as the clock moves", async () => {
@@ -1205,19 +1259,6 @@ describe("remote", () => {
           .toEqual(samples(0, sample(core.now())));
       },
     );
-
-    // Returns the separate lines that x and y draw: their ops less the bridges that
-    // join them.
-    const linesOf = (x: telem.ChannelData, y: telem.ChannelData): number => {
-      const { data, stretches } = y.value();
-      const ops = line.buildDrawOperations(
-        x.value().data[1],
-        data[1],
-        line.DEFAULT_OVERLAP_THRESHOLD,
-        stretches,
-      );
-      return ops.length - line.bridgeVertices(ops, scale.XY.IDENTITY).length / 4;
-    };
 
     it("should draw one line across a pause and two across a restart", async () => {
       const { core, client } = createLive();
