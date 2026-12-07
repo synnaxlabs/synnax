@@ -3298,9 +3298,10 @@ TEST(ArcTests, ReadsItsOwnFirstWrite) {
                 bus,
                 std::make_shared<control::States>(),
                 0,
-                [client](const std::vector<synnax::channel::Key> &keys) {
-                    return client->channels.retrieve(keys);
-                }
+                [client](
+                    const std::vector<synnax::channel::Key> &keys,
+                    const std::shared_ptr<freighter::Canceler> &canceler
+                ) { return client->channels.retrieve(keys, canceler); }
             ),
             std::make_shared<bypass::pipeline::StreamerFactory>(
                 mock_streamer,
@@ -4185,9 +4186,10 @@ void start(
                 std::make_shared<bypass::Bus>(),
                 r.states,
                 0,
-                [client = r.client](const std::vector<synnax::channel::Key> &keys) {
-                    return client->channels.retrieve(keys);
-                }
+                [client = r.client](
+                    const std::vector<synnax::channel::Key> &keys,
+                    const std::shared_ptr<freighter::Canceler> &canceler
+                ) { return client->channels.retrieve(keys, canceler); }
             ),
             pipeline::testutil::simple_streamer_factory(
                 {},

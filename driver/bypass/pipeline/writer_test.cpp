@@ -21,8 +21,10 @@
 namespace driver::bypass::pipeline {
 namespace {
 /// @brief returns channels with no index for the given keys.
-std::pair<std::vector<synnax::channel::Channel>, x::errors::Error>
-unindexed(const std::vector<synnax::channel::Key> &keys) {
+std::pair<std::vector<synnax::channel::Channel>, x::errors::Error> unindexed(
+    const std::vector<synnax::channel::Key> &keys,
+    const std::shared_ptr<freighter::Canceler> &
+) {
     std::vector<synnax::channel::Channel> channels(keys.size());
     for (size_t i = 0; i < keys.size(); i++)
         channels[i].key = keys[i];
@@ -591,7 +593,8 @@ TEST(WriterTest, SetAuthorityMatchingSizes) {
 TEST(WriterTest, StampsTheClockOfEachChannel) {
     auto bus = std::make_shared<Bus>();
     auto sub = bus->subscribe({1, 2, 3});
-    const RetrieveChannels retrieve = [](const std::vector<synnax::channel::Key> &) {
+    const RetrieveChannels retrieve = [](const std::vector<synnax::channel::Key> &,
+                                         const std::shared_ptr<freighter::Canceler> &) {
         std::vector<synnax::channel::Channel> channels(3);
         channels[0].key = 1;
         channels[0].is_index = true;
@@ -622,7 +625,8 @@ TEST(WriterTest, StampsTheClockOfEachChannel) {
 
 /// @brief it should fail to open a writer when its channels cannot be retrieved.
 TEST(WriterTest, FailsToOpenWhenChannelsCannotBeRetrieved) {
-    const RetrieveChannels retrieve = [](const std::vector<synnax::channel::Key> &) {
+    const RetrieveChannels retrieve = [](const std::vector<synnax::channel::Key> &,
+                                         const std::shared_ptr<freighter::Canceler> &) {
         return std::pair{
             std::vector<synnax::channel::Channel>{},
             x::errors::Error(x::errors::VALIDATION, "channel 1 not found")

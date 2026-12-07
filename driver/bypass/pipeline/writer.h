@@ -74,10 +74,12 @@ public:
     [[nodiscard]] x::errors::Error close() override { return this->server->close(); }
 };
 
-/// @brief returns the channels with the given keys.
+/// @brief returns the channels with the given keys. The canceler ends a retrieve that
+/// waits on the Core.
 using RetrieveChannels = std::function<
     std::pair<std::vector<synnax::channel::Channel>, x::errors::Error>(
-        const std::vector<synnax::channel::Key> &
+        const std::vector<synnax::channel::Key> &,
+        const std::shared_ptr<freighter::Canceler> &
     )>;
 
 /// @brief a WriterFactory that wraps writers with bus publish capability. Injects the
@@ -113,7 +115,7 @@ public:
     ) override {
         auto cfg = config;
         if (this->group != 0 && cfg.subject.group == 0) cfg.subject.group = this->group;
-        auto [channels, retrieve_err] = this->retrieve_channels(cfg.channels);
+        auto [channels, retrieve_err] = this->retrieve_channels(cfg.channels, canceler);
         if (retrieve_err) return {nullptr, retrieve_err};
         this->bus->register_channels(channels);
         auto [writer, err] = this->server->open_writer(cfg, canceler);
