@@ -13,7 +13,7 @@
 # workflow only at an exact ref, so a release branch the group does not list waits for a
 # runner forever. Lists the release workflows each release/* branch has, drops their
 # entries for deleted branches, and keeps all other entries. Fails when the group allows
-# every workflow.
+# every workflow, or when it has selected visibility and no repositories.
 # Usage: sync_runner_group.sh <group-id>
 
 set -euo pipefail
