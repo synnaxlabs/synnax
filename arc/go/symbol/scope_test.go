@@ -635,7 +635,7 @@ var _ = Describe("Scope", func() {
 				Expect(resolved.Internal).To(BeTrue())
 			},
 		)
-		Describe("ExcludeGlobals", func() {
+		Describe("ResolveCallee", func() {
 			// buildShadowedRoot returns a root whose global resolver holds a channel
 			// that has the name of an ambient function.
 			buildShadowedRoot := func() *symbol.Symbol {
@@ -667,37 +667,22 @@ var _ = Describe("Scope", func() {
 					root := buildShadowedRoot()
 					Expect(MustSucceed(root.Resolve(bCtx, "on")).Kind).
 						To(Equal(symbol.KindChannel))
-					Expect(
-						MustSucceed(
-							root.Resolve(bCtx, "on", symbol.ExcludeGlobals),
-						).Kind,
-					).To(Equal(symbol.KindFunction))
+					Expect(MustSucceed(root.ResolveCallee(bCtx, "on", "")).Kind).
+						To(Equal(symbol.KindFunction))
 				},
 			)
 
 			It(
-				"Should not find a name that only the global resolver holds",
+				"Should not find a callee that only the global resolver holds",
 				func(bCtx SpecContext) {
 					root := buildShadowedRoot()
-					_, err := root.Resolve(bCtx, "ch", symbol.ExcludeGlobals)
+					_, err := root.ResolveCallee(bCtx, "ch", "")
 					Expect(
 						MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](err)).Name,
 					).
 						To(Equal("ch"))
 				},
 			)
-
-			It("Should apply to the head of ResolveMember", func(bCtx SpecContext) {
-				root := buildShadowedRoot()
-				Expect(
-					MustSucceed(
-						root.ResolveMember(bCtx, "on", "", symbol.ExcludeGlobals),
-					).Kind,
-				).To(Equal(symbol.KindFunction))
-				_, err := root.ResolveMember(bCtx, "ch", "", symbol.ExcludeGlobals)
-				Expect(MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](err)).Name).
-					To(Equal("ch"))
-			})
 
 			It(
 				"Should walk a scope that SetLexicalResolver links and skip its channels",
@@ -708,12 +693,9 @@ var _ = Describe("Scope", func() {
 					}))
 					fn := symbol.NewRoot(nil, nil)
 					fn.SetLexicalResolver(enc)
-					Expect(
-						MustSucceed(
-							fn.Resolve(bCtx, "shared", symbol.ExcludeGlobals),
-						).Kind,
-					).To(Equal(symbol.KindVariable))
-					_, err := fn.Resolve(bCtx, "ch", symbol.ExcludeGlobals)
+					Expect(MustSucceed(fn.ResolveCallee(bCtx, "shared", "")).Kind).
+						To(Equal(symbol.KindVariable))
+					_, err := fn.ResolveCallee(bCtx, "ch", "")
 					Expect(
 						MustBeOk(errors.AsType[*symbol.UndefinedSymbolError](err)).Name,
 					).To(Equal("ch"))

@@ -651,10 +651,9 @@ func IncludeInternal(o *resolveOpts) { o.includeInternal = true }
 // reports unused imports must not, since it relies on the usage record.
 func WithoutUsageTracking(o *resolveOpts) { o.suppressUsage = true }
 
-// ExcludeGlobals causes Resolve to skip the global resolver, so it finds only the
-// symbols of the tree. A scope that SetLexicalResolver links stays in the walk. Use it
-// for a name that can never be a channel, such as a callee.
-func ExcludeGlobals(o *resolveOpts) { o.excludeGlobals = true }
+// withoutGlobals causes Resolve to skip the global resolver, so it finds only the
+// symbols of the tree. A scope that SetLexicalResolver links stays in the walk.
+func withoutGlobals(o *resolveOpts) { o.excludeGlobals = true }
 
 // Resolve looks up a single name using lexical scoping rules: children →
 // global resolver → parent. A KindModule or KindModuleAlias searches only its own
@@ -712,7 +711,7 @@ func (s *Symbol) ResolveCallee(
 	head, tail string,
 	options ...ResolveOption,
 ) (*Symbol, error) {
-	return s.ResolveMember(ctx, head, tail, append(options, ExcludeGlobals)...)
+	return s.ResolveMember(ctx, head, tail, append(options, withoutGlobals)...)
 }
 
 // resolve does the actual lexical walk. origin is the scope the caller
