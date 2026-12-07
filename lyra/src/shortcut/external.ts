@@ -12,6 +12,7 @@ export {
   type AreaProps,
   type Condition,
   useCommand,
+  type UseCommandOptions,
   useKeysActive,
 } from "@/shortcut/Area";
 export { type Binding, type Chord, eventChords, format, parse } from "@/shortcut/chord";

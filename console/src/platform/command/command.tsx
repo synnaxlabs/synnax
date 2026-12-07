@@ -221,7 +221,7 @@ export const create = ({
   const Active = (): null => {
     const handleSelect = useOnSelect();
     const handleKey = useKey();
-    Shortcut.useCommand(key, handleSelect, handleKey);
+    Shortcut.useCommand(key, handleSelect, { onKey: handleKey });
     return null;
   };
   const Visible = (): ReactElement | null => (useVisible() ? <Active /> : null);

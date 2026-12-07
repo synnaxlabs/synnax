@@ -11,7 +11,6 @@ import { schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Schematic as PSchematic } from "@synnaxlabs/pluto";
 
-import { Symbol } from "@/feature/schematic/symbol";
 import { Command } from "@/platform/command";
 import { Schematic } from "@/platform/schematic";
 
@@ -151,5 +150,4 @@ export const COMMANDS = [
   CreateCommand,
   ...Object.values(ARRANGE_COMMANDS),
   ...Object.values(PROPERTIES_COMMANDS),
-  ...Symbol.Edit.COMMANDS,
 ];

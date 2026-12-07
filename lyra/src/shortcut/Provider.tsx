@@ -91,6 +91,7 @@ interface Handler {
   order: number;
   run: RefObject<() => void>;
   onKey: RefObject<() => void>;
+  repeat: RefObject<boolean>;
 }
 
 const overlayOf = (node: Node | null): Node | null => {
@@ -203,7 +204,9 @@ export const CUT_COMMAND = "cut";
  */
 export const PASTE_COMMAND = "paste";
 
-/** The keys of Lyra's own commands, which {@link ProviderProps.bindings} can replace. */
+/**
+ * The keys of Lyra's own commands, which {@link ProviderProps.bindings} can replace.
+ */
 export const DEFAULT_BINDINGS = {
   [CANCEL_COMMAND]: ["Escape"],
   [SUBMIT_COMMAND]: ["Mod+Enter"],
@@ -302,8 +305,15 @@ export const Provider = ({
       name: { current: undefined },
     },
     next: () => ++order.current,
-    provide: (command, node, run, onKey) => {
-      const handler: Handler = { command, node, order: order.current++, run, onKey };
+    provide: (command, node, run, onKey, repeat) => {
+      const handler: Handler = {
+        command,
+        node,
+        order: order.current++,
+        run,
+        onKey,
+        repeat,
+      };
       handlers.current.set(command, [
         ...(handlers.current.get(command) ?? []),
         handler,
@@ -326,10 +336,15 @@ export const Provider = ({
     return best;
   };
 
+  // The handler the last press ran, which a repeat of the held key may run again.
+  const ran = useRef<Handler | null>(null);
+
   const runBinding = (binding: Binding): boolean => {
     const h = winner(parsed.byBinding.get(format(binding)) ?? [], true);
-    h?.onKey.current();
-    return h != null;
+    if (h == null) return false;
+    ran.current = h;
+    h.onKey.current();
+    return true;
   };
 
   const continues = (binding: Binding): boolean => {
@@ -374,9 +389,17 @@ export const Provider = ({
     return started != null;
   };
 
-  // A held key repeats. A repeat runs nothing, but it still blocks the default when the
-  // first press ran or started a binding, so the browser does not act on it.
+  // A held key repeats. A repeat runs the handler of the first press again only when
+  // that handler opts in and still wins its command. Otherwise it runs nothing, but it
+  // still blocks the default when the first press ran or started a binding, so the
+  // browser does not act on it.
   const claimed = useRef<Set<string>>(new Set());
+
+  const runAgain = (): void => {
+    const h = ran.current;
+    if (h?.repeat.current === true && winner([h.command], true) === h)
+      h.onKey.current();
+  };
 
   const handleKeyDown = (e: KeyboardEvent): void => {
     let chords = eventChords(e, os);
@@ -384,8 +407,11 @@ export const Provider = ({
     if (chords.length === 0) return;
     const texts = chords.map((c) => format([c]));
     let handled: boolean;
-    if (e.repeat) handled = texts.some((t) => claimed.current.has(t));
-    else {
+    if (e.repeat) {
+      handled = texts.some((t) => claimed.current.has(t));
+      if (handled) runAgain();
+    } else {
+      ran.current = null;
       handled = press(chords);
       claimed.current = new Set(handled ? texts : []);
     }

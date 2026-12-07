@@ -17,7 +17,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Theming as Base } from "@synnaxlabs/lyra/theming";
-import { Schematic, Theming } from "@synnaxlabs/pluto";
+import { Diagram, Schematic, Theming } from "@synnaxlabs/pluto";
 import { bounds, type color, deep, dimensions, type xy } from "@synnaxlabs/x";
 import {
   type CSSProperties,
@@ -27,7 +27,6 @@ import {
   useState,
 } from "react";
 
-import { ZOOM_COMMANDS } from "@/feature/schematic/symbol/edit/commands";
 import { FileDrop } from "@/feature/schematic/symbol/edit/FileDrop";
 import { HandleOverlay } from "@/feature/schematic/symbol/edit/Handles";
 import { useHitBoxes } from "@/feature/schematic/symbol/edit/useHitBoxes";
@@ -37,19 +36,19 @@ import { CSS } from "@/platform/css";
 const path = Schematic.Symbol.formPath;
 
 const ZOOM_OUT_TOOLTIP = (
-  <Shortcut.Text command={ZOOM_COMMANDS.out.key} level="small">
+  <Shortcut.Text command={Diagram.ZOOM_COMMANDS.out} level="small">
     Zoom out
   </Shortcut.Text>
 );
 
 const ZOOM_IN_TOOLTIP = (
-  <Shortcut.Text command={ZOOM_COMMANDS.in.key} level="small">
+  <Shortcut.Text command={Diagram.ZOOM_COMMANDS.in} level="small">
     Zoom in
   </Shortcut.Text>
 );
 
 const FIT_TOOLTIP = (
-  <Shortcut.Text command={ZOOM_COMMANDS.fit.key} level="small">
+  <Shortcut.Text command={Diagram.ZOOM_COMMANDS.fit} level="small">
     Fit drawing
   </Shortcut.Text>
 );
@@ -201,8 +200,8 @@ export const Preview = ({
   const [svg, setSVG] = useState<SVGSVGElement | null>(null);
   const form = Form.useContext();
 
-  // A held chord steps on an interval, so a change reads the live viewport from the
-  // form rather than the one captured when the hold started.
+  // A held key steps on each repeat, which can come before a render, so a change reads
+  // the live viewport from the form rather than the one of the last render.
   const setViewport = (change: (current: Viewport) => Partial<Viewport>) => {
     const current =
       form.get(path.data.previewViewport, { optional: true })?.value ??
@@ -460,12 +459,22 @@ export const Preview = ({
               >
                 {isDarkMode ? <Icon.DarkMode /> : <Icon.LightMode />}
               </Button.Button>
+              <Shortcut.Handler
+                command={Diagram.ZOOM_COMMANDS.out}
+                onRun={handleZoomOut}
+                repeat
+              />
+              <Shortcut.Handler
+                command={Diagram.ZOOM_COMMANDS.in}
+                onRun={handleZoomIn}
+                repeat
+              />
+              <Shortcut.Handler command={Diagram.ZOOM_COMMANDS.fit} onRun={handleFit} />
               <Flex.Box pack x>
                 <Button.Button
                   onClick={handleZoomOut}
                   size="small"
                   tooltip={ZOOM_OUT_TOOLTIP}
-                  command={ZOOM_COMMANDS.out.key}
                 >
                   <Icon.Subtract />
                 </Button.Button>
@@ -473,16 +482,10 @@ export const Preview = ({
                   onClick={handleZoomIn}
                   size="small"
                   tooltip={ZOOM_IN_TOOLTIP}
-                  command={ZOOM_COMMANDS.in.key}
                 >
                   <Icon.Add />
                 </Button.Button>
-                <Button.Button
-                  onClick={handleFit}
-                  size="small"
-                  tooltip={FIT_TOOLTIP}
-                  command={ZOOM_COMMANDS.fit.key}
-                >
+                <Button.Button onClick={handleFit} size="small" tooltip={FIT_TOOLTIP}>
                   <Icon.Expand />
                 </Button.Button>
               </Flex.Box>

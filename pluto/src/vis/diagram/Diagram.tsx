@@ -191,7 +191,9 @@ const ZOOM_DESCRIPTION: BaseViewport.GestureDescription = {
 const LEFT: BaseViewport.Gesture = { button: "left" };
 const MIDDLE: BaseViewport.Gesture = { button: "middle" };
 
-/** @returns the mouse gestures of a diagram with the gestures, as a person reads them. */
+/**
+ * @returns the mouse gestures of a diagram with the gestures, as a person reads them.
+ */
 export const describeGestures = ({
   gestures,
   editable,
@@ -325,6 +327,8 @@ export interface DiagramProps
 const FIT_VIEW_DEBOUNCE = TimeSpan.milliseconds(50);
 
 const ZOOMS = record.keys(ZOOM_COMMANDS);
+// A held key steps these zooms again on each repeat, as a held arrow key scrolls.
+const STEPPED_ZOOMS = new Set<View.ZoomCommand>(["in", "out"]);
 
 const NOOP = (): void => {};
 
@@ -745,6 +749,7 @@ export const create = ({
                 key={command}
                 command={ZOOM_COMMANDS[command]}
                 onRun={() => applyZoom(command)}
+                repeat={STEPPED_ZOOMS.has(command)}
               />
             ))}
             {editable && (

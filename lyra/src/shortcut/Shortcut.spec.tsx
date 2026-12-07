@@ -225,6 +225,60 @@ describe("Shortcut", () => {
       expect(press({ key: "o", code: "KeyO", ctrlKey: true, repeat: true })).toBe(true);
     });
 
+    describe("repeat", () => {
+      const HOLD: KeyboardEventInit = { key: "=", code: "Equal", ctrlKey: true };
+
+      const renderZoom = (repeat?: boolean) => {
+        const handler = vi.fn();
+        const Zoom = ({ shown }: { shown: boolean }): ReactElement => (
+          <Shortcut.Provider bindings={{ zoom: ["Mod+="] }} os="Windows">
+            {shown && (
+              <Shortcut.Handler command="zoom" onRun={handler} repeat={repeat} />
+            )}
+          </Shortcut.Provider>
+        );
+        const { rerender } = render(<Zoom shown />);
+        return { handler, hide: () => rerender(<Zoom shown={false} />) };
+      };
+
+      it("should run a handler that opts in again on each repeat of its key", () => {
+        const { handler } = renderZoom(true);
+        expect(press(HOLD)).toBe(false);
+        expect(press({ ...HOLD, repeat: true })).toBe(false);
+        expect(press({ ...HOLD, repeat: true })).toBe(false);
+        expect(handler).toHaveBeenCalledTimes(3);
+      });
+
+      it("should run a handler once on a held key by default", () => {
+        const { handler } = renderZoom();
+        press(HOLD);
+        expect(press({ ...HOLD, repeat: true })).toBe(false);
+        expect(handler).toHaveBeenCalledOnce();
+      });
+
+      it("should run nothing on a repeat once the handler is gone", () => {
+        const { handler, hide } = renderZoom(true);
+        press(HOLD);
+        hide();
+        press({ ...HOLD, repeat: true });
+        expect(handler).toHaveBeenCalledOnce();
+      });
+
+      it("should run nothing on a repeat of a chord that starts a sequence", () => {
+        const handler = vi.fn();
+        render(
+          <Shortcut.Provider bindings={{ save: ["Mod+K Mod+S"] }} os="Windows">
+            <Shortcut.Handler command="save" onRun={handler} repeat />
+          </Shortcut.Provider>,
+        );
+        press({ key: "k", code: "KeyK", ctrlKey: true });
+        expect(press({ key: "k", code: "KeyK", ctrlKey: true, repeat: true })).toBe(
+          false,
+        );
+        expect(handler).not.toHaveBeenCalled();
+      });
+    });
+
     it("should skip a character typed with AltGr", () => {
       const handler = bind({ select: ["Mod+Alt+Q"] });
       press({
@@ -982,7 +1036,7 @@ describe("Shortcut", () => {
       const handler = vi.fn();
       const onKey = vi.fn();
       const ProvidesOnKey = (): null => {
-        Shortcut.useCommand("palette.open", handler, onKey);
+        Shortcut.useCommand("palette.open", handler, { onKey });
         return null;
       };
       const { result } = renderHook(Shortcut.useContext, {
