@@ -159,7 +159,7 @@ var _ = Describe("Check: a write on a calculation with a hidden output", func() 
 
 	It("Should hide the output in any denial of a dispatch that changes what the "+
 		"calculation reads", func(ctx SpecContext) {
-		_, err := dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
+		Expect(dispatch(AuthedCtx(ctx, u), apicalculation.DispatchRequest{
 			Key: c.Key,
 			Actions: []calculation.Action{calculation.NewSetAction(
 				calculation.SetPayload{
@@ -167,15 +167,13 @@ var _ = Describe("Check: a write on a calculation with a hidden output", func() 
 					Value: "return 4",
 				},
 			)},
-		})
-		Expect(err).To(hidesOut())
+		})).Error().To(hidesOut())
 	})
 
 	It("Should hide the output in any denial of a delete", func(ctx SpecContext) {
-		_, err := del(AuthedCtx(ctx, u), apicalculation.DeleteRequest{
+		Expect(del(AuthedCtx(ctx, u), apicalculation.DeleteRequest{
 			Keys: []calculation.Key{c.Key},
-		})
-		Expect(err).To(hidesOut())
+		})).Error().To(hidesOut())
 	})
 })
 
