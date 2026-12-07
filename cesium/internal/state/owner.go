@@ -92,8 +92,9 @@ var defaultBounds = Bounds{Length: 1 << 30, Pointers: 4096, Span: 7 * telem.Day}
 // Reached returns true when s is at a bound of b at the stamp at, which is its last
 // stamp or the first one that a writer would add to it.
 func (b Bounds) Reached(s Segment, at telem.TimeStamp) bool {
-	return int64(s.Length) >= b.Length || len(s.Pointers) >= b.Pointers ||
-		len(s.Pointers) > 0 && telem.TimeSpan(at-s.Pointers[0].First) >= b.Span
+	n := s.Pointers.Len()
+	return int64(s.Length) >= b.Length || n >= b.Pointers ||
+		n > 0 && telem.TimeSpan(at-s.Pointers.At(0).First) >= b.Span
 }
 
 // orDefault returns b with each zero field set to its default.
@@ -467,7 +468,7 @@ func (s *State) sealDeleted(records []log.Record) {
 		sealed := false
 		for _, seg := range ch.segs {
 			if seg.holder != nil || seg.vis.Sealed || !seg.dur.created ||
-				len(seg.dur.pointers) > 0 || len(seg.vis.Pointers) > 0 {
+				seg.dur.pointers.Len() > 0 || seg.vis.Pointers.Len() > 0 {
 				continue
 			}
 			ch.seal(seg)

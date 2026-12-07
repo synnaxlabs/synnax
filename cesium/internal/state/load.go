@@ -39,15 +39,16 @@ func (c *core) load(s *Snapshot) error {
 			if err := c.checkSegment(ch.Key, seg); err != nil {
 				return err
 			}
+			// Both views add to their pointers, and the snapshot keeps them, so each
+			// view copies them at its first add.
+			seg.Pointers = seg.Pointers.clip()
 			sp := spanOf(seg.Pointers)
-			vis := seg
-			vis.Pointers = slices.Clone(seg.Pointers)
-			st := &segEntry{key: ch.Key, vis: vis, visSpan: sp, dur: durable{
+			st := &segEntry{key: ch.Key, vis: seg, visSpan: sp, dur: durable{
 				created:  true,
 				sealed:   seg.Sealed,
 				length:   seg.Length,
 				tailCRC:  seg.TailCRC,
-				pointers: slices.Clone(seg.Pointers),
+				pointers: seg.Pointers,
 				span:     sp,
 			}}
 			c.addSegment(st)
@@ -71,14 +72,14 @@ func (c *core) checkSegment(key uint32, seg Segment) error {
 			c.limits.Segments)
 	case c.segments[seg.ID] != nil:
 		return refuse("head names segment %d twice", seg.ID)
-	case seg.Sealed && len(seg.Pointers) == 0:
+	case seg.Sealed && seg.Pointers.Len() == 0:
 		return refuse("head names segment %d, sealed with no pointer", seg.ID)
 	case !c.versions.Contains(seg.Version):
 		return errors.Wrapf(log.ErrUnknown, "segment %d has format version %d", seg.ID,
 			seg.Version)
 	}
 	var end uint32
-	for _, p := range seg.Pointers {
+	for _, p := range seg.Pointers.All() {
 		a := p.Alignment
 		if err := checkShape(seg.ID, key, p); err != nil {
 			return err
@@ -109,7 +110,9 @@ func (c *core) checkSegment(key uint32, seg Segment) error {
 func checkApart(ch *Channel) error {
 	var all []Pointer
 	for seg := range ch.All() {
-		all = append(all, seg.Pointers...)
+		for _, p := range seg.Pointers.All() {
+			all = append(all, p)
+		}
 	}
 	slices.SortFunc(
 		all,
@@ -133,10 +136,7 @@ func (c *core) endReplay() {
 	for _, s := range c.segments {
 		s.vis.Sealed, s.vis.Length, s.vis.TailCRC = s.dur.sealed, s.dur.length,
 			s.dur.tailCRC
-		s.vis.Pointers, s.visSpan = slices.Clone(s.dur.pointers), s.dur.span
-		if s.dur.sealed {
-			s.dur.pointers = s.vis.Pointers
-		}
+		s.vis.Pointers, s.visSpan = s.dur.pointers.clip(), s.dur.span
 	}
 	for _, ch := range c.channels {
 		ch.split()
@@ -160,7 +160,7 @@ func (c *core) unsealed() iter.Seq2[uint32, Segment] {
 			s := c.segments[id]
 			seg := s.vis
 			seg.Sealed, seg.Length, seg.TailCRC = false, s.dur.length, s.dur.tailCRC
-			seg.Pointers = nil
+			seg.Pointers = Pointers{}
 			if !yield(s.key, seg) {
 				return
 			}
@@ -187,9 +187,6 @@ func (c *core) snapshot() *Snapshot {
 			d.Sealed, d.Length, d.TailCRC = seg.dur.sealed, seg.dur.length,
 				seg.dur.tailCRC
 			d.Pointers = seg.dur.pointers
-			if !seg.dur.sealed {
-				d.Pointers = slices.Clone(seg.dur.pointers)
-			}
 			segs = append(segs, d)
 		}
 		if len(segs) > 0 {

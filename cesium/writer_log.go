@@ -799,10 +799,11 @@ func (w *logWriter) full(lk *logKey) bool {
 	if !ok {
 		return false
 	}
-	if len(seg.Pointers) == 0 {
+	last, ok := seg.Pointers.Last()
+	if !ok {
 		return w.e.bounds.Reached(seg, 0)
 	}
-	return w.e.bounds.Reached(seg, seg.Pointers[len(seg.Pointers)-1].Last)
+	return w.e.bounds.Reached(seg, last.Last)
 }
 
 func (w *logWriter) seal(lk *logKey) error {

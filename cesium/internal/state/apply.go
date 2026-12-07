@@ -250,7 +250,7 @@ func (c *core) commit(r *log.Commit) error {
 		s := c.segments[slot.Segment]
 		var p Pointer
 		s.dur.pointers, s.dur.span, p = growView(s.dur.pointers, s.dur.span,
-			s.dur.length, r, slot, true)
+			s.dur.length, r, slot)
 		ch := c.channels[s.key]
 		ch.durSpan = ch.durSpan.cover(p)
 		s.dur.length, s.dur.tailCRC = slot.Length, slot.TailCRC
@@ -290,7 +290,7 @@ func (c *core) seal(r *log.Seal) error {
 // pointer, and gives it to OnDead: its file holds no live byte. It reads only the
 // durable view, so replay and the owner bury the same segments.
 func (c *core) bury(s *segEntry) {
-	if !s.dur.sealed || len(s.dur.pointers) > 0 {
+	if !s.dur.sealed || s.dur.pointers.Len() > 0 {
 		return
 	}
 	ch := c.channels[s.key]
