@@ -12,9 +12,7 @@ package cesium
 import (
 	"context"
 	"fmt"
-	"maps"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -24,6 +22,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
@@ -55,16 +54,17 @@ type engine struct {
 	budget    *segment.Budget
 	// fileSize is the stream length at which a commit seals the segment of a key.
 	fileSize int64
-	// cursors and readers pool the *logCursor and *logReader values that a Close gave
-	// back, for the reads of every key. A Close clears each value first, so a pooled
-	// value holds nothing of its key, and no value that a cursor or a reader returned
-	// holds pooled memory.
-	cursors, readers sync.Pool
+	// cursors, readers, and clocks pool the *logCursor, *logReader, and *logClock
+	// values that a Close gave back, for the reads of every key. A Close clears each
+	// value first, so a pooled value holds nothing of its key or its read, and no value
+	// that a cursor, a reader, or an iterator returned holds pooled memory.
+	cursors, readers, clocks sync.Pool
 	// segmentReaders pools the checked segment readers, each of which holds a block.
 	segmentReaders sync.Pool
 	readsChecked   bool
 	// handles holds the read handles of each segment file that reads opened, by key and
-	// segment ID, until the file is removed or the engine closes.
+	// segment ID, until the file is removed or the engine closes. A key with no handle
+	// has no entry.
 	handles struct {
 		sync.RWMutex
 		m map[ChannelKey]map[uint64]*segmentHandles
@@ -82,19 +82,8 @@ type engine struct {
 	unstored *telem.AlignmentCounter
 	// stored holds the keys that held a segment when recovery ended.
 	stored set.Set[ChannelKey]
-	// cover holds the dead segments whose files wait until the log covers the record
-	// that took them out of the state, so no crash cuts that record while the file is
-	// gone. Every entry below covered is covered.
-	cover struct {
-		sync.Mutex
-		covered uint64
-		dead    []state.Dead
-		// advanced is closed and replaced each time covered rises.
-		advanced chan struct{}
-	}
-	// reaps asks Run for a reap. A reap waits for a step of the state, so it never runs
-	// on the executor that runs those steps.
-	reaps chan struct{}
+	// cover holds the dead segments until their files may go.
+	cover cover
 	// deletes asks Run to remove the files of the keys with a live delete intent.
 	deletes  chan struct{}
 	shutdown sync.Once
@@ -129,15 +118,14 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		fileSize:     int64(o.fileSize),
 		exec:         o.executor,
 		ready:        make(chan struct{}),
-		reaps:        make(chan struct{}, 1),
 		deletes:      make(chan struct{}, 1),
 		unstored:     telem.NewAlignmentCounter(telem.LeadingDomain),
 		segmentReaders: sync.Pool{
 			New: func() any { return segment.NewReader() },
 		},
 		readsChecked: o.readsChecked,
+		cover:        newCover(),
 	}
-	e.cover.advanced = make(chan struct{})
 	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
 	if snapshot == nil {
 		if snapshot, err = e.create(o, r); err != nil {
@@ -155,7 +143,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		Append:   e.append,
 		Executor: e.exec,
 		OnHead:   e.onHead,
-		OnDead:   e.askReap,
+		OnDead:   e.pushDead,
 	}, snapshot); err != nil {
 		return nil, nil, err
 	}
@@ -304,112 +292,12 @@ func (e *engine) onHead(
 	e.ckpt.Head(generation, s)
 }
 
-// reap unlinks the file of each segment that left the state once the log covers the
-// record that took it out.
-func (e *engine) reap() error {
-	dead, err := e.state.TakeDead()
-	if err != nil {
-		return errors.Wrap(err, "state failed to give its dead segments")
-	}
-	return e.unlink(e.uncover(0, dead))
-}
-
-// covered unlinks, off the step of the log, the file of each dead segment whose record
-// the log now covers, and asks Run to take the segments that left the state since the
-// last reap.
-func (e *engine) covered(sequence uint64) {
-	if free := e.uncover(sequence, nil); len(free) > 0 {
-		e.exec(func() {
-			if err := e.unlink(free); err != nil {
-				e.errorHandler(err)
-			}
-		})
-	}
-	if e.state.HasDead() {
-		e.askReap()
-	}
-}
-
-// askReap asks Run for a reap, and returns at once.
-func (e *engine) askReap() {
-	select {
-	case e.reaps <- struct{}{}:
-	default:
-	}
-}
-
 // askDelete asks Run to remove the files of the deleted keys, and returns at once.
 func (e *engine) askDelete() {
 	select {
 	case e.deletes <- struct{}{}:
 	default:
 	}
-}
-
-// uncover raises the covered sequence to covered, adds dead to the segments that wait,
-// and returns those whose record the log covers.
-func (e *engine) uncover(covered uint64, dead []state.Dead) []state.Dead {
-	e.cover.Lock()
-	defer e.cover.Unlock()
-	if covered > e.cover.covered {
-		e.cover.covered = covered
-		close(e.cover.advanced)
-		e.cover.advanced = make(chan struct{})
-	}
-	e.cover.dead = append(e.cover.dead, dead...)
-	var free []state.Dead
-	waiting := e.cover.dead[:0]
-	for _, d := range e.cover.dead {
-		if d.Sequence < e.cover.covered {
-			free = append(free, d)
-		} else {
-			waiting = append(waiting, d)
-		}
-	}
-	e.cover.dead = waiting
-	return free
-}
-
-// waitCovered returns once the log covers the entry of sequence, or with the error of
-// ctx.
-func (e *engine) waitCovered(ctx context.Context, sequence uint64) error {
-	for {
-		e.cover.Lock()
-		covered, advanced := e.cover.covered, e.cover.advanced
-		e.cover.Unlock()
-		if sequence < covered {
-			return nil
-		}
-		select {
-		case <-advanced:
-		case <-ctx.Done():
-			return ctx.Err()
-		}
-	}
-}
-
-// unlink closes the read handles of each segment of dead and removes its file. It goes
-// on past a failed segment, and the orphan pass of the next Open removes a file that it
-// fails to remove.
-func (e *engine) unlink(dead []state.Dead) error {
-	var err error
-	for _, d := range dead {
-		if segErr := errors.Join(
-			e.closeHandle(d.Key, d.Segment),
-			e.fs.Remove(segmentName(d.Key, d.Segment)),
-		); segErr != nil {
-			err = errors.Join(err, errors.Wrapf(
-				segErr,
-				"segment %d of channel %d",
-				d.Segment,
-				d.Key,
-			))
-		}
-	}
-	return errors.Mark(
-		errors.Wrap(err, "failed to unlink the file of a dead segment"),
-		ErrCleanFailed,
-	)
 }
 
 // segmentHandles holds the read handles of one segment file. A read takes one that no
@@ -482,32 +370,17 @@ func (e *engine) readHandles(key ChannelKey, id uint64) *segmentHandles {
 // waits for the reads that hold them.
 func (e *engine) closeHandle(key ChannelKey, id uint64) error {
 	e.handles.Lock()
-	hs := e.handles.m[key][id]
-	delete(e.handles.m[key], id)
+	segs := e.handles.m[key]
+	hs := segs[id]
+	delete(segs, id)
+	if len(segs) == 0 {
+		delete(e.handles.m, key)
+	}
 	e.handles.Unlock()
 	if hs == nil {
 		return nil
 	}
 	return hs.close()
-}
-
-// closeHandles closes the read handles of the segments of keys. It waits for the reads
-// that hold them.
-func (e *engine) closeHandles(keys ...ChannelKey) error {
-	var sets []*segmentHandles
-	e.handles.Lock()
-	for _, k := range keys {
-		for _, hs := range e.handles.m[k] {
-			sets = append(sets, hs)
-		}
-		delete(e.handles.m, k)
-	}
-	e.handles.Unlock()
-	var err error
-	for _, hs := range sets {
-		err = errors.Join(err, hs.close())
-	}
-	return err
 }
 
 // run runs the owners until ctx is done, then closes them in order: the log, so that
@@ -541,8 +414,8 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 	return errors.Join(err, e.close(), errors.Skip(owners.Wait(), context.Canceled))
 }
 
-// serve reaps each time askReap asks, and calls removeDeleted each time askDelete asks,
-// until ctx is done or an owner stops.
+// serve calls removeDeleted each time askDelete asks, until ctx is done or an owner
+// stops.
 func (e *engine) serve(
 	ctx context.Context,
 	owners signal.Context,
@@ -556,10 +429,6 @@ func (e *engine) serve(
 			return
 		case <-e.deletes:
 			removeDeleted(ctx)
-		case <-e.reaps:
-			if err := e.reap(); err != nil {
-				e.errorHandler(err)
-			}
 		}
 	}
 }
@@ -578,28 +447,58 @@ func (e *engine) replay(sequence uint64, records []log.Record) error {
 	return e.state.Replay(sequence, records)
 }
 
-// close closes the owners once.
+// close closes the owners once, stops cover from removing files, and then waits for the
+// unlinks in flight, so no file goes after it returns. The next Open removes the files
+// that a read still held.
 func (e *engine) close() error {
 	e.shutdown.Do(func() {
 		e.closed.Store(true)
 		logErr := e.log.Close()
 		e.ckpt.Close()
-		e.closeErr = errors.Join(logErr, e.state.Close(), e.closeAllHandles())
+		stateErr := e.state.Close()
+		e.cover.Lock()
+		e.cover.closed = true
+		e.cover.Unlock()
+		e.closeErr = errors.Join(
+			logErr,
+			stateErr,
+			e.cover.waitAll(context.Background()),
+			e.closeAllHandles(),
+		)
 	})
 	return e.closeErr
 }
 
-// closeAllHandles closes the read handles of every segment.
+// closeAllHandles closes the read handles of every segment. It waits for the reads that
+// hold them.
 func (e *engine) closeAllHandles() error {
-	e.handles.RLock()
-	keys := slices.Collect(maps.Keys(e.handles.m))
-	e.handles.RUnlock()
-	return e.closeHandles(keys...)
+	e.handles.Lock()
+	m := e.handles.m
+	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
+	e.handles.Unlock()
+	var err error
+	for key, segs := range m {
+		if invariants.Enabled && len(segs) == 0 {
+			panic(errors.Newf(
+				"cesium: the read handles of key %d keep an empty entry",
+				key,
+			))
+		}
+		for _, hs := range segs {
+			err = errors.Join(err, hs.close())
+		}
+	}
+	return err
 }
 
 // segmentName returns the file name of segment id of key.
 func segmentName(key ChannelKey, id uint64) string {
 	return fmt.Sprintf("%d/%016x.seg", key, id)
+}
+
+// segmentFile reports whether name is the file of a segment or of its check.
+func segmentFile(name string) bool {
+	return strings.HasSuffix(name, ".seg") || strings.HasSuffix(name, ".chk")
 }
 
 // orphans removes each segment and check file of a channel directory that snapshot does
@@ -637,7 +536,7 @@ func (e *engine) orphansOf(key ChannelKey, named map[string]state.Segment) error
 	removed := false
 	for _, info := range infos {
 		name := dir + "/" + info.Name()
-		if !strings.HasSuffix(name, ".seg") && !strings.HasSuffix(name, ".chk") {
+		if !segmentFile(name) {
 			continue
 		}
 		seg, ok := named[name]

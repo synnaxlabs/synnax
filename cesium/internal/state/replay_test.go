@@ -176,8 +176,14 @@ var _ = Describe("Run", func() {
 })
 
 var _ = Describe("Replay", func() {
-	var s *state.State
-	BeforeEach(func() { s = MustSucceed(state.Open(config(&appended{}), sample())) })
+	var (
+		a *appended
+		s *state.State
+	)
+	BeforeEach(func() {
+		a = &appended{}
+		s = MustSucceed(state.Open(config(a), sample()))
+	})
 
 	replay := func(records ...log.Record) error { return s.Replay(10, records) }
 
@@ -250,11 +256,9 @@ var _ = Describe("Replay", func() {
 			Expect(replay(create(7, 9, 5), sealing)).To(Succeed())
 			run(s)
 			Expect(MustSucceed(s.Snapshot()).Channels).To(HaveLen(2))
-			Expect(s.Channel(9)).To(BeNil())
-			Expect(s.HasDead()).To(BeTrue())
-			Expect(s.TakeDead()).
-				To(Equal([]state.Dead{{Segment: 7, Key: 9, Sequence: 10}}))
-			Expect(s.HasDead()).To(BeFalse())
+			Expect(s.Channel(9)).To(emptyChannel())
+			Expect(a.takeDead(s)).To(HaveExactElements(deadSegment(7, 9, 10)))
+			Expect(a.takeDead(s)).To(BeEmpty())
 		},
 		Entry("a Seal", &log.Seal{Segment: 7}),
 		Entry("a Restart", &log.Restart{}),

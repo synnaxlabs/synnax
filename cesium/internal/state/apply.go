@@ -29,6 +29,8 @@ func refuse(format string, args ...any) error {
 // core is the data of the state and the rules that change it. Only the owner uses it.
 type core struct {
 	versions set.Set[uint16]
+	// count counts the publishes of the owner for readers of more than one Channel.
+	count    *pubCount
 	channels map[uint32]*keyEntry
 	segments map[uint64]*segEntry
 	intents  set.Set[uint32]
@@ -41,11 +43,10 @@ type core struct {
 	// keysChanged is true when a key joined or left channels since the owner last
 	// published the keys.
 	keysChanged bool
-	// dead holds the segments that left the state with a file left to unlink once no
-	// reader pins it, and hasDead is true while it holds one.
-	dead    []Dead
-	hasDead atomic.Bool
-	keys    set.Set[uint32]
+	// dead holds the segments that the request in progress took out of the state, with
+	// a file left to unlink.
+	dead []Dead
+	keys set.Set[uint32]
 	// drops counts the Drop records applied, and dropped holds the count at the Drop of
 	// each key.
 	drops   atomic.Uint64
@@ -55,6 +56,7 @@ type core struct {
 func newCore(versions set.Set[uint16]) *core {
 	return &core{
 		versions: versions,
+		count:    &pubCount{},
 		channels: map[uint32]*keyEntry{},
 		segments: map[uint64]*segEntry{},
 		intents:  set.Set[uint32]{},
@@ -66,7 +68,12 @@ func newCore(versions set.Set[uint16]) *core {
 func (c *core) channel(key uint32) *keyEntry {
 	ch, ok := c.channels[key]
 	if !ok {
-		ch = &keyEntry{key: key, visSpan: noSpan(), durSpan: noSpan()}
+		ch = &keyEntry{
+			key:     key,
+			count:   c.count,
+			visSpan: noSpan(),
+			durSpan: noSpan(),
+		}
 		c.channels[key] = ch
 		c.keysChanged = true
 	}
@@ -253,7 +260,7 @@ func (c *core) seal(r *log.Seal) error {
 }
 
 // bury takes s out of the state when it is sealed in the durable view with no durable
-// pointer, and gives it to TakeDead: its file holds no live byte. It reads only the
+// pointer, and gives it to OnDead: its file holds no live byte. It reads only the
 // durable view, so replay and the owner bury the same segments.
 func (c *core) bury(s *segEntry) {
 	if !s.dur.sealed || len(s.dur.pointers) > 0 {
@@ -266,9 +273,12 @@ func (c *core) bury(s *segEntry) {
 	ch.publish()
 }
 
+// addDead gives d to OnDead with the publish count at the end of this request, in which
+// the caller takes the segment out of what readers see.
 func (c *core) addDead(d Dead) {
+	c.count.begin()
+	d.Count = c.count.n.Load() + 1
 	c.dead = append(c.dead, d)
-	c.hasDead.Store(true)
 }
 
 func (c *core) drop(key uint32) error {
@@ -280,10 +290,14 @@ func (c *core) drop(key uint32) error {
 	}
 	c.dropped[key] = c.drops.Add(1)
 	if ch, ok := c.channels[key]; ok {
+		// The database unlinks the file of each segment once the log covers the Drop
+		// and no read may use it.
 		for _, s := range ch.segs {
 			delete(c.segments, s.vis.ID)
+			c.addDead(Dead{Segment: s.vis.ID, Key: key, Sequence: c.sequence + 1})
 		}
 		delete(c.channels, key)
+		c.count.begin()
 		ch.pub.Store(nil)
 		c.keysChanged = true
 	}

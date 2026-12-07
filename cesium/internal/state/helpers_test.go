@@ -15,6 +15,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	. "github.com/onsi/gomega/gstruct"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/set"
@@ -30,9 +32,29 @@ type appended struct {
 	mu      sync.Mutex
 	entries [][]byte
 	heads   []*state.Snapshot
+	dead    []state.Dead
 	s       *state.State
 	seq     uint64
 	refusal error
+}
+
+// pushDead collects the Deads that the state pushes to its OnDead hook.
+func (a *appended) pushDead(dead []state.Dead) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.dead = append(a.dead, dead...)
+}
+
+// takeDead returns the Deads that s pushed since the last call, once s ran every
+// request queued before the call.
+func (a *appended) takeDead(s *state.State) []state.Dead {
+	GinkgoHelper()
+	Expect(s.Settle()).To(Succeed())
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	dead := a.dead
+	a.dead = nil
+	return dead
 }
 
 // durable hands a.s records as durable at the next sequence.
@@ -160,6 +182,7 @@ func config(a *appended) state.Config {
 		Append:   a.append,
 		Executor: func(f func()) { go f() },
 		OnHead:   a.onHead,
+		OnDead:   a.pushDead,
 	}
 }
 
@@ -170,6 +193,11 @@ func segments(ch *state.Channel) []state.Segment {
 		out = append(out, *seg)
 	}
 	return out
+}
+
+// emptyChannel matches the Channel of a key that the state holds with no segment.
+func emptyChannel() types.GomegaMatcher {
+	return And(Not(BeNil()), WithTransform(segments, BeEmpty()))
 }
 
 // head returns an empty durable state with limits.
@@ -233,4 +261,14 @@ func pointer(
 		Length:    length,
 		Samples:   samples,
 	}
+}
+
+// deadSegment matches the Dead of segment of key that the entry of sequence took out,
+// at any publish count.
+func deadSegment(segment uint64, key uint32, sequence uint64) types.GomegaMatcher {
+	return MatchFields(IgnoreExtras, Fields{
+		"Segment":  Equal(segment),
+		"Key":      Equal(key),
+		"Sequence": Equal(sequence),
+	})
 }
