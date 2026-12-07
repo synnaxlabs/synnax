@@ -744,6 +744,29 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Control", func() {
+		// openLayerNode opens a node on an in-memory storage layer, on the old layout
+		// or
+		// the pointer log.
+		openLayerNode := func(
+			ctx SpecContext,
+			pointerLog bool,
+			ins alamos.Instrumentation,
+		) testutil.Node {
+			GinkgoHelper()
+			st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
+				InMemory:          new(true),
+				PointerLogEnabled: new(pointerLog),
+				Random:            rand.NewPCG(1, 2),
+			}))
+			DeferCleanup(
+				func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
+			)
+			DeferCleanup(StartRun(st.Run))
+			return testutil.NewNode(ctx, distribution.LayerConfig{
+				Storage:         st,
+				Instrumentation: ins,
+			})
+		}
 		DescribeTable(
 			"Should report a refused write once and keep the end of a commit with control",
 			func(ctx SpecContext, sync bool) {
@@ -880,19 +903,7 @@ var _ = Describe("Writer", func() {
 				ins alamos.Instrumentation,
 			) {
 				GinkgoHelper()
-				st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
-					InMemory:          new(true),
-					PointerLogEnabled: new(pointerLog),
-					Random:            rand.NewPCG(1, 2),
-				}))
-				DeferCleanup(
-					func(ctx SpecContext) { Expect(st.Close(ctx)).To(Succeed()) },
-				)
-				DeferCleanup(StartRun(st.Run))
-				host = testutil.NewNode(ctx, distribution.LayerConfig{
-					Storage:         st,
-					Instrumentation: ins,
-				})
+				host = openLayerNode(ctx, pointerLog, ins)
 				idx = MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 					Name:     "shared_time",
 					IsIndex:  true,
@@ -1122,9 +1133,11 @@ var _ = Describe("Writer", func() {
 				host        testutil.Node
 				keys        channel.Keys
 				both, index frameBuilder
+				pointerLog  bool
 			)
-			BeforeEach(func(ctx SpecContext) {
-				host = testutil.NewNode(ctx)
+			BeforeEach(func() { pointerLog = false })
+			JustBeforeEach(func(ctx SpecContext) {
+				host = openLayerNode(ctx, pointerLog, alamos.Instrumentation{})
 				idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 					Name:     "pending_time",
 					IsIndex:  true,
@@ -1185,84 +1198,98 @@ var _ = Describe("Writer", func() {
 				Expect(lengths[keys[0]]).To(Equal(idxLen))
 				Expect(lengths[keys[1]]).To(Equal(dataLen))
 			}
-			DescribeTable(
-				"Should keep data and its index consistent after a refused commit",
-				func(
-					ctx SpecContext,
-					after func(w1, w2 *writer.Writer, both, index frameBuilder),
-					idxLen, dataLen int64,
-				) {
-					w1 := openFirst(ctx)
-					w2 := open(ctx, "second", 200, channel.Keys{keys[0]})
-					_, authorized := MustSucceed2(w1.Commit())
-					Expect(authorized).To(BeFalse())
-					after(w1, w2, both, index)
-					expectLengths(ctx, idxLen, dataLen)
-				},
-				Entry(
-					"commit the index and the data after control comes back",
-					func(w1, w2 *writer.Writer, _, _ frameBuilder) {
-						Expect(w2.Close()).To(Succeed())
+			// refusedCommit declares the table of a writer that lost control of its
+			// index, for the layout of the enclosing container.
+			refusedCommit := func() {
+				DescribeTable(
+					"Should keep data and its index consistent after a refused commit",
+					func(
+						ctx SpecContext,
+						after func(w1, w2 *writer.Writer, both, index frameBuilder),
+						idxLen, dataLen int64,
+					) {
+						w1 := openFirst(ctx)
+						w2 := open(ctx, "second", 200, channel.Keys{keys[0]})
 						_, authorized := MustSucceed2(w1.Commit())
-						Expect(authorized).To(BeTrue())
-						Expect(w1.Close()).To(Succeed())
+						Expect(authorized).To(BeFalse())
+						after(w1, w2, both, index)
+						expectLengths(ctx, idxLen, dataLen)
 					},
-					int64(4), int64(4),
-				),
-				Entry(
-					"commit the index and the data on the second commit after a "+
-						"refused write",
-					func(w1, w2 *writer.Writer, both, _ frameBuilder) {
-						Expect(w1.Write(both([]int64{5}, 14))).To(BeFalse())
-						Expect(w2.Close()).To(Succeed())
-						_, authorized := MustSucceed2(w1.Commit())
-						Expect(authorized).To(BeFalse(), "reports the refused write")
-						_, authorized = MustSucceed2(w1.Commit())
-						Expect(authorized).To(BeTrue())
-						Expect(w1.Close()).To(Succeed())
-					},
-					int64(4), int64(4),
-				),
-				Entry(
-					"commit the data on the second retry after a refused write",
-					func(w1, w2 *writer.Writer, both, index frameBuilder) {
-						Expect(w1.Write(both([]int64{5}, 20))).To(BeFalse())
-						Expect(w2.Write(index(nil, 14))).To(BeTrue())
-						MustSucceed2(w2.Commit())
-						Expect(w2.Close()).To(Succeed())
-						_, authorized := MustSucceed2(w1.Commit())
-						Expect(authorized).To(BeFalse(), "reports the refused write")
-						_, authorized = MustSucceed2(w1.Commit())
-						Expect(authorized).To(BeTrue())
-						Expect(w1.Close()).To(Succeed())
-					},
-					int64(5), int64(4),
-				),
-				Entry(
-					"commit the data on a retry after another writer commits the index",
-					func(w1, w2 *writer.Writer, _, index frameBuilder) {
-						Expect(w2.Write(index(nil, 14))).To(BeTrue())
-						MustSucceed2(w2.Commit())
-						Expect(w2.Close()).To(Succeed())
-						_, authorized := MustSucceed2(w1.Commit())
-						Expect(authorized).To(BeTrue())
-						Expect(w1.Close()).To(Succeed())
-					},
-					int64(5), int64(4),
-				),
-				Entry(
-					"commit the data with a later write",
-					func(w1, w2 *writer.Writer, both, index frameBuilder) {
-						Expect(w2.Write(index(nil, 14))).To(BeTrue())
-						MustSucceed2(w2.Commit())
-						Expect(w2.Close()).To(Succeed())
-						Expect(w1.Write(both([]int64{5}, 15))).To(BeTrue())
-						MustSucceed2(w1.Commit())
-						Expect(w1.Close()).To(Succeed())
-					},
-					int64(6), int64(5),
-				),
-			)
+					Entry(
+						"commit the index and the data after control comes back",
+						func(w1, w2 *writer.Writer, _, _ frameBuilder) {
+							Expect(w2.Close()).To(Succeed())
+							_, authorized := MustSucceed2(w1.Commit())
+							Expect(authorized).To(BeTrue())
+							Expect(w1.Close()).To(Succeed())
+						},
+						int64(4), int64(4),
+					),
+					Entry(
+						"commit the index and the data on the second commit after a "+
+							"refused write",
+						func(w1, w2 *writer.Writer, both, _ frameBuilder) {
+							Expect(w1.Write(both([]int64{5}, 14))).To(BeFalse())
+							Expect(w2.Close()).To(Succeed())
+							_, authorized := MustSucceed2(w1.Commit())
+							Expect(
+								authorized,
+							).To(BeFalse(), "reports the refused write")
+							_, authorized = MustSucceed2(w1.Commit())
+							Expect(authorized).To(BeTrue())
+							Expect(w1.Close()).To(Succeed())
+						},
+						int64(4), int64(4),
+					),
+					Entry(
+						"commit the data on the second retry after a refused write",
+						func(w1, w2 *writer.Writer, both, index frameBuilder) {
+							Expect(w1.Write(both([]int64{5}, 20))).To(BeFalse())
+							Expect(w2.Write(index(nil, 14))).To(BeTrue())
+							MustSucceed2(w2.Commit())
+							Expect(w2.Close()).To(Succeed())
+							_, authorized := MustSucceed2(w1.Commit())
+							Expect(
+								authorized,
+							).To(BeFalse(), "reports the refused write")
+							_, authorized = MustSucceed2(w1.Commit())
+							Expect(authorized).To(BeTrue())
+							Expect(w1.Close()).To(Succeed())
+						},
+						int64(5), int64(4),
+					),
+					Entry(
+						"commit the data on a retry after another writer commits the index",
+						func(w1, w2 *writer.Writer, _, index frameBuilder) {
+							Expect(w2.Write(index(nil, 14))).To(BeTrue())
+							MustSucceed2(w2.Commit())
+							Expect(w2.Close()).To(Succeed())
+							_, authorized := MustSucceed2(w1.Commit())
+							Expect(authorized).To(BeTrue())
+							Expect(w1.Close()).To(Succeed())
+						},
+						int64(5),
+						int64(4),
+					),
+					Entry(
+						"commit the data with a later write",
+						func(w1, w2 *writer.Writer, both, index frameBuilder) {
+							Expect(w2.Write(index(nil, 14))).To(BeTrue())
+							MustSucceed2(w2.Commit())
+							Expect(w2.Close()).To(Succeed())
+							Expect(w1.Write(both([]int64{5}, 15))).To(BeTrue())
+							MustSucceed2(w1.Commit())
+							Expect(w1.Close()).To(Succeed())
+						},
+						int64(6), int64(5),
+					),
+				)
+			}
+			refusedCommit()
+			Context("on the pointer log", func() {
+				BeforeEach(func() { pointerLog = true })
+				refusedCommit()
+			})
 			It(
 				"Should keep the samples of a writer while a stream-only writer holds "+
 					"its clock",
