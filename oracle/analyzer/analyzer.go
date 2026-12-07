@@ -3026,27 +3026,7 @@ func validateImexRemovedReach(c *analysisCtx, typ resolution.Type) {
 		if _, removes := t.Domains["removed"]; removes {
 			return t.QualifiedName
 		}
-		var refs []resolution.TypeRef
-		switch form := t.Form.(type) {
-		case resolution.StructForm:
-			for _, f := range form.Fields {
-				// The Core never stores an omit field, so no export holds one.
-				if m, ok := f.Domains["go"].Expressions.Find("marshal"); ok &&
-					len(m.Values) == 1 && m.Values[0].IdentValue == "omit" {
-					continue
-				}
-				refs = append(refs, f.Type)
-			}
-			refs = append(refs, form.Extends...)
-		case resolution.UnionForm:
-			for _, v := range form.Variants {
-				refs = append(refs, v.Type)
-			}
-			refs = append(refs, form.Extends...)
-		case resolution.DistinctForm:
-			refs = append(refs, form.Base)
-		}
-		for _, r := range refs {
+		for _, r := range storedRefs(t) {
 			if name := walk(r); name != "" {
 				return name
 			}
@@ -3059,6 +3039,31 @@ func validateImexRemovedReach(c *analysisCtx, typ resolution.Type) {
 				"can hold the removed member, so mint a new version instead",
 			typ.Name, name))
 	}
+}
+
+// storedRefs returns the types that t's stored bytes reference directly.
+func storedRefs(t resolution.Type) []resolution.TypeRef {
+	var refs []resolution.TypeRef
+	switch form := t.Form.(type) {
+	case resolution.StructForm:
+		for _, f := range form.Fields {
+			// The Core never stores an omit field, so no export holds one.
+			if m, ok := f.Domains["go"].Expressions.Find("marshal"); ok &&
+				len(m.Values) == 1 && m.Values[0].IdentValue == "omit" {
+				continue
+			}
+			refs = append(refs, f.Type)
+		}
+		refs = append(refs, form.Extends...)
+	case resolution.UnionForm:
+		for _, v := range form.Variants {
+			refs = append(refs, v.Type)
+		}
+		refs = append(refs, form.Extends...)
+	case resolution.DistinctForm:
+		refs = append(refs, form.Base)
+	}
+	return refs
 }
 
 // validateUnion checks the structural constraints on a discriminated union:
