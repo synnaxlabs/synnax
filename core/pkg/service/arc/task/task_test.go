@@ -1747,8 +1747,16 @@ var _ = Describe("Task", Ordered, func() {
 			key task.Key
 		}
 
-		startExitTask := func(ctx SpecContext, src string) exitTask {
+		startExitTask := func(
+			ctx SpecContext,
+			src string,
+			opts ...func(*arctask.FactoryConfig),
+		) exitTask {
 			GinkgoHelper()
+			cfg := arctask.FactoryConfig{StatusWindow: telem.Millisecond}
+			for _, o := range opts {
+				o(&cfg)
+			}
 			svcTask := task.Task{
 				Key:    uuid.New(),
 				Name:   "test-exit",
@@ -1759,7 +1767,7 @@ var _ = Describe("Task", Ordered, func() {
 			t := MustSucceed(newTextFactory(
 				ctx,
 				arc.Text{Raw: "import program\n" + src},
-				arctask.FactoryConfig{StatusWindow: telem.Millisecond},
+				cfg,
 			).ConfigureTask(ctx, svcTask, "cmd-1"))
 			Expect(t.Exec(ctx, task.Command{Type: "start"})).To(Succeed())
 			DeferCleanup(func() { Expect(t.Stop()).To(Succeed()) })
@@ -1968,6 +1976,47 @@ var _ = Describe("Task", Ordered, func() {
 					g.Expect(stat.Details.Running).To(BeFalse())
 					g.Expect(stat.Message).To(Equal("Done"))
 				}).Should(Succeed())
+			},
+		)
+
+		It(
+			"Should drop an exit that a stop command cancels mid-cycle",
+			func(ctx SpecContext) {
+				trig := createVirtualCh(ctx, "exit_cancel_trig", telem.Uint8T)
+				name := "exit_cancel_" + uuid.New().String()[:8]
+				// status.set writes at once, so the spec sees the cycle start. The
+				// cycle then spins, so the stop arrives before the cycle asks for the
+				// exit.
+				t := startExitTask(ctx, fmt.Sprintf(`
+				import status
+
+				func slow() {x u8} u8 {
+				    status.set(key_or_name="%[2]s", message="m", variant="info")
+				    for i := range(500000000) { y := i }
+				    return x
+				}
+				%[1]s -> slow() => program.exit(message="Done")
+			`, trig.Name, name), func(c *arctask.FactoryConfig) {
+					c.LoopBudget = 1e9
+				})
+				write(ctx, trig, 1)
+				Eventually(func(g Gomega) {
+					var stat status.Status[struct{}]
+					g.Expect(statusSvc.NewRetrieve[struct{}]().
+						Where(status.Match(func(_ gorp.Context, _ status.Retrieve[struct{}], s *status.Status[struct{}]) (bool, error) {
+							return s.Name == name, nil
+						})).
+						Entry(&stat).Exec(ctx, db)).To(Succeed())
+				}).WithPolling(time.Millisecond).Should(Succeed())
+				Expect(t.Exec(ctx, task.Command{Type: "stop", Key: "cmd-stop"})).
+					To(Succeed())
+				Consistently(func(g Gomega) {
+					var stat task.Status
+					g.Expect(retrieveStatus(ctx, t.key, &stat)).To(Succeed())
+					g.Expect(stat.Details.Running).To(BeFalse())
+					g.Expect(stat.Details.Cmd).To(Equal("cmd-stop"))
+					g.Expect(stat.Message).To(Equal("Stopped task"))
+				}).WithTimeout(200 * time.Millisecond).Should(Succeed())
 			},
 		)
 
