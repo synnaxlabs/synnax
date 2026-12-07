@@ -10,6 +10,7 @@
 import { udp } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
+import { useConnectModal } from "@/feature/udp/socket/Connect";
 import { useDelete, useRename, useRetrieve } from "@/feature/udp/socket/queries";
 import { Device } from "@/platform/device";
 import type { Tree } from "@/platform/tree";
@@ -21,6 +22,7 @@ const TreeItem = Device.createStatusTreeItem({
   useRetrieve,
   useDelete,
   useRename,
+  useConnectModal,
 });
 
 export const TREE_ITEMS = { udp_socket: TreeItem } satisfies Tree.Items;

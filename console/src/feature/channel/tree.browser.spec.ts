@@ -89,7 +89,7 @@ const clickDelete = async () => {
 };
 
 // Clients cannot create built-in channels, so this reads one the Core made.
-const retrieveBuiltInChannel = async (): Promise<channelClient.Channel> => {
+const retrieveBuiltinChannel = async (): Promise<channelClient.Channel> => {
   const [ch] = await client.channels.retrieve({ builtin: true, limit: 1 });
   assertDefined(ch);
   return ch;
@@ -139,7 +139,7 @@ describe("channel/tree", () => {
     });
 
     it("hauls a built-in channel as a channel item", async () => {
-      const ch = await retrieveBuiltInChannel();
+      const ch = await retrieveBuiltinChannel();
       const items = Item.haulItems(
         createResource(channelClient.resourceID(ch.key), ch.name),
         client,
@@ -762,7 +762,7 @@ describe("channel/tree", () => {
     });
 
     it("withholds rename from a built-in channel", async () => {
-      const ch = await retrieveBuiltInChannel();
+      const ch = await retrieveBuiltinChannel();
       assertDefined(Item.ContextMenu);
       await renderTreeContextMenu(Item.ContextMenu, {
         client,
