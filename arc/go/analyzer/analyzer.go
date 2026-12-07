@@ -181,79 +181,80 @@ func detectCallCycles(
 	typeMap map[antlr.ParserRuleContext]types.Type,
 	diag *diagnostics.Diagnostics,
 ) {
-	callGraph := make(map[string][]callEdgeInfo)
-	for _, edge := range *edges {
-		callGraph[edge.Caller.Name] = append(callGraph[edge.Caller.Name], callEdgeInfo{
-			callee:   edge.Callee.Name,
-			callSite: edge.CallSite,
-		})
-	}
-
-	for _, edges := range callGraph {
-		slices.SortFunc(edges, func(a, b callEdgeInfo) int {
-			return strings.Compare(a.callee, b.callee)
-		})
-	}
-
+	callGraph := buildCallGraph(*edges)
 	adj := make(map[string][]string)
 	for name, edgeList := range callGraph {
 		for _, e := range edgeList {
 			adj[name] = append(adj[name], e.callee)
 		}
 	}
-
-	sccs := graph.TarjanSCC(adj)
-
-	for _, scc := range sccs {
+	for _, scc := range graph.TarjanSCC(adj) {
+		if len(scc) == 1 && !hasSelfLoop(callGraph, scc[0]) {
+			continue
+		}
 		sccSet := set.New(scc...)
-		if len(scc) == 1 {
-			hasSelfLoop := false
-			for _, e := range callGraph[scc[0]] {
-				if e.callee == scc[0] {
-					hasSelfLoop = true
-					break
-				}
-			}
-			if !hasSelfLoop {
-				continue
-			}
+		if sccHasExit(scc, sccSet, *edges, typeMap) {
+			continue
 		}
+		cycle, closingSite := findCycleInSCC(scc, sccSet, callGraph)
+		diag.Add(codes.CircularCall.Atf(
+			closingSite,
+			"circular function call: %s",
+			strings.Join(cycle, " -> "),
+		))
+	}
+}
 
-		anySafe := false
-		for _, node := range scc {
-			var sites []antlr.ParserRuleContext
-			for _, e := range *edges {
-				if e.Caller.Name == node && sccSet.Contains(e.Callee.Name) {
-					sites = append(sites, e.CallSite)
-				}
-			}
-			if len(sites) == 0 {
-				anySafe = true
-				break
-			}
-			body := findFuncBody(sites[0])
-			if body == nil {
-				anySafe = true
-				break
-			}
-			if !blockAlwaysCalls(body, sites, typeMap, false) {
-				anySafe = true
-				break
-			}
-		}
+// buildCallGraph maps each caller to its outgoing edges, sorted by callee name.
+func buildCallGraph(edges []acontext.CallEdge) map[string][]callEdgeInfo {
+	callGraph := make(map[string][]callEdgeInfo)
+	for _, edge := range edges {
+		callGraph[edge.Caller.Name] = append(callGraph[edge.Caller.Name], callEdgeInfo{
+			callee:   edge.Callee.Name,
+			callSite: edge.CallSite,
+		})
+	}
+	for _, edgeList := range callGraph {
+		slices.SortFunc(edgeList, func(a, b callEdgeInfo) int {
+			return strings.Compare(a.callee, b.callee)
+		})
+	}
+	return callGraph
+}
 
-		if !anySafe {
-			cycle, closingSite := findCycleInSCC(scc, sccSet, callGraph)
-			chain := strings.Join(cycle, " -> ")
-			diag.Add(
-				codes.CircularCall.Atf(
-					closingSite,
-					"circular function call: %s",
-					chain,
-				),
-			)
+func hasSelfLoop(callGraph map[string][]callEdgeInfo, name string) bool {
+	for _, e := range callGraph[name] {
+		if e.callee == name {
+			return true
 		}
 	}
+	return false
+}
+
+// sccHasExit returns true if any function in the SCC has an execution path that calls
+// no other member of the SCC.
+func sccHasExit(
+	scc []string,
+	sccSet set.Set[string],
+	edges []acontext.CallEdge,
+	typeMap map[antlr.ParserRuleContext]types.Type,
+) bool {
+	for _, node := range scc {
+		var sites []antlr.ParserRuleContext
+		for _, e := range edges {
+			if e.Caller.Name == node && sccSet.Contains(e.Callee.Name) {
+				sites = append(sites, e.CallSite)
+			}
+		}
+		if len(sites) == 0 {
+			return true
+		}
+		body := findFuncBody(sites[0])
+		if body == nil || !blockAlwaysCalls(body, sites, typeMap, false) {
+			return true
+		}
+	}
+	return false
 }
 
 // findCycleInSCC finds a simple cycle within the SCC for error reporting and returns
@@ -338,16 +339,8 @@ func blockAlwaysCalls(
 			continue
 		}
 		if forStmt := stmt.ForStatement(); forStmt != nil {
-			clause := forStmt.ForClause()
-			if containsSite(clause, sites, typeMap) {
+			if forAlwaysCalls(forStmt, sites, typeMap) {
 				return true
-			}
-			// A loop with no clause runs its body at least once. Any other loop can
-			// run its body zero times.
-			if clause == nil || clause.GetChildCount() == 0 {
-				if blockAlwaysCalls(forStmt.Block(), sites, typeMap, true) {
-					return true
-				}
 			}
 			if canExit(forStmt, false) {
 				return false
@@ -359,6 +352,23 @@ func blockAlwaysCalls(
 		}
 	}
 	return false
+}
+
+// forAlwaysCalls returns true if the for-statement always reaches a call site in its
+// clause, or in its body when the body always runs.
+func forAlwaysCalls(
+	forStmt parser.IForStatementContext,
+	sites []antlr.ParserRuleContext,
+	typeMap map[antlr.ParserRuleContext]types.Type,
+) bool {
+	clause := forStmt.ForClause()
+	if containsSite(clause, sites, typeMap) {
+		return true
+	}
+	// A loop with no clause runs its body at least once. Any other loop can run its
+	// body zero times.
+	return (clause == nil || clause.GetChildCount() == 0) &&
+		blockAlwaysCalls(forStmt.Block(), sites, typeMap, true)
 }
 
 // ifAlwaysCalls returns true if all branches of the if-statement always reach a call
