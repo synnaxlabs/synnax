@@ -464,6 +464,12 @@ jobs:
             --project '*webkit' --project '*firefox' "${specs[@]}")
           webkit_files=$(grep -c -E '^\[[^] ]*webkit[] ]' <<< "$list" || true)
           firefox_files=$(grep -c -E '^\[[^] ]*firefox[] ]' <<< "$list" || true)
+          listed=$(grep -c '\.spec\.' <<< "$list" || true)
+          if ((webkit_files + firefox_files != listed)); then
+            echo "::error::$listed spec files listed: $webkit_files WebKit," \
+              "$firefox_files Firefox"
+            exit 1
+          fi
           runs=1
           if ((PAGE_FILES > 0)); then
             per_run=$((SHARDS * pages * PAGE_FILES))
