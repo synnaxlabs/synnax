@@ -1700,6 +1700,62 @@ var _ = Describe("Control order", func() {
 })
 
 var _ = Describe("Writer control on the pointer log", func() {
+	DescribeTable(
+		"Should keep a writer open after another writer commits its samples",
+		func(ctx SpecContext, refused bool) {
+			db := mustOpenLogDBOnFS(ctx, xfs.NewMem())
+			idx, data := GenerateChannelKey(), GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			keys := []cesium.ChannelKey{idx, data}
+			fr := func(s telem.TimeStamp) telem.Frame[cesium.ChannelKey] {
+				return telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(s),
+					telem.NewSeriesV(int64(s)),
+				})
+			}
+			open := func(name string, auth control.Authority) *storageWriter {
+				GinkgoHelper()
+				return MustSucceed(db.OpenWriter(ctx, storageConfig{
+					ControlSubject: control.Subject{Key: name, Name: name},
+					Channels:       keys,
+					Start:          10 * telem.SecondTS,
+					Authorities:    []control.Authority{auth},
+				}))
+			}
+			low := open("low", 1)
+			MustSucceed(low.Write(ctx, fr(10)))
+			high := open("high", 2)
+			if refused {
+				expectUnauthorized(low.Write(ctx, fr(11)))
+			}
+			MustSucceed(high.Write(ctx, fr(12)))
+			Expect(MustSucceed(high.Commit(ctx))).To(Equal(12*telem.SecondTS + 1))
+			Expect(high.Close()).To(Succeed())
+			Expect(MustSucceed(low.Commit(ctx))).To(Equal(10*telem.SecondTS + 1))
+			MustSucceed(low.Write(ctx, fr(13)))
+			Expect(MustSucceed(low.Commit(ctx))).To(Equal(13*telem.SecondTS + 1))
+			Expect(low.Close()).To(Succeed())
+			f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
+			var stamps, values []int64
+			for _, s := range f.Get(idx).Series {
+				for _, t := range s.Unmarshal[telem.TimeStamp]() {
+					stamps = append(stamps, int64(t/telem.SecondTS))
+				}
+			}
+			for _, s := range f.Get(data).Series {
+				values = append(values, s.Unmarshal[int64]()...)
+			}
+			Expect(stamps).To(Equal([]int64{10, 12, 13}))
+			Expect(values).To(Equal(stamps))
+		},
+		Entry("after a refused write", true),
+		Entry("with no refused write", false),
+	)
+
 	It(
 		"Should fail a writer that takes its clock over stored data",
 		func(ctx SpecContext) {
