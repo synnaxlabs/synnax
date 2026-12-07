@@ -13,6 +13,7 @@ import (
 	"encoding/json/v2"
 	"os"
 	"strconv"
+	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -530,4 +531,27 @@ var _ = Describe("Create over stored duplicates", func() {
 			}))
 		})
 	})
+})
+
+var _ = Describe("Path", func() {
+	stand := group.Group{Key: uuid.New(), Name: "stand"}
+	sensors := group.Group{Key: uuid.New(), Name: "sensors"}
+	refused := func(id resource.ID) bool { return id != sensors.ResourceID() }
+
+	DescribeTable("Should report whether a subject can see each folder of a path",
+		func(p channel.Path, visible bool) {
+			Expect(p.Visible(refused)).To(Equal(visible))
+		},
+		Entry(
+			"through folders that the subject can see",
+			channel.Path{Folders: group.Path{stand}, Name: "pt"},
+			true,
+		),
+		Entry(
+			"through a folder that the subject cannot see",
+			channel.Path{Folders: group.Path{stand, sensors}, Name: "pt"},
+			false,
+		),
+		Entry("at the top level", channel.Path{Name: "pt"}, true),
+	)
 })

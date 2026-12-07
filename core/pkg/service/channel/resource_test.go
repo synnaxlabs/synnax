@@ -29,12 +29,12 @@ var _ = Describe("Resources", func() {
 	createChannel := func(
 		ctx SpecContext,
 		ch channel.Channel,
-		builtIn bool,
+		builtin bool,
 	) channel.Channel {
 		GinkgoHelper()
 		ch.DataType, ch.Virtual = telem.Float32T, true
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if builtIn {
+			if builtin {
 				return svc.NewWriter(tx).Declare(ctx, &ch)
 			}
 			return svc.NewWriter(tx).Create(ctx, &ch)
@@ -46,9 +46,9 @@ var _ = Describe("Resources", func() {
 		})
 		return ch
 	}
-	create := func(ctx SpecContext, name string, builtIn bool) channel.Channel {
+	create := func(ctx SpecContext, name string, builtin bool) channel.Channel {
 		GinkgoHelper()
-		return createChannel(ctx, channel.Channel{Name: name}, builtIn)
+		return createChannel(ctx, channel.Channel{Name: name}, builtin)
 	}
 
 	It("Should leave built-in channels out of a search", func(ctx SpecContext) {

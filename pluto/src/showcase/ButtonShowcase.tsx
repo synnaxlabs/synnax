@@ -307,12 +307,12 @@ export const ButtonShowcase = () => (
       </SubcategorySection>
 
       <SubcategorySection
-        title="Trigger indicators"
-        description="Buttons with keyboard shortcuts displayed using showTriggerIndicator"
+        title="Keyboard shortcuts"
+        description="Buttons that show the keys of a command with the shortcut prop"
       >
         <Flex.Box y gap="medium">
           <Text.Text level="small" weight={500}>
-            Buttons with Trigger Indicators
+            Buttons with shortcuts
           </Text.Text>
           <Flex.Box x gap="medium" wrap>
             <Button.Button shortcut="save">Save</Button.Button>

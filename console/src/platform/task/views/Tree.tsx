@@ -21,7 +21,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tree } from "@synnaxlabs/lyra/tree";
 import { Channel } from "@synnaxlabs/pluto";
 import { type deep, primitive, type record } from "@synnaxlabs/x";
-import type { ReactElement, ReactNode } from "react";
+import type { ReactElement, ReactNode, Ref } from "react";
 
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -184,6 +184,8 @@ export const TreeFieldItem = ({
 );
 
 export interface TreeListProps extends Tree.UseReturn<string> {
+  /** The tree, which takes focus for its items. */
+  ref?: Ref<HTMLDivElement>;
   onSelect: Tree.TreeProps<string, record.Keyed<string>>["onSelect"];
   /** The menu of a right click on the selected items. */
   menu: Component.RenderProp<Menu.ContextMenuMenuProps>;

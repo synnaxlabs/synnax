@@ -234,7 +234,7 @@ var _ = Describe("Service", func() {
 				},
 			))
 			Expect(res.Sockets).To(HaveLen(1))
-			Expect(res.Sockets[0].Status.Message).To(Equal("Waiting for the Driver"))
+			Expect(res.Sockets[0].Status.Message).To(Equal("Connection not monitored"))
 		})
 
 		It("Should leave out the sockets the subject cannot retrieve", func(

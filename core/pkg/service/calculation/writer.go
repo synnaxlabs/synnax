@@ -207,7 +207,7 @@ func (w Writer) checkOutput(
 			"channel %s is an index, so no calculation writes it",
 			ch,
 		)
-	case w.channels.IsBuiltIn(key):
+	case w.channels.IsBuiltin(key):
 		return channel.Channel{}, outputError(
 			"the Core writes channel %s, so no calculation writes it",
 			ch,

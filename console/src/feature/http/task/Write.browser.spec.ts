@@ -241,6 +241,14 @@ describe("Write", () => {
     expect(saved.messages.map(({ key }) => key)).toEqual([message.key]);
   });
 
+  it("should focus the tree on a new endpoint", async () => {
+    await renderWrite();
+    await addEndpoint();
+    const item = await screen.findByRole("treeitem", { name: /New endpoint/ });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
+    expect(item.getAttribute("aria-selected")).toBe("true");
+  });
+
   it("should rename the message of an endpoint after its new method and path", async () => {
     const { draft } = await renderWrite();
     await addEndpoint();

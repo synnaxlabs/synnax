@@ -163,7 +163,7 @@ std::shared_ptr<task::MockContext>
 create_context(const std::shared_ptr<synnax::Synnax> &client) {
     return std::make_shared<task::MockContext>(
         client,
-        ::driver::outbox::testutil::open(client->statuses)
+        ::driver::outbox::testutil::open(client->statuses, client->ranges)
     );
 }
 
@@ -592,8 +592,7 @@ TEST(ArcTests, testComputedRangeKeyWrite) {
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(mock_writer->writes->size(), 1);
 
-    // The key reaches the channel only after the create node returned it, so
-    // the range exists by the time the first write lands.
+    ASSERT_EVENTUALLY_NIL(client->ranges.retrieve(name).second);
     auto rng = ASSERT_NIL_P(client->ranges.retrieve(name));
     const auto expected = rng.key.to_string();
     bool found = false;
@@ -1170,8 +1169,10 @@ public:
     ):
         idx(idx), ch(ch) {}
 
-    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig) override {
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         return {std::make_unique<TriggerStreamer>(this->idx, this->ch), x::errors::NIL};
     }
 };
@@ -1964,6 +1965,45 @@ TEST(ArcNoOutbox, FailsToStartFunctionSet) {
         "    k := status.set(\"no_outbox_func\", \"m\", \"info\")\n"
         "}\n"
         "interval(period=50ms) -> set_it()\n"
+    );
+    const auto ctx = std::make_shared<task::MockContext>(client, NO_OUTBOX);
+    ASSERT_OCCURRED_AS_P(
+        Task::create(task_meta, ctx, task_cfg, test_keys()),
+        outbox::CORRUPT
+    );
+}
+
+/// @brief it should fail to start a task whose flow creates a range when the outbox
+/// did not open.
+TEST(ArcNoOutbox, FailsToStartFlowRange) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    synnax::task::Task task_meta;
+    const auto task_cfg = set_status_task(
+        client,
+        task_meta,
+        "import ranges\n\n"
+        "interval(period=50ms) -> ranges.create(name=\"no_outbox_range\")\n"
+    );
+    const auto ctx = std::make_shared<task::MockContext>(client, NO_OUTBOX);
+    ASSERT_OCCURRED_AS_P(
+        Task::create(task_meta, ctx, task_cfg, test_keys()),
+        outbox::CORRUPT
+    );
+}
+
+/// @brief it should fail to start a task whose function ends a range when the outbox
+/// did not open.
+TEST(ArcNoOutbox, FailsToStartFunctionRange) {
+    auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    synnax::task::Task task_meta;
+    const auto task_cfg = set_status_task(
+        client,
+        task_meta,
+        "import ranges\n\n"
+        "func end_it() {\n"
+        "    k := ranges.end(\"00000000-0000-0000-0000-000000000000\")\n"
+        "}\n"
+        "interval(period=50ms) -> end_it()\n"
     );
     const auto ctx = std::make_shared<task::MockContext>(client, NO_OUTBOX);
     ASSERT_OCCURRED_AS_P(
@@ -3736,9 +3776,10 @@ TEST(ArcTests, ReadsItsOwnFirstWrite) {
                 bus,
                 std::make_shared<control::States>(),
                 0,
-                [client](const std::vector<synnax::channel::Key> &keys) {
-                    return client->channels.retrieve(keys);
-                }
+                [client](
+                    const std::vector<synnax::channel::Key> &keys,
+                    const std::shared_ptr<freighter::Canceler> &canceler
+                ) { return client->channels.retrieve(keys, canceler); }
             ),
             std::make_shared<bypass::pipeline::StreamerFactory>(
                 mock_streamer,
@@ -3788,8 +3829,10 @@ class HeldFailureFactory final : public pipeline::StreamerFactory {
 public:
     explicit HeldFailureFactory(std::shared_ptr<Hold> hold): hold(std::move(hold)) {}
 
-    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig) override {
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         throw HeldFailure(this->hold);
     }
 };
@@ -4625,9 +4668,10 @@ void start(
                 std::make_shared<bypass::Bus>(),
                 r.states,
                 0,
-                [client = r.client](const std::vector<synnax::channel::Key> &keys) {
-                    return client->channels.retrieve(keys);
-                }
+                [client = r.client](
+                    const std::vector<synnax::channel::Key> &keys,
+                    const std::shared_ptr<freighter::Canceler> &canceler
+                ) { return client->channels.retrieve(keys, canceler); }
             ),
             pipeline::testutil::simple_streamer_factory(
                 {},
@@ -4803,10 +4847,12 @@ public:
     ):
         factory(std::move(factory)) {}
 
-    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
-    open_streamer(const synnax::framer::StreamerConfig config) override {
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        const synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
         if (this->down) return {nullptr, freighter::UNREACHABLE};
-        return this->factory->open_streamer(config);
+        return this->factory->open_streamer(config, canceler);
     }
 };
 
@@ -4864,8 +4910,10 @@ public:
     std::shared_ptr<pipeline::testutil::ChannelSets>
         sets = std::make_shared<pipeline::testutil::ChannelSets>();
 
-    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig) override {
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         return {std::make_unique<Streamer>(*this, ++this->opens == 1), x::errors::NIL};
     }
 };
@@ -4948,8 +4996,10 @@ public:
         return std::ranges::find(this->sets, channels) != this->sets.end();
     }
 
-    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig) override {
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         return {std::make_unique<Streamer>(*this), x::errors::NIL};
     }
 };
@@ -5057,8 +5107,9 @@ protected:
                     std::make_shared<control::States>(),
                     0,
                     [client = this->client](
-                        const std::vector<synnax::channel::Key> &keys
-                    ) { return client->channels.retrieve(keys); }
+                        const std::vector<synnax::channel::Key> &keys,
+                        const std::shared_ptr<freighter::Canceler> &canceler
+                    ) { return client->channels.retrieve(keys, canceler); }
                 ),
                 std::move(control_factory),
                 nullptr,

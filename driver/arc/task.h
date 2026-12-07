@@ -854,8 +854,10 @@ public:
         // imports, and it compiles it once.
         if (outbox_err || keys.second) {
             const auto imports = status::wasm_imports(cfg.program);
-            if (status::sets_statuses(cfg.program, imports))
-                return {nullptr, outbox_err ? outbox_err : keys.second};
+            const bool sets = status::sets_statuses(cfg.program, imports);
+            if (outbox_err && (sets || ranges::uses_ranges(cfg.program, imports)))
+                return {nullptr, outbox_err};
+            if (sets && keys.second) return {nullptr, keys.second};
         }
         auto task = std::unique_ptr<Task>(new Task(task_meta, ctx));
 
@@ -899,14 +901,11 @@ public:
                     ),
                     std::make_shared<::driver::arc::program::Module>(task->exit_state),
                     std::make_shared<::driver::arc::ranges::Module>(
-                        ctx->client,
+                        outbox,
                         [task_ptr = task.get()](
                             const std::string &message,
                             const std::string &description
-                        ) {
-                            std::lock_guard lock(task_ptr->state_mu);
-                            task_ptr->state.send_warning(message, description);
-                        }
+                        ) { task_ptr->warn_while_running(message, description); }
                     ),
                 },
             .rt_handle = task->rt_handle,

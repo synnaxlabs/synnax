@@ -19,7 +19,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { deep, type http as xhttp, id, payload, unique } from "@synnaxlabs/x";
-import { type Dispatch, type SetStateAction, useState } from "react";
+import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 
 import { Device } from "@/feature/http/device";
 import { DEFAULT_WRITE_NAME } from "@/feature/http/task/create";
@@ -306,6 +306,7 @@ const Endpoints = ({
   const endpoints = PForm.useFieldValue(root.config.endpoints);
   const sending = endpoints.filter(sendsICD);
   const addDisabledReason = ICD.useAddDisabledReason(sending);
+  const treeRef = useRef<HTMLDivElement>(null);
   const commandChannelsOf = ICD.Write.useCommandChannels();
   const others = ICD.Write.useOthers(device.key, othersParams(device.name));
   const specs = commandChannelsOf(
@@ -370,6 +371,7 @@ const Endpoints = ({
     list.push([added]);
     onSelect([added.key]);
     onExpand((prev) => unique.unique([...prev, ...ICD.Write.expandedOf([added])]));
+    treeRef.current?.focus();
   };
   // Adds run one at a time, so a second click cannot make a second ICD.
   const addExclusive = useExclusiveCallback(add);
@@ -382,6 +384,7 @@ const Endpoints = ({
       list={
         <Task.Views.TreeList
           {...tree}
+          ref={treeRef}
           onSelect={handleSelect}
           menu={contextMenu}
           emptyMessage="No endpoints"

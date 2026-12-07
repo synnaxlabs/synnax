@@ -10,42 +10,23 @@
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { describe, expect, it } from "vitest";
 
-import type { Panel } from "@/platform/panel";
-import { Vis } from "@/platform/vis";
+import { Viewport } from "@/viewport";
+import { Diagram } from "@/vis/diagram";
 
 // Each gesture as its name and its bindings, such as "Pan: Shift+Drag, Middle drag".
-const print = (gestures: Panel.Gesture[]): string[] =>
+const print = (gestures: Viewport.GestureDescription[]): string[] =>
   gestures.map(
     ({ name, bindings }) => `${name}: ${bindings.map(Shortcut.format).join(", ")}`,
   );
 
-describe("Vis.createPlotGestures", () => {
-  it("should zoom to an area on a drag in zoom mode", () => {
-    expect(print(Vis.createPlotGestures("zoom"))).toEqual([
-      "Zoom to an area: Drag",
-      "Pan: Shift+Drag, Middle drag",
-      "Select a span: Alt+Drag, Right drag",
-      "Reset the zoom: Mod+Click",
-      "Zoom: Scroll",
-      "Zoom along X: Alt+Scroll",
-      "Zoom along Y: Mod+Scroll",
-    ]);
-  });
+const describeIn = (mode: Viewport.Mode, editable: boolean): string[] =>
+  print(
+    Diagram.describeGestures({ gestures: Viewport.DEFAULT_GESTURES[mode], editable }),
+  );
 
-  it("should select a span on a drag in select mode", () => {
-    expect(print(Vis.createPlotGestures("select")).slice(0, 3)).toEqual([
-      "Zoom to an area: Alt+Drag",
-      "Pan: Shift+Drag, Middle drag",
-      "Select a span: Drag",
-    ]);
-  });
-});
-
-describe("Vis.createDiagramGestures", () => {
+describe("Diagram.describeGestures", () => {
   it("should select an area on a drag in select mode", () => {
-    expect(
-      print(Vis.createDiagramGestures({ mode: "select", editable: true })),
-    ).toEqual([
+    expect(describeIn("select", true)).toEqual([
       "Select an area: Drag",
       "Add to or remove from the selection: Shift+Click",
       "Pan: Shift+Drag",
@@ -55,7 +36,7 @@ describe("Vis.createDiagramGestures", () => {
   });
 
   it("should pan on a drag in pan mode", () => {
-    expect(print(Vis.createDiagramGestures({ mode: "pan", editable: true }))).toEqual([
+    expect(describeIn("pan", true)).toEqual([
       "Select an area: Alt+Drag",
       "Add to or remove from the selection: Shift+Click",
       "Pan: Drag, Middle drag",
@@ -66,7 +47,7 @@ describe("Vis.createDiagramGestures", () => {
 
   it("should list no selection when no one can edit the diagram", () => {
     for (const mode of ["select", "pan"] as const)
-      expect(print(Vis.createDiagramGestures({ mode, editable: false }))).toEqual([
+      expect(describeIn(mode, false)).toEqual([
         "Pan: Shift+Drag",
         "Zoom: Scroll",
         "Fit to view: Mod+Click",

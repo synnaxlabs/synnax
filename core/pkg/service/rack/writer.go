@@ -72,7 +72,7 @@ func resolveStatus(r *Rack) *Status {
 			Name:    r.Name,
 			Time:    telem.Now(),
 			Variant: status.VariantWarning,
-			Message: "Rack status unknown",
+			Message: "Driver status unknown",
 		}
 	}
 	stat := *r.Status
@@ -254,7 +254,7 @@ func (w Writer) guardEmbedded(_ gorp.Context, r Rack) error {
 	}
 	return errors.Wrapf(
 		validate.ErrValidation,
-		"cannot delete embedded rack %s",
+		"cannot delete embedded Driver %s",
 		r.Name,
 	)
 }

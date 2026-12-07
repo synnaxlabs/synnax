@@ -31,24 +31,24 @@ import (
 )
 
 // expectRehomed expects the channel with key held to have the name of the built-in
-// builtIn with the suffix _2 and a warning status that says so, and builtIn to have
+// builtin with the suffix _2 and a warning status that says so, and builtin to have
 // another key.
 func expectRehomed(
 	ctx context.Context,
 	n testutil.Node,
 	l *service.Layer,
 	held channel.Key,
-	builtIn channel.Channel,
+	builtin channel.Channel,
 ) {
 	GinkgoHelper()
-	Expect(builtIn.Key()).ToNot(Equal(held))
-	Expect(l.Channel.IsBuiltIn(builtIn.Key())).To(BeTrue())
+	Expect(builtin.Key()).ToNot(Equal(held))
+	Expect(l.Channel.IsBuiltin(builtin.Key())).To(BeTrue())
 	var renamed channel.Channel
 	Expect(l.Channel.NewRetrieve().
 		Where(channel.MatchKeys(held)).
 		Entry(&renamed).
 		Exec(ctx, n.DB)).To(Succeed())
-	Expect(renamed.Name).To(Equal(builtIn.Name + "_2"))
+	Expect(renamed.Name).To(Equal(builtin.Name + "_2"))
 	var warnings []status.Status[any]
 	Expect(l.Status.NewRetrieve[any]().
 		Where(status.MatchNames[any](renamed.Name)).
@@ -71,15 +71,15 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 			return err
 		})).To(Succeed())
 		output := outputs[0]
-		builtIn := channel.Channel{
+		builtin := channel.Channel{
 			Name:     output.Name,
 			DataType: output.DataType,
 			Virtual:  true,
 		}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return l.Channel.NewWriter(tx).Declare(ctx, &builtIn)
+			return l.Channel.NewWriter(tx).Declare(ctx, &builtin)
 		})).To(Succeed())
-		expectRehomed(ctx, n, l, output.Key(), builtIn)
+		expectRehomed(ctx, n, l, output.Key(), builtin)
 		Expect(calculationOf(ctx, n, l.Calculation, output.Key()).Key).To(Equal(c.Key))
 	})
 
@@ -110,15 +110,15 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return l.Schematic.NewWriter(tx).Create(ctx, &sch)
 		})).To(Succeed())
-		builtIn := channel.Channel{
+		builtin := channel.Channel{
 			Name:     held.Name,
 			DataType: held.DataType,
 			Virtual:  true,
 		}
 		Expect(n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return l.Channel.NewWriter(tx).Declare(ctx, &builtIn)
+			return l.Channel.NewWriter(tx).Declare(ctx, &builtin)
 		})).To(Succeed())
-		Expect(builtIn.Key()).To(Equal(held.Key()))
+		Expect(builtin.Key()).To(Equal(held.Key()))
 		var warnings []status.Status[any]
 		Expect(l.Status.NewRetrieve[any]().
 			Where(status.MatchNames[any](held.Name+"_2")).
@@ -149,12 +149,12 @@ var _ = Describe("Built-in channel named like a calculation's output", func() {
 				Set(ctx, held)).To(Succeed())
 		})
 		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
-		var builtIn channel.Channel
+		var builtin channel.Channel
 		Expect(l.Channel.NewRetrieve().
 			Where(channel.MatchNames("sy_task_cmd")).
-			Entry(&builtIn).
+			Entry(&builtin).
 			Exec(ctx, n.DB)).To(Succeed())
-		expectRehomed(ctx, n, l, held.Key(), builtIn)
+		expectRehomed(ctx, n, l, held.Key(), builtin)
 		Expect(calculationOf(ctx, n, l.Calculation, held.Key()).Expression).
 			To(Equal("return 1"))
 	})

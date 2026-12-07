@@ -12,6 +12,9 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdlib>
+#include <memory>
+#include <optional>
+#include <utility>
 
 #include "grpc/grpc.h"
 #include "grpcpp/channel.h"
@@ -284,6 +287,9 @@ class Stream final
     const std::unique_ptr<typename RPC::Stub> stub;
     /// @brief stored to check connection state.
     std::shared_ptr<::grpc::Channel> channel;
+    std::shared_ptr<Canceler> canceler;
+    /// @brief declared after grpc_ctx, so it releases before grpc_ctx is destroyed.
+    std::optional<Canceler::Hold> held;
 
     /// @brief set to true when the stream is closed.
     bool closed = false;
@@ -292,25 +298,38 @@ class Stream final
     /// @brief set to true on the first call to close_send.
     bool writes_done_called = false;
 
+    [[nodiscard]] bool cancelled() const {
+        return this->canceler != nullptr && this->canceler->is_cancelled();
+    }
+
 public:
     Stream(
         std::shared_ptr<::grpc::Channel> ch,
         const MiddlewareCollector<
             std::nullptr_t,
             std::unique_ptr<freighter::Stream<RQ, RS>>> &mw,
-        Context &req_ctx,
-        Context &res_ctx
+        const std::shared_ptr<Canceler> &canceler
     ):
-        mw(mw), stub(RPC::NewStub(ch)), channel(ch) {
+        mw(mw), stub(RPC::NewStub(ch)), channel(std::move(ch)), canceler(canceler) {}
+
+    /// @brief starts the call and waits for the server's initial metadata.
+    /// @returns x::errors::CANCELLED if the canceler cancels before the server answers.
+    x::errors::Error open(const Context &req_ctx, Context &res_ctx) {
+        if (this->canceler != nullptr) {
+            this->held = this->canceler->hold([this] { this->grpc_ctx.TryCancel(); });
+            if (!this->held.has_value()) return x::errors::CANCELLED;
+        }
         for (const auto &[k, v]: req_ctx.params)
             this->grpc_ctx.AddMetadata(k, v);
         this->stream = this->stub->Exec(&this->grpc_ctx);
         this->stream->WaitForInitialMetadata();
+        if (this->cancelled()) return x::errors::CANCELLED;
         for (const auto &[k, v]: this->grpc_ctx.GetServerInitialMetadata())
             res_ctx.set(
                 std::string(k.data(), k.size()),
                 std::string(v.data(), v.size())
             );
+        return x::errors::NIL;
     }
 
     /// @brief implements Stream::send.
@@ -344,7 +363,14 @@ public:
         if (this->closed) return {outbound, this->close_err};
         const ::grpc::Status status = this->stream->Finish();
         this->closed = true;
-        this->close_err = status.ok() ? ERR_EOF : priv::err_from_status(status);
+        if (status.ok())
+            this->close_err = ERR_EOF;
+        else if (
+            status.error_code() == ::grpc::StatusCode::CANCELLED && this->cancelled()
+        )
+            this->close_err = x::errors::CANCELLED;
+        else
+            this->close_err = priv::err_from_status(status);
         return {outbound, this->close_err, nullptr};
     }
 };
@@ -384,7 +410,17 @@ public:
     /// one StreamClient and create a stream per thread.
     std::pair<std::unique_ptr<freighter::Stream<RQ, RS>>, x::errors::Error>
     stream(const std::string &target) override {
+        return this->stream_cancellable(target, nullptr);
+    }
+
+    /// @implements StreamClient::stream_cancellable
+    std::pair<std::unique_ptr<freighter::Stream<RQ, RS>>, x::errors::Error>
+    stream_cancellable(
+        const std::string &target,
+        const std::shared_ptr<Canceler> &canceler
+    ) override {
         auto ctx = Context(priv::PROTOCOL, this->base_target.child(target), STREAM);
+        ctx.canceler = canceler;
         auto v = nullptr;
         auto [stream, err] = this->mw.exec(ctx, this, v);
         return {std::move(stream), err};
@@ -399,9 +435,9 @@ public:
         auto stream = std::make_unique<Stream<RQ, RS, RPC>>(
             channel,
             this->mw,
-            req_ctx,
-            res_ctx
+            req_ctx.canceler
         );
+        if (const auto err = stream->open(req_ctx, res_ctx)) return {res_ctx, err};
         if (res_ctx.has(priv::ERROR_KEY))
             return {res_ctx, x::errors::Error(res_ctx.get(priv::ERROR_KEY))};
         return {res_ctx, x::errors::NIL, std::move(stream)};

@@ -66,7 +66,7 @@ export const CLOSE_TAB_COMMAND = "panel_close_tab";
 export const RENAME_TAB_COMMAND = "panel_rename_tab";
 
 /** Focuses the focused tab over its panel, or ends the focus. The tab provides it. */
-export const OVERLAY_COMMAND = "panel_overlay";
+export const OVERLAY_COMMAND = "panel_toggle_overlay";
 
 const CloseTabCommand = Command.create({
   key: CLOSE_TAB_COMMAND,

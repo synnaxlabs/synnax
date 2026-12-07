@@ -23,7 +23,7 @@ from synnax.panel.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -36,10 +36,6 @@ class _CreateResponse(BaseModel):
     panels: list[Panel]
 
 
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
 class _SetPayload(BaseModel):
     path: list[str]
     value: Any
@@ -48,12 +44,6 @@ class _SetPayload(BaseModel):
 class _SetAction(BaseModel):
     type: Literal["set"] = "set"
     set: _SetPayload
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[_SetAction]
 
 
 class Client:
@@ -105,7 +95,9 @@ class Client:
 
         :param keys: A single panel key or a list of keys to delete.
         """
-        self._client.send("/panel/delete", _DeleteRequest(keys=normalize(keys)), Empty)
+        self._client.send(
+            "/panel/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )
 
     def rename(self, key: Key, name: str) -> None:
         """Rename a panel.
@@ -113,7 +105,7 @@ class Client:
         :param key: The key of the panel to rename.
         :param name: The new name for the panel.
         """
-        req = _DispatchRequest(
+        req = DispatchRequest[Key, _SetAction](
             key=key, actions=[_SetAction(set=_SetPayload(path=["name"], value=name))]
         )
         self._client.send("/panel/dispatch", req, Empty)

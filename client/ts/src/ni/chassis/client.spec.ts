@@ -15,8 +15,10 @@ import { ni } from "@/ni";
 import { query } from "@/query";
 import { resource } from "@/resource";
 import {
+  countRequests,
   createTestClient,
   expectLive,
+  RECONCILE_RETRY,
   requestsTo,
   spyOnSend,
   waitForStreamLive,
@@ -291,20 +293,23 @@ describe("NI chassis", async () => {
       await expect(client.ni.chassis.dispatch(d.key, [])).resolves.toBeUndefined();
     });
 
-    it("should resolve once the Core stores the actions, with no retrieve", async () => {
-      const d = await create();
-      await client.ni.chassis.retrieve({ key: d.key });
-      const send = spyOnSend(client);
-      await client.ni.chassis.dispatch(
-        d.key,
-        ni.chassis.set({ path: ["name"], value: "Stored" }),
-      );
-      send.mockRestore();
-      expect(requestsTo(send, "/ni/chassis/retrieve")).toEqual([]);
-      expect(expectLive(client.ni.chassis.watch(d.key).getCached()).name).toBe(
-        "Stored",
-      );
-    });
+    it(
+      "should resolve once the Core stores the actions, with no retrieve",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const d = await create();
+        await client.ni.chassis.retrieve({ key: d.key });
+        const count = await countRequests(client);
+        await client.ni.chassis.dispatch(
+          d.key,
+          ni.chassis.set({ path: ["name"], value: "Stored" }),
+        );
+        expect(count.to("/ni/chassis/retrieve")).toEqual([]);
+        expect(expectLive(client.ni.chassis.watch(d.key).getCached()).name).toBe(
+          "Stored",
+        );
+      },
+    );
 
     it("should keep the last of several dispatches after the echoes arrive", async () => {
       const d = await create();
