@@ -11,7 +11,8 @@ import { type rack, task, TimeSpan } from "@synnaxlabs/client";
 import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { page, server as browser } from "vitest/browser";
 
 import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
@@ -24,7 +25,7 @@ import {
   answerNextCommand,
   awaitCommand,
 } from "@/platform/task/testutil";
-import { findDialogTriggerByText } from "@/testutil";
+import { findDialogTriggerByText, getInputItem } from "@/testutil";
 
 const client = createTestClient();
 
@@ -376,6 +377,24 @@ describe("OPCUA.Server.useConnectModal", () => {
       policy: "Basic256Sha256",
       serverTrust: { type: "first_use" },
     });
+  });
+
+  it("should put the server certificate note under the trust control", async () => {
+    const { width, height } = browser.config.browser.viewport;
+    onTestFinished(async () => await page.viewport(width, height));
+    // The connect dialog is wider than the default viewport.
+    await page.viewport(1200, 1000);
+    await openOnRunningRack();
+    fireEvent.click(screen.getByText("Sign"));
+    const note = (
+      await screen.findByText("No certificate yet. Connect to get one from the server.")
+    ).getBoundingClientRect();
+    const control = (label: string): DOMRect =>
+      getInputItem(label)
+        .querySelector(".lyra-input-label + *")!
+        .getBoundingClientRect();
+    expect(note.left).toBe(control("Policy").left);
+    expect(note.top).toBeGreaterThanOrEqual(control("Trust").bottom);
   });
 
   it("should pin the certificate that the server offers", async () => {
