@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <chrono>
+#include <memory>
 
 #include "gtest/gtest.h"
 
@@ -629,5 +630,23 @@ TEST(WriterTests, testErrorCommunication) {
     ASSERT_OCCURRED_AS_P(writer.commit(), x::errors::VALIDATION);
     ASSERT_OCCURRED_AS(writer.write(frame), x::errors::VALIDATION);
     ASSERT_OCCURRED_AS(writer.close(), x::errors::VALIDATION);
+}
+
+/// @brief it should fail the commit of an open writer with CANCELLED once its canceler
+/// cancels.
+TEST(WriterTests, CancelsOpenWriter) {
+    auto client = new_test_client();
+    auto [time, data] = create_indexed_pair(client);
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    auto writer = ASSERT_NIL_P(client.telem.open_writer(
+        absolute_writer_config(
+            channel::keys_from_channels(time, data),
+            x::telem::TimeStamp::now()
+        ),
+        canceler
+    ));
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(writer.commit(), x::errors::CANCELLED);
+    ASSERT_OCCURRED_AS(writer.close(), x::errors::CANCELLED);
 }
 }
