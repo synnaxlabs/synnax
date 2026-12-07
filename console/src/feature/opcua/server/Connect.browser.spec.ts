@@ -504,7 +504,7 @@ describe("OPCUA.Server.useConnectModal", () => {
     await openOnRunningRack();
     const endpoint = screen.getByLabelText<HTMLInputElement>(/^Endpoint/);
     fireEvent.change(endpoint, { target: { value: "opc.tcp://" } });
-    pressSaveTrigger();
+    pressSubmit();
     await screen.findByText(
       "Endpoint must be opc.tcp://host:port, for example opc.tcp://localhost:4840",
     );
