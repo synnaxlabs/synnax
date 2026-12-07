@@ -43,7 +43,7 @@ type Reader struct {
 
 // NewReader returns a reader that holds no checked block yet.
 func NewReader() *Reader {
-	return &Reader{block: make([]byte, BlockSize+VariableTrailer)}
+	return &Reader{block: make([]byte, BlockSize+variableTrailer)}
 }
 
 // Read reads len(p) stream bytes from stream offset off of the committed segment s in
@@ -74,6 +74,26 @@ func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
 		p, off = p[n:], off+int64(n)
 	}
 	return nil
+}
+
+// Stamp returns stamp i of the samples of s, a clock segment in r, that start at stream
+// offset off. It reads the stamp through rd as Read does, or as ReadStored does when rd
+// is nil.
+func (s *Committed) Stamp(rd *Reader, r io.ReaderAt, off int64, i int) (int64, error) {
+	var b [stampSize]byte
+	if err := s.read(rd, r, b[:], off+int64(i)*stampSize); err != nil {
+		return 0, err
+	}
+	return int64(binary.LittleEndian.Uint64(b[:])), nil
+}
+
+// read reads len(p) stream bytes from stream offset off of s in r, through rd as Read
+// does, or as ReadStored does when rd is nil.
+func (s *Committed) read(rd *Reader, r io.ReaderAt, p []byte, off int64) error {
+	if rd == nil {
+		return s.ReadStored(r, p, off)
+	}
+	return rd.Read(r, *s, p, off)
 }
 
 // hold makes rd hold the checked block of s from stream offset start to end.

@@ -75,7 +75,8 @@ type engine struct {
 	// checkpointer writes once it runs, or zero.
 	switched uint64
 	// ready is closed once the orphan pass is done. A writer waits for it before it
-	// creates a segment file, and Delete before it logs its intents.
+	// creates a segment file, Delete before it logs its intents, and DeleteTimeRange
+	// before it logs a Tombstone.
 	ready chan struct{}
 	// unstored gives out the alignment numbers of unstored writers, from
 	// telem.LeadingDomain.
@@ -120,11 +121,11 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		ready:        make(chan struct{}),
 		deletes:      make(chan struct{}, 1),
 		unstored:     telem.NewAlignmentCounter(telem.LeadingDomain),
+		readsChecked: o.readsChecked,
 		segmentReaders: sync.Pool{
 			New: func() any { return segment.NewReader() },
 		},
-		readsChecked: o.readsChecked,
-		cover:        newCover(),
+		cover: newCover(),
 	}
 	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
 	if snapshot == nil {
@@ -549,8 +550,8 @@ func (e *engine) orphansOf(key ChannelKey, named map[string]state.Segment) error
 			removed = true
 			continue
 		}
-		if end := e.segmentConfig(seg).
-			FileOffset(int64(seg.Length)); info.Size() > end {
+		com := e.committed(key, seg)
+		if end := com.FileOffset(com.Length); info.Size() > end {
 			if err = e.cut(name, end); err != nil {
 				return err
 			}
@@ -573,8 +574,11 @@ func (e *engine) cut(name string, size int64) error {
 }
 
 // segmentReader returns a segment reader from the pool, with no block held from an
-// earlier read.
+// earlier read, or nil when reads are not checked.
 func (e *engine) segmentReader() *segment.Reader {
+	if !e.readsChecked {
+		return nil
+	}
 	rd, ok := e.segmentReaders.Get().(*segment.Reader)
 	if !ok {
 		panic("cesium: the segment reader pool holds another type")
@@ -583,14 +587,25 @@ func (e *engine) segmentReader() *segment.Reader {
 	return rd
 }
 
-// segmentConfig returns the identity and block layout of seg.
-func (e *engine) segmentConfig(seg state.Segment) segment.Config {
-	return segment.Config{
+// giveSegmentReader gives rd, a reader that segmentReader returned, back to the pool.
+func (e *engine) giveSegmentReader(rd *segment.Reader) {
+	if rd != nil {
+		e.segmentReaders.Put(rd)
+	}
+}
+
+// committed returns the identity, block layout, and committed part of seg, a segment of
+// key.
+func (e *engine) committed(key ChannelKey, seg state.Segment) segment.Committed {
+	return segment.Committed{
 		DB:       e.db,
 		ID:       seg.ID,
 		DataType: seg.DataType,
 		Clock:    seg.Clock,
 		Variable: telem.DataTypeCode(seg.DataType).DataType().IsVariable(),
+		Key:      key,
+		Length:   int64(seg.Length),
+		TailCRC:  seg.TailCRC,
 	}
 }
 

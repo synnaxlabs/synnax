@@ -108,6 +108,8 @@ type State struct {
 	parked []request
 	// grown holds the views that the records of the commit in check leave.
 	grown []grown
+	// deletes holds each delete whose entry is in the log.
+	deletes []*Delete
 }
 
 // Open returns the state of the durable state head, in replay mode. Readers see the
@@ -360,6 +362,8 @@ func (r *durableRequest) run(s *State) {
 		s.fail(err)
 		return
 	}
+	s.sealDeleted(r.records)
+	s.endDeletes(r.records, nil)
 	if invariants.Enabled {
 		s.checkCommits(r.records)
 	}
@@ -367,6 +371,45 @@ func (r *durableRequest) run(s *State) {
 		s.unpark()
 	}
 	s.storeKeysIfChanged()
+}
+
+// sealDeleted logs the Seal of each open segment that no writer holds and that a
+// Tombstone of records left with no live pointer, so its file goes once the Seal is
+// durable. The entry may use the delete reserve, since on a full disk no switch comes
+// to seal the segment. A segment that is sealed in the visible view has its Seal logged
+// or in flight.
+func (s *State) sealDeleted(records []log.Record) {
+	var e log.Entry
+	for _, rec := range records {
+		r, ok := rec.(*log.Tombstone)
+		if !ok {
+			continue
+		}
+		ch := s.core.channels[r.Key]
+		if ch == nil {
+			continue
+		}
+		sealed := false
+		for _, seg := range ch.segs {
+			if seg.holder != nil || seg.vis.Sealed || !seg.dur.created ||
+				len(seg.dur.pointers) > 0 || len(seg.vis.Pointers) > 0 {
+				continue
+			}
+			ch.seal(seg)
+			sealed = true
+			e.AddDeleteSeal(&log.Seal{
+				Segment: seg.vis.ID,
+				Length:  seg.dur.length,
+				TailCRC: seg.dur.tailCRC,
+			})
+		}
+		if sealed {
+			ch.publish()
+		}
+	}
+	if e.Len() > 0 {
+		s.cfg.Append(&e)
+	}
 }
 
 type settleRequest struct{ done chan error }
