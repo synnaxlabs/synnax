@@ -15,7 +15,6 @@ import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { TimeSpan } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { useReactFlow, useReactFlowStoreApi } from "@xyflow/react";
@@ -95,40 +94,38 @@ const Harness = ({
   };
   return (
     <Theming.Provider theme={{ key: themeKey }} applyCSSVars={false}>
-      <Triggers.Provider>
-        <Shortcut.Provider bindings={BINDINGS} os="macOS">
-          <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
-            <div style={SIZE}>
-              <Base
-                nodes={NODES}
-                edges={[]}
-                onNodesChange={onNodesChange}
-                onEdgesChange={noop}
-                selected={selected}
-                onSelectionChange={handleSelectionChange}
-                editable={editable}
-                onEditableChange={noop}
-                onPaste={onPaste}
-                onCopy={onCopy}
-                onCut={onCut}
-                onDelete={onDelete}
-                viewport={VIEWPORT}
-                onViewportChange={onViewportChange}
-                fitViewOnResize={false}
-                setFitViewOnResize={noop}
-                viewportMode={viewportMode}
-                onViewportModeChange={noop}
-                triggers={Viewport.DEFAULT_TRIGGERS[viewportMode]}
-                snap={snap}
-                onSnapChange={handleSnapChange}
-                visible
-              >
-                {children}
-              </Base>
-            </div>
-          </Tooltip.Config>
-        </Shortcut.Provider>
-      </Triggers.Provider>
+      <Shortcut.Provider bindings={BINDINGS} os="macOS">
+        <Tooltip.Config delay={TimeSpan.milliseconds(1)}>
+          <div style={SIZE}>
+            <Base
+              nodes={NODES}
+              edges={[]}
+              onNodesChange={onNodesChange}
+              onEdgesChange={noop}
+              selected={selected}
+              onSelectionChange={handleSelectionChange}
+              editable={editable}
+              onEditableChange={noop}
+              onPaste={onPaste}
+              onCopy={onCopy}
+              onCut={onCut}
+              onDelete={onDelete}
+              viewport={VIEWPORT}
+              onViewportChange={onViewportChange}
+              fitViewOnResize={false}
+              setFitViewOnResize={noop}
+              viewportMode={viewportMode}
+              onViewportModeChange={noop}
+              gestures={Viewport.DEFAULT_GESTURES[viewportMode]}
+              snap={snap}
+              onSnapChange={handleSnapChange}
+              visible
+            >
+              {children}
+            </Base>
+          </div>
+        </Tooltip.Config>
+      </Shortcut.Provider>
     </Theming.Provider>
   );
 };
@@ -752,9 +749,8 @@ describe("Diagram", () => {
   });
 
   describe("zoom reset", () => {
-    // The spec waits for the fit, then pans away from it and holds Control over the
-    // canvas.
-    const panAndHoldControl = async (): Promise<
+    // The spec waits for the fit, then pans away from it.
+    const panAway = async (): Promise<
       ReturnType<typeof vi.fn<(viewport: Diagram.Viewport) => void>>
     > => {
       const { onViewportChange } = await renderDiagram(<Pan />);
@@ -762,22 +758,19 @@ describe("Diagram", () => {
       onViewportChange.mockClear();
       fireEvent.click(screen.getByRole("button", { name: "Pan" }));
       await waitFor(() => expect(onViewportChange).toHaveBeenCalled());
-      const { left, top } = pane().getBoundingClientRect();
-      fireEvent.mouseMove(window, { clientX: left + 10, clientY: top + 10 });
-      fireEvent.keyDown(window, { key: "Control", code: "ControlLeft" });
       onViewportChange.mockClear();
       return onViewportChange;
     };
 
     it("resets the view on a Control-click of the canvas", async () => {
-      const onViewportChange = await panAndHoldControl();
-      fireEvent.mouseDown(pane(), { button: 0 });
+      const onViewportChange = await panAway();
+      fireEvent.pointerDown(pane(), { button: 0, ctrlKey: true });
       await waitFor(() => expect(onViewportChange).toHaveBeenCalled());
     });
 
     it("leaves the view alone on a Control-click of a node", async () => {
-      const onViewportChange = await panAndHoldControl();
-      fireEvent.mouseDown(handle("a"), { button: 0 });
+      const onViewportChange = await panAway();
+      fireEvent.pointerDown(handle("a"), { button: 0, ctrlKey: true });
       await act(async () => {});
       expect(onViewportChange).not.toHaveBeenCalled();
     });

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { runtime, TimeSpan } from "@synnaxlabs/x";
+import { type destructor, runtime, TimeSpan } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -66,14 +66,31 @@ const fieldKeeps = (chord: Chord): boolean =>
   FIELD_CHORDS.has(format([chord])) ||
   (!chord.alt && !chord.control && CARET_KEYS.has(chord.key));
 
+// Alt with a character types a symbol on macOS, and Alt with a caret key moves by word,
+// so only Alt with a key that types nothing, such as Enter or F2, leaves the field.
+const typesNothing = ({ key }: Chord): boolean =>
+  key.length > 1 && key !== "Space" && key !== "Plus" && !CARET_KEYS.has(key);
+
 const reachesCommands = (chord: Chord): boolean =>
-  chord.key === "Escape" || (chord.mod && !fieldKeeps(chord));
+  chord.key === "Escape" ||
+  (chord.mod && !fieldKeeps(chord)) ||
+  (chord.alt && typesNothing(chord));
+
+/**
+ * @returns whether each chord of the binding reaches the commands while a text field
+ * has the focus. The field keeps the other chords, such as a letter, Mod+C, or Control
+ * with a letter on macOS. Pass a binding as {@link ContextValue.bindings} returns it,
+ * since off macOS the provider reads Control as Mod.
+ */
+export const reachesCommandsInField = (binding: Binding): boolean =>
+  binding.every(reachesCommands);
 
 interface Handler {
   command: string;
   node: Node;
   order: number;
   run: RefObject<() => void>;
+  onKey: RefObject<() => void>;
 }
 
 const overlayOf = (node: Node | null): Node | null => {
@@ -116,6 +133,18 @@ export interface ContextValue {
   bindings: (command: string) => Binding[];
   /** @returns the command that the binding runs now, or undefined when none does. */
   commandOf: (binding: Binding) => string | undefined;
+  /**
+   * @returns the name of the nearest named area around the handler that a key runs for
+   * the command now, or undefined when no named area holds it or no key runs it.
+   */
+  areaOf: (command: string) => string | undefined;
+  /**
+   * Calls handler when an area starts or stops providing a command, which can change
+   * what `available` and `commandOf` return. A change of focus or of an area's
+   * condition calls nothing.
+   * @returns a function that stops the calls.
+   */
+  onChange: (handler: () => void) => destructor.Destructor;
   /** The platform that decides what Mod means. */
   os: runtime.OS | undefined;
 }
@@ -126,6 +155,8 @@ const INERT: ContextValue = {
   available: () => false,
   bindings: () => [],
   commandOf: () => undefined,
+  areaOf: () => undefined,
+  onChange: () => () => {},
   os: undefined,
 };
 
@@ -190,13 +221,14 @@ interface Index {
 const foldControl = (chord: Chord): Chord =>
   chord.control ? { ...chord, mod: true, control: false } : chord;
 
+const parseFor = (text: string, mac: boolean): Binding =>
+  mac ? parse(text) : parse(text).map(foldControl);
+
 const index = (bindings: Record<string, string[]>, mac: boolean): Index => {
   const byCommand = new Map<string, Binding[]>();
   const byBinding = new Map<string, string[]>();
   for (const [command, texts] of Object.entries(bindings)) {
-    const list = texts.map((text) =>
-      mac ? parse(text) : parse(text).map(foldControl),
-    );
+    const list = texts.map((text) => parseFor(text, mac));
     byCommand.set(command, list);
     for (const binding of list) {
       const text = format(binding);
@@ -214,9 +246,16 @@ export interface ProviderProps extends PropsWithChildren {
    * {@link CANCEL_COMMAND}. Defaults to none.
    */
   bindings?: Record<string, string[]>;
+  /**
+   * Chords, such as "Mod+P", that the browser never acts on, even when no command runs
+   * them. Defaults to none.
+   */
+  preventDefaultOn?: string[];
   /** The platform that decides what Mod means. Defaults to the one the page runs on. */
   os?: runtime.OS;
 }
+
+const NO_CHORDS: string[] = [];
 
 /**
  * Listens for keydown on the document and runs the command a press is bound to. A key
@@ -227,11 +266,16 @@ export interface ProviderProps extends PropsWithChildren {
  */
 export const Provider = ({
   bindings = {},
+  preventDefaultOn = NO_CHORDS,
   os = runtime.getOS(),
   children,
 }: ProviderProps): ReactElement => {
   const parsed = index({ ...DEFAULT_BINDINGS, ...bindings }, isMac(os));
+  const blocked = new Set(
+    preventDefaultOn.map((text) => format(parseFor(text, isMac(os)))),
+  );
   const handlers = useRef(new Map<string, Handler[]>());
+  const listeners = useRef(new Set<() => void>());
   const order = useRef(0);
   const [pending, setPending, pendingRef] = useCombinedStateAndRef<Binding>([]);
   const timeout = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -245,17 +289,20 @@ export const Provider = ({
       overlay: false,
       focus: null,
       mounted: { current: 0 },
+      name: { current: undefined },
     },
     next: () => ++order.current,
-    provide: (command, node, run) => {
-      const handler: Handler = { command, node, order: order.current++, run };
+    provide: (command, node, run, onKey) => {
+      const handler: Handler = { command, node, order: order.current++, run, onKey };
       handlers.current.set(command, [
         ...(handlers.current.get(command) ?? []),
         handler,
       ]);
+      listeners.current.forEach((l) => l());
       return () => {
         const rest = (handlers.current.get(command) ?? []).filter((h) => h !== handler);
         handlers.current.set(command, rest);
+        listeners.current.forEach((l) => l());
       };
     },
   }));
@@ -271,7 +318,7 @@ export const Provider = ({
 
   const runBinding = (binding: Binding): boolean => {
     const h = winner(parsed.byBinding.get(format(binding)) ?? [], true);
-    h?.run.current();
+    h?.onKey.current();
     return h != null;
   };
 
@@ -326,12 +373,15 @@ export const Provider = ({
     if (isInputOrContentEditable(e)) chords = chords.filter(reachesCommands);
     if (chords.length === 0) return;
     const texts = chords.map((c) => format([c]));
-    if (e.repeat) {
-      if (!texts.some((t) => claimed.current.has(t))) return;
-    } else {
-      const handled = press(chords);
+    let handled: boolean;
+    if (e.repeat) handled = texts.some((t) => claimed.current.has(t));
+    else {
+      handled = press(chords);
       claimed.current = new Set(handled ? texts : []);
-      if (!handled) return;
+    }
+    if (!handled) {
+      if (texts.some((t) => blocked.has(t))) e.preventDefault();
+      return;
     }
     e.preventDefault();
     e.stopPropagation();
@@ -362,6 +412,17 @@ export const Provider = ({
     bindings: (command) => parsed.byCommand.get(command) ?? [],
     commandOf: (binding) =>
       winner(parsed.byBinding.get(format(binding)) ?? [], true)?.command,
+    areaOf: (command) => {
+      for (let n = winner([command], true)?.node ?? null; n != null; n = n.parent)
+        if (n.name.current != null) return n.name.current;
+      return undefined;
+    },
+    onChange: (handler) => {
+      listeners.current.add(handler);
+      return () => {
+        listeners.current.delete(handler);
+      };
+    },
     os,
   };
 

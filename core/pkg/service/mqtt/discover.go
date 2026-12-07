@@ -40,8 +40,6 @@ const (
 	defaultSampleCount    = 20
 	maxSampleCount        = 1000
 	defaultSampleDuration = 5 * time.Second
-	// samplePayloadLimit is the most bytes of a payload that a sample returns.
-	samplePayloadLimit = 16 << 10
 	// maxSampleTopics is the most topics that a sample keeps.
 	maxSampleTopics = 500
 	// sampleByteLimit is the most payload bytes that a sample holds while it reads.
@@ -480,23 +478,16 @@ func newSampleResult(by map[string][]heardMessage) (sampleResult, [][]sampledMes
 			)
 		}
 	}
-	shapes, isJSON := xjson.Infer(docs)
+	shapes, samples := driver.Infer(docs, driver.FormatOf)
 	res := sampleResult{Topics: make([]sampledTopic, len(names)), Shapes: shapes}
 	d := 0
 	for i, name := range names {
 		res.Topics[i].Topic = name
 		for _, m := range by[name] {
 			msg := m.sampledMessage
-			msg.Format = payload.FormatJSON
-			if !isJSON[d] {
-				msg.Format = driver.FormatOf(m.payload)
-			}
+			s := samples[d]
 			d++
-			msg.Payload, msg.Truncated = driver.Display(
-				m.payload,
-				msg.Format,
-				samplePayloadLimit,
-			)
+			msg.Format, msg.Payload, msg.Truncated = s.Format, s.Payload, s.Truncated
 			sampled[i] = append(sampled[i], msg)
 		}
 	}

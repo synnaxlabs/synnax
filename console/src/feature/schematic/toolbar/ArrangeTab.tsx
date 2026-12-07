@@ -8,12 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { Button } from "@synnaxlabs/lyra/button";
+import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Diagram, Schematic } from "@synnaxlabs/pluto";
 import type { direction } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useRef, useState } from "react";
@@ -34,8 +34,6 @@ const GAPS: Array<{ dir: direction.Direction; label: string; space: string }> = 
   { dir: "x", label: "Gap across", space: "Space evenly across" },
   { dir: "y", label: "Gap down", space: "Space evenly down" },
 ];
-
-const ALT: Triggers.Trigger[] = [["Alt"]];
 
 const NO_GAPS: Gaps = { x: null, y: null };
 
@@ -92,7 +90,7 @@ export const ArrangeTab = ({
   const operations = useOperations();
   const handleChange = useChange();
   const gaps = useGaps(keys, operations);
-  const alt = Triggers.useHeldRef({ triggers: ALT, loose: true });
+  const modifiers = Cursor.useModifiersRef();
   const drag = useRef<Drag | null>(null);
   // The gap that a drag sets, shown until the drag ends.
   const [live, setLive] = useState<{ dir: direction.Direction; gap: number } | null>(
@@ -113,7 +111,7 @@ export const ArrangeTab = ({
       return;
     }
     let change = value - d.from;
-    if (!alt.current.held)
+    if (!modifiers.current.altKey)
       change = Math.round(change / Diagram.snap.GRID) * Diagram.snap.GRID;
     setLive({ dir, gap: Math.round(d.spread(change)) });
   };

@@ -562,6 +562,17 @@ var _ = Describe("Resolver", func() {
 			),
 		)
 
+		It("Should name the write in the error of a message that the ICD lacks",
+			func(ctx SpecContext) {
+				w := writeAt(0, given.Key, icd.WriteMessage{Message: uuid.New()})
+				w.Name = "target plant/x"
+				Expect(check(ctx, w)).To(MatchError(
+					"targets.0.message: target plant/x: the ICD Plant does not have " +
+						"the message",
+				))
+			},
+		)
+
 		It("Should retrieve an ICD that the given ICDs lack", func(ctx SpecContext) {
 			stored := icd.ICD{Name: "Stored", Messages: []icd.Message{tagged}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -569,8 +580,7 @@ var _ = Describe("Resolver", func() {
 			})).To(Succeed())
 			Expect(check(ctx, writeAt(0, stored.Key, writeOf(setpoint, bind(temp))))).
 				To(MatchError(
-					"targets.0.message: message " + setpoint.Key.String() +
-						" does not exist in ICD Stored",
+					"targets.0.message: the ICD Stored does not have the message",
 				))
 		})
 

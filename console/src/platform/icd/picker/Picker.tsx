@@ -103,6 +103,8 @@ export interface StatusProps {
   loading: boolean;
   /** How long a listen takes. The progress bar fills over it. */
   duration?: CrudeTimeSpan;
+  /** Names the button that calls onListen. */
+  listenLabel?: string;
   onListen: () => void;
 }
 
@@ -111,6 +113,7 @@ export const Status = ({
   status,
   loading,
   duration,
+  listenLabel = "Listen again",
   onListen,
 }: StatusProps): ReactElement => (
   <Portal.In itemKey={useFrameContext("Picker.Status")}>
@@ -121,8 +124,8 @@ export const Status = ({
       <Button.Button
         variant="text"
         size="small"
-        tooltip="Listen again"
-        aria-label="Listen again"
+        tooltip={listenLabel}
+        aria-label={listenLabel}
         disabled={loading}
         onClick={onListen}
       >
