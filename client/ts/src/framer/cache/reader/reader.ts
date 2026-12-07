@@ -287,39 +287,26 @@ export class Reader {
     const stopWatching = store.onInvalidate((ch, changed) => {
       if (changed.overlapsWith(span)) rewritten.add(ch);
     });
-    const grouped = new Map<channel.Key, Series[]>();
-    const group = (frame: Frame): void =>
-      frame.forEach((k, s) => {
-        map.getOrInsert(grouped, k as channel.Key, () => []).push(s);
-      });
+    let frame: Frame;
     try {
-      group(
-        await this.timed(
-          readRemote(tr, [...indexOf.keys()]),
-          `block read for ${tr.toString()}`,
-        ),
+      frame = await this.timed(
+        readRemote(tr, [...indexOf.keys()]),
+        `block read for ${tr.toString()}`,
       );
-      // A series on a clock the read did not name pairs with that clock's stamps, so
-      // the clock is read whole, as an index is.
-      const unread = new Set<number>();
-      indexOf.forEach((_, key) =>
-        grouped.get(key)?.forEach((s) => {
-          if (s.clock !== 0 && !indexOf.has(s.clock)) unread.add(s.clock);
-        }),
-      );
-      if (unread.size > 0 && !this.closed) {
-        group(
-          await this.timed(
-            readRemote(tr, [...unread]),
-            `clock read for ${tr.toString()}`,
-          ),
-        );
-        unread.forEach((c) => indexOf.set(c, c));
-      }
     } finally {
       stopWatching();
     }
     if (this.closed) return refetch;
+    const grouped = new Map<channel.Key, Series[]>();
+    frame.forEach((k, s) => {
+      const key = k as channel.Key;
+      // A series pairs with the stamps of its clock, which the read must bring.
+      if (s.clock !== 0 && !indexOf.has(s.clock))
+        throw new UnexpectedError(
+          unreadClock(store, key, indexOf.get(key) ?? 0, s.clock),
+        );
+      map.getOrInsert(grouped, key, () => []).push(s);
+    });
     const stale = (k: channel.Key): boolean => rewritten.has(null) || rewritten.has(k);
     indexOf.forEach((idx, key) => {
       const series = grouped.get(key) ?? [];
@@ -429,6 +416,23 @@ export class Reader {
     this.batcher.close(new UnexpectedError("telemetry reader is closed"));
   }
 }
+
+// Returns the error message for a series of ch on a clock the read did not bring. It
+// names each channel with its key, or by its key alone when the store has no name.
+const unreadClock = (
+  store: cacheStore.Store,
+  ch: channel.Key,
+  index: channel.Key,
+  clock: number,
+): string => {
+  const nameOf = (k: channel.Key): string => {
+    const name = store.nameOf(k);
+    return name == null ? k.toString() : `${name} (${k})`;
+  };
+  const of =
+    index === 0 ? "it has no index channel" : `its index channel is ${nameOf(index)}`;
+  return `channel ${nameOf(ch)} has samples on clock ${clock}, but ${of}`;
+};
 
 const NO_PART: cacheBlock.Part = { timestamps: [], series: [], newestEnd: null };
 

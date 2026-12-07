@@ -81,8 +81,6 @@ interface SetupProps extends Partial<cacheReader.Props> {
   beforeRetrieve?: () => Promise<void>;
   /** The stale threshold of the store, on the Core's clock. */
   staleThreshold?: TimeSpan;
-  /** Adds the Core's calculated channel and its index. */
-  derived?: boolean;
 }
 
 // Returns a reader over a Core with one index channel (1) and two data channels (2 and
@@ -93,7 +91,6 @@ const createReader = ({
   answer = (frame) => frame,
   beforeRetrieve,
   staleThreshold,
-  derived,
   ...props
 }: SetupProps = {}): Setup => {
   const core = new SyntheticCore({
@@ -101,7 +98,6 @@ const createReader = ({
     start: START,
     now: at(elapsed),
     channels: 2,
-    derived,
   });
   const fetches: Fetch[] = [];
   const store = props.store ?? new cacheStore.Store({ staleThreshold, now: core.now });
@@ -276,13 +272,9 @@ describe("Reader", () => {
   });
 
   describe("clocks", () => {
-    it("should pair a series with the stamps of a clock the read did not name", async () => {
-      // The Core stamps channel 2 with the calculation's index, which its retrieval
-      // does not name. That index's Core numbers are twice those of index 1.
-      let clock = 0;
-      const { core, store, fetches, read } = createReader({
+    it("should fail a read of a series on a clock the read did not bring", async () => {
+      const { store, fetches, read } = createReader({
         elapsed: 30,
-        derived: true,
         answer: (frame) =>
           new framer.Frame(
             frame.map((k, s) => [
@@ -292,33 +284,21 @@ describe("Reader", () => {
                     data: s.data,
                     dataType: s.dataType,
                     timeRange: s.timeRange,
-                    alignment: s.alignment * 2n,
-                    clock,
+                    alignment: s.alignment,
+                    clock: 99,
                   })
                 : s,
             ]),
           ),
       });
-      clock = core.calculatedIndex!.key;
-      const data = await read(new TimeRange(at(0), at(10)), 2);
-      expect(fetches.map((f) => f.keys)).toEqual([[2, 1], [clock]]);
-      expect(data.series.map((s) => s.clock)).toEqual([clock]);
-      expect(data.length).toBe(30);
-      expect(store.raw(2, 100).count(clock)).toBeGreaterThan(0);
-      expect(store.raw(2, 100).count(clock)).toBe(store.raw(clock, 100).count(clock));
-    });
-
-    it("should keep one copy of the stamps of a clock two channels read", async () => {
-      const { store, fetches, read } = createReader();
-      const tr = new TimeRange(at(10), at(20));
-      await read(tr, 2);
-      await read(tr, 3);
-      expect(fetches.map((f) => f.keys)).toEqual([
-        [2, 1],
-        [3, 1],
-      ]);
-      const stamps = new MultiSeries([...store.raw(1, 100).fetched]);
-      expect(timestamps(stamps)).toEqual(expectedTimestamps(0, 66));
+      await expect(read(new TimeRange(at(0), at(10)), 2)).rejects.toThrow(
+        new UnexpectedError(
+          "channel data_0 (2) has samples on clock 99, but its index channel is 1",
+        ),
+      );
+      expect(fetches).toHaveLength(1);
+      expect(store.raw(2, 100).fetched).toEqual([]);
+      expect(store.raw(1, 100).fetched).toEqual([]);
     });
   });
 
