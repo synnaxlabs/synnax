@@ -200,7 +200,10 @@ export const translateEdgeChangeForward = (
 export type Inset = Partial<Record<location.Outer, number>>;
 
 export interface FitViewOptions extends rf.FitViewOptions {
-  /** A fit frames the nodes in the part of the canvas that the inset leaves. */
+  /**
+   * A fit frames the nodes in the part of the canvas that the inset leaves. Along an
+   * axis that the inset covers, the fit uses the whole canvas.
+   */
   inset?: Inset;
 }
 

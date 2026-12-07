@@ -208,7 +208,8 @@ export interface DiagramProps
   setFitViewOnResize: (v: boolean) => void;
   /**
    * The part of each side of the canvas, in pixels, that a panel over it covers. Every
-   * fit frames the nodes in the rest of the canvas.
+   * fit frames the nodes in the rest of the canvas, or in the whole canvas along an
+   * axis that the inset covers.
    */
   inset?: diagram.Inset;
   viewportMode: BaseViewport.Mode;

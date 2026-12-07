@@ -131,6 +131,17 @@ describe("View.useFit", () => {
     expect(result.current.flow.getViewport().zoom).toBe(0.5);
   });
 
+  it.each([1000, 1200])(
+    "ignores an inset of %ipx that covers the width of the container",
+    (left) => {
+      const { result } = renderFitView();
+      layoutNode();
+      act(() => void result.current.fitView({ padding: 0, inset: { left, top: 100 } }));
+      // The width falls back to the whole container, and the top inset still applies.
+      expect(result.current.flow.getViewport()).toEqual({ x: 415, y: 175, zoom: 1 });
+    },
+  );
+
   it("does not snap the bounds to the grid", () => {
     const { result } = renderFitView({ snapToGrid: true, snapGrid: [100, 100] });
     layoutNode();

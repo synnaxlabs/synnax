@@ -24,6 +24,10 @@ export interface FitOptions extends diagram.FitViewOptions {
   selected?: boolean;
 }
 
+// An inset that covers a whole axis leaves no room to fit into, so the fit ignores it.
+const axisInset = (size: number, start = 0, end = 0): [number, number] =>
+  size - start - end > 0 ? [start, end] : [0, 0];
+
 /**
  * Returns a replacement for React Flow's fitView that fits the viewport around
  * everything the nodes render, not just their measured boxes, so content placed
@@ -37,7 +41,9 @@ export const useFit = (): ((options?: FitOptions) => boolean) => {
   return (options?: FitOptions) => {
     const { domNode, minZoom, maxZoom } = optionsStore.getState();
     const { width, height } = viewportStore.getState();
-    const { left = 0, right = 0, top = 0, bottom = 0 } = options?.inset ?? {};
+    const inset = options?.inset ?? {};
+    const [left, right] = axisInset(width, inset.left, inset.right);
+    const [top, bottom] = axisInset(height, inset.top, inset.bottom);
     if (domNode == null) return false;
     const screen = selectNodesScreenBounds(domNode, options?.selected);
     if (screen == null) return false;
