@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -31,6 +32,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
+	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -744,17 +746,19 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Control", func() {
-		// openLayerNode opens a node on an in-memory storage layer, on the old layout
-		// or
-		// the pointer log.
+		// openLayerNode opens a node on an in-memory storage layer, on the old
+		// layout or the pointer log. A nil tsFS gives the time-series engine a new
+		// memory file system.
 		openLayerNode := func(
 			ctx SpecContext,
 			pointerLog bool,
 			ins alamos.Instrumentation,
+			tsFS xfs.FS,
 		) testutil.Node {
 			GinkgoHelper()
 			st := MustSucceed(storage.OpenLayer(ctx, storage.LayerConfig{
 				InMemory:          new(true),
+				TSFS:              tsFS,
 				PointerLogEnabled: new(pointerLog),
 				Random:            rand.NewPCG(1, 2),
 			}))
@@ -903,7 +907,7 @@ var _ = Describe("Writer", func() {
 				ins alamos.Instrumentation,
 			) {
 				GinkgoHelper()
-				host = openLayerNode(ctx, pointerLog, ins)
+				host = openLayerNode(ctx, pointerLog, ins, nil)
 				idx = MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 					Name:     "shared_time",
 					IsIndex:  true,
@@ -1007,8 +1011,8 @@ var _ = Describe("Writer", func() {
 				},
 			)
 			It(
-				"Should commit the samples of the last holder of a clock first, at the "+
-					"first write of the next holder",
+				"Should commit the samples of the last holder of a clock first, "+
+					"at the first write of the next holder",
 				func(ctx SpecContext) {
 					core, logs := observer.New(zapcore.WarnLevel)
 					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
@@ -1038,6 +1042,81 @@ var _ = Describe("Writer", func() {
 					Expect(iter.Value().Get(idx.Key()).Len()).To(Equal(int64(5)))
 					Expect(iter.Value().Get(data.Key()).Len()).To(Equal(int64(5)))
 					Expect(iter.Close()).To(Succeed())
+				},
+			)
+			It(
+				"Should make the samples of the last holder of a clock durable on "+
+					"its index and every data channel at once, at the next sync of "+
+					"the next holder",
+				func(ctx SpecContext) {
+					tsFS := xfs.NewMem()
+					host = openLayerNode(ctx, true, alamos.Instrumentation{}, tsFS)
+					idx = MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
+						Name:     "image_time",
+						IsIndex:  true,
+						DataType: telem.TimestampT,
+					}}))[0]
+					chs := MustSucceed(host.CreateChannels(ctx, []channel.Channel{
+						{
+							Name:       "image_a",
+							DataType:   telem.Int64T,
+							LocalIndex: idx.LocalKey,
+						},
+						{
+							Name:       "image_b",
+							DataType:   telem.Int64T,
+							LocalIndex: idx.LocalKey,
+						},
+					}))
+					keys = channel.Keys{idx.Key(), chs[0].Key(), chs[1].Key()}
+					writeAll := func(w *writer.Writer, at ...telem.TimeStamp) {
+						GinkgoHelper()
+						values := make([]int64, len(at))
+						Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+							telem.NewSeriesSecondsTSV(at...),
+							telem.NewSeries(values),
+							telem.NewSeries(values),
+						}))).To(BeTrue())
+					}
+					// stored opens Cesium on a copy of the disk as a crash leaves it at
+					// this step, and returns the number of samples of each key.
+					stored := func() []int64 {
+						GinkgoHelper()
+						image := xfs.NewMem()
+						Expect(xfs.CopyDir(tsFS, image, "")).To(Succeed())
+						db := MustSucceed(cesium.Open(
+							ctx,
+							"cesium",
+							cesium.WithFS(image),
+							cesium.WithPointerLog(),
+						))
+						stop := StartRun(db.Run)
+						tsKeys := make([]cesium.ChannelKey, len(keys))
+						for i, key := range keys {
+							tsKeys[i] = cesium.ChannelKey(key)
+						}
+						fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, tsKeys...))
+						stop()
+						Expect(db.Close()).To(Succeed())
+						lengths := make([]int64, len(keys))
+						for i, key := range tsKeys {
+							lengths[i] = fr.Get(key).Len()
+						}
+						return lengths
+					}
+					holder := open(ctx, "holder", 100)
+					writeAll(holder, 10, 11, 12, 13)
+					taker := open(ctx, "taker", 200)
+					Expect(stored()).To(Equal([]int64{0, 0, 0}))
+					writeAll(taker, 14)
+					Expect(stored()).To(
+						Equal([]int64{0, 0, 0}),
+						"the commit of the last holder waits for the next sync",
+					)
+					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
+					Expect(stored()).To(Equal([]int64{5, 5, 5}))
+					Expect(taker.Close()).To(Succeed())
+					Expect(holder.Close()).To(Succeed())
 				},
 			)
 			DescribeTable(
@@ -1137,7 +1216,7 @@ var _ = Describe("Writer", func() {
 			)
 			BeforeEach(func() { pointerLog = false })
 			JustBeforeEach(func(ctx SpecContext) {
-				host = openLayerNode(ctx, pointerLog, alamos.Instrumentation{})
+				host = openLayerNode(ctx, pointerLog, alamos.Instrumentation{}, nil)
 				idx := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 					Name:     "pending_time",
 					IsIndex:  true,
