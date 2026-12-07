@@ -96,6 +96,17 @@ func (w Writer) CreateMany(ctx context.Context, roles *[]Role) error {
 	return nil
 }
 
+// Replace moves each user, rack, and policy that holds the role with key from to the
+// role with key to, then deletes from. It returns an error wrapping
+// validate.ErrValidation when from equals to or is built in and w does not allow
+// internal writes, and one wrapping query.ErrNotFound when from or to does not exist.
+func (w Writer) Replace(ctx context.Context, from, to Key) error {
+	if err := w.table.Retarget(ctx, w.tx, map[Key]Key{from: to}); err != nil {
+		return err
+	}
+	return w.Delete(ctx, from)
+}
+
 // Delete removes a role and its policies from the database. It returns a validation
 // error for a built-in role, or for a role that a user or rack holds.
 func (w Writer) Delete(ctx context.Context, key Key) error {
