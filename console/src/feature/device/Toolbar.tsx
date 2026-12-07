@@ -9,7 +9,7 @@
 
 import { device, rack } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Access } from "@synnaxlabs/pluto";
+import { Access, Rack as PRack } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { useConnectModal } from "@/feature/device/Connect";
@@ -45,7 +45,7 @@ const Content = (): ReactElement => {
                   tooltip="Create Driver"
                   onClick={() => openCreateRack()}
                 >
-                  <Icon.Rack />
+                  <PRack.CreateIcon />
                 </Toolbar.CreateAction>
               )}
               {canCreate && (
