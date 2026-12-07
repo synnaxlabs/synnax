@@ -386,6 +386,14 @@ describe("Series", () => {
       expect(a.at(0)).toBe("foo_bar");
     });
 
+    it("should convert timestamps to numbers when the data type is not a bigint type", () => {
+      const s = new Series({
+        data: [new TimeStamp(5n), new TimeStamp(7n)],
+        dataType: DataType.FLOAT64,
+      });
+      expect(Array.from(s)).toEqual([5, 7]);
+    });
+
     it("should convert a numeric value to a BigInt when data type is int64, timestamp, or uint64", () => {
       const a = new Series({ data: 12, dataType: DataType.INT64 });
       expect(a.dataType.toString()).toBe(DataType.INT64.toString());

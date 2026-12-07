@@ -319,13 +319,15 @@ export class Series<T extends TelemValue = TelemValue> {
         : isArray
           ? data
           : Array.from<number | bigint>(data);
-      const first = data_[0];
+      let first = data_[0];
       if (
         first instanceof TimeStamp ||
         first instanceof Date ||
         first instanceof TimeSpan
-      )
+      ) {
         data_ = data_.map((v) => new TimeStamp(v as CrudeTimeStamp).valueOf());
+        first = data_[0];
+      }
       if (this.dataType.equals(DataType.STRING)) {
         this.cachedLength = data_.length;
         const encoded = (data_ as string[]).map((s) => new TextEncoder().encode(s));
