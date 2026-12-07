@@ -9,8 +9,6 @@
 
 import type { EnhancedStore } from "@reduxjs/toolkit";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { PropsWithChildren, ReactElement } from "react";
-import { Provider } from "react-redux";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({ engine: "web" }));
@@ -25,20 +23,13 @@ const tauriWindow = { theme: vi.fn(), onThemeChanged: vi.fn(), setTheme: vi.fn()
 vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => tauriWindow }));
 
 import { Theme } from "@/session/theme";
-import { createMinimalStore } from "@/testutil";
+import { createMinimalStore, createStoreWrapper } from "@/testutil";
 
 const storeWith = (mode: Theme.Mode = Theme.ZERO_SLICE_STATE.mode): EnhancedStore =>
   createMinimalStore({
     reducer: { [Theme.SLICE_NAME]: Theme.reducer },
     preloadedState: { [Theme.SLICE_NAME]: { ...Theme.ZERO_SLICE_STATE, mode } },
   });
-
-const wrapperFor = (store: EnhancedStore) => {
-  const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-    <Provider store={store}>{children}</Provider>
-  );
-  return Wrapper;
-};
 
 interface FakeMediaQueryList {
   mql: MediaQueryList;
@@ -89,14 +80,14 @@ describe("session theme selectors", () => {
   describe("useSelectMode", () => {
     it("returns the default system mode", () => {
       const { result } = renderHook(() => Theme.useSelectMode(), {
-        wrapper: wrapperFor(storeWith()),
+        wrapper: createStoreWrapper(storeWith()),
       });
       expect(result.current).toBe("system");
     });
 
     it("returns the mode from state", () => {
       const { result } = renderHook(() => Theme.useSelectMode(), {
-        wrapper: wrapperFor(storeWith("dark")),
+        wrapper: createStoreWrapper(storeWith("dark")),
       });
       expect(result.current).toBe("dark");
     });
@@ -105,14 +96,14 @@ describe("session theme selectors", () => {
   describe("useProviderProps", () => {
     it("maps the light mode to the light theme key", () => {
       const { result } = renderHook(() => Theme.useProviderProps(), {
-        wrapper: wrapperFor(storeWith("light")),
+        wrapper: createStoreWrapper(storeWith("light")),
       });
       expect(themeKeyOf(result)).toBe("synnaxLight");
     });
 
     it("maps the dark mode to the dark theme key", () => {
       const { result } = renderHook(() => Theme.useProviderProps(), {
-        wrapper: wrapperFor(storeWith("dark")),
+        wrapper: createStoreWrapper(storeWith("dark")),
       });
       expect(themeKeyOf(result)).toBe("synnaxDark");
     });
@@ -120,7 +111,7 @@ describe("session theme selectors", () => {
     it("follows the OS scheme in system mode on the web", async () => {
       stubMatchMedia(true);
       const { result } = renderHook(() => Theme.useProviderProps(), {
-        wrapper: wrapperFor(storeWith("system")),
+        wrapper: createStoreWrapper(storeWith("system")),
       });
       await waitFor(() => expect(themeKeyOf(result)).toBe("synnaxDark"));
     });
@@ -128,7 +119,7 @@ describe("session theme selectors", () => {
     it("updates when the OS scheme changes on the web", async () => {
       const { fireChange } = stubMatchMedia(false);
       const { result } = renderHook(() => Theme.useProviderProps(), {
-        wrapper: wrapperFor(storeWith("system")),
+        wrapper: createStoreWrapper(storeWith("system")),
       });
       await waitFor(() => expect(themeKeyOf(result)).toBe("synnaxLight"));
 
@@ -141,7 +132,7 @@ describe("session theme selectors", () => {
       tauriWindow.theme.mockResolvedValue("dark");
       tauriWindow.onThemeChanged.mockResolvedValue(() => {});
       const { result } = renderHook(() => Theme.useProviderProps(), {
-        wrapper: wrapperFor(storeWith("system")),
+        wrapper: createStoreWrapper(storeWith("system")),
       });
       await waitFor(() => expect(themeKeyOf(result)).toBe("synnaxDark"));
     });
@@ -155,7 +146,7 @@ describe("session theme selectors", () => {
         return () => {};
       });
       const { result } = renderHook(() => Theme.useProviderProps(), {
-        wrapper: wrapperFor(storeWith("system")),
+        wrapper: createStoreWrapper(storeWith("system")),
       });
       await waitFor(() => expect(themeKeyOf(result)).toBe("synnaxLight"));
       await waitFor(() => expect(onChange).not.toBeNull());
@@ -167,7 +158,7 @@ describe("session theme selectors", () => {
     it("sets the window theme to a fixed mode in the tauri engine", async () => {
       mocks.engine = "tauri";
       renderHook(() => Theme.useProviderProps(), {
-        wrapper: wrapperFor(storeWith("dark")),
+        wrapper: createStoreWrapper(storeWith("dark")),
       });
       await waitFor(() => expect(tauriWindow.setTheme).toHaveBeenCalledWith("dark"));
       expect(tauriWindow.theme).not.toHaveBeenCalled();
@@ -178,7 +169,7 @@ describe("session theme selectors", () => {
       tauriWindow.theme.mockResolvedValue("dark");
       tauriWindow.onThemeChanged.mockResolvedValue(() => {});
       renderHook(() => Theme.useProviderProps(), {
-        wrapper: wrapperFor(storeWith("system")),
+        wrapper: createStoreWrapper(storeWith("system")),
       });
       await waitFor(() => expect(tauriWindow.theme).toHaveBeenCalled());
       expect(tauriWindow.setTheme).toHaveBeenCalledWith(null);
@@ -192,7 +183,9 @@ describe("session theme selectors", () => {
       tauriWindow.theme.mockResolvedValue("light");
       tauriWindow.onThemeChanged.mockResolvedValue(() => {});
       const store = storeWith("system");
-      renderHook(() => Theme.useProviderProps(), { wrapper: wrapperFor(store) });
+      renderHook(() => Theme.useProviderProps(), {
+        wrapper: createStoreWrapper(store),
+      });
       await waitFor(() => expect(tauriWindow.setTheme).toHaveBeenCalledWith(null));
       act(() => {
         store.dispatch(Theme.set("light"));
@@ -205,7 +198,7 @@ describe("session theme selectors", () => {
     it("does not listen to the OS scheme outside system mode", async () => {
       const { addEventListener } = stubMatchMedia(true);
       const { result } = renderHook(() => Theme.useProviderProps(), {
-        wrapper: wrapperFor(storeWith("light")),
+        wrapper: createStoreWrapper(storeWith("light")),
       });
       await act(async () => {});
       expect(addEventListener).not.toHaveBeenCalled();
@@ -216,7 +209,7 @@ describe("session theme selectors", () => {
       const { fireChange } = stubMatchMedia(false);
       const store = storeWith("system");
       const { result } = renderHook(() => Theme.useProviderProps(), {
-        wrapper: wrapperFor(store),
+        wrapper: createStoreWrapper(store),
       });
       await waitFor(() => expect(themeKeyOf(result)).toBe("synnaxLight"));
 

@@ -123,6 +123,14 @@ var _ = Describe("Hover", func() {
 			"64-bit floating point",
 		),
 		Entry(
+			"str",
+			"s str := \"tank\"",
+			uint32(0),
+			uint32(2),
+			"str",
+			"UTF-8",
+		),
+		Entry(
 			"series",
 			"data series f64 := [1.0, 2.0, 3.0]",
 			uint32(0),

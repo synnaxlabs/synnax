@@ -202,9 +202,9 @@ public:
     virtual ~Middleware() = default;
 };
 
-/// @brief A middleware implementation that simply passes the request to the next
-/// middleware in the chain. This is useful as a base class for middleware that only
-/// needs to modify the request or response.
+/// @brief A middleware implementation that passes the request to the next middleware
+/// in the chain. This is useful as a base class for middleware that only needs to
+/// modify the request or response.
 /// @implements Middleware
 class PassthroughMiddleware : public Middleware {
 public:
@@ -225,8 +225,8 @@ struct FinalizerReturn {
     RS response;
 };
 
-/// @brief A middleware implementation that simply returns the context and a nullptr
-/// error. This is useful as a finalizer for a middleware chain.
+/// @brief A middleware implementation that returns the context and a nullptr error.
+/// This is useful as a finalizer for a middleware chain.
 template<typename RQ, typename RS>
 class Finalizer {
 public:

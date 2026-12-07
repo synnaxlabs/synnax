@@ -21,6 +21,7 @@ import { pressMatches, Search, useSearch } from "@/app/command/Search";
 import { collect, type Entry, matches, type Section } from "@/app/command/sections";
 import { Command } from "@/feature/command";
 import { CSS } from "@/platform/css";
+import { Empty } from "@/platform/empty";
 import { Panel } from "@/platform/panel";
 
 const Bindings = ({ bindings }: Pick<Entry, "bindings">): ReactElement => (
@@ -171,17 +172,14 @@ export const Sheet = (): ReactElement => {
             />
           </Flex.Box>
           <div className={CSS.BE("shortcut-sheet", "body")}>
-            {shown.map((section) => (
-              <SectionView key={section.name} section={section} />
-            ))}
-            {shown.length === 0 && (
-              <Text.Text
-                level="small"
-                color={8}
-                className={CSS.BE("shortcut-sheet", "empty")}
-              >
-                No shortcuts match
-              </Text.Text>
+            {shown.length === 0 ? (
+              <Empty.Action level="small" message="No shortcuts match" />
+            ) : (
+              <div className={CSS.BE("shortcut-sheet", "columns")}>
+                {shown.map((section) => (
+                  <SectionView key={section.name} section={section} />
+                ))}
+              </div>
             )}
           </div>
           <Footer onChangeKeys={changeKeys ? handleChangeKeys : undefined} />

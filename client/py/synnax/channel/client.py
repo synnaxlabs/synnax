@@ -185,6 +185,7 @@ class Channel(Payload):
         if self._client is None:
             raise ValidationError("Cannot rename a channel that has not been created.")
         self._client.rename(self.key, name)
+        self.name = name
 
     @property
     def resource_id(self) -> ID:
@@ -714,7 +715,9 @@ class Client:
         sugared: list[Channel] = []
         for c in channels:
             ch = Channel(
-                **c.model_dump(exclude={"built_in"}), _frame_client=self._frame_client
+                **c.model_dump(exclude={"built_in"}),
+                _frame_client=self._frame_client,
+                _client=self,
             )
             # Only the Core sets built_in, so the Channel constructor leaves it out.
             ch.built_in = c.built_in
