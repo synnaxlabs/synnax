@@ -105,14 +105,17 @@ const typed = (h: Hardware): Hardware => {
  */
 export const FIND_HARDWARE: Hardware[] = HARDWARE.map(typed);
 
+const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
+  ...(FLAGS.typedModbusServers
+    ? { [Modbus.Device.INTEGRATION_KEY]: Modbus.Server.Connect }
+    : {}),
+};
+
 /**
  * The integrations that the connect picker connects by address. With
- * `typedModbusServers` on, a new Modbus server goes to the typed server table.
+ * `typedModbusServers` on, a new Modbus server goes to its typed server table.
  */
-export const CONNECT_NETWORK: Network[] = FLAGS.typedModbusServers
-  ? NETWORK.map((n) =>
-      n.key === Modbus.Device.INTEGRATION_KEY
-        ? { ...n, Connect: Modbus.Server.Connect }
-        : n,
-    )
-  : NETWORK;
+export const CONNECT_NETWORK: Network[] = NETWORK.map((n) => {
+  const Connect = TYPED_CONNECTS[n.key];
+  return Connect == null ? n : { ...n, Connect };
+});
