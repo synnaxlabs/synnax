@@ -168,12 +168,13 @@ struct Slaves {
     std::string network;
     /// @brief the saved properties of each slave, keyed by slave key.
     std::unordered_map<std::string, slave::Properties> by_key;
+    /// @brief the number of slaves that their master does not list.
+    std::size_t unlisted = 0;
 
     /// @brief returns the slave with slave_key, retrieving it and its master from
     /// client on first use. Sets a field error at path + "device" on cfg and returns
     /// nullptr when slave_key is absent, the Core does not give the slave or its
-    /// master, the master does not list the slave, or the slave is on another network
-    /// than the slaves before it.
+    /// master, or the slave is on another network than the slaves before it.
     const slave::Properties *resolve(
         synnax::Synnax &client,
         const std::optional<::synnax::ethercat::slave::Key> &slave_key,
@@ -198,13 +199,14 @@ struct Slaves {
             return nullptr;
         }
         auto props = properties(s, m);
-        if (!props) {
-            cfg.field_err(
-                path + "device",
-                "module " + s.name + " is not on the bus of " + m.name
+        // A scan leaves an unplugged module out of the bus order. Its own position
+        // past the bus makes the task report the module at start, where it retries.
+        if (!props)
+            props = properties(
+                s,
+                m.interface,
+                static_cast<uint16_t>(m.slaves.size() + ++this->unlisted)
             );
-            return nullptr;
-        }
         if (this->by_key.empty())
             this->network = props->network;
         else if (props->network != this->network) {

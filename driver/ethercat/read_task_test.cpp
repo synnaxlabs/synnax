@@ -612,26 +612,30 @@ TEST_F(EtherCATReadTest, SlaveOnAnotherNetworkIsInvalid) {
     EXPECT_EQ(errors[1]["message"], "all modules must be on the same network");
 }
 
-/// @brief it should report a channel on a slave that its master does not list.
-TEST_F(EtherCATReadTest, ParseConfigRejectsASlaveOffTheBusOfItsMaster) {
+/// @brief it should configure a task on a slave that its master does not list, fail
+/// to start while the slave is off the bus, and start once the slave is back.
+TEST_F(EtherCATReadTest, StartWaitsForASlaveOffTheBusOfItsMaster) {
     ASSERT_NIL(this->client->ethercat.masters.dispatch(
         this->saved_slave.master,
         {synnax::ethercat::master::set(
             {.path = {"slaves"}, .value = x::json::json::array()}
         )}
     ));
-    const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
-    auto cfg = this->create_base_config();
-    cfg["channels"].push_back(
-        this->create_input_channel_config(data_ch, 0x6000, 1, "int16")
-    );
+    auto cfg = this->create_int16_config();
     auto parser = x::json::Parser(cfg);
     ReadTaskConfig task_cfg(this->client, parser);
-    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
-    const auto errors = parser.error_json()["errors"];
-    ASSERT_EQ(errors.size(), 1);
-    EXPECT_EQ(errors[0]["path"], "channels.0.device");
-    EXPECT_EQ(errors[0]["message"], "module Test Module is not on the bus of eth0");
+    ASSERT_NIL(parser.error());
+    auto bus = std::make_shared<testutil::Master>();
+    auto source = ReadTaskSource(
+        std::make_shared<engine::Engine>(NETWORK_INTERFACE, bus),
+        std::move(task_cfg)
+    );
+    const auto err = source.start("start_cmd", this->cancel);
+    ASSERT_OCCURRED_AS(err, errors::TOPOLOGY_MISMATCH);
+    EXPECT_EQ(err.data(), "Test Module (serial 12345) is not on the bus.");
+    bus->add_slave(slave_properties(1, SLAVE_SERIAL));
+    ASSERT_NIL(source.start("start_cmd", this->cancel));
+    ASSERT_NIL(source.stop());
 }
 
 /// @brief it should reject a task whose channels are all disabled.
