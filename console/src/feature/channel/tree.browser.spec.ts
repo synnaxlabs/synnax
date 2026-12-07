@@ -344,9 +344,7 @@ describe("channel/tree", () => {
       expect(insideSurface(await screen.findByText(`Delete channel ${ch.name}`))).toBe(
         true,
       );
-      fireEvent.click(
-        await screen.findByRole("checkbox", { name: `${task.name} Delete too` }),
-      );
+      await pickChoice(task.name, "Delete task");
       await clickDelete();
       const denied = await screen.findByText(`Cannot delete channel ${ch.name}`);
       expect(insideSurface(denied)).toBe(true);
@@ -568,10 +566,14 @@ describe("channel/tree", () => {
 
     it("keeps the records listed when a plan after a pick fails", async () => {
       const ch = await createChannel();
-      const task = await createReadTask(client, [ch.key]);
+      const data = await createChannel({
+        isIndex: false,
+        index: ch.key,
+        dataType: DataType.FLOAT32,
+      });
       const { userClient, retrieve, grantRetrieve } = await createChannelUser(
         ch,
-        taskClient.resourceID(task.key),
+        channelClient.resourceID(data.key),
       );
       assertDefined(Item.ContextMenu);
       await renderTreeContextMenu(Item.ContextMenu, {
@@ -580,7 +582,7 @@ describe("channel/tree", () => {
       });
       fireEvent.click(await screen.findByText("Delete"));
       const pick = await screen.findByRole("checkbox", {
-        name: `${task.name} Delete too`,
+        name: `${data.name} Delete too`,
       });
       // The plan needs retrieve on the channel, so losing it fails the next plan.
       await client.access.policies.delete(retrieve.key);

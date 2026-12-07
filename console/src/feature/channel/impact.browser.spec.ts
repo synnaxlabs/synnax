@@ -652,7 +652,7 @@ describe("impact dialog", () => {
         actions: ["retrieve", "delete"],
       });
       await openDelete(userClient, [ch]);
-      fireEvent.click(await findPickOf(task.name));
+      await pickChoice(task.name, DELETE_TASK);
       await waitForDelete();
       fireEvent.click(findLastButton("Delete"));
       await screen.findByText(`Cannot delete channel ${ch.name}`);
@@ -714,7 +714,7 @@ describe("impact dialog", () => {
       expect(focused).toEqual([]);
     });
 
-    it("keeps focus in the dialog when an apply from a check fails", async () => {
+    it("keeps focus in the dialog when an apply from a pick fails", async () => {
       const ch = await createVirtualChannel(client);
       const task = await createReadTask(client, [ch.key]);
       const userClient = await createTestClientWithPolicy(client, {
@@ -723,11 +723,9 @@ describe("impact dialog", () => {
         actions: ["retrieve", "delete"],
       });
       await openDelete(userClient, [ch]);
-      const check = await findPickOf(task.name);
-      check.focus();
-      await userEvent.keyboard(" ");
+      await pickChoice(task.name, DELETE_TASK);
       await waitForDelete();
-      expect(check).toHaveFocus();
+      (await findChoiceOf(task.name)).focus();
       await userEvent.keyboard("{Control>}{Enter}{/Control}");
       await screen.findByText(`Cannot delete channel ${ch.name}`);
       expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
