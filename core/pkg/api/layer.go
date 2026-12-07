@@ -1096,10 +1096,14 @@ func (l *Layer) BindTo(t Transport) {
 	t.ColorRetrieveBuiltins.BindHandler(l.Color.RetrieveBuiltins)
 
 	// CALCULATION
-	t.CalculationCreate.BindHandler(bind.Write(l.binder, l.Calculation.Create))
+	t.CalculationCreate.BindHandler(
+		bind.WriteRetrievable(l.binder, l.Calculation.Create),
+	)
 	t.CalculationRetrieve.BindHandler(bind.Read(l.binder, l.Calculation.Retrieve))
 	t.CalculationDelete.BindHandler(bind.Write(l.binder, l.Calculation.Delete))
-	t.CalculationDispatch.BindHandler(bind.Write(l.binder, l.Calculation.Dispatch))
+	t.CalculationDispatch.BindHandler(
+		bind.WriteRetrievable(l.binder, l.Calculation.Dispatch),
+	)
 
 	// ENUMERATION
 	t.EnumerationCreate.BindHandler(bind.Write(l.binder, l.Enumeration.Create))

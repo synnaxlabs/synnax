@@ -140,13 +140,18 @@ func (r CreateRequest) Named() []resource.ID {
 // one to make. It returns an error wrapping query.ErrNotFound when an output that a
 // calculation names does not exist, and an error wrapping access.ErrDenied when the
 // subject cannot retrieve an output that a calculation names, or the data of a channel
-// that a calculation reads, directly or through another calculation.
+// that a calculation reads, directly or through another calculation. An error names no
+// channel that the subject cannot retrieve, by allowed, which the request does not
+// name.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
+	allowed bind.Retrievable,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.internal.NewWriter(tx).WithDispatchKey(req.DispatchKey)
+	w := s.internal.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		WithAllowed(allowed)
 	created := make([]calculation.Calculation, len(req.Calculations))
 	outputs := make(channel.Keys, len(req.Calculations))
 	for i, in := range req.Calculations {
@@ -281,14 +286,17 @@ type DispatchResponse = actions.DispatchResponse[calculation.Action]
 // calculation action signals receive them after the transaction commits. It returns an
 // error wrapping access.ErrDenied when the subject cannot retrieve the data of a
 // channel that the calculation reads after the actions, directly or through another
-// calculation.
+// calculation. An error names no channel that the subject cannot retrieve, by allowed,
+// which the request does not name.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
+	allowed bind.Retrievable,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
 	computed, err := s.internal.NewWriter(tx).
 		WithDispatchKey(req.DispatchKey).
+		WithAllowed(allowed).
 		Apply(ctx, req.Key, req.Actions...)
 	if err != nil {
 		return DispatchResponse{}, err

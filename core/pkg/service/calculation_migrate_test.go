@@ -237,7 +237,7 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 		set := calculation.NewSetAction(
 			calculation.SetPayload{Path: []string{"expression"}, Value: "return 5"},
 		)
-		Expect(bind.Write(binder, apiCalculations.Dispatch)(
+		Expect(bind.WriteRetrievable(binder, apiCalculations.Dispatch)(
 			authed,
 			apicalculation.DispatchRequest{
 				Key:     calculationOf(ctx, n, l.Calculation, doubled.Key()).Key,

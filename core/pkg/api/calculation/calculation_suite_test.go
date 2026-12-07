@@ -75,9 +75,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Compound: apicalculation.CompoundTables(),
 		Holders:  svc.TaskHolders,
 	}))
-	create = bind.Write(binder, apiSvc.Create)
+	create = bind.WriteRetrievable(binder, apiSvc.Create)
 	del = bind.Write(binder, apiSvc.Delete)
-	dispatch = bind.Write(binder, apiSvc.Dispatch)
+	dispatch = bind.WriteRetrievable(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
 

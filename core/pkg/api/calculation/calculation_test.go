@@ -334,6 +334,110 @@ var _ = Describe("Calculation", func() {
 		))
 	})
 
+	Describe("Cycles", func() {
+		// reads creates, as the Core, a calculation of out that reads in.
+		reads := func(ctx SpecContext, out, in channel.Channel) calculation.Calculation {
+			GinkgoHelper()
+			c := calculation.Calculation{
+				Output:     out.Key(),
+				Expression: "return " + in.Name + " * 2",
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Calculation.NewWriter(tx).Create(ctx, &c)
+			})).To(Succeed())
+			return c
+		}
+		// hidesCycle matches the denial of a cycle through o, x, and y that names none
+		// of them.
+		hidesCycle := func(o, x, y channel.Channel) OmegaMatcher {
+			return SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring("lead back to its output")),
+				Not(MatchError(ContainSubstring(o.Name))),
+				Not(MatchError(ContainSubstring(x.Name))),
+				Not(MatchError(ContainSubstring(y.Name))),
+				Not(MatchError(ContainSubstring(o.Key().String()))),
+				Not(MatchError(ContainSubstring(x.Key().String()))),
+				Not(MatchError(ContainSubstring(y.Key().String()))),
+			)
+		}
+		var full user.User
+		BeforeEach(func(ctx SpecContext) {
+			full = createUser(ctx)
+			grant(ctx, access.AllActions, full.ResourceID(), anyCalculation, anyChannel)
+		})
+
+		It("Should name no channel of a cycle that a create makes through a channel "+
+			"that the subject cannot retrieve", func(ctx SpecContext) {
+			o, x, y := createVirtual(ctx), createVirtual(ctx), createVirtual(ctx)
+			reads(ctx, y, o)
+			reads(ctx, x, y)
+			limited := createUser(ctx)
+			grant(
+				ctx,
+				access.AllActions,
+				limited.ResourceID(),
+				anyCalculation,
+				channel.ResourceID(o.Key()),
+			)
+			req := apicalculation.CreateRequest{
+				Calculations: []apicalculation.Input{{
+					Calculation: calculation.Calculation{
+						Output:     o.Key(),
+						Expression: "return 2",
+						Operations: []calculation.Operation{{
+							Variant: calculation.AvgOperation{
+								Window: calculation.Window{Reset: new(x.Key())},
+							},
+						}},
+					},
+				}},
+			}
+			Expect(create(AuthedCtx(ctx, limited), req)).Error().
+				To(hidesCycle(o, x, y))
+			Expect(create(AuthedCtx(ctx, full), req)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					o.Name+" -> "+x.Name+" -> "+y.Name+" -> "+o.Name,
+				)),
+			))
+		})
+
+		It("Should name no channel of a cycle that a dispatch makes through a "+
+			"channel that the subject cannot retrieve", func(ctx SpecContext) {
+			o, x, y := createVirtual(ctx), createVirtual(ctx), createVirtual(ctx)
+			c := createCalculation(ctx, o)
+			reads(ctx, y, o)
+			reads(ctx, x, y)
+			limited := createUser(ctx)
+			grant(
+				ctx,
+				access.AllActions,
+				limited.ResourceID(),
+				anyCalculation,
+				channel.ResourceID(o.Key()),
+				channel.ResourceID(x.Key()),
+			)
+			req := apicalculation.DispatchRequest{
+				Key: c.Key,
+				Actions: []calculation.Action{
+					calculation.NewSetAction(calculation.SetPayload{
+						Path:  []string{"expression"},
+						Value: "return " + x.Name + " * 2",
+					}),
+				},
+			}
+			Expect(dispatch(AuthedCtx(ctx, limited), req)).Error().
+				To(hidesCycle(o, x, y))
+			Expect(dispatch(AuthedCtx(ctx, full), req)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					o.Name+" -> "+x.Name+" -> "+y.Name+" -> "+o.Name,
+				)),
+			))
+		})
+	})
+
 	It("Should leave out a calculation whose output the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
