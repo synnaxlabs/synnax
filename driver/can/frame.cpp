@@ -29,6 +29,16 @@ std::size_t fd_length(const std::size_t n) {
         return l >= n;
     });
 }
+
+/// @returns the CONFIGURATION_ERROR of message msg of ic with no CAN identifier.
+x::errors::Error
+no_identifier(const synnax::icd::ICD &ic, const synnax::icd::Message &msg) {
+    return x::errors::Error(
+        driver::errors::CONFIGURATION_ERROR,
+        "message " + msg.name + " of ICD " + ic.name +
+            " has no CAN identifier, so a CAN task cannot match or send its frames"
+    );
+}
 }
 
 std::pair<Frame, x::errors::Error> parse(const std::span<const std::uint8_t> bytes) {
@@ -85,16 +95,7 @@ x::errors::Error check_fd(
 std::pair<bus::Encode, x::errors::Error>
 header(const synnax::icd::ICD &ic, const synnax::icd::Message &msg) {
     const auto *can = identifier(msg);
-    if (can == nullptr)
-        return {
-            nullptr,
-            x::errors::Error(
-                driver::errors::CONFIGURATION_ERROR,
-                "message " + msg.name + " of ICD " + ic.name +
-                    " has no CAN identifier, so a CAN task cannot match or send its "
-                    "frames"
-            ),
-        };
+    if (can == nullptr) return {nullptr, no_identifier(ic, msg)};
     std::uint32_t word = can->id & (can->extended ? EXTENDED_MASK : STANDARD_MASK);
     if (can->extended) word |= EXTENDED_FLAG;
     std::uint8_t flags = 0;
@@ -136,5 +137,12 @@ Filter filter(const synnax::icd::CANIdentifier &can) {
     };
     if (can.extended) f.id |= EXTENDED_FLAG;
     return f;
+}
+
+std::pair<Filter, x::errors::Error>
+filter(const synnax::icd::ICD &ic, const synnax::icd::Message &msg) {
+    const auto *can = identifier(msg);
+    if (can == nullptr) return {Filter{}, no_identifier(ic, msg)};
+    return {filter(*can), x::errors::NIL};
 }
 }

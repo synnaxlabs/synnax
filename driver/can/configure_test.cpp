@@ -140,6 +140,26 @@ protected:
         return ch.key;
     }
 
+    /// @returns the config of a read task that reads message m of ic into a new
+    /// channel.
+    synnax::can::ReadConfig
+    read(const synnax::icd::ICD &ic, const synnax::icd::Message &m) {
+        const auto &f = std::get<synnax::icd::BinaryPayload>(m.payload);
+        synnax::can::ReadConfig cfg;
+        cfg.device = this->dev.key;
+        cfg.entries = {{
+            .icd = ic.key,
+            .messages = {{
+                .message = m.key,
+                .bindings = {
+                    {.field = synnax::icd::base(f.fields[0]).key,
+                     .channel = this->create_channel()}
+                },
+            }},
+        }};
+        return cfg;
+    }
+
     /// @returns the config of a write task that sends message m of ic from a
     /// command channel, every period when it has one.
     synnax::can::WriteConfig write(
@@ -227,6 +247,21 @@ TEST_F(CANConfigure, RefusesWriteOfMessageWithNoCANIdentifier) {
     );
 }
 
+/// @brief it should refuse a read task whose message has no CAN identifier, since its
+/// filter would take every frame on the bus.
+TEST_F(CANConfigure, RefusesReadOfMessageWithNoCANIdentifier) {
+    const auto ic = this->create_icd({std::nullopt});
+    ASSERT_EQ(
+        this->configure(READ_TASK_TYPE, this->read(ic, ic.messages[0]).to_json()),
+        nullptr
+    );
+    ASSERT_EQ(
+        this->failure(),
+        "message m0 of ICD " + ic.name +
+            " has no CAN identifier, so a CAN task cannot match or send its frames"
+    );
+}
+
 /// @brief it should send the frame of a target with a period, with the identifier of
 /// its message and the default of its field.
 TEST_F(CANConfigure, SendsFrameOfTargetWithPeriod) {
@@ -277,20 +312,10 @@ TEST_F(CANConfigure, RefusesWriteOfFDMessageOnDeviceWithNoFD) {
 /// CAN FD, as when CAN FD is turned off on the device after the task was saved.
 TEST_F(CANConfigure, RefusesReadOfFDMessageOnDeviceWithNoFD) {
     const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 1, .fd = true}});
-    const auto &f = std::get<synnax::icd::BinaryPayload>(ic.messages[0].payload);
-    synnax::can::ReadConfig cfg;
-    cfg.device = this->dev.key;
-    cfg.entries = {{
-        .icd = ic.key,
-        .messages = {{
-            .message = ic.messages[0].key,
-            .bindings = {
-                {.field = synnax::icd::base(f.fields[0]).key,
-                 .channel = this->create_channel()}
-            },
-        }},
-    }};
-    ASSERT_EQ(this->configure(READ_TASK_TYPE, cfg.to_json()), nullptr);
+    ASSERT_EQ(
+        this->configure(READ_TASK_TYPE, this->read(ic, ic.messages[0]).to_json()),
+        nullptr
+    );
     ASSERT_EQ(
         this->failure(),
         "message m0 of ICD " + ic.name +

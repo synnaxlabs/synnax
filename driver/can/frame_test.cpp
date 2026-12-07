@@ -141,6 +141,25 @@ TEST(Frame, RefusesHeaderOfMessageWithNoCANIdentifier) {
     ASSERT_OCCURRED_AS_P(header(valves(), m), driver::errors::CONFIGURATION_ERROR);
 }
 
+/// @brief it should give the filter of the CAN identifier of a message.
+TEST(Frame, FiltersMessageByItsCANIdentifier) {
+    const synnax::icd::CANIdentifier can{.id = 0x18FF0000, .extended = true};
+    const auto f = ASSERT_NIL_P(filter(valves(), message(can)));
+    ASSERT_EQ(f, filter(can));
+}
+
+/// @brief it should refuse the filter of a message with no CAN identifier, with the
+/// text that header gives, since an empty filter would take every frame.
+TEST(Frame, RefusesFilterOfMessageWithNoCANIdentifier) {
+    synnax::icd::Message m;
+    m.name = "cmd";
+    m.payload = synnax::icd::BinaryPayload{};
+    const auto [f, err] = filter(valves(), m);
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(err.data(), header(valves(), m).second.data());
+    ASSERT_EQ(f, Filter{});
+}
+
 /// @brief it should refuse a CAN FD message on a device with no CAN FD, and name the
 /// message, its ICD, and the device.
 TEST(Frame, RefusesFDMessageOnDeviceWithNoFD) {

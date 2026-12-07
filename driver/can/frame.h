@@ -105,4 +105,10 @@ struct Filter {
 
 /// @brief returns the filter of the data frames that match can.
 Filter filter(const synnax::icd::CANIdentifier &can);
+
+/// @brief returns the filter of the data frames of message msg of ic.
+/// @returns CONFIGURATION_ERROR when msg has no CAN identifier, with the text that
+/// header gives.
+std::pair<Filter, x::errors::Error>
+filter(const synnax::icd::ICD &ic, const synnax::icd::Message &msg);
 }

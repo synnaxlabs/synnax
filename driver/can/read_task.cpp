@@ -21,15 +21,6 @@
 #include "driver/transport/errors.h"
 
 namespace driver::can {
-namespace {
-/// @returns the filter of the frames of m. A message with no CAN identifier takes
-/// every frame.
-Filter filter_of(const synnax::icd::Message &m) {
-    const auto *id = identifier(m);
-    return id == nullptr ? Filter{} : filter(*id);
-}
-}
-
 Source::Source(
     transport::Opener open,
     icd::Reader reader,
@@ -149,7 +140,9 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
                 m != ic->messages.end()) {
                 if (const auto err = check_fd(dev, *ic, *m))
                     return {common::ConfigureResult{}, err};
-                selected.push_back(filter_of(*m));
+                auto [f, err] = filter(*ic, *m);
+                if (err) return {common::ConfigureResult{}, err};
+                selected.push_back(f);
             }
     }
     auto [reader, reader_err] = icd::Reader::create(
