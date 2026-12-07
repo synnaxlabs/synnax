@@ -12,8 +12,13 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { deep, type record } from "@synnaxlabs/x";
 import type { z } from "zod";
 
-import type { DeviceModule, Properties } from "@/platform/bus/device";
-import { type ConfigZ, createForm, type createSchemas } from "@/platform/bus/form";
+import type { DeviceModule } from "@/platform/bus/device";
+import {
+  type ConfigZ,
+  createForm,
+  type createSchemas,
+  type FormDevice,
+} from "@/platform/bus/form";
 import { ICD } from "@/platform/icd";
 
 /** The config of a task that sends ICD messages to one device. */
@@ -35,12 +40,10 @@ const useRedeployTooltip = () => {
 };
 
 export interface CreateWriteParams<
-  P extends z.ZodType<Properties>,
-  Make extends z.ZodType<string>,
-  Model extends z.ZodType<string>,
+  D extends FormDevice,
   Config extends ConfigZ<WriteConfig>,
 > {
-  device: DeviceModule<P, Make, Model>;
+  device: DeviceModule<D>;
   schemas: WriteSchemas<Config>;
 }
 
@@ -48,21 +51,20 @@ export interface CreateWriteParams<
  * Returns the form of a write task. A deploy gives each field that an enabled target
  * binds to a channel a command channel.
  */
-export const createWrite = <
-  P extends z.ZodType<Properties>,
-  Make extends z.ZodType<string>,
-  Model extends z.ZodType<string>,
-  Config extends ConfigZ<WriteConfig>,
->({
+export const createWrite = <D extends FormDevice, Config extends ConfigZ<WriteConfig>>({
   device,
   schemas,
-}: CreateWriteParams<P, Make, Model, Config>) =>
+}: CreateWriteParams<D, Config>) =>
   createForm({
     device,
     schemas,
-    Content: ICD.Targets,
+    Content: ({ device: dev }) => (
+      <ICD.Targets
+        device={{ key: dev.key, name: dev.name, write: device.channels.of(dev).write }}
+      />
+    ),
     configure: async (client, { targets }, dev, task) =>
-      await ICD.configureTargets(client, targets, dev, dev.properties.write, {
+      await ICD.configureTargets(client, targets, dev, dev.write, {
         type: schemas.type.value,
         task,
       }),
