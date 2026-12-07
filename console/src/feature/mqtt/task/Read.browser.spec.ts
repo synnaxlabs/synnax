@@ -2707,6 +2707,16 @@ describe("MQTT read form", () => {
     expect(within(details).queryByRole("button", { name: "Add data" })).toBeNull();
   });
 
+  it("should focus the tree on the entry that an add selects", async () => {
+    const { dev } = await renderRead();
+    await addFields(dev.rack, TOPIC, "temperature");
+    const item = await screen.findByRole("treeitem", {
+      name: new RegExp(`JSON.*${TOPIC}`),
+    });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
+    expect(item.getAttribute("aria-selected")).toBe("true");
+  });
+
   it("should name a new ICD after the device while the task has no name", async () => {
     const { dev, draft } = await renderRead();
     const name = await screen.findByLabelText("Name");

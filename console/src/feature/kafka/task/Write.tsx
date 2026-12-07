@@ -17,7 +17,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { deep, id, type json, payload, unique } from "@synnaxlabs/x";
-import { type Dispatch, type SetStateAction, useState } from "react";
+import { type Dispatch, type SetStateAction, useRef, useState } from "react";
 
 import { Device } from "@/feature/kafka/device";
 import { createDiscoverModal } from "@/feature/kafka/task/Discover";
@@ -246,6 +246,7 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
   const all = PForm.useFieldValue(root.config.targets);
   const addDisabledReason = ICD.useAddDisabledReason(all);
   const addTargets = useAddTargetsModal();
+  const treeRef = useRef<HTMLDivElement>(null);
   const commandChannelsOf = ICD.Write.useCommandChannels();
   const others = ICD.Write.useOthers(device.key, othersParams(device.name));
   const specs = commandChannelsOf(
@@ -358,6 +359,7 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
     onExpand((prev) =>
       unique.unique([...prev, ...ICD.Write.expandedOf(added, TOPICS)]),
     );
+    treeRef.current?.focus();
   };
   // Adds run one at a time, so a second click cannot make a second ICD.
   const addExclusive = useExclusiveCallback(add);
@@ -370,6 +372,7 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
       list={
         <Task.Views.TreeList
           {...tree}
+          ref={treeRef}
           onSelect={handleSelect}
           menu={contextMenu}
           emptyMessage="No targets"

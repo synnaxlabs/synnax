@@ -22,6 +22,7 @@ import {
   type FC,
   type ReactElement,
   type SetStateAction,
+  useRef,
   useState,
 } from "react";
 
@@ -378,6 +379,7 @@ const Targets = ({
   const plain = targets.filter((t) => t.type === "plain");
   const newMessageDisabledReason = ICD.useAddDisabledReason(plain);
   const discover = useDiscoverModal();
+  const treeRef = useRef<HTMLDivElement>(null);
   const commandChannelsOf = ICD.Write.useCommandChannels();
   const others = ICD.Write.useOthers(device.key, othersParams(device.name));
   // Deploying gives plain targets their channels before Sparkplug B targets.
@@ -485,6 +487,7 @@ const Targets = ({
     list.push(created);
     onSelect([created[0].key]);
     onExpand((prev) => unique.unique([...prev, ...ICD.Write.expandedOf(created)]));
+    treeRef.current?.focus();
   };
   // Adds run one at a time, so a second click cannot make a second ICD.
   const addExclusive = useExclusiveCallback(add);
@@ -497,6 +500,7 @@ const Targets = ({
       list={
         <Task.Views.TreeList
           {...tree}
+          ref={treeRef}
           onSelect={handleSelect}
           menu={contextMenu}
           emptyMessage="No targets"

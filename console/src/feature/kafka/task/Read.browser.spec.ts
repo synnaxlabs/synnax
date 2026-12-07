@@ -1404,6 +1404,20 @@ describe("Kafka read form", () => {
   });
 
   describe("adding data", () => {
+    it("should focus the tree on the first record that an add makes", async () => {
+      const { dev } = await renderRead();
+      const dialog = await openAddData(dev, { data: sampleOf(OVEN_SHAPE) });
+      fireEvent.click(
+        await dialog.findByRole("checkbox", { name: "Record /temperature" }),
+      );
+      fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+      const item = await screen.findByRole("treeitem", { name: /JSON.*oven-1/ });
+      await waitFor(() =>
+        expect(document.activeElement).toBe(screen.getByRole("tree")),
+      );
+      expect(item.getAttribute("aria-selected")).toBe("true");
+    });
+
     it("should add a message of the picked fields and a record for each key", async () => {
       const { draft, dev } = await renderRead();
       const dialog = await openAddData(dev, { data: sampleOf(OVEN_SHAPE) });

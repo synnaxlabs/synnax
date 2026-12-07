@@ -189,7 +189,7 @@ describe("ICD.Entries", () => {
     );
   });
 
-  it("should add a message to an entry from its details", async () => {
+  it("should add a message to an entry from its details, and focus the tree on it", async () => {
     const { key, device } = await renderEntries();
     await addEntry(device);
     fireEvent.click(await screen.findByRole("button", { name: "Add message" }));
@@ -204,6 +204,9 @@ describe("ICD.Entries", () => {
         messages.map(({ key }) => key),
       );
     });
+    const item = screen.getByRole("treeitem", { name: /Message 2/ });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
+    expect(item.getAttribute("aria-selected")).toBe("true");
   });
 
   it("should add a message with the default delimiter beside a text message whose delimiter is cleared", async () => {
@@ -223,7 +226,7 @@ describe("ICD.Entries", () => {
     );
   });
 
-  it("should add a field to the message of an entry from its details", async () => {
+  it("should add a field to the message of an entry from its details, and focus the tree on it", async () => {
     const json = icd.jsonPayloadZ.parse({ format: "json" });
     const entry = await createEntry(client, json);
     const { key } = await renderEntries({ entries: [entry] });
@@ -239,6 +242,9 @@ describe("ICD.Entries", () => {
         messages[0].payload.fields[0].key,
       ]);
     });
+    const item = screen.getByRole("treeitem", { selected: true });
+    expect(item).toBe(screen.getByRole("treeitem", { name: /^Field 1/ }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
   });
 
   it("should show and edit a message of an entry that reads several", async () => {

@@ -278,6 +278,14 @@ describe("MQTT Write form", () => {
     expect(screen.queryByText("JSON type")).toBeNull();
   });
 
+  it("should focus the tree on a new target", async () => {
+    await renderWrite();
+    await addTopic();
+    const item = await screen.findByRole("treeitem", { name: /plant\/kiln\/set/ });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
+    expect(item.getAttribute("aria-selected")).toBe("true");
+  });
+
   it("should duplicate a plain target with its message and bindings, but no command channels", async () => {
     const plain = await createPlainTarget("t1", "plant/valve/set");
     const [binding] = plain.message.bindings;

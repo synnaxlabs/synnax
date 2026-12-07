@@ -281,6 +281,7 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
     onSelect: setSelected,
     expanded,
     onExpand: setExpanded,
+    treeRef,
   });
 
   /**

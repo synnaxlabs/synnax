@@ -252,6 +252,14 @@ describe("Kafka Write form", () => {
     expect(screen.getByDisplayValue(TOPIC)).toBeTruthy();
   }, 30_000);
 
+  it("should focus the tree on a new target", async () => {
+    const { dev, draft } = await renderWrite();
+    await addSampledTarget(dev, draft.key, [createShape(["pump-1"], 2, "/speed")]);
+    const item = await screen.findByRole("treeitem", { name: /JSON.*pump-1/ });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
+    expect(item.getAttribute("aria-selected")).toBe("true");
+  });
+
   it("should not search the ICDs for a message that the device stores channels for", async () => {
     const fresh = createTestClient();
     onTestFinished(async () => await fresh.close());
