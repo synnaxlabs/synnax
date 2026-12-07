@@ -308,7 +308,7 @@ jobs:
           for k, v in durs.most_common(40):
               print(f"{v/1e6:8.1f}s {k}")
           PY
-          python3 "$RUNNER_TEMP/summary.py" "$RUNNER_TEMP/trace.json"
+          python3 "$RUNNER_TEMP/summary.py" "$RUNNER_TEMP/trace.json" || true
           go list -export -deps -f '{{.ImportPath}} {{.Export}}' ./pkg/transport/grpc/rack |
             while read -r p f; do
               if [ -n "$f" ]; then echo "$(stat -c %s "$f") $p"; fi
