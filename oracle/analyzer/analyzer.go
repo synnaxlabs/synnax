@@ -464,6 +464,7 @@ func finalizeOwnTypes(c *analysisCtx) {
 		validateTypeParams(c, typ)
 		validateUnion(c, typ)
 		validateIntEnum(c, typ)
+		validateRemovedMembers(c, typ)
 		validateFieldOverrides(c, typ)
 	}
 
@@ -2950,6 +2951,43 @@ func validateIntEnum(c *analysisCtx, typ resolution.Type) {
 			continue
 		}
 		byValue[n] = v.Name
+	}
+}
+
+// validateRemovedMembers checks the `@removed` expressions of typ. Only an enum can
+// remove a member. Each names a member the enum no longer declares and the keys of the
+// Core migrations that delete its stored values.
+func validateRemovedMembers(c *analysisCtx, typ resolution.Type) {
+	dom, ok := typ.Domains["removed"]
+	if !ok {
+		return
+	}
+	form, ok := typ.Form.(resolution.EnumForm)
+	if !ok {
+		c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+			"%s has @removed, but only an enum can remove a member", typ.Name))
+		return
+	}
+	for _, expr := range dom.Expressions {
+		if slices.ContainsFunc(form.Values, func(v resolution.EnumValue) bool {
+			return v.Name == expr.Name
+		}) {
+			c.report(diagnostics.Errorf(
+				ruleCtx(typ.AST),
+				"enum %s removes member %s, but still declares it",
+				typ.Name, expr.Name,
+			))
+		}
+		if len(expr.Values) == 0 || slices.ContainsFunc(
+			expr.Values,
+			func(v resolution.ExpressionValue) bool {
+				return v.Kind != resolution.ValueKindString || v.StringValue == ""
+			},
+		) {
+			c.report(diagnostics.Errorf(ruleCtx(typ.AST),
+				"enum %s removes member %s, but names no migration key that deletes "+
+					"its stored values", typ.Name, expr.Name))
+		}
 	}
 }
 
