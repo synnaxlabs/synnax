@@ -403,6 +403,14 @@ describe("Series", () => {
       expect(() => new Series({ data: ["apple"], dataType: DataType.UUID })).toThrow();
     });
 
+    it("should convert timestamps to numbers when the data type is not a bigint type", () => {
+      const s = new Series({
+        data: [new TimeStamp(5n), new TimeStamp(7n)],
+        dataType: DataType.FLOAT64,
+      });
+      expect(Array.from(s)).toEqual([5, 7]);
+    });
+
     it("should convert a numeric value to a BigInt when data type is int64, timestamp, or uint64", () => {
       const a = new Series({ data: 12, dataType: DataType.INT64 });
       expect(a.dataType.toString()).toBe(DataType.INT64.toString());
@@ -1590,6 +1598,12 @@ describe("Series", () => {
         { a: 2, b: "banana" },
         { a: 3, b: "carrot" },
       ]);
+    });
+
+    it("should construct a JS array from a JSON series of non-object values", () => {
+      const values = [[1, 2], "foo_bar", 3, true];
+      const s = new Series({ data: values, dataType: DataType.JSON });
+      expect(Array.from(s)).toEqual(values);
     });
 
     it("should construct a JS array from a UUID series", () => {

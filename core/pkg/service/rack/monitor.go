@@ -233,7 +233,7 @@ func (m *monitor) outageStatus(r Rack, state rackState, now telem.TimeStamp) Sta
 		return stat
 	}
 	m.L.Warn(
-		"driver not running",
+		"Driver not running",
 		zap.String("rack", r.Name),
 		zap.Stringer("time_since_alive", telem.TimeSpan(now-state.lastUpdated)),
 	)

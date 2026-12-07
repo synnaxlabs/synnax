@@ -108,7 +108,15 @@ matches its issuer. See
 
 <Field.Item name="--key-size" type="int" default="2048" env="SYNNAX_KEY_SIZE">
 
-The size in bits of the keys that `--auto-cert` creates.
+The size in bits of the RSA keys that `--auto-cert` creates.
+
+</Field.Item>
+
+<Field.Item name="--key-algorithm" type="string" default='"rsa"' env="SYNNAX_KEY_ALGORITHM">
+
+The algorithm of the keys that `--auto-cert` creates: `rsa`, `ml-dsa-44`, `ml-dsa-65`,
+or `ml-dsa-87`. An ML-DSA value needs `--no-driver`. See
+[Use ML-DSA certificates](/reference/enterprise/tls#use-ml-dsa-certificates).
 
 </Field.Item>
 
@@ -590,9 +598,12 @@ Fields of a provider:
 | 0    | The Core stopped.                                                                                                 |
 | 1    | The Core failed. A later start can succeed, for example after another process frees the port.                     |
 | 65   | The Core refuses its data: a newer Core opened it, a restore did not finish, or an update to this version failed. |
+| 69   | The embedded Driver cannot load on this computer.                                                                 |
+| 75   | Another process holds the data folder. A start after that process exits works.                                    |
 | 78   | A flag, a config value, or a certificate is not valid.                                                            |
 
-After code 65 or 78, the Core fails the same way at each start until you fix the cause.
+After code 65, 69, or 78, the Core fails the same way at each start until you fix the
+cause.
 
 <Divider.Divider x />
 
@@ -600,7 +611,8 @@ After code 65 or 78, the Core fails the same way at each start until you fix the
 
 The `cert` commands create the files that `--auto-cert` creates, without starting the
 Core. They take `--certs-dir`, `--ca-cert`, `--ca-key`, `--node-cert`, `--node-key`,
-`--key-size`, and `--allow-key-reuse`, with the same defaults as `start`.
+`--key-size`, `--key-algorithm`, and `--allow-key-reuse`, with the same defaults as
+`start`.
 
 ### cert ca
 

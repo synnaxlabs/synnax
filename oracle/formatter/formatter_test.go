@@ -317,6 +317,20 @@ var _ = Describe("Format", func() {
 			Expect(result).To(ContainSubstring("@doc"))
 		})
 
+		It("should keep the expressions of an inline domain block", func() {
+			source := "User struct {\n    name string @validate {\n        required\n        max_length 255\n    }\n}\n"
+			Expect(format(source)).To(Equal(
+				"User struct {\n    name string {\n        @validate {\n            required\n            max_length 255\n        }\n    }\n}\n",
+			))
+		})
+
+		It("should inline an inline domain block with one expression", func() {
+			source := "User struct {\n    name string @validate {\n        required\n    }\n}\n"
+			Expect(format(source)).To(Equal(
+				"User struct {\n    name string @validate required\n}\n",
+			))
+		})
+
 		It("should format domain without content", func() {
 			source := "User struct {\n  name string @validate\n}\n"
 			result := format(source)

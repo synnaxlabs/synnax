@@ -158,7 +158,9 @@ export class Client extends query.Retriever<
     const single = cache.queries<SingleQuery, Port, Key, Port>({
       name: "serial.port",
       table: composed,
-      fetch: async (q) => [(await this.fetchSingle(q)).key],
+      fetch: async (q) => [
+        (await util.retrieveSingleWithStatus(this.store, "serial port", q)).key,
+      ],
       compose: (records, q) =>
         q.includeStatus === true ? records[0] : stripStatus(records[0]),
       keyOf: (q) => q.key,
@@ -259,16 +261,12 @@ export class Client extends query.Retriever<
 
   /** Subscribes to every port set delivered to the cache. Statuses excluded. */
   onSet(handler: (port: Stored) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
-    });
+    return util.onSet(this.store, (value) => handler(value));
   }
 
   /** Subscribes to every port delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private compose(cached: Stored, includeStatus: boolean): Port {
@@ -280,36 +278,17 @@ export class Client extends query.Retriever<
   private async fetchThrough(
     req: RetrieveParams | OneParams | FilterParams,
   ): Promise<Port[]> {
-    const { store: statuses } = this.cfg.statuses;
-    return await this.store.track(
-      async (since) =>
-        await statuses.track(async (statusSince) => {
-          const { ports, seq } = await this.cfg.unary.send(
-            "/serial/port/retrieve",
-            req,
-            retrieveParamsZ,
-            retrieveResponseZ,
-          );
-          this.store.ingest(ports.map(stripStatus), { since, seq });
-          ports.forEach(({ status: st }) => {
-            if (st != null) statuses.ingest(st, { since: statusSince });
-          });
-          return ports;
-        }),
+    return await util.fetchWithStatuses(
+      { store: this.store, statuses: this.cfg.statuses.store, strip: stripStatus },
+      async () => {
+        const { ports, seq } = await this.cfg.unary.send(
+          "/serial/port/retrieve",
+          req,
+          retrieveParamsZ,
+          retrieveResponseZ,
+        );
+        return { records: ports, seq };
+      },
     );
-  }
-
-  private async fetchSingle(q: SingleQuery): Promise<Stored> {
-    // The refresh covers a cached port whose status has not synced.
-    const ports = await this.store.retrieve([q.key], {
-      refresh: q.includeStatus === true,
-    });
-    util.checkForMultipleOrNoResults(
-      "serial port",
-      { where: { key: { eq: q.key } } },
-      ports,
-      true,
-    );
-    return ports[0];
   }
 }

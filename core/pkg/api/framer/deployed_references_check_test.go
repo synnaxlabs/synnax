@@ -103,6 +103,12 @@ var _ = Describe("Deployed program reference changes", func() {
 		GinkgoHelper()
 		MustSucceed(svc.Arc.DeployProgram(ctx, d.arc.Base().Key, d.rack.Key))
 	}
+	// forget drops the targets received so far.
+	forget := func() {
+		mu.Lock()
+		got = nil
+		mu.Unlock()
+	}
 	// open opens a stream of the reference change channel as a new user that can
 	// retrieve it and the granted records.
 	open := func(ctx SpecContext, granted ...resource.ID) {
@@ -125,9 +131,7 @@ var _ = Describe("Deployed program reference changes", func() {
 			Keys: channel.Keys{references.Key()},
 		})).To(Succeed())
 		Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
-		mu.Lock()
-		got = nil
-		mu.Unlock()
+		forget()
 		key := references.Key()
 		stopped := make(chan struct{})
 		go func() {
@@ -207,6 +211,14 @@ var _ = Describe("Deployed program reference changes", func() {
 			resource.ID{Type: resource.TypeChannel},
 			resource.ID{Type: resource.TypeTask},
 		)
+		// The changes of a commit reach a stream after the commit returns, so those of
+		// the deploy of d can arrive after open. They arrive before those of a later
+		// commit, such as the compile of the control.
+		control := create(ctx)
+		Eventually(received).
+			WithTimeout(10 * time.Second).
+			Should(ContainElements(ids(control, true)))
+		forget()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := svc.Channel.NewWriter(tx)
 			renamed := UniqueChannelName()
@@ -216,7 +228,6 @@ var _ = Describe("Deployed program reference changes", func() {
 			return w.Delete(ctx, d.chs[0].Key(), false)
 		})).To(Succeed())
 		// The control: the deploy of a new program reaches the user.
-		control := create(ctx)
 		deploy(ctx, control)
 		expectOnly(ids(control, false), ids(control, true))
 	})

@@ -204,7 +204,7 @@ const configureDevice = async (
         isIndex: true,
       });
       ao.stateIndex = stateIndex.key;
-      ao.channels = {};
+      for (const pair of Object.values(ao.channels)) pair.state = 0;
     }
     const commandsToCreate: CommandedChannel[] = [];
     const statesToCreate: CommandedChannel[] = [];

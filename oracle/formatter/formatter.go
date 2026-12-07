@@ -747,7 +747,7 @@ func (f *formatter) formatFieldDefAligned(
 		inlineStr := f.formatInlineDomainsToString(inlineDomains) +
 			f.formatDomainOmitsToString(domainOmits)
 
-		if ctx.FieldBody() != nil || hasTripleString(inlineDomains) ||
+		if ctx.FieldBody() != nil || !fitsOnFieldLine(inlineDomains) ||
 			f.currentLineLen()+len(inlineStr) > maxLineLen {
 			f.formatFieldWithBraces(inlineDomains, domainOmits, ctx.FieldBody())
 		} else {
@@ -805,21 +805,40 @@ func (f *formatter) formatTypeRefToString(ctx parser.ITypeRefContext) string {
 	return sb.String()
 }
 
-// hasTripleString reports whether any inline domain carries a triple-quoted string
-// value, which can never render on a single line.
-func hasTripleString(domains []parser.IInlineDomainContext) bool {
+// fitsOnFieldLine reports whether the inline domains can render on the field's line: no
+// domain is a block of several expressions or carries a triple-quoted string value.
+func fitsOnFieldLine(domains []parser.IInlineDomainContext) bool {
 	for _, dom := range domains {
 		content := dom.DomainContent()
-		if content == nil || content.Expression() == nil {
+		if content == nil {
 			continue
 		}
-		for _, val := range content.Expression().AllExpressionValue() {
-			if val.TRIPLE_STRING_LIT() != nil {
-				return true
+		exprs := domainExpressions(content)
+		if len(exprs) > 1 {
+			return false
+		}
+		for _, expr := range exprs {
+			for _, val := range expr.AllExpressionValue() {
+				if val.TRIPLE_STRING_LIT() != nil {
+					return false
+				}
 			}
 		}
 	}
-	return false
+	return true
+}
+
+// domainExpressions returns the expressions of a domain's content, in either form.
+func domainExpressions(
+	content parser.IDomainContentContext,
+) []parser.IExpressionContext {
+	if expr := content.Expression(); expr != nil {
+		return []parser.IExpressionContext{expr}
+	}
+	if blk := content.DomainBlock(); blk != nil {
+		return blk.AllExpression()
+	}
+	return nil
 }
 
 // standaloneFieldModifier returns the optionality marker of a typeless override (key?),
@@ -879,11 +898,11 @@ func (f *formatter) formatInlineDomainsToString(
 func (f *formatter) formatDomainContentToString(
 	ctx parser.IDomainContentContext,
 ) string {
-	if ctx.Expression() != nil {
-		return f.formatExpressionToString(ctx.Expression())
+	exprs := domainExpressions(ctx)
+	if len(exprs) != 1 {
+		return ""
 	}
-	// Block form - can't inline
-	return ""
+	return f.formatExpressionToString(exprs[0])
 }
 
 func (f *formatter) formatExpressionToString(ctx parser.IExpressionContext) string {

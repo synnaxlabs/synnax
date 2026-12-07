@@ -13,7 +13,7 @@
 # workflow only at an exact ref, so a release branch the group does not list waits for a
 # runner forever. Lists the release workflows each release/* branch has, drops their
 # entries for deleted branches, and keeps all other entries. Fails when the group allows
-# every workflow.
+# every workflow, or when it has selected visibility and no repositories.
 # Usage: sync_runner_group.sh <group-id>
 
 set -euo pipefail
@@ -27,6 +27,13 @@ WORKFLOWS=(release.yaml audit.migration.yaml agent.yaml)
 GROUP_JSON=$(gh api "$API")
 if [ "$(jq -r .restricted_to_workflows <<< "$GROUP_JSON")" != true ]; then
     echo "runner group $GROUP allows every workflow, so it has no list to sync" >&2
+    exit 1
+fi
+
+if [ "$(jq -r .visibility <<< "$GROUP_JSON")" = selected ] \
+    && [ "$(gh api "$API/repositories" --jq .total_count)" = 0 ]; then
+    echo "runner group $GROUP has no repositories, so its jobs wait forever." \
+        "Add the repositories to the group." >&2
     exit 1
 fi
 
@@ -58,9 +65,10 @@ if [ "$WANTED" = "$CURRENT" ]; then
     exit 0
 fi
 
-# GitHub's schema requires the name, so the update carries the group's settings.
+# GitHub's schema requires the name, so the update carries the group's settings. A
+# visibility in the update clears the group's repositories, so the update leaves it out.
 jq -R -s --argjson group "$GROUP_JSON" '(split("\n") | map(select(length > 0))) as $list
-    | $group | {name, visibility, allows_public_repositories,
+    | $group | {name, allows_public_repositories,
         restricted_to_workflows: true, selected_workflows: $list}' <<< "$WANTED" \
     | gh api "$API" -X PATCH --input - > /dev/null
 comm -13 <(echo "$CURRENT") <(echo "$WANTED") | sed '/^$/d; s/^/added /'

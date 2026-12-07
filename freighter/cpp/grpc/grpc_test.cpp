@@ -81,9 +81,7 @@ TEST(testGRPC, testMiddlewareInjection) {
 
 /// @brief it should return an unreachable error when server is not available.
 TEST(testGRPC, testFailedUnary) {
-    // Note that the easiest way to cause a failure
-    // here is to simply not set up a server, so that
-    // we don't get a response.
+    // With no server set up, the call gets no response.
     const auto pool = std::make_shared<Pool>();
     auto client = UnaryClient<RQ, RS, UNARY_RPC>(pool, testutil::UNREACHABLE_TARGET);
     auto mes = test::Message();

@@ -40,9 +40,6 @@ type recordSender struct {
 	policies []policy.Policy
 	// missedRequested sets whether a change of access sends a missed marker.
 	missedRequested bool
-	// applied is the Applied of the responses that Send dropped, which the next
-	// response it sends carries.
-	applied int
 }
 
 func (s *Service) newRecordSender(
@@ -69,13 +66,12 @@ func (s *Service) newRecordSender(
 // for each frame that holds record samples, so a policy change applies from the next
 // such frame. The delete of a policy that the subject's roles held at any such check is
 // also sent, because the delete removes what let the subject read it. A frame left with
-// no samples is not sent, and the next response that Send sends carries its Applied.
-// When the policies grant other access than at the last check, Send then sends a missed
-// marker to a stream that asked for one, since the stream did not carry the changes to
-// records that the subject could not read.
+// no samples is not sent. When the policies grant other access than at the last check,
+// Send then sends a missed marker to a stream that asked for one, since the stream did
+// not carry the changes to records that the subject could not read.
 func (s *recordSender) Send(res StreamerResponse) error {
 	if !s.carriesRecords(res.Frame) {
-		return s.send(res)
+		return s.StreamSender.Send(res)
 	}
 	allowed, changed, err := s.allowed()
 	if err != nil {
@@ -103,15 +99,17 @@ func (s *recordSender) Send(res StreamerResponse) error {
 		series = append(series, sr)
 	}
 	res.Frame = frame.NewMulti(keys, series)
-	if res.Frame.Empty() {
-		s.applied += res.Applied
-	} else if err = s.send(res); err != nil {
-		return err
+	if !res.Frame.Empty() {
+		if err = s.StreamSender.Send(res); err != nil {
+			return err
+		}
 	}
 	if !changed || !s.missedRequested {
 		return nil
 	}
-	return s.send(StreamerResponse{Missed: true, MissedRanges: s.missedRanges()})
+	return s.StreamSender.Send(
+		StreamerResponse{Missed: true, MissedRanges: s.missedRanges()},
+	)
 }
 
 // missedRanges maps each record channel to the zero range, because a change of access
@@ -122,13 +120,6 @@ func (s *recordSender) missedRanges() map[channel.Key]telem.TimeRange {
 		ranges[key] = telem.TimeRange{}
 	}
 	return ranges
-}
-
-// send sends res with the Applied of the responses that Send dropped before it.
-func (s *recordSender) send(res StreamerResponse) error {
-	res.Applied += s.applied
-	s.applied = 0
-	return s.StreamSender.Send(res)
 }
 
 // allowed returns the check of the subject's current policies, adds them to held, and

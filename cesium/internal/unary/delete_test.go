@@ -1804,8 +1804,7 @@ func writeStandardData(ctx context.Context, indexDB, dataDB *unary.DB) {
 	)).To(Succeed())
 }
 
-// writeTenToNineteen writes the timestamps of seconds 10 through 19 to db, starting at
-// second 10.
+// writeTenToNineteen writes the timestamps of seconds 10 through 19 to db.
 func writeTenToNineteen(ctx context.Context, db *unary.DB) {
 	GinkgoHelper()
 	Expect(unary.Write(

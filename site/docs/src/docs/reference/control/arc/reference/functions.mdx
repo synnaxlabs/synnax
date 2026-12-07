@@ -176,9 +176,6 @@ string. Call it in a function body only. In a flow, it fails to compile.
 
 ```arc
 func last() {data series f64} f64 {
-    return data[i32(len(data)) - 1]
+    return data[len(data) - 1]
 }
 ```
-
-An `i64` index, such as `len(data) - 1`, compiles, but the automation fails to start
-(known bug). Cast the index to `i32`.

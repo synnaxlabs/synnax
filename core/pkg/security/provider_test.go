@@ -23,8 +23,10 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/security"
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
 	"github.com/synnaxlabs/synnax/pkg/security/cert/file"
 	"github.com/synnaxlabs/synnax/pkg/security/testutil"
+	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/testutil"
@@ -219,7 +221,7 @@ var _ = Describe("OtelProvider", func() {
 				},
 			)
 		})
-		Describe("VerifyCertTrustAnchors", func() {
+		Describe("VerifyCertForDriver", func() {
 			It("Should accept a certificate the Core CA signed", func() {
 				fs := xfs.NewMem()
 				testutil.GenerateCerts(fs)
@@ -231,7 +233,7 @@ var _ = Describe("OtelProvider", func() {
 					"/usr/local/synnax/certs/node.crt",
 					"/usr/local/synnax/certs/node.key",
 				))
-				Expect(prov.VerifyCertTrustAnchors(src)).To(Succeed())
+				Expect(prov.VerifyCertForDriver(src)).To(Succeed())
 			})
 			It("Should accept the node certificate when its CA is absent", func() {
 				fs := xfs.NewMem()
@@ -244,7 +246,7 @@ var _ = Describe("OtelProvider", func() {
 					"/usr/local/synnax/certs/node.crt",
 					"/usr/local/synnax/certs/node.key",
 				))
-				Expect(prov.VerifyCertTrustAnchors(src)).To(Succeed())
+				Expect(prov.VerifyCertForDriver(src)).To(Succeed())
 			})
 			It("Should reject a certificate outside the trust anchors", func() {
 				fs := xfs.NewMem()
@@ -260,7 +262,7 @@ var _ = Describe("OtelProvider", func() {
 					"/usr/local/synnax/certs/node.key",
 				))
 				Expect(
-					prov.VerifyCertTrustAnchors(foreign),
+					prov.VerifyCertForDriver(foreign),
 				).To(MatchError(ContainSubstring(
 					"certificate signed by unknown authority",
 				)))
@@ -280,8 +282,49 @@ var _ = Describe("OtelProvider", func() {
 					"/usr/local/synnax/certs/chain.crt",
 					"/usr/local/synnax/certs/chain.key",
 				))
-				Expect(prov.VerifyCertTrustAnchors(src)).To(Succeed())
+				Expect(prov.VerifyCertForDriver(src)).To(Succeed())
 			})
+			DescribeTable("Should reject a chain that uses ML-DSA",
+				func(caAlgorithm, nodeAlgorithm cert.KeyAlgorithm) {
+					fs := xfs.NewMem()
+					newFactory := func(a cert.KeyAlgorithm) *cert.Factory {
+						GinkgoHelper()
+						return MustSucceed(cert.NewFactory(cert.FactoryConfig{
+							FS:           fs,
+							KeySize:      testutil.SmallKeySize,
+							KeyAlgorithm: a,
+							Hosts:        []address.Address{"localhost"},
+						}))
+					}
+					Expect(newFactory(caAlgorithm).CreateCAPair()).To(Succeed())
+					Expect(newFactory(nodeAlgorithm).CreateNodePair()).To(Succeed())
+					prov := MustSucceed(security.NewProvider(security.ProviderConfig{
+						FS:       fs,
+						Insecure: new(false),
+					}))
+					src := MustSucceed(file.NewSource(fs,
+						"/usr/local/synnax/certs/node.crt",
+						"/usr/local/synnax/certs/node.key",
+					))
+					Expect(prov.VerifyCertForDriver(src)).
+						To(MatchError(ContainSubstring("uses ML-DSA")))
+				},
+				Entry(
+					"ML-DSA key and signature",
+					cert.KeyAlgorithmMLDSA65,
+					cert.KeyAlgorithmMLDSA65,
+				),
+				Entry(
+					"RSA key signed by an ML-DSA CA",
+					cert.KeyAlgorithmMLDSA65,
+					cert.KeyAlgorithmRSA,
+				),
+				Entry(
+					"ML-DSA key signed by an RSA CA",
+					cert.KeyAlgorithmRSA,
+					cert.KeyAlgorithmMLDSA65,
+				),
+			)
 			It("Should surface a certificate source failure", func() {
 				fs := xfs.NewMem()
 				testutil.GenerateCerts(fs)
@@ -289,7 +332,7 @@ var _ = Describe("OtelProvider", func() {
 					FS:       fs,
 					Insecure: new(false),
 				}))
-				Expect(prov.VerifyCertTrustAnchors(errSource{})).
+				Expect(prov.VerifyCertForDriver(errSource{})).
 					To(MatchError(ContainSubstring("source failed")))
 			})
 		})
@@ -309,7 +352,7 @@ var _ = Describe("OtelProvider", func() {
 					Insecure: new(true),
 				}))
 				Expect(prov.VerifyCertHost(nil, "")).To(Succeed())
-				Expect(prov.VerifyCertTrustAnchors(nil)).To(Succeed())
+				Expect(prov.VerifyCertForDriver(nil)).To(Succeed())
 			})
 		})
 	})
