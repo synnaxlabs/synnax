@@ -19,7 +19,6 @@ import { NI } from "@/feature/ni";
 import { Rack } from "@/feature/rack";
 import { Sift } from "@/feature/sift";
 import { Task } from "@/feature/task";
-import { FLAGS } from "@/flags";
 import { FileBrowser } from "@/platform/file-browser";
 import { Notifications } from "@/platform/notifications";
 import { Panel } from "@/platform/panel";
