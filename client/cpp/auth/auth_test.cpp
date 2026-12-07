@@ -41,7 +41,7 @@ grpc::auth::SessionCreateResponse session_response(const std::string &token) {
     return res;
 }
 
-/// @brief a login transport that answers each login with the session "abc" and err.
+/// @brief a login transport that answers one login with the session "abc" and err.
 std::unique_ptr<MockCreateClient>
 login_client(const x::errors::Error &err = x::errors::NIL) {
     return std::make_unique<MockCreateClient>(session_response("abc"), err);
@@ -56,7 +56,7 @@ std::unique_ptr<MockCreateClient> two_login_client() {
     );
 }
 
-/// @brief a logout transport that answers each logout with err.
+/// @brief a logout transport that answers one logout with err.
 std::unique_ptr<MockDeleteClient>
 logout_client(const x::errors::Error &err = x::errors::NIL) {
     return std::make_unique<MockDeleteClient>(google::protobuf::Empty(), err);
