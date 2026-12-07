@@ -158,7 +158,9 @@ export class Client extends query.Retriever<
     const single = cache.queries<SingleQuery, Socket, Key, Socket>({
       name: "udp.socket",
       table: composed,
-      fetch: async (q) => [(await this.fetchSingle(q)).key],
+      fetch: async (q) => [
+        (await util.retrieveSingleWithStatus(this.store, "UDP socket", q)).key,
+      ],
       compose: (records, q) =>
         q.includeStatus === true ? records[0] : stripStatus(records[0]),
       keyOf: (q) => q.key,
@@ -280,36 +282,17 @@ export class Client extends query.Retriever<
   private async fetchThrough(
     req: RetrieveParams | OneParams | FilterParams,
   ): Promise<Socket[]> {
-    const { store: statuses } = this.cfg.statuses;
-    return await this.store.track(
-      async (since) =>
-        await statuses.track(async (statusSince) => {
-          const { sockets, seq } = await this.cfg.unary.send(
-            "/udp/socket/retrieve",
-            req,
-            retrieveParamsZ,
-            retrieveResponseZ,
-          );
-          this.store.ingest(sockets.map(stripStatus), { since, seq });
-          sockets.forEach(({ status: st }) => {
-            if (st != null) statuses.ingest(st, { since: statusSince });
-          });
-          return sockets;
-        }),
+    return await util.fetchWithStatuses(
+      { store: this.store, statuses: this.cfg.statuses.store, strip: stripStatus },
+      async () => {
+        const { sockets, seq } = await this.cfg.unary.send(
+          "/udp/socket/retrieve",
+          req,
+          retrieveParamsZ,
+          retrieveResponseZ,
+        );
+        return { records: sockets, seq };
+      },
     );
-  }
-
-  private async fetchSingle(q: SingleQuery): Promise<Stored> {
-    // The refresh covers a cached socket whose status has not synced.
-    const sockets = await this.store.retrieve([q.key], {
-      refresh: q.includeStatus === true,
-    });
-    util.checkForMultipleOrNoResults(
-      "UDP socket",
-      { where: { key: { eq: q.key } } },
-      sockets,
-      true,
-    );
-    return sockets[0];
   }
 }
