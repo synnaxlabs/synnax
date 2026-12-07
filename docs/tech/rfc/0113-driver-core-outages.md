@@ -268,7 +268,8 @@ HITL tests cut the network to a remote Driver:
 - **`hitl/crio_outage`**: An NI analog read. The cRIO dials through a `SeverableProxy`
   on the runner's rig address, with the port open in its firewall.
 
-The rig runs Windows only as the Core, so Windows Driver outages run only in CI.
+The rig runs Windows only as the Core, so Windows Driver outages run only in the Windows
+job of `test.integration.yaml`, not in HITL.
 
 ## 4 What this RFC does not cover
 
