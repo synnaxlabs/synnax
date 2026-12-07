@@ -78,18 +78,26 @@ const runFile = (path: string): { checks: number; failures: string[] } => {
     checks++;
     const from = prefix.length;
     const to = from + carets.length;
+    const at = `${name}:${i + 1}`;
+    if (required.length === 0 && excluded.length === 0)
+      failures.push(`${at}: assertion names no scopes`);
+    if (to > lines[source].length)
+      failures.push(`${at}: carets end past the end of line ${source + 1}`);
+    let covered = 0;
     for (const token of tokens) {
       if (token.endIndex <= from || token.startIndex >= to) continue;
+      covered++;
       const missing = !subsequence(token.scopes, required);
       const present = excluded.filter((s) => token.scopes.includes(s));
       if (!missing && present.length === 0) continue;
       const text = lines[source].slice(token.startIndex, token.endIndex);
-      const at = `${name}:${source + 1}:${token.startIndex + 1}`;
-      let msg = `${at}: "${text}" has scopes [${token.scopes.join(" ")}]`;
+      const pos = `${name}:${source + 1}:${token.startIndex + 1}`;
+      let msg = `${pos}: "${text}" has scopes [${token.scopes.join(" ")}]`;
       if (missing) msg += `, want [${required.join(" ")}] in order`;
       if (present.length > 0) msg += `, must not have [${present.join(" ")}]`;
       failures.push(msg);
     }
+    if (covered === 0) failures.push(`${at}: no tokens under the carets`);
   });
   return { checks, failures };
 };
