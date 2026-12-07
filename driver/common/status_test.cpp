@@ -533,8 +533,8 @@ TEST(TestBackgroundWarning, WarningSkipsABlockedWrite) {
     );
 }
 
-/// @brief it should answer commands at once while another status write blocks, and
-/// send each answer in order when the write ends.
+/// @brief it should answer commands at once while another status write blocks, send
+/// each answer in order when the write ends, and then show the warning again.
 TEST(TestBackgroundWarning, AnswersSkipABlockedWrite) {
     const auto ctx = std::make_shared<task::MockContext>(nullptr);
     std::atomic blocking = false;
@@ -560,13 +560,15 @@ TEST(TestBackgroundWarning, AnswersSkipABlockedWrite) {
     blocking = false;
     release.set_value();
     ASSERT_EQ(status, std::future_status::ready);
-    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 4);
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 5);
     const auto statuses = ctx->snapshot();
     EXPECT_EQ(statuses[1].message, BACKGROUND.message);
     EXPECT_EQ(statuses[2].details.cmd, "stop");
     EXPECT_FALSE(statuses[2].details.running);
     EXPECT_EQ(statuses[3].details.cmd, "start");
     EXPECT_TRUE(statuses[3].details.running);
+    EXPECT_EQ(statuses[4].message, BACKGROUND.message);
+    EXPECT_EQ(statuses[4].details.cmd, driver::task::NO_COMMAND);
 }
 
 /// @brief it should drop the answers that wait for a blocked write when the handler
