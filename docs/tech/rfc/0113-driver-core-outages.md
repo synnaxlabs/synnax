@@ -83,6 +83,12 @@ s. The Core accepts pings as often as every 5 s. The 256 MB budget covers that t
 up to about 8 MB/s for all tasks together. A reachable Core too slow for the tasks fills
 it, and `write` then drops the frame and counts it.
 
+After a short network loss, the Core can still hold the old writer's control subject and
+refuse the reopened one with `sy.control.subject_taken`. The forwarder keeps its queue
+and reopens for up to 1 min from the first refusal, as the acquisition pipeline does
+(`pipeline::SubjectRefusals`), then stops with the refusal. Two Drivers on one rack
+therefore still fail.
+
 Any other Core error, such as a deleted channel, closes the forwarder; the next `write`
 returns it and the task stops as today (`acquisition.cpp:162-167`).
 
