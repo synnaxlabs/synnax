@@ -617,6 +617,13 @@ class TestSeed:
             "mqtt.ReadTask",
         ]
 
+    def test_should_tell_reviewers_to_start_the_tasks(self) -> None:
+        jobs = yaml.safe_load(WORKFLOW.read_text())["jobs"].values()
+        step = next(s for j in jobs for s in j["steps"] if s.get("id") == "hardware")
+        text = " ".join(step["run"].split())
+        assert "Each has a stopped read task" in text
+        assert "Start a task from the Console" in text
+
     def test_should_start_no_task(self) -> None:
         for call in self.calls():
             func = call.func
