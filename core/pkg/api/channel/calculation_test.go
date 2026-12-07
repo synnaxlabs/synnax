@@ -434,6 +434,7 @@ var _ = Describe("Calculation records", func() {
 			}
 			Expect(dispatch(AuthedCtx(ctx, limited), edit)).Error().To(SatisfyAll(
 				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring("lead back to its output")),
 				Not(MatchError(ContainSubstring(o.Name))),
 				Not(MatchError(ContainSubstring(x.Name))),
 				Not(MatchError(ContainSubstring(y.Name))),

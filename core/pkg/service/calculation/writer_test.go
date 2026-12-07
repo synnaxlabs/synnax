@@ -785,6 +785,7 @@ var _ = Describe("Writer", func() {
 				Expect(edit(func(id resource.ID) bool { return id != hidden })).
 					To(SatisfyAll(
 						MatchError(access.ErrDenied),
+						MatchError(ContainSubstring("lead back to its output")),
 						Not(MatchError(validate.ErrValidation)),
 						Not(MatchError(ContainSubstring("first"))),
 						Not(MatchError(ContainSubstring("second"))),
