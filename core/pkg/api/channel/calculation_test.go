@@ -382,4 +382,104 @@ var _ = Describe("Calculation records", func() {
 			})},
 		})).Error().To(MatchError(validate.ErrValidation))
 	})
+
+	Describe("Errors that name channels", func() {
+		var limited user.User
+		BeforeEach(func(ctx SpecContext) {
+			limited = MustSucceed(rbactestutil.CreateUser(
+				ctx,
+				db,
+				rbacSvc,
+				userSvc,
+				user.User{Name: "limited-" + uuid.New().String()},
+			))
+		})
+		reads := func(name string) apichannel.Channel {
+			return apichannel.Channel{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float32T,
+				Virtual:    true,
+				Expression: fmt.Sprintf("return %s * 2", name),
+			}
+		}
+
+		It("Should name no channel of a cycle that an edit makes through a channel "+
+			"that the subject cannot retrieve", func(ctx SpecContext) {
+			o := create(ctx, apichannel.CreateRequest{
+				Channels: []apichannel.Channel{
+					calculated(createChannel(ctx, telem.Float32T)),
+				},
+			})
+			y := create(ctx, apichannel.CreateRequest{
+				Channels: []apichannel.Channel{reads(o.Name)},
+			})
+			x := create(ctx, apichannel.CreateRequest{
+				Channels: []apichannel.Channel{reads(y.Name)},
+			})
+			grantOn(
+				ctx,
+				limited.ResourceID(),
+				access.AllActions,
+				channel.ResourceID(o.Key),
+				channel.ResourceID(x.Key),
+				resource.ID{Type: resource.TypeCalculation},
+				resource.ID{Type: resource.TypeFramer},
+			)
+			edit := apichannel.DispatchRequest{
+				Key: o.Key,
+				Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
+					Path:  []string{"expression"},
+					Value: fmt.Sprintf("return %s * 2", x.Name),
+				})},
+			}
+			Expect(dispatch(AuthedCtx(ctx, limited), edit)).Error().To(SatisfyAll(
+				MatchError(access.ErrDenied),
+				MatchError(ContainSubstring("lead back to its output")),
+				Not(MatchError(ContainSubstring(o.Name))),
+				Not(MatchError(ContainSubstring(x.Name))),
+				Not(MatchError(ContainSubstring(y.Name))),
+				Not(MatchError(ContainSubstring(o.Key.String()))),
+				Not(MatchError(ContainSubstring(x.Key.String()))),
+				Not(MatchError(ContainSubstring(y.Key.String()))),
+			))
+			Expect(dispatch(AuthedCtx(ctx, u), edit)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(fmt.Sprintf(
+					"%s -> %s -> %s -> %s",
+					o.Name,
+					x.Name,
+					y.Name,
+					o.Name,
+				))),
+			))
+		})
+
+		It("Should suggest no channel that the subject cannot retrieve for a "+
+			"calculated channel that does not compile", func(ctx SpecContext) {
+			hidden := createChannel(ctx, telem.Float32T)
+			typo := hidden.Name[:len(hidden.Name)-1]
+			grantOn(
+				ctx,
+				limited.ResourceID(),
+				[]access.Action{access.ActionCreate},
+				resource.ID{Type: resource.TypeChannel},
+			)
+			grantOn(
+				ctx,
+				limited.ResourceID(),
+				access.AllActions,
+				resource.ID{Type: resource.TypeCalculation},
+			)
+			req := apichannel.CreateRequest{
+				Channels: []apichannel.Channel{reads(typo)},
+			}
+			Expect(createChannels(AuthedCtx(ctx, limited), req)).Error().To(SatisfyAll(
+				MatchError(ContainSubstring(typo)),
+				Not(MatchError(ContainSubstring(hidden.Name))),
+			))
+			Expect(createChannels(AuthedCtx(ctx, u), req)).Error().To(
+				MatchError(ContainSubstring("did you mean: " + hidden.Name)),
+			)
+		})
+	})
 })
