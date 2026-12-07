@@ -29,7 +29,7 @@ from synnax.icd.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.exceptions import ExceptionPayload, Registry
 from x.lists import normalize
@@ -48,16 +48,6 @@ class _CheckRequest(BaseModel):
 
 class _CheckResponse(BaseModel):
     problems: list[ExceptionPayload]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
 
 
 class _ImportRequest(BaseModel):
@@ -160,7 +150,9 @@ class Client:
 
         :param keys: A single ICD key or a list of keys to delete.
         """
-        self._client.send("/icd/delete", _DeleteRequest(keys=normalize(keys)), Empty)
+        self._client.send(
+            "/icd/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )
 
     def rename(self, key: Key, name: str) -> None:
         """Rename an ICD.
@@ -168,7 +160,7 @@ class Client:
         :param key: The key of the ICD to rename.
         :param name: The new name for the ICD.
         """
-        req = _DispatchRequest(
+        req = DispatchRequest[Key, actions_gen.Action](
             key=key,
             actions=[
                 actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
