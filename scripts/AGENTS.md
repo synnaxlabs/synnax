@@ -54,8 +54,8 @@ Neither script touches `.oracle` schema files.
 ## Versioning and release
 
 - `bump_versions.sh <version>` — sets a new semver (`X.Y.Z`) across every npm and PyPI
-  package manifest and the C++ client's `VERSION` file.
-  Release tooling; don't run ad hoc against a dirty tree.
+  package manifest and the C++ client's `VERSION` file. Release tooling; don't run ad
+  hoc against a dirty tree.
 - `uv run reliability.py <run-url> --version <X.Y.Z>`: builds the docs reliability page
   data from a CI run and uploads it to DigitalOcean Spaces. Redeploy the docs to publish
   it. Needs `gh` auth, `DO_SPACES_KEY`, and `DO_SPACES_SECRET`.
