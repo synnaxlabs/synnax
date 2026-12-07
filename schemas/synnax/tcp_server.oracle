@@ -26,11 +26,14 @@ Key = uuid {
 }
 
 StatusDetails struct {
-    rack   rack.Key {
+    rack      rack.Key {
         @doc value "is the key of the rack the server belongs to."
     }
-    server Key      {
+    server    Key      {
         @doc value "is the key of the server."
+    }
+    connected bool = false {
+        @doc value "is true when a task on the server holds an open connection to it."
     }
 
     @doc value "identifies the server and rack that a status pertains to."

@@ -34,6 +34,8 @@ type StatusDetails struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Server is the key of the server.
 	Server Key `json:"server" msgpack:"server"`
+	// Connected is true when a task on the server holds an open connection to it.
+	Connected bool `json:"connected" msgpack:"connected"`
 }
 
 // Status is the connection status of a server.

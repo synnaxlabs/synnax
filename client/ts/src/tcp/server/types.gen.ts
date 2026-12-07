@@ -40,6 +40,8 @@ export const statusDetailsZ = z.object({
   rack: rack.keyZ,
   /** server is the key of the server. */
   server: keyZ,
+  /** connected is true when a task on the server holds an open connection to it. */
+  connected: z.boolean().default(false),
 });
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
 
