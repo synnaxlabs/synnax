@@ -56,6 +56,26 @@ describe("Serial port", async () => {
       expect(retrieved.writes).toEqual({ "target#cmd": { channel: cmd.key } });
     });
 
+    it("should set the reads and writes of a port", async () => {
+      const [index, lat, cmd] = await client.channels.create([
+        { name: `serial_time_${id.create()}`, dataType: "timestamp", isIndex: true },
+        { name: `serial_lat_${id.create()}`, dataType: "float64", virtual: true },
+        { name: `serial_cmd_${id.create()}`, dataType: "float64", virtual: true },
+      ]);
+      const p = await create();
+      const reads = {
+        "entry#message": { index: index.key, channels: { "/lat": lat.key } },
+      };
+      const writes = { "target#cmd": { channel: cmd.key } };
+      await client.serial.ports.dispatch(p.key, [
+        serial.port.set({ path: ["reads"], value: reads }),
+        serial.port.set({ path: ["writes"], value: writes }),
+      ]);
+      const retrieved = await client.serial.ports.retrieve({ key: p.key });
+      expect(retrieved.reads).toEqual(reads);
+      expect(retrieved.writes).toEqual(writes);
+    });
+
     it("should create several ports", async () => {
       const ports = await client.serial.ports.create([createNew("A"), createNew("B")]);
       expect(ports.map((s) => s.name)).toEqual(["A", "B"]);
