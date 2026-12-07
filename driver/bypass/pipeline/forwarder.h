@@ -129,11 +129,13 @@ struct ForwarderConfig {
 };
 
 /// @brief delivers a task's frames and authority changes to the Core in order, on its
-/// own thread, so a task never waits on the Core. It opens and reopens the Core writer
-/// after a transient Core error, also when the stream of an idle writer fails, and for
-/// up to ForwarderConfig::subject_wait while the Core refuses it for its control
-/// subject. Any other Core error stops it, drops and counts what it holds, and its next
-/// write returns that error. All methods are safe to call from one task thread.
+/// own thread. A task waits on the Core only while the queue is full and the Core
+/// writer is open, as it would on a direct Core writer. It opens and reopens the Core
+/// writer after a transient Core error, also when the stream of an idle writer fails,
+/// and for up to ForwarderConfig::subject_wait while the Core refuses it for its
+/// control subject. Any other Core error stops it, drops and counts what it holds, and
+/// its next write returns that error. All methods are safe to call from one task
+/// thread.
 class Forwarder {
     using Op = std::variant<x::telem::Frame, ::driver::pipeline::Authorities>;
 
@@ -350,10 +352,9 @@ class Forwarder {
 
     /// @brief waits for ops and moves all of them into batch, so the forwarder thread
     /// sends them without the lock. It waits up to forward_interval for more ops, but
-    /// takes an authority change, forward_size bytes, or a closing queue at once. While
-    /// it waits, it reports new drops at most once per drop report interval. Returns
-    /// false once the Core writer's stream ends, once closing leaves no op, or once the
-    /// drain timeout passes.
+    /// takes an authority change, forward_size bytes, or a closing queue at once.
+    /// Returns false once the Core writer's stream ends, once closing leaves no op, or
+    /// once the drain timeout passes.
     bool take() {
         std::unique_lock lock(this->mu);
         const auto ready = [this] {
@@ -658,6 +659,7 @@ class Forwarder {
             // once it sends the changes queued before the open.
             size_t stale = this->queued_authorities();
             if (stale == 0 && this->on_open) this->on_open();
+            this->reachable = true;
             this->settle();
             this->failures = 0;
             this->refusals.record(x::errors::NIL);
@@ -680,6 +682,8 @@ class Forwarder {
                 std::lock_guard lock(this->mu);
                 lost = this->lost;
             }
+            this->reachable = false;
+            this->budget->wake();
             const auto close_err = writer->close();
             {
                 std::lock_guard lock(this->mu);

@@ -172,6 +172,9 @@ public:
     }
 };
 
+/// @brief how long a spec waits to see that a write still blocks.
+constexpr auto BLOCKED = std::chrono::milliseconds(50);
+
 using Warnings = x::sync::List<std::pair<std::string, std::string>>;
 
 Warn record(const std::shared_ptr<Warnings> &warnings) {

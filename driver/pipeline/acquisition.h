@@ -137,6 +137,10 @@ public:
     /// watch its stream.
     [[nodiscard]] virtual bool wait() { return false; }
 
+    /// @brief ends a write that waits for room in a local queue. The write keeps its
+    /// frame. Safe to call from any thread. A stop of the pipeline calls it.
+    virtual void interrupt() {}
+
     virtual ~Writer() = default;
 };
 
