@@ -319,9 +319,9 @@ TEST(ForwarderTest, BacksOffOnALicenseError) {
         {.breaker = {.base_interval = x::telem::MILLISECOND}}
     );
     ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_EVENTUALLY_EQ(server->writes->size(), 1);
     ASSERT_NIL(forwarder.close());
     ASSERT_EQ(server->writer_opens.load(), 2);
-    ASSERT_EQ(server->writes->size(), 1);
 }
 
 /// @brief it should keep its queue and reopen while the Core refuses the writer for its
