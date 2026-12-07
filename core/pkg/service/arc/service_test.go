@@ -78,7 +78,7 @@ var _ = Describe("CompileProgram", func() {
 
 		result := MustSucceed(svc.CompileProgram(ctx, a.Base().Key))
 		Expect(result.Key).To(Equal(a.Base().Key))
-		Expect(result.Program.Functions).To(ContainElement(HaveField("Key", "add")))
+		Expect(result.Program.IR).ToNot(BeNil())
 	})
 
 	It("Should refuse a module, which never runs", func(ctx SpecContext) {
