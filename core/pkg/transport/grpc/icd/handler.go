@@ -35,6 +35,12 @@ type (
 		icd.RetrieveResponse,
 		*pb.RetrieveResponse,
 	]
+	shapesServer = grpc.UnaryServer[
+		icd.ShapesRequest,
+		*pb.ShapesRequest,
+		icd.ShapesResponse,
+		*pb.ShapesResponse,
+	]
 )
 
 type (
@@ -89,5 +95,16 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:      errs,
 	}
 	t.ICDRetrieve = retrieve
-	return grpc.CompoundBindableTransport{create, retrieve}
+	shapes := &shapesServer{
+		RequestTranslator: grpc.BackwardFunc[icd.ShapesRequest, *pb.ShapesRequest](
+			pb.ShapesRequestFromPB,
+		),
+		ResponseTranslator: grpc.ForwardFunc[icd.ShapesResponse, *pb.ShapesResponse](
+			pb.ShapesResponseToPB,
+		),
+		ServiceDesc: &ICDShapesService_ServiceDesc,
+		Errors:      errs,
+	}
+	t.ICDShapes = shapes
+	return grpc.CompoundBindableTransport{create, retrieve, shapes}
 }

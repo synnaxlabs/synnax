@@ -406,7 +406,10 @@ func (e *engine) unlink(dead []state.Dead) error {
 			))
 		}
 	}
-	return errors.Wrap(err, "failed to unlink the file of a dead segment")
+	return errors.Mark(
+		errors.Wrap(err, "failed to unlink the file of a dead segment"),
+		ErrCleanFailed,
+	)
 }
 
 // segmentHandles holds the read handles of one segment file. A read takes one that no
@@ -525,10 +528,10 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 		orphaned := make(chan error, 1)
 		e.exec(func() { orphaned <- e.orphans(snapshot) })
 		if orphanErr := <-orphaned; orphanErr != nil {
-			e.errorHandler(errors.Wrap(
+			e.errorHandler(errors.Mark(errors.Wrap(
 				orphanErr,
 				"the orphan pass failed, and the next start runs it again",
-			))
+			), ErrCleanFailed))
 		}
 	}
 	close(e.ready)

@@ -1,6 +1,6 @@
 {
   "description": "A binary field has an unknown byte order.",
-  "codec_rejects": true,
+  "codec_rejects": false,
   "problems": [
     {
       "path": "messages.0.payload.fields.0.byte_order",

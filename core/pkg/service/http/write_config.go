@@ -157,6 +157,7 @@ func writesOf(cfg *WriteConfig) ([]write.Write, error) {
 		case ep.ICD != nil && !ep.Disabled:
 			writes = append(writes, write.Write{
 				Path:    path,
+				Name:    endpointName(string(ep.Method), ep.Path),
 				ICD:     *ep.ICD,
 				Message: *ep.Message,
 			})

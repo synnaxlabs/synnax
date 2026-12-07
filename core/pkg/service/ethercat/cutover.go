@@ -14,7 +14,6 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"math"
 	"regexp"
 	"slices"
 	"strconv"
@@ -63,6 +62,9 @@ type legacyEntry struct {
 	BitLength uint8  `json:"bit_length"`
 	DataType  string `json:"data_type"`
 }
+
+// maxSerial is the largest serial number that the slave table holds.
+const maxSerial = 1<<53 - 1
 
 // legacySlave is a frozen copy of the properties of an EtherCAT slave in the legacy
 // device table, as a 0.59 to 0.62 Core stores it.
@@ -237,10 +239,10 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 		Identifier:  p.Identifier,
 		Disabled:    p.Enabled != nil && !*p.Enabled,
 	}
-	if p.Serial >= 0 && p.Serial <= math.MaxUint32 {
-		next.Serial = uint32(p.Serial)
+	if p.Serial >= 0 && p.Serial <= maxSerial {
+		next.Serial = uint64(p.Serial)
 	} else {
-		m.warn(r.Device, "cleared a serial number that does not fit in 32 bits")
+		m.warn(r.Device, "cleared a serial number that the slave table cannot hold")
 	}
 	if p.SwitchedAt != 0 {
 		next.SwitchedAt = new(telem.TimeStamp(p.SwitchedAt))

@@ -1608,6 +1608,20 @@ TEST(HTTPReadTask, BuildReadersRejectsMissingICD) {
     );
 }
 
+/// @brief it should name an endpoint with an empty path as a new endpoint in an error.
+TEST(HTTPReadTask, BuildReadersNamesEndpointWithEmptyPath) {
+    const auto client = new_test_client();
+    ReadEndpoint ep;
+    ep.icd = x::uuid::create();
+    ep.messages = {{.message = x::uuid::create()}};
+    const auto err = build_readers(client, {ep}).second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "new GET endpoint: ICD " + ep.icd->to_string() + " does not exist"
+    );
+}
+
 /// @brief it should name the endpoint in an error that the reader of its messages
 /// returns, and reject a binding to a channel that does not exist.
 TEST(HTTPReadTask, BuildReadersNamesEndpointOfMessageError) {
