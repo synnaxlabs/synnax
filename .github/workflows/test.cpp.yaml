@@ -68,6 +68,11 @@ on:
         required: false
         type: boolean
         default: true
+      vcan:
+        description: Whether to bring up the vcan0 virtual CAN interface on Ubuntu
+        required: false
+        type: boolean
+        default: false
       windows:
         description: Whether to test on Windows
         required: false
@@ -146,6 +151,16 @@ jobs:
         run: |
           read -ra packages <<< "$PACKAGES"
           .github/scripts/apt_install.sh "${packages[@]}"
+
+      # The SocketCAN specs skip without vcan0. MTU 72 carries CAN FD frames, and vcan
+      # takes a new MTU only while it is down.
+      - name: Bring up the virtual CAN interface
+        if: runner.os == 'Linux' && inputs.vcan
+        run: |
+          sudo modprobe vcan
+          ip link show vcan0 || sudo ip link add dev vcan0 type vcan
+          sudo ip link set vcan0 down
+          sudo ip link set vcan0 mtu 72 up
 
       - name: Update submodules
         shell: bash
