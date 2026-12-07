@@ -107,7 +107,7 @@ def server_ctx(certs: tuple[Path, Path]) -> ssl.SSLContext:
 
 @pytest.fixture
 def tls_endpoints(server_ctx: ssl.SSLContext) -> Iterator[tuple[URL, URL]]:
-    """Serves HTTP and WebSocket endpoints with a certificate that the ca fixture
+    """Serves HTTP and WebSocket endpoints with a certificate that the certs fixture
     signs. Yields the HTTP URL, then the WebSocket URL."""
     http = HTTPServer((_HOST, 0), _EchoHandler)
     http.socket = server_ctx.wrap_socket(http.socket, server_side=True)
