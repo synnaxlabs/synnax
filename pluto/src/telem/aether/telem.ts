@@ -103,8 +103,8 @@ export interface Result<V> {
   sorted?: boolean;
   /** Set when the bounds in data end at the newest sample. */
   edge?: Edge;
-  /** The time of the newest sample. */
-  time?: TimeStamp;
+  /** The end of the newest sample's span. */
+  end?: TimeStamp;
   /**
    * The count of samples that arrived at the source. A history change leaves it
    * unchanged, so a count that grows marks an arrival.
@@ -136,10 +136,10 @@ export const DELETED_STATUS: status.Status = {
 };
 
 /** @returns a result that holds data with a success status. */
-export const success = <V>(data: V, time?: TimeStamp): Result<V> => ({
+export const success = <V>(data: V, end?: TimeStamp): Result<V> => ({
   data,
   status: SUCCESS_STATUS,
-  time,
+  end,
 });
 
 export interface Source<V> extends Telem, observe.Observable<void> {
@@ -289,26 +289,26 @@ export abstract class MultiSourceTransformer<I, O, P extends z.ZodType>
   sources: Record<string, Source<I>> = {};
 
   /**
-   * Reports the worst status and the newest time of the sources, and the sum of their
+   * Reports the worst status and the newest end of the sources, and the sum of their
    * appended counts, or no count when any source has none.
    */
   value(): Result<O> {
     const data: Record<string, I> = {};
     let worst = SUCCESS_STATUS;
-    let time: TimeStamp | undefined;
+    let end: TimeStamp | undefined;
     let appended: number | undefined = 0;
     for (const [id, source] of Object.entries(this.sources)) {
       const result = source.value();
       data[id] = result.data;
       worst = status.worst(worst, result.status)!;
-      if (result.time != null && (time == null || result.time.after(time)))
-        time = result.time;
+      if (result.end != null && (end == null || result.end.after(end)))
+        end = result.end;
       appended =
         appended == null || result.appended == null
           ? undefined
           : appended + result.appended;
     }
-    return { data: this.transform(data), status: worst, time, appended };
+    return { data: this.transform(data), status: worst, end, appended };
   }
 
   override onChange(handler: () => void): destructor.Destructor {

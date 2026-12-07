@@ -140,8 +140,8 @@ describe("Latest", () => {
         await expect.poll(() => latest.value().series.length, POLL).toBe(130);
         const after = latest.value();
         expect(after.series).toBe(before.series);
-        expect(after.time?.valueOf()).toBe(
-          before.time!.add(TimeSpan.milliseconds(100)).valueOf(),
+        expect(after.end?.valueOf()).toBe(
+          before.end!.add(TimeSpan.milliseconds(100)).valueOf(),
         );
       } finally {
         latest.close();
@@ -269,7 +269,7 @@ describe("Latest", () => {
         core.advance(TimeSpan.milliseconds(100));
         const recent = core.now().sub(TimeSpan.milliseconds(10)).valueOf();
         await expect
-          .poll(() => latest.value().time?.valueOf() ?? 0n, POLL)
+          .poll(() => latest.value().end?.valueOf() ?? 0n, POLL)
           .toBeGreaterThan(recent);
       }
       expect(latest.value().series.length).toBeLessThanOrEqual(210);
@@ -304,7 +304,7 @@ describe("Latest", () => {
       for (let i = 0; i < 300; i++) core.advance(TimeSpan.seconds(5));
       const recent = core.now().sub(TimeSpan.milliseconds(10)).valueOf();
       await expect
-        .poll(() => latest.value().time?.valueOf() ?? 0n, POLL)
+        .poll(() => latest.value().end?.valueOf() ?? 0n, POLL)
         .toBeGreaterThan(recent);
       expect(latest.value().series.length).toBeLessThan(150_000);
     } finally {
@@ -585,13 +585,13 @@ describe("Latest", () => {
         core.stream(new framer.Frame(key, write(10n, START)));
         core.stream(new framer.Frame(key, write(11n, stamp)));
         await expect
-          .poll(() => first.value().time, POLL)
+          .poll(() => first.value().end, POLL)
           .toEqual(stamp.add(TimeSpan.NANOSECOND));
         const second = open(1, undefined, key);
         try {
           await expect.poll(() => second.value().series.length, POLL).toBe(1);
           expect(second.value().series.at(0)).toEqual(11);
-          expect(second.value().time).toEqual(stamp.add(TimeSpan.NANOSECOND));
+          expect(second.value().end).toEqual(stamp.add(TimeSpan.NANOSECOND));
           expect(second.timeAt(11n)).toEqual(stamp);
         } finally {
           second.close();
@@ -679,7 +679,7 @@ describe("Latest", () => {
       try {
         await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
         expect(latest.value().series.length).toBe(0);
-        expect(latest.value().time).toBeUndefined();
+        expect(latest.value().end).toBeUndefined();
       } finally {
         latest.close();
         await close();
@@ -705,7 +705,7 @@ describe("Latest", () => {
     const timedInOrder = (latest: cacheLatest.Latest): boolean => {
       const period = Rate.hz(100).period.valueOf();
       const times = timedOf(latest);
-      const end = latest.value().time?.valueOf();
+      const end = latest.value().end?.valueOf();
       return (
         times.length > 0 &&
         times.every((t, i) => t != null && (i === 0 || t - times[i - 1]! === period)) &&

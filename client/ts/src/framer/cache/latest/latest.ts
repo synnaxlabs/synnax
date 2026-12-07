@@ -263,7 +263,7 @@ export class Latest {
     this.snapshot = {
       series: this.snapshot.series,
       status,
-      time: this.time(),
+      end: this.end(),
       appended: this.appended,
       reading,
     };
@@ -282,7 +282,7 @@ export class Latest {
     this.snapshot = {
       series: new MultiSeries(series),
       status: this.status(),
-      time: this.time(),
+      end: this.end(),
       appended: this.appended,
       reading: this.running != null,
     };
@@ -307,7 +307,7 @@ export class Latest {
   private reload(): void {
     this.closeLeading();
     if (this.running != null) this.running.dropped = true;
-    else this.restart(this.series.length, { after: this.time() });
+    else this.restart(this.series.length, { after: this.end() });
     this.snapshot = null;
     this.notify();
   }
@@ -324,7 +324,7 @@ export class Latest {
       !tr.end.after(first.timeRange.start)
     )
       return;
-    const end = this.time() ?? this.running?.end;
+    const end = this.end() ?? this.running?.end;
     const repeated = this.taken && end != null;
     // The read of the samples after a drop still runs, once this read lands.
     const dropped = this.running?.dropped === true || this.running?.after != null;
@@ -578,7 +578,7 @@ export class Latest {
     // read starts after the newest sample of this read, not after a streamed one.
     if (dropped) {
       this.closeLeading();
-      this.restart(this.series.length, { after: this.time() });
+      this.restart(this.series.length, { after: this.end() });
     }
     this.push(streamed, false);
     this.unserved = this.total;
@@ -654,7 +654,7 @@ export class Latest {
       if (overlap >= BigInt(s.length)) return null;
       return overlap > 0n ? s.sub(Number(overlap)) : s;
     }
-    const end = this.time();
+    const end = this.end();
     if (!timed || end == null) return s;
     return s.timeRange.end.after(end) ? s : null;
   }
@@ -693,7 +693,7 @@ export class Latest {
   }
 
   // Returns the end of the newest sample's span, or undefined without a time range.
-  private time(): TimeStamp | undefined {
+  private end(): TimeStamp | undefined {
     const newest = this.newest();
     if (newest == null) return undefined;
     if (newest === this.buffer.leadingBuffer) return this.buffer.dataTimeRange?.end;

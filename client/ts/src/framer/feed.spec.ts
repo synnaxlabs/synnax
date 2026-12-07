@@ -96,7 +96,7 @@ const describeSnapshot = (snap: framer.Snapshot, iteration: number): string =>
       message: snap.status.message,
       description: snap.status.description,
     },
-    time: snap.time?.toString(),
+    end: snap.end?.toString(),
     streaming: snap.streaming,
     series: snap.series.series.map((s) => ({
       key: s.key,

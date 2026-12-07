@@ -78,7 +78,7 @@ export interface Snapshot {
    * window, of any in the window for a static one that streams, and of the streamed
    * samples otherwise.
    */
-  time?: TimeStamp;
+  end?: TimeStamp;
   /**
    * For a points request, true while its window takes streamed samples: a dynamic
    * window, or a static one whose end has not passed the commit point.

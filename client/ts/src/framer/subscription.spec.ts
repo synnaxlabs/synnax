@@ -377,7 +377,7 @@ describe("Feed.subscribe", () => {
           // Each read returns the same series, so each uploads to the GPU once.
           expect(sub.value(key).series.series.at(-2)).toBe(newest);
         }
-        expect(sub.value(key).time?.valueOf()).toBe(newestOf(core) + 1n);
+        expect(sub.value(key).end?.valueOf()).toBe(newestOf(core) + 1n);
         stop = tick(core);
         failing = false;
         await settledData(core, sub, key, span);
@@ -471,7 +471,7 @@ describe("Feed.subscribe", () => {
           .toBe(true);
         expect(timesOf(sub.value(index))[0]).toBe(at.valueOf());
         expectComplete(timesOf(sub.value(index)));
-        expect(sub.value(index).time?.valueOf()).toBe(newestOf(core) + 1n);
+        expect(sub.value(index).end?.valueOf()).toBe(newestOf(core) + 1n);
       } finally {
         stop();
         sub.close();
@@ -944,8 +944,7 @@ describe("Feed.subscribe", () => {
       const lastValue = Math.sin(
         Number((last - START.valueOf()) / PERIOD) / 1000 + data,
       );
-      const drawnTo = (key: channel.Key): bigint =>
-        sub.value(key).time?.valueOf() ?? 0n;
+      const drawnTo = (key: channel.Key): bigint => sub.value(key).end?.valueOf() ?? 0n;
       const expectCut = (): void => {
         expect(timesOf(sub.value(index)).at(-1)).toBe(last);
         const values = Array.from(sub.value(data).series, Number);
@@ -1001,8 +1000,7 @@ describe("Feed.subscribe", () => {
       const lastValue = Math.sin(
         Number((last - START.valueOf()) / PERIOD) / 1000 + data,
       );
-      const drawnTo = (key: channel.Key): bigint =>
-        sub.value(key).time?.valueOf() ?? 0n;
+      const drawnTo = (key: channel.Key): bigint => sub.value(key).end?.valueOf() ?? 0n;
       try {
         await expect.poll(() => sub.value(index).status.variant, POLL).toBe("success");
         await expect.poll(() => sub.value(data).status.variant, POLL).toBe("success");

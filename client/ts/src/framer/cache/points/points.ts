@@ -233,12 +233,12 @@ export class Points {
       return this.rebuild(now);
     const status = this.status();
     if (!this.grown && status === memo.snapshot.status) return memo.snapshot;
-    const time = this.time(memo.tail);
+    const end = this.end(memo.tail);
     // The rebuild cuts the stream's buffer at a static window's end.
-    if (!this.dynamic && time?.after(this.home().end)) return this.rebuild(now);
+    if (!this.dynamic && end?.after(this.home().end)) return this.rebuild(now);
     this.grown = false;
     const { series, streaming } = memo.snapshot;
-    memo.snapshot = { series, status, time, streaming };
+    memo.snapshot = { series, status, end, streaming };
     return memo.snapshot;
   }
 
@@ -277,7 +277,7 @@ export class Points {
     const snapshot = {
       series: new MultiSeries(series),
       status: this.status(),
-      time: this.time(tail),
+      end: this.end(tail),
       streaming: this.streaming,
     };
     this.memo = {
@@ -865,7 +865,7 @@ export class Points {
 
   // Returns the end of the newest sample's span: the newest drawn, or the newest stored
   // when a window that streams has a newer one.
-  private time(tail: Series[] = []): TimeStamp | undefined {
+  private end(tail: Series[] = []): TimeStamp | undefined {
     const drawn = this.drawnTime(tail);
     const stored = this.streaming ? this.stored : null;
     if (stored == null) return drawn;

@@ -287,8 +287,8 @@ describe("Points", () => {
         const after = points.value();
         expect(after).not.toBe(before);
         expect(after.series).toBe(before.series);
-        expect(after.time?.valueOf()).toBe(
-          before.time!.add(TimeSpan.milliseconds(100)).valueOf(),
+        expect(after.end?.valueOf()).toBe(
+          before.end!.add(TimeSpan.milliseconds(100)).valueOf(),
         );
       } finally {
         await close();
@@ -306,7 +306,7 @@ describe("Points", () => {
       const points = subscribe(key, window, RAW);
       try {
         await expect.poll(() => core.streams(key), POLL).toBe(true);
-        await expect.poll(() => points.value().time, POLL).toBeDefined();
+        await expect.poll(() => points.value().end, POLL).toBeDefined();
         core.advance(TimeSpan.seconds(2));
         await expect.poll(() => points.value().series.length, POLL).toBe(200);
         const before = points.value();
@@ -316,7 +316,7 @@ describe("Points", () => {
           .not.toBe(before.status.variant);
         const after = points.value();
         expect(after.series).toBe(before.series);
-        expect(after.time?.valueOf()).toBe(before.time?.valueOf());
+        expect(after.end?.valueOf()).toBe(before.end?.valueOf());
       } finally {
         release();
         await close();
@@ -386,7 +386,7 @@ describe("Points", () => {
       try {
         await expect.poll(() => points.value().status.variant, POLL).toBe("success");
         expect(points.value().series.length).toBe(0);
-        expect(points.value().time?.valueOf()).toBe(LAST.valueOf());
+        expect(points.value().end?.valueOf()).toBe(LAST.valueOf());
       } finally {
         await close();
       }
@@ -409,10 +409,10 @@ describe("Points", () => {
       try {
         await sleep.sleep(TimeSpan.milliseconds(50));
         expect(points.value().status.variant).toBe("loading");
-        expect(points.value().time).toBeUndefined();
+        expect(points.value().end).toBeUndefined();
         release();
         await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().time?.valueOf()).toBe(LAST.valueOf());
+        expect(points.value().end?.valueOf()).toBe(LAST.valueOf());
       } finally {
         await close();
       }
@@ -425,13 +425,13 @@ describe("Points", () => {
       const points = subscribe(key, window, RAW);
       try {
         await expect
-          .poll(() => points.value().time?.valueOf(), POLL)
+          .poll(() => points.value().end?.valueOf(), POLL)
           .toBe(LAST.valueOf());
         const from = END.sub(TimeSpan.minutes(1));
         core.truncate(from);
         store.invalidate(key, new TimeRange(from, TimeStamp.MAX));
         await expect
-          .poll(() => points.value().time?.valueOf(), POLL)
+          .poll(() => points.value().end?.valueOf(), POLL)
           .toBe(LAST.sub(TimeSpan.minutes(1)).valueOf());
       } finally {
         await close();
@@ -444,7 +444,7 @@ describe("Points", () => {
       const points = subscribe(core.data[0].key, window, RAW);
       try {
         await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().time).toBeUndefined();
+        expect(points.value().end).toBeUndefined();
       } finally {
         await close();
       }
@@ -467,7 +467,7 @@ describe("Points", () => {
       const points = subscribe(core.data[0].key, staticWindow(range), TILED);
       try {
         await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().time).toBeUndefined();
+        expect(points.value().end).toBeUndefined();
         expect(points.value().streaming).toBe(false);
         expect(reads).toBe(0);
       } finally {
@@ -482,7 +482,7 @@ describe("Points", () => {
       const points = subscribe(core.data[0].key, open, TILED);
       try {
         await expect
-          .poll(() => points.value().time?.valueOf(), POLL)
+          .poll(() => points.value().end?.valueOf(), POLL)
           .toBe(LAST.valueOf());
         expect(points.value().streaming).toBe(true);
       } finally {
@@ -507,7 +507,7 @@ describe("Points", () => {
       const points = subscribe(core.data[0].key, staticWindow(range), TILED);
       try {
         await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().time).toBeUndefined();
+        expect(points.value().end).toBeUndefined();
         expect(ranges).toEqual([range]);
       } finally {
         await close();
@@ -549,7 +549,7 @@ describe("Points", () => {
         await expect.poll(() => points.value().status.variant, POLL).toBe("success");
         points.update(window, RAW);
         await expect
-          .poll(() => points.value().time?.valueOf(), POLL)
+          .poll(() => points.value().end?.valueOf(), POLL)
           .toBe(LAST.valueOf());
       } finally {
         await close();
@@ -576,16 +576,16 @@ describe("Points", () => {
       const points = subscribe(core.data[0].key, staticWindow(first), TILED);
       try {
         await expect
-          .poll(() => points.value().time?.valueOf(), POLL)
+          .poll(() => points.value().end?.valueOf(), POLL)
           .toBe(LAST.valueOf());
         gate = new Promise<void>((resolve) => (release = resolve));
         const next = new TimeRange(END.add(TimeSpan.minutes(10)), TimeStamp.MAX);
         points.update(staticWindow(next), TILED);
         expect(points.value().status.variant).toBe("loading");
-        expect(points.value().time).toBeUndefined();
+        expect(points.value().end).toBeUndefined();
         release();
         await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().time).toBeUndefined();
+        expect(points.value().end).toBeUndefined();
         expect(ranges).toEqual([first, next]);
       } finally {
         await close();
@@ -600,13 +600,13 @@ describe("Points", () => {
       const points = subscribe(key, open, TILED);
       try {
         await expect
-          .poll(() => points.value().time?.valueOf(), POLL)
+          .poll(() => points.value().end?.valueOf(), POLL)
           .toBe(LAST.valueOf());
         const from = END.sub(TimeSpan.minutes(1));
         core.truncate(from);
         store.invalidate(key, new TimeRange(from, TimeStamp.MAX));
         await expect
-          .poll(() => points.value().time?.valueOf(), POLL)
+          .poll(() => points.value().end?.valueOf(), POLL)
           .toBe(LAST.sub(TimeSpan.minutes(1)).valueOf());
       } finally {
         await close();
@@ -620,12 +620,12 @@ describe("Points", () => {
       const points = subscribe(core.data[0].key, staticWindow(range), RAW);
       try {
         await expect
-          .poll(() => points.value().time?.valueOf(), POLL)
+          .poll(() => points.value().end?.valueOf(), POLL)
           .toBe(LAST.valueOf());
         expect(points.value().streaming).toBe(true);
         core.advance(TimeSpan.minutes(1));
         await expect.poll(() => points.value().streaming, POLL).toBe(false);
-        expect(points.value().time).toBeUndefined();
+        expect(points.value().end).toBeUndefined();
       } finally {
         await close();
       }
@@ -677,7 +677,7 @@ describe("Points", () => {
       const points = subscribe(core.data[0].key, window, RAW);
       try {
         await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().time).toBeUndefined();
+        expect(points.value().end).toBeUndefined();
         await sleep.sleep(TimeSpan.milliseconds(100));
         expect(reads).toBe(1);
       } finally {
@@ -709,7 +709,7 @@ describe("Points", () => {
         release();
         await expect.poll(() => reads, POLL).toBe(2);
         await expect.poll(() => points.value().status.variant, POLL).toBe("success");
-        expect(points.value().time?.valueOf()).toBe(LAST.valueOf());
+        expect(points.value().end?.valueOf()).toBe(LAST.valueOf());
       } finally {
         await close();
       }

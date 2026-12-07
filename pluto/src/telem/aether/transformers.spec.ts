@@ -117,7 +117,7 @@ describe("RollingAverage", () => {
     const source = new telemTest.TestSource(0);
     t.setSources({ in: source });
     t.onChange(() => {});
-    source.time = TimeStamp.seconds(10);
+    source.end = TimeStamp.seconds(10);
     source.appended = 1;
     source.setValue(2);
     source.appended = 2;
