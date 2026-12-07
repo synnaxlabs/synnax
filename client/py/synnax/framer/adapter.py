@@ -16,7 +16,14 @@ from synnax.channel.retrieve import Retriever
 from synnax.exceptions import NotFoundError, PathError, ValidationError
 from synnax.framer.codec import Codec
 from synnax.framer.frame import CrudeFrame, Frame, FramePayload, K, is_dataframe
-from synnax.telem import CrudeSeries, DataType, LimitReduction, Reduction, Series
+from synnax.telem import (
+    CrudeSeries,
+    DataType,
+    LimitReduction,
+    MultiSeries,
+    Reduction,
+    Series,
+)
 from x.telem import is_crude_series
 
 
@@ -312,7 +319,7 @@ class WriteFrameAdapter:
                 """
                 )
             key = self._adapt_to_key(channels_or_data)
-            return Frame([key], [Series(series)])
+            return Frame([key], [self._series(key, series)])
 
         if isinstance(channels_or_data, (list, tuple)):
             if series is None:
@@ -334,7 +341,7 @@ class WriteFrameAdapter:
             for i, ch in enumerate(channels_or_data):
                 key = self._adapt_to_key(ch)
                 channels.append(key)
-                o_series.append(Series(series_list[i]))
+                o_series.append(self._series(key, series_list[i]))
 
             return Frame(channels, o_series)
 
@@ -342,12 +349,13 @@ class WriteFrameAdapter:
             channels_or_data = Frame(channels_or_data)
 
         if isinstance(channels_or_data, Frame) or is_dataframe(channels_or_data):
+            columns: list[CrudeSeries]
             if isinstance(channels_or_data, Frame):
                 cols: list[channel.Key | str] = channels_or_data.channels
-                columns = channels_or_data.series
+                columns = list(channels_or_data.series)
             else:
                 cols = list(channels_or_data.columns)
-                columns = [Series(channels_or_data[col]) for col in cols]
+                columns = [channels_or_data[col] for col in cols]
             adapted_channels: list[channel.Key] = []
             adapted_series: list[Series] = []
             for col, column in zip(cols, columns, strict=True):
@@ -360,18 +368,31 @@ class WriteFrameAdapter:
                         )
                     continue
                 adapted_channels.append(col_key)
-                adapted_series.append(column)
+                adapted_series.append(self._series(col_key, column))
             return Frame(channels=adapted_channels, series=adapted_series)
 
         if isinstance(channels_or_data, Mapping):
             dict_channels: list[channel.Key] = []
             dict_series: list[Series] = []
             for k, v in channels_or_data.items():
-                dict_channels.append(self._adapt_to_key(k))
-                dict_series.append(Series(v))
+                key = self._adapt_to_key(k)
+                dict_channels.append(key)
+                dict_series.append(self._series(key, v))
 
             return Frame(dict_channels, dict_series)
 
         raise TypeError(
             f"""Cannot construct frame from {channels_or_data} and {series}"""
         )
+
+    def _series(self, key: channel.Key, data: CrudeSeries) -> Series:
+        # Any value is a JSON sample, so its samples alone cannot tell that a column of
+        # lists or of mixed values belongs to a JSON channel.
+        ch = self._channels.get(key)
+        if (
+            ch is None
+            or ch.data_type != DataType.JSON
+            or isinstance(data, (Series, MultiSeries, bytes))
+        ):
+            return Series(data)
+        return Series(data, data_type=DataType.JSON)

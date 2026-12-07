@@ -684,6 +684,33 @@ class TestWriteFrameAdapter:
         assert f.series[0].data_type == sy.DataType.JSON
         assert list(f.series[0]) == [{"a": 1}, {"b": 2}]
 
+    @pytest.mark.parametrize(
+        "values",
+        [[[1, 2], [3]], [1, {"a": 1}], [{"a": 1}, "s"]],
+    )
+    def test_adapt_non_object_json_samples(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+        values: list[Any],
+    ) -> None:
+        """Should give JSON samples that are not all objects the type of their JSON
+        channel through each way of passing a column."""
+        ch = pandas_channels[sy.DataType.JSON]
+        adapter = pandas_adapters[True]
+        col = pd.Series(values, dtype="object")
+        cols: list[CrudeSeries] = [col]
+        frames = [
+            adapter.adapt(pd.DataFrame({ch.name: col})),
+            adapter.adapt({ch.key: col}),
+            adapter.adapt({ch.key: values}),
+            adapter.adapt([ch.key], cols),
+            adapter.adapt(ch.key, col),
+        ]
+        for f in frames:
+            assert f.series[0].data_type == sy.DataType.JSON
+            assert list(f.series[0]) == values
+
     def test_adapt_pandas_object_column_to_uuid(
         self,
         pandas_channels: dict[sy.DataType, sy.Channel],
