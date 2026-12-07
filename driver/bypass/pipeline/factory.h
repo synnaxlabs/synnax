@@ -39,7 +39,11 @@ create_writer_factory(const std::shared_ptr<task::Context> &ctx, Warn warn = nul
         [client = ctx->client](const std::vector<synnax::channel::Key> &keys) {
             return client->channels.retrieve(keys);
         },
-        ForwarderConfig{.warn = std::move(warn)}
+        ForwarderConfig{
+            .budget = ctx->queue_budget(),
+            .drain_timeout = ctx->drain_timeout(),
+            .warn = std::move(warn),
+        }
     );
 }
 

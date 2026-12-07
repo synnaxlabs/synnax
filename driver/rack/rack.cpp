@@ -261,7 +261,8 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
                 std::move(outbox),
                 cfg.outbox_err
             },
-            cfg.manager
+            cfg.manager,
+            cfg.outage
         );
     }
     this->wait_warning = WaitWarning(cfg.manager.core_warning_delay);
