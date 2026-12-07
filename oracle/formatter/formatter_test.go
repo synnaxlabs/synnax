@@ -501,6 +501,22 @@ var _ = Describe("Format", func() {
 				"A union on type {\n    b {\n        x int32\n        // c\n    }\n}\n",
 			),
 			Entry("filter", "A filter B {\n    x int32\n    // c\n}\n"),
+			Entry(
+				"empty action",
+				"A struct {\n    action Run {\n        // c\n    }\n}\n",
+			),
+			Entry("empty alias", "A = B {\n    // c\n}\n"),
+			Entry("empty type definition", "A int32 {\n    // c\n}\n"),
+			Entry("empty union", "A union on type {\n    // c\n}\n"),
+			Entry(
+				"empty named variant",
+				"A union on type {\n    b B {\n        // c\n    }\n}\n",
+			),
+			Entry(
+				"empty inline variant",
+				"A union on type {\n    b {\n        // c\n    }\n}\n",
+			),
+			Entry("empty filter", "A filter B {\n    // c\n}\n"),
 		)
 
 		It("should keep a comment at the end of the file", func() {
