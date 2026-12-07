@@ -149,10 +149,15 @@ hand-written request types at startup. gRPC is out of scope.
   carries `WWW-Authenticate: Bearer` (RFC 9110 §15.5.2, RFC 6750 §3). A rate limit, when
   the Core gets one, answers `429` with `Retry-After` (RFC 6585 §4).
 - **Problem details**: A `/api/v2` error body is `application/problem+json` (RFC 9457).
-  `type` is `tag:synnaxlabs.com,2026:<freighter type>`, an absolute URI (RFC 9457
-  §3.1.1). `status` equals the response status (RFC 9457 §3.1.2). The Freighter `data`
-  is an extension member. Clients decode the body on every non-2xx status and strip the
-  prefix to find the Freighter error. `/api/v1` keeps its `400` and `{type, data}` body.
+  `type` is `https://docs.synnaxlabs.com/errors/<freighter type>`. It resolves from the
+  start, because RFC 9457 §3.1.1 encourages resolvable type URIs, and a later switch
+  would change each problem's identity. `status` equals the response status (RFC 9457
+  §3.1.2). The Freighter `data` is an extension member. Clients strip the prefix to find
+  the Freighter error. `/api/v1` keeps its `400` and `{type, data}` body.
+- **Error decoding**: A client decodes a non-2xx body as a problem only when its
+  `Content-Type` is `application/problem+json`. Any other non-2xx body becomes a generic
+  transport error that carries the status, because a proxy or load balancer can send its
+  own `502` or `503` (RFC 9205 §4.6).
 - **Method and media type**: Fiber answers `405` with `Allow` (RFC 9110 §15.5.6), and
   the router gives it a problem body. The unary server answers `415` and `406`
   (`unary_server.go:130`, `134`). A `QUERY` route sends `Accept-Query` (RFC 10008 §3)
@@ -231,7 +236,8 @@ adds `QUERY` and `PATCH` to each `cmux.HTTP1Fast` matcher
 omits them, so a connection that opens with one reaches gRPC. A test opens a fresh
 connection with each method. Phase 5 splits by service when it passes a few hundred
 lines. Phase 9 checks a `QUERY` with a body in each Tauri webview (WebView2, WKWebView,
-WebKitGTK).
+WebKitGTK). Phases 9 and 10 test that a non-2xx response with an HTML or empty body
+becomes a transport error with its status.
 
 ## 6 Appendix: route map
 
