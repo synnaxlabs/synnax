@@ -249,6 +249,38 @@ var _ = Describe("Access", func() {
 		})
 	})
 
+	Describe("Announce", func() {
+		It("Should attach the fields of a calculation to its output for a subject who "+
+			"reads the calculation", func(ctx SpecContext) {
+			input := virtual(ctx, "announce_fields_input")
+			c := calculate(ctx, input)
+			commit := commitOf(ctx, func(tx gorp.Tx) error {
+				svc.NewWriter(tx).Announce(c)
+				return nil
+			})
+			batches := channels.Actions().Of(commit)
+			Expect(batches).To(HaveLen(1))
+			Expect(batches[0].Key).To(Equal(c.Output))
+			Expect(batches[0].Actions).To(Equal([]channel.Action{
+				channel.NewSetAction(channel.SetPayload{
+					Path:  []string{"expression"},
+					Value: c.Expression,
+				}),
+				channel.NewSetAction(channel.SetPayload{
+					Path:  []string{"operations"},
+					Value: calculation.ToChannelOperations(c.Operations),
+				}),
+				channel.NewSetAction(channel.SetPayload{
+					Path:  []string{"calculation"},
+					Value: new(c.Key),
+				}),
+			}))
+			check := MustBeOk(svc.ChannelBatchChecks(commit)(c.Output, batches[0].ID))
+			Expect(check(except())).To(BeTrue())
+			Expect(check(except(channel.ResourceID(input.Key())))).To(BeFalse())
+		})
+	})
+
 	Describe("DeleteChecks", func() {
 		It("Should admit only a subject that read the deleted calculation", func(
 			ctx SpecContext,
