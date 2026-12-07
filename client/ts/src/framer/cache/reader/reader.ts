@@ -122,7 +122,8 @@ export class Reader {
   /**
    * Fetches the channel's raw blocks over the time range that their samples do not
    * cover yet. Settles once every fetch lands.
-   * @throws {UnexpectedError} if the reader is closed while the fill is pending.
+   * @throws {UnexpectedError} if the reader is closed while the fill is pending, or if
+   * the Core stamps a series with a clock the fetch did not read.
    * @throws {Unreachable} if a fetch serving the fill exceeds the fetch timeout.
    * @throws {NotFoundError} if the channel does not exist.
    */
@@ -165,7 +166,8 @@ export class Reader {
    * read misses. The store keeps the blocks the read fills until the returned
    * destructor runs, so the join finds the samples it numbers the stream's samples
    * after.
-   * @throws {UnexpectedError} if the reader is closed while the read is pending.
+   * @throws {UnexpectedError} if the reader is closed while the read is pending, or if
+   * the Core stamps a series with a clock the fetch did not read.
    * @throws {Unreachable} if the fetch exceeds the fetch timeout.
    * @throws {NotFoundError} if the channel does not exist.
    */
