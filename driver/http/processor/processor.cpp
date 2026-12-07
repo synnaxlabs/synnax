@@ -79,7 +79,7 @@ x::errors::Error parse_curl_error(CURLcode code) {
     switch (code) {
         case CURLE_FILESIZE_EXCEEDED:
             return x::errors::Error(
-                http::errors::CRITICAL_ERROR.sub(code_str),
+                http::errors::TOO_LARGE_ERROR,
                 "response body is larger than the max_response_size of the device"
             );
         case CURLE_COULDNT_CONNECT:

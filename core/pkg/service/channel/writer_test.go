@@ -2621,6 +2621,33 @@ var _ = Describe("Writer", func() {
 			))
 		})
 
+		It("Should store a calculated channel whose key is not stored", func(
+			ctx SpecContext,
+		) {
+			ch := channel.Channel{
+				Name:       UniqueChannelName(),
+				LocalKey:   60000,
+				Virtual:    true,
+				Expression: "return 1",
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			var stored channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchNames(ch.Name)).
+				Entry(&stored).
+				Exec(ctx, db)).To(Succeed())
+			Expect(stored.Key()).To(Equal(ch.Key()))
+			Expect(stored.Index()).To(Equal(ch.Index()))
+			var index channel.Channel
+			Expect(svc.NewRetrieve().
+				Where(channel.MatchKeys(ch.Index())).
+				Entry(&index).
+				Exec(ctx, db)).To(Succeed())
+			Expect(index.Name).To(Equal(ch.Name + "_time"))
+		})
+
 		It("Should reject a calculated channel that returns no value", func(
 			ctx SpecContext,
 		) {

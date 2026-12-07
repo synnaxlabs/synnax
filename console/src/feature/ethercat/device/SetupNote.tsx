@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device, status } from "@synnaxlabs/client";
+import { type ethercat, status } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -17,9 +17,10 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { ReactElement, ReactNode } from "react";
 
-import { useResultSlave, useSetStandalone } from "@/feature/ethercat/device/queries";
+import { useSetStandalone } from "@/feature/ethercat/device/queries";
 import { canSwitch, of } from "@/feature/ethercat/device/setup";
-import type { SlaveDevice } from "@/feature/ethercat/device/types";
+import { isConnected } from "@/feature/ethercat/device/types";
+import { useRetrieve } from "@/feature/ethercat/slave/queries";
 import { Docs } from "@/platform/docs";
 
 const SETUP_DOCS = "hardware/ethercat/dewesoft#set-up-a-module-in-synnax";
@@ -50,12 +51,8 @@ const Detail = ({ children }: { children: ReactNode }): ReactElement => (
   </Text.Text>
 );
 
-/** The Driver writes a switch to the slave, so it must reach the slave. */
-const canReach = (slave: SlaveDevice): boolean =>
-  slave.status?.details.connected === true;
-
 interface SwitchNoteProps extends Omit<NoteBodyProps, "action"> {
-  slave: SlaveDevice;
+  slave: ethercat.slave.Slave;
   /** Whether the note offers the switch to Synnax only. */
   switchable: boolean;
 }
@@ -87,7 +84,7 @@ const SwitchNote = ({
   // The note shows the setup of the last scan until the next one.
   const switched = variant === "success" && data != null;
   const action =
-    switchable && canReach(slave) && !switched ? (
+    switchable && isConnected(slave) && !switched ? (
       <Button.Button
         size="small"
         status={status.keepVariants(variant, "loading")}
@@ -109,16 +106,16 @@ const SwitchNote = ({
 };
 
 interface ReaderNoteProps {
-  slave: SlaveDevice;
+  slave: ethercat.slave.Slave;
   reader: string;
   shared: boolean;
 }
 
 /** @returns what the user must do before a task uses the slave that reader sets up. */
-const readerStep = (slave: SlaveDevice, reader: string): string => {
-  if (!canSwitch(slave.properties))
+const readerStep = (slave: ethercat.slave.Slave, reader: string): string => {
+  if (!canSwitch(slave))
     return `Set it up for Synnax in ${reader} before you use it in a task.`;
-  if (!canReach(slave))
+  if (!isConnected(slave))
     return "Connect the device, then switch it to Synnax before you use it in a task.";
   return "Switch it to Synnax before you use it in a task.";
 };
@@ -129,7 +126,7 @@ const ReaderNote = ({ slave, reader, shared }: ReaderNoteProps): ReactElement =>
   return (
     <SwitchNote
       slave={slave}
-      switchable={canSwitch(slave.properties)}
+      switchable={canSwitch(slave)}
       title={
         shared ? `${reader} sets up this device` : `Only ${reader} can use this device`
       }
@@ -144,8 +141,8 @@ const ReaderNote = ({ slave, reader, shared }: ReaderNoteProps): ReactElement =>
 };
 
 interface DeviceStatusNoteProps {
-  slave: SlaveDevice;
-  deviceStatus: device.Status;
+  slave: ethercat.slave.Slave;
+  deviceStatus: ethercat.slave.Status;
   switchable: boolean;
 }
 
@@ -161,20 +158,20 @@ const DeviceStatusNote = ({
 );
 
 /** @returns the note for the slave, or null when Synnax alone sets it up. */
-const noteOf = (slave: SlaveDevice): ReactElement | null => {
-  const { properties, status: deviceStatus } = slave;
-  const setup = of(properties);
+const noteOf = (slave: ethercat.slave.Slave): ReactElement | null => {
+  const { switchedAt, status: deviceStatus } = slave;
+  const setup = of(slave);
   // The Driver tracks a switch until it takes effect, so its status of the device says
   // what to do next.
   if (
-    (properties.switchedAt != null || setup.kind === "switched") &&
+    (switchedAt != null || setup.kind === "switched") &&
     deviceStatus?.variant === "warning"
   )
     return (
       <DeviceStatusNote
         slave={slave}
         deviceStatus={deviceStatus}
-        switchable={canSwitch(properties) && properties.switchedAt != null}
+        switchable={canSwitch(slave) && switchedAt != null}
       />
     );
   if (setup.kind === "synnax" || setup.kind === "switched") return null;
@@ -196,10 +193,11 @@ const noteOf = (slave: SlaveDevice): ReactElement | null => {
  * @returns whether the user must act on the setup of the slave before a task uses it,
  * which is when {@link SetupNote} shows a note.
  */
-export const needsSetup = (slave: SlaveDevice): boolean => noteOf(slave) != null;
+export const needsSetup = (slave: ethercat.slave.Slave): boolean =>
+  noteOf(slave) != null;
 
 export interface SetupNoteProps {
-  deviceKey: string;
+  slaveKey: ethercat.slave.Key;
   /** Lines the note up with the controls of the form sections it sits in. */
   aligned?: boolean;
 }
@@ -209,10 +207,10 @@ export interface SetupNoteProps {
  * Synnax. Renders nothing when Synnax alone sets up the slave.
  */
 export const SetupNote = ({
-  deviceKey,
+  slaveKey,
   aligned = false,
 }: SetupNoteProps): ReactElement | null => {
-  const { data: slave } = useResultSlave({ key: deviceKey });
+  const { data: slave } = useRetrieve({ key: slaveKey });
   if (slave == null) return null;
   const note = noteOf(slave);
   if (note == null || !aligned) return note;

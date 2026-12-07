@@ -87,17 +87,6 @@ export const Search = ({
   const toggleName = recording ? "Search by name" : "Search by pressed keys";
   return (
     <Flex.Box x align="center" className={CSS.B("shortcut-search")}>
-      <Icon.Search />
-      {recording && shown != null ? (
-        <Flex.Box
-          x
-          grow
-          align="center"
-          className={CSS.BE("shortcut-search", "recorded")}
-        >
-          <Shortcut.Text binding={Shortcut.parse(shown)} level="small" el="span" />
-        </Flex.Box>
-      ) : null}
       <Input.Text
         ref={ref}
         value={recording ? "" : term}
@@ -110,6 +99,14 @@ export const Search = ({
         onKeyDown={handleKeyDown}
         autoComplete="off"
         autoFocus={autoFocus}
+        startContent={
+          <>
+            <Icon.Search color={9} />
+            {recording && shown != null && (
+              <Shortcut.Text binding={Shortcut.parse(shown)} level="small" el="span" />
+            )}
+          </>
+        }
       />
       <Button.Toggle
         value={recording}

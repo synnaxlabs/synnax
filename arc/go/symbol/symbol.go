@@ -631,6 +631,9 @@ type resolveOpts struct {
 	// consulted. Read-only callers operating on an already-analyzed tree
 	// set this so the lookup leaves no trace; see WithoutUsageTracking.
 	suppressUsage bool
+	// excludeGlobals stops Resolve from asking the global resolver, so a channel
+	// never hides a function of the same name.
+	excludeGlobals bool
 }
 
 // IncludeInternal causes Resolve to walk past the user-visibility filters:
@@ -647,6 +650,10 @@ func IncludeInternal(o *resolveOpts) { o.includeInternal = true }
 // such snapshots and must pass this; the analysis pass that builds the tree and
 // reports unused imports must not, since it relies on the usage record.
 func WithoutUsageTracking(o *resolveOpts) { o.suppressUsage = true }
+
+// withoutGlobals causes Resolve to skip the global resolver, so it finds only the
+// symbols of the tree. A scope that SetLexicalResolver links stays in the walk.
+func withoutGlobals(o *resolveOpts) { o.excludeGlobals = true }
 
 // Resolve looks up a single name using lexical scoping rules: children →
 // global resolver → parent. A KindModule or KindModuleAlias searches only its own
@@ -697,6 +704,16 @@ func (s *Symbol) ResolveMember(
 	return sym.Resolve(ctx, tail)
 }
 
+// ResolveCallee resolves the function that a call or a node names, as ResolveMember
+// does. A callee is never a channel, so a channel never hides a function of its name.
+func (s *Symbol) ResolveCallee(
+	ctx context.Context,
+	head, tail string,
+	options ...ResolveOption,
+) (*Symbol, error) {
+	return s.ResolveMember(ctx, head, tail, append(options, withoutGlobals)...)
+}
+
 // resolve does the actual lexical walk. origin is the scope the caller
 // invoked Resolve on; it is propagated unchanged through the parent walk
 // so that UndefinedSymbolError reports the original scope (where "did
@@ -726,16 +743,20 @@ func (s *Symbol) resolve(
 	return s.resolveLexical(ctx, name, opts, origin)
 }
 
-// ResolveName resolves the name that a value site in Arc source holds. A dotted name
-// that no call follows is the member of an imported module or the channel at that path,
-// and fails when it is both. A dotted name with a keyword segment is a member only. Any
-// other name resolves as ResolveMember does.
+// ResolveName resolves the name that a value site in Arc source holds. A name that a
+// call follows resolves as ResolveCallee does. A dotted name that no call follows is
+// the member of an imported module or the channel at that path, and fails when it is
+// both. A dotted name with a keyword segment is a member only. Any other name resolves
+// as ResolveMember does.
 func (s *Symbol) ResolveName(
 	ctx context.Context,
 	n parser.Name,
 	options ...ResolveOption,
 ) (*Symbol, error) {
-	if n.Tail == "" || n.Callee {
+	if n.Callee {
+		return s.ResolveCallee(ctx, n.Head, n.Tail, options...)
+	}
+	if n.Tail == "" {
 		return s.ResolveMember(ctx, n.Head, n.Tail, options...)
 	}
 	var opts resolveOpts
@@ -986,14 +1007,8 @@ func (s *Symbol) resolveLexical(
 			return child, nil
 		}
 	}
-	if s.globalResolver != nil {
-		sym, err := s.globalResolver.Resolve(ctx, name)
-		if err != nil && !isUndefined(err) {
-			return nil, err
-		}
-		if err == nil && (opts.includeInternal || !sym.Internal) {
-			return sym, nil
-		}
+	if sym, err := s.resolveGlobal(ctx, name, opts, origin); sym != nil || err != nil {
+		return sym, err
 	}
 	if s.Parent != nil {
 		return s.Parent.resolveLexical(ctx, name, opts, origin)
@@ -1001,6 +1016,35 @@ func (s *Symbol) resolveLexical(
 	return nil, codes.SymbolUndefined.Mark(
 		&UndefinedSymbolError{ctx: ctx, Name: name, scope: origin},
 	)
+}
+
+// resolveGlobal returns the symbol that the global resolver of s gives for name, or nil
+// when it gives none.
+func (s *Symbol) resolveGlobal(
+	ctx context.Context,
+	name string,
+	opts resolveOpts,
+	origin *Symbol,
+) (*Symbol, error) {
+	var (
+		sym *Symbol
+		err error
+	)
+	switch r := s.globalResolver.(type) {
+	case nil:
+		return nil, nil
+	case scopeResolver:
+		sym, err = r.scope.resolve(ctx, name, opts, origin)
+	default:
+		if opts.excludeGlobals {
+			return nil, nil
+		}
+		sym, err = r.Resolve(ctx, name)
+	}
+	if isUndefined(err) || (err == nil && sym.Internal && !opts.includeInternal) {
+		return nil, nil
+	}
+	return sym, err
 }
 
 // Search returns symbols matching the given prefix or fuzzy term using the

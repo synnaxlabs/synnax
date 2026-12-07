@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, type destructor, filter, id } from "@synnaxlabs/x";
+import { array, type destructor, id } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { actions } from "@/actions";
@@ -57,41 +57,20 @@ const emptyResZ = z.object({});
 
 const filterParamsZ = retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape);
 type FilterParams = query.RequestInput<typeof filterParamsZ>;
-const requestParamsZ = filter.requestInputZ(retrieveRequestZ, filterParamsZ);
+const { requestParamsZ, retrieveParamsZ, singleQueryZ } =
+  util.createStatusRetrieveSchemas({
+    key: keyZ,
+    request: retrieveRequestZ,
+    filter: filterParamsZ,
+  });
 
 const retrieveMultiParamsZ = z.union([query.keysRequestZ(keyZ), requestParamsZ]);
 
 type OneParams = query.OneInput<typeof retrieveMultiParamsZ>;
 
-const singleRetrieveParamsZ = z
-  .strictObject({ key: keyZ, includeStatus: z.boolean().optional() })
-  .transform(({ key, includeStatus }): RetrieveRequest => ({
-    where: { key: { eq: key } },
-    includeStatus,
-  }));
-
-export type RetrieveSingleParams = z.input<typeof singleRetrieveParamsZ>;
-
-const retrieveParamsZ = z.union([singleRetrieveParamsZ, requestParamsZ]);
+export type RetrieveSingleParams = util.SingleStatusParams<Key>;
 
 type RetrieveParams = RetrieveSingleParams | RetrieveRequest;
-
-type SingleQuery = { key: Key; includeStatus?: boolean };
-
-const includesStatusZ = z.object({ includeStatus: z.literal(true) });
-
-const SERVER_FIELDS = ["searchTerm", "limit", "after"] as const;
-
-/** Drops includeStatus when unset so equivalent queries hash identically. */
-const normalizeSingle = ({ key, includeStatus }: RetrieveSingleParams): SingleQuery =>
-  includeStatus === true ? { key, includeStatus: true } : { key };
-
-const singleQueryZ = z
-  .union([
-    z.strictObject({ key: keyZ, includeStatus: z.boolean().optional() }),
-    keyZ.transform((key) => ({ key })),
-  ])
-  .transform(normalizeSingle);
 
 const stripStatus = ({ status: _, ...device }: Device): Stored => device;
 
@@ -108,7 +87,7 @@ export class Client extends query.Retriever<
   Stored,
   Device,
   RetrieveSingleParams,
-  SingleQuery
+  RetrieveSingleParams
 > {
   private readonly cfg: ClientConfig;
   private readonly store: query.Table<Key, Stored>;
@@ -158,10 +137,12 @@ export class Client extends query.Retriever<
       triggers: [query.deriveTrigger(statusStore, (event) => affectedKeys(event))],
     });
     statuses.holdOwned(store, resourceID);
-    const single = cache.queries<SingleQuery, Device, Key, Device>({
+    const single = cache.queries<RetrieveSingleParams, Device, Key, Device>({
       name: "ni.device",
       table: composed,
-      fetch: async (q) => [(await this.fetchSingle(q)).key],
+      fetch: async (q) => [
+        (await util.retrieveSingleWithStatus(this.store, "NI device", q)).key,
+      ],
       compose: (records, q) =>
         q.includeStatus === true ? records[0] : stripStatus(records[0]),
       keyOf: (q) => q.key,
@@ -178,7 +159,7 @@ export class Client extends query.Retriever<
         fetch: async (req) => (await this.fetchThrough(req)).map(stripStatus),
         matches: (d, req) => matches(d, req.where),
         serverComputed: (req) => serverComputed(req.where),
-        serverFields: SERVER_FIELDS,
+        serverFields: util.SERVER_FIELDS,
         triggers: [
           query.trigger(
             statusStore,
@@ -189,7 +170,7 @@ export class Client extends query.Retriever<
         ],
       },
       compose: (record, q) =>
-        this.compose(record, includesStatusZ.safeParse(q).success),
+        this.compose(record, util.includesStatusZ.safeParse(q).success),
       single: { schema: singleQueryZ, space: single },
     });
     this.cfg = cfg;
@@ -258,20 +239,13 @@ export class Client extends query.Retriever<
 
   /** Deletes the devices with their statuses. */
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/ni/device/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/ni/device/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /**
@@ -281,17 +255,12 @@ export class Client extends query.Retriever<
   onSet(
     handler: (device: Stored, origin: query.SetOrigin, added: boolean) => void,
   ): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set")
-        handler(event.value, event.origin, event.added === true);
-    });
+    return util.onSet(this.store, handler);
   }
 
   /** Subscribes to every device delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private compose(cached: Stored, includeStatus: boolean): Device {
@@ -303,36 +272,17 @@ export class Client extends query.Retriever<
   private async fetchThrough(
     req: RetrieveParams | OneParams | FilterParams,
   ): Promise<Device[]> {
-    const { store: statuses } = this.cfg.statuses;
-    return await this.store.track(
-      async (since) =>
-        await statuses.track(async (statusSince) => {
-          const { devices, seq } = await this.cfg.unary.send(
-            "/ni/device/retrieve",
-            req,
-            retrieveParamsZ,
-            retrieveResponseZ,
-          );
-          this.store.ingest(devices.map(stripStatus), { since, seq });
-          devices.forEach(({ status: st }) => {
-            if (st != null) statuses.ingest(st, { since: statusSince });
-          });
-          return devices;
-        }),
+    return await util.fetchWithStatuses(
+      { store: this.store, statuses: this.cfg.statuses.store, strip: stripStatus },
+      async () => {
+        const { devices, seq } = await this.cfg.unary.send(
+          "/ni/device/retrieve",
+          req,
+          retrieveParamsZ,
+          retrieveResponseZ,
+        );
+        return { records: devices, seq };
+      },
     );
-  }
-
-  private async fetchSingle(q: SingleQuery): Promise<Stored> {
-    // The refresh covers a cached device whose status has not synced.
-    const devices = await this.store.retrieve([q.key], {
-      refresh: q.includeStatus === true,
-    });
-    util.checkForMultipleOrNoResults(
-      "NI device",
-      { where: { key: { eq: q.key } } },
-      devices,
-      true,
-    );
-    return devices[0];
   }
 }

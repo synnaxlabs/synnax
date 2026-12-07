@@ -16,6 +16,21 @@
 #include "driver/common/sample_clock.h"
 
 namespace driver::common {
+namespace {
+/// @returns the config of a clock that samples at 2 Hz, streams at 1 Hz, reads the
+/// system time from now, and corrects nothing.
+HardwareTimedSampleClockConfig config(const x::telem::TimeSpan &now) {
+    return {
+        .now = [&now] { return x::telem::TimeStamp(now); },
+        .sample_rate = x::telem::HERTZ * 2,
+        .stream_rate = x::telem::HERTZ * 1,
+        .k_p = 0,
+        .k_i = 0,
+        .k_d = 0,
+    };
+}
+}
+
 /// @brief it should correctly use the system clock to time samples.
 TEST(TestSampleClock, testSoftwareTimedSampleClock) {
     auto clock = SoftwareTimedSampleClock(x::telem::HERTZ * 250);
@@ -30,18 +45,8 @@ TEST(TestSampleClock, testSoftwareTimedSampleClock) {
 
 /// @brief it should correctly rely on steady sample spacing to time samples.
 TEST(TestSampleClock, testHardwareTimedSampleClockNominal) {
-    const auto sample_rate = x::telem::HERTZ * 2;
-    const auto stream_rate = x::telem::HERTZ * 1;
     auto now_v = 0 * x::telem::SECOND;
-    auto now_f = [&now_v] { return x::telem::TimeStamp(now_v); };
-    auto clock = HardwareTimedSampleClock(
-        {.now = now_f,
-         .sample_rate = sample_rate,
-         .stream_rate = stream_rate,
-         .k_p = 0,
-         .k_i = 0,
-         .k_d = 0}
-    );
+    auto clock = HardwareTimedSampleClock(config(now_v));
     x::breaker::Breaker b;
 
     auto start = clock.wait(b);
@@ -59,19 +64,11 @@ TEST(TestSampleClock, testHardwareTimedSampleClockNominal) {
 
 /// @brief it should apply proportional correction when system time runs late.
 TEST(TestSampleClock, testHardwareTimedSampleClockNowIsLater) {
-    const auto sample_rate = x::telem::HERTZ * 2;
-    const auto stream_rate = x::telem::HERTZ * 1;
     auto now_v = 0 * x::telem::SECOND;
-    auto now_f = [&now_v] { return x::telem::TimeStamp(now_v); };
     constexpr double k_p = 0.1;
-    auto clock = HardwareTimedSampleClock(
-        {.now = now_f,
-         .sample_rate = sample_rate,
-         .stream_rate = stream_rate,
-         .k_p = k_p,
-         .k_i = 0,
-         .k_d = 0}
-    );
+    auto cfg = config(now_v);
+    cfg.k_p = k_p;
+    auto clock = HardwareTimedSampleClock(cfg);
     x::breaker::Breaker b;
 
     auto start = clock.wait(b);
@@ -109,18 +106,8 @@ TEST(TestSampleClock, testHardwareTimedSampleClockFrozenNow) {
 
 /// @brief it should reset clock state for new acquisition cycle.
 TEST(TestSampleClock, testHardwareTimedSampleClockReset) {
-    const auto sample_rate = x::telem::HERTZ * 2;
-    const auto stream_rate = x::telem::HERTZ * 1;
     auto now_v = x::telem::SECOND * 5;
-    auto now_f = [&now_v] { return x::telem::TimeStamp(now_v); };
-    auto clock = HardwareTimedSampleClock(
-        {.now = now_f,
-         .sample_rate = sample_rate,
-         .stream_rate = stream_rate,
-         .k_p = 0,
-         .k_i = 0,
-         .k_d = 0}
-    );
+    auto clock = HardwareTimedSampleClock(config(now_v));
     x::breaker::Breaker b;
 
     // First cycle
@@ -140,18 +127,12 @@ TEST(TestSampleClock, testHardwareTimedSampleClockReset) {
 
 /// @brief it should apply PID correction when system runs slower than expected.
 TEST(TestSampleClock, testHardwareTimedSampleClockPIDCorrection) {
-    const auto sample_rate = x::telem::HERTZ * 2;
-    const auto stream_rate = x::telem::HERTZ * 1;
     auto now_v = 0 * x::telem::SECOND;
-    auto now_f = [&now_v] { return x::telem::TimeStamp(now_v); };
-    auto clock = HardwareTimedSampleClock(
-        {.now = now_f,
-         .sample_rate = sample_rate,
-         .stream_rate = stream_rate,
-         .k_p = 0.5,
-         .k_i = 0.1,
-         .k_d = 0.1}
-    );
+    auto cfg = config(now_v);
+    cfg.k_p = 0.5;
+    cfg.k_i = 0.1;
+    cfg.k_d = 0.1;
+    auto clock = HardwareTimedSampleClock(cfg);
     x::breaker::Breaker b;
 
     // First sample - establish baseline
@@ -170,18 +151,8 @@ TEST(TestSampleClock, testHardwareTimedSampleClockPIDCorrection) {
 
 /// @brief it should maintain timing continuity across multiple consecutive cycles.
 TEST(TestSampleClock, testHardwareTimedSampleClockConsecutiveCycles) {
-    const auto sample_rate = x::telem::HERTZ * 2;
-    const auto stream_rate = x::telem::HERTZ * 1;
     auto now_v = 0 * x::telem::SECOND;
-    auto now_f = [&now_v] { return x::telem::TimeStamp(now_v); };
-    auto clock = HardwareTimedSampleClock(
-        {.now = now_f,
-         .sample_rate = sample_rate,
-         .stream_rate = stream_rate,
-         .k_p = 0,
-         .k_i = 0,
-         .k_d = 0}
-    );
+    auto clock = HardwareTimedSampleClock(config(now_v));
     x::breaker::Breaker b;
 
     // Test multiple consecutive cycles
@@ -200,23 +171,14 @@ TEST(TestSampleClock, testHardwareTimedSampleClockConsecutiveCycles) {
 
 /// @brief it should limit back correction to prevent excessive timestamp adjustments.
 TEST(TestSampleClock, testHardwareTimedSampleClockMaxBackCorrection) {
-    const auto sample_rate = x::telem::HERTZ * 2;
-    const auto stream_rate = x::telem::HERTZ * 1;
     auto now_v = 0 * x::telem::SECOND;
-    auto now_f = [&now_v] { return x::telem::TimeStamp(now_v); };
-
     // Set a large P gain to ensure correction would exceed max if unconstrained
     constexpr double k_p = 2.0;
     constexpr double max_back_correction_factor = 0.1; // 10% of period
-    auto clock = HardwareTimedSampleClock(
-        {.now = now_f,
-         .sample_rate = sample_rate,
-         .stream_rate = stream_rate,
-         .k_p = k_p,
-         .k_i = 0,
-         .k_d = 0,
-         .max_back_correction_factor = max_back_correction_factor}
-    );
+    auto cfg = config(now_v);
+    cfg.k_p = k_p;
+    cfg.max_back_correction_factor = max_back_correction_factor;
+    auto clock = HardwareTimedSampleClock(cfg);
     x::breaker::Breaker b;
 
     const auto start = clock.wait(b);
@@ -323,7 +285,6 @@ TEST_P(HardwareTimedSampleClockPIDTest, ConvergenceTest) {
     EXPECT_LT(max_error.abs(), params.stream_rate.period() * 0.05);
 }
 
-// Define test parameters
 INSTANTIATE_TEST_SUITE_P(
     PIDTests,
     HardwareTimedSampleClockPIDTest,

@@ -141,9 +141,12 @@ const SymbolSummary = ({
 );
 
 const nameOf = (config: Schematic.ElementConfig): string | null => {
-  if (Schematic.Edge.isConfig(config))
-    return config.label.text === "" ? null : config.label.text;
-  return "label" in config ? (config.label?.label ?? null) : null;
+  const name = Schematic.Edge.isConfig(config)
+    ? config.label.text
+    : "label" in config
+      ? config.label?.label
+      : undefined;
+  return name == null || name === "" ? null : name;
 };
 
 const Internal = (): ReactElement => {

@@ -767,7 +767,6 @@ var _ = Describe("NewLayer", func() {
 	})
 })
 
-// labelColor is the color of the labels that the specs create.
 var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}
 
 var _ = Describe("BindTo", func() {

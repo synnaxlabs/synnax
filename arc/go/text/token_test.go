@@ -10,6 +10,8 @@
 package text_test
 
 import (
+	"slices"
+
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -62,6 +64,22 @@ var _ = Describe("Tokens", func() {
 		Expect(paths[1].Name.String()).To(Equal("c.d.e"))
 		Expect(paths[1].Name.Callee).To(BeTrue())
 	})
+
+	DescribeTable("CalleeAt should report whether a call follows the name",
+		func(src, ident string, callee bool) {
+			tokens := lex(src)
+			i := slices.IndexFunc(tokens, func(t antlr.Token) bool {
+				return t.GetText() == ident
+			})
+			Expect(i).To(BeNumerically(">=", 0))
+			Expect(text.CalleeAt(tokens, i)).To(Equal(callee))
+		},
+		Entry("a bare call", "x := len(y)", "len", true),
+		Entry("the head of a dotted call", "x := math.avg(y)", "math", true),
+		Entry("the tail of a dotted call", "x := math.avg(y)", "avg", true),
+		Entry("a bare name", "x := len + y", "len", false),
+		Entry("a dotted name with no call", "x := a.b + c", "a", false),
+	)
 
 	It("Placeholders should place each token at its line, column, and offset", func() {
 		src := "x := \"é\"\ns := f`a\n{stand.pt + 1}`"

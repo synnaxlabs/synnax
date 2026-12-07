@@ -184,7 +184,11 @@ func (s *Server) tokenRenameEdits(
 			Character: uint32(t.GetColumn()),
 		}
 		scope := doc.findScopeAtPosition(start)
-		sym, err := scope.Resolve(ctx, tokenText, symbol.WithoutUsageTracking)
+		sym, err := scope.ResolveName(
+			ctx,
+			parser.Name{Head: tokenText, Callee: text.CalleeAt(tokens, i)},
+			symbol.WithoutUsageTracking,
+		)
 		if !isRenameable(sym, err) {
 			continue
 		}

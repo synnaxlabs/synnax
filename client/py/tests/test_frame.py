@@ -9,6 +9,7 @@
 
 import subprocess
 import sys
+import uuid
 from datetime import UTC
 from types import MappingProxyType
 from typing import Any
@@ -167,6 +168,34 @@ class TestFrameToDF:
         df = f.to_df()
         assert list(df.columns) == ["big", "dog"]
         assert list(df["big"]) == [1, 2]
+
+    @pytest.mark.parametrize(
+        "values", [[1, None, 2.5], ["a", None, "b"], [{"a": 1}, None, [2]]]
+    )
+    @pytest.mark.parametrize("timed", [False, True])
+    def test_json_column_keeps_samples(self, values: list[Any], timed: bool) -> None:
+        """Should keep each JSON sample as is in an object column, with None as
+        null, so the column writes back."""
+        data = sy.Series(values, data_type=sy.DataType.JSON)
+        f = sy.Frame({2: data})
+        if timed:
+            stamps = sy.Series([1, 2, 3], data_type=sy.DataType.TIMESTAMP)
+            f = sy.Frame({1: stamps, 2: data})
+            f.indexes = {1: 1, 2: 1}
+        f.names = {1: "time", 2: "dog"}
+        col = f.to_df()["dog"]
+        assert col.dtype == object
+        assert col.tolist() == values
+        assert list(sy.Series(col, data_type=sy.DataType.JSON)) == values
+
+    @pytest.mark.parametrize("values", [[1, None, 2.5], ["a", None, "b"]])
+    def test_frame_of_json_scalars_and_nulls_refused(self, values: list[Any]) -> None:
+        """Should refuse a Frame of a to_df JSON column of scalars and nulls, since
+        with no channel a null among scalars is a missing value."""
+        f = sy.Frame({2: sy.Series(values, data_type=sy.DataType.JSON)})
+        f.names = {2: "dog"}
+        with pytest.raises(ValueError, match="'dog' has missing values"):
+            sy.Frame(f.to_df())
 
     def test_join_on_alignment(self) -> None:
         """Should place a channel with fewer samples than its index by alignment."""
@@ -616,6 +645,220 @@ class TestWriteFrameAdapter:
         o = write_adapter.adapt(MappingProxyType({ch.name: [1.0, 2.0]}))
         assert o.channels == [ch.key]
         assert list(o.series[0]) == [1.0, 2.0]
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def pandas_channels(cls, client: sy.Synnax) -> dict[sy.DataType, sy.Channel]:
+        return {
+            dt: client.channels.create(
+                name=f"test_{random_name()}", virtual=True, data_type=dt
+            )
+            for dt in (
+                sy.DataType.STRING,
+                sy.DataType.JSON,
+                sy.DataType.UUID,
+                sy.DataType.INT64,
+                sy.DataType.FLOAT32,
+            )
+        }
+
+    @pytest.fixture(scope="class")
+    @classmethod
+    def pandas_adapters(
+        cls, client: sy.Synnax, pandas_channels: dict[sy.DataType, sy.Channel]
+    ) -> dict[bool, WriteFrameAdapter]:
+        adapters: dict[bool, WriteFrameAdapter] = {}
+        for strict in (False, True):
+            adapter = WriteFrameAdapter(
+                retriever=client.channels._retriever, strict_data_types=strict
+            )
+            adapter.update([ch.key for ch in pandas_channels.values()])
+            adapters[strict] = adapter
+        return adapters
+
+    @pytest.mark.parametrize("dtype", ["str", "string", "object"])
+    def test_adapt_pandas_text_column(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+        dtype: str,
+    ) -> None:
+        """Should give a pandas text column the type of its STRING channel through
+        each way of passing a column."""
+        ch = pandas_channels[sy.DataType.STRING]
+        adapter = pandas_adapters[True]
+        col = pd.Series(["hello", "world"], dtype=dtype)
+        cols: list[CrudeSeries] = [col]
+        frames = [
+            adapter.adapt(pd.DataFrame({ch.name: col})),
+            adapter.adapt({ch.key: col}),
+            adapter.adapt([ch.key], cols),
+            adapter.adapt(ch.key, col),
+        ]
+        for f in frames:
+            assert f.series[0].data_type == sy.DataType.STRING
+            assert list(f.series[0]) == ["hello", "world"]
+
+    def test_adapt_pandas_object_column_to_json(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should give a pandas object column the type of its JSON channel."""
+        ch = pandas_channels[sy.DataType.JSON]
+        adapter = pandas_adapters[False]
+        col = pd.Series([{"a": 1}, {"b": 2}], dtype="object")
+        f = adapter.adapt({ch.key: col})
+        assert f.series[0].data_type == sy.DataType.JSON
+        assert list(f.series[0]) == [{"a": 1}, {"b": 2}]
+
+    @pytest.mark.parametrize(
+        "values",
+        [
+            [[1, 2], [3]],
+            [1, {"a": 1}],
+            [{"a": 1}, "s"],
+            [{"a": 1}, None],
+            [[1, 2], None],
+        ],
+    )
+    def test_adapt_non_object_json_samples(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+        values: list[Any],
+    ) -> None:
+        """Should give JSON samples that are not all objects the type of their JSON
+        channel through each way of passing a column."""
+        ch = pandas_channels[sy.DataType.JSON]
+        adapter = pandas_adapters[True]
+        col = pd.Series(values, dtype="object")
+        cols: list[CrudeSeries] = [col]
+        frames = [
+            adapter.adapt(pd.DataFrame({ch.name: col})),
+            adapter.adapt(sy.Frame(pd.DataFrame({ch.name: col}))),
+            adapter.adapt({ch.key: col}),
+            adapter.adapt({ch.key: values}),
+            adapter.adapt(sy.Frame({ch.key: col.to_numpy()})),
+            adapter.adapt([ch.key], cols),
+            adapter.adapt(ch.key, col),
+            adapter.adapt(ch.key, values),
+        ]
+        for f in frames:
+            assert f.series[0].data_type == sy.DataType.JSON
+            assert list(f.series[0]) == values
+
+    def test_refuse_list_of_lists_for_single_non_json_channel(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should read a list of lists for one channel that is not JSON as several
+        series and refuse it."""
+        ch = pandas_channels[sy.DataType.INT64]
+        values: list[CrudeSeries] = [[1, 2], [3]]
+        with pytest.raises(sy.ValidationError, match="multiple series"):
+            pandas_adapters[False].adapt(ch.key, values)
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf")])
+    def test_refuse_nan_and_infinity_for_json_channel(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+        value: float,
+    ) -> None:
+        """Should refuse NaN and infinity in a float column for a JSON channel."""
+        ch = pandas_channels[sy.DataType.JSON]
+        with pytest.raises(ValueError, match="NaN or infinity"):
+            pandas_adapters[False].adapt(pd.DataFrame({ch.name: [1.0, value]}))
+
+    def test_adapt_pandas_object_column_to_uuid(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should give a pandas object column of UUIDs the type of its UUID channel."""
+        ch = pandas_channels[sy.DataType.UUID]
+        values = [uuid.uuid4(), uuid.uuid4()]
+        f = pandas_adapters[True].adapt({ch.key: pd.Series(values, dtype="object")})
+        assert f.series[0].data_type == sy.DataType.UUID
+        assert list(f.series[0]) == values
+
+    def test_adapt_pandas_nullable_integer_column(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should convert a pandas nullable integer column to its NumPy type."""
+        ch = pandas_channels[sy.DataType.INT64]
+        adapter = pandas_adapters[True]
+        f = adapter.adapt({ch.key: pd.Series([1, 2], dtype="Int64")})
+        assert f.series[0].data_type == sy.DataType.INT64
+        assert list(f.series[0]) == [1, 2]
+
+    @pytest.mark.parametrize(
+        ("dtype", "data_type", "values"),
+        [
+            ("str", sy.DataType.STRING, ["a", None]),
+            ("string", sy.DataType.STRING, ["a", None]),
+            ("object", sy.DataType.STRING, ["a", None]),
+            ("object", sy.DataType.JSON, ["a", np.nan]),
+            ("Int64", sy.DataType.INT64, [1, None]),
+        ],
+    )
+    def test_refuse_pandas_column_with_missing_values(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+        dtype: str,
+        data_type: sy.DataType,
+        values: list[Any],
+    ) -> None:
+        """Should refuse a pandas column with missing values and name its column. None
+        is a JSON null, so a JSON column is missing a value only where it holds NaN."""
+        ch = pandas_channels[data_type]
+        adapter = pandas_adapters[False]
+        col = pd.Series(values, dtype=dtype)
+        with pytest.raises(ValueError, match=f"'{ch.name}' has missing values"):
+            adapter.adapt(pd.DataFrame({ch.name: col}))
+
+    def test_refuse_pandas_column_of_other_type_when_strict(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should refuse a nullable integer column for a FLOAT32 channel when strict,
+        and convert it otherwise."""
+        ch = pandas_channels[sy.DataType.FLOAT32]
+        col = pd.Series([1, 2], dtype="Int64")
+        with pytest.raises(sy.ValidationError, match="does not match"):
+            pandas_adapters[True].adapt({ch.key: col})
+        f = pandas_adapters[False].adapt({ch.key: col})
+        assert f.series[0].data_type == sy.DataType.FLOAT32
+        assert list(f.series[0]) == [1.0, 2.0]
+
+    def test_refuse_pandas_text_column_for_fixed_channel(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should refuse a pandas text column for a channel of a fixed density type."""
+        ch = pandas_channels[sy.DataType.INT64]
+        adapter = pandas_adapters[False]
+        with pytest.raises(TypeError, match="Cannot convert a string series"):
+            adapter.adapt({ch.key: pd.Series(["1", "2"], dtype="string")})
+
+    def test_adapt_pandas_text_column_to_json(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should convert a pandas text column to JSON strings for a JSON channel."""
+        ch = pandas_channels[sy.DataType.JSON]
+        col = pd.Series(["a", "b"], dtype="string")
+        f = pandas_adapters[False].adapt(sy.Frame({ch.key: col}))
+        assert f.series[0].data_type == sy.DataType.JSON
+        assert list(f.series[0]) == ["a", "b"]
 
     def test_adaptation_of_dict_float(
         self, adapter: tuple[WriteFrameAdapter, sy.Channel]

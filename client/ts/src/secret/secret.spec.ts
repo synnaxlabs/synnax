@@ -17,6 +17,7 @@ import { NotFoundError, PathError, ValidationError } from "@/index";
 import { query } from "@/query";
 import { rack } from "@/rack";
 import { secret } from "@/secret";
+import { movedUsesOf, usesOf } from "@/secret/testutil";
 import { task } from "@/task";
 import {
   CERTIFICATE,
@@ -33,10 +34,6 @@ import {
 } from "@/testutil";
 
 const { pem: PEM, privateKeyPem: PRIVATE_KEY } = CERTIFICATE;
-
-const usesOf = (key: secret.Key) => [{ type: "certificate", key }];
-
-const movedUsesOf = (key: secret.Key) => [{ type: "certificate", key: `${key}-moved` }];
 
 // Reads the time of the fake timers, so specs that drive the cache's grace leave the
 // global clock real for the connectivity checks of the live clients.

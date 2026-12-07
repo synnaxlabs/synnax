@@ -64,7 +64,7 @@ var _ = Describe("Stack", func() {
 			Expect(errors.Is(err, baseErr)).To(BeTrue())
 			stack := errors.GetStackTrace(err)
 			Expect(stack.Frames).To(HaveLen(3))
-			Expect(stack.String()).ToNot(BeEmpty())
+			Expect(stack.String()).To(ContainSubstring("runNode"))
 		})
 
 		It("Should handle different depths", func() {
@@ -74,6 +74,8 @@ var _ = Describe("Stack", func() {
 			Expect(errors.Is(err1, baseErr)).To(BeTrue())
 			Expect(errors.Is(err2, baseErr)).To(BeTrue())
 			Expect(err1.Error()).To(Equal(err2.Error()))
+			Expect(errors.GetStackTrace(err1).Frames).
+				To(HaveLen(len(errors.GetStackTrace(err2).Frames) + 1))
 		})
 	})
 })

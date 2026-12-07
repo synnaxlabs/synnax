@@ -48,7 +48,7 @@ parameters."""
 class _Command(TasksCase):
     """Sends commands to read tasks of the first 6xSTG."""
 
-    stg: sy.Device
+    stg: sy.ethercat.slave.Slave
 
     def setup(self) -> None:
         super().setup()

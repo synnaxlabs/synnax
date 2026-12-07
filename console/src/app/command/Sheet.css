@@ -25,22 +25,26 @@
 
 .console-shortcut-sheet__body {
     overflow-y: auto;
-    column-gap: 2.5rem;
-    columns: 2 300px;
-    max-height: min(60dvh, 640px);
+    height: min(60dvh, 640px);
     padding: 1.25rem 1.5rem 0.5rem;
 }
 
+.console-shortcut-sheet__columns {
+    column-gap: 2.5rem;
+    columns: 2 300px;
+}
+
 .console-shortcut-sheet__section {
-    break-inside: avoid;
     margin-bottom: 1.25rem;
 }
 
 .console-shortcut-sheet__heading {
+    break-after: avoid;
     padding-bottom: 0.25rem;
 }
 
 .console-shortcut-sheet__entry {
+    break-inside: avoid;
     min-height: var(--pluto-height-small);
 }
 
@@ -50,11 +54,6 @@
 
 .console-shortcut-sheet__keys {
     flex-shrink: 0;
-}
-
-.console-shortcut-sheet__empty {
-    padding: 2rem 0;
-    text-align: center;
 }
 
 .console-shortcut-sheet__footer {

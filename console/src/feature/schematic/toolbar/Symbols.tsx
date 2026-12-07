@@ -601,7 +601,10 @@ const Actions = ({ selectedGroup, onSelectGroup }: ActionsProps): ReactElement =
   );
 };
 
-export interface GroupListProps extends Input.Control<group.Key> {}
+export interface GroupListProps extends Input.Control<group.Key> {
+  /** Called on a click on the group that is already selected. */
+  onReselect?: (key: group.Key) => void;
+}
 
 const GroupListContextMenu = ({
   keys,
@@ -648,7 +651,7 @@ const GroupListContextMenu = ({
 
 const groupListContextMenu = Component.renderProp(GroupListContextMenu);
 
-const GroupList = ({ value, onChange }: GroupListProps): ReactElement => {
+const GroupList = ({ value, onChange, onReselect }: GroupListProps): ReactElement => {
   const staticData = List.useStaticData<group.Key, group.Group>({
     data: Schematic.Node.GROUPS,
   });
@@ -672,6 +675,7 @@ const GroupList = ({ value, onChange }: GroupListProps): ReactElement => {
       {...listProps}
       value={value}
       onChange={onChange}
+      onReselect={onReselect}
       autoSelectOnNone
     >
       <Menu.ContextMenu {...menuProps} menu={groupListContextMenu}>
@@ -763,21 +767,22 @@ export const Symbols = ({ change }: SymbolsProps): ReactElement => {
   const dispatch = Session.useDispatch();
   const key = Schematic.useKey();
   const groupKey = Session.Schematic.useSelectSelectedSymbolGroup({ key });
-  const setGroupKey = (group: group.Key) =>
-    dispatch(Session.Schematic.setSelectedSymbolGroup({ key, group }));
-  const isRemoteGroup = z.validate(group.keyZ, groupKey);
-
   const [searchTerm, setSearchTerm] = useState("");
+  const setGroupKey = (group: group.Key) => {
+    setSearchTerm("");
+    dispatch(Session.Schematic.setSelectedSymbolGroup({ key, group }));
+  };
+  const isRemoteGroup = z.validate(group.keyZ, groupKey);
   const searchMode = searchTerm.length > 0;
   let symbolList = (
     <StaticSymbolList key={groupKey} groupKey={groupKey} onSelectGroup={setGroupKey} />
   );
-  if (isRemoteGroup)
-    symbolList = <RemoteSymbolList key={groupKey} groupKey={groupKey} />;
-  else if (searchMode)
+  if (searchMode)
     symbolList = (
       <SearchSymbolList searchTerm={searchTerm} onSelectGroup={setGroupKey} />
     );
+  else if (isRemoteGroup)
+    symbolList = <RemoteSymbolList key={groupKey} groupKey={groupKey} />;
   return (
     <ChangeContext value={change}>
       <Flex.Box
@@ -797,7 +802,11 @@ export const Symbols = ({ change }: SymbolsProps): ReactElement => {
             flush
             className={CSS.BE("schematic", "symbols", "search")}
           />
-          <GroupList value={groupKey} onChange={setGroupKey} />
+          <GroupList
+            value={groupKey}
+            onChange={setGroupKey}
+            onReselect={() => setSearchTerm("")}
+          />
           <Actions selectedGroup={groupKey} onSelectGroup={setGroupKey} />
         </Flex.Box>
         {symbolList}

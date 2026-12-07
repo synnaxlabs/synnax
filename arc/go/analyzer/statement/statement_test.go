@@ -774,6 +774,11 @@ var _ = Describe("Statement", func() {
 				"y := [1.5, 2.5]\ny += [1, 2]\nw series f64 := y",
 				"",
 			),
+			Entry(
+				"a series of literals added to a typed series",
+				"y series f32 := [1.5, 2.5]\ny += [1.5, 2]",
+				"",
+			),
 			Entry("a typed write after an integer", "x := 0\nx = 1\nx = v", ""),
 			Entry("a float added after a typed write", "x := 0\nx = v\nx += 1.5", ""),
 			Entry(

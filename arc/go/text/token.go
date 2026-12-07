@@ -97,6 +97,16 @@ func callFollows(tokens []antlr.Token, i int) bool {
 	return ok && next.GetTokenType() == parser.ArcLexerLPAREN
 }
 
+// CalleeAt reports whether a call follows the name that the identifier at i is a
+// segment of, as in `len(x)` or `math.avg(x)`.
+func CalleeAt(tokens []antlr.Token, i int) bool {
+	for i+2 < len(tokens) && tokens[i+1].GetTokenType() == parser.ArcLexerDOT &&
+		tokens[i+2].GetTokenType() == parser.ArcLexerIDENTIFIER {
+		i += 2
+	}
+	return callFollows(tokens, i)
+}
+
 // visible returns the nearest token that the parser reads from i in the direction step,
 // which is 1 or -1, and false when none is there.
 func visible(tokens []antlr.Token, i, step int) (antlr.Token, bool) {

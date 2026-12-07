@@ -311,3 +311,8 @@ class TestEntry:
             {"record": record, "effect": "keep", "choices": []}
         )
         assert bare.notes == []
+
+    def test_note(self) -> None:
+        """Should export the type of the notes of an entry"""
+        notes = sy.impact.Entry.model_fields["notes"].annotation
+        assert notes == list[sy.impact.Note]

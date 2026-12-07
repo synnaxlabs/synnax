@@ -862,12 +862,6 @@ class LayoutClient:
         header.wait_for(state="visible", timeout=5000)
         return header.inner_text().strip()
 
-    # ============================================================
-    # Playwright Wrapper Methods
-    # These methods provide a consistent interface for common Playwright operations,
-    # reducing direct Playwright coupling in client code.
-    # ============================================================
-
     def wait_for_visible(self, locator: Locator) -> None:
         """Wait for a locator to become visible.
 

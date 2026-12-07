@@ -12,6 +12,7 @@ from x.payload.integer import Integer, Unsigned
 from x.payload.types_gen import (
     BooleanScalar,
     EnumEntry,
+    Format,
     GeneratorType,
     JSONType,
     Kind,
@@ -29,6 +30,7 @@ __all__ = [
     "BooleanScalar",
     "EnumEntry",
     "Float",
+    "Format",
     "GeneratorType",
     "Integer",
     "JSONType",

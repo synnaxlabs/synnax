@@ -842,7 +842,7 @@ TEST(ProcessorTest, ResponseLargerThanMaxResponseSizeErrors) {
         auto req = make_request(server->base_url(), path);
         req.max_response_size = 1024;
         const auto [resp, err] = proc.execute(req);
-        ASSERT_OCCURRED_AS(err, errors::CRITICAL_ERROR);
+        ASSERT_OCCURRED_AS(err, errors::TOO_LARGE_ERROR);
         EXPECT_EQ(
             err.data(),
             "response body is larger than the max_response_size of the device"

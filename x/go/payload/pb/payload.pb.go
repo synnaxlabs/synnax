@@ -162,6 +162,112 @@ func (TimeFormat) EnumDescriptor() ([]byte, []int) {
 	return file_x_go_payload_pb_payload_proto_rawDescGZIP(), []int{1}
 }
 
+// JSONType is the JSON type a channel value is serialized as in a payload.
+type JSONType int32
+
+const (
+	JSONType_JSON_TYPE_UNSPECIFIED JSONType = 0
+	JSONType_JSON_TYPE_NUMBER      JSONType = 1
+	JSONType_JSON_TYPE_STRING      JSONType = 2
+	JSONType_JSON_TYPE_BOOLEAN     JSONType = 3
+)
+
+// Enum value maps for JSONType.
+var (
+	JSONType_name = map[int32]string{
+		0: "JSON_TYPE_UNSPECIFIED",
+		1: "JSON_TYPE_NUMBER",
+		2: "JSON_TYPE_STRING",
+		3: "JSON_TYPE_BOOLEAN",
+	}
+	JSONType_value = map[string]int32{
+		"JSON_TYPE_UNSPECIFIED": 0,
+		"JSON_TYPE_NUMBER":      1,
+		"JSON_TYPE_STRING":      2,
+		"JSON_TYPE_BOOLEAN":     3,
+	}
+)
+
+func (x JSONType) Enum() *JSONType {
+	p := new(JSONType)
+	*p = x
+	return p
+}
+
+func (x JSONType) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (JSONType) Descriptor() protoreflect.EnumDescriptor {
+	return file_x_go_payload_pb_payload_proto_enumTypes[2].Descriptor()
+}
+
+func (JSONType) Type() protoreflect.EnumType {
+	return &file_x_go_payload_pb_payload_proto_enumTypes[2]
+}
+
+func (x JSONType) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use JSONType.Descriptor instead.
+func (JSONType) EnumDescriptor() ([]byte, []int) {
+	return file_x_go_payload_pb_payload_proto_rawDescGZIP(), []int{2}
+}
+
+// Format is the encoding of a whole payload.
+type Format int32
+
+const (
+	Format_FORMAT_UNSPECIFIED Format = 0
+	Format_FORMAT_JSON        Format = 1
+	Format_FORMAT_TEXT        Format = 2
+	Format_FORMAT_BINARY      Format = 3
+)
+
+// Enum value maps for Format.
+var (
+	Format_name = map[int32]string{
+		0: "FORMAT_UNSPECIFIED",
+		1: "FORMAT_JSON",
+		2: "FORMAT_TEXT",
+		3: "FORMAT_BINARY",
+	}
+	Format_value = map[string]int32{
+		"FORMAT_UNSPECIFIED": 0,
+		"FORMAT_JSON":        1,
+		"FORMAT_TEXT":        2,
+		"FORMAT_BINARY":      3,
+	}
+)
+
+func (x Format) Enum() *Format {
+	p := new(Format)
+	*p = x
+	return p
+}
+
+func (x Format) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (Format) Descriptor() protoreflect.EnumDescriptor {
+	return file_x_go_payload_pb_payload_proto_enumTypes[3].Descriptor()
+}
+
+func (Format) Type() protoreflect.EnumType {
+	return &file_x_go_payload_pb_payload_proto_enumTypes[3]
+}
+
+func (x Format) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use Format.Descriptor instead.
+func (Format) EnumDescriptor() ([]byte, []int) {
+	return file_x_go_payload_pb_payload_proto_rawDescGZIP(), []int{3}
+}
+
 // StringEntry maps a payload label to a string channel value.
 type StringEntry struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -245,7 +351,17 @@ const file_x_go_payload_pb_payload_proto_rawDesc = "" +
 	"\x14TIME_FORMAT_UNIX_SEC\x10\x02\x12\x17\n" +
 	"\x13TIME_FORMAT_UNIX_MS\x10\x03\x12\x17\n" +
 	"\x13TIME_FORMAT_UNIX_US\x10\x04\x12\x17\n" +
-	"\x13TIME_FORMAT_UNIX_NS\x10\x05B\x96\x01\n" +
+	"\x13TIME_FORMAT_UNIX_NS\x10\x05*h\n" +
+	"\bJSONType\x12\x19\n" +
+	"\x15JSON_TYPE_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10JSON_TYPE_NUMBER\x10\x01\x12\x14\n" +
+	"\x10JSON_TYPE_STRING\x10\x02\x12\x15\n" +
+	"\x11JSON_TYPE_BOOLEAN\x10\x03*U\n" +
+	"\x06Format\x12\x16\n" +
+	"\x12FORMAT_UNSPECIFIED\x10\x00\x12\x0f\n" +
+	"\vFORMAT_JSON\x10\x01\x12\x0f\n" +
+	"\vFORMAT_TEXT\x10\x02\x12\x11\n" +
+	"\rFORMAT_BINARY\x10\x03B\x96\x01\n" +
 	"\x10com.x.payload.pbB\fPayloadProtoP\x01Z\"github.com/synnaxlabs/x/payload/pb\xa2\x02\x03XPP\xaa\x02\fX.Payload.Pb\xca\x02\fX\\Payload\\Pb\xe2\x02\x18X\\Payload\\Pb\\GPBMetadata\xea\x02\x0eX::Payload::Pbb\x06proto3"
 
 var (
@@ -260,12 +376,14 @@ func file_x_go_payload_pb_payload_proto_rawDescGZIP() []byte {
 	return file_x_go_payload_pb_payload_proto_rawDescData
 }
 
-var file_x_go_payload_pb_payload_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
+var file_x_go_payload_pb_payload_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
 var file_x_go_payload_pb_payload_proto_msgTypes = make([]protoimpl.MessageInfo, 1)
 var file_x_go_payload_pb_payload_proto_goTypes = []any{
 	(Kind)(0),           // 0: x.payload.pb.Kind
 	(TimeFormat)(0),     // 1: x.payload.pb.TimeFormat
-	(*StringEntry)(nil), // 2: x.payload.pb.StringEntry
+	(JSONType)(0),       // 2: x.payload.pb.JSONType
+	(Format)(0),         // 3: x.payload.pb.Format
+	(*StringEntry)(nil), // 4: x.payload.pb.StringEntry
 }
 var file_x_go_payload_pb_payload_proto_depIdxs = []int32{
 	0, // [0:0] is the sub-list for method output_type
@@ -285,7 +403,7 @@ func file_x_go_payload_pb_payload_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_x_go_payload_pb_payload_proto_rawDesc), len(file_x_go_payload_pb_payload_proto_rawDesc)),
-			NumEnums:      2,
+			NumEnums:      4,
 			NumMessages:   1,
 			NumExtensions: 0,
 			NumServices:   0,

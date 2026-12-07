@@ -146,11 +146,14 @@ std::pair<std::unique_ptr<Outbox>, x::errors::Error> Outbox::open(Config cfg) {
     for (const auto &path: stale)
         if (std::filesystem::remove(path, ec); ec)
             return {nullptr, fs_error("failed to remove " + path.string(), ec)};
-    const auto [saved, offset_err] = journal::read_offset(
+    auto [offset_file, offset_err] = journal::OffsetFile::open(
         outbox->cfg.dir / OFFSET_FILE,
-        OFFSET_MAGIC
+        OFFSET_MAGIC,
+        outbox->cfg.on_create
     );
     if (offset_err) return {nullptr, offset_err};
+    outbox->offset_file = std::move(offset_file);
+    const auto saved = outbox->offset_file->offset();
     outbox->saved = saved;
     const auto offset = saved.value_or(journal::Offset{});
     // New segments go after the saved offset, which outlives its sent segments.
@@ -661,15 +664,8 @@ bool Outbox::close_segments(const std::vector<Segment> &segments) {
     return !segments.empty();
 }
 
-x::errors::Error Outbox::save(const journal::Offset &offset) const {
-    return this->cfg.on_save(
-        journal::commit_offset(
-            this->cfg.dir / OFFSET_FILE,
-            OFFSET_MAGIC,
-            offset,
-            this->cfg.on_create
-        )
-    );
+x::errors::Error Outbox::save(const journal::Offset &offset) {
+    return this->cfg.on_save(this->offset_file->commit(offset));
 }
 
 void Outbox::compact() {

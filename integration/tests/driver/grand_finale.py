@@ -172,8 +172,6 @@ class GrandFinale(SimulatorCase):
             ]
         )
 
-    # ── Run ──────────────────────────────────────────────────────────
-
     def run(self) -> None:
         self.log(
             f"Grand Finale: {len(self.read_tasks)} read + "
@@ -242,8 +240,6 @@ class GrandFinale(SimulatorCase):
             )
             self.log(f"  {task.name}: {counts[0]} samples")
 
-    # ── Helpers ──────────────────────────────────────────────────────
-
     @staticmethod
     def _read_channel_keys(task: ReadTask) -> list[int]:
         return [ch.channel for ch in task.config.channels]
@@ -253,8 +249,6 @@ class GrandFinale(SimulatorCase):
         if isinstance(task, modbus.WriteTask):
             return [ch.channel for ch in task.config.channels]
         return [ch.cmd_channel for ch in task.config.channels]
-
-    # ── Teardown ─────────────────────────────────────────────────────
 
     def teardown(self) -> None:
         for task in self.all_tasks:
