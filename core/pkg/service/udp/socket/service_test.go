@@ -469,6 +469,25 @@ var _ = Describe("Channels", func() {
 		Expect(retrieve(ctx, s.Key).Reads).To(Equal(reads))
 	})
 
+	DescribeTable("Should refuse a set into one entry",
+		func(ctx SpecContext, path []string) {
+			s := createWithChannels(ctx)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Apply(ctx, s.Key, socket.NewSetAction(
+					socket.SetPayload{Path: path, Value: ch[2]},
+				))
+			})).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("the value takes only a whole set")),
+			))
+			got := retrieve(ctx, s.Key)
+			Expect(got.Reads).To(Equal(s.Reads))
+			Expect(got.Writes).To(Equal(s.Writes))
+		},
+		Entry("of the reads", []string{"reads", "entry#message", "index"}),
+		Entry("of the writes", []string{"writes", "target#cmd", "channel"}),
+	)
+
 	It("Should replace the writes as one set", func(ctx SpecContext) {
 		s := createWithChannels(ctx)
 		writes := map[string]socket.WriteChannel{"target#other": {Channel: ch[2]}}
