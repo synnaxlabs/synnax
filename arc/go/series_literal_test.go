@@ -104,6 +104,11 @@ var _ = Describe("Typed series literals", func() {
 		),
 		Entry("second element", "y series f32 := [1, 2.5]\nreturn y[1]", float32(2.5)),
 		Entry(
+			"right operand of a new value",
+			"y series f32 := [1.5, 2.5]\nz := y + [1.0, 2.0]\nreturn z[1]",
+			float32(4.5),
+		),
+		Entry(
 			"left operand",
 			"y series f32 := [1.5]\nz := [1.5] + y\nreturn z[0]",
 			float32(3),

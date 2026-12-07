@@ -177,8 +177,8 @@ func peak() f64 {
   `type mismatch: bool is not compatible with numeric`.
 - `w series f64 := e` with an untyped empty `e` fails. Give the literal its type:
   `e series f64 := []`.
-- Put a series literal in a variable before you use it in an operation.
-  `data + [1.0, 2.0]` fails with `series literal requires series type hint`.
+- A series literal in an operation takes its element type from the other series:
+  `data + [1.0, 2.0]` and `data += [v]` work.
 - A slice is a series. `sub := data[1:3]` gives `series f64`, and `x f64 := data[1:3]`
   fails with `type mismatch: cannot assign series f64 to 'x' (type f64)`.
 - A slice is a copy. A write to `sub` does not change `data`.
