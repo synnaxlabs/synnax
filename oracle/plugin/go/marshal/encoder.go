@@ -607,13 +607,8 @@ func typeIsRecursive(typ resolution.Type, table *resolution.Table) bool {
 	return false
 }
 
-// buildUnionCodec generates the EncodeOrc/DecodeOrc bodies for a discriminated union
-// wrapper. The encoding is fully binary: a length-prefixed discriminator string
-// followed by the active variant's base and payload structs encoded positionally
-// through their own codecs. The discriminator string keeps stored bytes stable under
-// variant addition and reordering; variant field changes version through frozen codecs
-// like any struct change. indentLines shifts builder-emitted method-body statements one
-// tab deeper so they sit inside a union codec's switch case.
+// indentLines shifts builder-emitted method-body statements one tab deeper so they sit
+// inside a union codec's switch case.
 func indentLines(lines []string) []string {
 	out := make([]string, 0, len(lines))
 	for _, l := range lines {
@@ -624,6 +619,12 @@ func indentLines(lines []string) []string {
 	return out
 }
 
+// buildUnionCodec generates the EncodeOrc/DecodeOrc bodies for a discriminated union
+// wrapper. The encoding is fully binary: a length-prefixed discriminator string
+// followed by the active variant's base and payload structs encoded positionally
+// through their own codecs. The discriminator string keeps stored bytes stable under
+// variant addition and reordering; variant field changes version through frozen codecs
+// like any struct change.
 func buildUnionCodec(
 	entry resolution.Type,
 	form resolution.UnionForm,

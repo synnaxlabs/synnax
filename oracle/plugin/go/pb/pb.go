@@ -1704,7 +1704,6 @@ func (p *Plugin) generateStructConversion(
 	return forward, backward, "", true
 }
 
-// addInstance adds the translators of inst to the file once.
 // instanceGoType returns the Go type of a generic use, such as filter.Set[uuid.UUID].
 func (p *Plugin) instanceGoType(inst instance.Instance, data *templateData) string {
 	return lo.Must(typemap.GoTypeRefName(
@@ -1714,6 +1713,7 @@ func (p *Plugin) instanceGoType(inst instance.Instance, data *templateData) stri
 	))
 }
 
+// addInstance adds the translators of inst to the file once.
 func (p *Plugin) addInstance(inst instance.Instance, data *templateData) {
 	if data.instances.Contains(inst.Name) {
 		return
