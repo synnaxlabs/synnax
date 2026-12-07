@@ -14,6 +14,8 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -33,6 +35,7 @@
 #include "arc/cpp/runtime/loop/loop.h"
 #include "arc/cpp/runtime/runtime.h"
 #include "arc/cpp/runtime/state/state.h"
+#include "driver/arc/blocked.h"
 #include "driver/arc/program/program.h"
 #include "driver/arc/ranges/ranges.h"
 #include "driver/arc/status/status.h"
@@ -169,6 +172,9 @@ class Task final : public task::Task {
     /// running one takes no core.
     std::shared_ptr<x::thread::rt::Handle> rt_handle;
     std::unique_ptr<pipeline::Acquisition> acquisition;
+    /// @brief the write channels that other writers control, or null when the Driver
+    /// has no control state.
+    std::unique_ptr<blocked::Tracker> blocked;
     std::unique_ptr<pipeline::Control> control;
     /// @brief guards state, opening, and pending_starts, which the command, pipeline,
     /// and runtime threads all touch.
@@ -181,18 +187,20 @@ class Task final : public task::Task {
     /// @brief the active top-level scopes of the program, or nullopt before its first
     /// cycle in this run. Requires state_mu.
     std::optional<synnax::arc::task::StatusData> scopes;
-    /// @brief guards pending_scopes and scopes_closed.
-    std::mutex scopes_mu;
-    /// @brief wakes scopes_thread when scopes wait or the task closes.
-    std::condition_variable scopes_cv;
-    /// @brief the latest scopes that the runtime reported, until scopes_thread takes
+    /// @brief guards pending_scopes, pending_blocked, and status_closed.
+    std::mutex status_mu;
+    /// @brief wakes status_thread when a status waits or the task closes.
+    std::condition_variable status_cv;
+    /// @brief the latest scopes that the runtime reported, until status_thread takes
     /// them.
     std::optional<synnax::arc::task::StatusData> pending_scopes;
-    /// @brief true once the task closes, which ends scopes_thread.
-    bool scopes_closed = false;
-    /// @brief shows the scopes that the runtime reports, so the runtime thread never
-    /// waits on a status lock.
-    std::thread scopes_thread;
+    /// @brief the latest warning for blocked writes, until status_thread takes it.
+    std::optional<common::Warning> pending_blocked;
+    /// @brief true once the task closes, which ends status_thread.
+    bool status_closed = false;
+    /// @brief shows the scopes and blocked writes that other threads report, so those
+    /// threads never wait on a status write.
+    std::thread status_thread;
     /// @brief serializes start and stop commands with the stop of an exit call.
     std::mutex lifecycle_mu;
     /// @brief the exit that the program of the current run asks for. Only the runtime
@@ -233,29 +241,42 @@ class Task final : public task::Task {
         );
     }
 
-    /// @brief hands the active paths of the program to scopes_thread. Runs on the
+    /// @brief hands the active paths of the program to status_thread. Runs on the
     /// runtime thread, and never blocks on a status write.
     void set_scopes(const std::vector<::arc::runtime::scheduler::Path> &paths) {
         synnax::arc::task::StatusData data;
         for (const auto &p: paths)
             data.scopes.push_back({.path = p});
         {
-            std::lock_guard lock(this->scopes_mu);
+            std::lock_guard lock(this->status_mu);
             this->pending_scopes = std::move(data);
         }
-        this->scopes_cv.notify_one();
+        this->status_cv.notify_one();
     }
 
-    /// @brief shows each pending set of scopes until the task closes.
-    void run_scopes() {
-        std::unique_lock lock(this->scopes_mu);
+    /// @brief hands the warning for blocked writes to status_thread. Never blocks on a
+    /// status write.
+    void set_blocked(common::Warning warning) {
+        {
+            std::lock_guard lock(this->status_mu);
+            this->pending_blocked = std::move(warning);
+        }
+        this->status_cv.notify_one();
+    }
+
+    /// @brief shows each pending status until the task closes.
+    void run_status() {
+        std::unique_lock lock(this->status_mu);
         while (true) {
-            this->scopes_cv.wait(lock, [this] {
-                return this->scopes_closed || this->pending_scopes.has_value();
+            this->status_cv.wait(lock, [this] {
+                return this->status_closed || this->pending_scopes.has_value() ||
+                       this->pending_blocked.has_value();
             });
-            if (this->scopes_closed) return;
+            if (this->status_closed) return;
             auto data = std::exchange(this->pending_scopes, std::nullopt);
+            auto blocked = std::exchange(this->pending_blocked, std::nullopt);
             lock.unlock();
+            if (blocked.has_value()) this->state.set_background_warning(*blocked);
             if (data.has_value()) {
                 std::lock_guard state_lock(this->state_mu);
                 this->scopes = std::move(*data);
@@ -292,7 +313,14 @@ class Task final : public task::Task {
                     authorities.keys.push_back(*c.channel_key);
                 authorities.authorities.push_back(c.authority);
             }
+            if (this->task.blocked != nullptr && !authorities.empty() &&
+                !authorities.validate())
+                this->task.blocked->set_authorities(authorities);
             return x::errors::NIL;
+        }
+
+        void writer_opened() override {
+            if (this->task.blocked != nullptr) this->task.blocked->start();
         }
 
         void stopped_with_err(const x::errors::Error &err) override {
@@ -416,6 +444,8 @@ class Task final : public task::Task {
 
     /// @brief stops the pipelines and the runtime, and clears the state of the run.
     bool halt() {
+        // The writer releases control as it stops, and a stopped task must not warn.
+        if (this->blocked != nullptr) this->blocked->stop();
         auto control_stopped = true;
         if (this->control) control_stopped = this->control->stop();
         this->runtime->close_outputs();
@@ -430,7 +460,7 @@ class Task final : public task::Task {
         this->pending_starts.clear();
         this->opening = false;
         {
-            std::lock_guard scopes_lock(this->scopes_mu);
+            std::lock_guard status_lock(this->status_mu);
             this->pending_scopes.reset();
         }
         this->scopes.reset();
@@ -546,8 +576,8 @@ public:
         if (err) return {nullptr, err};
 
         task->runtime = std::move(rt);
-        task->scopes_thread = std::thread([task_ptr = task.get()] {
-            task_ptr->run_scopes();
+        task->status_thread = std::thread([task_ptr = task.get()] {
+            task_ptr->run_status();
         });
 
         if (!writer_factory)
@@ -557,22 +587,47 @@ public:
                 ctx,
                 {task_meta.name, task_meta.name}
             );
+        const x::control::Subject subject{
+            .key = task_meta.key.to_string(),
+            .name = task_meta.name,
+        };
         if (!task->runtime->write_channels.empty()) {
-            auto source = std::make_unique<Source>(*task);
             auto initial_authorities = ::arc::runtime::build_authorities(
                 cfg.program.authorities,
                 task->runtime->write_channels
             );
+            if (const auto states = ctx->control_states(); states != nullptr) {
+                auto [channels, ch_err] = ctx->client->channels.retrieve(
+                    task->runtime->write_channels
+                );
+                if (ch_err) return {nullptr, ch_err};
+                std::unordered_map<synnax::channel::Key, std::string> names;
+                std::unordered_set<synnax::channel::Key> shared;
+                for (const auto &ch: channels) {
+                    names[ch.key] = ch.name;
+                    if (ch.is_virtual ||
+                        ch.concurrency == x::control::Concurrency::Shared)
+                        shared.insert(ch.key);
+                }
+                task->blocked = std::make_unique<blocked::Tracker>(
+                    states,
+                    subject,
+                    task->runtime->write_channels,
+                    initial_authorities,
+                    std::move(shared),
+                    [task_ptr = task.get(),
+                     names = std::move(names)](const std::vector<blocked::State> &b) {
+                        task_ptr->set_blocked(blocked::warning(b, names));
+                    }
+                );
+            }
+            auto source = std::make_unique<Source>(*task);
             task->acquisition = std::make_unique<pipeline::Acquisition>(
                 writer_factory,
                 synnax::framer::WriterConfig{
                     .channels = task->runtime->write_channels,
                     .authorities = std::move(initial_authorities),
-                    .subject =
-                        x::control::Subject{
-                            .key = task_meta.key.to_string(),
-                            .name = task_meta.name,
-                        },
+                    .subject = subject,
                     .mode = common::data_saving_writer_mode(cfg.data_saving_disabled),
                 },
                 std::move(source),
@@ -672,12 +727,14 @@ public:
     [[nodiscard]] std::string name() const override { return "Arc Runtime Task"; }
 
     ~Task() override {
+        // A control change calls into the task through the tracker.
+        if (this->blocked != nullptr) this->blocked->close();
         {
-            std::lock_guard lock(this->scopes_mu);
-            this->scopes_closed = true;
+            std::lock_guard lock(this->status_mu);
+            this->status_closed = true;
         }
-        this->scopes_cv.notify_one();
-        if (this->scopes_thread.joinable()) this->scopes_thread.join();
+        this->status_cv.notify_one();
+        if (this->status_thread.joinable()) this->status_thread.join();
         {
             std::lock_guard lock(this->state_mu);
             this->exiting = false;

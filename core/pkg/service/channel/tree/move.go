@@ -211,7 +211,7 @@ func (s *Service) planMove(
 	for _, k := range keys {
 		moves[k] = to
 	}
-	h, err := s.planHeals(ctx, snap, moves, &chosen, visible)
+	h, err := s.planHeals(ctx, snap, moves, nil, &chosen, visible)
 	if err != nil {
 		return impact.Plan{}, healing{}, err
 	}
@@ -238,16 +238,18 @@ type healing struct {
 }
 
 // planHeals returns the heals that moving each channel of moves to the folder that it
-// maps to makes, as snap sees them, with their entries. A holder's entry takes the pick
-// of chosen, or offers no choice when chosen is nil.
+// maps to, and renaming each channel of renames to the name that it maps to, make, as
+// snap sees them, with their entries. A holder's entry takes the pick of chosen, or
+// offers no choice when chosen is nil.
 func (s *Service) planHeals(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	moves map[channel.Key]*group.Key,
+	renames map[channel.Key]string,
 	chosen *impact.Picks,
 	visible func(resource.ID) bool,
 ) (healing, error) {
-	heals, err := s.cfg.Channel.Heals(ctx, snap, moves)
+	heals, err := s.cfg.Channel.Heals(ctx, snap, moves, renames)
 	if err != nil || len(heals) == 0 {
 		return healing{}, err
 	}

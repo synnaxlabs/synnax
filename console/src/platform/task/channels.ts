@@ -457,6 +457,12 @@ export interface CommandChannelSpec {
    * channel can.
    */
   dataTypes?: string[];
+  /**
+   * The channels that the device stores for entries that no target has. With no channel
+   * that suits, the target keeps the one that has name and suits, unless an earlier
+   * target keeps it.
+   */
+  former?: channel.Key[];
 }
 
 /**
@@ -470,15 +476,21 @@ export type CommandChannelPlan =
 const planCommandChannel = (
   planner: Planner,
   write: Record<string, channel.Key>,
-  { propertiesKey, channel: current, name, dataTypes }: CommandChannelSpec,
+  { propertiesKey, channel: current, name, dataTypes, former = [] }: CommandChannelSpec,
+  kept: ReadonlySet<channel.Key>,
 ): CommandChannelPlan => {
   const suits = (ch: channel.Channel) =>
     dataTypes == null || dataTypes.includes(ch.dataType.toString());
   const ch = planner.retrieve(current);
   const stored = planner.retrieve(write[propertiesKey]);
+  const formers = former
+    .filter((key) => !kept.has(key))
+    .map((key) => planner.retrieve(key));
   planner.readNames([name]);
   if (ch != null && suits(ch)) return { keeps: current };
   if (stored != null && suits(stored)) return { keeps: stored.key };
+  const reused = formers.find((c) => c?.name === name && suits(c));
+  if (reused != null) return { keeps: reused.key };
   const holder = [ch, stored].find((c) => c?.name === name);
   const moves =
     holder == null ? undefined : { channel: holder, name: planner.move(holder) };
@@ -492,7 +504,7 @@ export const newCommandChannelName = (
 
 /**
  * Plans the command channels of the write targets of a task, in deploy order, as
- * configureCommandChannel gives them. Changes nothing.
+ * configureCommandChannels gives them. Changes nothing.
  *
  * @returns the plan of the first target of each properties key, by that key. A later
  * target of the key with no channel gets the same channel.
@@ -503,30 +515,25 @@ export const planCommandChannels = (
   specs: CommandChannelSpec[],
 ): Map<string, CommandChannelPlan> => {
   const plans = new Map<string, CommandChannelPlan>();
+  const kept = new Set<channel.Key>();
   for (const spec of specs) {
     // Deploying stores the channel of the first target, so a later one adopts it.
     if (plans.has(spec.propertiesKey)) continue;
-    plans.set(spec.propertiesKey, planCommandChannel(planner, write, spec));
+    const plan = planCommandChannel(planner, write, spec, kept);
+    if ("keeps" in plan) kept.add(plan.keeps);
+    plans.set(spec.propertiesKey, plan);
   }
   return plans;
 };
 
-/**
- * Gives a write target a command channel: the one it has, the one the device stores for
- * its key, or a new one. A replaced channel that holds the name of the new one moves to
- * a numbered name first. Another channel that holds it gives the new one the first free
- * number, such as `_2`.
- *
- * @param write - The write properties of the device. Updated in place.
- * @returns the command channel.
- */
-export const configureCommandChannel = async (
+const configure = async (
   client: Client,
   write: Record<string, channel.Key>,
   spec: CommandChannelSpec,
+  kept: ReadonlySet<channel.Key>,
 ): Promise<channel.Key> => {
   const plan = await planChannels(client, (planner) =>
-    planCommandChannel(planner, write, spec),
+    planCommandChannel(planner, write, spec, kept),
   );
   if ("keeps" in plan) {
     write[spec.propertiesKey] = plan.keeps;
@@ -543,4 +550,41 @@ export const configureCommandChannel = async (
   const cmdCh = await createChannelWithIndex(client, plan.creates, spec.dataType);
   write[spec.propertiesKey] = cmdCh.key;
   return cmdCh.key;
+};
+
+/**
+ * Gives a write target a command channel: the one it has, the one the device stores for
+ * its key, the former channel that has the name of a new one, or a new one. A replaced
+ * channel that holds the name of the new one moves to a numbered name first. Another
+ * channel that holds it gives the new one the first free number, such as `_2`.
+ *
+ * @param write - The write properties of the device. Updated in place.
+ * @returns the command channel.
+ */
+export const configureCommandChannel = async (
+  client: Client,
+  write: Record<string, channel.Key>,
+  spec: CommandChannelSpec,
+): Promise<channel.Key> => await configure(client, write, spec, new Set());
+
+/**
+ * Gives each write target a command channel, in order, as configureCommandChannel does.
+ * A former channel that an earlier target keeps is not free for a later one.
+ *
+ * @param write - The write properties of the device. Updated in place.
+ * @returns the command channel of each target.
+ */
+export const configureCommandChannels = async (
+  client: Client,
+  write: Record<string, channel.Key>,
+  specs: CommandChannelSpec[],
+): Promise<channel.Key[]> => {
+  const kept = new Set<channel.Key>();
+  const keys: channel.Key[] = [];
+  for (const spec of specs) {
+    const key = await configure(client, write, spec, kept);
+    kept.add(key);
+    keys.push(key);
+  }
+  return keys;
 };

@@ -207,6 +207,8 @@ class DocumentStore<
   private readonly edits: Edit[] = [];
   private batched: actions.Transaction<patch.Action> | null = null;
   private readonly inFlight = new Set<Promise<boolean>>();
+  /** The echo waits of the transactions that the store committed. */
+  private readonly unsettled = new Set<Promise<void>>();
   /** Settles once the last send has waited for beforeSend. */
   private waited: Promise<unknown> = Promise.resolve();
 
@@ -334,6 +336,14 @@ class DocumentStore<
     const held = this.edits.length > 0;
     const sent = await Promise.all(sends);
     return !held && sent.every(Boolean);
+  }
+
+  /**
+   * Resolves once the Core echoed each edit that the store sent. See
+   * {@link actions.Transaction.settled} for when it resolves without an echo.
+   */
+  async settled(): Promise<void> {
+    await Promise.all(this.unsettled);
   }
 
   /**
@@ -522,11 +532,14 @@ class DocumentStore<
     }
     try {
       await tx.commit();
-      return true;
     } catch (e) {
       this.params.onError(e);
       return false;
     }
+    const settled = tx.settled();
+    this.unsettled.add(settled);
+    void settled.then(() => this.unsettled.delete(settled));
+    return true;
   }
 }
 
@@ -579,6 +592,14 @@ export interface UseDocumentFormReturn<Schema extends z.ZodType> {
    * @returns false when a field holds a value that fails its schema, or a send failed.
    */
   flush: () => Promise<boolean>;
+  /**
+   * Resolves once the Core echoed each edit that the form sent, and the cache applied
+   * each change that came with those echoes, to any document. It does not wait for an
+   * edit that another form holds. It resolves without an echo, so the cache can miss
+   * those changes, when the change stream goes down, when the epoch changes, or when
+   * the echo is 10 seconds late.
+   */
+  settled: () => Promise<void>;
   /**
    * @returns the values without each edit the form holds because a value fails its
    * schema, so a copy of them saves.
@@ -670,8 +691,9 @@ export const createDocumentForm = <
     useEffect(() => () => store.close(), [store]);
     const form = Form.use<Schema>({ store, schema, mode, onHasTouched });
     const flush = async (): Promise<boolean> => await store.flush();
+    const settled = async (): Promise<void> => await store.settled();
     const savable = (): z.infer<Schema> => store.savable();
-    return { form, flush, savable };
+    return { form, flush, settled, savable };
   };
   return useDocumentForm;
 };

@@ -124,8 +124,9 @@ jobs:
               --prebuilt --archive=tgz --prod 2>&1 | tee "$log"; then
               exit 0
             fi
-            # Only a dropped connection gets a retry.
-            grep -q "fetch failed" "$log" && [ "$attempt" -lt 3 ] || exit 1
-            echo "Deploy attempt $attempt lost its connection"
+            # Only a dropped connection or a Vercel fault gets a retry.
+            grep -qE "fetch failed|Unexpected error. Please try again later" "$log" &&
+              [ "$attempt" -lt 3 ] || exit 1
+            echo "Deploy attempt $attempt failed with a transient error"
             sleep 10
           done

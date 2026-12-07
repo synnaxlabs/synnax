@@ -10,6 +10,7 @@
 export * from "@/feature/http/device/commands";
 export * from "@/feature/http/device/network";
 export * from "@/feature/http/device/queries";
+export * from "@/feature/http/device/sample";
 export * from "@/feature/http/device/scan";
 export * from "@/feature/http/device/Select";
 export * from "@/feature/http/device/types";

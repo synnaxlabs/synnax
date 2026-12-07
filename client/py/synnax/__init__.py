@@ -37,6 +37,7 @@ __lazy_modules__ = [
     "synnax.task",
     "synnax.telem",
     "synnax.timing",
+    "synnax.transport",
     "synnax.user",
     "synnax.view",
     "x",
@@ -166,6 +167,7 @@ from synnax.telem import (
     elapsed_seconds,
 )
 from synnax.timing import Loop, Timer, poll, sleep
+from synnax.transport import PostQuantumTLSWarning
 from synnax.user import User
 from synnax.version import VERSION
 from synnax.view import View
@@ -233,6 +235,7 @@ __all__ = [
     "PathError",
     "Policy",
     "Position",
+    "PostQuantumTLSWarning",
     "Project",
     "QueryError",
     "Rack",

@@ -41,8 +41,6 @@ const (
 	// sampleWindows is the most windows, spread back in time, that a sample reads from
 	// one partition.
 	sampleWindows = 3
-	// samplePayloadLimit is the most bytes of a record value that a sample returns.
-	samplePayloadLimit = 16 << 10
 	// sampleByteLimit is the most bytes of record keys, values, and headers that a
 	// sample holds while it reads.
 	sampleByteLimit = 16 << 20
@@ -690,15 +688,11 @@ func shapeTopic(t *sampledTopic, rs []*kgo.Record) []sampledRecord {
 		sampled[j] = rec
 		docs[j] = xjson.Document{Source: rec.Key, Data: r.Value, Time: rec.Time}
 	}
-	var isJSON []bool
-	t.Shapes, isJSON = xjson.Infer(docs)
-	for j, r := range rs {
-		s := &sampled[j]
-		s.Format = payload.FormatJSON
-		if !isJSON[j] {
-			s.Format = formatOf(r.Value)
-		}
-		s.Payload, s.Truncated = driver.Display(r.Value, s.Format, samplePayloadLimit)
+	var samples []driver.Sample
+	t.Shapes, samples = driver.Infer(docs, formatOf)
+	for j, s := range samples {
+		sampled[j].Format, sampled[j].Payload, sampled[j].Truncated = s.Format,
+			s.Payload, s.Truncated
 	}
 	return sampled
 }

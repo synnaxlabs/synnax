@@ -119,11 +119,15 @@ func writesOf(cfg *WriteConfig) []write.Write {
 	var writes []write.Write
 	for i, t := range cfg.Targets {
 		if !t.Disabled {
-			writes = append(writes, write.Write{
+			w := write.Write{
 				Path:    []string{"targets", strconv.Itoa(i)},
 				ICD:     t.ICD,
 				Message: t.Message,
-			})
+			}
+			if t.Topic != "" {
+				w.Name = "target " + t.Topic
+			}
+			writes = append(writes, w)
 		}
 	}
 	return writes
