@@ -242,7 +242,7 @@ def load_env_options(env: Mapping[str, str]) -> PartialOptions:
     :param env: The environment variables, such as os.environ.
     :returns: The options that the variables set.
     :raises ValidationError: If SYNNAX_PORT, SYNNAX_CLIENT_INSECURE, or SYNNAX_SECURE is
-        not valid.
+        not valid, or if SYNNAX_CA_CERT is set and the variables turn TLS off.
     """
     opts = PartialOptions()
     if host := _env(env, "SYNNAX_HOST"):
@@ -259,13 +259,19 @@ def load_env_options(env: Mapping[str, str]) -> PartialOptions:
                 f"SYNNAX_PORT must be a port from 1 to 65535, not {raw_port!r}"
             )
         opts["port"] = port
+    tls_fix = ""
     if (insecure := _env_bool(env, "SYNNAX_CLIENT_INSECURE")) is not None:
         opts["insecure"] = insecure
+        tls_fix = "leave SYNNAX_CLIENT_INSECURE out or set it to false"
     # The Core reads SYNNAX_ variables as its own flags, so in a shared shell the old
     # name can hold a value meant for the Core.
     elif (secure := _env_bool(env, "SYNNAX_SECURE")) is not None:
         opts["secure"] = secure
+        insecure = not secure
+        tls_fix = "leave SYNNAX_SECURE out or set it to true"
     if ca_cert := _env(env, "SYNNAX_CA_CERT"):
+        if insecure:
+            raise ValidationError(f"SYNNAX_CA_CERT requires TLS; {tls_fix}")
         opts["ca_cert"] = os.path.expanduser(ca_cert)
     return opts
 
