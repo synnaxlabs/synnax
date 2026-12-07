@@ -4953,3 +4953,63 @@ var _ = Describe("Writer on each layout", func() {
 		Entry("the clock on the pointer log", true, cesium.WithPointerLog()),
 	)
 })
+
+var _ = Describe("Writer commit over another writer's commit", func() {
+	DescribeTable(
+		"Should leave a commit that another writer's commit stored",
+		func(ctx SpecContext, opts ...cesium.Option) {
+			db := mustOpenDBOnFS(ctx, fs.NewMem(), opts...)
+			idx, data := GenerateChannelKey(), GenerateChannelKey()
+			Expect(db.CreateChannel(
+				ctx,
+				cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: data, Index: idx, DataType: telem.Int64T},
+			)).To(Succeed())
+			keys := []cesium.ChannelKey{idx, data}
+			frame := func(s telem.TimeStamp) cesium.Frame {
+				return telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(s),
+					telem.NewSeriesV(int64(s)),
+				})
+			}
+			open := func(start telem.TimeStamp) *cesium.Writer {
+				GinkgoHelper()
+				return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Clock:    idx,
+					Start:    start * telem.SecondTS,
+				}))
+			}
+			w1 := open(10)
+			mustWrite(ctx, w1, frame(10))
+			w2 := open(20)
+			mustWrite(ctx, w2, frame(20))
+			Expect(mustCommit(ctx, w2)).To(Equal(20*telem.SecondTS + 1))
+			mustWrite(ctx, w2, frame(21))
+			Expect(mustCommit(ctx, w1)).To(Equal(10*telem.SecondTS + 1))
+			Expect(mustCommit(ctx, w2)).To(Equal(21*telem.SecondTS + 1))
+			Expect(w1.Close()).To(Succeed())
+			Expect(w2.Close()).To(Succeed())
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
+			var stamps []telem.TimeStamp
+			for _, s := range fr.Get(idx).Series {
+				stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+			}
+			var values []int64
+			for _, s := range fr.Get(data).Series {
+				values = append(values, s.Unmarshal[int64]()...)
+			}
+			Expect(stamps).To(Equal([]telem.TimeStamp{
+				10 * telem.SecondTS,
+				20 * telem.SecondTS,
+				21 * telem.SecondTS,
+			}))
+			Expect(values).To(Equal([]int64{10, 20, 21}))
+		},
+		Entry("when the shared domain's last commit reaches the end"),
+		Entry(
+			"when the shared domain rolled over to a file that starts after the end",
+			cesium.WithFileSizeCap(8*telem.Byte),
+		),
+	)
+})

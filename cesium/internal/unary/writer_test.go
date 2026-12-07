@@ -87,15 +87,14 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							MustSucceed2(
 								w.WriteUnless(telem.NewSeriesSecondsTSV(10, 11), nil),
 							)
-							Expect(
-								w.CommitWithEndUnless(
-									ctx,
-									11*telem.SecondTS+1,
-									nil,
-									skip,
-								),
-							).
-								To(BeTrue())
+							left, skipped := MustSucceed2(w.CommitHeldUnless(
+								ctx,
+								11*telem.SecondTS+1,
+								nil,
+								skip,
+							))
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeTrue())
 							Expect(w.Close()).To(Succeed())
 							Expect(
 								MustSucceed(hasDataFor(ctx, db, telem.TimeRangeMax)),
@@ -683,9 +682,11 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							MustSucceed2(
 								w.WriteUnless(telem.NewSeriesSecondsTSV(1), nil),
 							)
-							Expect(
-								w.CommitWithEndUnless(ctx, 10*telem.SecondTS, nil, nil),
-							).To(BeFalse())
+							left, skipped := MustSucceed2(
+								w.CommitHeldUnless(ctx, 10*telem.SecondTS, nil, nil),
+							)
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeFalse())
 							Expect(w.Close()).To(Succeed())
 							Expect(live.Close()).To(Succeed())
 						},
@@ -698,9 +699,11 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							MustSucceed2(
 								w.WriteUnless(telem.NewSeriesSecondsTSV(1), nil),
 							)
-							Expect(
-								w.CommitWithEndUnless(ctx, 2*telem.SecondTS, &g, nil),
-							).To(BeFalse())
+							left, skipped := MustSucceed2(
+								w.CommitHeldUnless(ctx, 2*telem.SecondTS, &g, nil),
+							)
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeFalse())
 							it := DeferClose(MustSucceed(db.OpenIterator(
 								unary.IterRange(telem.TimeRangeMax),
 							)))

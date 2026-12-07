@@ -272,9 +272,10 @@ func (w *idxWriter) landed() {
 }
 
 // Commit commits every channel of the group except the channels for which skip returns
-// true. It returns true when it skipped a channel and the group had samples to commit.
-// The first commit after a write that skipped a channel commits nothing and returns the
-// end of the last commit.
+// true. It leaves a channel whose shared domain already holds the end of the commit,
+// since another holder's commit stored its samples. It returns true when it skipped a
+// channel and the group had samples to commit. The first commit after a write that
+// skipped a channel commits nothing and returns the end of the last commit.
 func (w *idxWriter) Commit(
 	ctx context.Context,
 	skip func(ChannelKey) bool,
@@ -315,7 +316,7 @@ func (w *idxWriter) Commit(
 	indexSkipped := false
 	if w.writingToIdx {
 		idxW := w.internal[w.idx.ch.Key]
-		if indexSkipped, err = idxW.CommitWithEndUnless(
+		if _, indexSkipped, err = idxW.CommitHeldUnless(
 			ctx,
 			end.Lower,
 			&w.group,
@@ -384,8 +385,9 @@ func (w *idxWriter) commitPendingData(
 }
 
 // commitData commits every data channel of the group with end, except the channels for
-// which skip returns true, and returns true when it skipped one. Every channel shares
-// the same end, so their errors repeat. It returns the first.
+// which skip returns true, and returns true when it skipped one. It leaves a channel
+// whose shared domain already holds end, as Commit does. Every channel shares the same
+// end, so their errors repeat. It returns the first.
 func (w *idxWriter) commitData(
 	ctx context.Context,
 	end telem.TimeStamp,
@@ -395,7 +397,7 @@ func (w *idxWriter) commitData(
 		if key == w.idx.ch.Key {
 			continue
 		}
-		keySkipped, cErr := chW.CommitWithEndUnless(ctx, end, &w.group, skip)
+		_, keySkipped, cErr := chW.CommitHeldUnless(ctx, end, &w.group, skip)
 		skipped = skipped || keySkipped
 		if err == nil {
 			err = cErr

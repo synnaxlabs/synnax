@@ -1769,12 +1769,14 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 									align,
 									nil,
 								))
-								Expect(dw.CommitWithEndUnless(
+								left, skipped := MustSucceed2(dw.CommitHeldUnless(
 									ctx,
 									12*telem.SecondTS+1,
 									nil,
 									nil,
-								)).To(BeFalse())
+								))
+								Expect(left).To(BeFalse())
+								Expect(skipped).To(BeFalse())
 								Expect(dw.Close()).To(Succeed())
 								iter := MustSucceed(
 									db.OpenIterator(unary.IteratorConfig{

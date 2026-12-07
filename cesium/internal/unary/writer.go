@@ -441,32 +441,15 @@ func (w *Writer) Commit(ctx context.Context) (telem.TimeStamp, error) {
 	return ts, nil
 }
 
-// CommitWithEndUnless commits the written series with end as the end of the domain,
-// unless skip returns true for the channel. When g is not nil, readers see the commit
-// only once g publishes. It calls a non-nil skip first with no lock and skips at once
-// on true. Otherwise it calls skip again under the claim's lock, so the decision holds
-// for the commit. It returns true when it skipped the commit.
-func (w *Writer) CommitWithEndUnless(
-	ctx context.Context,
-	end telem.TimeStamp,
-	g *domain.Group,
-	skip func(channel.Key) bool,
-) (bool, error) {
-	if w.closed {
-		return false, w.wrapError(ErrWriterClosed)
-	}
-	if skip != nil && skip(w.Channel.Key) {
-		return true, nil
-	}
-	_, skipped, _, err := w.commitWithEnd(ctx, end, g, skip, false)
-	return skipped, w.wrapError(err)
-}
-
-// CommitHeldUnless commits as CommitWithEndUnless does, but leaves the commit when the
-// domain that the writer shares with the other holders of its claim already holds end:
-// its last commit reaches end, or it starts at or after end. Another holder's commit
-// then stored the series. It returns true for left when it leaves the commit, and true
-// for skipped when it skips the commit for skip.
+// CommitHeldUnless commits the written series with end as the end of the domain, unless
+// skip returns true for the channel. It leaves the commit when the domain that the
+// writer shares with the other holders of its claim already holds end: its last commit
+// reaches end, or it starts at or after end. Another holder's commit then stored the
+// series. When g is not nil, readers see the commit only once g publishes. It calls a
+// non-nil skip first with no lock and skips at once on true. Otherwise it calls skip
+// again under the claim's lock, so the decision holds for the commit. It returns true
+// for left when it leaves the commit, and true for skipped when it skips the commit for
+// skip.
 func (w *Writer) CommitHeldUnless(
 	ctx context.Context,
 	end telem.TimeStamp,
