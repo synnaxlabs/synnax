@@ -16,6 +16,8 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apilabel "github.com/synnaxlabs/synnax/pkg/api/label"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -26,6 +28,7 @@ import (
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/errors"
+	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("AuthedCtx", func() {
@@ -102,6 +105,38 @@ var _ = Describe("CreateUser and Grant", func() {
 		req.Action = access.ActionDelete
 		Expect(svc.RBAC.NewEnforcer(node.DB).Enforce(ctx, req)).
 			To(MatchError(access.ErrDenied))
+	})
+})
+
+var _ = Describe("NewBinder", func() {
+	It("Should let only a granted user run a bound route", func(ctx SpecContext) {
+		node := testutil.NewNode(ctx)
+		svc := svctestutil.StartLayer(ctx, node)
+		apiSvc := MustSucceed(apilabel.NewService(apilabel.ServiceConfig{
+			Label: svc.Label,
+		}))
+		create := bind.Write(NewBinder(node.DB, svc), apiSvc.Create)
+		l := label.Label{
+			Key:   uuid.New(),
+			Name:  "Bound",
+			Color: color.Ref{Variant: color.FixedRef{}},
+		}
+		req := apilabel.CreateRequest{Labels: []label.Label{l}}
+		u := CreateUser(ctx, node.DB, svc)
+		Expect(create(AuthedCtx(ctx, u), req)).Error().
+			To(Denied(u, access.ActionCreate, l.ResourceID()))
+		Grant(
+			ctx,
+			node.DB,
+			svc,
+			u,
+			[]access.Action{access.ActionCreate},
+			resource.ID{Type: resource.TypeLabel},
+		)
+		Expect(create(AuthedCtx(ctx, u), req)).Error().ToNot(HaveOccurred())
+		Expect(
+			svc.Label.NewRetrieve().Where(label.MatchKeys(l.Key)).Exists(ctx, node.DB),
+		).To(BeTrue())
 	})
 })
 
