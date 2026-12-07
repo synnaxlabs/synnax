@@ -19,10 +19,9 @@ import (
 
 // Flight is the running write of one writer. A write marks each gate it reads control
 // of, and its marks end with the write. A transfer that takes control from a marked
-// gate
-// makes the gate stale, and the later writes of the gate's channel wait until the write
-// ends or drops the gate. A writer runs one write at a time, and only the writer calls
-// the methods of its Flight.
+// gate makes the gate stale, and the later writes of the gate's channel wait until the
+// write ends or drops the gate. A writer runs one write at a time, and only the writer
+// calls the exported methods of its Flight.
 type Flight struct {
 	// epoch numbers the running write. A gate is marked when its mark equals epoch.
 	epoch uint64
@@ -53,13 +52,15 @@ func (f *Flight) add(b *barrier) {
 	}
 }
 
-// marks reports whether g carries a mark of the running write of f. The caller holds
-// a lock of g's region.
+// marks reports whether g carries a mark of the running write of f. The caller holds a
+// lock of g's region.
 func (f *Flight) marks(g *Gate) bool { return g.mark == f.state.Load()>>1 }
 
 // markStale makes g, which lost control while marked, stale, and returns the channel
 // that closes when the write ends or drops g. It returns false when the write already
-// ended or g is stale already. The caller holds the write lock of g's region.
+// ended or g is stale already. It sets the stale bit and adds g to stale in one hold of
+// mu, so an End that sees the bit finds g. The caller holds the write lock of g's
+// region.
 func (f *Flight) markStale(g *Gate) (chan struct{}, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

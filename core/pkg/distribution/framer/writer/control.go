@@ -174,7 +174,7 @@ type gates struct {
 	groups   map[channel.Key]*group
 	// written holds the channels that the session writes.
 	written set.Set[channel.Key]
-	// flight holds the gates that the running write marked.
+	// flight is the running write, which marks each gate whose control it reads.
 	flight *controller.Flight
 	// dropped holds the channels of the running write that lost control while it
 	// waited, and that it no longer sends.
@@ -333,11 +333,11 @@ func (g *gates) drain(
 		}
 		start := len(g.dropped)
 		g.dropped = g.flight.Drop(g.dropped)
-		kept := slices.DeleteFunc(g.dropped[start:], func(key channel.Key) bool {
+		others := slices.DeleteFunc(g.dropped[start:], func(key channel.Key) bool {
 			return slices.Contains(unwritten, uint32(key))
 		})
-		reread := start+len(kept) < len(g.dropped)
-		g.dropped = g.dropped[:start+len(kept)]
+		reread := start+len(others) < len(g.dropped)
+		g.dropped = g.dropped[:start+len(others)]
 		if reread {
 			return true, nil
 		}

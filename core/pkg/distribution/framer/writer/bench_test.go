@@ -257,6 +257,15 @@ func BenchmarkTakeover(b *testing.B) {
 	}
 }
 
+// virtualFrame returns a frame of one sample for each channel of keys.
+func virtualFrame(keys channel.Keys) frame.Frame {
+	series := make([]telem.Series, len(keys))
+	for i := range series {
+		series[i] = telem.NewSeries([]int64{int64(i)})
+	}
+	return frame.NewMulti(keys, series)
+}
+
 func benchTakeover(b *testing.B, channels int, contended bool) {
 	b.Helper()
 	dist, keys := openVirtual(b, 0, channels)
@@ -272,34 +281,25 @@ func benchTakeover(b *testing.B, channels int, contended bool) {
 			},
 		))
 	}
-	newFrame := func() frame.Frame {
-		series := make([]telem.Series, len(keys))
-		for i := range series {
-			series[i] = telem.NewSeries([]int64{int64(i)})
-		}
-		return frame.NewMulti(keys, series)
-	}
 	low, high := open("low", 2), open("high", 1)
 	var (
 		done = make(chan struct{})
 		wg   sync.WaitGroup
 	)
 	if contended {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for {
 				select {
 				case <-done:
 					return
 				default:
 				}
-				if _, err := low.Write(newFrame()); err != nil {
+				if _, err := low.Write(virtualFrame(keys)); err != nil {
 					b.Error(err)
 					return
 				}
 			}
-		}()
+		})
 	}
 	b.ReportAllocs()
 	b.ResetTimer()
@@ -309,7 +309,8 @@ func benchTakeover(b *testing.B, channels int, contended bool) {
 		}); err != nil {
 			b.Fatal(err)
 		}
-		if authorized, err := high.Write(newFrame()); err != nil || !authorized {
+		authorized, err := high.Write(virtualFrame(keys))
+		if err != nil || !authorized {
 			b.Fatalf("write failed: authorized=%v, err=%v", authorized, err)
 		}
 		if err := high.SetAuthority(writer.Config{

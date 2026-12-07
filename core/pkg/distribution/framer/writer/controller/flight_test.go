@@ -143,10 +143,6 @@ var _ = Describe("Flight", func() {
 			transfer(c, old)
 			Expect(oldFlight.Lost()).ToNot(Receive())
 			Expect(oldFlight.Drop(nil)).To(BeEmpty())
-			next := controller.NewFlight()
-			Expect(open(c, "next", 4, next).Enter()).To(BeTrue())
-			oldFlight.End()
-			Expect(next.Pending()).To(BeNil())
 		},
 		Entry(
 			"when a lower gate opens",
@@ -203,6 +199,26 @@ var _ = Describe("Flight", func() {
 			Expect(next.Pending()).ToNot(BeNil())
 			second.End()
 			Expect(next.Pending()).To(BeNil())
+		},
+	)
+
+	It(
+		"Should end the next holder's wait when a transfer lands as the write ends",
+		func() {
+			for range 200 {
+				c := newController(key, control.ConcurrencyExclusive)
+				old := controller.NewFlight()
+				Expect(open(c, "old", 1, old).Enter()).To(BeTrue())
+				ended := make(chan struct{})
+				go func() {
+					defer close(ended)
+					old.End()
+				}()
+				next := controller.NewFlight()
+				Expect(open(c, "next", 2, next).Enter()).To(BeTrue())
+				Eventually(ended).Should(BeClosed())
+				Eventually(next.Pending).Should(BeNil())
+			}
 		},
 	)
 

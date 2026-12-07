@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -116,7 +117,10 @@ var _ = Describe("Writes across a handoff", func() {
 	}
 	// holdSend holds the next send of a writer into r until the spec releases it or
 	// ends. It returns a channel that closes once the send is held, and the release.
-	holdSend := func(ctx SpecContext, r *testRelay) (held chan struct{}, release func()) {
+	holdSend := func(
+		ctx SpecContext,
+		r *testRelay,
+	) (held chan struct{}, release func()) {
 		held = make(chan struct{})
 		released := make(chan struct{})
 		r.onSend(func() {
@@ -235,7 +239,12 @@ var _ = Describe("Writes across a handoff", func() {
 		"Should not hold the next holder after a write that failed after its read",
 		func(
 			ctx SpecContext,
-			fail func(ctx SpecContext, db *testDB, low *writer.Writer, keys channel.Keys),
+			fail func(
+				ctx SpecContext,
+				db *testDB,
+				low *writer.Writer,
+				keys channel.Keys,
+			),
 		) {
 			db := mustOpenRelayDB(ctx, false, newTestRelay(10))
 			keys := createChannels(ctx, db, layout{})
@@ -286,10 +295,97 @@ var _ = Describe("Writes across a handoff", func() {
 		Entry("on a shared stored channel", layout{shared: true}),
 	)
 
+	DescribeTable(
+		"Should leave out of the stream a leased channel that a write lost while it "+
+			"waited",
+		func(ctx SpecContext, stored bool) {
+			r := newTestRelay(10)
+			db := mustOpenRelayDB(ctx, false, r)
+			v, u := GenerateChannelKey(), GenerateChannelKey()
+			Expect(
+				db.CreateChannel(ctx, virtualChannel(v), virtualChannel(u)),
+			).To(Succeed())
+			vKeys, uKeys := channel.Keys{channel.Key(v)}, channel.Keys{channel.Key(u)}
+			midKeys := channel.Keys{channel.Key(v), channel.Key(u)}
+			series := []telem.Series{
+				telem.NewSeriesV[int64](2),
+				telem.NewSeriesV[int64](2),
+			}
+			if stored {
+				midKeys = append(midKeys, createChannels(ctx, db, layout{})...)
+				series = append(
+					series,
+					telem.NewSeriesSecondsTSV(10),
+					telem.NewSeriesV[int64](2),
+				)
+			}
+			low := DeferClose(MustSucceed(open(ctx, db, "low", 1, vKeys)))
+			held, release := holdSend(ctx, r)
+			lowWrites := write(low, frameOf(vKeys, 10, 1))
+			Eventually(held).Should(BeClosed())
+			// mid takes v from the held write, so its write waits for that write.
+			mid := DeferClose(MustSucceed(open(ctx, db, "mid", 2, midKeys)))
+			midWrites := write(mid, frame.NewMulti(midKeys, series))
+			Consistently(midWrites).ShouldNot(Receive())
+			// high takes u from mid while mid waits.
+			high := DeferClose(MustSucceed(open(ctx, db, "high", 3, uKeys)))
+			Eventually(write(high, frameOf(uKeys, 11, 3))).Should(Receive(BeTrue()))
+			release()
+			Eventually(lowWrites).Should(Receive(BeTrue()))
+			Eventually(midWrites).Should(Receive(BeFalse()))
+			var res relay.Response
+			for range 3 {
+				Eventually(r.Outlet()).Should(Receive(&res))
+			}
+			Expect(res.Frame.Get(channel.Key(v)).Series).To(HaveLen(1))
+			Expect(res.Frame.Get(channel.Key(u)).Series).To(BeEmpty())
+		},
+		Entry("on a writer of leased channels only", false),
+		Entry("on a writer of leased and stored channels", true),
+	)
+
+	It(
+		"Should read a clock again when its channels change hands while a write waits",
+		func(ctx SpecContext) {
+			r := newTestRelay(10)
+			db := mustOpenRelayDB(ctx, false, r)
+			v := GenerateChannelKey()
+			Expect(db.CreateChannel(ctx, virtualChannel(v))).To(Succeed())
+			stored := createChannels(ctx, db, layout{})
+			vKeys := channel.Keys{channel.Key(v)}
+			low := DeferClose(MustSucceed(open(ctx, db, "low", 1, vKeys)))
+			held, release := holdSend(ctx, r)
+			lowWrites := write(low, frameOf(vKeys, 10, 1))
+			Eventually(held).Should(BeClosed())
+			// mid takes v from the held write, so its write waits for that write.
+			midKeys := append(channel.Keys{channel.Key(v)}, stored...)
+			mid := DeferClose(MustSucceed(open(ctx, db, "mid", 2, midKeys)))
+			midWrites := write(mid, frame.NewMulti(midKeys, []telem.Series{
+				telem.NewSeriesV[int64](2),
+				telem.NewSeriesSecondsTSV(10),
+				telem.NewSeriesV[int64](2),
+			}))
+			Consistently(midWrites).ShouldNot(Receive())
+			// high takes the stored channels from mid while mid waits.
+			high := DeferClose(MustSucceed(open(ctx, db, "high", 3, stored)))
+			Eventually(write(high, frameOf(stored, 11, 3))).Should(Receive(BeTrue()))
+			_, committed := MustSucceed2(high.Commit())
+			Expect(committed).To(BeTrue())
+			release()
+			Eventually(lowWrites).Should(Receive(BeTrue()))
+			Eventually(midWrites).Should(Receive(BeFalse()))
+			fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, data))
+			Expect(
+				fr.Get(data).Series,
+			).To(HaveExactElements(MatchSeriesDataV[int64](3)))
+		},
+	)
+
 	It(
 		"Should finish two writes that each lost a channel that the other then reads",
 		func(ctx SpecContext) {
-			v, xIdx, xData := GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
+			v := GenerateChannelKey()
+			xIdx, xData := GenerateChannelKey(), GenerateChannelKey()
 			fs := newWriteHoldFS(strconv.Itoa(int(xData)))
 			DeferCleanup(fs.free)
 			db := mustOpenDBOnFS(ctx, fs)
