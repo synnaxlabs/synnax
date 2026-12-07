@@ -188,10 +188,7 @@ func CompileCall[T antlr.ParserRuleContext](
 	if funcName == "len" || funcName == "series.len" || funcName == "string.len" {
 		return compileBuiltinLen(ctx, args, funcName)
 	}
-	scope, err := ctx.Scope.Resolve(ctx, head)
-	if err == nil && tail != "" {
-		scope, err = scope.Resolve(ctx, tail)
-	}
+	scope, err := ctx.Scope.ResolveCallee(ctx, head, tail)
 	if err != nil {
 		return types.Type{}, err
 	}

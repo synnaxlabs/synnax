@@ -409,7 +409,7 @@ type Name struct {
 	// Tail is every segment of a qualified name after the first, joined by dots, and
 	// empty otherwise.
 	Tail string
-	// Callee is true for a qualified name that a call follows. It names a module
+	// Callee is true for a name that a call follows. It names a function or a module
 	// member, never a channel.
 	Callee bool
 	// text is the source of a qualified name that holds no space, which Head and Tail
@@ -500,7 +500,7 @@ func PrimaryName(primary IPrimaryExpressionContext) Name {
 		return n
 	}
 	if id := primary.IDENTIFIER(); id != nil {
-		return Name{Head: id.GetText()}
+		return Name{Head: id.GetText(), Callee: isCallee(primary)}
 	}
 	return Name{}
 }
