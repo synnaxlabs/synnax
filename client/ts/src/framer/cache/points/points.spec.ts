@@ -1416,12 +1416,17 @@ describe("Points", () => {
 
     it("should give each raw series the stamps of its samples", async () => {
       const core = createCore();
-      const { subscribe, close } = createPoints(core);
+      const { joins, subscribe, close } = createPoints(core);
       const key = core.data[0].key;
-      const points = subscribe(key, staticWindow(raw), RAW);
+      const points = subscribe(key, dynamicWindow(TimeSpan.seconds(30)), RAW);
       try {
-        await expect.poll(() => points.value().series.length, POLL).toBe(3000);
+        await expect.poll(() => joins.joined(key), POLL).toBe(true);
+        core.advance(TimeSpan.seconds(1));
+        // The newest sample's span ends 1ns after its stamp, a period before now.
+        const newest = core.now().valueOf() - PERIOD + 1n;
+        await expect.poll(() => points.value().end?.valueOf(), POLL).toBe(newest);
         const { series, time } = points.value();
+        expect(series.length).toBeGreaterThan(100);
         expect(time?.series).toHaveLength(series.series.length);
         series.series.forEach((s, i) =>
           expect(pairs(key, s, time!.series[i])).toBe(true),
