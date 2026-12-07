@@ -986,13 +986,15 @@ continuation. A partial group from a task fails loud, as a partial index group d
   `core/pkg/service/mqtt/edge_task.go:660-667`), so a channel with no index keeps its
   own time and never takes the arrival time.
 
-**Port maps**: Every channel field of a typed device carries a tracked link,
-`@ref kind use` with `@ref on_delete restrict`, map values included, as `main` has them
-(`schemas/synnax/ni_device.oracle:168-188`). A channel appears once across the port maps
-of a device, which the save checks. For a channel on two ports, the migration keeps the
-first in the order of the port maps in the schema, then of port numbers, drops the
-others, and writes a warning status. The phase of each integration drops every index
-field of its typed device in a new schema version:
+**Port maps**: Each channel field keeps the link rule that `main` gives it, and this RFC
+changes none. Most typed devices declare `@ref kind use` with `@ref on_delete restrict`,
+map values included (`schemas/synnax/ni_device.oracle:168-188`). The TCP server detaches
+(`tcp_server.oracle:28-41`), and the MQTT broker's bindings and the bus's `ReadChannels`
+declare no link (`mqtt_broker.oracle:99-106`, `bus.oracle:19-28`). A channel appears
+once across the port maps of a device, which the save checks. For a channel on two
+ports, the migration keeps the first in the order of the port maps in the schema, then
+of port numbers, drops the others, and writes a warning status. The phase of each
+integration drops every index field of its typed device in a new schema version:
 
 - **Phase 32**: The four of the NI device (`ni_device.oracle:169`, `:195`, `:219`,
   `:237`).
