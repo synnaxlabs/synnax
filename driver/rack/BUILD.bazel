@@ -76,6 +76,8 @@ cc_library(
         "//driver/rack/status",
         "//driver/secret",
         "//driver/serial:tasks",
+        "//driver/spool",
+        "//driver/spool:drainer",
         "//driver/task",
         "//driver/tcp:tasks",
         "//driver/udp:tasks",

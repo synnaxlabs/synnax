@@ -51,6 +51,8 @@
 #include "driver/opcua/opcua.h"
 #include "driver/rack/status/status.h"
 #include "driver/serial/serial.h"
+#include "driver/spool/drainer.h"
+#include "driver/spool/spool.h"
 #include "driver/task/task.h"
 #include "driver/tcp/tcp.h"
 #include "driver/udp/udp.h"
@@ -75,6 +77,24 @@ const std::string DATA_DIR = "data";
 
 /// @brief the directory in the data directory that holds the outbox.
 const std::string OUTBOX_DIR = "outbox";
+
+/// @brief the directory in the data directory that holds the spool.
+const std::string SPOOL_DIR = "spool";
+
+/// @brief the message of the rack status when the spool cannot open.
+const std::string SPOOL_FAILURE_MSG = "Failed to open spool";
+
+/// @brief returns the warning of a spool in dir that err kept from opening.
+status::Health
+spool_failure(const std::filesystem::path &dir, const x::errors::Error &err);
+
+/// @brief returns the warning of a spool in dir whose drainer lost frames or segments,
+/// or whose segments the spool set aside.
+status::Health spool_lost(
+    const std::filesystem::path &dir,
+    const spool::Losses &lost,
+    const std::vector<spool::BadSegment> &bad
+);
 
 /// @brief the message of the rack status when the outbox cannot open.
 const std::string OUTBOX_FAILURE_MSG = "Failed to open outbox";
@@ -215,6 +235,11 @@ struct Config {
     synnax::Config connection;
     /// @brief the settings of the outbox. The rack sets its directory and client.
     outbox::Config outbox;
+    /// @brief the settings of the spool. The rack sets its directory.
+    spool::Config spool;
+    /// @brief the encoded frame bytes that the drainer of the spool sends to the Core
+    /// before each commit.
+    std::uint64_t spool_commit_size = spool::DEFAULT_COMMIT_BYTES;
     /// @brief the most status names whose key the Driver keeps across restarts.
     std::size_t status_keys = arc::status::DEFAULT_MAX_KEYS;
     /// @brief the list of integrations enabled for the driver.
@@ -231,6 +256,9 @@ struct Config {
     /// @brief the error that kept the outbox from opening, from outbox_failure. The
     /// rack status reports it. Set by Rack::run.
     x::errors::Error outbox_err;
+    /// @brief the warning of a spool that failed to open or lost frames, which the
+    /// rack status reports.
+    std::shared_ptr<status::Alert> spool_alert = std::make_shared<status::Alert>();
     /// @brief the warning of a stuck outbox, which the rack status reports.
     std::shared_ptr<status::Alert> outbox_alert = std::make_shared<status::Alert>();
     /// @brief the warning of a fault in the status keys file, which the rack status
@@ -269,6 +297,8 @@ struct Config {
            << ": " << cfg.outbox.send_timeout.seconds() << "s\n"
            << "  " << x::log::SHALE() << "outbox stuck after" << x::log::RESET() << ": "
            << cfg.outbox.stuck_after.seconds() << "s\n"
+           << "  " << x::log::SHALE() << "spool size" << x::log::RESET() << ": "
+           << cfg.spool.cap << " bytes\n"
            << cfg.outage << "\n"
            << "  " << x::log::SHALE() << "enabled integrations" << x::log::RESET()
            << ": ";
@@ -471,6 +501,18 @@ struct Config {
         );
         this->outbox.stuck_after = span("outbox_stuck_after", this->outbox.stuck_after);
         this->status_keys = count("outbox_status_keys", this->status_keys);
+        this->spool.cap = size("spool_size", this->spool.cap);
+        this->spool.min_free = size("spool_min_free", this->spool.min_free);
+        this->spool.segment_bytes = size(
+            "spool_segment_size",
+            this->spool.segment_bytes
+        );
+        this->spool.sync_bytes = size("spool_sync_size", this->spool.sync_bytes);
+        this->spool.sync_interval = span(
+            "spool_sync_interval",
+            this->spool.sync_interval
+        );
+        this->spool_commit_size = size("spool_commit_size", this->spool_commit_size);
     }
 
     [[nodiscard]] x::errors::Error load_args(x::args::Parser &args);
@@ -563,6 +605,12 @@ public:
         return this->warning;
     }
 };
+
+/// @brief opens the spool in the data directory of cfg. Raises cfg.spool_alert when it
+/// cannot open.
+/// @returns the spool, or null when it cannot open. Tasks then drop the frames that the
+/// Core cannot take.
+std::shared_ptr<spool::Spool> open_spool(const Config &cfg);
 
 /// @brief rack is the entry point for driver operation. It is responsible for
 /// communicating its identity to the Synnax cluster and managing the lifecycle
