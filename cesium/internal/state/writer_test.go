@@ -276,6 +276,108 @@ var _ = Describe("Writer", func() {
 		}
 	})
 
+	Describe("An old view of an open segment", func() {
+		var (
+			w       *state.Writer
+			id      uint64
+			length  uint32
+			numbers []uint32
+		)
+		// add commits one sample at at in a new alignment, which adds a pointer.
+		add := func(at int64) {
+			GinkgoHelper()
+			n := MustSucceed(w.NewAlignment())
+			numbers, length = append(numbers, n), length+8
+			Expect(w.Commit(commit(1, n, 0, at, at, slot(id, length)))).To(Succeed())
+		}
+		BeforeEach(func() {
+			start(head(5, 3))
+			w = open(clockWriter(0, false, 5))
+			id, length, numbers = MustSucceed(w.NewSegment(5)), 0, nil
+			for _, at := range []int64{10, 20, 30, 40} {
+				add(at)
+			}
+		})
+		// added returns the pointer of the sample that add committed at at.
+		added := func(i int, at int64) state.Pointer {
+			return pointer(numbers[i], 0, at, at, uint32(8*i), 8, 1)
+		}
+		DescribeTable(
+			"Should keep its pointers while a reader reads them and a later commit "+
+				"changes the segment",
+			func(change func() []state.Pointer) {
+				old := s.Channel(5)
+				first := segments(old)[0].Pointers.Slice()
+				Expect(first).To(HaveLen(4))
+				var (
+					read  = make(chan struct{})
+					done  = make(chan struct{})
+					reads = make(chan int, 1)
+				)
+				go func() {
+					defer GinkgoRecover()
+					for n := 1; ; n++ {
+						ptrs := segments(old)[0].Pointers
+						for i, p := range first {
+							Expect(ptrs.At(i)).To(Equal(p))
+						}
+						if n == 1 {
+							close(read)
+						}
+						select {
+						case <-done:
+							reads <- n
+							return
+						default:
+						}
+					}
+				}()
+				Eventually(read).Should(BeClosed())
+				want := change()
+				close(done)
+				Eventually(reads).Should(Receive(BeNumerically(">", 1)))
+				Expect(segments(old)[0].Pointers.Slice()).To(Equal(first))
+				Expect(segments(s.Channel(5))[0].Pointers.Slice()).To(Equal(want))
+			},
+			Entry("that extends its last pointer", func() []state.Pointer {
+				Expect(w.Commit(commit(1, numbers[3], 1, 41, 41, slot(id, 40)))).
+					To(Succeed())
+				return []state.Pointer{
+					added(0, 10),
+					added(1, 20),
+					added(2, 30),
+					pointer(numbers[3], 0, 40, 41, 24, 16, 2),
+				}
+			}),
+			Entry("that adds a pointer", func() []state.Pointer {
+				add(50)
+				return []state.Pointer{
+					added(0, 10),
+					added(1, 20),
+					added(2, 30),
+					added(3, 40),
+					added(4, 50),
+				}
+			}),
+			Entry("that a later record of its commit refuses, then one that adds a "+
+				"pointer", func() []state.Pointer {
+				a, b := MustSucceed(w.NewAlignment()), MustSucceed(w.NewAlignment())
+				Expect(w.Commit(
+					commit(1, a, 0, 50, 50, slot(id, 40)),
+					commit(1, b, 0, 50, 50, slot(id, 48)),
+				)).To(MatchError(ContainSubstring("overlaps an earlier record")))
+				add(60)
+				return []state.Pointer{
+					added(0, 10),
+					added(1, 20),
+					added(2, 30),
+					added(3, 40),
+					added(4, 60),
+				}
+			}),
+		)
+	})
+
 	It("Should publish the stamp of the last sample that a commit makes visible",
 		func() {
 			start(head(5, 3))
@@ -374,14 +476,16 @@ var _ = Describe("Writer", func() {
 			func() {
 				before := s.Channel(5)
 				Expect(w.Commit(first())).To(Succeed())
-				Expect(segments(s.Channel(5))[0].Pointers).
+				Expect(segments(s.Channel(5))[0].Pointers.Slice()).
 					To(Equal([]state.Pointer{pointer(number, 0, 100, 110, 0, 16, 2)}))
-				Expect(segments(before)[0].Pointers).To(BeEmpty(), "copy on write")
+				Expect(
+					segments(before)[0].Pointers.Slice(),
+				).To(BeEmpty(), "copy on write")
 				Expect(MustSucceed(s.Snapshot()).Channels).To(BeEmpty())
 				durable(create(clk, 5, 5), create(data, 6, 5), first())
 				snap := MustSucceed(s.Snapshot())
 				Expect(snap.Channels).To(HaveLen(2))
-				Expect(segments(snap.Channels[1])[0].Pointers).
+				Expect(segments(snap.Channels[1])[0].Pointers.Slice()).
 					To(Equal([]state.Pointer{pointer(number, 0, 100, 110, 0, 8, 2)}))
 			})
 
@@ -389,7 +493,7 @@ var _ = Describe("Writer", func() {
 			Expect(w.Commit(first())).To(Succeed())
 			Expect(w.Commit(commit(1, number, 2, 120, 120, slot(clk, 24),
 				slot(data, 12)))).To(Succeed())
-			Expect(segments(s.Channel(6))[0].Pointers).
+			Expect(segments(s.Channel(6))[0].Pointers.Slice()).
 				To(Equal([]state.Pointer{pointer(number, 0, 100, 120, 0, 12, 3)}))
 		})
 
@@ -397,7 +501,7 @@ var _ = Describe("Writer", func() {
 			"before it leave", func() {
 			Expect(w.Commit(first(), commit(1, number, 2, 120, 120, slot(clk, 24),
 				slot(data, 12)))).To(Succeed())
-			Expect(segments(s.Channel(5))[0].Pointers).
+			Expect(segments(s.Channel(5))[0].Pointers.Slice()).
 				To(Equal([]state.Pointer{pointer(number, 0, 100, 120, 0, 24, 3)}))
 		})
 
@@ -411,8 +515,8 @@ var _ = Describe("Writer", func() {
 					"overlaps an earlier record of its commit from 100 to 110",
 				)),
 			))
-			Expect(segments(s.Channel(5))[0].Pointers).To(BeEmpty())
-			Expect(segments(s.Channel(6))[0].Pointers).To(BeEmpty())
+			Expect(segments(s.Channel(5))[0].Pointers.Slice()).To(BeEmpty())
+			Expect(segments(s.Channel(6))[0].Pointers.Slice()).To(BeEmpty())
 		})
 
 		It("Should refuse a commit over stored data", func() {
@@ -497,7 +601,7 @@ var _ = Describe("Writer", func() {
 				MatchError(ContainSubstring("at 50 goes back inside its stretch, "+
 					"which reaches 110")),
 			))
-			Expect(segments(s.Channel(5))[0].Pointers).
+			Expect(segments(s.Channel(5))[0].Pointers.Slice()).
 				To(Equal([]state.Pointer{pointer(number, 0, 100, 110, 0, 16, 2)}))
 		})
 
@@ -596,7 +700,7 @@ var _ = Describe("Writer", func() {
 			seg := segments(s.Channel(6))[0]
 			Expect(seg.Sealed).To(BeTrue())
 			Expect(seg.Length).To(Equal(uint32(8)))
-			Expect(seg.Pointers).
+			Expect(seg.Pointers.Slice()).
 				To(Equal([]state.Pointer{pointer(number, 0, 100, 110, 0, 8, 2)}))
 		})
 
@@ -614,10 +718,12 @@ var _ = Describe("Writer", func() {
 				Expect(w.Commit(fifth)).To(Succeed())
 				durable(tombstone())
 				ptrs := append(want(), pointer(n, 0, 140, 140, 16, 4, 1))
-				Expect(segments(s.Channel(6))[0].Pointers).To(Equal(ptrs))
+				Expect(segments(s.Channel(6))[0].Pointers.Slice()).To(Equal(ptrs))
 				durable(third, fourth, fifth)
-				Expect(segments(s.Channel(6))[0].Pointers).To(Equal(ptrs))
-				Expect(segments(MustSucceed(s.Snapshot()).Channels[1])[0].Pointers).
+				Expect(segments(s.Channel(6))[0].Pointers.Slice()).To(Equal(ptrs))
+				Expect(
+					segments(MustSucceed(s.Snapshot()).Channels[1])[0].Pointers.Slice(),
+				).
 					To(Equal(ptrs), "the durable view")
 			},
 			Entry("a range that holds the whole durable part", func() *log.Tombstone {
@@ -661,10 +767,10 @@ var _ = Describe("Writer", func() {
 			durable(second)
 			durable(&log.Tombstone{Key: 6, Start: 0, End: 121})
 			want := []state.Pointer{pointer(number, 3, 130, 130, 12, 4, 1)}
-			Expect(segments(s.Channel(6))[0].Pointers).To(Equal(want))
+			Expect(segments(s.Channel(6))[0].Pointers.Slice()).To(Equal(want))
 			durable(third)
-			Expect(segments(s.Channel(6))[0].Pointers).To(Equal(want))
-			Expect(segments(MustSucceed(s.Snapshot()).Channels[1])[0].Pointers).
+			Expect(segments(s.Channel(6))[0].Pointers.Slice()).To(Equal(want))
+			Expect(segments(MustSucceed(s.Snapshot()).Channels[1])[0].Pointers.Slice()).
 				To(Equal(want), "the durable view")
 		})
 
@@ -811,9 +917,9 @@ var _ = Describe("Writer", func() {
 						"reaches the claim of another writer from 100",
 					)),
 				))
-			Expect(segments(s.Channel(5))[0].Pointers).To(BeEmpty())
+			Expect(segments(s.Channel(5))[0].Pointers.Slice()).To(BeEmpty())
 			Expect(b.Commit(before)).To(Succeed())
-			Expect(segments(s.Channel(5))[0].Pointers).
+			Expect(segments(s.Channel(5))[0].Pointers.Slice()).
 				To(Equal([]state.Pointer{pointer(n, 0, 60, 70, 0, 16, 2)}))
 		})
 
@@ -1089,7 +1195,7 @@ var _ = Describe("Writer", func() {
 				MatchError(ContainSubstring("commit of key 5 from 111 to 120 "+
 					"overlaps its stored data from 115 to 115")),
 			))
-			Expect(segments(s.Channel(5))[0].Pointers).
+			Expect(segments(s.Channel(5))[0].Pointers.Slice()).
 				To(Equal([]state.Pointer{pointer(number, 0, 100, 110, 0, 16, 2)}))
 		})
 
@@ -1113,7 +1219,7 @@ var _ = Describe("Writer", func() {
 			"stored data of another writer", func() {
 			other(115)
 			Expect(w.Commit(extend(114))).To(Succeed())
-			Expect(segments(s.Channel(5))[0].Pointers).
+			Expect(segments(s.Channel(5))[0].Pointers.Slice()).
 				To(Equal([]state.Pointer{pointer(number, 0, 100, 114, 0, 24, 3)}))
 		})
 
@@ -1287,7 +1393,7 @@ var _ = Describe("Writer", func() {
 				durable(create(a5, 5, 5), c5, create(a6, 6, 6), c61, c62)
 				Expect(w5.Close()).To(Succeed())
 				Expect(w6.Close()).To(Succeed())
-				Expect(segments(s.Channel(6))[0].Pointers).To(HaveLen(2))
+				Expect(segments(s.Channel(6))[0].Pointers.Slice()).To(HaveLen(2))
 				Expect(s.Switch(4)).To(Succeed())
 				Eventually(a.switched).Should(HaveLen(1))
 				Expect(
@@ -1410,8 +1516,8 @@ var _ = Describe("Writer", func() {
 			snap := MustSucceed(s.Snapshot())
 			Expect(snap.Channels).To(HaveLen(4))
 			for _, ch := range snap.Channels {
-				Expect(segments(ch)[0].Pointers).To(HaveLen(1))
-				Expect(segments(ch)[0].Pointers[0].Samples).To(Equal(uint32(50)))
+				Expect(segments(ch)[0].Pointers.Slice()).To(HaveLen(1))
+				Expect(segments(ch)[0].Pointers.At(0).Samples).To(Equal(uint32(50)))
 				Expect(segments(s.Channel(ch.Key))).To(Equal(segments(ch)))
 			}
 		})
