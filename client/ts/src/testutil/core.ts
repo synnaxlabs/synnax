@@ -418,7 +418,8 @@ export class SyntheticCore {
         }
         continue;
       }
-      if (this.unpaused(key, first, last).length !== 1)
+      const spans = this.unpaused(key, first, last);
+      if (spans.length !== 1 || spans[0][0] !== first || spans[0][1] !== last)
         throw new Error("synthetic core does not reduce a paused channel");
       frame.push(
         key,
@@ -432,8 +433,12 @@ export class SyntheticCore {
   readFirst(keys: channel.Key[]): framer.Frame {
     this.checkConnected();
     const frame = new framer.Frame();
-    if (this.samplesBefore(TimeStamp.MAX) > 0)
-      keys.forEach((key) => this.raw(key, 0, 1).forEach((s) => frame.push(key, s)));
+    const last = this.samplesBefore(TimeStamp.MAX);
+    keys.forEach((key) => {
+      const first = this.unpaused(key, 0, last).find(([lo, hi]) => lo < hi)?.[0];
+      if (first != null)
+        this.raw(key, first, first + 1).forEach((s) => frame.push(key, s));
+    });
     return frame;
   }
 
@@ -445,13 +450,14 @@ export class SyntheticCore {
   ): framer.Frame {
     this.reads++;
     this.checkConnected();
+    const start = this.samplesBefore(tr.start);
     const last = this.samplesBefore(tr.end);
-    const first = Math.max(this.samplesBefore(tr.start), last - count);
     const frame = new framer.Frame();
-    if (last > first)
-      keys.forEach((key) =>
-        this.raw(key, first, last).forEach((s) => frame.push(key, s)),
-      );
+    keys.forEach((key) =>
+      this.raw(key, this.newestFrom(key, start, last, count), last).forEach((s) =>
+        frame.push(key, s),
+      ),
+    );
     return frame;
   }
 
@@ -557,6 +563,22 @@ export class SyntheticCore {
             ),
       ),
     );
+  }
+
+  // Returns the first sample from which [from, to) holds the channel's newest count
+  // samples.
+  private newestFrom(
+    key: channel.Key,
+    from: number,
+    to: number,
+    count: number,
+  ): number {
+    let left = count;
+    for (const [lo, hi] of this.unpaused(key, from, to).reverse()) {
+      if (hi - lo >= left) return hi - left;
+      left -= hi - lo;
+    }
+    return from;
   }
 
   // Returns the spans of [from, to) in which the channel wrote samples.

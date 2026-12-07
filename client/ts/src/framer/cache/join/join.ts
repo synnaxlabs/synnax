@@ -348,7 +348,8 @@ export class Joins {
   /**
    * Drops the cached samples of the channel over the time range, or of every channel
    * when the channel is null. A joined channel whose open block the span touches waits
-   * for a new catch-up read.
+   * for a new catch-up read. A channel that waits when the stream missed its samples
+   * begins its wait again, since its read in flight began before the span dropped.
    * @returns the index channels of the joins that wait.
    */
   invalidate(
@@ -360,7 +361,11 @@ export class Joins {
     else {
       const m = this.members.get(ch);
       const open = this.store.open(ch);
-      if (m != null && open?.joined === true && open.range.overlapsWith(tr))
+      if (
+        m != null &&
+        ((missed && !this.joined(ch)) ||
+          (open?.joined === true && open.range.overlapsWith(tr)))
+      )
         this.waitMember(m);
     }
     this.store.invalidate(ch, tr, missed);
