@@ -1,3 +1,10 @@
+Plan review: 2026-12-07, the shape holds. Moved the composition from the impact API to a
+service package, `icd/edit` (§3.1, §5.6). The plan runs as a `bind` rehearsal, because
+no transaction can open under the snapshot of the plan route. Every planned edit applies
+with its token, also when the plan names no task (§3.3). Also named the words of the
+plan dialog per change kind, fixed the claim on which entries "where used" reads (§3.2),
+added the `v1.oracle` edit to phase 2, and fixed two cites.
+
 # 127 Plans for ICD edits
 
 - **Author**: Emiliano Bonilla
@@ -26,9 +33,9 @@ Paths and lines are as of `ee028f28c8c`. A demo built from that commit showed fo
    (`driver/task/manager.cpp:131-160`). So after the next restart, the stand stops
    reading that field, and nobody was asked.
 2. **The message confirm lists the wrong tasks**: A message delete lists every task that
-   uses the ICD (`console/src/platform/icd/Confirm.tsx:31`), because the Core lists
+   uses the ICD (`console/src/platform/icd/Confirm.tsx:30`), because the Core lists
    users only per ICD (`core/pkg/service/icd/resource.go:32`,
-   `console/src/platform/icd/MessageFormatField.tsx:105`).
+   `console/src/platform/icd/MessageFormatField.tsx:108`).
 3. **A field type change asks nothing**: Each task that the change breaks shows "Task
    cannot start" after the edit (`core/pkg/service/task/writer.go:401`). The user learns
    it only from each task.
@@ -94,27 +101,46 @@ enabled, because the Core never refuses the save (`shared-items.md:38-40`).
 
 ### 3.1 The plan
 
-`schemas/synnax/impact_api.oracle` gets two change kinds in its `Change` union:
+`schemas/synnax/impact_api.oracle` gets two change kinds in its `Change` union, and an
+arm for each in its `Response` union, which has one arm per change kind:
 
-- **`edit_icd`**: The ICD key, the path actions of the edit, and the dispatch key.
+- **`edit_icd`**: The ICD key and the path actions of the edit.
 - **`import_icd`**: The ICD key, the import format, and the file data.
 
-To plan, the impact API opens a transaction and applies the change with the ICD writer,
-as `icd.Service.Dispatch` and `icd.Service.Import` do
+A new service package, `core/pkg/service/icd/edit`, composes the ICD writer, the task
+service, and `impact`, as `core/pkg/service/channel/tree` composes channels, groups, and
+`impact`. The impact API only sends each kind to it. The core placement rule puts this
+logic in the service layer (`core/AGENTS.md`). Neither `icd` nor `task` imports the
+other today, and either one as the home would make it import the other.
+
+The composer writes the change with the ICD writer, as the ICD routes do
 (`core/pkg/api/icd/icd.go:116-126`, `:250-268`). The task hooks run in that transaction:
 each task that uses the ICD drops the parts that the ICD no longer holds and reports
 whether it still fits (`core/pkg/service/task/service.go:200-206`, `writer.go:343-378`).
-The API then asks the task service what the write did to each task, and closes the
-transaction with no commit. Signals and statuses go out only on a commit
+The composer then asks the task service what the write did to each task.
+
+To plan, the Core runs the change as a rehearsal: `bind` runs the write and its access
+checks in one transaction, then rolls it back (`core/pkg/api/bind/write.go:81-116`). The
+plan route binds with `bind.Read` today (`core/pkg/api/layer.go:955`), and no
+transaction can open under its snapshot (`gorp/gorp.go:86-91`). So the plan route gets a
+handler that sends the two ICD kinds to the rehearsal and the other kinds to the read,
+as the apply route builds its handler from `bind` parts
+(`core/pkg/api/impact/impact.go:316`). `bind.RehearseRetrievable` returns the response
+of the write too, not only its error. Signals and statuses go out only on a commit
 (`gorp/gorp.go:477-484`), so a plan changes nothing that anyone sees. The channel delete
 already relies on this for its stop rehearsal (`core/pkg/api/bind/write.go:171-185`).
+The rehearsal runs the access checks, so a plan also shows an edit that the role of the
+user cannot make.
 
-To apply, the API runs the same steps in the request's transaction, checks the token,
-and commits. `impact.Token` hashes the change kind, the ICD, the visible entries, and
-the hash of the actions or the file (`core/pkg/service/impact/delete.go:283`).
+To apply, the same steps run in the request's transaction through
+`bind.WriteRetrievable`, the composer checks the token, and the request commits.
+`impact.Token` hashes the change kind, the ICD, the visible entries, and the hash of the
+actions or the file (`core/pkg/service/impact/delete.go:283`).
 
-`task.Writer.Effects` compares each task that references a record before and after the
-write, and returns one entry per task that changed:
+`task.Writer.Effects` takes the records that use the target and the write. It reads and
+checks the config of each before and after the write, and returns one entry per task
+that changed. The composer passes the records from `icd.Service.Uses`, so the task
+service needs no lookup per record type:
 
 - **`keep`**: The config fails its reference check after the write
   (`config.Store.Check`, `core/pkg/service/task/config/config.go:84`) with an error that
@@ -129,15 +155,17 @@ keeps a link to a target that is gone. `Effects` takes any record, not only an I
 later plan for an enumeration or a device edit can reuse it.
 
 The precedent is the channel tree: `rename_channel` and `move_channels` are edits that
-the impact API plans and applies (`core/pkg/api/impact/impact.go:209-247`). The tree
-computes its plans from references. An ICD plan runs the write instead, because four
-integrations own what a removed part does to their configs (bus, HTTP, Kafka, and MQTT,
-each with `DetachReferences` and `CheckReferences`). A copy of their rules in the plan
-would drift.
+the impact API plans and applies through `channel/tree`
+(`core/pkg/api/impact/impact.go:209-247`). The tree computes its plans from references.
+An ICD plan runs the write instead, because four integrations own what a removed part
+does to their configs (bus, HTTP, Kafka, and MQTT, each with `DetachReferences` and
+`CheckReferences`). A copy of their rules in the plan would drift.
 
 **Cost**: One plan is one ICD write plus, for each task that uses the ICD, two config
-reads and two reference checks. The Console plans only the discrete edits of §3.3, not
-each keystroke. No streamed frame or task loop pays anything.
+reads and two reference checks. It holds the write lock of the DB, as every write does,
+so a planned edit takes that lock twice: once to plan and once to apply. The Console
+plans only the discrete edits of §3.3, not each keystroke. No streamed frame or task
+loop pays anything.
 
 ### 3.2 Where used per message and field
 
@@ -153,13 +181,18 @@ The Core fills them in two steps:
 2. For each task, its config store lists the message and field keys that the config
    holds for that ICD. This is a fourth optional reference hook on
    `config.ServiceConfig`, `PartReferences`, beside `HashReferences`, `CheckReferences`,
-   and `DetachReferences` (`config.go:173-200`).
+   and `DetachReferences` (`config.go:173-200`). It returns, for each record that the
+   config references, the keys of the parts that it holds as text: a message key, or a
+   message key and a field key. So `task/config` needs no ICD type, as for the other
+   three hooks.
 
 Each integration already passes one accessor per config to `read.DetachEach` and
 `write.DetachEach` (`core/pkg/service/icd/read/detach.go:68`,
 `core/pkg/service/icd/write/detach.go:52`). New helpers `read.PartsEach` and
-`write.PartsEach` take the same accessor. So detach, the fit check, and "where used"
-read the ICD parts of a config in one way per integration.
+`write.PartsEach` take the same accessor. So "where used" lists the parts that a delete
+detaches, disabled entries included. The fit check reads only the enabled entries
+(`readsOf` and `writesOf`, such as `core/pkg/service/mqtt/read_config.go:218`), so a
+disabled entry counts as a use but never stops a task from starting.
 
 **Cost**: A retrieve with uses reads the config of each task that uses the ICD. It runs
 when the editor or a task form opens, not on any frame path.
@@ -170,7 +203,7 @@ On screen:
   ICD.
 - A field shows its tasks in its menu, above "Delete".
 - The message format field of a task names the message and counts its tasks, not the
-  ICD's (`MessageFormatField.tsx:105` and `shared-items.md:45-49` change).
+  ICD's (`MessageFormatField.tsx:108` and `shared-items.md:45-49` change).
 
 ### 3.3 The Console
 
@@ -180,9 +213,15 @@ On screen:
   numbers apply at once, as today: the Core still updates the tasks, and each task shows
   its error.
 - When the plan names a task, the plan dialog (`Impact.useDialog`,
-  `console/src/platform/impact/Dialog.tsx:1342`) shows it, and the confirm applies the
-  change through `impact.apply` with the token. When it names none, the edit applies at
-  once.
+  `console/src/platform/impact/Dialog.tsx:1342`) shows it. When it names none, no dialog
+  opens. Either way, the edit applies through `impact.apply` with the token of the plan.
+  If a task starts to use the part between the plan and the apply, the Core refuses the
+  token (`impact.PlanChangedError`), and the dialog opens with the new plan.
+- When the plan fails to load, the confirm stays enabled (§3.0) and sends the edit on
+  the ICD dispatch route with no token, as today.
+- The plan dialog is written for channel deletes: its header, title, status text, and
+  effect words name a delete (`Dialog.tsx:82-207`, `:441-465`, `:1225`). Phase 1 takes
+  each of them from the change kind, through a `const` map keyed by kind.
 - "Delete from ICD" in a task's ICD tree (`shared-items.md:50-53`) uses the same plan.
 - `console/src/platform/icd/Confirm.tsx` goes. One dialog shows every plan.
 - `shared-items.md:33-41` changes to say this.
@@ -200,13 +239,16 @@ as today, with no ask.
 | `impact.Plan`, `impact.Entry`, effects `drop` and `keep` | exists | `schemas/synnax/impact.oracle`                                            |
 | `impact.Token`                                           | exists | `core/pkg/service/impact/delete.go:283`                                   |
 | Impact API `Plan` and `ApplyHandler`                     | exists | `core/pkg/api/impact/impact.go:185`, `:316`                               |
+| Plan and apply composer for channel edits                | exists | `core/pkg/service/channel/tree`                                           |
+| `bind.RehearseRetrievable`                               | exists | `core/pkg/api/bind/write.go:175`; returns only the error today            |
 | ICD writer `Apply` and `Import`                          | exists | called at `core/pkg/api/icd/icd.go:122-124`, `:256-266`                   |
 | `icd.Service.Uses`                                       | exists | `core/pkg/service/icd/resource.go:32`                                     |
 | `config.Store.Read`, `Check`, `Detach`                   | exists | `core/pkg/service/task/config/config.go:72-88`                            |
 | Task hooks on a target write                             | exists | `core/pkg/service/task/service.go:200-206`                                |
 | `read.DetachEach`, `write.DetachEach`                    | exists | `core/pkg/service/icd/read/detach.go:68`, `icd/write/detach.go:52`        |
 | `Impact.useDialog`                                       | exists | `console/src/platform/impact/Dialog.tsx:1342`                             |
-| `edit_icd`, `import_icd` change kinds                    | NEW    | `impact_api.oracle`; its seven kinds cover only channels, groups, deletes |
+| `edit_icd`, `import_icd` change and response kinds       | NEW    | `impact_api.oracle`; its seven kinds cover only channels, groups, deletes |
+| ICD edit composer                                        | NEW    | `core/pkg/service/icd/edit`; the precedent is `channel/tree`              |
 | `task.Writer.Effects`                                    | NEW    | `core/pkg/service/task`; `targetSet` and `reportFit` write, none compares |
 | `PartReferences` hook and store method                   | NEW    | `task/config`; the three reference hooks hash, check, and detach          |
 | `read.PartsEach`, `write.PartsEach`                      | NEW    | `icd/read`, `icd/write`, beside `DetachEach`                              |
@@ -217,22 +259,25 @@ as today, with no ask.
 Two pieces land alone, in either order. Each carries its Core, client, and Console code,
 with no flag.
 
-- **Phase 1: Plans.** Change kinds, `task.Writer.Effects`, the impact API, the clients,
-  the Console ask points, and the `shared-items.md` change. Specs: `Effects` per effect
-  and with none; a plan leaves no signal, status, or config change behind; a stale token
-  is refused; each Console ask point against a live Core.
-- **Phase 2: Where used per part.** The schema fields, the hook, the helpers, the four
-  integrations, the retrieve, and the Console counts. Specs: the helpers per accessor
-  shape; a retrieve that fills message and field uses and hides tasks that the caller
-  cannot see.
+- **Phase 1: Plans.** Change kinds, `task.Writer.Effects`, the composer, the rehearsal
+  on the plan route, the impact API, the clients, the words of the plan dialog per
+  change kind, the Console ask points, and the `shared-items.md` change. Specs:
+  `Effects` per effect and with none; a plan leaves no signal, status, or config change
+  behind; a plan of an edit that the role cannot make shows the denial; a stale token is
+  refused; each Console ask point against a live Core.
+- **Phase 2: Where used per part.** The schema fields, in `icd.oracle` and in the
+  current version file `versions/icd/v1.oracle`, which redeclares `ICD.uses` the same
+  way. Then the hook, the helpers, the four integrations, the retrieve, and the Console
+  counts. Specs: the helpers per accessor shape, disabled entries included; a retrieve
+  that fills message and field uses and hides tasks that the caller cannot see.
 
 **Compatibility**: No stored shape changes. The wire gains two change kinds and two
 `uses` fields that are never stored. An older client on a newer Core is owed nothing.
 
-| Phase | Scope                                              | Touches                                                                                                                                                                                                                                 | Depends on |
-| ----- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Plan ICD edits and imports before they apply       | `schemas/synnax/impact_api.oracle`, `core/pkg/service/task`, `core/pkg/api/impact`, `client/ts/src/impact`, `client/py/synnax/impact`, `console/src/platform/icd`, `console/src/platform/impact`, `docs/agents/ux/shared-items.md`      | -          |
-| 2     | Show the tasks that use each ICD message and field | `schemas/synnax/icd.oracle`, `core/pkg/service/task/config`, `core/pkg/service/icd`, `core/pkg/service/bus`, `core/pkg/service/http`, `core/pkg/service/kafka`, `core/pkg/service/mqtt`, `core/pkg/api/icd`, `console/src/platform/icd` | -          |
+| Phase | Scope                                              | Touches                                                                                                                                                                                                                                                                                                                                    | Depends on |
+| ----- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------- |
+| 1     | Plan ICD edits and imports before they apply       | `schemas/synnax/impact_api.oracle`, `core/pkg/service/task`, `core/pkg/service/icd/edit`, `core/pkg/service/layer.go`, `core/pkg/api/bind`, `core/pkg/api/impact`, `core/pkg/api/layer.go`, `client/ts/src/impact`, `client/py/synnax/impact`, `console/src/platform/icd`, `console/src/platform/impact`, `docs/agents/ux/shared-items.md` | -          |
+| 2     | Show the tasks that use each ICD message and field | `schemas/synnax/icd.oracle`, `schemas/synnax/versions/icd/v1.oracle`, `core/pkg/service/task/config`, `core/pkg/service/icd`, `core/pkg/service/bus`, `core/pkg/service/http`, `core/pkg/service/kafka`, `core/pkg/service/mqtt`, `core/pkg/api/icd`, `console/src/platform/icd`                                                           | -          |
 
 ## 5 Resolved decisions
 
@@ -255,10 +300,15 @@ with no flag.
 4. **No new effect values**: `drop` and `keep` already mean "loses the part" and "keeps
    a link to what is gone". A new value would add a wire enum and Console text for the
    same meaning.
-5. **Asked edits go through `impact.apply`**: The rejected option puts a token on the
+5. **Planned edits go through `impact.apply`**: The rejected option puts a token on the
    ICD dispatch route. Its downside: a second plan and apply path beside impact. The
-   trade: the editor sends asked edits on a second route, and its form takes the result
-   from the Core like a remote edit.
+   trade: the editor sends planned edits on a second route, and its form takes the
+   result from the Core like a remote edit, so the change carries no dispatch key. An
+   edit whose plan names no task goes there too, so its token still guards it.
+6. **A service package composes the plan**: The rejected option composes the ICD write
+   and the task effects in the impact API. Its downside: an API handler stays thin, and
+   logic that needs business concepts goes in the service layer (`core/AGENTS.md`). The
+   `icd` and `task` services cannot hold it, because each would then import the other.
 
 ## 6 What this RFC does not cover
 
