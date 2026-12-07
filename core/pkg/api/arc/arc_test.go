@@ -266,7 +266,7 @@ var _ = Describe("Service", func() {
 				Expect(res.Arcs).To(HaveLen(1))
 				automation, ok := res.Arcs[0].Variant.(arc.AutomationArc)
 				Expect(ok).To(BeTrue())
-				Expect(automation.Program).ToNot(BeNil())
+				Expect(automation.Program).To(HaveField("WASM", HavePrefix("\x00asm")))
 				Expect(automation.Program.Functions).To(HaveLen(1))
 			},
 		)
@@ -323,7 +323,7 @@ var _ = Describe("Service", func() {
 				Expect(ok).To(BeTrue())
 				_, found := a.Program.Functions.Find("um_api_m.f")
 				Expect(found).To(BeTrue())
-				Expect(a.Program.WASM).ToNot(BeEmpty())
+				Expect(a.Program.WASM).To(HavePrefix("\x00asm"))
 			},
 		)
 
@@ -461,7 +461,7 @@ var _ = Describe("Service", func() {
 				Expect(automation.Calculations[0].Channel).To(Equal(inner.Key()))
 				Expect(automation.Calculations[1].Channel).To(Equal(outer.Key()))
 				for _, c := range automation.Calculations {
-					Expect(c.Program.WASM).ToNot(BeEmpty())
+					Expect(c.Program.WASM).To(HavePrefix("\x00asm"))
 				}
 			},
 		)
@@ -531,7 +531,7 @@ var _ = Describe("Service", func() {
 				Expect(res.Arcs).To(HaveLen(1))
 				automation, ok := res.Arcs[0].Variant.(arc.AutomationArc)
 				Expect(ok).To(BeTrue())
-				Expect(automation.Program).ToNot(BeNil())
+				Expect(automation.Program).To(HaveField("WASM", HavePrefix("\x00asm")))
 				Expect(automation.Calculations).To(BeEmpty())
 				Eventually(func(g Gomega) {
 					var stat status.Status[struct{}]
@@ -620,7 +620,7 @@ var _ = Describe("Service", func() {
 				Expect(res.Arcs).To(HaveLen(1))
 				v, ok := res.Arcs[0].Variant.(arc.AutomationArc)
 				Expect(ok).To(BeTrue())
-				Expect(v.Program).ToNot(BeNil())
+				Expect(v.Program).To(HaveField("WASM", HavePrefix("\x00asm")))
 				Expect(v.Calculations).To(BeEmpty())
 			},
 		)
@@ -676,7 +676,7 @@ var _ = Describe("Service", func() {
 				for _, a := range res.Arcs {
 					switch v := a.Variant.(type) {
 					case arc.AutomationArc:
-						Expect(v.Program).ToNot(BeNil())
+						Expect(v.Program).To(HaveField("WASM", HavePrefix("\x00asm")))
 					case arc.ModuleArc:
 						Expect(v.Name).To(Equal("not_compiled"))
 					default:
