@@ -11,6 +11,7 @@
 
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -84,5 +85,28 @@ inline x::json::json ci_frequency(
         {"custom_scale", {{"type", "none"}}},
         {"device", device},
     };
+}
+
+/// @brief returns the arg of each call to fn, grouped by the DAQmx task it follows.
+inline std::vector<std::vector<std::string>> args_per_task(
+    const daqmx::MockAPI &mock,
+    const std::string &fn,
+    const std::string &arg
+) {
+    std::vector<std::vector<std::string>> tasks;
+    for (const auto &call: mock.calls)
+        if (call["fn"] == "CreateTask")
+            tasks.emplace_back();
+        else if (call["fn"] == fn)
+            tasks.back().push_back(call["args"][arg]);
+    return tasks;
+}
+
+/// @brief returns the session name of each DAQmx task, in creation order.
+inline std::vector<std::string> task_names(const daqmx::MockAPI &mock) {
+    std::vector<std::string> names;
+    for (const auto &call: mock.calls_to("CreateTask"))
+        names.push_back(call["args"]["sessionName"]);
+    return names;
 }
 }

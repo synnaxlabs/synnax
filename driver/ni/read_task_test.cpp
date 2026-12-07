@@ -1981,31 +1981,10 @@ TEST_F(SharedIndexReadTest, testRestartIgnoresReleasedWriter) {
 }
 
 namespace {
-/// @brief returns the arg of each call to fn, grouped by the DAQmx task it follows.
-std::vector<std::vector<std::string>> args_per_task(
-    const daqmx::MockAPI &mock,
-    const std::string &fn,
-    const std::string &arg
-) {
-    std::vector<std::vector<std::string>> tasks;
-    for (const auto &call: mock.calls)
-        if (call["fn"] == "CreateTask")
-            tasks.emplace_back();
-        else if (call["fn"] == fn)
-            tasks.back().push_back(call["args"][arg]);
-    return tasks;
-}
-
-/// @brief returns the session name of each DAQmx task, in creation order.
-std::vector<std::string> task_names(const daqmx::MockAPI &mock) {
-    std::vector<std::string> names;
-    for (const auto &call: mock.calls_to("CreateTask"))
-        names.push_back(call["args"]["sessionName"]);
-    return names;
-}
-
 using SplitReadTest = testutil::SplitTest;
+using testutil::args_per_task;
 using testutil::ci_frequency;
+using testutil::task_names;
 }
 
 /// @brief it should give each counter channel a DAQmx task of its own, as DAQmx
