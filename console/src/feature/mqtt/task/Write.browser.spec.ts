@@ -1144,6 +1144,7 @@ describe("MQTT Write form", () => {
           "A fixed multiplexor does not select this field, so the task does not send it.",
         );
         expect(group.queryByText(/Sends its default/)).toBeNull();
+        expect(group.queryByText(/needs a channel or a value/)).toBeNull();
         expect(group.queryByRole("button", { name: "Channel" })).toBeNull();
       });
 
@@ -1151,7 +1152,9 @@ describe("MQTT Write form", () => {
         const { fields } = createMultiplexed({ default: "1" });
         await renderPayload({ format: "binary", fields });
         const item = await screen.findByRole("treeitem", { name: /^high/ });
-        await within(item).findByText("Not sent");
+        expect((await within(item).findByText("Not sent")).classList).not.toContain(
+          "lyra--status-error",
+        );
         expect(within(item).queryByText("Default")).toBeNull();
         const modeItem = screen.getByRole("treeitem", { name: /^mode/ });
         within(modeItem).getByText("Default");
@@ -1374,6 +1377,7 @@ describe("MQTT Write form", () => {
         expect((await group.findByText(refused)).classList).toContain(
           "lyra--status-error",
         );
+        expect(group.queryByText(/Sends its default/)).toBeNull();
         expect(group.getByRole("button", { name: "Default" }).classList).toContain(
           "lyra--selected",
         );
@@ -1381,6 +1385,28 @@ describe("MQTT Write form", () => {
         expect(saved.type === "plain" ? saved.message.bindings : []).toEqual(bindings);
         fireEvent.click(group.getByRole("button", { name: "Value" }));
         await waitFor(() => expect(group.queryByText(refused)).toBeNull());
+      });
+
+      it("should show a field that a multiplexor on a channel can select, with no binding and no default, as an error", async () => {
+        const { mode, low, fields } = createMultiplexed();
+        const defaulted = fields.map((f) =>
+          f.key === mode.key ? f : icd.binaryFieldZ.parse({ ...f, default: "0" }),
+        );
+        const { keys } = await renderBound(defaulted, [
+          { type: "channel", field: mode.key, channel: 0 },
+        ]);
+        await setField(client, keys, low);
+        await screen.findByText("Task cannot start");
+        const group = await fieldGroup(low.name);
+        expect(
+          (
+            await group.findByText(
+              "This field has no default, so it needs a channel or a value.",
+            )
+          ).classList,
+        ).toContain("lyra--status-error");
+        const item = within(screen.getByRole("treeitem", { name: /^low/ }));
+        expect(item.getByText("No source").classList).toContain("lyra--status-error");
       });
 
       it("should offer no Remove channel or Reset value in a read-only form", async () => {
