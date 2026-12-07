@@ -13,6 +13,7 @@ import { z } from "zod";
 
 import { actions } from "@/actions";
 import { query } from "@/query";
+import { util } from "@/util";
 import { createOf, reduceAll } from "@/view/actions";
 import {
   type Action,
@@ -152,16 +153,12 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Vi
 
   /** Subscribes to every view set delivered to the cache. */
   onSet(handler: (view: View) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
-    });
+    return util.onSet(this.store, (value) => handler(value));
   }
 
   /** Subscribes to every view delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<View>> {

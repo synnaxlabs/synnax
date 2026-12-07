@@ -42,6 +42,7 @@ import {
 } from "@/lineplot/where.gen";
 import { project } from "@/project";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_lineplot_set";
 export const DELETE_CHANNEL_NAME = "sy_lineplot_delete";
@@ -247,9 +248,7 @@ export class Client extends query.Retriever<
 
   /** Subscribes to every line plot delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<LinePlot>> {

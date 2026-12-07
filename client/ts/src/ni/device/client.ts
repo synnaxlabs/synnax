@@ -255,17 +255,12 @@ export class Client extends query.Retriever<
   onSet(
     handler: (device: Stored, origin: query.SetOrigin, added: boolean) => void,
   ): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set")
-        handler(event.value, event.origin, event.added === true);
-    });
+    return util.onSet(this.store, handler);
   }
 
   /** Subscribes to every device delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private compose(cached: Stored, includeStatus: boolean): Device {

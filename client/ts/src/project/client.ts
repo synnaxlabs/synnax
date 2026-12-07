@@ -41,6 +41,7 @@ import {
   serverComputed,
 } from "@/project/where.gen";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_project_action_set";
 export const DELETE_CHANNEL_NAME = "sy_project_delete";
@@ -230,9 +231,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
 
   /** Subscribes to every project delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   // Undefined fields are dropped: the server keeps prior values for them.

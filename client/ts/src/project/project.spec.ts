@@ -13,7 +13,7 @@ import { describe, expect, test } from "vitest";
 import { NotFoundError } from "@/index";
 import { log } from "@/log";
 import { project } from "@/project";
-import { createTestClient } from "@/testutil";
+import { createTestClient, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
 
@@ -206,6 +206,20 @@ describe("Project", () => {
       await expect(
         client.projects.import(emptyArchive, { fileName: "Empty.zip" }),
       ).rejects.toThrow("bundle holds no manifest.json");
+    });
+  });
+
+  describe("cache", () => {
+    test("should report a project that another client deletes", async () => {
+      const created = await client.projects.create({ name: `deleted-${id.create()}` });
+      const other = createTestClient();
+      await other.projects.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.projects.onDelete((key) => deleted.push(key));
+      await client.projects.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
     });
   });
 });
