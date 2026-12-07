@@ -19,8 +19,8 @@ import (
 
 const absName = "math.abs"
 
-// emitAbs replaces the value of type t on the stack with its absolute value. It
-// compiles inline, so it needs no host function in either runtime.
+// emitAbs replaces the value of type t on the stack with its absolute value. It needs
+// no host function in either runtime.
 func emitAbs[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	t types.Type,

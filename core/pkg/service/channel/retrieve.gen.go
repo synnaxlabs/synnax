@@ -13,7 +13,6 @@ package channel
 
 import (
 	"context"
-	"strconv"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -33,11 +32,10 @@ const tableName = "channel"
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name        *gorp.SortedIndex[Key, Channel, string]
-	group       *gorp.KeyReference[Key, Channel, group.Key]
-	rewiresFrom *gorp.KeyReference[Key, Channel, Key]
-	search      *gorp.SearchIndex[Key, Channel]
-	sibling     *gorp.UniqueIndex[Key, Channel, group.Sibling]
+	name    *gorp.SortedIndex[Key, Channel, string]
+	group   *gorp.KeyReference[Key, Channel, group.Key]
+	search  *gorp.SearchIndex[Key, Channel]
+	sibling *gorp.UniqueIndex[Key, Channel, group.Sibling]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -70,53 +68,6 @@ func newIndexes() indexes {
 				if e.Group != nil {
 					if t, ok := to[*e.Group]; ok {
 						*e.Group = t
-					}
-				}
-				return nil
-			},
-		}),
-		rewiresFrom: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Channel, Key]{
-			Name:     "rewires.from",
-			Table:    "channel",
-			OnDelete: gorp.Weak,
-			Kind:     gorp.Use,
-			Tag:      1, // direction read
-			Targets: func(e *Channel) []Key {
-				var targets []Key
-				for _, v1 := range e.Rewires {
-					if v1.From != 0 {
-						if targets == nil {
-							targets = make([]Key, 0, len(e.Rewires))
-						}
-						targets = append(targets, v1.From)
-					}
-				}
-				return targets
-			},
-			Locate: func(e *Channel, t Key) []string {
-				for i4, v5 := range e.Rewires {
-					if v5.From == t {
-						return []string{"rewires", strconv.Itoa(i4), "from"}
-					}
-				}
-				return nil
-			},
-			Detach: func(e *Channel, t Key) {
-				for i2 := range e.Rewires {
-					if e.Rewires[i2].From == t {
-						e.Rewires[i2].From = 0
-					}
-				}
-			},
-			Retarget: func(
-				_ context.Context,
-				_ gorp.Tx,
-				e *Channel,
-				to map[Key]Key,
-			) error {
-				for i3 := range e.Rewires {
-					if t, ok := to[e.Rewires[i3].From]; ok {
-						e.Rewires[i3].From = t
 					}
 				}
 				return nil
@@ -163,7 +114,6 @@ func (i indexes) all() []gorp.Index[Key, Channel] {
 func (i indexes) references() []gorp.Reference[Key, Channel] {
 	return []gorp.Reference[Key, Channel]{
 		i.group,
-		i.rewiresFrom,
 	}
 }
 

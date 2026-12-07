@@ -25,6 +25,7 @@
 #include "driver/ni/daqmx/mock.h"
 #include "driver/ni/hardware/hardware.h"
 #include "driver/ni/ni.h"
+#include "driver/ni/testutil/testutil.h"
 #include "driver/ni/write_task.h"
 #include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
@@ -745,63 +746,9 @@ TEST(WriteTaskSinkTest, testOutOfBoundsCommandIsNotWrittenAgain) {
 }
 
 namespace {
-/// @brief returns the arg of each call to fn, grouped by the DAQmx task it follows.
-std::vector<std::vector<std::string>> args_per_task(
-    const daqmx::MockAPI &mock,
-    const std::string &fn,
-    const std::string &arg
-) {
-    std::vector<std::vector<std::string>> tasks;
-    for (const auto &call: mock.calls)
-        if (call["fn"] == "CreateTask")
-            tasks.emplace_back();
-        else if (call["fn"] == fn)
-            tasks.back().push_back(call["args"][arg]);
-    return tasks;
-}
-
-/// @brief returns the session name of each DAQmx task, in creation order.
-std::vector<std::string> task_names(const daqmx::MockAPI &mock) {
-    std::vector<std::string> names;
-    for (const auto &call: mock.calls_to("CreateTask"))
-        names.push_back(call["args"]["sessionName"]);
-    return names;
-}
-
-class SplitWriteTest : public ::testing::Test {
-protected:
-    std::shared_ptr<synnax::Synnax> client;
-    synnax::rack::Rack rack;
-    std::shared_ptr<daqmx::MockAPI> mock = std::make_shared<daqmx::MockAPI>();
-    std::shared_ptr<daqmx::SugaredAPI> dmx = std::make_shared<daqmx::SugaredAPI>(
-        this->mock
-    );
-
-    void SetUp() override {
-        this->client = std::make_shared<synnax::Synnax>(new_test_client());
-        this->rack = ASSERT_NIL_P(this->client->racks.create("ni_split"));
-    }
-
-    synnax::ni::device::Device create_device(const std::string &alias) {
-        auto dev = synnax::ni::device::Device{
-            .rack = this->rack.key,
-            .name = alias,
-            .resource_name = x::uuid::create().to_string(),
-            .alias = alias,
-            .model = "PXI-6255",
-        };
-        EXPECT_NIL(this->client->ni.devices.create(dev));
-        return dev;
-    }
-
-    void create_virtual_channel(synnax::channel::Channel &ch) {
-        ch = ASSERT_NIL_P(this->client->channels.create(
-            make_unique_channel_name("ni_split"),
-            x::telem::FLOAT64_T,
-            true
-        ));
-    }
-};
+using SplitWriteTest = testutil::SplitTest;
+using testutil::args_per_task;
+using testutil::task_names;
 }
 
 /// @brief it should give each device of a write a DAQmx task of its own, and write

@@ -75,6 +75,17 @@ export const formSchema = http.server.serverZ.pick(PICKED).extend({
 
 export type FormValues = z.infer<typeof formSchema>;
 
+// The Driver compares the whole body for an empty pointer, so the form asks for one.
+const saveSchema = formSchema.check(({ value, issues }) => {
+  if (value.healthCheck.response?.pointer !== "") return;
+  issues.push({
+    code: "custom",
+    path: ["healthCheck", "response", "pointer"],
+    message: "JSON pointer is required",
+    input: value,
+  });
+});
+
 export const formPath = deep.path<FormValues>();
 
 const DEFAULTS = http.server.serverZ
@@ -102,7 +113,7 @@ export const INITIAL_VALUES: FormValues = {
  */
 export const useForm = Flux.createForm<RetrieveQuery, typeof formSchema>({
   name: RESOURCE_NAME,
-  schema: formSchema,
+  schema: saveSchema,
   initialValues: INITIAL_VALUES,
   normalizeQuery: (query) => ({ ...BASE_QUERY, ...query }),
   retrieve: async ({ client, query }) => await client.http.servers.retrieve(query),

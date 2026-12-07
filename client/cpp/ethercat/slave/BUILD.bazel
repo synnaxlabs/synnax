@@ -24,7 +24,6 @@ cc_library(
     deps = [
         "//client/cpp/channel",
         "//client/cpp/errors",
-        "//client/cpp/ethercat",
         "//client/cpp/ethercat/master",
         "//client/cpp/rack:key",
         "//client/cpp/resource",

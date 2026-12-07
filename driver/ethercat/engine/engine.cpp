@@ -510,8 +510,12 @@ void Engine::run() {
                                     "near a SYNC0 event";
             }
             wake_dc.reset();
-            timer.wait();
+            const auto [elapsed, on_time] = timer.wait();
             if (!this->bus.running()) break;
+            // A late wait re-anchors the timer to now, which delays each later cycle
+            // and loses its share of samples. Moving it back to the latest deadline
+            // keeps the cycles on their grid.
+            if (!on_time) timer.shift(0 - elapsed % sched->rate.period());
         }
         // Takes each frame that came back, oldest first, as the data of its own cycle.
         const auto &err = this->master->receive();

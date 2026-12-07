@@ -116,11 +116,13 @@ func ParseDetails(data []byte) (Details, error) {
 }
 
 // parseCertificate parses the DER certificate der. When Go refuses it, such as for a
-// "_" in a PrintableString name, it reads only the names, the validity, and the key. A
-// name value that Go refuses then keeps its bytes when they are UTF-8, and is left out
-// when they are not. The result then holds only Raw, Issuer, Subject, NotBefore,
-// NotAfter, and PublicKey. It returns the error of x509.ParseCertificate when der does
-// not hold those parts.
+// "_" in a PrintableString name, it reads only the names, the validity, the key, the
+// basic constraints, and an ECDSA signature. A name value that Go refuses then keeps
+// its bytes when they are UTF-8, and is left out when they are not. The result then
+// holds only Raw, RawIssuer, RawSubject, Issuer, Subject, NotBefore, NotAfter,
+// PublicKey, IsCA, BasicConstraintsValid, SignatureAlgorithm, and Signature. It
+// returns the error of x509.ParseCertificate when der does not hold the names, the
+// validity, and the key.
 func parseCertificate(der []byte) (*x509.Certificate, error) {
 	cert, err := x509.ParseCertificate(der)
 	if err == nil {
@@ -167,7 +169,80 @@ func readParts(der []byte) (*x509.Certificate, bool) {
 	if pub, err := x509.ParsePKIXPublicKey(key); err == nil {
 		cert.PublicKey = pub
 	}
+	cert.RawIssuer, cert.RawSubject = issuer, subject
+	cert.IsCA, cert.BasicConstraintsValid = readBasicConstraints(tbs)
+	cert.SignatureAlgorithm, cert.Signature = readECDSASignature(outer)
 	return cert, true
+}
+
+// readBasicConstraints reads the basic constraints from the fields of a TBS
+// certificate that follow its key. It returns whether the certificate is a CA, and
+// whether it has basic constraints that read.
+func readBasicConstraints(tbs cryptobyte.String) (isCA, ok bool) {
+	var (
+		extensions, list cryptobyte.String
+		present          bool
+	)
+	if !tbs.SkipOptionalASN1(casn1.Tag(1).ContextSpecific()) ||
+		!tbs.SkipOptionalASN1(casn1.Tag(2).ContextSpecific()) ||
+		!tbs.ReadOptionalASN1(
+			&extensions,
+			&present,
+			casn1.Tag(3).Constructed().ContextSpecific(),
+		) || !present || !extensions.ReadASN1(&list, casn1.SEQUENCE) {
+		return false, false
+	}
+	basicConstraints := asn1.ObjectIdentifier{2, 5, 29, 19}
+	for !list.Empty() {
+		var (
+			extension, value, constraints cryptobyte.String
+			id                            asn1.ObjectIdentifier
+		)
+		if !list.ReadASN1(&extension, casn1.SEQUENCE) ||
+			!extension.ReadASN1ObjectIdentifier(&id) {
+			return false, false
+		}
+		if !id.Equal(basicConstraints) {
+			continue
+		}
+		if !extension.SkipOptionalASN1(casn1.BOOLEAN) ||
+			!extension.ReadASN1(&value, casn1.OCTET_STRING) ||
+			!value.ReadASN1(&constraints, casn1.SEQUENCE) {
+			return false, false
+		}
+		if !constraints.PeekASN1Tag(casn1.BOOLEAN) {
+			return false, true
+		}
+		return constraints.ReadASN1Boolean(&isCA) && isCA, true
+	}
+	return false, false
+}
+
+// readECDSASignature reads the signature algorithm and the signature that follow the
+// TBS certificate in outer. It returns x509.UnknownSignatureAlgorithm and no signature
+// for an algorithm other than ECDSA.
+func readECDSASignature(outer cryptobyte.String) (x509.SignatureAlgorithm, []byte) {
+	var (
+		algorithm cryptobyte.String
+		id        asn1.ObjectIdentifier
+		signature asn1.BitString
+	)
+	if !outer.ReadASN1(&algorithm, casn1.SEQUENCE) ||
+		!algorithm.ReadASN1ObjectIdentifier(&id) ||
+		!outer.ReadASN1BitString(&signature) {
+		return x509.UnknownSignatureAlgorithm, nil
+	}
+	ecdsa := map[string]x509.SignatureAlgorithm{
+		"1.2.840.10045.4.1":   x509.ECDSAWithSHA1,
+		"1.2.840.10045.4.3.2": x509.ECDSAWithSHA256,
+		"1.2.840.10045.4.3.3": x509.ECDSAWithSHA384,
+		"1.2.840.10045.4.3.4": x509.ECDSAWithSHA512,
+	}
+	algo, ok := ecdsa[id.String()]
+	if !ok {
+		return x509.UnknownSignatureAlgorithm, nil
+	}
+	return algo, signature.RightAlign()
 }
 
 func readTime(der *cryptobyte.String) (time.Time, bool) {

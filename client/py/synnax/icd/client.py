@@ -220,6 +220,7 @@ class Client:
         not_: WhereInput = ...,
         where: Where | None = ...,
         search_term: str = ...,
+        include_uses: bool = ...,
         one: bool = ...,
     ) -> ICD: ...
 
@@ -234,6 +235,7 @@ class Client:
         where: Where | None = ...,
         keys: list[Key] | None = ...,
         search_term: str = ...,
+        include_uses: bool = ...,
         one: Literal[True],
     ) -> ICD: ...
 
@@ -251,6 +253,7 @@ class Client:
         order: Order | None = ...,
         limit: int | None = ...,
         after: Cursor | None = ...,
+        include_uses: bool = ...,
         one: Literal[False] = ...,
     ) -> list[ICD]: ...
 
@@ -263,6 +266,7 @@ class Client:
         order: Order | None = None,
         limit: int | None = None,
         after: Cursor | None = None,
+        include_uses: bool = False,
         one: bool = False,
         **fields: Any,
     ) -> ICD | list[ICD]:
@@ -283,6 +287,9 @@ class Client:
         :param order: Sorts the ICDs. With no order, they come in no set order.
         :param limit: The maximum number of ICDs to retrieve.
         :param after: Retrieves the ICDs strictly past this position in their order.
+        :param include_uses: Whether to fill each ICD's uses with the resource IDs of
+            the tasks that use it and that the caller can read. ICDs come back with no
+            uses when false.
         :param one: Returns one ICD for any filter.
         :returns: One ICD for a plain ``key`` or when ``one`` is set, otherwise a list
             of ICDs. The list leaves out keys that do not exist.
@@ -299,6 +306,7 @@ class Client:
             order=order,
             limit=limit,
             after=after,
+            include_uses=include_uses,
         )
         res = self._client.send("/icd/retrieve", req, RetrieveResponse)
         return sole("ICD", req, res.icds) if single else res.icds

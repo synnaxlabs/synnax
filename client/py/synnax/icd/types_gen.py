@@ -16,7 +16,7 @@ from uuid import UUID, uuid4
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
-from synnax import channel as channel_, enumeration as enumeration_
+from synnax import channel as channel_, enumeration as enumeration_, resource
 from synnax.resource import ID
 from x import filter, json, payload as payload_, telem, validate
 from x.codec import Bytes
@@ -541,6 +541,7 @@ class RetrieveRequest(BaseModel):
         order: Sorts the icds. An absent order returns them in no set order.
         after: Starts the icds strictly past this position in their order.
         limit: Is the most icds to return.
+        include_uses: Includes the uses of each record.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -550,6 +551,7 @@ class RetrieveRequest(BaseModel):
     order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
+    include_uses: bool = False
 
 
 class TextBaseField(BaseField):
@@ -853,12 +855,15 @@ class ICD(BaseModel):
         messages: Are the messages the ICD holds.
         framing: Is how a byte stream splits into the ICD's messages, or absent when
             each message arrives whole.
+        uses: Are the tasks that use the ICD and that the caller can read, filled only
+            when a retrieve request asks for them.
     """
 
     key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
     messages: list[Message] = Field(default_factory=list)
     framing: Framing | None = None
+    uses: list[resource.ID] | None = None
 
     @_override
     def __hash__(self) -> int:

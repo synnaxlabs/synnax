@@ -2100,6 +2100,17 @@ TEST(MathIntPowTest, RaisesToAPower) {
     EXPECT_EQ(int_pow<int64_t>(7, 0), 1);
 }
 
+/// @brief it should truncate a power with a negative exponent toward zero.
+TEST(MathIntPowTest, TruncatesANegativeExponent) {
+    EXPECT_EQ(int_pow<int32_t>(2, -1), 0);
+    EXPECT_EQ(int_pow<int32_t>(-3, -2), 0);
+    EXPECT_EQ(int_pow<int8_t>(5, -1), 0);
+    EXPECT_EQ(int_pow<int64_t>(0, -1), 0);
+    EXPECT_EQ(int_pow<int32_t>(1, -5), 1);
+    EXPECT_EQ(int_pow<int16_t>(-1, -3), -1);
+    EXPECT_EQ(int_pow<int64_t>(-1, -2), 1);
+}
+
 /// @brief it should finish at once for an exponent near the maximum of its type.
 TEST(MathIntPowTest, HandlesALargeExponent) {
     EXPECT_EQ(int_pow<uint64_t>(1, std::numeric_limits<uint64_t>::max()), 1);

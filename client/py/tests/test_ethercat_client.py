@@ -142,3 +142,21 @@ class TestEtherCATSlaveClient:
         with pytest.raises(sy.NotFoundError):
             client.ethercat.slaves.retrieve(slave.key)
         assert client.ethercat.masters.retrieve(master.key).key == master.key
+
+    def test_dispatch(self, client: sy.Synnax) -> None:
+        """Should apply the actions and keep the other fields."""
+        rack = client.racks.create(name="ethercat_slave_rack")
+        slave = _create_slave(client, _create_master(client, rack))
+        client.ethercat.slaves.dispatch(
+            slave.key,
+            [
+                ethercat.slave.set(ethercat.slave.SetPayload(path=["name"], value="R")),
+                ethercat.slave.set(
+                    ethercat.slave.SetPayload(path=["disabled"], value=True)
+                ),
+            ],
+        )
+        got = client.ethercat.slaves.retrieve(slave.key)
+        assert got.name == "R"
+        assert got.disabled
+        assert got.serial == slave.serial

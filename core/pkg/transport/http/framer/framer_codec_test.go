@@ -379,6 +379,54 @@ var _ = Describe("FramerCodec", func() {
 			},
 		)
 
+		It("Should keep the keys at a keep-alive that carries no total", func(
+			ctx SpecContext,
+		) {
+			both := createVirtualChannels(ctx, 2)
+			a, b := both[:1], both[1:]
+			server := framer.NewCodec(ctx, codec.NewDynamic(apiChannelSvc))
+			for _, keys := range []channel.Keys{a, both} {
+				encoded := MustSucceed(
+					server.Encode(http.WSMessage[framer.StreamerRequest]{
+						Type:    http.WSMessageTypeData,
+						Payload: framer.StreamerRequest{Keys: keys},
+					}),
+				)
+				var req http.WSMessage[framer.StreamerRequest]
+				Expect(server.Decode(encoded, &req)).To(Succeed())
+			}
+			clientFrames := codec.NewDynamic(apiChannelSvc)
+			Expect(clientFrames.Update(ctx, a)).To(Succeed())
+			Expect(clientFrames.Update(ctx, both)).To(Succeed())
+			client := framer.NewCodec(ctx, clientFrames)
+			roundTrip := func(res framer.StreamerResponse) framer.StreamerResponse {
+				GinkgoHelper()
+				encoded := MustSucceed(
+					server.Encode(http.WSMessage[framer.StreamerResponse]{
+						Type:    http.WSMessageTypeData,
+						Payload: res,
+					}),
+				)
+				var msg http.WSMessage[framer.StreamerResponse]
+				Expect(client.Decode(encoded, &msg)).To(Succeed())
+				return msg.Payload
+			}
+			ofB := func(v int64) framer.StreamerResponse {
+				return framer.StreamerResponse{
+					Frame:   frame.NewMulti(b, []telem.Series{telem.NewSeriesV(v)}),
+					Applied: 1,
+				}
+			}
+			Expect(channel.Keys(roundTrip(ofB(2)).Frame.KeysSlice())).To(Equal(b))
+			Expect(roundTrip(framer.StreamerResponse{KeepAlive: true}).KeepAlive).
+				To(BeTrue())
+			third := roundTrip(ofB(3))
+			Expect(channel.Keys(third.Frame.KeysSlice())).To(Equal(b))
+			Expect(
+				third.Frame.SeriesAt(0),
+			).To(MatchSeriesData(telem.NewSeriesV[int64](3)))
+		})
+
 		It(
 			"Should keep the keys of the frames at the Applied of an empty request",
 			func(ctx SpecContext) {
@@ -432,7 +480,7 @@ var _ = Describe("FramerCodec", func() {
 						b,
 						[]telem.Series{telem.NewSeriesV[int64](2)},
 					),
-					Applied: 1,
+					Applied: 2,
 				})
 				Expect(channel.Keys(second.Frame.KeysSlice())).To(Equal(b))
 				Expect(
