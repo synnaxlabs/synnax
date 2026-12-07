@@ -110,6 +110,12 @@ class TestWriter:
                 }
             )
             w.commit()
+        frame = client.read(sy.TimeRange.MAX, [idx_ch.key, data_ch.key])
+        assert list(frame[idx_ch.key]) == [
+            1 * sy.TimeSpan.SECOND,
+            2 * sy.TimeSpan.SECOND,
+        ]
+        assert list(frame[data_ch.key]) == [123.4, 123.5]
 
     def test_write_without_start(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
@@ -155,6 +161,7 @@ class TestWriter:
                 )
             )
             w.commit()
+        assert list(client.read(sy.TimeRange.MAX, data_ch.key)) == [253.2, 253.3]
 
     def test_write_by_name_sends_no_retrieves(
         self, counted_client: tuple[sy.Synnax, RetrieveCounter]
