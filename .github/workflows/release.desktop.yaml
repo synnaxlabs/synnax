@@ -80,27 +80,34 @@ jobs:
           bump: ${{ inputs.bump }}
           prerelease: ${{ inputs.prerelease }}
 
-      # A Desktop build polls the feed of its train. A release that ships before the docs
-      # site serves that feed would offer no update, so the release stops here.
+      # A Desktop build polls the feed of its train, so the release stops if the docs
+      # site does not serve the train routes. The routes of a train with no release yet
+      # answer 503 and name the train.
       - name: Require the Desktop train feed
         env:
           VERSION: ${{ steps.desktop.outputs.version }}
-          CHANNEL: ${{ inputs.prerelease && 'next' || 'latest' }}
         run: |
           TRAIN=$(echo "$VERSION" | cut -d. -f1,2)
-          URL="https://docs.synnaxlabs.com/releases/desktop/$TRAIN/$CHANNEL.json"
-          if ! FEED=$(curl -fsSL --retry 3 "$URL"); then
-            echo "::error::$URL does not answer. Deploy the docs site with the train feed."
-            exit 1
-          fi
+          FEED="$RUNNER_TEMP/feed.json"
           # The quotes hold a jq program, which expands $train itself.
           # shellcheck disable=SC2016
           VALID='(.version | ltrimstr("v") | startswith($train + ".")) and
             (.platforms | length > 0)'
-          if ! echo "$FEED" | jq -e --arg train "$TRAIN" "$VALID" >/dev/null; then
-            echo "::error::$URL is not an updater manifest of train $TRAIN."
+          for CHANNEL in latest next; do
+            URL="https://docs.synnaxlabs.com/releases/desktop/$TRAIN/$CHANNEL.json"
+            CODE=$(curl -sSL --retry 3 -o "$FEED" -w '%{http_code}' "$URL" || true)
+            if [ "$CODE" = 200 ] &&
+              jq -e --arg train "$TRAIN" "$VALID" "$FEED" >/dev/null; then
+              continue
+            fi
+            if [ "$CODE" = 503 ] &&
+              [[ "$(cat "$FEED")" == *" release on train $TRAIN" ]]; then
+              echo "$URL is live, and train $TRAIN has no $CHANNEL release yet."
+              continue
+            fi
+            echo "::error::$URL answered $CODE. Deploy the docs with the train feed."
             exit 1
-          fi
+          done
 
       # The bundled clients report their package version, so the Core and Driver carry
       # it too and the client compatibility checks pass.
