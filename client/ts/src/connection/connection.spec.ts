@@ -558,7 +558,7 @@ describe("connection", () => {
       expect(denied.variant).toEqual("warning");
       expect(denied.message).toEqual("Live updates unavailable");
       expect(denied.description).toEqual(
-        "This user cannot read the stream of changes, so lists and values update " +
+        "This user cannot read the stream of changes, so lists and statuses update " +
           "only when they are fetched again. Ask an Owner for access.",
       );
       expect(denied.details.streamDenied).toBe(true);
