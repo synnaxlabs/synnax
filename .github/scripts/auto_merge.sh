@@ -17,7 +17,7 @@
 # stack, so the script leaves a stacked pull request unchanged. A closed or merged pull
 # request needs no change, and GitHub rejects both calls on one. Prints the decision.
 # A release branch requires a pull request to be up to date, so the script then updates
-# a qualifying release pull request that is behind.
+# a release pull request with auto-merge on that is behind.
 
 set -euo pipefail
 
@@ -49,7 +49,6 @@ elif [ "$want" = false ] && [ "$ours" = true ]; then
 else
     echo unchanged
 fi
-if [ "$state" = open ] && [ "$stacked" = false ] && [ "$want" = true ] \
-    && [[ $base == release/* ]]; then
+if [ "$state" = open ] && [ "$stacked" = false ] && [[ $base == release/* ]]; then
     "$(dirname "$0")/update_behind.sh" "$base" "$PR"
 fi

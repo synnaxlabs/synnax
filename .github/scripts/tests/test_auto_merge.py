@@ -111,10 +111,31 @@ class TestAutoMerge:
         compare = [c[1] for c in gh.calls() if "/compare/" in c[1]]
         assert compare == ["repos/synnaxlabs/synnax/compare/release/0.60...head7"]
 
+    def test_updates_a_person_auto_merge_release_pull_request(
+        self, gh: FakeGH, run: Run
+    ) -> None:
+        """Should update a behind review/human release pull request whose auto-merge a
+        person turned on, and leave its auto-merge on."""
+        gh.serve("api */pulls", [listed(enabled_by="emilbon99")])
+        gh.serve("api */compare/*", {"behind_by": 1})
+        gh.serve("api */update-branch")
+        pr = pull(["review/human"], base="release/0.60", enabled_by="emilbon99")
+        decision, calls = run(pr)
+        assert decision == "unchanged\n#7 updated"
+        assert calls == []
+
+    def test_leaves_a_release_pull_request_without_auto_merge(
+        self, gh: FakeGH, run: Run
+    ) -> None:
+        """Should not update a behind release pull request without auto-merge."""
+        gh.serve("api */pulls", [])
+        decision, _ = run(pull(["review/human"], base="release/0.60"))
+        assert decision == "unchanged"
+        assert not any(c[1].endswith("/update-branch") for c in gh.calls())
+
     @pytest.mark.parametrize(
         "pr",
         [
-            pull(["review/human"], base="release/0.60"),
             pull(["review/bot"], base="release/0.60", stacked=True),
             pull(["review/bot"], base="release/0.60", state="closed"),
         ],
@@ -122,7 +143,7 @@ class TestAutoMerge:
     def test_never_updates_other_release_pull_requests(
         self, gh: FakeGH, run: Run, pr: dict[str, Any]
     ) -> None:
-        """Should not read or update a release pull request that does not qualify."""
+        """Should not read or update a stacked or closed release pull request."""
         run(pr)
         assert not any(c[1].endswith("/pulls") for c in gh.calls())
 
