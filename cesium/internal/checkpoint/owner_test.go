@@ -285,7 +285,7 @@ var _ = Describe("Owner", func() {
 					beMarked(checkpoint.ErrCleanFailed),
 					MatchError(errRead),
 					MatchError(ContainSubstring(
-						"remove the heads and logs that log 2 no longer needs",
+						"remove the heads, logs, and parts that log 2 no longer needs",
 					)),
 				))
 				_, s := MustSucceed2(checkpoint.Read(fs, 2))

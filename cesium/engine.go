@@ -593,6 +593,13 @@ func (e *engine) segmentReader() *segment.Reader {
 	if !e.readsChecked {
 		return nil
 	}
+	return e.checkedReader()
+}
+
+// checkedReader returns a segment reader from the pool, with no block held from an
+// earlier read, whether or not reads are checked. A repair reads through it, since it
+// turns what it reads into a durable drop.
+func (e *engine) checkedReader() *segment.Reader {
 	rd, ok := e.segmentReaders.Get().(*segment.Reader)
 	if !ok {
 		panic("cesium: the segment reader pool holds another type")
@@ -601,7 +608,8 @@ func (e *engine) segmentReader() *segment.Reader {
 	return rd
 }
 
-// giveSegmentReader gives rd, a reader that segmentReader returned, back to the pool.
+// giveSegmentReader gives rd, a reader that segmentReader or checkedReader returned,
+// back to the pool.
 func (e *engine) giveSegmentReader(rd *segment.Reader) {
 	if rd != nil {
 		e.segmentReaders.Put(rd)

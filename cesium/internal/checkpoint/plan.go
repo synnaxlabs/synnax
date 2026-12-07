@@ -40,22 +40,21 @@ func (o *Owner) plan(s *state.Snapshot) plan {
 	pl := plan{index: &Index{limit: max(o.index.limit, s.Limits.Parts, 1)}}
 	f := flatten(s)
 	for _, p := range o.index.parts {
-		q := p
-		q.Dead = slices.Clone(p.Dead)
-		at := f.match(&q)
-		dead, cut := q.deadCount(), false
+		p.Dead = slices.Clone(p.Dead)
+		at := f.match(&p)
+		dead, cut := p.deadCount(), false
 		for i, j := range at {
-			if j >= 0 && !sameSegment(f.segment(j), q.segs[i]) {
+			if j >= 0 && !sameSegment(f.segment(j), p.segs[i]) {
 				cut = true
 			}
 		}
 		switch {
-		case dead == len(q.segs):
-		case cut || 2*dead >= len(q.segs):
-			pl.add(f.channelsAt(at, q.keys))
+		case dead == len(p.segs):
+		case cut || 2*dead >= len(p.segs):
+			pl.add(f.channelsAt(at, p.keys))
 			f.part(at)
 		default:
-			pl.index.parts = append(pl.index.parts, q)
+			pl.index.parts = append(pl.index.parts, p)
 			f.part(at)
 		}
 	}

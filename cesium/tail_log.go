@@ -290,7 +290,7 @@ func (e *engine) stampAt(
 					continue
 				}
 				h := e.budget.Open(e.fs, segmentName(clock, seg.ID))
-				rd := e.segmentReader()
+				rd := e.checkedReader()
 				com := e.committed(clock, *seg)
 				stamp, err := com.Stamp(
 					rd,
