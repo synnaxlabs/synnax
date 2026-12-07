@@ -41,7 +41,7 @@ type blocked struct {
 	authorities map[channel.Key]xcontrol.Authority
 	// holders holds the control state of each written channel that a writer controls.
 	holders map[channel.Key]control.State
-	// running is true once start runs, and makes changes of holders reach channels.
+	// running is true from start to stop, and makes changes of holders reach channels.
 	running bool
 	// channels holds the state of each blocked channel, in key order.
 	channels []control.State
@@ -121,6 +121,14 @@ func (b *blocked) start() {
 	b.running = true
 	b.refresh()
 	b.signal()
+}
+
+// stop ends the checks. Call it as the runtime exits, before its writer releases
+// control, so that the release writes no warning.
+func (b *blocked) stop() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.running = false
 }
 
 // set records that s controls key, or that no writer does when s is nil. Requires mu.

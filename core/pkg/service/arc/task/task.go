@@ -930,8 +930,8 @@ func (t *impl) writeBlocked(ctx context.Context, b *blocked) {
 		case <-b.changed:
 		case <-retry:
 		}
-		// A failed runtime releases control after it cancels ctx, so the change that
-		// the release causes must not write.
+		// A run that failed writes no status, so a change that waited for this loop
+		// must not write.
 		if ctx.Err() != nil {
 			return
 		}
@@ -1109,6 +1109,11 @@ func (r *tickerRuntime) Flow(sCtx signal.Context, opts ...confluence.Option) {
 		o.AttachClosables(r.Out)
 	}
 	sCtx.Go(func(ctx context.Context) (err error) {
+		// The outputs close after this returns, also on a panic, and the writer then
+		// releases control.
+		if r.blocked != nil {
+			defer r.blocked.stop()
+		}
 		t, err := timer.New(r.spin)
 		if err != nil {
 			return err
