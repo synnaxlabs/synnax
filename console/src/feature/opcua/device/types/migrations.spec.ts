@@ -99,6 +99,6 @@ const TEST_RECORD: TestCase[] = [
 describe("migrations", () =>
   TEST_RECORD.forEach(({ description, input, output }) =>
     it(description, () =>
-      expect(OPCUA.Device.propertiesZ.parse(input)).toEqual(output),
+      expect(OPCUA.Device.SCHEMAS.properties.parse(input)).toEqual(output),
     ),
   ));
