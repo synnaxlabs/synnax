@@ -109,13 +109,8 @@ const nonFiniteVertices = (
 export const touching = (a: DrawOperation, b: DrawOperation): boolean =>
   a.span.end.equals(b.span.start);
 
-/**
- * @returns true when a line may join b to a, where b starts after a in time. Ops of one
- * clock and one known stretch join when b starts at or after the end of a. Ops of an
- * unknown stretch join only when they touch. Ops that overlap hold the same span twice,
- * so a joining segment would run back in time.
- */
-export const joins = (a: DrawOperation, b: DrawOperation): boolean => {
+// Returns true when a line may join b to a, where b starts after a in time.
+const joins = (a: DrawOperation, b: DrawOperation): boolean => {
   if (a.stretch == null || b.stretch == null) return touching(a, b);
   return (
     a.clock === b.clock && a.stretch === b.stretch && a.span.end.beforeEq(b.span.start)
@@ -124,8 +119,10 @@ export const joins = (a: DrawOperation, b: DrawOperation): boolean => {
 
 /**
  * @returns interleaved decimal x and y of the segments joining each op to the next in
- * time, leaving out any segment with a non-finite end. Only ops that {@link joins}
- * allows join.
+ * time, leaving out any segment with a non-finite end. Ops of one clock and one known
+ * stretch join when the next starts at or after the end of the one before. Ops of an
+ * unknown stretch join only when they touch. Ops that overlap hold the same span twice,
+ * so a joining segment would run back in time.
  */
 export const bridgeVertices = (ops: DrawOperation[], s: scale.XY): Float32Array => {
   const vertices: number[] = [];
