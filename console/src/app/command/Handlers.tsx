@@ -18,21 +18,21 @@ import { Command } from "@/feature/command";
 // them throw while it does not show.
 const BEFORE_WORKSPACE = [
   "window_close",
-  "select_color_theme",
-  "read_the_docs",
-  "open_version_info",
-  "clear_local_storage",
+  "theme_select",
+  "docs_read",
+  "version_info_show",
+  "local_storage_clear",
   ...(DESKTOP
     ? [
-        "open_usage_data",
-        "open_diagnostics",
-        "connect_from_code",
-        "restart_synnax",
-        "show_logs",
-        "show_data_folder",
-        "erase_all_data",
+        "usage_data_settings_open",
+        "core_open_diagnostics",
+        "core_connect_from_code",
+        "core_restart",
+        "core_show_logs",
+        "core_show_data_folder",
+        "core_erase_all_data",
       ]
-    : ["logout", "register_user"]),
+    : ["core_log_out", "user_register"]),
   "project_create",
   "project_import",
   "project_open_sample",

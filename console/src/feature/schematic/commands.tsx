@@ -15,7 +15,7 @@ import { Command } from "@/platform/command";
 import { Schematic } from "@/platform/schematic";
 
 const CreateCommand = Command.create({
-  key: "create_schematic",
+  key: "schematic_create",
   name: "Create schematic",
   icon: <PSchematic.CreateIcon />,
   useOnSelect: Schematic.useCreate,

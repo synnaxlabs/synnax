@@ -15,7 +15,7 @@ import { Command } from "@/platform/command";
 import { Log as PlatformLog } from "@/platform/log";
 
 const CreateCommand = Command.create({
-  key: "create_log",
+  key: "log_create",
   name: "Create log",
   icon: <Log.CreateIcon />,
   useOnSelect: PlatformLog.useCreate,

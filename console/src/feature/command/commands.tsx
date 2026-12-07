@@ -16,7 +16,7 @@ import { Command } from "@/platform/command";
 export const SEARCH_COMMAND = "palette_search";
 
 /** Opens the palette to list commands. The palette provides it. */
-export const LIST_COMMAND = "palette_commands";
+export const LIST_COMMAND = "palette_show_commands";
 
 const SearchCommand = Command.create({
   key: SEARCH_COMMAND,
@@ -33,7 +33,7 @@ const ListCommand = Command.create({
 });
 
 /** Opens the shortcut sheet, which provides it. */
-export const SHEET_COMMAND = "shortcut_sheet";
+export const SHEET_COMMAND = "shortcut_sheet_show";
 
 const SheetCommand = Command.create({
   key: SHEET_COMMAND,
