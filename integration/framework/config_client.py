@@ -146,8 +146,6 @@ class ConfigClient:
                 )
             seen[key] = td
 
-    # ----- JSON loading -----
-
     def _load_json(self, file_filter: list[str] | None) -> list[Sequence]:
         """Load raw sequence dicts from JSON files."""
         if not file_filter:
@@ -186,8 +184,6 @@ class ConfigClient:
             raise FileNotFoundError("No valid sequences found")
 
         return all_sequences
-
-    # ----- Sequence processing -----
 
     def _process_sequences(
         self,
@@ -278,8 +274,6 @@ class ConfigClient:
 
         return sequences
 
-    # ----- Parameter expansion -----
-
     def _expand_parameters(self, test_def: TestDefinition) -> list[TestDefinition]:
         if not test_def.parameters:
             return [test_def]
@@ -321,8 +315,6 @@ class ConfigClient:
 
         return expanded
 
-    # ----- Test class expansion -----
-
     def _expand_test_classes(self, test_def: TestDefinition) -> list[TestDefinition]:
         try:
             test_classes = self._load_test_classes(test_def)
@@ -344,8 +336,6 @@ class ConfigClient:
             raise ImportError(
                 f"Failed to expand test classes for {test_def.case}"
             ) from e
-
-    # ----- Dynamic class loading -----
 
     def _load_test_classes(self, test_def: TestDefinition) -> list[type[TestCase]]:
         """Dynamically load TestCase subclass(es) from a case identifier."""

@@ -273,8 +273,6 @@ class ExecutionClient:
                     test.status = STATUS.FLAKY
                     self._on_status_change(test)
 
-    # ----- Sequential execution -----
-
     def _execute_sequential(self, tests: list[TestDefinition], core: Core) -> None:
         for test_def in tests:
             if self.should_stop:
@@ -296,8 +294,6 @@ class ExecutionClient:
                 self._abandon(t, test_def)
 
             self._collect_result(test_def, future)
-
-    # ----- Async execution -----
 
     def _execute_async(
         self,
@@ -363,8 +359,6 @@ class ExecutionClient:
             pending = still_pending
             if pending:
                 pending[0][0].join(timeout=1.0)
-
-    # ----- Single test execution -----
 
     def _abandon(self, thread: threading.Thread, test_def: TestDefinition) -> None:
         self._resources.abandon(thread, str(test_def))
@@ -571,8 +565,6 @@ class ExecutionClient:
         self._client.ranges.set_end(test_range.key, sy.TimeStamp.now())
         return self._client.ranges.retrieve(key=test_range.key)
 
-    # ----- Timeout monitoring -----
-
     def _timeout_monitor_loop(
         self,
         monitor_interval: sy.TimeSpan = 500 * sy.TimeSpan.MILLISECOND,
@@ -581,8 +573,6 @@ class ExecutionClient:
             for thread in self._watchdog.check():
                 self._log(f"Interrupted timed-out test thread {thread.name}")
             sy.sleep(monitor_interval)
-
-    # ----- Kill / terminate -----
 
     def kill_active_tests(self) -> int:
         with self._active_tests_lock:
