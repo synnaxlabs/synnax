@@ -88,8 +88,8 @@ struct ForwarderConfig {
     std::shared_ptr<Budget> budget = std::make_shared<Budget>(
         OutageConfig{}.queue_size
     );
-    /// @brief the shortest time between two reports of a new drop count. While the Core
-    /// is unreachable, the forwarder also reports at this interval.
+    /// @brief the shortest time between two reports of a new drop count. While it backs
+    /// off from a transient Core error, the forwarder also reports at this interval.
     x::telem::TimeSpan drop_report_interval = OutageConfig{}.drop_report_interval;
     /// @brief the longest time that close() sends queued ops to the Core. It drops and
     /// counts what is left after it, and ends a write or close that blocks on the Core.
@@ -107,7 +107,7 @@ struct ForwarderConfig {
     /// quarter. Once a frame drops, it reports the drop count instead, and leaves the
     /// final count when the forwarder closes. Called from the forwarder thread only.
     Warn warn;
-    /// @brief the backoff from an unreachable Core. The forwarder retries with no
+    /// @brief the backoff from a transient Core error. The forwarder retries with no
     /// limit, so only the intervals apply.
     x::breaker::Config breaker{
         .base_interval = OutageConfig{}.reopen_interval,
@@ -386,10 +386,10 @@ class Forwarder {
         this->budget->release(this->queue_bytes.exchange(0));
     }
 
-    /// @brief waits out the backoff after the Core proves unreachable, and reports the
-    /// queue while it waits. Once close() begins, it stops at once when the queue is
-    /// empty. Otherwise it tries the Core again at once, and then within the drain
-    /// timeout only. Returns false once no try is left.
+    /// @brief waits out the backoff after a transient Core error, and reports the queue
+    /// while it waits. Once close() begins, it stops at once when the queue is empty.
+    /// Otherwise it tries the Core again at once, and then within the drain timeout
+    /// only. Returns false once no try is left.
     bool back_off(const x::errors::Error &err) {
         this->failures++;
         const auto interval = this->backoff.interval(this->failures);
@@ -546,7 +546,8 @@ public:
 
     /// @brief waits for the first open of the Core writer.
     /// @returns the error that stopped the forwarder before its first open, or NIL once
-    /// a writer opens or the Core proves unreachable. It never waits through retries.
+    /// a writer opens or the first open fails with a transient error. It never waits
+    /// through retries.
     x::errors::Error opened() {
         std::unique_lock lock(this->mu);
         this->settled_cv.wait(lock, [this] { return this->settled; });
@@ -612,7 +613,7 @@ public:
 
     /// @brief sends what the queue holds while the Core is reachable, for at most
     /// ForwarderConfig::drain_timeout, then closes the Core writer. Drops and counts
-    /// what is left, and all of the queue when the Core is unreachable.
+    /// what is left, and all of the queue while it backs off from a transient error.
     /// @returns the Core error that stopped the forwarder, if any.
     x::errors::Error close() {
         {

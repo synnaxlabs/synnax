@@ -108,7 +108,7 @@ using RetrieveChannels = std::function<
     )>;
 
 /// @brief retrieves the channels of a writer and registers their clocks with the bus
-/// before it opens the writer on the Core, so an unreachable Core fails the open and
+/// before it opens the writer on the Core, so a transient Core error fails the open and
 /// the forwarder backs off. Once the clocks are registered, it only opens. Called from
 /// one forwarder thread.
 class ClockFactory final : public ::driver::pipeline::WriterFactory {
@@ -140,8 +140,8 @@ public:
 };
 
 /// @brief a WriterFactory that wraps writers with bus publish capability. It waits for
-/// the first Core open, and returns once it succeeds, fails for good, or finds the
-/// Core unreachable; later opens run in the background. Injects the group identity
+/// the first Core open, and returns once it succeeds, fails for good, or fails with a
+/// transient error; later opens run in the background. Injects the group identity
 /// into writer configs for Core-side deduplication and threads control::States into
 /// writers for short-circuit authority updates. The bus stamps the clock of each
 /// channel as the Core does, once the Core gives the channel.
