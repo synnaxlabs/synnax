@@ -2,18 +2,26 @@
   "name": "@synnaxlabs/alamos",
   "version": "0.0.0",
   "type": "module",
+  "sideEffects": false,
   "description": "Distributed instrumentation for Synnax",
-  "repository": "https://github.com/synnaxlabs/synnax/tree/main/freighter/ts",
   "license": "MIT",
   "keywords": [
     "synnax",
-    "grpc",
-    "transport",
-    "data acquisition",
-    "big data",
-    "telemetry",
-    "control systems"
+    "instrumentation",
+    "tracing",
+    "logging",
+    "opentelemetry",
+    "telemetry"
   ],
+  "homepage": "https://github.com/synnaxlabs/synnax/tree/main/alamos/ts",
+  "bugs": {
+    "url": "https://github.com/synnaxlabs/synnax/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/synnaxlabs/synnax.git",
+    "directory": "alamos/ts"
+  },
   "engines": {
     "node": "^22.20 || >=24.5"
   },
@@ -46,7 +54,7 @@
     "src",
     "!**/*.spec.*",
     "!**/*.bench.*",
-    "!dist/eslint.config.*"
+    "!**/testutil/setup.*"
   ],
   "exports": {
     ".": {
@@ -57,5 +65,9 @@
       "types": "./dist/src/dev/index.d.ts",
       "default": "./dist/dev.js"
     }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }

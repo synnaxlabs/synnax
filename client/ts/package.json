@@ -4,8 +4,6 @@
   "description": "The Synnax Client Library",
   "keywords": [
     "synnax",
-    "grpc",
-    "transport",
     "client",
     "data acquisition",
     "big data",
@@ -35,7 +33,8 @@
     "lint": "eslint",
     "fix": "eslint --fix",
     "install-browsers": "playwright install chromium firefox webkit",
-    "smoke": "smoke/run.sh"
+    "smoke": "smoke/run.sh",
+    "size": "node smoke/size.mjs"
   },
   "dependencies": {
     "@synnaxlabs/alamos": "catalog:",
@@ -75,7 +74,7 @@
     "src",
     "!**/*.spec.*",
     "!**/*.bench.*",
-    "!dist/eslint.config.*"
+    "!**/testutil/setup.*"
   ],
   "exports": {
     ".": {
@@ -86,5 +85,9 @@
       "types": "./dist/src/testutil/index.d.ts",
       "default": "./dist/testutil.js"
     }
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   }
 }
