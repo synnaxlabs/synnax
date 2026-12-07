@@ -18,8 +18,10 @@
 #include "writer.h"
 
 namespace driver::bypass::pipeline {
+/// @brief creates the writer factory of a task. warn shows Core delivery warnings on
+/// the task status.
 inline std::shared_ptr<::driver::pipeline::WriterFactory>
-create_writer_factory(const std::shared_ptr<task::Context> &ctx) {
+create_writer_factory(const std::shared_ptr<task::Context> &ctx, Warn warn = nullptr) {
     auto factory = std::make_shared<::driver::pipeline::SynnaxWriterFactory>(
         ctx->client
     );
@@ -34,10 +36,10 @@ create_writer_factory(const std::shared_ptr<task::Context> &ctx) {
         ctx->bus(),
         ctx->control_states(),
         ctx->rack_key(),
-        [client = ctx->client](
-            const std::vector<synnax::channel::Key> &keys,
-            const std::shared_ptr<freighter::Canceler> &canceler
-        ) { return client->channels.retrieve(keys, canceler); }
+        [client = ctx->client](const std::vector<synnax::channel::Key> &keys) {
+            return client->channels.retrieve(keys);
+        },
+        ForwarderConfig{.warn = std::move(warn)}
     );
 }
 
