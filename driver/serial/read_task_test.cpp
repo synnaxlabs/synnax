@@ -22,7 +22,6 @@
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
-#include "client/cpp/serial/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/telem/data_type.h"
@@ -40,6 +39,7 @@
 #include "driver/serial/ports.h"
 #include "driver/serial/pty.h"
 #include "driver/serial/serial.h"
+#include "driver/serial/settings.h"
 #include "driver/task/task.h"
 #include "driver/transport/connection.h"
 #include "driver/transport/errors.h"
@@ -104,7 +104,7 @@ protected:
     /// @brief creates the task of an entry that reads Lines on the port of props, and
     /// sends poll.
     void create(
-        const synnax::serial::Properties &props,
+        const Settings &props,
         std::optional<synnax::bus::Poll> poll = std::nullopt
     ) {
         const Lines lines;
@@ -204,7 +204,7 @@ TEST_F(SerialReadTask, DropsPartialFrameWhenAnotherTaskReopensPort) {
 TEST_F(SerialReadTask, WarnsWhenPortFailsAndReadsWhenItReturns) {
     const Link link(this->path());
     auto props = this->props();
-    props.port = link.path.string();
+    props.path = link.path.string();
     this->create(props);
     ASSERT_TRUE(this->task->start("start", this->cancel));
     this->peer_write("T,5\n");
@@ -237,7 +237,7 @@ TEST_F(SerialReadTask, ReleasesPortOnStop) {
 /// setting.
 TEST_F(SerialReadTask, FailsStartWhenPortRefusesSettings) {
     auto props = this->props();
-    props.data_bits = 9;
+    props.line.data_bits = 9;
     this->create(props);
     ASSERT_FALSE(this->task->start("start", this->cancel));
     const auto status = this->last_status();
@@ -249,7 +249,7 @@ TEST_F(SerialReadTask, FailsStartWhenPortRefusesSettings) {
 /// @brief it should start with a missing port, and warn while it tries to open it.
 TEST_F(SerialReadTask, WarnsWhilePortIsMissing) {
     auto props = this->props();
-    props.port = "/dev/synnax-missing-port";
+    props.path = "/dev/synnax-missing-port";
     this->create(props);
     ASSERT_TRUE(this->task->start("start", this->cancel));
     ASSERT_EVENTUALLY_EQ(this->last_status().message, "Failed to read data");
@@ -257,7 +257,7 @@ TEST_F(SerialReadTask, WarnsWhilePortIsMissing) {
     ASSERT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     ASSERT_TRUE(status.details.running);
     ASSERT_TRUE(
-        status.description.starts_with("failed to open serial port " + props.port)
+        status.description.starts_with("failed to open serial port " + props.path)
     ) << status.description;
 }
 }

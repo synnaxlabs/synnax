@@ -24,17 +24,17 @@ namespace {
 /// @returns a device with name on the missing port.
 Device device(const std::string &name) {
     Device dev{.key = name + "_key", .name = name};
-    dev.props.port = missing_port();
+    dev.props.path = missing_port();
     return dev;
 }
 }
 
-/// @brief it should refuse a second task on a device that asks for other properties.
-TEST(Ports, RefusesOtherPropertiesOnSameDevice) {
+/// @brief it should refuse a second task on a device that asks for other settings.
+TEST(Ports, RefusesOtherSettingsOnSameDevice) {
     Ports ports;
     const auto first = ASSERT_NIL_P(ports.acquire(device("oven")));
     auto other = device("oven");
-    other.props.baud_rate = 115200;
+    other.props.line.baud_rate = 115200;
     const auto [refused, err] = ports.acquire(other);
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     ASSERT_EQ(err.data(), "another task has device oven_key open with other settings");

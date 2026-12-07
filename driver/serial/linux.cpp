@@ -30,7 +30,7 @@ const std::array<tcflag_t, 4> SIZES{CS5, CS6, CS7, CS8};
 }
 
 namespace line {
-x::errors::Error apply(const synnax::serial::Properties &props, Settings &settings) {
+x::errors::Error apply(const synnax::serial::port::Line &props, Settings &settings) {
     if (auto err = check(props)) return err;
     if (props.stop_bits == synnax::serial::port::STOP_BITS_ONE_AND_HALF)
         return {transport::CONFIG_ERROR, "Linux does not support 1.5 stop bits"};
@@ -93,19 +93,20 @@ std::pair<bool, std::error_code> exclusive(const int fd) {
     return {flag != 0, {}};
 }
 
-x::errors::Error
-configure(const Handle handle, const synnax::serial::Properties &props) {
+x::errors::Error configure(
+    const Handle handle,
+    const std::string &path,
+    const synnax::serial::port::Line &props
+) {
     const int fd = static_cast<int>(handle);
     line::Settings settings{};
-    if (::ioctl(fd, TCGETS2, &settings) != 0)
-        return failed("the line settings", props.port);
+    if (::ioctl(fd, TCGETS2, &settings) != 0) return failed("the line settings", path);
     if (auto err = line::apply(props, settings)) return err;
-    if (::ioctl(fd, TCSETS2, &settings) != 0)
-        return failed("the line settings", props.port);
+    if (::ioctl(fd, TCSETS2, &settings) != 0) return failed("the line settings", path);
     // Bytes that arrived before PARMRK carry no marks, so strip would misread them.
     if (::ioctl(fd, TCFLSH, TCIFLUSH) != 0)
         return translate(
-            "failed to flush the input of " + props.port,
+            "failed to flush the input of " + path,
             {errno, std::generic_category()}
         );
     return x::errors::NIL;

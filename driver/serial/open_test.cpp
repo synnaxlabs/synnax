@@ -22,19 +22,19 @@ std::string missing_port();
 
 /// @brief it should fail to open a port that does not exist.
 TEST(Port, FailsToOpenAMissingPort) {
-    synnax::serial::Properties p;
-    p.port = missing_port();
+    Settings p;
+    p.path = missing_port();
     const auto [port, err] = Port::open(p);
     ASSERT_OCCURRED_AS(err, transport::UNREACHABLE_ERROR);
-    EXPECT_TRUE(err.data().starts_with("failed to open serial port " + p.port + ": "))
+    EXPECT_TRUE(err.data().starts_with("failed to open serial port " + p.path + ": "))
         << err.data();
 }
 
 /// @brief it should refuse invalid settings before it opens the port.
 TEST(Port, RefusesInvalidSettingsBeforeItOpensThePort) {
-    synnax::serial::Properties p;
-    p.port = missing_port();
-    p.data_bits = 9;
+    Settings p;
+    p.path = missing_port();
+    p.line.data_bits = 9;
     const auto [port, err] = Port::open(p);
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     EXPECT_EQ(err.data(), "data bits must be 5, 6, 7, or 8, got 9");
@@ -42,7 +42,7 @@ TEST(Port, RefusesInvalidSettingsBeforeItOpensThePort) {
 
 /// @brief it should refuse an empty port path.
 TEST(Port, RejectsAnEmptyPath) {
-    const auto [port, err] = Port::open(synnax::serial::Properties{});
+    const auto [port, err] = Port::open(Settings{});
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     EXPECT_EQ(err.data(), "serial port path is required");
 }

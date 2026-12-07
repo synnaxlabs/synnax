@@ -62,20 +62,21 @@ native::Handle Port::handle() {
 }
 
 std::pair<std::unique_ptr<Port>, x::errors::Error>
-Port::open(const synnax::serial::Properties &props) {
-    if (props.port.empty())
+Port::open(const Settings &settings) {
+    if (settings.path.empty())
         return {
             nullptr,
             x::errors::Error(transport::CONFIG_ERROR, "serial port path is required")
         };
-    if (auto err = native::check(props)) return {nullptr, err};
-    auto port = std::unique_ptr<Port>(new Port(props.port));
-    if (auto err = device::open(port->device, props.port)) return {nullptr, err};
-    if (auto err = native::configure(port->handle(), props)) return {nullptr, err};
+    if (auto err = native::check(settings.line)) return {nullptr, err};
+    auto port = std::unique_ptr<Port>(new Port(settings.path));
+    if (auto err = device::open(port->device, settings.path)) return {nullptr, err};
+    if (auto err = native::configure(port->handle(), settings.path, settings.line))
+        return {nullptr, err};
     if (const auto watched = native::watch(port->handle(), port->line))
         return {
             nullptr,
-            translate("failed to open serial port " + props.port, watched)
+            translate("failed to open serial port " + settings.path, watched)
         };
     return {std::move(port), x::errors::NIL};
 }

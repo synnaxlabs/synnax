@@ -12,9 +12,7 @@
 
 #include "gtest/gtest.h"
 
-#include "client/cpp/serial/json.gen.h"
 #include "x/cpp/errors/errors.h"
-#include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -28,7 +26,7 @@ namespace {
 /// @returns a device with name on the port at path.
 Device device(const std::string &name, const std::string &path) {
     Device dev{.key = name + "_key", .name = name};
-    dev.props.port = path;
+    dev.props.path = path;
     return dev;
 }
 
@@ -77,25 +75,16 @@ TEST_F(PtyTest, FollowsOpenPortWhenLinkMoves) {
     ASSERT_EQ(err.data(), refused("oven", other.path()));
 }
 
-/// @brief it should let two tasks share the port of a device after a deploy changes
-/// the channels that the device stores, and refuse other port settings.
-TEST_F(PtyTest, SharesPortAcrossStoredChannels) {
+/// @brief it should let two tasks with the same settings share the port of a device,
+/// and refuse other port settings.
+TEST_F(PtyTest, SharesPortWithSameSettings) {
     Ports ports;
     auto first = device("oven", this->path());
     const auto conn = ASSERT_NIL_P(ports.acquire(first));
-    auto stored = first.props.to_json();
-    stored["read"] = {
-        {"entry#message", {{"index", 7}, {"channels", {{"/flow", 8}}}}},
-    };
-    stored["write"] = {{"target#field", 9}};
-    x::json::Parser parser(stored);
-    auto deployed = first;
-    deployed.props = synnax::serial::Properties::parse(parser);
-    ASSERT_NIL(parser.error());
-    const auto shared = ASSERT_NIL_P(ports.acquire(deployed));
+    const auto shared = ASSERT_NIL_P(ports.acquire(device("oven", this->path())));
     ASSERT_EQ(shared, conn);
     auto faster = first;
-    faster.props.baud_rate = 115200;
+    faster.props.line.baud_rate = 115200;
     const auto [none, err] = ports.acquire(faster);
     ASSERT_OCCURRED_AS(err, transport::CONFIG_ERROR);
     ASSERT_EQ(err.data(), "another task has device oven_key open with other settings");
@@ -118,7 +107,7 @@ TEST_F(PtyTest, ClaimsPortOnlyWhenItOpens) {
 TEST_F(PtyTest, ReleasesPortWhenOpenFails) {
     Ports ports;
     auto bad = device("oven", this->path());
-    bad.props.data_bits = 9;
+    bad.props.line.data_bits = 9;
     ASSERT_OCCURRED_AS_P(ports.acquire(bad), transport::CONFIG_ERROR);
     const auto press = ASSERT_NIL_P(ports.acquire(device("press", this->path())));
 }
