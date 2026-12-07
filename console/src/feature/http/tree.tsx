@@ -11,8 +11,8 @@ import { http } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
 import { Device as HTTPDevice } from "@/feature/http/device";
-import { useConnectModal } from "@/feature/http/server/Connect";
-import { useDelete, useRename, useRetrieve } from "@/feature/http/server/queries";
+import { Server } from "@/feature/http/server";
+import { Task } from "@/feature/http/task";
 import { Device } from "@/platform/device";
 import type { Tree } from "@/platform/tree";
 
@@ -21,10 +21,22 @@ const TreeItem = Device.createStatusTreeItem({
   icon: <Icon.Logo.HTTP />,
   resourceID: http.server.resourceID,
   retrieve: async (client, key) => await client.http.servers.retrieve({ key }),
-  useRetrieve,
-  useDelete,
-  useRename,
-  useConnectModal,
+  useRetrieve: Server.useRetrieve,
+  useDelete: Server.useDelete,
+  useRename: Server.useRename,
+  useConnectModal: Server.useConnectModal,
+  taskItems: [
+    Device.createTaskContextMenuItem({
+      itemKey: "http.readTask",
+      label: "Create read task",
+      useCreate: Task.useCreateRead,
+    }),
+    Device.createTaskContextMenuItem({
+      itemKey: "http.writeTask",
+      label: "Create write task",
+      useCreate: Task.useCreateWrite,
+    }),
+  ],
   linkable: true,
   location: {
     value: ({ address, basePath }) =>

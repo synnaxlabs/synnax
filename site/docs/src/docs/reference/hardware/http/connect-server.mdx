@@ -59,21 +59,23 @@ dialog shows the error and keeps your entries.
   <Fragment slot="python">
 
 ```python
+import synnax as sy
 from synnax import http
+from x import net
 
 rack = client.racks.retrieve_embedded_rack("http")
-device = client.devices.create(
-    http.Device(
+server = client.http.servers.create(
+    http.server.Server(
         name="Weather station",
-        host="192.168.1.40:8080",
-        secure=False,
         rack=rack.key,
-        health_check=http.HealthCheck(path="/health"),
+        address=net.Address(host="192.168.1.40", port=8080),
+        transport=sy.tls.PlaintextTransport(),
+        health_check=http.server.HealthCheck(path="/health"),
     )
 )
 ```
 
-Python does not send a test request. Pass the key of a rack, or the device has no
+Python does not send a test request. Pass the key of a rack, or the server has no
 Driver.
 
   </Fragment>
@@ -81,30 +83,16 @@ Driver.
 
 ```typescript
 const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
-await client.devices.create({
-  key: crypto.randomUUID(),
+await client.http.servers.create({
   name: "Weather station",
   rack: rack.key,
-  location: "192.168.1.40:8080",
-  make: "http",
-  model: "HTTP server",
-  configured: true,
-  properties: {
-    secure: false,
-    verify_ssl: true,
-    timeout_ms: 100,
-    max_concurrent_requests: 6,
-    auth: { type: "none" },
-    health_check: { method: "GET", path: "/health", headers: [], query_params: [] },
-    read: {},
-    write: {},
-    version: 1,
-  },
+  address: { host: "192.168.1.40", port: 8080 },
+  transport: { type: "plaintext" },
+  healthCheck: { path: "/health" },
 });
 ```
 
-Write the keys of `properties` in snake case, as the Core stores them. TypeScript does
-not send a test request.
+TypeScript does not send a test request.
 
   </Fragment>
 </Client.Tabs>

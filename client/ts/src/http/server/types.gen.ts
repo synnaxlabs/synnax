@@ -13,6 +13,7 @@ import { filter, http, id, net, payload, telem, uuid, zod } from "@synnaxlabs/x"
 import { z } from "zod";
 
 import { channel } from "@/channel";
+import { icd } from "@/icd";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { secret } from "@/secret";
@@ -210,6 +211,8 @@ export const writeZ = z.object({
   request: requestZ,
   /** channel is the channel whose commands send the request. */
   channel: channel.keyZ.refine((v) => v !== 0, "Channel is required"),
+  /** field is the ICD field whose values the commands of the channel set, if any. */
+  field: icd.fieldKeyZ.optional(),
 });
 export interface Write extends z.infer<typeof writeZ> {}
 
