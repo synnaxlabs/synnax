@@ -31,6 +31,7 @@ class HardwareCase(TestCase):
         self._test_rack_keys: list[int] = []
         self._test_device_keys: list[str] = []
         self._test_ni_device_keys: list[sy.ni.device.Key] = []
+        self._test_serial_port_keys: list[sy.serial.port.Key] = []
         self._test_task_keys: list[sy.task.Key] = []
         self._test_icd_keys: list[sy.icd.Key] = []
 
@@ -65,6 +66,10 @@ class HardwareCase(TestCase):
         """Mark existing devices for deletion in teardown."""
         self._test_device_keys.extend(d.key for d in devices)
 
+    def track_test_serial_ports(self, keys: list[sy.serial.port.Key]) -> None:
+        """Mark existing serial ports for deletion in teardown."""
+        self._test_serial_port_keys.extend(keys)
+
     def track_test_racks(self, racks: list[sy.Rack]) -> None:
         """Mark existing racks for deletion in teardown."""
         self._test_rack_keys.extend(r.key for r in racks)
@@ -78,8 +83,9 @@ class HardwareCase(TestCase):
         self._test_icd_keys.extend(i.key for i in icds)
 
     def delete_racks(self, keys: list[int]) -> None:
-        """Deletes the racks with the tasks, devices, NI devices, and NI chassis on
-        them. The Core refuses to delete a rack while any of them is attached."""
+        """Deletes the racks with the tasks, devices, NI devices, NI chassis, and serial
+        ports on them. The Core refuses to delete a rack while any of them is
+        attached."""
         for key in keys:
             if tasks := self.client.tasks.list(rack=key):
                 self.client.tasks.delete([t.key for t in tasks])
@@ -89,11 +95,13 @@ class HardwareCase(TestCase):
                 self.client.ni.devices.delete([d.key for d in ni_devices])
             if chassis := self.client.ni.chassis.retrieve(rack=key):
                 self.client.ni.chassis.delete([c.key for c in chassis])
+            if ports := self.client.serial.ports.retrieve(rack=key):
+                self.client.serial.ports.delete([p.key for p in ports])
         self.client.racks.delete(keys)
 
     def teardown(self) -> None:
-        """Run the chained teardown, then delete tracked tasks, ICDs, devices, and
-        racks.
+        """Run the chained teardown, then delete tracked tasks, ICDs, devices, serial
+        ports, and racks.
 
         The deletions are server-side, so they run after the chain to stay out of
         Console traces captured by earlier teardowns.
@@ -117,6 +125,9 @@ class HardwareCase(TestCase):
                     self.client.devices.delete(self._test_device_keys)
                 if self._test_ni_device_keys:
                     self.client.ni.devices.delete(self._test_ni_device_keys)
+            with self._try_to("delete test serial ports"):
+                if self._test_serial_port_keys:
+                    self.client.serial.ports.delete(self._test_serial_port_keys)
             with self._try_to("delete test racks"):
                 if self._test_rack_keys:
                     self.delete_racks(self._test_rack_keys)

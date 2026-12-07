@@ -27,6 +27,7 @@ Usage:
 import os
 from multiprocessing.process import BaseProcess
 
+from examples.serial_sim import SerialSim
 from examples.simulators.device_sim import DeviceSim
 
 import synnax as sy
@@ -137,6 +138,9 @@ class SimulatorCase(HardwareCase):
     def _connect_device_for(self, sim_cls: type[DeviceSim]) -> None:
         """Get or create the hardware device for a given simulator class."""
         rack = self.device_rack().key
+        if issubclass(sim_cls, SerialSim):
+            self._connect_serial_port_for(sim_cls, rack)
+            return
         device_instance = sim_cls.create_device(self.client, rack)
         try:
             existing = self.client.devices.retrieve(name=device_instance.name)
@@ -151,6 +155,31 @@ class SimulatorCase(HardwareCase):
             self.track_test_devices([existing])
         except sy.NotFoundError:
             self.create_test_devices([device_instance])
+
+    def _connect_serial_port_for(
+        self, sim_cls: type[SerialSim], rack: sy.rack.Key
+    ) -> None:
+        """Get or create the serial port for a given simulator class."""
+        port = sim_cls.create_port(self.client, rack)
+        try:
+            existing = self.client.serial.ports.retrieve(name=port.name)
+            # A sim port only exists for its sim, so one found here is a leftover from a
+            # killed teardown; adopt it so this run's teardown reclaims it.
+            self.client.serial.ports.dispatch(
+                existing.key,
+                [
+                    sy.serial.port.set(
+                        sy.serial.port.SetPayload(path=["rack"], value=rack)
+                    ),
+                    sy.serial.port.set(
+                        sy.serial.port.SetPayload(path=["path"], value=port.path)
+                    ),
+                ],
+            )
+            self.track_test_serial_ports([existing.key])
+        except sy.NotFoundError:
+            created = self.client.serial.ports.create(port)
+            self.track_test_serial_ports([created.key])
 
     def _reclaim_channels(self, sim_cls: type[DeviceSim]) -> None:
         """Delete channels an earlier test left behind under the sim's names."""

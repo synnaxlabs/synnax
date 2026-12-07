@@ -14,8 +14,6 @@ The NPort runs in Real COM mode, so port 1 is COM1 on server-1. A jumper ties pi
 (RxD) and 3 (TxD) of the port, so the port reads each byte that it sends.
 """
 
-from uuid import uuid4
-
 import synnax as sy
 from framework import resources
 from framework.hardware_case import HardwareCase
@@ -41,20 +39,15 @@ class NPortSerialLoopback(HardwareCase):
         return super().resources() | {resources.NPORT}
 
     def run(self) -> None:
-        [device] = self.create_test_devices(
-            [
-                sy.Device(
-                    key=str(uuid4()),
-                    rack=self.client.racks.retrieve_embedded_rack().key,
-                    location=PORT,
-                    make="serial",
-                    model="serial",
-                    name="HITL NPort Port 1",
-                    configured=True,
-                    properties=serial.Properties(port=PORT).model_dump(mode="json"),
-                )
-            ]
+        device = self.client.serial.ports.create(
+            serial.port.Port(
+                rack=self.client.racks.retrieve_embedded_rack().key,
+                name="HITL NPort Port 1",
+                path=PORT,
+                line=serial.port.Line(),
+            )
         )
+        self.track_test_serial_ports([device.key])
         field = sy.icd.DelimitedTextField(name="setpoint", position=1)
         message = sy.icd.Message(
             name="setpoint",

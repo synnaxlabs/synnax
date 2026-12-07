@@ -36,7 +36,7 @@ class _Table:
 
 class _Client:
     """A client whose rack delete fails, as the Core's does, while a task, device, NI
-    device, or NI chassis links to the rack."""
+    device, NI chassis, or serial port links to the rack."""
 
     def __init__(self, racks: list[int]) -> None:
         self.racks_left = list(racks)
@@ -45,6 +45,7 @@ class _Client:
             "device": _Table(),
             "ni_device": _Table(),
             "ni_chassis": _Table(),
+            "serial_port": _Table(),
         }
         tasks, devices = self._tables["task"], self._tables["device"]
         self.tasks = SimpleNamespace(
@@ -56,6 +57,7 @@ class _Client:
         self.ni = SimpleNamespace(
             devices=self._typed("ni_device"), chassis=self._typed("ni_chassis")
         )
+        self.serial = SimpleNamespace(ports=self._typed("serial_port"))
         self.racks = SimpleNamespace(delete=self._delete_racks)
 
     def add(self, table: str, key: Any, rack: int) -> None:
@@ -95,6 +97,7 @@ class TestDeleteRacks:
         client.add("device", "dev", rack=1)
         client.add("ni_device", "ni-dev", rack=1)
         client.add("ni_chassis", "ni-chassis", rack=1)
+        client.add("serial_port", "serial-port", rack=1)
         client.add("ni_device", "other", rack=2)
         _Case(client).delete_racks([1])
         assert client.racks_left == [2]
