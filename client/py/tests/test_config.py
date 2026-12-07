@@ -540,7 +540,7 @@ class TestLoadEnvOptions:
             {
                 **ENV,
                 "SYNNAX_CLIENT_PORT": "9091",
-                "SYNNAX_CLIENT_INSECURE": "TRUE",
+                "SYNNAX_CLIENT_INSECURE": "FALSE",
                 "SYNNAX_CLIENT_CA_CERT": "~/ca.crt",
             }
         ) == {
@@ -599,14 +599,14 @@ class TestLoadEnvOptions:
             ),
             ({"SYNNAX_SECURE": "maybe"}, "SYNNAX_SECURE must be true or false"),
             (
-                {"SYNNAX_CLIENT_INSECURE": "true", "SYNNAX_CA_CERT": "/ca.crt"},
-                "^SYNNAX_CA_CERT requires TLS; leave SYNNAX_CLIENT_INSECURE out or set "
-                "it to false$",
+                {"SYNNAX_CLIENT_INSECURE": "true", "SYNNAX_CLIENT_CA_CERT": "/ca.crt"},
+                "^SYNNAX_CLIENT_CA_CERT requires TLS; leave SYNNAX_CLIENT_INSECURE out "
+                "or set it to false$",
             ),
             (
-                {"SYNNAX_SECURE": "false", "SYNNAX_CA_CERT": "/ca.crt"},
-                "^SYNNAX_CA_CERT requires TLS; leave SYNNAX_SECURE out or set it to "
-                "true$",
+                {"SYNNAX_SECURE": "false", "SYNNAX_CLIENT_CA_CERT": "/ca.crt"},
+                "^SYNNAX_CLIENT_CA_CERT requires TLS; leave SYNNAX_SECURE out or set "
+                "it to true$",
             ),
         ],
         ids=[
@@ -646,12 +646,6 @@ class TestLoadEnvOptions:
         """Should ignore SYNNAX_CA_CERT without TLS, since it can be the Core's."""
         with pytest.warns(DeprecationWarning, match="ignored SYNNAX_CA_CERT"):
             assert load_env_options({**tls, "SYNNAX_CA_CERT": "/ca.crt"}) == expected
-
-    def test_insecure_keeps_new_ca_cert(self) -> None:
-        """Should keep SYNNAX_CLIENT_CA_CERT without TLS."""
-        assert load_env_options(
-            {"SYNNAX_CLIENT_INSECURE": "true", "SYNNAX_CLIENT_CA_CERT": "/ca.crt"}
-        ) == {"insecure": True, "ca_cert": "/ca.crt"}
 
     @pytest.mark.parametrize(
         ("alias", "value", "expected"),
@@ -1537,14 +1531,14 @@ class TestEnvConnection:
     def test_synnax_rejects_a_ca_cert_without_tls(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Should raise ValidationError, before it connects, when SYNNAX_CA_CERT is set
-        and the variables turn TLS off.
+        """Should raise ValidationError, before it connects, when SYNNAX_CLIENT_CA_CERT
+        is set and the variables turn TLS off.
         """
         for name in [n for n in os.environ if n.startswith("SYNNAX_")]:
             monkeypatch.delenv(name)
-        monkeypatch.setenv("SYNNAX_HOST", "127.0.0.1")
-        monkeypatch.setenv("SYNNAX_API_KEY", "syk_env")
-        monkeypatch.setenv("SYNNAX_SECURE", "false")
-        monkeypatch.setenv("SYNNAX_CA_CERT", "/ca.crt")
-        with pytest.raises(ValidationError, match="SYNNAX_CA_CERT requires TLS"):
+        monkeypatch.setenv("SYNNAX_CLIENT_HOST", "127.0.0.1")
+        monkeypatch.setenv("SYNNAX_CLIENT_API_KEY", "syk_env")
+        monkeypatch.setenv("SYNNAX_CLIENT_INSECURE", "true")
+        monkeypatch.setenv("SYNNAX_CLIENT_CA_CERT", "/ca.crt")
+        with pytest.raises(ValidationError, match="SYNNAX_CLIENT_CA_CERT requires TLS"):
             sy.Synnax()

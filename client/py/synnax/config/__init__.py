@@ -298,11 +298,15 @@ def _load_env(env: Mapping[str, str]) -> tuple[PartialOptions, str | None]:
     # name can hold a value meant for the Core.
     elif (secure := _env_bool(env, "SYNNAX_SECURE")) is not None:
         opts["secure"] = secure
+        insecure = not secure
+        tls_fix = "leave SYNNAX_SECURE out or set it to true"
     variable, ca_cert = values["SYNNAX_CLIENT_CA_CERT"]
     if not ca_cert:
         return opts, None
     if variable == "SYNNAX_CA_CERT":
         return opts, os.path.expanduser(ca_cert)
+    if insecure:
+        raise ValidationError(f"SYNNAX_CLIENT_CA_CERT requires TLS; {tls_fix}")
     opts["ca_cert"] = os.path.expanduser(ca_cert)
     return opts, None
 
@@ -327,8 +331,9 @@ def load_env_options(env: Mapping[str, str]) -> PartialOptions:
 
     :param env: The environment variables, such as os.environ.
     :returns: The options that the variables set.
-    :raises ValidationError: If a port or TLS variable that applies is not valid. The
-        message names the variable.
+    :raises ValidationError: If a port or TLS variable that applies is not valid, or if
+        SYNNAX_CLIENT_CA_CERT is set and the variables turn TLS off. The message names
+        the variable.
     """
     opts, old_ca = _load_env(env)
     insecure = opts.get("insecure", not opts.get("secure", True))
