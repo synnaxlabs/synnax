@@ -10,18 +10,19 @@
 """Runs the Google Benchmark binaries of two builds and fails on a regression.
 
     python3 compare_cpp_bench.py <base dir> <head dir> [--rounds N] [--budget PERCENT]
-        [--min-time TIME] [--advisory]
+        [--min-time TIME] [--repetitions N] [--advisory]
 
 Each directory holds the benchmark binaries of one build, at the same relative paths. A
 binary with the same content in both builds does not run, as the change cannot affect
 it. In each round, every other binary runs once per build from a new copy, and the build
-that runs first alternates. A case regresses when the median time of head is more than
-budget percent over the median of base, and every head time is over every base time. A
-binary with a regressed case then runs the same number of rounds again, and each of its
-cases is judged on all of its rounds. A binary that exits non-zero or reports a case
-error stops running for that build. The script prints a Markdown table and appends it to
-$GITHUB_STEP_SUMMARY when set. It exits 1 on a regression, unless advisory, or on a head
-failure. A base failure is a warning.
+that runs first alternates. Each run repeats each case in a random order and takes the
+median, as the speed of a case depends on the cases that ran before it. A case regresses
+when the median time of head is more than budget percent over the median of base, and
+every head time is over every base time. A binary with a regressed case then runs the
+same number of rounds again, and each of its cases is judged on all of its rounds. A
+binary that exits non-zero or reports a case error stops running for that build. The
+script prints a Markdown table and appends it to $GITHUB_STEP_SUMMARY when set. It exits
+1 on a regression, unless advisory, or on a head failure. A base failure is a warning.
 """
 
 import argparse
@@ -73,22 +74,27 @@ def identical(base: Path, head: Path, names: list[str]) -> list[str]:
 
 
 def times(report: dict[str, Any]) -> dict[str, float]:
-    """Returns the real time in nanoseconds of each case in a Google Benchmark JSON
-    report. Raises ValueError when a case reports an error."""
-    found = {}
+    """Returns the median real time in nanoseconds of the repetitions of each case in a
+    Google Benchmark JSON report. Raises ValueError when a case reports an error."""
+    found: dict[str, list[float]] = {}
     for run in report["benchmarks"]:
         if run.get("run_type") == "aggregate":
             continue
         if run.get("error_occurred"):
             raise ValueError(f"{run['name']}: {run.get('error_message', 'error')}")
-        found[run["name"]] = run["real_time"] * NANOSECONDS[run["time_unit"]]
-    return found
+        found.setdefault(run["name"], []).append(
+            run["real_time"] * NANOSECONDS[run["time_unit"]]
+        )
+    return {name: statistics.median(t) for name, t in found.items()}
 
 
-def run(binary: Path, min_time: str) -> dict[str, float]:
+def run(binary: Path, min_time: str, repetitions: int) -> dict[str, float]:
     """Runs a new copy of one benchmark binary and returns the time of each of its
     cases. Each file runs a few percent faster or slower than an identical copy in every
-    run, so a copy per run keeps one file from biasing all the rounds of a build."""
+    run, so a copy per run keeps one file from biasing all the rounds of a build. The
+    binary runs repetitions of its cases in a random order. A case can run about 10%
+    slower after one sequence of cases than after another, and a fixed order gives the
+    same sequence in every run of a build."""
     with tempfile.TemporaryDirectory() as directory:
         copy = Path(directory) / binary.name
         shutil.copy2(binary, copy)
@@ -97,6 +103,8 @@ def run(binary: Path, min_time: str) -> dict[str, float]:
             [
                 str(copy),
                 f"--benchmark_min_time={min_time}",
+                f"--benchmark_repetitions={repetitions}",
+                "--benchmark_enable_random_interleaving=true",
                 f"--benchmark_out={out}",
                 "--benchmark_out_format=json",
             ],
@@ -112,6 +120,7 @@ def measure(
     names: list[str],
     rounds: int,
     min_time: str,
+    repetitions: int,
     first: int = 0,
 ) -> tuple[dict[Key, Case], dict[Key, str]]:
     """Runs the named binaries of both builds once per round from round first up to
@@ -129,7 +138,7 @@ def measure(
                     continue
                 print(f"Round {r + 1}/{rounds}: {build} {name}", flush=True)
                 try:
-                    found = run(directory / name, min_time)
+                    found = run(directory / name, min_time, repetitions)
                 except (subprocess.CalledProcessError, ValueError) as e:
                     failures[(build, name)] = str(e)
                     continue
@@ -171,6 +180,7 @@ def confirm(
     failures: dict[Key, str],
     rounds: int,
     min_time: str,
+    repetitions: int,
     budget: float,
 ) -> None:
     """Runs each binary with a regressed case for rounds more rounds, and adds the times
@@ -179,7 +189,9 @@ def confirm(
     suspects = sorted({binary for binary, _ in regressions(cases, failures, budget)})
     if not suspects:
         return
-    more, more_failures = measure(base, head, suspects, 2 * rounds, min_time, rounds)
+    more, more_failures = measure(
+        base, head, suspects, 2 * rounds, min_time, repetitions, rounds
+    )
     failed = {binary for _, binary in more_failures}
     for key, case in more.items():
         if key[0] in failed:
@@ -254,7 +266,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("head", type=Path)
     parser.add_argument("--rounds", type=int, default=5)
     parser.add_argument("--budget", type=float, default=10)
-    parser.add_argument("--min-time", default="0.25s")
+    parser.add_argument("--min-time", default="0.1s")
+    parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--advisory", action="store_true")
     args = parser.parse_args(argv)
     names = sorted(binaries(args.base) | binaries(args.head))
@@ -262,9 +275,18 @@ def main(argv: list[str]) -> int:
     for name in unchanged:
         print(f"Skipping {name}: the base and head binaries are identical", flush=True)
     names = [n for n in names if n not in unchanged]
-    cases, failures = measure(args.base, args.head, names, args.rounds, args.min_time)
+    cases, failures = measure(
+        args.base, args.head, names, args.rounds, args.min_time, args.repetitions
+    )
     confirm(
-        args.base, args.head, cases, failures, args.rounds, args.min_time, args.budget
+        args.base,
+        args.head,
+        cases,
+        failures,
+        args.rounds,
+        args.min_time,
+        args.repetitions,
+        args.budget,
     )
     report = table(cases, failures, unchanged, args.budget)
     print(report)
