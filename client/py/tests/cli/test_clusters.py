@@ -447,8 +447,8 @@ class TestDelete:
         assert got.options == opts
 
     def test_without_a_keychain(self, tmp_path: Path) -> None:
-        """Should name the saved Core, point to the environment variables, and keep
-        the saved options."""
+        """Should name the saved Core, tell the user to log out in a session with a
+        keychain, and keep the saved options."""
         config = File(config_dir=tmp_path)
         Clusters(config, MemoryKeyring()).set(
             Cluster(options=Options(host="core.lab", port=9090, api_key="syk_k"))
