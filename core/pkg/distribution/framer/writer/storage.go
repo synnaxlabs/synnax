@@ -171,6 +171,7 @@ func (s *Service) clockWriters(
 	for _, clock := range clocks {
 		c := &clockWriter{
 			clock: clock,
+			ts:    s.cfg.TS,
 			member: &clockMember{
 				subject: cfg.ControlSubject,
 				keys:    keys[clock],

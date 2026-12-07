@@ -996,43 +996,36 @@ var _ = Describe("Writer", func() {
 				},
 			)
 			It(
-				"Should drop with a warning the samples that the next holder of a clock "+
-					"cannot take",
+				"Should commit the samples of the last holder of a clock first, at the "+
+					"first write of the next holder",
 				func(ctx SpecContext) {
 					core, logs := observer.New(zapcore.WarnLevel)
 					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 						ZapLogger: zap.New(core),
 					}))
-					// A handoff on the pointer log does not move uncommitted samples.
 					openNode(ctx, true, alamos.New("test", alamos.WithLogger(logger)))
 					holder := open(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
-					warnings := logs.FilterMessage(
-						"dropped the uncommitted samples that the next holder of a " +
-							"clock could not take",
-					).All()
-					Expect(warnings).To(HaveLen(1))
-					Expect(warnings[0].ContextMap()).To(HaveKeyWithValue(
-						"clock",
-						uint32(idx.Key()),
-					))
-					Expect(warnings[0].ContextMap()["error"]).To(ContainSubstring(
-						"1970-01-01T00:00:10Z - :13.000000001",
-					))
 					_, authorized := MustSucceed2(holder.Commit())
-					Expect(authorized).To(BeFalse(), "the commit reports the drop")
+					Expect(authorized).To(BeFalse(), "the holder lost the clock")
+					Expect(MustCommit(taker)).To(Equal(10 * telem.SecondTS))
 					write(taker, 14)
 					Expect(MustCommit(taker)).To(Equal(14*telem.SecondTS + 1))
+					end, authorized := MustSucceed2(holder.Commit())
+					Expect(authorized).To(BeTrue())
+					Expect(end).To(Equal(13*telem.SecondTS + 1))
 					Expect(taker.Close()).To(Succeed())
 					Expect(holder.Close()).To(Succeed())
+					Expect(logs.All()).To(BeEmpty())
 					iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
-						Keys:   channel.Keys{data.Key()},
+						Keys:   keys,
 						Bounds: telem.TimeRangeMax,
 					}))
 					Expect(iter.SeekFirst()).To(BeTrue())
 					Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
-					Expect(iter.Value().Get(data.Key()).Len()).To(Equal(int64(1)))
+					Expect(iter.Value().Get(idx.Key()).Len()).To(Equal(int64(5)))
+					Expect(iter.Value().Get(data.Key()).Len()).To(Equal(int64(5)))
 					Expect(iter.Close()).To(Succeed())
 				},
 			)
@@ -1069,18 +1062,26 @@ var _ = Describe("Writer", func() {
 				},
 			)
 			It(
-				"Should report once, through an end of domain, the samples that a "+
-					"handoff dropped",
+				"Should keep the samples of a holder of a clock that another session "+
+					"took and gave back before it wrote",
 				func(ctx SpecContext) {
 					openNode(ctx, true, alamos.Instrumentation{})
 					holder := open(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
 					Expect(taker.Close()).To(Succeed())
-					Expect(holder.EndDomain(channel.Keys{idx.Key()})).To(BeFalse())
+					Expect(holder.EndDomain(channel.Keys{idx.Key()})).To(BeTrue())
 					write(holder, 14)
 					Expect(MustCommit(holder)).To(Equal(14*telem.SecondTS + 1))
 					Expect(holder.Close()).To(Succeed())
+					iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
+						Keys:   keys,
+						Bounds: telem.TimeRangeMax,
+					}))
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+					Expect(iter.Value().Get(data.Key()).Len()).To(Equal(int64(5)))
+					Expect(iter.Close()).To(Succeed())
 				},
 			)
 			DescribeTable(

@@ -1788,16 +1788,6 @@ var _ = Describe("Writer control on the pointer log", func() {
 			holder := open("holder", 10*telem.SecondTS, control.AuthorityAbsolute)
 			next := open("next", 20*telem.SecondTS, control.AuthorityAbsolute-1)
 			Expect(holder.Close()).To(Succeed())
-			Expect(logs.FilterMessage(
-				"dropped the uncommitted samples that the next holder of a clock " +
-					"could not take",
-			).Len()).To(BeZero())
-			failed := logs.FilterMessage(
-				"failed to hand the writer of a clock to its next holder",
-			).All()
-			Expect(failed).To(HaveLen(1))
-			Expect(failed[0].ContextMap()["error"]).
-				To(ContainSubstring("inside its stored data"))
 			overlap := SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("inside its stored data")),
@@ -1806,6 +1796,15 @@ var _ = Describe("Writer control on the pointer log", func() {
 				key,
 				telem.NewSeriesSecondsTSV(22),
 			))).Error().To(overlap)
+			Expect(logs.FilterMessage(
+				"dropped the uncommitted samples of a session that left a clock",
+			).Len()).To(BeZero())
+			failed := logs.FilterMessage(
+				"failed to hand the writer of a clock to its next holder",
+			).All()
+			Expect(failed).To(HaveLen(1))
+			Expect(failed[0].ContextMap()["error"]).
+				To(ContainSubstring("inside its stored data"))
 			Expect(next.Close()).To(overlap)
 		},
 	)
