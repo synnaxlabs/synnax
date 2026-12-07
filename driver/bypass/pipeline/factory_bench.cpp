@@ -95,6 +95,36 @@ struct Writers {
             benchmark::DoNotOptimize(writer->close());
     }
 };
+
+/// @brief writes frames as the acquisition pipeline does: each a new frame that the
+/// writer may take.
+x::errors::Error write(driver::pipeline::Writer &writer, x::telem::Frame &frame) {
+    return writer.write_and_clear(frame);
+}
+
+/// @brief new frames for the writes of a benchmark, made outside its timing.
+class Frames {
+    static constexpr size_t BATCH = 1000;
+    std::vector<synnax::channel::Key> channels;
+    std::vector<x::telem::Frame> frames;
+    size_t next = 0;
+
+public:
+    explicit Frames(std::vector<synnax::channel::Key> channels):
+        channels(std::move(channels)) {}
+
+    x::telem::Frame &next_frame(benchmark::State &state) {
+        if (this->next == this->frames.size()) {
+            state.PauseTiming();
+            this->frames.clear();
+            for (size_t i = 0; i < BATCH; i++)
+                this->frames.push_back(make_frame(this->channels));
+            this->next = 0;
+            state.ResumeTiming();
+        }
+        return this->frames[this->next++];
+    }
+};
 }
 
 /// @brief the cost of a write by the writer that holds every channel. Args: channels
@@ -102,44 +132,42 @@ struct Writers {
 static void BM_WriteByHolder(benchmark::State &state) {
     const auto channels = keys(state.range(0));
     Writers writers(channels, state.range(1));
-    const auto frame = make_frame(channels);
+    Frames frames(channels);
     auto &holder = *writers.all.back();
     for (auto _: state)
-        benchmark::DoNotOptimize(holder.write(frame));
+        benchmark::DoNotOptimize(write(holder, frames.next_frame(state)));
     state.SetItemsProcessed(state.iterations());
 }
 
 BENCHMARK(BM_WriteByHolder)->ArgsProduct({{10, 100}, {1, 4}});
-
-/// @brief the cost of a read and write as the acquisition pipeline makes them: a new
-/// frame each time, which the writer may take. Args: channels per frame and writers
-/// open on those channels.
-static void BM_AcquireByHolder(benchmark::State &state) {
-    const auto channels = keys(state.range(0));
-    Writers writers(channels, state.range(1));
-    auto &holder = *writers.all.back();
-    for (auto _: state) {
-        auto frame = make_frame(channels);
-        benchmark::DoNotOptimize(holder.write_and_clear(frame));
-    }
-    state.SetItemsProcessed(state.iterations());
-}
-
-BENCHMARK(BM_AcquireByHolder)->ArgsProduct({{10, 100}, {1}});
 
 /// @brief the cost of a write by a writer that holds no channel, so the bus gets
 /// nothing. Args: channels per frame and writers open on those channels.
 static void BM_WriteWithoutControl(benchmark::State &state) {
     const auto channels = keys(state.range(0));
     Writers writers(channels, state.range(1));
-    const auto frame = make_frame(channels);
+    Frames frames(channels);
     auto &other = *writers.all.front();
     for (auto _: state)
-        benchmark::DoNotOptimize(other.write(frame));
+        benchmark::DoNotOptimize(write(other, frames.next_frame(state)));
     state.SetItemsProcessed(state.iterations());
 }
 
 BENCHMARK(BM_WriteWithoutControl)->ArgsProduct({{10, 100}, {4}});
+
+/// @brief the cost of a write that the pipeline repeats after a failed write. The
+/// caller keeps the frame, so the writer copies it. Args: channels per frame.
+static void BM_Rewrite(benchmark::State &state) {
+    const auto channels = keys(state.range(0));
+    Writers writers(channels, 1);
+    const auto frame = make_frame(channels);
+    auto &holder = *writers.all.back();
+    for (auto _: state)
+        benchmark::DoNotOptimize(holder.rewrite(frame));
+    state.SetItemsProcessed(state.iterations());
+}
+
+BENCHMARK(BM_Rewrite)->Arg(10)->Arg(100);
 
 /// @brief the cost of an authority change and its return while the Core is connected:
 /// the holder lowers its authority below the next writer, then raises it again. Args:
