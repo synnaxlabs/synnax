@@ -14,10 +14,12 @@ import { NotCachedError, NotFoundError, type Synnax, ValidationError } from "@/i
 import { query } from "@/query";
 import { ranger } from "@/ranger";
 import {
+  countRequests,
   createTestClient,
   expectDeleted,
   expectLive,
   holdResponses,
+  RECONCILE_RETRY,
   requestsTo,
   spyOnSend,
   waitForStreamLive,
@@ -780,19 +782,20 @@ describe("cached reads", () => {
   beforeAll(async () => await client.connect());
 
   describe("retrieve", () => {
-    it("coalesces concurrent single retrieves into one request", async () => {
-      const created = [await createRange(), await createRange()];
-      const local = createTestClient();
-      await waitForStreamLive(local.connection);
-      const send = spyOnSend(local);
-      const res = await Promise.all(
-        created.map(async ({ key }) => await local.ranges.retrieve(key)),
-      );
-      expect(res.map(({ key }) => key)).toEqual(created.map(({ key }) => key));
-      expect(
-        send.mock.calls.filter(([target]) => target === "/range/retrieve"),
-      ).toHaveLength(1);
-    });
+    it(
+      "coalesces concurrent single retrieves into one request",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const created = [await createRange(), await createRange()];
+        const local = createTestClient();
+        const count = await countRequests(local);
+        const res = await Promise.all(
+          created.map(async ({ key }) => await local.ranges.retrieve(key)),
+        );
+        expect(res.map(({ key }) => key)).toEqual(created.map(({ key }) => key));
+        expect(count.to("/range/retrieve")).toHaveLength(1);
+      },
+    );
 
     it("does not reject concurrent retrieves when a key in the window is missing", async () => {
       const rng = await createRange();

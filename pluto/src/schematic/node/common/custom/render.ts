@@ -154,7 +154,7 @@ export interface UseRenderParams {
   /** The color of the whole symbol. */
   strokeColor?: color.Crude;
   /** Marks markup that ships with Pluto, which mounts without the sanitizer. */
-  builtIn?: boolean;
+  builtin?: boolean;
   /** motion moves the parts of the drawing by its looks. With none, nothing moves. */
   motion?: MotionParams;
   /**
@@ -282,7 +282,7 @@ const runRender = (host: Element, params: UseRenderParams, state: RenderState) =
     paints = NO_PAINTS,
     onMount,
     strokeColor,
-    builtIn = false,
+    builtin = false,
     mirrored = false,
   } = params;
   if (spec == null) return;
@@ -290,7 +290,7 @@ const runRender = (host: Element, params: UseRenderParams, state: RenderState) =
   if (state.prevSvg !== markup) {
     state.prevSvg = markup;
     state.prevPaints = NO_PAINTS;
-    const root = builtIn ? Region.parseTrusted(markup) : Region.parseSVG(markup);
+    const root = builtin ? Region.parseTrusted(markup) : Region.parseSVG(markup);
     if (root == null) {
       stopMotion(state);
       state.drawing?.remove();

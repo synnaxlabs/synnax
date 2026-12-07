@@ -234,7 +234,9 @@ describe("device toolbar permissions", () => {
       update: [rackClient.TYPE_RESOURCE_ID],
     });
     await screen.findByText("Devices");
-    await expectAlways(() => expect(queryIconButton(document.body, "rack")).toBeNull());
+    await expectAlways(() =>
+      expect(queryIconButton(document.body, "rack-create")).toBeNull(),
+    );
   });
 
   it("should offer Create rack to a subject who may create racks", async () => {
@@ -242,7 +244,7 @@ describe("device toolbar permissions", () => {
       retrieve: READS,
       create: [rackClient.TYPE_RESOURCE_ID],
     });
-    expect(await findIconButton(document.body, "rack")).toBeTruthy();
+    expect(await findIconButton(document.body, "rack-create")).toBeTruthy();
   });
 
   it("should offer the toolbar to a viewer, who may read devices", async () => {

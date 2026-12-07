@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <future>
+#include <memory>
 
 #include "gtest/gtest.h"
 
@@ -370,5 +371,19 @@ TEST(StreamerTests, TestStreamDownsampleString) {
         {"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"};
     const std::vector<std::string> expected = {"a", "c", "e", "g", "i"};
     test_downsample_string(data, expected, 2);
+}
+
+/// @brief it should fail the read of an open streamer with CANCELLED once its canceler
+/// cancels.
+TEST(StreamerTests, CancelsOpenStreamer) {
+    auto client = new_test_client();
+    const auto data = create_virtual_channel(client);
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    auto streamer = ASSERT_NIL_P(
+        client.telem.open_streamer(StreamerConfig{.channels = {data.key}}, canceler)
+    );
+    canceler->cancel();
+    ASSERT_OCCURRED_AS_P(streamer.read(), x::errors::CANCELLED);
+    ASSERT_OCCURRED_AS(streamer.close(), x::errors::CANCELLED);
 }
 }

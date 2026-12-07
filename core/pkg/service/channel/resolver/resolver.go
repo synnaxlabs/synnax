@@ -73,7 +73,7 @@ func (r *symbolResolver) toSymbol(ch channel.Channel) *symbol.Symbol {
 		Kind:       symbol.KindChannel,
 		Type:       types.Chan(types.FromTelem(ch.DataType)),
 		ID:         int(ch.Key()),
-		Renameable: !r.channels.IsBuiltIn(ch.Key()),
+		Renameable: !r.channels.IsBuiltin(ch.Key()),
 	}
 }
 

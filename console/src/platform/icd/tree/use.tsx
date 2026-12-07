@@ -280,7 +280,6 @@ interface BaseArgs<S extends Source> {
   fallbackPayload?: () => icd.Payload;
   /**
    * The key of each message that the task made. The hook adds each message it makes.
-   * Keep it outside of {@link WithFormats}, as a new ICD mounts the hook again.
    */
   made: RefObject<Set<string>>;
   /** The key of each selected tree item. */
@@ -288,6 +287,8 @@ interface BaseArgs<S extends Source> {
   onSelect: Dispatch<SetStateAction<string[]>>;
   expanded: string[];
   onExpand: Dispatch<SetStateAction<string[]>>;
+  /** The tree, which takes focus after an add selects a new message or field. */
+  treeRef: RefObject<HTMLDivElement | null>;
 }
 
 export type UseArgs<
@@ -354,6 +355,7 @@ export const use = <
   onSelect,
   expanded,
   onExpand,
+  treeRef,
   ...layout
 }: UseArgs<S, G>): UseReturn => {
   const ctx = PForm.useContext();
@@ -437,6 +439,7 @@ export const use = <
       ]),
     );
     onSelect([messageKey(sourceKey, message.key)]);
+    treeRef.current?.focus();
   };
 
   const setMessage = (sourceKey: string, icdKey: icd.Key, message: icd.Message) => {
@@ -511,6 +514,7 @@ export const use = <
     const parent = source.messages.length > 1 ? [messageKey(sourceKey, message)] : [];
     onExpand((prev) => unique.unique([...prev, sourceKey, ...parent]));
     onSelect([fieldKey(sourceKey, message, field.key)]);
+    treeRef.current?.focus();
   };
 
   /**

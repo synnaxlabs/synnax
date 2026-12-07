@@ -493,11 +493,11 @@ export class Client extends query.Retriever<
     // Each connection asks the Core for the built-in channels, and the Core checks the
     // built-in line until the first answer lands. A reconnect keeps the last keys until
     // the next answer, since a list that checks the line itself needs them.
-    let builtIns: Set<Key> | null = null;
+    let builtins: Set<Key> | null = null;
     cache.onEpoch(() => {
       this.execRetrieve({ where: { builtin: { eq: true } } })
         .then(({ records: channels }) => {
-          builtIns = new Set(channels.map(({ key }) => key));
+          builtins = new Set(channels.map(({ key }) => key));
         })
         .catch((exc: unknown) => {
           // The next connection fetches the built-in keys again.
@@ -505,7 +505,7 @@ export class Client extends query.Retriever<
           cache.onError(new Error("failed to fetch built-in channels", { cause: exc }));
         });
     });
-    const lines = createLines(() => builtIns);
+    const lines = createLines(() => builtins);
     // A query ranks as a search only for a line that stays the Core's. The built-in
     // line waits for the built-in keys instead, so its list pages by key.
     const lasting = createLines(() => new Set());

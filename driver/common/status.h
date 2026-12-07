@@ -11,6 +11,7 @@
 
 #include <chrono>
 #include <condition_variable>
+#include <deque>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -53,25 +54,25 @@ struct StatusHandler {
         this->status.message = "Task configured";
     }
 
+    /// @brief sends the command answers that wait for a write, then returns.
     ~StatusHandler() {
-        this->close();
+        this->stop_flusher();
         if (this->flusher.joinable()) this->flusher.join();
     }
 
     StatusHandler(const StatusHandler &) = delete;
     StatusHandler &operator=(const StatusHandler &) = delete;
 
-    /// @brief drops a pending status and sends no more statuses that answer no command.
-    /// Call it when a stop without a stop status starts. Such a task is being deleted,
-    /// moved, or rebuilt, so it must write nothing more while its stop waits on
-    /// hardware.
+    /// @brief drops a pending status and the command answers that wait for a write,
+    /// and sends no more statuses that answer no command. Call it when a stop without
+    /// a stop status starts. Such a task is being deleted, moved, or rebuilt, so it
+    /// must write nothing more while its stop waits on hardware.
     void close() {
         {
             std::lock_guard lock(this->mu);
-            this->closed = true;
-            this->pending.reset();
+            this->answers.clear();
         }
-        this->cv.notify_one();
+        this->stop_flusher();
     }
 
     /// @brief resets the state handler to its initial state.
@@ -90,30 +91,30 @@ struct StatusHandler {
 
     /// @brief registers err like error(), then sends it right away.
     void send_error(const x::errors::Error &err, const std::string &message) {
-        std::lock_guard lock(this->mu);
+        std::unique_lock lock(this->mu);
         if (!this->error_locked(err, message)) return;
         this->status.details.running = false;
         this->status.details.data.reset();
         this->set_text(message, err.data());
-        this->maybe_set_status();
+        this->maybe_set_status(lock);
     }
 
     /// @brief sends a warning to the task. If the task is in error state, the error is
     /// communicated instead.
     void send_warning(const std::string &message, const std::string &description) {
-        std::lock_guard lock(this->mu);
+        std::unique_lock lock(this->mu);
         if (!this->accumulated_err) {
             this->status.variant = synnax::status::VARIANT_WARNING;
             this->set_text(message, description);
         } else
             this->set_text(this->accumulated_msg, this->accumulated_err.data());
-        this->maybe_set_status();
+        this->maybe_set_status(lock);
     }
 
     /// @brief shows warning while the task runs with no warning or error of its own. An
     /// empty warning stops showing it. A warning or error of the task hides it, and
     /// clear_warning does not clear it. The flusher thread sends the change, so the
-    /// caller never writes to the Core, but it can wait for a write in progress.
+    /// caller never writes to the Core or waits for a write.
     void set_background_warning(const Warning &warning) {
         std::lock_guard lock(this->mu);
         if (this->closed || this->background == warning) return;
@@ -148,11 +149,11 @@ struct StatusHandler {
     }
 
     void clear_warning() {
-        std::lock_guard lock(this->mu);
+        std::unique_lock lock(this->mu);
         if (this->status.variant != synnax::status::VARIANT_WARNING) return;
         this->status.variant = synnax::status::VARIANT_SUCCESS;
         this->set_text("Task running");
-        this->maybe_set_status();
+        this->maybe_set_status(lock);
     }
 
     /// @brief sends a start message to the task state, using the provided command key
@@ -162,7 +163,7 @@ struct StatusHandler {
     /// keyed by cmd. A start that failed with x::errors::CANCELLED sends nothing and
     /// clears the error, since its operation answers it as stopped.
     void send_start(const std::string &cmd_key) {
-        std::lock_guard lock(this->mu);
+        std::unique_lock lock(this->mu);
         // A start ended by its cancel is answered as stopped, and its error must not
         // answer the stop that follows.
         if (this->accumulated_err.matches(x::errors::CANCELLED)) {
@@ -178,7 +179,7 @@ struct StatusHandler {
             this->status.details.running = false;
             this->set_text(this->accumulated_msg, this->accumulated_err.data());
         }
-        this->set_status();
+        this->set_status(lock);
     }
 
     /// @brief sends a stop message to the task state, using the provided command key as
@@ -187,7 +188,7 @@ struct StatusHandler {
     /// not running. Skips the window because the Console waits for command
     /// acknowledgments keyed by cmd.
     void send_stop(const std::string &cmd_key) {
-        std::lock_guard lock(this->mu);
+        std::unique_lock lock(this->mu);
         this->status.details.cmd = cmd_key;
         this->status.details.running = false;
         if (this->accumulated_err) {
@@ -197,7 +198,7 @@ struct StatusHandler {
             this->status.variant = synnax::status::VARIANT_SUCCESS;
             this->set_text("Stopped task");
         }
-        this->set_status();
+        this->set_status(lock);
     }
 
     /// @brief sends the final status of a task that stopped on its own, marked as not
@@ -208,7 +209,7 @@ struct StatusHandler {
         const std::string &message,
         const std::string &description
     ) {
-        std::lock_guard lock(this->mu);
+        std::unique_lock lock(this->mu);
         this->status.details.running = false;
         if (this->accumulated_err) {
             this->status.variant = synnax::status::VARIANT_ERROR;
@@ -217,21 +218,24 @@ struct StatusHandler {
             this->status.variant = variant;
             this->set_text(message, description);
         }
-        this->set_status();
+        this->set_status(lock);
     }
 
     /// @brief answers cmd_key by re-sending the current status unchanged, for a command
     /// that needs no work. Skips the window because the Console waits for command
     /// acknowledgments keyed by cmd.
     void ack(const std::string &cmd_key, const bool running) {
-        std::lock_guard lock(this->mu);
+        std::unique_lock lock(this->mu);
         this->status.details.running = running;
         this->status.details.cmd = cmd_key;
-        this->set_status();
+        this->set_status(lock);
     }
 
 private:
-    /// @brief guards every field below except window and cv, and orders writes to ctx.
+    /// @brief orders writes to ctx. Held during a write, so a write that blocks on the
+    /// Core never holds mu. A thread that holds mu only tries to lock it.
+    std::mutex write_mu;
+    /// @brief guards every field below except window and cv.
     std::mutex mu;
     /// @brief the wrapped raw task state that will be sent back to Synnax.
     synnax::task::Status status;
@@ -243,6 +247,9 @@ private:
     const std::chrono::nanoseconds window;
     /// @brief wakes the flusher when a status starts to wait or the handler closes.
     std::condition_variable cv;
+    /// @brief command answers that wait for a write in progress. The flusher sends them
+    /// in order, before pending and outside the window.
+    std::deque<synnax::task::Status> answers;
     /// @brief the latest status that waits for the window to end.
     std::optional<synnax::task::Status> pending;
     /// @brief the last status written to ctx.
@@ -257,6 +264,16 @@ private:
     std::optional<synnax::task::Status> last;
     /// @brief sends the pending status when its window ends. Started on first use.
     std::thread flusher;
+
+    /// @brief drops a pending status and ends the flusher once no answer waits.
+    void stop_flusher() {
+        {
+            std::lock_guard lock(this->mu);
+            this->closed = true;
+            this->pending.reset();
+        }
+        this->cv.notify_one();
+    }
 
     /// @brief implements reset. Requires mu.
     void reset_locked() {
@@ -308,68 +325,114 @@ private:
             return;
         }
         this->pending = std::move(status);
+        this->wake_flusher();
+    }
+
+    /// @brief starts the flusher on first use and wakes it. Requires mu.
+    void wake_flusher() {
         if (!this->flusher.joinable())
             this->flusher = std::thread([this] { this->flush(); });
         this->cv.notify_one();
     }
 
-    /// @brief writes status to ctx. Requires mu.
-    void write(synnax::task::Status status) {
+    /// @brief records status as the last one sent, and returns it stamped with the
+    /// time. The caller then writes it to ctx under write_mu. Requires mu.
+    synnax::task::Status take(synnax::task::Status status) {
         status.time = x::telem::TimeStamp::now();
-        this->ctx->set_status(status);
-        this->sent = std::move(status);
+        this->sent = status;
+        return status;
     }
 
-    /// @brief sends the current status at once, outside the window, because the Console
-    /// waits for command acknowledgments. The status carries the latest state, so it
-    /// replaces a pending one. Requires mu.
-    void set_status() {
+    /// @brief sends the current status outside the window, because the Console waits
+    /// for command acknowledgments. The status carries the latest state, so it replaces
+    /// a pending one. While another write is in progress, the flusher sends it after
+    /// that write. Never waits for a write. Requires lock to hold mu, and releases it.
+    void set_status(std::unique_lock<std::mutex> &lock) {
+        std::unique_lock write_lock(this->write_mu, std::try_to_lock);
         this->pending.reset();
-        this->write(this->status);
-        this->last = this->status;
-        this->last->details.cmd = driver::task::NO_COMMAND;
+        auto out = this->take(this->status);
+        auto last = this->status;
+        last.details.cmd = driver::task::NO_COMMAND;
+        const bool queued = !write_lock.owns_lock() || !this->answers.empty();
+        if (queued) {
+            this->answers.push_back(out);
+            this->wake_flusher();
+        }
         // A command answer never shows background, so show it again after.
-        if (!this->closed) this->defer(this->shown(*this->last));
+        if (!this->closed) this->defer(this->shown(last));
+        this->last = std::move(last);
         // The key answers one command. Later unsolicited updates reuse this status
         // object and must not claim it.
         this->status.details.cmd = driver::task::NO_COMMAND;
+        lock.unlock();
+        if (!queued) this->ctx->set_status(out);
     }
 
     /// @brief sends the current status, at most once per window. A status inside the
-    /// window waits for the window to end, and only the latest one is sent. A status
-    /// equal to the last one sent is not sent again. Requires mu.
-    void maybe_set_status() {
+    /// window, or while another write is in progress, waits for the flusher, and only
+    /// the latest one is sent. A status equal to the last one sent is not sent again.
+    /// Never waits for a write. Requires lock to hold mu, and can release it.
+    void maybe_set_status(std::unique_lock<std::mutex> &lock) {
         if (this->closed) return;
         this->last = this->status;
         auto status = this->shown(this->status);
         const auto now = std::chrono::steady_clock::now();
-        if (same(status, this->sent) || now - this->sent_at < this->window) {
+        // A write in progress can block on the Core, so the flusher sends this later.
+        std::unique_lock write_lock(this->write_mu, std::try_to_lock);
+        if (!write_lock.owns_lock() || !this->answers.empty() ||
+            same(status, this->sent) || now - this->sent_at < this->window) {
             this->defer(std::move(status));
             return;
         }
         this->pending.reset();
         this->sent_at = now;
-        this->write(std::move(status));
+        auto out = this->take(std::move(status));
+        lock.unlock();
+        this->ctx->set_status(out);
     }
 
-    /// @brief sends each pending status when its window ends, until the handler closes.
+    /// @brief sends each command answer that waits, and each pending status when its
+    /// window ends, until the handler closes and no answer waits.
     void flush() {
         std::unique_lock lock(this->mu);
-        while (!this->closed) {
-            if (!this->pending.has_value()) {
-                this->cv.wait(lock);
-                continue;
+        while (!this->closed || !this->answers.empty()) {
+            if (this->answers.empty()) {
+                if (!this->pending.has_value()) {
+                    this->cv.wait(lock);
+                    continue;
+                }
+                // Another thread can start a new window while the flusher waits.
+                const auto deadline = this->sent_at + this->window;
+                if (std::chrono::steady_clock::now() < deadline) {
+                    this->cv.wait_until(lock, deadline);
+                    continue;
+                }
             }
-            // Another thread can start a new window while the flusher waits.
-            const auto deadline = this->sent_at + this->window;
-            if (std::chrono::steady_clock::now() < deadline) {
-                this->cv.wait_until(lock, deadline);
-                continue;
+            // write_mu comes before mu, and another writer can take the pending status
+            // or start a window while mu is released.
+            lock.unlock();
+            {
+                std::lock_guard write_lock(this->write_mu);
+                lock.lock();
+                synnax::task::Status status;
+                if (!this->answers.empty()) {
+                    status = std::move(this->answers.front());
+                    this->answers.pop_front();
+                    // The answer waited for the write before it.
+                    status.time = x::telem::TimeStamp::now();
+                } else if (
+                    !this->closed && this->pending.has_value() &&
+                    std::chrono::steady_clock::now() >= this->sent_at + this->window
+                ) {
+                    this->sent_at = std::chrono::steady_clock::now();
+                    status = this->take(std::move(*this->pending));
+                    this->pending.reset();
+                } else
+                    continue;
+                lock.unlock();
+                this->ctx->set_status(status);
             }
-            this->sent_at = std::chrono::steady_clock::now();
-            auto status = std::move(*this->pending);
-            this->pending.reset();
-            this->write(std::move(status));
+            lock.lock();
         }
     }
 };

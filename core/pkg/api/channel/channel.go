@@ -780,7 +780,7 @@ func (s *Service) translateForward(
 	calcs map[channel.Key]calculation.Calculation,
 	shown map[channel.Key]calculation.Calculation,
 ) []Channel {
-	translated := translateChannelsForward(channels, s.internal.IsBuiltIn)
+	translated := translateChannelsForward(channels, s.internal.IsBuiltin)
 	for i := range translated {
 		_, translated[i].Calculated = calcs[translated[i].Key]
 		c, ok := shown[translated[i].Key]
@@ -854,7 +854,7 @@ func allowedIn(snap bind.Snapshot) func(ids []resource.ID) (bool, error) {
 
 func translateChannelsForward(
 	channels []channel.Channel,
-	builtIn func(channel.Key) bool,
+	builtin func(channel.Key) bool,
 ) []Channel {
 	translated := make([]Channel, len(channels))
 	for i, ch := range channels {
@@ -867,7 +867,7 @@ func translateChannelsForward(
 			Index:       ch.Index(),
 			Virtual:     ch.Virtual,
 			Concurrency: ch.Concurrency,
-			Builtin:     builtIn(ch.Key()),
+			Builtin:     builtin(ch.Key()),
 			Group:       ch.Group,
 			Description: ch.Description,
 		}

@@ -18,7 +18,7 @@ import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 
 vi.mock("@/flags", async (importOriginal) => {
   const { FLAGS } = await importOriginal<{ FLAGS: object }>();
-  return { FLAGS: { ...FLAGS, typedModbusServers: true } };
+  return { FLAGS: { ...FLAGS, typedModbusServers: true, typedSerialPorts: true } };
 });
 
 const client = createTestClient();
@@ -41,6 +41,29 @@ describe("Device.useConnectModal with typed Modbus servers", () => {
       expect(servers.map(({ connection }) => connection)).toEqual([
         expect.objectContaining({ transport: "tcp", address: { host, port: 502 } }),
       ]);
+    });
+  });
+});
+
+describe("Device.useConnectModal with typed serial ports", () => {
+  it("should create a typed serial port from the picker", async () => {
+    const rack = await createRunningRack(client, "serial");
+    const name = uniqueName("serial");
+    await renderModalOpener(
+      Device.useConnectModal,
+      [{ integration: "serial", rack: rack.key }],
+      { client },
+    );
+    fireEvent.change(await screen.findByPlaceholderText("Device name"), {
+      target: { value: name },
+    });
+    fireEvent.change(screen.getByPlaceholderText("/dev/ttyUSB0"), {
+      target: { value: "/dev/ttyUSB7" },
+    });
+    pressSubmit();
+    await waitFor(async () => {
+      const ports = await client.serial.ports.retrieve({ rack: rack.key });
+      expect(ports).toEqual([expect.objectContaining({ name, path: "/dev/ttyUSB7" })]);
     });
   });
 });
