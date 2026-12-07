@@ -143,6 +143,8 @@ class TestSeverableProxy:
             target_host="127.0.0.1", target_port=target.port, listen_host="0.0.0.0"
         )
         try:
+            assert proxy._listener is not None
+            assert proxy._listener.getsockname()[0] == "0.0.0.0"
             with _connect(proxy) as conn:
                 assert _round_trip(conn, b"ping") == b"ping"
         finally:

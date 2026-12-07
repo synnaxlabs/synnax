@@ -149,13 +149,16 @@ class SeverableProxy:
         listener, self._listener = self._listener, None
         if listener is not None:
             _shutdown(listener)
-        with self._resumed:
+        with self._lock:
             self._severed = True
-            self._stalled = False
-            self._resumed.notify_all()
             socks, self._sockets = list(self._sockets), set()
         for s in socks:
             _shutdown(s)
+        # Wake held pumps only once their sockets are closed, so none forwards a held
+        # chunk.
+        with self._resumed:
+            self._stalled = False
+            self._resumed.notify_all()
 
     def restore(self) -> None:
         """Accept connections again on the same port."""
