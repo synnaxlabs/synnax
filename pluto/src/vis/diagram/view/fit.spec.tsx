@@ -111,6 +111,26 @@ describe("View.useFit", () => {
     expect(result.current.flow.getViewport()).toEqual({ x: 415, y: 125, zoom: 1 });
   });
 
+  it("centers the nodes in the part of the container that the inset leaves", () => {
+    const { result } = renderFitView();
+    layoutNode();
+    act(
+      () => void result.current.fitView({ padding: 0, inset: { left: 200, top: 100 } }),
+    );
+    // The inset leaves (200, 100) to (1000, 500), with its center at (600, 300).
+    expect(result.current.flow.getViewport()).toEqual({ x: 515, y: 175, zoom: 1 });
+  });
+
+  it("zooms the nodes to the width that the inset leaves", () => {
+    const { result } = renderFitView({ minZoom: 0.1 });
+    const node = document.querySelector('[data-id="a"]');
+    if (node == null) throw new Error("node not rendered");
+    rect(node, 100, 100, 1600, 50);
+    rect(node.querySelector('[data-testid="label"]')!, 100, 100, 1600, 50);
+    act(() => void result.current.fitView({ padding: 0, inset: { left: 200 } }));
+    expect(result.current.flow.getViewport().zoom).toBe(0.5);
+  });
+
   it("does not snap the bounds to the grid", () => {
     const { result } = renderFitView({ snapToGrid: true, snapGrid: [100, 100] });
     layoutNode();

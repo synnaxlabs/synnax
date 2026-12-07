@@ -226,6 +226,8 @@
 - The panel opens and folds into its button as a clip, with the motion of menus (0.1 s).
   Reduced motion skips the fold. Its right edge resizes it from 180 to 480 px, 240 by
   default. The width and the open state are per schematic, in the session.
+- While the panel is open, every fit centers the symbols in the part of the canvas
+  beside it. Closed, a fit uses the whole canvas.
 - The tree lists the symbols top of the stack first, and each group where its topmost
   member draws. A group lists its members, then a Lines item with the lines it holds.
   The top-level Lines item sits where the lines draw and holds the lines that join two

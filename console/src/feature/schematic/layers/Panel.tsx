@@ -14,8 +14,9 @@ import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Resize } from "@synnaxlabs/lyra/resize";
+import { Theming } from "@synnaxlabs/lyra/theming";
 import { stopPropagation } from "@synnaxlabs/lyra/util";
-import { Schematic } from "@synnaxlabs/pluto";
+import { type Diagram, Schematic } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
 import {
   type AnimationEvent,
@@ -41,6 +42,17 @@ const SEARCH_ICON = <Icon.Search color={9} />;
 const stopMenu = (e: MouseEvent): void => {
   e.preventDefault();
   e.stopPropagation();
+};
+
+/**
+ * useInset returns the part of the canvas that the open panel covers, for a fit of the
+ * schematic to leave, or undefined while the panel is closed.
+ */
+export const useInset = (): Diagram.Inset | undefined => {
+  const { hidden, width } = Session.Schematic.useSelectLayers();
+  const { sizes } = Theming.use();
+  // Layers.css places the panel 1rem in from the left edge of the canvas.
+  return hidden ? undefined : { left: sizes.base + width };
 };
 
 /**

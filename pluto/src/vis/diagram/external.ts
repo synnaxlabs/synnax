@@ -27,6 +27,7 @@ export type EdgeEndpoint = diagram.EdgeEndpoint;
 export type EdgeProps = diagram.EdgeProps;
 export type FitViewOptions = diagram.FitViewOptions;
 export type Handle = diagram.Handle;
+export type Inset = diagram.Inset;
 export type Node = diagram.Node;
 export type NodeChange = diagram.NodeChange;
 export type Viewport = diagram.Viewport;

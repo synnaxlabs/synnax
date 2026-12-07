@@ -11,8 +11,8 @@ import { schematic } from "@synnaxlabs/client";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { withMotion } from "@synnaxlabs/lyra/styletest";
 import { createRenderCounter } from "@synnaxlabs/lyra/testutil";
-import { Schematic as PSchematic } from "@synnaxlabs/pluto";
-import { scheduler } from "@synnaxlabs/x";
+import { Diagram, Schematic as PSchematic } from "@synnaxlabs/pluto";
+import { box, scheduler } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
@@ -425,6 +425,72 @@ describe("Layers.Panel", () => {
       await act(async () => await scheduler.nextFrame());
       fireEvent.pointerUp(window, { pointerId: 1, clientX: left + 60, clientY: top });
       await waitFor(() => expect(documentOf(store, key)?.layers.width).toBe(300));
+    });
+  });
+
+  describe("fit", () => {
+    const canvas = (): HTMLElement => {
+      const el = document.querySelector<HTMLElement>(".react-flow");
+      if (el == null) throw new Error("no canvas");
+      return el;
+    };
+
+    // The space between the given x and the symbols, and between the symbols and the
+    // right edge of the canvas.
+    const gaps = (start: number): { left: number; right: number } => {
+      const symbols = Diagram.selectNodesScreenBounds(canvas());
+      if (symbols == null) throw new Error("no symbols");
+      return {
+        left: box.left(symbols) - start,
+        right: canvas().getBoundingClientRect().right - box.right(symbols),
+      };
+    };
+
+    const expectCentered = (start: () => number): Promise<void> =>
+      waitFor(() => {
+        const gap = gaps(start());
+        expect(gap.left).toBeGreaterThan(0);
+        expect(Math.abs(gap.left - gap.right)).toBeLessThanOrEqual(2);
+      });
+
+    const canvasLeft = (): number => canvas().getBoundingClientRect().left;
+    const panelRight = (): number => getLayers().getBoundingClientRect().right;
+
+    const renderClosed = () =>
+      renderSchematic(InHaul, {
+        schematic: { nodes: NODES, edges: EDGES },
+        sessionState: { editable: true, layers: { hidden: true, width: 240 } },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+
+    it("should center the symbols beside the open panel", async () => {
+      await renderLayers();
+      await expectCentered(panelRight);
+    });
+
+    it("should center the symbols in the whole canvas while the panel is closed", async () => {
+      await renderClosed();
+      await expectCentered(canvasLeft);
+    });
+
+    it("should center the symbols beside the panel on a fit after it opens", async () => {
+      await renderClosed();
+      await expectCentered(canvasLeft);
+      fireEvent.click(screen.getByRole("button", { name: "Show layers" }));
+      await waitFor(() => getLayer("g"));
+      fireEvent.click(screen.getByRole("button", { name: "Fit view to contents" }));
+      await expectCentered(panelRight);
+    });
+
+    it("should center the symbols in the whole canvas outside edit mode", async () => {
+      await renderSchematic(InHaul, {
+        schematic: { nodes: NODES, edges: EDGES },
+        sessionState: { editable: false },
+        additionalRegistry: STUB_REGISTRY,
+        visible: true,
+      });
+      await expectCentered(canvasLeft);
     });
   });
 

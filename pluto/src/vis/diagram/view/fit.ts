@@ -37,6 +37,7 @@ export const useFit = (): ((options?: FitOptions) => boolean) => {
   return (options?: FitOptions) => {
     const { domNode, minZoom, maxZoom } = optionsStore.getState();
     const { width, height } = viewportStore.getState();
+    const { left = 0, right = 0, top = 0, bottom = 0 } = options?.inset ?? {};
     if (domNode == null) return false;
     const screen = selectNodesScreenBounds(domNode, options?.selected);
     if (screen == null) return false;
@@ -52,13 +53,16 @@ export const useFit = (): ((options?: FitOptions) => boolean) => {
     // React Flow limits the zoom of a gesture to its range, but not of setViewport.
     const viewport = getViewportForBounds(
       bounds,
-      width,
-      height,
+      width - left - right,
+      height - top - bottom,
       Math.max(options?.minZoom ?? minZoom, minZoom),
       Math.min(options?.maxZoom ?? maxZoom, maxZoom),
       options?.padding ?? "4.5%",
     );
-    void setViewport(viewport, options);
+    void setViewport(
+      { ...viewport, x: viewport.x + left, y: viewport.y + top },
+      options,
+    );
     return true;
   };
 };

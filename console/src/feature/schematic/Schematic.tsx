@@ -55,6 +55,7 @@ const Internal = (): ReactElement => {
   const snap = Session.Schematic.useSelectSnap();
   const visible = Session.Panel.useSelectIsTabVisible();
   const { isCurrentlyEditable } = Session.Schematic.useSelectEditable();
+  const layersInset = Layers.useInset();
 
   const handleSelectionChange = (
     selected: string[],
@@ -104,6 +105,7 @@ const Internal = (): ReactElement => {
         onEditableChange={handleEditableChange}
         fitViewOnResize={fitViewOnResize}
         setFitViewOnResize={handleFitViewOnResizeChange}
+        inset={isCurrentlyEditable ? layersInset : undefined}
         tooltipsDisabled={tooltipsDisabled}
         snap={snap}
         onSnapChange={handleSnapChange}

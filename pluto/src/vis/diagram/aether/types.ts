@@ -196,7 +196,13 @@ export const translateEdgeChangeForward = (
   }
 };
 
-export type FitViewOptions = rf.FitViewOptions;
+/** The part of each side of the canvas, in pixels, that a panel over it covers. */
+export type Inset = Partial<Record<location.Outer, number>>;
+
+export interface FitViewOptions extends rf.FitViewOptions {
+  /** A fit frames the nodes in the part of the canvas that the inset leaves. */
+  inset?: Inset;
+}
 
 export interface EdgeEndpoint {
   position: xy.XY;

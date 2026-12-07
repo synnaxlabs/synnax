@@ -206,6 +206,11 @@ export interface DiagramProps
   viewport: diagram.Viewport;
   fitViewOnResize: boolean;
   setFitViewOnResize: (v: boolean) => void;
+  /**
+   * The part of each side of the canvas, in pixels, that a panel over it covers. Every
+   * fit frames the nodes in the rest of the canvas.
+   */
+  inset?: diagram.Inset;
   viewportMode: BaseViewport.Mode;
   onViewportModeChange: (v: BaseViewport.Mode) => void;
   gestures?: BaseViewport.Gestures;
@@ -338,6 +343,7 @@ export const create = ({
     setFitViewOnResize,
     visible,
     fitViewOptions = diagram.FIT_VIEW_OPTIONS,
+    inset,
     minZoom = diagram.MIN_ZOOM,
     maxZoom = diagram.MAX_ZOOM,
     className,
@@ -378,6 +384,7 @@ export const create = ({
       [visible, autoRenderInterval],
     );
 
+    const fitOptions = { ...fitViewOptions, inset };
     const fitView = View.useFit();
     const debouncedFitView = useDebouncedCallback(
       (args: diagram.FitViewOptions) => fitView(args),
@@ -391,11 +398,11 @@ export const create = ({
     const [isSized, setIsSized] = useState(false);
     const resizeRef = Canvas.useRegion((region) => {
       setIsSized(!box.areaIsZero(region));
-      if (fitViewOnResize) debouncedFitView(fitViewOptions);
+      if (fitViewOnResize) debouncedFitView(fitOptions);
       setState((prev) => ({ ...prev, region }));
     });
 
-    View.useInitialFit(visible && isSized, fitViewOptions);
+    View.useInitialFit(visible && isSized, fitOptions);
 
     const flowRef = useRef<HTMLDivElement>(null);
     const viewportRef = useRef<RFViewport | null>(null);
@@ -541,7 +548,7 @@ export const create = ({
           ? itemUnder({ x: e.clientX, y: e.clientY })
           : target?.closest(ITEM_SELECTOR);
       if (item != null) return;
-      fitView(fitViewOptions);
+      fitView(fitOptions);
     };
 
     const selectKeyCode = keyCodeOf(gestures.select);
@@ -565,7 +572,7 @@ export const create = ({
       return !isInputOrContentEditable({ target: active });
     };
 
-    const applyZoom = View.useZoom(fitViewOptions);
+    const applyZoom = View.useZoom(fitOptions);
     const { getNodes, getEdges, deleteElements } = useReactFlow();
     // Deletes as React Flow's own delete key would, so onDelete still decides.
     const handleDeleteSelection = (): void => {
@@ -585,7 +592,7 @@ export const create = ({
       onEditableChange,
       fitViewOnResize,
       setFitViewOnResize,
-      fitViewOptions,
+      fitViewOptions: fitOptions,
       viewportMode,
       onViewportModeChange,
       gestures,
