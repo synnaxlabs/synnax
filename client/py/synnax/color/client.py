@@ -25,7 +25,7 @@ from synnax.color.types_gen import (
     WhereInput,
 )
 from synnax.exceptions import ValidationError
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import color as color_, filter
 from x.lists import normalize
 
@@ -35,16 +35,6 @@ class _CreateRequest(BaseModel):
 
 
 _CreateResponse = _CreateRequest
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -245,7 +235,9 @@ class Client:
         :raises NotFoundError: If no named color has the given key.
         :raises ValidationError: If an action is invalid.
         """
-        req = _DispatchRequest(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/color/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -254,4 +246,6 @@ class Client:
 
         :param keys: A single key or a list of keys to delete.
         """
-        self._client.send("/color/delete", _DeleteRequest(keys=normalize(keys)), Empty)
+        self._client.send(
+            "/color/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )

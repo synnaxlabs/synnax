@@ -10,8 +10,10 @@
 package cesium_test
 
 import (
+	"fmt"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -101,10 +103,10 @@ func (f crashPointFile) Sync() error {
 	return err
 }
 
-var _ = Describe("Takeover after a crash", func() {
-	It("Should lose or refuse an earlier commit, never return it with zeros, when a "+
-		"crash zeroes the block that a later session synced into its segment",
-		func(ctx SpecContext) {
+var _ = Describe("A crash that zeroes a synced block", func() {
+	DescribeTable("Should open and report the segment, when a crash zeroes the block "+
+		"that a later write synced into it",
+		func(ctx SpecContext, oneSession bool) {
 			mem := xfs.NewMem()
 			c := &crashPoint{root: mem}
 			db := openDBOnFS(ctx, crashPointFS{FS: mem, c: c}, cesium.WithPointerLog())
@@ -117,8 +119,7 @@ var _ = Describe("Takeover after a crash", func() {
 				cesium.Channel{Key: data, Index: clock, DataType: telem.Int64T},
 			)).To(Succeed())
 			// session writes and commits seconds, and arms c before its writer closes.
-			// The
-			// close syncs the segment files, then logs the commit.
+			// The close syncs the segment files, then logs the commit.
 			session := func(arm bool, seconds ...telem.TimeStamp) {
 				GinkgoHelper()
 				values := make([]int64, len(seconds))
@@ -140,8 +141,29 @@ var _ = Describe("Takeover after a crash", func() {
 				}
 				Expect(w.Close()).To(Succeed())
 			}
-			session(false, 1, 2, 3)
-			session(true, 10)
+			if oneSession {
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Clock:    clock,
+					Start:    telem.SecondTS,
+				}))
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					telem.NewSeriesV[int64](1, 2, 3),
+				}), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Sync()).To(Succeed())
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(10),
+					telem.NewSeriesV[int64](10),
+				}), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				c.arm()
+				Expect(w.Close()).To(Succeed())
+			} else {
+				session(false, 1, 2, 3)
+				session(true, 10)
+			}
 			stop()
 			Expect(db.Close()).To(Succeed())
 			c.mu.Lock()
@@ -158,40 +180,33 @@ var _ = Describe("Takeover after a crash", func() {
 			MustSucceed(f.WriteAt(make([]byte, min(size, 4096)), 0))
 			Expect(f.Close()).To(Succeed())
 
-			re, err := cesium.Open(
+			reported := make(chan error, 4)
+			re := MustSucceed(cesium.Open(
 				ctx,
 				"",
 				cesium.WithFS(image),
 				cesium.WithPointerLog(),
 				cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
-			)
-			if err != nil {
-				Expect(err).To(beMarked(place.ErrCorrupt))
-				return
-			}
+				cesium.WithErrorHandler(func(err error) { reported <- err }),
+			))
 			DeferClose(re)
-			StartRun(re.Run)
-			fr, err := re.Read(ctx, telem.TimeRangeMax, clock, data)
-			if err != nil {
-				Expect(err).To(beMarked(place.ErrCorrupt))
-				return
-			}
-			var (
-				stamps []telem.TimeStamp
-				values []int64
+			id := MustSucceed(strconv.ParseUint(
+				strings.TrimSuffix(path.Base(synced), ".seg"),
+				16,
+				64,
+			))
+			named := fmt.Sprintf(
+				"segment %d of channel %s",
+				id,
+				path.Base(path.Dir(synced)),
 			)
-			for _, s := range fr.Get(clock).Series {
-				stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
-			}
-			for _, s := range fr.Get(data).Series {
-				values = append(values, s.Unmarshal[int64]()...)
-			}
-			// The commit of the second session is not durable. The first sync that
-			// changed block 0 was the one of the first commit, so the engine can lose
-			// that commit, but must not return it with the bytes that the disk lost.
-			Expect(values).To(Or(BeEmpty(), Equal([]int64{1, 2, 3})))
-			Expect(stamps).To(Or(BeEmpty(), Equal([]telem.TimeStamp{
-				telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
-			})))
-		})
+			Expect(reported).To(Receive(SatisfyAll(
+				MatchError(place.ErrCorrupt),
+				MatchError(ContainSubstring(named)),
+			)))
+			Expect(reported).ToNot(Receive())
+		},
+		Entry("in a later session that took over the segment", false),
+		Entry("in a later commit of the same session", true),
+	)
 })

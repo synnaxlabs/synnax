@@ -47,7 +47,10 @@ var _ = Describe("Resume", func() {
 				length, crc := w.Commit()
 				Expect(h.Close()).To(Succeed())
 				h = MustSucceed(budget.OpenHeld(fs, name))
-				w = MustSucceed(segment.Resume(h, c, int64(length), crc))
+				w = MustSucceed(segment.Resume(
+					h,
+					segment.Committed{Config: c, Length: int64(length), TailCRC: crc},
+				))
 			}
 			Expect(w.Write(p)).To(Succeed())
 		}
@@ -143,7 +146,10 @@ var _ = Describe("Resume", func() {
 		// A body byte of a sample in the walk's first block: no sample length changes.
 		flip(varCfg, "3.seg", starts[3]+4)
 		h := MustSucceed(budget.OpenHeld(fs, "3.seg"))
-		Expect(segment.Resume(h, varCfg, length, crc)).Error().
+		Expect(segment.Resume(
+			h,
+			segment.Committed{Config: varCfg, Length: length, TailCRC: crc},
+		)).Error().
 			To(MatchError(place.ErrCorrupt))
 		Expect(h.Close()).To(Succeed())
 	})

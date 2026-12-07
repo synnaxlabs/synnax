@@ -11,6 +11,7 @@ package state
 
 import (
 	"cmp"
+	"iter"
 	"math"
 	"slices"
 
@@ -49,7 +50,7 @@ func (c *core) load(s *Snapshot) error {
 				pointers: slices.Clone(seg.Pointers),
 				span:     sp,
 			}}
-			c.segments[seg.ID] = st
+			c.addSegment(st)
 			cs.segs = append(cs.segs, st)
 		}
 		cs.respan()
@@ -141,6 +142,29 @@ func (c *core) endReplay() {
 		ch.split()
 		ch.respan()
 		ch.publish()
+	}
+}
+
+// unsealed returns the segments that a durable Create made and no durable record
+// sealed, as State.Unsealed does.
+func (c *core) unsealed() iter.Seq2[uint32, Segment] {
+	var ids []uint64
+	for id, s := range c.segments {
+		if s.dur.created && !s.dur.sealed {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return func(yield func(uint32, Segment) bool) {
+		for _, id := range ids {
+			s := c.segments[id]
+			seg := s.vis
+			seg.Sealed, seg.Length, seg.TailCRC = false, s.dur.length, s.dur.tailCRC
+			seg.Pointers = nil
+			if !yield(s.key, seg) {
+				return
+			}
+		}
 	}
 }
 

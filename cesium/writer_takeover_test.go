@@ -228,23 +228,32 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		Expect(f.Close()).To(Succeed())
 	}
 
-	It("Should seal a segment whose tail fails its check, report the error, and start "+
-		"a new segment", func(ctx SpecContext) {
-		session(ctx, 10*telem.SecondTS, 100)
-		damageTail(fixed)
-		session(ctx, 20*telem.SecondTS, 100)
-		Expect(segments(fixed)).To(HaveLen(2))
-		Expect(segments(idx)).To(HaveLen(1))
-		Expect(segments(text)).To(HaveLen(1))
-		Expect(errs()).To(ConsistOf(SatisfyAll(
-			MatchError(place.ErrCorrupt),
-			MatchError(ContainSubstring(fmt.Sprintf(
-				"of channel %d, whose tail fails its check",
-				fixed,
-			))),
-		)))
-		expectWritten(ctx, 3)
-	})
+	DescribeTable(
+		"Should seal a segment whose tail fails its check, report the error, "+
+			"and start a new segment",
+		func(ctx SpecContext, reopened bool) {
+			session(ctx, 10*telem.SecondTS, 100)
+			damageTail(fixed)
+			if reopened {
+				reopen(ctx)
+			}
+			session(ctx, 20*telem.SecondTS, 100)
+			Expect(segments(fixed)).To(HaveLen(2))
+			Expect(segments(idx)).To(HaveLen(1))
+			Expect(segments(text)).To(HaveLen(1))
+			Expect(errs()).To(ConsistOf(SatisfyAll(
+				MatchError(place.ErrCorrupt),
+				MatchError(ContainSubstring(fmt.Sprintf(
+					"of channel %d, whose tail fails its check",
+					fixed,
+				))),
+			)))
+			expectWritten(ctx, 3)
+		},
+		Entry("with no reopen", false),
+		// A clean stop logs no Restart, so the open leaves the tail to the takeover.
+		Entry("after a clean reopen", true),
+	)
 
 	It("Should close the segments it took over when a later takeover fails", func(
 		ctx SpecContext,

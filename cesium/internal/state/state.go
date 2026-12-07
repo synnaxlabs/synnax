@@ -56,6 +56,10 @@ type Segment struct {
 // Read its segments with All, and its pointers in time order with At.
 type Channel struct {
 	Key uint32
+	// Cuts counts the changes since the state opened that took visible samples out of
+	// the key: its Tombstones and the take backs of its samples. Only a Channel that
+	// the state publishes carries it.
+	Cuts uint64
 	// sealed holds the sealed segments and open the others, each in rising order of
 	// identity. Published Channels share sealed.
 	sealed, open []Segment

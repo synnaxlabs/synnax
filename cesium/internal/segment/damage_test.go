@@ -51,7 +51,8 @@ var _ = Describe("Damage", func() {
 		GinkgoHelper()
 		h := budget.Open(fs, "3.seg")
 		defer func() { Expect(h.Close()).To(Succeed()) }()
-		from, damaged, lost, err := c.Damage(h, length, crc)
+		s := segment.Committed{Config: c, Length: length, TailCRC: crc}
+		from, damaged, lost, err := s.Damage(h)
 		Expect(err).ToNot(HaveOccurred())
 		return from, damaged, lost
 	}

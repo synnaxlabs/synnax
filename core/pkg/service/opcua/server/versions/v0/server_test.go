@@ -69,7 +69,7 @@ var _ = Describe("Server", func() {
 	})
 
 	It("Should default a secured connection to trust on first use", func() {
-		Expect(secured().ServerTrust.Type()).To(Equal(v0.FirstUseServerTrustType))
+		Expect(secured().ServerTrust.Type()).To(Equal(v0.FirstUseTrustType))
 	})
 
 	DescribeTable("Should accept a valid server",
@@ -226,7 +226,7 @@ var _ = Describe("Server", func() {
 			"a pinned trust without a certificate",
 			func(s *v0.Server) {
 				c := secured()
-				c.ServerTrust = v0.ServerTrust{Variant: v0.PinnedServerTrust{}}
+				c.ServerTrust = v0.Trust{Variant: v0.PinnedTrust{}}
 				s.Connection.Security = v0.Security{
 					Variant: v0.SignSecurity{SecuredChannel: c},
 				}

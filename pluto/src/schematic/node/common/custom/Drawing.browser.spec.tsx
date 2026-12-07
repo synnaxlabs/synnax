@@ -80,7 +80,7 @@ const renderCustom = async (theme: Theming.ThemeSpec): Promise<Paint> => {
   return { stroke: computed(rect, "stroke"), fill: computed(rect, "fill") };
 };
 
-const renderBuiltIn = async (theme: Theming.ThemeSpec): Promise<Element> => {
+const renderBuiltin = async (theme: Theming.ThemeSpec): Promise<Element> => {
   const { container } = await render(
     <Theming.Provider theme={theme}>
       <Primitive.SVG dimensions={{ width: 10, height: 10 }} strokeColor={STROKE}>
@@ -109,10 +109,10 @@ describe("Custom theme band", () => {
     ["dark", Theming.SYNNAX_DARK],
   ])("%s theme", (_, theme) => {
     it("should draw a color stroke the same as a built-in symbol stroke", async () => {
-      const builtIn = computed(await renderBuiltIn(theme), "stroke");
+      const builtin = computed(await renderBuiltin(theme), "stroke");
       const { stroke: custom } = await renderCustom(theme);
       expect(custom).not.toBe(resolve(color.hex(STROKE), "stroke"));
-      const want = srgb(builtIn);
+      const want = srgb(builtin);
       // Pluto rounds the band to 8 bits. Chromium drops the hue of a near gray in the
       // CSS band, which moves it up to 4 steps.
       srgb(custom).forEach((c, i) =>
@@ -237,7 +237,7 @@ const renderColored = async (strokeColor?: color.Crude) => {
   };
 };
 
-const renderColoredBuiltIn = async (strokeColor: color.Crude) => {
+const renderColoredBuiltin = async (strokeColor: color.Crude) => {
   const { container } = await render(
     <Theming.Provider theme={Theming.SYNNAX_DARK}>
       <Primitive.SVG dimensions={{ width: 10, height: 10 }} strokeColor={strokeColor}>
@@ -253,15 +253,15 @@ const renderColoredBuiltIn = async (strokeColor: color.Crude) => {
 
 describe("Custom.Drawing symbol color", () => {
   it("should give the root svg the display color of a built-in symbol", async () => {
-    const builtIn = await renderColoredBuiltIn(STALE);
+    const builtin = await renderColoredBuiltin(STALE);
     const { display } = await renderColored(STALE);
-    expect(display()).toBe(builtIn.display);
+    expect(display()).toBe(builtin.display);
   });
 
   it.each(SHOWN)("should paint the %s stroke as a built-in symbol", async (shape) => {
-    const builtIn = await renderColoredBuiltIn(STALE);
+    const builtin = await renderColoredBuiltin(STALE);
     const { stroke } = await renderColored(STALE);
-    expect(stroke(shape)).toBe(builtIn.stroke);
+    expect(stroke(shape)).toBe(builtin.stroke);
   });
 
   it.each(HIDDEN)("should keep the %s stroke hidden", async (shape) => {
@@ -363,7 +363,7 @@ const HOLD_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
   '<rect width="10" height="10" stroke="red" fill="none"/></svg>';
 
-const BUILT_IN_HOLD = (
+const BUILTIN_HOLD = (
   <Toggle.Button onClickDelay={HOLD_DELAY}>
     <Primitive.SVG dimensions={{ width: 10, height: 10 }} strokeColor={STALE}>
       <rect width="10" height="10" />
@@ -540,23 +540,23 @@ describe("Custom.Drawing part clicks", () => {
 
 describe("Custom.Drawing hold fill", () => {
   it("should fill the drawing while held, as a built-in symbol does", async () => {
-    const builtIn = readHoldFill(await renderHeld(BUILT_IN_HOLD));
+    const builtin = readHoldFill(await renderHeld(BUILTIN_HOLD));
     const button = await renderCustomHeld();
-    expect(readHoldFill(button)).toEqual(builtIn);
+    expect(readHoldFill(button)).toEqual(builtin);
     const source = findMaskSource(findHoldFill(button));
     expect(source?.querySelector("rect[stroke=red]")).not.toBeNull();
   });
 
   it("should not draw a box over a held custom symbol", async () => {
-    const builtIn = await renderHeld(BUILT_IN_HOLD);
+    const builtin = await renderHeld(BUILTIN_HOLD);
     const custom = await renderCustomHeld();
     expect(getComputedStyle(custom, "::after").content).toBe(
-      getComputedStyle(builtIn, "::after").content,
+      getComputedStyle(builtin, "::after").content,
     );
   });
 });
 
-const BUILT_IN_TOGGLE_SPEC = Custom.createBuiltin({
+const BUILTIN_TOGGLE_SPEC = Custom.createBuiltin({
   family: "valve",
   svg:
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +
@@ -610,13 +610,13 @@ describe("Custom.Drawing built-in toggle", () => {
     "should tint the shapes of a %s toggle as it tints a plain drawing",
     async (_, interact) => {
       const plain = await renderToggleShape(PLAIN_DRAWING, interact);
-      const builtIn = await renderToggleShape(
-        <Custom.Drawing spec={BUILT_IN_TOGGLE_SPEC} builtIn />,
+      const builtin = await renderToggleShape(
+        <Custom.Drawing spec={BUILTIN_TOGGLE_SPEC} builtin />,
         interact,
       );
       expect(plain.changed.stroke).not.toBe(plain.rest.stroke);
-      expect(builtIn.rest.fill).toBe("none");
-      expect(builtIn.changed).toEqual(plain.changed);
+      expect(builtin.rest.fill).toBe("none");
+      expect(builtin.changed).toEqual(plain.changed);
     },
   );
 });
