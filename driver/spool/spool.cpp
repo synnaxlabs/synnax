@@ -515,6 +515,10 @@ x::errors::Error Writer::sync_if_due() {
     return this->failed;
 }
 
+x::telem::TimeSpan Writer::sync_interval() const {
+    return this->spool.cfg.sync_interval;
+}
+
 x::errors::Error Writer::fail(
     const x::errors::Error &err,
     const std::uint64_t reserved,

@@ -11,6 +11,7 @@
 
 #include <functional>
 #include <memory>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -20,6 +21,7 @@
 #include "driver/bypass/pipeline/forwarder.h"
 #include "driver/control/state.h"
 #include "driver/pipeline/acquisition.h"
+#include "driver/spool/spool.h"
 
 namespace driver::bypass::pipeline {
 /// @brief a pipeline Writer that publishes frames to the local bus, then hands them to
@@ -111,7 +113,7 @@ class ClockFactory final : public ::driver::pipeline::WriterFactory {
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
     std::shared_ptr<Bus> bus;
     RetrieveChannels retrieve_channels;
-    bool registered = false;
+    std::vector<synnax::channel::Channel> retrieved;
 
 public:
     ClockFactory(
@@ -128,15 +130,50 @@ public:
         const synnax::framer::WriterConfig &config,
         const std::shared_ptr<freighter::Canceler> &canceler
     ) override {
-        if (!this->registered) {
+        if (this->retrieved.empty()) {
             auto [channels, err] = this->retrieve_channels(config.channels, canceler);
             if (err) return {nullptr, err};
             this->bus->register_channels(channels);
-            this->registered = true;
+            this->retrieved = std::move(channels);
         }
         return this->server->open_writer(config, canceler);
     }
+
+    /// @returns the channels of the writer, or none before the first retrieve
+    /// succeeds.
+    [[nodiscard]] const std::vector<synnax::channel::Channel> &channels() const {
+        return this->retrieved;
+    }
 };
+
+/// @brief where a WriterFactory spools the frames that the Core could not take.
+struct SpoolConfig {
+    /// @brief the spool of the Driver. Null drops and counts the frames.
+    std::shared_ptr<spool::Spool> spool;
+    /// @brief the cluster, task, rack, and Driver version of each segment.
+    spool::Header header;
+};
+
+/// @returns the header of a segment for a writer: base with the channels and subject
+/// of the writer, and the time now.
+inline spool::Header segment_header(
+    spool::Header base,
+    const std::vector<synnax::channel::Channel> &channels,
+    const x::control::Subject &subject
+) {
+    std::unordered_set<synnax::channel::Key> keys;
+    for (const auto &ch: channels)
+        keys.insert(ch.key);
+    for (const auto &ch: channels) {
+        const auto index = ch.is_index ? ch.key : ch.index;
+        base.channels.push_back(ch.key);
+        base.indexes.push_back(keys.contains(index) ? index : 0);
+        base.data_types.push_back(ch.data_type);
+    }
+    base.subject = subject;
+    base.created = x::telem::TimeStamp::now();
+    return base;
+}
 
 /// @brief a WriterFactory that wraps writers with bus publish capability. It waits for
 /// the first Core open, and returns once it succeeds, fails for good, or fails with a
@@ -151,6 +188,7 @@ class WriterFactory final : public ::driver::pipeline::WriterFactory {
     std::uint32_t group;
     RetrieveChannels retrieve_channels;
     ForwarderConfig forwarder;
+    SpoolConfig spool;
 
 public:
     WriterFactory(
@@ -159,14 +197,16 @@ public:
         const std::shared_ptr<control::States> &states,
         const std::uint32_t group,
         RetrieveChannels retrieve_channels,
-        ForwarderConfig forwarder = {}
+        ForwarderConfig forwarder = {},
+        SpoolConfig spool = {}
     ):
         server(std::move(server)),
         bus(bus),
         states(states),
         group(group),
         retrieve_channels(std::move(retrieve_channels)),
-        forwarder(std::move(forwarder)) {}
+        forwarder(std::move(forwarder)),
+        spool(std::move(spool)) {}
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
@@ -184,12 +224,30 @@ public:
         forwarder_cfg.on_close = [states = this->states, subject = cfg.subject, id] {
             states->closed_on_core(subject, id);
         };
+        auto clock = std::make_shared<ClockFactory>(
+            this->server,
+            this->bus,
+            this->retrieve_channels
+        );
+        if (this->spool.spool != nullptr)
+            forwarder_cfg.open_segment =
+                [clock, spool = this->spool, subject = cfg.subject]()
+                -> std::pair<std::unique_ptr<spool::Writer>, x::errors::Error> {
+                if (clock->channels().empty())
+                    return {
+                        nullptr,
+                        x::errors::Error(
+                            spool::BASE_ERROR,
+                            "the Driver has not reached the Core to get the channels "
+                            "of the task"
+                        )
+                    };
+                return spool.spool->open_writer(
+                    segment_header(spool.header, clock->channels(), subject)
+                );
+            };
         auto forwarder = std::make_unique<Forwarder>(
-            std::make_shared<ClockFactory>(
-                this->server,
-                this->bus,
-                this->retrieve_channels
-            ),
+            clock,
             cfg,
             forwarder_cfg,
             canceler

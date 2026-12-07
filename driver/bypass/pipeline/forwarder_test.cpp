@@ -10,6 +10,7 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
+#include <filesystem>
 #include <future>
 #include <mutex>
 #include <thread>
@@ -21,6 +22,7 @@
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/bypass/pipeline/forwarder.h"
 #include "driver/pipeline/testutil/pipeline.h"
@@ -1297,5 +1299,116 @@ TEST(ForwarderTest, RetryReportsAStoppedForwarder) {
     ASSERT_OCCURRED_AS(forwarder.opened(), x::errors::VALIDATION);
     ASSERT_FALSE(forwarder.retry());
     ASSERT_OCCURRED_AS(forwarder.close(), x::errors::VALIDATION);
+}
+
+class ForwarderSpoolTest : public ::testing::Test {
+protected:
+    std::filesystem::path dir;
+    std::shared_ptr<spool::Spool> spool;
+
+    void SetUp() override {
+        this->dir = std::filesystem::temp_directory_path() /
+                    ("forwarder_test_" + x::uuid::create().to_string());
+        this->spool = ASSERT_NIL_P(spool::Spool::open({.dir = this->dir}));
+    }
+
+    void TearDown() override {
+        this->spool = nullptr;
+        std::filesystem::remove_all(this->dir);
+    }
+
+    [[nodiscard]] OpenSegment open_segment() const {
+        return [spool = this->spool] {
+            return spool->open_writer({
+                .cluster = x::uuid::create(),
+                .channels = {1},
+                .indexes = {0},
+                .data_types = {x::telem::FLOAT32_T},
+            });
+        };
+    }
+
+    /// @returns the values of the frames in the closed segments, oldest first.
+    [[nodiscard]] std::vector<float> spooled() const {
+        std::vector<float> values;
+        for (const auto key: this->spool->segments()) {
+            const auto [reader, err] = this->spool->open_reader(key);
+            EXPECT_NIL(err);
+            if (err) return values;
+            while (true) {
+                auto [fr, read_err] = reader->read();
+                EXPECT_NIL(read_err);
+                if (read_err || !fr.has_value()) break;
+                values.push_back(fr.value().at<float>(1, 0));
+            }
+        }
+        return values;
+    }
+};
+
+/// @brief it should store its queue in the spool when it stops during a backoff.
+TEST_F(ForwarderSpoolTest, SpoolsItsQueueWhenItStopsDuringABackoff) {
+    const auto server = factory({freighter::UNREACHABLE});
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::HOUR},
+         .open_segment = this->open_segment()}
+    );
+    ASSERT_NIL(forwarder.opened());
+    for (int i = 0; i < 3; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(this->spooled(), (std::vector<float>{0, 1, 2}));
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+    ASSERT_EQ(server->writes->size(), 0);
+}
+
+/// @brief it should spool the frames of an outage, and close their segment before the
+/// next live writer takes newer frames.
+TEST_F(ForwarderSpoolTest, SpoolsAnOutageBeforeTheNextLiveWriter) {
+    const auto server = factory({freighter::UNREACHABLE});
+    std::promise<void> gate;
+    server->open_gate = gate.get_future().share();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::MILLISECOND},
+         .open_segment = this->open_segment()}
+    );
+    for (int i = 0; i < 3; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    gate.set_value();
+    ASSERT_EVENTUALLY_EQ(this->spool->segments().size(), 1);
+    ASSERT_EVENTUALLY_EQ(server->writer_opens.load(), 2);
+    for (int i = 3; i < 5; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_EVENTUALLY_EQ(server->writes->size(), 2);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(this->spooled(), (std::vector<float>{0, 1, 2}));
+    ASSERT_EQ(server->writes->at(0).at<float>(1, 0), 3);
+    ASSERT_EQ(server->writes->at(1).at<float>(1, 0), 4);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should drop and count the frames that it cannot spool.
+TEST_F(ForwarderSpoolTest, CountsFramesItCannotSpool) {
+    const auto server = factory({freighter::UNREACHABLE});
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::HOUR}, .open_segment = [] {
+             return std::pair<std::unique_ptr<spool::Writer>, x::errors::Error>{
+                 nullptr,
+                 spool::FULL,
+             };
+         }}
+    );
+    ASSERT_NIL(forwarder.opened());
+    for (int i = 0; i < 3; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(forwarder.dropped().unspooled, 3);
+    ASSERT_EQ(forwarder.dropped().total(), 3);
 }
 }
