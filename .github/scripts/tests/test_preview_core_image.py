@@ -14,6 +14,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 
@@ -222,3 +223,16 @@ class TestFind:
         repo.find()
         calls = (repo.path.parent / "calls").read_text().splitlines()
         assert len(calls) == 1
+
+
+def test_should_rebuild_each_image_when_its_tag_script_changes() -> None:
+    """Each filter that rebuilds an image also reads the tag script."""
+    filters = yaml.safe_load((SCRIPTS.parent / "filters.yaml").read_text())
+    images = [
+        paths
+        for paths in filters.values()
+        if ".github/workflows/build.docker.yaml" in paths
+    ]
+    assert len(images) == 2
+    for paths in images:
+        assert ".github/scripts/docker_source_tag.sh" in paths
