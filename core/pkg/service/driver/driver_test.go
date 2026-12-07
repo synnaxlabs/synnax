@@ -3835,12 +3835,12 @@ var _ = Describe("Driver", func() {
 						t task.Task,
 					) (driver.Task, error) {
 						if t.Key == scanKey.Load() {
-							return driver.NewScanTask(driver.DeviceScanTaskConfig{
+							return driver.NewScanTask(deviceScanTaskConfig{
 								Channel: channelSvc,
 								Scanner: scanner,
 								DB:      db,
 								Status:  statusSvc,
-								Resources: driver.DeviceResources(
+								Resources: newDeviceResources(
 									deviceSvc,
 									"make-"+uuid.New().String(),
 									t.Rack,
