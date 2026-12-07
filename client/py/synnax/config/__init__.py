@@ -266,14 +266,28 @@ def _env_value(env: Mapping[str, str], name: str, alias: str) -> tuple[str, str]
     return alias, _env(env, alias)
 
 
-def _load_env(env: Mapping[str, str]) -> tuple[PartialOptions, str | None]:
+# The options that a deprecated variable name can supply, by their new names.
+_ALIAS_FIELDS = {
+    "SYNNAX_CLIENT_HOST": "host",
+    "SYNNAX_CLIENT_PORT": "port",
+    "SYNNAX_CLIENT_API_KEY": "api_key",
+}
+
+
+def _load_env(
+    env: Mapping[str, str],
+) -> tuple[PartialOptions, str | None, dict[str, str]]:
     """Returns the options that the variables set, except a CA certificate from
-    SYNNAX_CA_CERT, which it returns on its own.
+    SYNNAX_CA_CERT, which it returns on its own. It also returns the message to warn
+    with for each option that a deprecated name supplies, so that the caller warns only
+    for the values it uses.
     """
     values = {name: _env_value(env, name, alias) for name, alias in _ENV_ALIASES}
-    for name, (variable, value) in values.items():
-        if value and variable != name and name != "SYNNAX_CLIENT_CA_CERT":
-            warn_deprecated(_deprecated_msg(variable, name))
+    deprecated = {
+        field: _deprecated_msg(values[name][0], name)
+        for name, field in _ALIAS_FIELDS.items()
+        if values[name][1] and values[name][0] != name
+    }
     opts = PartialOptions()
     if host := values["SYNNAX_CLIENT_HOST"][1]:
         opts["host"] = host
@@ -302,13 +316,13 @@ def _load_env(env: Mapping[str, str]) -> tuple[PartialOptions, str | None]:
         tls_fix = "leave SYNNAX_SECURE out or set it to true"
     variable, ca_cert = values["SYNNAX_CLIENT_CA_CERT"]
     if not ca_cert:
-        return opts, None
+        return opts, None, deprecated
     if variable == "SYNNAX_CA_CERT":
-        return opts, os.path.expanduser(ca_cert)
+        return opts, os.path.expanduser(ca_cert), deprecated
     if insecure:
         raise ValidationError(f"SYNNAX_CLIENT_CA_CERT requires TLS; {tls_fix}")
     opts["ca_cert"] = os.path.expanduser(ca_cert)
-    return opts, None
+    return opts, None, deprecated
 
 
 def _use_old_ca(insecure: bool) -> bool:
@@ -335,7 +349,9 @@ def load_env_options(env: Mapping[str, str]) -> PartialOptions:
         SYNNAX_CLIENT_CA_CERT is set and the variables turn TLS off. The message names
         the variable.
     """
-    opts, old_ca = _load_env(env)
+    opts, old_ca, deprecated = _load_env(env)
+    for msg in deprecated.values():
+        warn_deprecated(msg)
     insecure = opts.get("insecure", not opts.get("secure", True))
     if old_ca is not None and _use_old_ca(insecure):
         opts["ca_cert"] = old_ca
@@ -428,7 +444,18 @@ def load_options(
         given["secure"] = secure
     if ca_cert:
         given["ca_cert"] = ca_cert
-    from_env, old_ca = _load_env(env or {})
+    from_env, old_ca, deprecated = _load_env(env or {})
+    # The TLS group comes whole from the arguments when they set any of it, so the
+    # variables of the group go unused and give no deprecation warning.
+    if any(k in given for k in _TLS_ARGS):
+        from_env.pop("insecure", None)
+        from_env.pop("secure", None)
+        from_env.pop("ca_cert", None)
+        old_ca = None
+    for field, msg in deprecated.items():
+        group = _CREDENTIALS if field in _CREDENTIALS else (field,)
+        if not any(k in given for k in group):
+            warn_deprecated(msg)
     sources: list[Mapping[str, Any]] = [given, from_env]
     if "host" not in given and "host" not in from_env:
         if clusters is None:
@@ -455,7 +482,9 @@ def load_options(
 
 # Each group comes whole from one source, so a password never pairs with another
 # source's key, and a CA certificate never outlives the TLS choice of its source.
-_GROUPS = (("api_key", "username", "password"), ("insecure", "ca_cert"))
+_CREDENTIALS = ("api_key", "username", "password")
+_GROUPS = (_CREDENTIALS, ("insecure", "ca_cert"))
+_TLS_ARGS = ("insecure", "secure", "ca_cert")
 
 
 def _merge(sources: list[Mapping[str, Any]]) -> dict[str, Any]:

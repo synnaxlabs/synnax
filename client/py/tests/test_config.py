@@ -1033,11 +1033,10 @@ class TestLoadOptions:
     @pytest.mark.parametrize(
         ("args", "saved_insecure", "expected", "warning"),
         [
-            ({"insecure": True}, False, (True, None), "ignored SYNNAX_CA_CERT"),
             ({}, True, (True, None), "ignored SYNNAX_CA_CERT"),
             ({}, False, (False, "/old.crt"), "SYNNAX_CA_CERT is deprecated"),
         ],
-        ids=["insecure-arg", "insecure-saved", "tls"],
+        ids=["insecure-saved", "tls"],
     )
     def test_deprecated_ca_cert_without_tls(
         self,
@@ -1067,6 +1066,62 @@ class TestLoadOptions:
             )
         assert (opts.insecure, opts.ca_cert) == expected
         assert len(record) == 1
+
+    @pytest.mark.parametrize(
+        ("args", "env", "expected"),
+        [
+            (
+                {"host": "arg.lab", "api_key": "syk_arg"},
+                {"SYNNAX_HOST": "env.lab"},
+                {"host": "arg.lab"},
+            ),
+            ({"port": 1}, {"SYNNAX_PORT": "2"}, {"port": 1}),
+            ({"api_key": "syk_arg"}, {"SYNNAX_API_KEY": "k"}, {"api_key": "syk_arg"}),
+            (
+                {"username": "u", "password": "p"},
+                {"SYNNAX_API_KEY": "k"},
+                {"api_key": "", "username": "u"},
+            ),
+            (
+                {"insecure": True},
+                {"SYNNAX_CA_CERT": "/old.crt"},
+                {"insecure": True, "ca_cert": None},
+            ),
+            (
+                {"ca_cert": "/arg.crt"},
+                {"SYNNAX_CA_CERT": "/old.crt"},
+                {"insecure": False, "ca_cert": "/arg.crt"},
+            ),
+            ({"insecure": False}, {"SYNNAX_SECURE": "false"}, {"insecure": False}),
+        ],
+        ids=[
+            "host",
+            "port",
+            "api-key",
+            "credentials",
+            "ca-insecure",
+            "ca-cert",
+            "secure",
+        ],
+    )
+    def test_no_warning_for_overridden_alias(
+        self,
+        clusters: Clusters,
+        desktop_file: Path,
+        args: dict[str, Any],
+        env: dict[str, str],
+        expected: dict[str, Any],
+    ) -> None:
+        """Should not warn for a deprecated variable whose value an argument
+        replaces.
+        """
+        clusters.set(Cluster(options=SAVED))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            opts, _ = load_options(
+                **args, env=env, clusters=clusters, desktop_file=desktop_file
+            )
+        assert {k: getattr(opts, k) for k in expected} == expected
 
     @pytest.mark.parametrize(
         ("args", "env", "insecure"),
