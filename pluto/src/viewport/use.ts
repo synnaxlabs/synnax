@@ -256,7 +256,7 @@ export const use = ({
   const [previewMode, setPreviewMode] = useState<Mode>(defaultMode);
   const [stateRef, setStateRef] = useStateRef<box.Box>(initial);
   // The cursor of the last pan change. Each change re-renders, so a pan sends one only
-  // after the cursor moves past the threshold.
+  // once the cursor moves CURSOR_TRANSLATION_THRESHOLD or more from this point.
   const prevCursorRef = useRef<xy.XY>(xy.ZERO);
   const canvasRef = useRef<HTMLDivElement | null>(null);
 
