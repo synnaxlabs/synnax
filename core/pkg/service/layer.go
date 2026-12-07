@@ -1578,6 +1578,7 @@ var typedDevices = []resource.Type{
 	resource.TypeHTTPServer,
 	resource.TypeEtherCATSlave,
 	resource.TypeTCPServer,
+	resource.TypeSerialPort,
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:
