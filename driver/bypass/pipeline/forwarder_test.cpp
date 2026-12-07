@@ -689,9 +689,9 @@ TEST(ForwarderTest, SendsHeldFramesOnClose) {
     ASSERT_EQ(forwarder.dropped().total(), 0);
 }
 
-/// @brief it should try the Core again at once when it closes during a long backoff,
-/// and send its queue to a Core that is back.
-TEST(ForwarderTest, SendsItsQueueWhenTheCoreReturnsDuringAStop) {
+/// @brief it should stop at once when it closes during a backoff, and drop its queue
+/// without another Core open.
+TEST(ForwarderTest, DropsItsQueueWhenItStopsDuringABackoff) {
     const auto server = factory({freighter::UNREACHABLE});
     Forwarder forwarder(
         server,
@@ -701,10 +701,12 @@ TEST(ForwarderTest, SendsItsQueueWhenTheCoreReturnsDuringAStop) {
     ASSERT_NIL(forwarder.opened());
     for (int i = 0; i < 3; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    const auto start = std::chrono::steady_clock::now();
     ASSERT_NIL(forwarder.close());
-    ASSERT_EQ(server->writer_opens.load(), 2);
-    ASSERT_EQ(server->writes->size(), 3);
-    ASSERT_EQ(forwarder.dropped().total(), 0);
+    ASSERT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(1));
+    ASSERT_EQ(server->writer_opens.load(), 1);
+    ASSERT_EQ(server->writes->size(), 0);
+    ASSERT_EQ(forwarder.dropped().stopped, 3);
 }
 
 /// @brief it should stop at once when it closes during an outage with nothing queued.

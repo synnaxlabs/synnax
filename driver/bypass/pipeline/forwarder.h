@@ -154,8 +154,6 @@ class Forwarder {
     /// @brief the time until which the forwarder waits for more ops after it takes a
     /// batch, so a steady stream of writes need not wake it.
     std::chrono::steady_clock::time_point linger_until;
-    /// @brief true once the forwarder tried the Core again after close() began.
-    bool retried_on_close = false;
 
     /// @brief the entries that the forwarder thread took from the queue and sends.
     std::deque<Entry> batch;
@@ -391,35 +389,25 @@ class Forwarder {
     }
 
     /// @brief waits out the backoff after a transient Core error, and reports the queue
-    /// while it waits. Once close() begins, it stops at once when the queue is empty.
-    /// Otherwise it tries the Core again at once, and then within the drain timeout
-    /// only. Returns false once no try is left.
+    /// while it waits. Returns false once close() begins, since a Core open cannot be
+    /// cancelled and would hold the stop past the drain timeout.
     bool back_off(const x::errors::Error &err) {
         this->failures++;
         const auto interval = this->backoff.interval(this->failures);
         LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name << " retry "
                      << this->failures << " in " << interval.seconds() << " s: " << err;
-        auto until = std::chrono::steady_clock::now() + interval.chrono();
-        const auto retry_now = [this] {
-            return this->closing && !this->retried_on_close;
-        };
+        const auto until = std::chrono::steady_clock::now() + interval.chrono();
         while (true) {
             {
                 std::unique_lock lock(this->mu);
-                if (this->closing) until = std::min(until, this->deadline());
                 const auto wake = std::min(
                     until,
                     std::chrono::steady_clock::now() + this->drop_report_interval
                 );
-                this->cv.wait_until(lock, wake, retry_now);
-                if (this->closing && this->queue.empty()) return false;
-                if (retry_now()) {
-                    this->retried_on_close = true;
-                    return true;
-                }
-                if (this->closing) until = std::min(until, this->deadline());
+                if (this->cv.wait_until(lock, wake, [this] { return this->closing; }))
+                    return false;
             }
-            if (std::chrono::steady_clock::now() >= until) return !this->expired();
+            if (std::chrono::steady_clock::now() >= until) return true;
             this->report();
         }
     }
