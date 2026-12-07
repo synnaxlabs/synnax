@@ -35,24 +35,19 @@ class Writer final : public ::driver::pipeline::Writer {
     /// @brief publishes to the bus. It owns the bus, since a held frame publishes after
     /// write returns.
     control::Publish publish;
-    std::shared_ptr<Drops> carried_drops;
 
 public:
-    /// @param carried_drops receives the drop counts on close, for a writer that the
-    /// acquisition pipeline reopens in the same run. May be null.
     Writer(
         std::unique_ptr<Forwarder> forwarder,
         std::shared_ptr<Bus> bus,
         std::shared_ptr<control::States> states,
-        synnax::framer::WriterConfig cfg,
-        std::shared_ptr<Drops> carried_drops = nullptr
+        synnax::framer::WriterConfig cfg
     ):
         forwarder(std::move(forwarder)),
         bus(std::move(bus)),
         states(std::move(states)),
         cfg(std::move(cfg)),
-        publish([bus = this->bus](const x::telem::Frame &f) { bus->publish(f); }),
-        carried_drops(std::move(carried_drops)) {}
+        publish([bus = this->bus](const x::telem::Frame &f) { bus->publish(f); }) {}
 
     /// @brief publishes fr to the bus and queues a copy of it for the Core.
     /// @returns the Core error that stopped delivery, if any.
@@ -91,12 +86,7 @@ public:
         return this->forwarder->set_authority(authorities);
     }
 
-    [[nodiscard]] x::errors::Error close() override {
-        auto err = this->forwarder->close();
-        if (this->carried_drops != nullptr)
-            *this->carried_drops = this->forwarder->dropped();
-        return err;
-    }
+    [[nodiscard]] x::errors::Error close() override { return this->forwarder->close(); }
 };
 
 /// @brief returns the channels with the given keys. The canceler ends a retrieve that
@@ -152,9 +142,6 @@ class WriterFactory final : public ::driver::pipeline::WriterFactory {
     std::uint32_t group;
     RetrieveChannels retrieve_channels;
     ForwarderConfig forwarder;
-    /// @brief the drop counts that a reopened writer of the same run starts from. Only
-    /// the acquisition thread touches them.
-    std::shared_ptr<Drops> carried_drops = std::make_shared<Drops>();
 
 public:
     WriterFactory(
@@ -172,9 +159,6 @@ public:
         retrieve_channels(std::move(retrieve_channels)),
         forwarder(std::move(forwarder)) {}
 
-    /// @brief starts the drop count of the run at 0.
-    void begin_run() override { *this->carried_drops = {}; }
-
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
         const synnax::framer::WriterConfig &config,
@@ -183,8 +167,6 @@ public:
         auto cfg = config;
         if (this->group != 0 && cfg.subject.group == 0) cfg.subject.group = this->group;
         this->bus->register_keys(cfg.channels);
-        auto forwarder_cfg = this->forwarder;
-        forwarder_cfg.dropped = *this->carried_drops;
         auto forwarder = std::make_unique<Forwarder>(
             std::make_shared<ClockFactory>(
                 this->server,
@@ -192,7 +174,7 @@ public:
                 this->retrieve_channels
             ),
             cfg,
-            forwarder_cfg
+            this->forwarder
         );
         if (auto err = forwarder->opened()) return {nullptr, err};
         // The Core gives control at open, before its control update reaches the mirror.
@@ -209,8 +191,7 @@ public:
                 std::move(forwarder),
                 this->bus,
                 this->states,
-                cfg,
-                this->carried_drops
+                cfg
             ),
             x::errors::NIL,
         };

@@ -151,10 +151,6 @@ public:
         const std::shared_ptr<freighter::Canceler> &canceler
     ) = 0;
 
-    /// @brief called when an acquisition pipeline starts, before its first
-    /// open_writer. The writers it opens until the next call belong to one run.
-    virtual void begin_run() {}
-
     virtual ~WriterFactory() = default;
 };
 
