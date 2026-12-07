@@ -13,7 +13,6 @@ import { type Flux, Mosaic } from "@synnaxlabs/pluto";
 import type { record } from "@synnaxlabs/x";
 import type { ComponentType, ReactNode } from "react";
 
-import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";
 import { CreateFromSelectionItem } from "@/platform/group/CreateFromSelectionItem";
 import type { Member } from "@/platform/group/member";
 import { Panel } from "@/platform/panel";
@@ -23,8 +22,6 @@ import { Tree } from "@/platform/tree";
 export interface TreeMenuProps<D extends record.KeyedNamed<string>> {
   keys: string[];
   onRename: (record: D) => void;
-  /** The command whose keys Rename shows. */
-  renameShortcut: string;
   editMenuItems: ReactNode;
 }
 
@@ -63,7 +60,6 @@ export const createPanelTree = <D extends record.KeyedNamed<string>>({
       <ContextMenu
         keys={props.selection.ids.map(({ key }) => key)}
         onRename={(record) => rename(toResource(record))}
-        renameShortcut={PlatformContextMenu.RENAME_COMMAND}
         editMenuItems={<CreateFromSelectionItem {...props} />}
       />
     );

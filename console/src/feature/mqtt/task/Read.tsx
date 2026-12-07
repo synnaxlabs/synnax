@@ -1062,6 +1062,7 @@ const Entries: FC<EntriesProps> = ({
   const entries = PForm.useFieldValue(root.config.entries);
   const stored = device.properties.read;
   const { dataTypes, bindDisabled } = ICD.Stored.useDataTypes(stored);
+  const treeRef = useRef<HTMLDivElement>(null);
   const {
     tree,
     handleSelect,
@@ -1099,6 +1100,7 @@ const Entries: FC<EntriesProps> = ({
     onSelect,
     expanded,
     onExpand,
+    treeRef,
   });
   const home = ICD.mostRead(entries.filter(isPlain));
   const format = home == null ? undefined : formats.get(home);
@@ -1219,6 +1221,7 @@ const Entries: FC<EntriesProps> = ({
     if (firstKey == null) return;
     onSelect([firstKey]);
     tree.expand(firstKey);
+    treeRef.current?.focus();
   };
   // Adds run one at a time, so a second click cannot make a second ICD.
   const addExclusive = useExclusiveCallback(add);
@@ -1325,6 +1328,7 @@ const Entries: FC<EntriesProps> = ({
       list={
         <Task.Views.TreeList
           {...tree}
+          ref={treeRef}
           onSelect={handleSelect}
           menu={contextMenu}
           emptyMessage="No entries"

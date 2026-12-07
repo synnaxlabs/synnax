@@ -136,9 +136,10 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await uses.fetch(req),
-        // An enumeration whose uses the client does not hold fetches the query again.
+        // A matching enumeration whose uses the client does not hold fetches the query
+        // again.
         matches: (enumeration, req) =>
-          uses.lacks(enumeration, req) ? null : matches(enumeration, req.where),
+          uses.match(enumeration, req, matches(enumeration, req.where)),
         serverComputed: (req) => serverComputed(req.where),
         triggers: [uses.trigger],
       },

@@ -154,7 +154,11 @@ var _ = Describe("Delete", Ordered, func() {
 	entry := func(id resource.ID, effect impact.Effect) impact.Entry {
 		e := impact.Entry{Record: id, Effect: effect}
 		if effect == impact.EffectRestrict {
-			e.Choices = []impact.Effect{impact.EffectCancel, impact.EffectDelete}
+			e.Choices = []impact.Effect{impact.EffectCancel}
+			if id.Type == resource.TypeTask {
+				e.Choices = append(e.Choices, impact.EffectDrop)
+			}
+			e.Choices = append(e.Choices, impact.EffectDelete)
 			e.Default = new(impact.EffectCancel)
 		}
 		return e

@@ -197,7 +197,8 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the sockets. The Core gives each new socket a pending status.
+   * Creates the sockets. The Core gives each new socket a disabled status, since
+   * nothing monitors a UDP socket.
    * @throws {ValidationError} if a socket is invalid, its rack does not exist, or
    * another socket holds its key.
    */

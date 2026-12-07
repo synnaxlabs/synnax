@@ -28,6 +28,7 @@ inline StatusDetails StatusDetails::parse(x::json::Parser parser) {
     return StatusDetails{
         .rack = parser.field<::synnax::rack::Key>("rack"),
         .server = parser.field<Key>("server"),
+        .connected = parser.field<bool>("connected", false),
     };
 }
 
@@ -35,6 +36,7 @@ inline x::json::json StatusDetails::to_json() const {
     x::json::json j = x::json::json::object();
     j["rack"] = this->rack;
     j["server"] = this->server.to_json();
+    j["connected"] = this->connected;
     return j;
 }
 

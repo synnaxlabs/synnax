@@ -75,7 +75,7 @@ class Client:
     def create(self, *, name: str, value: str) -> Secret: ...
 
     @overload
-    def create(self, *, name: str, file_name: str, rack: RackKey) -> Secret: ...
+    def create(self, *, name: str, filename: str, rack: RackKey) -> Secret: ...
 
     @overload
     def create(self, secrets: New) -> Secret: ...
@@ -89,26 +89,26 @@ class Client:
         *,
         name: str | None = None,
         value: str | None = None,
-        file_name: str | None = None,
+        filename: str | None = None,
         rack: RackKey | None = None,
     ) -> Secret | list[Secret]:
         """Creates secrets.
 
         :param secrets: A secret or a list of them. When omitted, a stored secret is
             created from ``name`` and ``value``, or a file secret from ``name``,
-            ``file_name``, and ``rack``.
+            ``filename``, and ``rack``.
         :param name: The name of the secret when ``secrets`` is omitted.
         :param value: The value of a stored secret. No client can read it back.
-        :param file_name: The name of a file secret's file in the secrets folder of
+        :param filename: The name of a file secret's file in the secrets folder of
             its rack.
         :param rack: The key of the rack that reads the file of a file secret.
         :returns: The created secret, or a list when ``secrets`` is a list. Values are
             never returned.
         :raises ValidationError: If ``secrets`` is omitted and the keyword arguments do
-            not give a name and exactly one of a value or a file name and rack, or if a
+            not give a name and exactly one of a value or a filename and rack, or if a
             secret with one of the keys exists.
         :raises PathError: If a secret is not valid, such as a stored secret without a
-            value, a file name that is a path, or a rack that does not exist.
+            value, a filename that is a path, or a rack that does not exist.
         :raises AccessDenied: If the caller cannot create secrets.
         """
         is_single = not isinstance(secrets, list)
@@ -116,21 +116,21 @@ class Client:
             if (
                 name is not None
                 and value is not None
-                and file_name is None
+                and filename is None
                 and rack is None
             ):
                 secrets = NewStored(name=name, value=value)
             elif (
                 name is not None
-                and file_name is not None
+                and filename is not None
                 and rack is not None
                 and value is None
             ):
-                secrets = NewFile(name=name, file_name=file_name, rack=rack)
+                secrets = NewFile(name=name, filename=filename, rack=rack)
             else:
                 raise ValidationError(
-                    "A secret needs a name and exactly one of a value or a file "
-                    "name and rack."
+                    "A secret needs a name and exactly one of a value or a filename "
+                    "and rack."
                 )
         req = _CreateRequest(secrets=normalize(secrets))
         res = self._client.send("/secret/create", req, _CreateResponse)

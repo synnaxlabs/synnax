@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -16,6 +17,7 @@
 #include "absl/log/log.h"
 
 #include "client/cpp/errors/errors.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/thread/thread.h"
@@ -31,6 +33,10 @@ class Base {
     std::mutex join_mu;
     /// @brief the name to assign to the pipeline thread.
     std::string thread_name;
+    /// @brief guards opening, so that stop cancels an open that start_open began.
+    std::mutex open_mu;
+    /// @brief the canceler of the open in progress, or null between opens.
+    std::shared_ptr<freighter::Canceler> opening;
 
     void join() {
         std::lock_guard lock(this->join_mu);
@@ -74,6 +80,24 @@ protected:
         const bool retries = kind == synnax::errors::Kind::TRANSIENT ||
                              (resendable && kind == synnax::errors::Kind::INTERRUPTED);
         return retries && this->breaker.wait_unlimited(err);
+    }
+
+    /// @brief returns the canceler for one open. A stop cancels it until end_open runs,
+    /// and it starts cancelled when the pipeline already stopped.
+    std::shared_ptr<freighter::Canceler> start_open() {
+        std::lock_guard lock(this->open_mu);
+        this->opening = std::make_shared<freighter::Canceler>();
+        if (!this->breaker.running()) this->opening->cancel();
+        return this->opening;
+    }
+
+    /// @brief ends the open that start_open began.
+    /// @returns true if a stop cancelled the open.
+    bool end_open() {
+        std::lock_guard lock(this->open_mu);
+        const auto cancelled = this->opening->is_cancelled();
+        this->opening.reset();
+        return cancelled;
     }
 
     /// @brief unblocks a pipeline thread that waits in a call the breaker cannot wake,
@@ -121,7 +145,13 @@ public:
                 !this->thread.joinable())
                 return stopped;
         }
-        if (stopped) this->interrupt();
+        if (stopped) {
+            {
+                std::lock_guard lock(this->open_mu);
+                if (this->opening != nullptr) this->opening->cancel();
+            }
+            this->interrupt();
+        }
         this->join();
         return stopped;
     }

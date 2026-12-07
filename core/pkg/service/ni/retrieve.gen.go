@@ -13,6 +13,7 @@ package ni
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"uuid"
 
@@ -530,6 +531,133 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 						e.Channels[i3].Variant = v4
 					}
 				}
+			},
+			Drop: func(e *AnalogReadConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 AIChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case AIVoltageChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIAccelChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIBridgeChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AICurrentChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIForceBridgeTableChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIForceBridgeTwoPointLinChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIForceIEPEChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIMicrophoneChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIPressureBridgeTableChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIPressureBridgeTwoPointLinChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIResistanceChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIRTDChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIStrainGaugeChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AITempBuiltinChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIThermocoupleChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AITorqueBridgeTableChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AITorqueBridgeTwoPointLinChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIVelocityIEPEChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIAccel4WireDCVoltageChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIAccelChargeChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIChargeChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AICurrentRMSChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIForceBridgePolynomialChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIFreqVoltageChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIPressureBridgePolynomialChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIThermistorIExChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIThermistorVExChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AITorqueBridgePolynomialChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIVoltageRMSChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case AIVoltageWithExcitChannel:
+						if v11.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -1200,6 +1328,133 @@ func analogReadConfigReferences() []gorp.Reference[uuid.UUID, AnalogReadConfig] 
 					}
 				}
 			},
+			Drop: func(e *AnalogReadConfig, t device.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 AIChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case AIVoltageChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIAccelChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIBridgeChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AICurrentChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIForceBridgeTableChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIForceBridgeTwoPointLinChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIForceIEPEChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIMicrophoneChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIPressureBridgeTableChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIPressureBridgeTwoPointLinChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIResistanceChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIRTDChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIStrainGaugeChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AITempBuiltinChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIThermocoupleChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AITorqueBridgeTableChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AITorqueBridgeTwoPointLinChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIVelocityIEPEChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIAccel4WireDCVoltageChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIAccelChargeChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIChargeChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AICurrentRMSChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIForceBridgePolynomialChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIFreqVoltageChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIPressureBridgePolynomialChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIThermistorIExChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIThermistorVExChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AITorqueBridgePolynomialChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIVoltageRMSChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AIVoltageWithExcitChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -1632,6 +1887,57 @@ func counterReadConfigReferences() []gorp.Reference[uuid.UUID, CounterReadConfig
 					}
 				}
 			},
+			Drop: func(e *CounterReadConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 CIChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case CIFrequencyChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case CIEdgeCountChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case CIPeriodChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case CIPulseWidthChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case CISemiPeriodChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case CITwoEdgeSepChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case CIVelocityLinearChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case CIVelocityAngularChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case CIPositionLinearChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case CIPositionAngularChannel:
+						if v11.Channel == t {
+							return true
+						}
+					case CIDutyCycleChannel:
+						if v11.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -1902,6 +2208,57 @@ func counterReadConfigReferences() []gorp.Reference[uuid.UUID, CounterReadConfig
 					}
 				}
 			},
+			Drop: func(e *CounterReadConfig, t device.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 CIChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case CIFrequencyChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case CIEdgeCountChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case CIPeriodChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case CIPulseWidthChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case CISemiPeriodChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case CITwoEdgeSepChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case CIVelocityLinearChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case CIVelocityAngularChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case CIPositionLinearChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case CIPositionAngularChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case CIDutyCycleChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -2072,6 +2429,25 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 					}
 				}
 			},
+			Drop: func(e *AnalogWriteConfig, t device.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 AOChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case AOCurrentChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AOFuncGenChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					case AOVoltageChannel:
+						if v11.Device != nil && *v11.Device == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -2165,6 +2541,21 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 					}
 				}
 			},
+			Drop: func(e *AnalogWriteConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 AOChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case AOCurrentChannel:
+						if v11.CmdChannel == t {
+							return true
+						}
+					case AOVoltageChannel:
+						if v11.CmdChannel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -2247,6 +2638,21 @@ func analogWriteConfigReferences() []gorp.Reference[uuid.UUID, AnalogWriteConfig
 					}
 				}
 			},
+			Drop: func(e *AnalogWriteConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v10 AOChannel) bool {
+					switch v11 := v10.Variant.(type) {
+					case AOCurrentChannel:
+						if v11.StateChannel == t {
+							return true
+						}
+					case AOVoltageChannel:
+						if v11.StateChannel == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -2309,6 +2715,14 @@ func digitalReadConfigReferences() []gorp.Reference[uuid.UUID, DigitalReadConfig
 					}
 				}
 			},
+			Drop: func(e *DigitalReadConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v6 DIChannel) bool {
+					if v6.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -2354,6 +2768,14 @@ func digitalReadConfigReferences() []gorp.Reference[uuid.UUID, DigitalReadConfig
 						e.Channels[i2].Device = nil
 					}
 				}
+			},
+			Drop: func(e *DigitalReadConfig, t device.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v6 DIChannel) bool {
+					if v6.Device != nil && *v6.Device == t {
+						return true
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -2410,6 +2832,14 @@ func digitalWriteConfigReferences() []gorp.Reference[uuid.UUID, DigitalWriteConf
 					}
 				}
 			},
+			Drop: func(e *DigitalWriteConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v6 DOChannel) bool {
+					if v6.CmdChannel == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -2457,6 +2887,14 @@ func digitalWriteConfigReferences() []gorp.Reference[uuid.UUID, DigitalWriteConf
 					}
 				}
 			},
+			Drop: func(e *DigitalWriteConfig, t channel.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v6 DOChannel) bool {
+					if v6.StateChannel == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -2502,6 +2940,14 @@ func digitalWriteConfigReferences() []gorp.Reference[uuid.UUID, DigitalWriteConf
 						e.Channels[i2].Device = nil
 					}
 				}
+			},
+			Drop: func(e *DigitalWriteConfig, t device.Key) {
+				e.Channels = slices.DeleteFunc(e.Channels, func(v6 DOChannel) bool {
+					if v6.Device != nil && *v6.Device == t {
+						return true
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,

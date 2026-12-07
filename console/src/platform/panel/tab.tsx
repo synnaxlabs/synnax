@@ -52,8 +52,8 @@ export interface ResourceGuardProps {
 
 export interface Guard extends FC<ResourceGuardProps> {}
 
-/** A mouse gesture of a tab, with the bindings that start it. */
-export interface Gesture {
+/** An entry of the shortcut sheet for a mouse gesture of a tab. */
+export interface GestureEntry {
   key: string;
   name: string;
   bindings: Shortcut.Binding[];
@@ -93,7 +93,7 @@ export interface Tab {
    * Lists the mouse gestures of the tab in its current mode, such as the drag that
    * pans a plot. Absent for types that take none.
    */
-  gestures?: (params: GesturesParams) => Gesture[];
+  gestures?: (params: GesturesParams) => GestureEntry[];
 }
 
 export interface Tabs extends Record<string, Tab> {}
@@ -157,7 +157,7 @@ export const useGetIconKey = (): ((tab: panel.Tab) => string | undefined) => {
  * @returns a getter for the mouse gestures of the focused tab of the selected panel, in
  * the tab's mode at the moment of the call.
  */
-export const useGetFocusedGestures = (): (() => Gesture[]) => {
+export const useGetFocusedGestures = (): (() => GestureEntry[]) => {
   const tabs = useRendererContext();
   const client = PSynnax.use();
   const store = useStore<Session.State>();

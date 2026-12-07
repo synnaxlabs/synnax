@@ -54,6 +54,7 @@ const RULES: Notifications.Rules = {
   opcua_server: HARDWARE_RULE,
   serial_port: HARDWARE_RULE,
   sift_environment: HARDWARE_RULE,
+  udp_socket: HARDWARE_RULE,
   arc: Arc.NOTIFICATION_RULE,
   channel: Channel.NOTIFICATION_RULE,
   device: Device.NOTIFICATION_RULE,

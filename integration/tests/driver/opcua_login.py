@@ -201,7 +201,7 @@ class OPCUAGrantLogin(SimulatorCase):
         try:
             s = self.client.secrets.create(
                 name=f"OPC UA file login test {name}",
-                file_name=name,
+                filename=name,
                 rack=self.rack.key,
             )
             try:

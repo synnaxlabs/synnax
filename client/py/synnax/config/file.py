@@ -65,10 +65,10 @@ class File:
         *,
         config_dir: pathlib.Path,
         legacy_dir: pathlib.Path | None = None,
-        file_name: str = "config.json",
+        filename: str = "config.json",
     ):
-        self.config_file = config_dir / file_name
-        self.legacy_file = None if legacy_dir is None else legacy_dir / file_name
+        self.config_file = config_dir / filename
+        self.legacy_file = None if legacy_dir is None else legacy_dir / filename
         self.config = {}
         self.load()
 
