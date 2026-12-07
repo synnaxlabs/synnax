@@ -58,12 +58,17 @@ class Racks:
 
 
 class Tasks:
-    def __init__(self, polls: Iterator[SimpleNamespace | None]) -> None:
+    """Returns each status that polls yields, and raises each error."""
+
+    def __init__(self, polls: Iterator[Any]) -> None:
         self._polls = polls
 
     def retrieve(self, key: uuid.UUID, *, include_status: bool) -> SimpleNamespace:
         assert include_status
-        return SimpleNamespace(status=next(self._polls))
+        item = next(self._polls)
+        if isinstance(item, Exception):
+            raise item
+        return SimpleNamespace(status=item)
 
 
 def repeat[T](*items: T) -> Iterator[T]:
@@ -136,6 +141,49 @@ class TestTask:
                 timeout=0.2,
                 clock=Clock(),
             )
+
+
+class TestCoreErrors:
+    def test_should_retry_a_core_error_until_a_status_passes(self) -> None:
+        fresh = status(NEW)
+        tasks = Tasks(repeat(ConnectionError("refused"), sy.UnexpectedError(), fresh))
+        got = wait.task(
+            fake(tasks=tasks),
+            TASK,
+            lambda _: True,
+            since=SINCE,
+            timeout=TIMEOUT,
+            clock=Clock(),
+        )
+        assert got is fresh
+
+    def test_should_raise_from_the_last_core_error_on_timeout(self) -> None:
+        error = sy.UnexpectedError("the Core is down")
+        tasks = Tasks(repeat(ConnectionError("refused"), error))
+        with pytest.raises(TimeoutError, match="no status of task") as raised:
+            wait.task(
+                fake(tasks=tasks),
+                TASK,
+                lambda _: True,
+                since=SINCE,
+                timeout=TIMEOUT,
+                clock=Clock(),
+            )
+        assert raised.value.__cause__ is error
+
+    def test_should_raise_a_programming_error_at_once(self) -> None:
+        clock = Clock()
+        tasks = Tasks(repeat(TypeError("bug")))
+        with pytest.raises(TypeError, match="bug"):
+            wait.task(
+                fake(tasks=tasks),
+                TASK,
+                lambda _: True,
+                since=SINCE,
+                timeout=TIMEOUT,
+                clock=clock,
+            )
+        assert clock.time == 0
 
 
 class TestSamples:
