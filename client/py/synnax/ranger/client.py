@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import functools
+import warnings
 from collections.abc import Callable, Iterator, Sequence
 from typing import Any, Literal, overload, override
 
@@ -390,10 +391,21 @@ class Range(Payload, _Clients):
         return resource_id(self.key)
 
     @property
-    def meta_data(self) -> kv.Client:
+    def metadata(self) -> kv.Client:
+        """The key-value metadata of the range."""
         if self._kv is None:
             raise _RANGE_NOT_CREATED
         return self._kv
+
+    @property
+    def meta_data(self) -> kv.Client:
+        """Deprecated: use metadata. The next minor release removes it."""
+        warnings.warn(
+            "Range.meta_data is deprecated. Use Range.metadata.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.metadata
 
     @property
     def _frame_client(self) -> framer.Client:
