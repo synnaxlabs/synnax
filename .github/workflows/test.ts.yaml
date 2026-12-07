@@ -396,7 +396,8 @@ jobs:
       # file (https://github.com/microsoft/playwright/issues/44290), so a page that runs
       # too many files crashes. Each run starts new pages, and the step makes enough
       # runs that a page runs at most about webkit_files_per_page files. Set it back to
-      # 0 when the issue is fixed.
+      # 0 when the issue is fixed. A Vitest run closes its pages only when it ends, so
+      # Firefox gets a run of its own after the WebKit runs, with no WebKit heap left.
       - name: Test in WebKit and Firefox
         if: inputs.test && inputs.webkit && !matrix.node
         shell: bash
@@ -435,19 +436,37 @@ jobs:
               echo "Memory samples: $(grep -c Mem: "$log")"
               awk '/WebProcess/ && $1 > m { m = $1 }
                 END { print "Largest WebKit page: " int(m / 1024) " MB" }' "$log"
+              if [ -n "${started:-}" ]; then
+                awk -v start="$started" '
+                  /^[0-9]+-/ { on = $1 > start; samples += on; seen = 0 }
+                  on && /^Mem:/ {
+                    if (free == "" || $4 < free) free = $4
+                    if (available == "" || $7 < available) available = $7
+                  }
+                  on && /^ *[0-9]+ / && !seen { seen = 1; webkit++ }
+                  END {
+                    if (!samples) { print "No memory samples while Firefox ran"; exit }
+                    print "While Firefox ran, in " samples " samples: lowest free " \
+                      free " MB, lowest available " available " MB"
+                    if (webkit) print "::warning::A WebKit process was alive in " \
+                      webkit " samples while Firefox ran"
+                  }' "$log"
+              fi
             }
             trap report EXIT
           fi
           read -ra specs <<< "$SPECS"
+          list=$(cd "$DIRECTORY" && pnpm -s test list --filesOnly \
+            --project '*webkit' --project '*firefox' "${specs[@]}")
+          webkit=$(grep -c -E '^\[[^] ]*webkit[] ]' <<< "$list" || true)
+          firefox=$(grep -c -E '^\[[^] ]*firefox[] ]' <<< "$list" || true)
           runs=1
           if ((PAGE_FILES > 0)); then
-            files=$(cd "$DIRECTORY" && pnpm -s test list --filesOnly \
-              --project '*webkit' "${specs[@]}" | grep -c '\.spec\.')
             # Vitest opens one page per worker: one per core but one, and at least one.
             pages=$(node -p 'Math.max(os.availableParallelism() - 1, 1)')
             per_run=$((SHARDS * pages * PAGE_FILES))
-            runs=$(((files + per_run - 1) / per_run))
-            echo "$files WebKit spec files in $((SHARDS * runs)) runs"
+            runs=$(((webkit + per_run - 1) / per_run))
+            echo "$webkit WebKit spec files in $((SHARDS * runs)) runs"
           fi
           status=0
           total=$((SHARDS * runs))
@@ -457,9 +476,17 @@ jobs:
               args=(--shard="$(((SHARD - 1) * runs + run))/$total")
             fi
             pnpm test:"$PACKAGE" --log-order=stream --log-prefix=none -- --run \
-              --project '*webkit' --project '*firefox' "${args[@]}" "${specs[@]}" \
-              || status=1
+              --project '*webkit' "${args[@]}" "${specs[@]}" || status=1
           done
+          if ((firefox > 0)); then
+            args=()
+            if ((SHARDS > 1)); then
+              args=(--shard="$SHARD/$SHARDS")
+            fi
+            started=$(date -u +%FT%TZ)
+            pnpm test:"$PACKAGE" --log-order=stream --log-prefix=none -- --run \
+              --project '*firefox' "${args[@]}" "${specs[@]}" || status=1
+          fi
           exit "$status"
 
       - name: Set up Deno
