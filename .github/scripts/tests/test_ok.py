@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import http.client
 import importlib.util
 import urllib.error
 from collections.abc import Callable
@@ -19,6 +20,7 @@ ok = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(ok)
 
 OWN = ".github/workflows/ok.yaml"
+PR = ok.PullRequest(10, "synnaxlabs/synnax", "feature")
 
 
 def run(
@@ -27,6 +29,8 @@ def run(
     status: str = "completed",
     conclusion: str | None = "success",
     path: str = ".github/workflows/test.x.yaml",
+    prs: list[int] | None = None,
+    head: tuple[str, str] = ("synnaxlabs/synnax", "feature"),
 ) -> dict:
     return {
         "id": id,
@@ -36,6 +40,9 @@ def run(
         "status": status,
         "conclusion": conclusion,
         "html_url": f"https://example.com/{id}",
+        "pull_requests": [{"number": n} for n in ([10] if prs is None else prs)],
+        "head_repository": {"full_name": head[0]},
+        "head_branch": head[1],
     }
 
 
@@ -62,17 +69,29 @@ def wait(polls: list[list[dict] | Exception]) -> tuple[bool, float, list[str]]:
             raise result
         return result
 
-    passed = ok.wait(fetch, OWN, clock, clock.sleep, logs.append)
+    passed = ok.wait(fetch, PR, OWN, clock, clock.sleep, logs.append)
     return passed, clock.now, logs
 
 
 class TestLatest:
     def test_keeps_the_newest_run_of_each_workflow(self) -> None:
-        runs = ok.latest([run(1, 7, conclusion="cancelled"), run(2, 7)], OWN)
+        runs = ok.latest([run(1, 7, conclusion="cancelled"), run(2, 7)], PR, OWN)
         assert [r["id"] for r in runs] == [2]
 
     def test_drops_the_ok_workflow(self) -> None:
-        assert ok.latest([run(1, 7, path=OWN)], OWN) == []
+        assert ok.latest([run(1, 7, path=OWN)], PR, OWN) == []
+
+    def test_drops_runs_of_another_pull_request(self) -> None:
+        other = run(2, 7, conclusion="failure", prs=[11])
+        assert [r["id"] for r in ok.latest([run(1, 7), other], PR, OWN)] == [1]
+
+    def test_keeps_a_fork_run_of_the_head_branch(self) -> None:
+        fork = run(1, 7, prs=[])
+        assert ok.latest([fork], PR, OWN) == [fork]
+
+    def test_drops_a_fork_run_of_another_branch(self) -> None:
+        fork = run(1, 7, prs=[], head=("someone/synnax", "feature"))
+        assert ok.latest([fork], PR, OWN) == []
 
 
 class TestDecide:
@@ -144,6 +163,15 @@ class TestWait:
         assert passed
         assert any("retrying" in line for line in logs)
 
+    def test_retries_a_truncated_or_malformed_response(self) -> None:
+        for error in [
+            http.client.IncompleteRead(b""),
+            ValueError("not JSON"),
+            KeyError("workflow_runs"),
+        ]:
+            passed, _, _ = wait([error, [run(1, 1)]])
+            assert passed, error
+
     def test_fails_when_the_api_never_answers(self) -> None:
         passed, now, logs = wait([urllib.error.URLError("down")])
         assert not passed
@@ -159,4 +187,4 @@ class TestWait:
 
 def test_main_rejects_a_short_sha() -> None:
     main: Callable[[list[str]], int] = ok.main
-    assert main(["ok.py", "abc", "pull_request", OWN]) == 2
+    assert main(["ok.py", "abc", "10", "synnaxlabs/synnax", "feature", OWN]) == 2

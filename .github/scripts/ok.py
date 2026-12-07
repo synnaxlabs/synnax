@@ -9,12 +9,14 @@
 
 """Decides the OK check of a pull request on a release branch.
 
-Waits for every other workflow run of the event on the commit, then exits 0 when each
-one passed and 1 when one failed, was cancelled, or did not finish in time. Commit
-statuses from apps, such as Vercel and the Review gate, are not workflow runs, so they
-do not count. Usage: ok.py <full commit SHA> <event> <own workflow path>.
+Waits for every other workflow run of the pull request on its head commit, then exits 0
+when each one passed and 1 when one failed, was cancelled, or did not finish in time.
+Commit statuses from apps, such as Vercel and the Review gate, are not workflow runs,
+so they do not count. Usage: ok.py <full commit SHA> <pull request number> <head
+repository> <head branch> <own workflow path>.
 """
 
+import http.client
 import json
 import os
 import re
@@ -39,11 +41,29 @@ class Verdict:
     lines: list[str]
 
 
-def latest(runs: list[dict], own_path: str) -> list[dict]:
-    """Keeps the newest run of each workflow other than the OK workflow."""
+@dataclass
+class PullRequest:
+    number: int
+    head_repo: str
+    head_branch: str
+
+    def owns(self, run: dict) -> bool:
+        """Reports whether the pull request started the run. GitHub lists no pull
+        requests on a run from a fork, so the head branch decides those."""
+        if run["pull_requests"]:
+            return any(pr["number"] == self.number for pr in run["pull_requests"])
+        return (
+            run["head_repository"]["full_name"] == self.head_repo
+            and run["head_branch"] == self.head_branch
+        )
+
+
+def latest(runs: list[dict], pr: PullRequest, own_path: str) -> list[dict]:
+    """Keeps the newest run of each workflow that the pull request started, other than
+    the OK workflow."""
     newest: dict[int, dict] = {}
     for run in runs:
-        if run["path"] == own_path:
+        if run["path"] == own_path or not pr.owns(run):
             continue
         held = newest.get(run["workflow_id"])
         if held is None or run["id"] > held["id"]:
@@ -69,6 +89,7 @@ def decide(runs: list[dict]) -> Verdict:
 
 def wait(
     fetch: Callable[[], list[dict]],
+    pr: PullRequest,
     own_path: str,
     clock: Callable[[], float],
     sleep: Callable[[float], None],
@@ -83,10 +104,10 @@ def wait(
     while True:
         ids = None
         try:
-            runs = latest(fetch(), own_path)
+            runs = latest(fetch(), pr, own_path)
             verdict = decide(runs)
             ids = {run["id"] for run in runs}
-        except OSError as error:
+        except (OSError, http.client.HTTPException, ValueError, KeyError) as error:
             log(f"retrying after the GitHub API failed: {error}")
         settled = ids is not None and ids == seen
         settled = settled and clock() - start >= SETTLE_SECONDS
@@ -106,13 +127,13 @@ def wait(
         sleep(POLL_SECONDS)
 
 
-def fetch_runs(repo: str, sha: str, event: str, token: str) -> list[dict]:
+def fetch_runs(repo: str, sha: str, token: str) -> list[dict]:
     runs: list[dict] = []
     page = 1
     while True:
         url = (
             f"https://api.github.com/repos/{repo}/actions/runs"
-            f"?head_sha={sha}&event={event}&per_page={PER_PAGE}&page={page}"
+            f"?head_sha={sha}&event=pull_request&per_page={PER_PAGE}&page={page}"
         )
         request = urllib.request.Request(
             url,
@@ -131,17 +152,23 @@ def fetch_runs(repo: str, sha: str, event: str, token: str) -> list[dict]:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 4 or not re.fullmatch(r"[0-9a-f]{40}", argv[1]):
+    if (
+        len(argv) != 6
+        or not re.fullmatch(r"[0-9a-f]{40}", argv[1])
+        or not argv[2].isdigit()
+    ):
         print(
-            "usage: ok.py <full commit SHA> <event> <own workflow path>",
+            "usage: ok.py <full commit SHA> <pull request number> <head repository> "
+            "<head branch> <own workflow path>",
             file=sys.stderr,
         )
         return 2
-    sha, event, own_path = argv[1:]
+    sha, number, head_repo, head_branch, own_path = argv[1:]
     repo = os.environ["GITHUB_REPOSITORY"]
     token = os.environ["GH_TOKEN"]
     ok = wait(
-        lambda: fetch_runs(repo, sha, event, token),
+        lambda: fetch_runs(repo, sha, token),
+        PullRequest(int(number), head_repo, head_branch),
         own_path,
         time.monotonic,
         time.sleep,
