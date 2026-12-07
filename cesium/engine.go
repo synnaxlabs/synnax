@@ -60,6 +60,9 @@ type engine struct {
 	// value holds nothing of its key, and no value that a cursor or a reader returned
 	// holds pooled memory.
 	cursors, readers sync.Pool
+	// segmentReaders pools the checked segment readers, each of which holds a block.
+	segmentReaders sync.Pool
+	readsChecked   bool
 	// handles holds the read handles of each segment file that reads opened, by key and
 	// segment ID, until the file is removed or the engine closes.
 	handles struct {
@@ -129,6 +132,10 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		reaps:        make(chan struct{}, 1),
 		deletes:      make(chan struct{}, 1),
 		unstored:     telem.NewAlignmentCounter(telem.LeadingDomain),
+		segmentReaders: sync.Pool{
+			New: func() any { return segment.NewReader() },
+		},
+		readsChecked: o.readsChecked,
 	}
 	e.cover.advanced = make(chan struct{})
 	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
@@ -664,6 +671,17 @@ func (e *engine) cut(name string, size int64) error {
 		return err
 	}
 	return errors.Join(f.Truncate(size), f.Close())
+}
+
+// segmentReader returns a segment reader from the pool, with no block held from an
+// earlier read.
+func (e *engine) segmentReader() *segment.Reader {
+	rd, ok := e.segmentReaders.Get().(*segment.Reader)
+	if !ok {
+		panic("cesium: the segment reader pool holds another type")
+	}
+	rd.Reset()
+	return rd
 }
 
 // segmentConfig returns the identity and block layout of seg.
