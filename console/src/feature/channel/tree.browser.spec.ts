@@ -36,8 +36,10 @@ import {
   createReadTask,
   createVirtualChannel,
   expectGone,
+  findChoiceOf,
   hostChannels,
   openDelete,
+  pickChoice,
   waitForDelete,
 } from "@/feature/channel/testutil";
 import { ContextMenu } from "@/platform/context-menu";
@@ -347,16 +349,14 @@ describe("channel/tree", () => {
       await renderChannelTree(hostChannels(ch));
       await openTreeRowContextMenu(ch.name);
       fireEvent.click(await screen.findByText("Delete"));
-      await screen.findByText("Blocks the delete");
+      await screen.findByRole("region", { name: "Blocks the delete" });
       await screen.findByText(task.name);
       await clickDelete();
       await screen.findByText("Uses the channel");
       await screen.findByText("1 record blocks the delete");
-      screen.getByText('Check "Delete too", or cancel.');
+      screen.getByText('Select "Remove from task" or "Delete task", or cancel.');
       expect((await client.channels.retrieve(ch.key)).key).toBe(ch.key);
-      fireEvent.click(
-        screen.getByRole("checkbox", { name: `${task.name} Delete too` }),
-      );
+      await pickChoice(task.name, "Delete task");
       await waitFor(() => expect(screen.queryByText("Uses the channel")).toBeNull());
       await clickDelete();
       await expectGone(async () => await client.channels.retrieve(ch.key));
@@ -416,14 +416,10 @@ describe("channel/tree", () => {
       await screen.findByText(first.name);
       await screen.findByText(second.name);
       fireEvent.click(await screen.findByRole("checkbox", { name: "Delete all too" }));
-      await waitFor(() =>
-        expect(
-          screen.getByRole("checkbox", { name: `${second.name} Delete too` }),
-        ).toBeChecked(),
-      );
-      expect(
-        screen.getByRole("checkbox", { name: `${first.name} Delete too` }),
-      ).toBeChecked();
+      for (const t of [first, second])
+        expect(await findChoiceOf(t.name)).toHaveAccessibleName(
+          `${t.name} Delete task`,
+        );
       await clickDelete();
       await expectGone(async () => await client.channels.retrieve(ch.key));
       await expectGone(async () => await client.tasks.retrieve({ key: first.key }));
@@ -524,9 +520,13 @@ describe("channel/tree", () => {
     it("says what to do when only some blockers offer Delete too", async () => {
       const index = await createChannel();
       await createLabJack(index);
-      const task = await createReadTask(client, [index.key]);
+      const data = await createChannel({
+        dataType: DataType.FLOAT32,
+        isIndex: false,
+        index: index.key,
+      });
       await openDelete(client, [index]);
-      await screen.findByRole("checkbox", { name: `${task.name} Delete too` });
+      await screen.findByRole("checkbox", { name: `${data.name} Delete too` });
       await clickDelete();
       await screen.findByText("2 records block the delete");
       screen.getByText(
@@ -536,14 +536,12 @@ describe("channel/tree", () => {
       expect((await client.channels.retrieve(index.key)).key).toBe(index.key);
     });
 
-    it("focuses the check of the first blocker when the records arrive", async () => {
+    it("focuses the pick of the first blocker when the records arrive", async () => {
       const ch = await createChannel();
       const task = await createReadTask(client, [ch.key]);
       await openDelete(client, [ch]);
-      const check = await screen.findByRole("checkbox", {
-        name: `${task.name} Delete too`,
-      });
-      await waitFor(() => expect(document.activeElement).toBe(check));
+      const choice = await findChoiceOf(task.name);
+      await waitFor(() => expect(document.activeElement).toBe(choice));
     });
 
     it("keeps the focus off Delete when nothing blocks the delete", async () => {
