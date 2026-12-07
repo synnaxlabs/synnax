@@ -17,6 +17,7 @@ import "schemas/x/patch"
 
 @cpp output "client/cpp/tcp/server"
 @go output  "core/pkg/service/tcp/server"
+@pb
 @py output  "client/py/synnax/tcp/server"
 @ts output  "client/ts/src/tcp/server"
 

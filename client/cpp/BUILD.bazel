@@ -51,6 +51,8 @@ cc_library(
         "//client/cpp/ranger",
         "//client/cpp/secret",
         "//client/cpp/status",
+        "//client/cpp/tcp:client",
+        "//client/cpp/tcp/server",
         "//core/pkg/transport/grpc:api_grpc",
         "//freighter/cpp:freighter",
         "//freighter/cpp/grpc",
