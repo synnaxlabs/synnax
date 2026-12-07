@@ -345,6 +345,21 @@ var _ = Describe("Vars", func() {
 		})
 	})
 
+	Describe("NewSymbols", func() {
+		It("Should declare every series host func", func() {
+			mod := stateful.NewSymbols()[0]
+			names := make([]string, 0, len(mod.Children()))
+			for _, child := range mod.Children() {
+				names = append(names, child.Name)
+			}
+			Expect(names).To(ContainElements(
+				"load_series",
+				"store_series",
+				"set_series_element",
+			))
+		})
+	})
+
 	Describe("series state", func() {
 		It("Should load a large stored series for each of 100,000 samples", func(
 			ctx SpecContext,
