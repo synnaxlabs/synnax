@@ -1533,6 +1533,7 @@ var movedDevices = []resource.Type{
 	resource.TypeEtherCATMaster,
 	resource.TypeEtherCATSlave,
 	resource.TypeOPCUAServer,
+	resource.TypeModbusServer,
 }
 
 // typedDevices are the resource types of the devices whose tables hold their own
