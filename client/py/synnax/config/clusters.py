@@ -162,8 +162,9 @@ class Clusters:
             if not _unavailable(e):
                 raise
             raise ConfigurationError(
-                f"Cannot delete the login saved for {address}. "
-                + KEYCHAIN_UNAVAILABLE_MSG
+                f"Cannot delete the login saved for {address}. No OS keychain is "
+                "available in this session. Run `sy logout` in a session that has "
+                "one, such as a desktop session on this computer."
             ) from e
         return address
 

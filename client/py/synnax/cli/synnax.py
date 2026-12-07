@@ -10,10 +10,10 @@
 import argparse
 import sys
 from collections.abc import Callable, Sequence
-from importlib.metadata import version
 
 from synnax.cli.login import log_in
 from synnax.cli.logout import log_out
+from synnax.version import VERSION
 
 _COMMANDS: dict[str, Callable[[], bool]] = {"login": log_in, "logout": log_out}
 
@@ -24,7 +24,7 @@ def parser() -> argparse.ArgumentParser:
     root.add_argument(
         "--version",
         action="version",
-        version=f"synnax {version('synnax')}",
+        version=f"synnax {VERSION}",
         help="Print the version of the installed Python client and exit.",
     )
     commands = root.add_subparsers(dest="command", required=True)

@@ -456,8 +456,9 @@ class TestDelete:
         with pytest.raises(ConfigurationError) as e:
             Clusters(config, NoKeychain()).delete()
         assert str(e.value) == (
-            "Cannot delete the login saved for core.lab:9090. "
-            + KEYCHAIN_UNAVAILABLE_MSG
+            "Cannot delete the login saved for core.lab:9090. No OS keychain is "
+            "available in this session. Run `sy logout` in a session that has one, "
+            "such as a desktop session on this computer."
         )
         assert config.get("clusters.default") is not None
 

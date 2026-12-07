@@ -15,7 +15,7 @@ import pytest
 from synnax import config
 from synnax.cli import logout
 from synnax.cli.prompt import Prompt
-from synnax.config import KEYCHAIN_UNAVAILABLE_MSG, Cluster, Clusters, File
+from synnax.config import Cluster, Clusters, File
 from synnax.exceptions import ConfigurationError
 from synnax.options import Options
 from tests.cli.test_clusters import block_config_writes
@@ -89,9 +89,9 @@ class TestLogout:
         use_clusters(monkeypatch, Clusters(file, NoKeychain()))
         assert not logout.log_out()
         assert output.err.getvalue() == (
-            "Cannot delete the login saved for core.lab:9090. "
-            + KEYCHAIN_UNAVAILABLE_MSG
-            + "\n"
+            "Cannot delete the login saved for core.lab:9090. No OS keychain is "
+            "available in this session. Run `sy logout` in a session that has one, "
+            "such as a desktop session on this computer.\n"
         )
         assert file.get("clusters.default") is not None
 

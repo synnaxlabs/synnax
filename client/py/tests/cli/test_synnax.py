@@ -7,18 +7,19 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import importlib.metadata
 import os
 import runpy
 import signal
 import socket
 import subprocess
 import sys
-from importlib.metadata import version
 from pathlib import Path
 
 import pytest
 
 from synnax.cli import parser
+from synnax.version import VERSION
 
 _RUN_SY = "from synnax.cli.synnax import synnax; synnax()"
 
@@ -67,7 +68,23 @@ class TestCommand:
         with pytest.raises(SystemExit) as exc:
             parser().parse_args(["--version"])
         assert exc.value.code == 0
-        assert capsys.readouterr().out == f"synnax {version('synnax')}\n"
+        assert capsys.readouterr().out == f"synnax {VERSION}\n"
+
+    def test_runs_without_package_metadata(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """Should run and print the version in a frozen app with no package
+        metadata."""
+
+        def no_metadata(name: str) -> str:
+            raise importlib.metadata.PackageNotFoundError(name)
+
+        monkeypatch.setattr(importlib.metadata, "version", no_metadata)
+        assert parser().parse_args(["logout"]).command == "logout"
+        with pytest.raises(SystemExit) as exc:
+            parser().parse_args(["--version"])
+        assert exc.value.code == 0
+        assert capsys.readouterr().out == f"synnax {VERSION}\n"
 
     def test_runs_as_a_module(
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
@@ -77,7 +94,7 @@ class TestCommand:
         with pytest.raises(SystemExit) as exc:
             runpy.run_module("synnax", run_name="__main__")
         assert exc.value.code == 0
-        assert capsys.readouterr().out == f"synnax {version('synnax')}\n"
+        assert capsys.readouterr().out == f"synnax {VERSION}\n"
 
     def test_python_m_synnax(self, tmp_path: Path) -> None:
         """Should run the sy command in a new interpreter with python -m synnax."""
