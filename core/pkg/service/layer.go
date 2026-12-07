@@ -1412,6 +1412,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 			newModuleClashMigration(storedArcConfig),
 			newArcTextMigration(storedArcConfig),
 			newRenameReport(l.Resource, l.Status),
+			device.PolicyMigration(l.RBAC.Policy, l.Resource, movedDevices),
 			newPathMigration(storedArcConfig, l.Status),
 		),
 	}); !ok(err, nil) {
@@ -1587,6 +1588,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	)))
 	return l, nil
 }
+
+// movedDevices are the resource types that legacy devices move into when their
+// services open, before the Composition migrations run. The policy migration runs once
+// per store, so the list must be complete before a stable release ships it.
+var movedDevices = []resource.Type{resource.TypeNIChassis, resource.TypeNIDevice}
 
 // typedDevices are the resource types of the devices whose tables hold their own
 // channel links. A heal keeps each of them on the deleted key.

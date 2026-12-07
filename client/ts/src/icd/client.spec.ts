@@ -13,7 +13,8 @@ import type { z } from "zod";
 
 import { icd } from "@/icd";
 import { NotCachedError, NotFoundError, PathError, ValidationError } from "@/index";
-import { createTestClient } from "@/testutil";
+import { task } from "@/task";
+import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
 
@@ -567,6 +568,75 @@ describe("icd", () => {
       const ic = await client.icds.create(createNew(name));
       const res = await client.icds.retrieve({ searchTerm: name });
       expect(res.map((i) => i.key)).toContain(ic.key);
+    });
+  });
+
+  describe("uses", () => {
+    const createJSON = async (c = client): Promise<icd.ICD> =>
+      await c.icds.create({
+        name: "Plant",
+        messages: [{ name: "Setpoint", payload: { format: "json", fields: [] } }],
+      });
+
+    it("should retrieve empty uses for an ICD that no task uses", async () => {
+      const ic = await createJSON();
+      expect(
+        (await client.icds.retrieve({ key: ic.key, includeUses: true })).uses,
+      ).toEqual([]);
+      expect((await client.icds.retrieve(ic.key)).uses).toBeUndefined();
+    });
+
+    it("should update the uses of an ICD as a task uses it", async () => {
+      const c = createTestClient();
+      await waitForStreamLive(c.connection);
+      const ic = await createJSON(c);
+      const q = { key: ic.key, includeUses: true };
+      const off = c.icds.watch(q).onChange(() => {});
+      try {
+        expect((await c.icds.retrieve(q)).uses).toEqual([]);
+        const rack = await c.racks.create({ name: "uses" });
+        const t = await rack.createTask({
+          name: "Setpoints",
+          type: "kafka_write",
+          config: {
+            targets: [
+              {
+                key: "plant",
+                topic: "plant",
+                icd: ic.key,
+                message: { message: ic.messages[0].key },
+              },
+            ],
+          },
+        });
+        await expect
+          .poll(() => expectLive(c.icds.watch(q).getCached()).uses)
+          .toEqual([task.resourceID(t.key)]);
+        await c.tasks.delete(t.key);
+        await expect
+          .poll(() => expectLive(c.icds.watch(q).getCached()).uses)
+          .toEqual([]);
+      } finally {
+        off();
+      }
+    });
+
+    it("should list an ICD in a query for uses before its batch commits", async () => {
+      const list = client.icds.watch({ includeUses: true });
+      const off = list.onChange(() => {});
+      try {
+        await list.retrieve();
+        const create = client.icds.createRequest({ name: id.create(), messages: [] });
+        const [{ key }] = create.payload.icds;
+        await client.batch.send([create], {
+          onOptimistic: async () =>
+            await expect
+              .poll(() => list.getCached()?.records.find((i) => i.key === key)?.uses)
+              .toEqual([]),
+        });
+      } finally {
+        off();
+      }
     });
   });
 
