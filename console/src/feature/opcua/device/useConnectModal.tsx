@@ -374,20 +374,18 @@ export const Connect = ({
                       privateKeyRequired
                     />
                   )}
-                  <Flex.Box y gap={2}>
-                    <DeviceCertificateField
-                      path={path.properties.connection.serverCertificate}
-                      label="Server certificate"
-                      role="server certificate"
-                      padHelpText={false}
-                      allowNone
-                    />
-                    <ServerCertificate
-                      trusted={!primitive.isZero(serverCertificate)}
-                      offer={serverCertificateOffer}
-                      onTrust={handleTrust}
-                    />
-                  </Flex.Box>
+                  <DeviceCertificateField
+                    path={path.properties.connection.serverCertificate}
+                    label="Server certificate"
+                    role="server certificate"
+                    padHelpText={false}
+                    allowNone
+                  />
+                  <ServerCertificate
+                    trusted={!primitive.isZero(serverCertificate)}
+                    offer={serverCertificateOffer}
+                    onTrust={handleTrust}
+                  />
                   <ValidationField />
                 </>
               )}

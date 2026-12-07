@@ -31,11 +31,7 @@ import { Task } from "@/feature/task";
 import { FLAGS } from "@/flags";
 import { Session } from "@/session";
 
-const useTypedEtherCATLinks = () => ({ ethercat_slave: EtherCAT.Slave.useLink() });
 const useNoLinks = () => ({});
-const useEtherCATLinks = FLAGS.typedEtherCATDevices
-  ? useTypedEtherCATLinks
-  : useNoLinks;
 const useTypedLabJackDeviceLinks = () => ({ labjack_device: LabJack.Device.useLink() });
 const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
   ? useTypedLabJackDeviceLinks
@@ -59,7 +55,7 @@ const useLinks = (): void => {
       arc: Arc.useLink(),
       channel: Channel.useLink(),
       device: Device.useLink(),
-      ...useEtherCATLinks(),
+      ethercat_slave: EtherCAT.Slave.useLink(),
       ...useHTTPLinks(),
       icd: ICD.useLink(),
       ...useLabJackDeviceLinks(),

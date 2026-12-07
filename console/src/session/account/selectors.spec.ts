@@ -8,12 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { act, renderHook } from "@testing-library/react";
-import type { PropsWithChildren, ReactElement } from "react";
-import { Provider } from "react-redux";
 import { describe, expect, it } from "vitest";
 
 import { Account } from "@/session/account";
-import { createMinimalStore } from "@/testutil";
+import { createMinimalStore, createStoreWrapper } from "@/testutil";
 
 const createStore = () =>
   createMinimalStore({ reducer: { [Account.SLICE_NAME]: Account.reducer } });
@@ -22,10 +20,7 @@ describe("account selectors", () => {
   describe("useSelectEmail", () => {
     it("should follow the link", () => {
       const store = createStore();
-      const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-        <Provider store={store}>{children}</Provider>
-      );
-      Wrapper.displayName = "Wrapper";
+      const Wrapper = createStoreWrapper(store);
       const { result } = renderHook(() => Account.useSelectEmail(), {
         wrapper: Wrapper,
       });

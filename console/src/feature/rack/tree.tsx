@@ -260,15 +260,11 @@ const TreeItem = Tree.createItem({
           ),
         ]
       : []),
-    ...(FLAGS.typedEtherCATDevices
-      ? [
-          Tree.createSource(
-            client.ethercat.masters,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("ethercat_master"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.ethercat.masters,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("ethercat_master"),
+    ),
     ...(FLAGS.typedLabJackDevices
       ? [
           Tree.createSource(

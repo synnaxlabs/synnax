@@ -48,8 +48,6 @@ func (g *Gate) unsafeAuthorized() bool {
 	if curr == nil {
 		return false
 	}
-	// In the case of exclusive concurrency, we only need to check if the gate is the
-	// current gate.
 	if g.region.controller.Concurrency == control.ConcurrencyExclusive {
 		return curr == g
 	}

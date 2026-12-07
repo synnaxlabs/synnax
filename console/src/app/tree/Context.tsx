@@ -60,9 +60,8 @@ const TREE_ITEMS: Tree.Items = {
   ...(FLAGS.typedKafkaClusters ? Kafka.Cluster.TREE_ITEMS : {}),
   ...(FLAGS.typedSiftEnvironments ? Sift.Environment.TREE_ITEMS : {}),
   ...(FLAGS.typedHTTPServers ? HTTP.Server.TREE_ITEMS : {}),
-  ...(FLAGS.typedEtherCATDevices
-    ? { ...EtherCAT.Master.TREE_ITEMS, ...EtherCAT.Slave.TREE_ITEMS }
-    : {}),
+  ...EtherCAT.Master.TREE_ITEMS,
+  ...EtherCAT.Slave.TREE_ITEMS,
   ...(FLAGS.typedLabJackDevices ? LabJack.Device.TREE_ITEMS : {}),
   ...(FLAGS.typedModbusServers ? Modbus.Server.TREE_ITEMS : {}),
   ...(FLAGS.typedSerialPorts ? Serial.Port.TREE_ITEMS : {}),
