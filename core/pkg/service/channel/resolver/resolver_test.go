@@ -375,7 +375,12 @@ var _ = Describe("AllowDashedNames", func() {
 		func(ctx SpecContext, validate, allowed bool) {
 			node := testutil.NewNode(ctx)
 			db := node.DB
-			groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+			groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+				DB: db,
+				NameRules: map[resource.Type]group.NameRule{
+					resource.TypeChannel: channel.CheckFolderName,
+				},
+			}))
 			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 			statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 			svc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
