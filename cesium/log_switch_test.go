@@ -57,6 +57,7 @@ var _ = Describe("Timed switch of the pointer log", func() {
 			Expect(w.Close()).To(Succeed())
 		}
 		count := func(dir, suffix string) int {
+			GinkgoHelper()
 			infos := MustSucceed(mem.List(dir))
 			return len(lo.Filter(infos, func(info xfs.FileInfo, _ int) bool {
 				return strings.HasSuffix(info.Name(), suffix)

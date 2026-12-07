@@ -511,4 +511,15 @@ var _ = Describe("Switch timer", func() {
 		clock.Advance(23 * time.Hour)
 		Eventually(asks.Load).Should(Equal(int32(1)))
 	})
+
+	It("Should stop the switch timer at Close", func() {
+		clock := timetestutil.NewClock(time.Unix(0, 0))
+		var asks atomic.Int32
+		c := MustSucceed(checkpoint.New(timed(clock, &asks)))
+		start(c)
+		Eventually(clock.Pending).Should(Equal(1))
+		c.Close()
+		clock.Advance(24 * time.Hour)
+		Consistently(asks.Load).Should(BeZero())
+	})
 })

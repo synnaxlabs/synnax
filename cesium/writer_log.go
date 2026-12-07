@@ -793,8 +793,7 @@ func (w *logWriter) record(r *keyRange) *logRecord {
 
 // sealFull seals each segment that its last commit took to a bound, so the next write
 // creates another. It syncs before the first seal, because a take back after a later
-// failed
-// sync reaches only the segments that w holds.
+// failed sync takes back no samples of a segment that w sealed.
 func (w *logWriter) sealFull(ctx context.Context) error {
 	synced := false
 	for _, lk := range w.keys {

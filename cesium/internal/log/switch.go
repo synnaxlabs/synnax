@@ -32,9 +32,9 @@ func (l *Log) Prepared(next uint64, err error) {
 	}
 }
 
-// Switch asks the log to switch to the next log at the next step of the owner in
-// which the live log holds an entry and the file of the next log is ready. It returns
-// at once.
+// Switch asks the log to switch to the next log at the next step of the owner in which
+// the live log holds an entry and the file of the next log is ready. It returns at
+// once.
 func (l *Log) Switch() {
 	l.mu.Lock()
 	l.mu.switchAsked = true

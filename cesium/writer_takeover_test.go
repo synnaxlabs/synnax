@@ -177,7 +177,7 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 		session(ctx, 30*telem.SecondTS, 32)
 		expectSegments(2)
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, fixed))
-		var values []int64
+		values := make([]int64, 0, fr.Get(fixed).Len())
 		for _, s := range fr.Get(fixed).Series {
 			values = append(values, s.Unmarshal[int64]()...)
 		}
@@ -300,6 +300,34 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 			Expect(counts).To(Equal([]int{1, 1, 1, 2}))
 			expectWritten(ctx, 0)
 		})
+
+	It("Should seal at the open a segment whose first stamp is 7 days before the "+
+		"start, and leave its file as it was", func(ctx SpecContext) {
+		session(ctx, 10*telem.SecondTS, 100)
+		dir := MustSucceed(fs.Sub(strconv.Itoa(int(fixed))))
+		name := segments(fixed)[0]
+		size := MustSucceed(dir.Stat(name)).Size()
+		session(ctx, 10*telem.SecondTS+week, 100)
+		Expect(segments(fixed)).To(HaveLen(2))
+		Expect(MustSucceed(dir.Stat(name)).Size()).To(Equal(size))
+		expectWritten(ctx, 0)
+	})
+
+	It("Should resume a segment with no commit from its start", func(ctx SpecContext) {
+		w := openWriter(ctx, 10*telem.SecondTS)
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeries([]telem.TimeStamp{10 * telem.SecondTS}),
+			telem.NewSeriesV[int64](1),
+			telem.NewSeriesV("x"),
+		}), nil))
+		Expect(w.Close()).To(Succeed())
+		names := segments(fixed)
+		Expect(names).To(HaveLen(1))
+		session(ctx, 20*telem.SecondTS, 100)
+		Expect(segments(fixed)).To(Equal(names))
+		Expect(errs()).To(BeEmpty())
+		expectWritten(ctx, 0)
+	})
 })
 
 // segmentOpens counts the open segment files of a segmentOpenFS, and the opens of

@@ -156,9 +156,8 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 	}
 	// unlinkFails leaves an open segment with no commit and opens on an image of the
 	// files taken before the close, as after a crash. The Restart of that open seals
-	// the
-	// segment and the state buries it, and the unlink of its file fails once the log
-	// covers the Restart.
+	// the segment and the state buries it, and the unlink of its file fails once the
+	// log covers the Restart.
 	unlinkFails := func(ctx context.Context) {
 		GinkgoHelper()
 		Expect(write(ctx, false)).To(Succeed())
