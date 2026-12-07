@@ -403,8 +403,8 @@ The docs site, built from the newest release train, serves
 `/releases/desktop/<train>/latest.json` and `next.json` for each train, such as
 `/releases/desktop/1.0/latest.json`. Each one redirects to the `latest.json` of the
 highest `desktop/` release of that train on its channel. A Desktop release build polls
-the route of its own train, so an update never moves it to a newer minor, and the
-release stops if that route does not answer. Older builds keep polling
+the route of its own train, so an update never moves it to a newer minor, and a release
+stops when the docs site does not serve the train routes. Older builds keep polling
 `/releases/desktop/latest.json` and `/releases/desktop/next.json`, which redirect to the
 highest `desktop/` release of any train. An update for one app never installs the other,
 because each app polls its own route.
