@@ -253,6 +253,19 @@ var _ = Describe("Replay", func() {
 		},
 	)
 
+	It("Should give the state that Replay built, before EndReplay", func() {
+		Expect(s.Replay(10, []log.Record{
+			create(7, 9, 5),
+			commit(2, 3, 0, 60, 70, slot(7, 8)),
+		})).To(Succeed())
+		snap := s.Replayed()
+		Expect(snap.Channels).To(HaveLen(1))
+		Expect(snap.Channels[0].Key).To(Equal(uint32(9)))
+		Expect(segments(snap.Channels[0])).To(HaveLen(1))
+		Expect(segments(snap.Channels[0])[0].Length).To(Equal(uint32(8)))
+		Expect(s.Channel(9)).To(BeNil())
+	})
+
 	It("Should show readers the replayed state at EndReplay, before Run", func() {
 		Expect(s.Channel(9)).To(BeNil())
 		Expect(s.Replay(10, []log.Record{

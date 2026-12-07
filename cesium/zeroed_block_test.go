@@ -101,10 +101,10 @@ func (f crashPointFile) Sync() error {
 	return err
 }
 
-var _ = Describe("Takeover after a crash", func() {
-	It("Should lose or refuse an earlier commit, never return it with zeros, when a "+
-		"crash zeroes the block that a later session synced into its segment",
-		func(ctx SpecContext) {
+var _ = Describe("A crash that zeroes a synced block", func() {
+	DescribeTable("Should lose or refuse an earlier commit, never return it with "+
+		"zeros, when a crash zeroes the block that a later write synced into its segment",
+		func(ctx SpecContext, oneSession bool) {
 			mem := xfs.NewMem()
 			c := &crashPoint{root: mem}
 			db := openDBOnFS(ctx, crashPointFS{FS: mem, c: c}, cesium.WithPointerLog())
@@ -140,8 +140,29 @@ var _ = Describe("Takeover after a crash", func() {
 				}
 				Expect(w.Close()).To(Succeed())
 			}
-			session(false, 1, 2, 3)
-			session(true, 10)
+			if oneSession {
+				w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+					Channels: keys,
+					Clock:    clock,
+					Start:    telem.SecondTS,
+				}))
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(1, 2, 3),
+					telem.NewSeriesV[int64](1, 2, 3),
+				}), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				Expect(w.Sync()).To(Succeed())
+				MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(10),
+					telem.NewSeriesV[int64](10),
+				}), nil))
+				MustSucceed2(w.Commit(ctx, nil))
+				c.arm()
+				Expect(w.Close()).To(Succeed())
+			} else {
+				session(false, 1, 2, 3)
+				session(true, 10)
+			}
 			stop()
 			Expect(db.Close()).To(Succeed())
 			c.mu.Lock()
@@ -193,5 +214,8 @@ var _ = Describe("Takeover after a crash", func() {
 			Expect(stamps).To(Or(BeEmpty(), Equal([]telem.TimeStamp{
 				telem.SecondTS, 2 * telem.SecondTS, 3 * telem.SecondTS,
 			})))
-		})
+		},
+		Entry("in a later session that took over the segment", false),
+		Entry("in a later commit of the same session", true),
+	)
 })
