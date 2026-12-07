@@ -86,7 +86,7 @@ const FAILURE_MESSAGES: Record<Core.Purpose, string> = {
   invite: "Failed to redeem invite code",
 };
 
-type ProviderCore = Parameters<typeof Core.loginDesktop>[0];
+type ProviderCore = Parameters<typeof Core.logInDesktop>[0];
 
 const assertAddressKept = (core: ProviderCore, current?: ProviderCore): void => {
   if (
@@ -209,7 +209,7 @@ const startProviderLogin = async (
   login: auth.OIDCLogin,
   invite?: string,
 ): Promise<void> => {
-  if (Session.Runtime.ENGINE === "tauri") await Core.loginDesktop(core, login, invite);
+  if (Session.Runtime.ENGINE === "tauri") await Core.logInDesktop(core, login, invite);
   else if (invite == null) await Core.beginBrowserLogin(core.key, login);
   else await Core.beginBrowserInvite(core.key, login, invite);
 };
