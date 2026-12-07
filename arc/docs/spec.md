@@ -852,10 +852,8 @@ These simplify implementation while maintaining expressiveness:
    time
 3. **No assignment in expressions**: Separate statements required
 4. **No partial function application**: Must provide all required arguments
-5. **Inputs are compile-time constants**: Only literals, global constants, or channel
-   IDs may be supplied in the `()` of a flow call
-6. **No closures**: Functions cannot capture variables from enclosing scope
-7. **No nested functions**: Functions cannot be defined inside other functions
+5. **No closures**: Functions cannot capture variables from enclosing scope
+6. **No nested functions**: Functions cannot be defined inside other functions
 
 ## Error handling
 

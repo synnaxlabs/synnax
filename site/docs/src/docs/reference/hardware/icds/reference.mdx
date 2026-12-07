@@ -225,14 +225,15 @@ lists only the data types that fit.
 ### Match rules
 
 A topic can carry more than one kind of document. A match rule selects the documents of
-a message by the value at one pointer.
+a message by the value at one pointer, or by a value that is present at a pointer.
 
 <Field.List>
 
 <Field.Item id="match-type" label="Type" field="type" console="Match" type="string">
   The type of the value: **String**, **Signed integer**, **Unsigned integer**,
-  **Float**, or **Boolean**. In Python, the class sets the type, such as
-  `StringJSONMatch`.
+  **Float**, **Boolean**, or **Present**. A **Present** rule matches each document that
+  holds a value other than null at the pointer. In Python, the class sets the type, such
+  as `StringJSONMatch`.
 </Field.Item>
 
 <Field.Item id="match-pointer" label="Pointer" field="pointer" type="string">
@@ -241,14 +242,15 @@ a message by the value at one pointer.
 
 <Field.Item id="match-value" label="Value" field="value" required>
   The value that the document must hold at the pointer, such as `status`. A float value
-  must be finite.
+  must be finite. A **Present** rule has no value.
 </Field.Item>
 
 </Field.List>
 
 When a task reads more than one message from a topic:
 
-- **One pointer** -> every rule tests the same pointer.
+- **One pointer** -> every value rule tests the same pointer. A **Present** rule can
+  test a different pointer, but not a pointer at or above the pointer of another rule.
 - **One message for each value** -> two messages cannot match the same value.
 - **One message with no rule** -> at most one message has no rule. It reads each
   document that matches no rule.
@@ -1144,8 +1146,13 @@ last one while it runs, and it skips the document.
 <Problem.Item
   message={'messages <a> and <b> match at different pointers "<p>" and "<q>"'}
 >
-  <Problem.Cause>The rules of two messages test different pointers.</Problem.Cause>
-  <Problem.Fix>Give each rule of the topic the same pointer.</Problem.Fix>
+  <Problem.Cause>
+    The value rules of two messages test different pointers.
+  </Problem.Cause>
+  <Problem.Fix>
+    Give each value rule of the topic the same pointer, or change one rule to
+    **Present**.
+  </Problem.Fix>
 </Problem.Item>
 
 <Problem.Item message={"messages <a> and <b> match the same value <value>"}>
