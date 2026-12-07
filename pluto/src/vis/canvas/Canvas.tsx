@@ -167,8 +167,6 @@ export const Canvas = ({
   useEffect(() => {
     const handler = () => {
       if (!canvases.current.bootstrapped || elRef.current == null) return;
-      // Construct the region here, as this callback can race the `useResize` callback
-      // and leave a stale region in state.
       setState((p) => withRegion(p, box.construct(elRef.current ?? box.ZERO)));
     };
     window.addEventListener("focus", handler);
