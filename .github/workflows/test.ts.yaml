@@ -81,7 +81,8 @@ on:
         type: string
       packed:
         description:
-          Whether to check the types of the packed package with attw and a strict tsc
+          Whether to check the types of the packed package with attw and a strict tsc,
+          and its browser bundle size when the package has a size script
         required: false
         type: boolean
         default: false
