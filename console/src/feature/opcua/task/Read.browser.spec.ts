@@ -18,15 +18,11 @@ import type { z } from "zod";
 import { OPCUA } from "@/feature/opcua";
 import {
   createMember,
-  createOPCDevice,
+  createOPCServer,
   createScannedDevice,
   createVariableNode,
   dragNode,
 } from "@/feature/opcua/testutil";
-import {
-  setTestDeviceStatus,
-  TEST_DEVICE_STATUS_MESSAGE,
-} from "@/platform/device/testutil";
 import {
   answerCommand,
   answerNextCommand,
@@ -182,7 +178,7 @@ describe("Read", () => {
   });
 
   it("should tare a float channel from its button while the task runs", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const float = await client.channels.create({
       name: uniqueName("tare"),
       dataType: "float32",
@@ -201,7 +197,7 @@ describe("Read", () => {
   });
 
   it("should create channels under a new index on deploy", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const chA = createReadChannel();
     const chB = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [chA, chB]));
@@ -240,7 +236,7 @@ describe("Read", () => {
   });
 
   it("should map structure field channels by node and field on deploy", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     // An underscore and a capital pin that the device keeps the case of each field.
     const motor = uniqueName("motor");
     const nodeId = `ns=1;s=${motor}`;
@@ -281,7 +277,7 @@ describe("Read", () => {
   });
 
   it("should show the names of the channels it creates on deploy", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const motor = uniqueName("motor").replace(/_/g, "");
     const nodeId = `ns=1;s=Structures.${motor}`;
     const plain = createReadChannel({ key: nodeId, nodeId, nodeName: motor });
@@ -299,26 +295,8 @@ describe("Read", () => {
     await screen.findByText(`${motor}_Position_X`);
   });
 
-  it("should keep the status the device reported on deploy", async () => {
-    const dev = await createOPCDevice(client);
-    const ch = createReadChannel();
-    const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
-    await setTestDeviceStatus(client, dev);
-    const { container } = await renderRead({ client, taskKey: draft.key });
-    await screen.findByText(new RegExp(ch.nodeName));
-
-    await deployAndAwaitTask(client, container, draft.key, OPCUA.Task.READ_SCHEMAS);
-
-    const deployed = await client.devices.retrieve({
-      key: dev.key,
-      includeStatus: true,
-      schemas: OPCUA.Device.SCHEMAS,
-    });
-    expect(deployed.status?.message).toBe(TEST_DEVICE_STATUS_MESSAGE);
-  });
-
   it("should warn at a node that two channels read, and still deploy", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const first = createReadChannel();
     // Two channels can never share a name, even on one node.
     const second = createReadChannel({
@@ -342,7 +320,7 @@ describe("Read", () => {
   });
 
   it("should leave an error on a node to its item on Start", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const ch = createReadChannel({ field: "x" });
     const draft = await createDraft(client, {
       ...createReadConfig(dev.key, [ch]),
@@ -362,7 +340,7 @@ describe("Read", () => {
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const ch = createReadChannel();
     const firstDraft = await createDraft(client, createReadConfig(dev.key, [ch]));
     const first = await renderRead({ client, taskKey: firstDraft.key });
@@ -389,7 +367,7 @@ describe("Read", () => {
   });
 
   it("should use the flagged timestamp channel as the index and reuse it on redeploy", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const tsChannel = createReadChannel({ isIndex: true, dataType: "timestamp" });
     const dataChannel = createReadChannel();
     const draft = await createDraft(
@@ -439,7 +417,7 @@ describe("Read", () => {
   });
 
   it("should swap the stream rate field for an array size field in array mode", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const ch = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
     await renderRead({ client, taskKey: draft.key });
@@ -458,7 +436,7 @@ describe("Read", () => {
   });
 
   it("should save NaN fill when its switch is turned on", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const ch = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [ch]));
     await renderRead({ client, taskKey: draft.key });
@@ -477,7 +455,7 @@ describe("Read", () => {
 
   it("should export the channel list to a CSV named after the task", async () => {
     const downloads = captureBrowserDownloads();
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const pump = createReadChannel({ name: "pump, inlet" });
     const speed = createReadChannel({ field: "Speed", disabled: true });
     const draft = await createDraft(client, createReadConfig(dev.key, [pump, speed]));
@@ -497,7 +475,7 @@ describe("Read", () => {
   });
 
   it("should add the channels of an imported CSV that the task does not hold", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const held = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [held]));
     await renderRead({ client, taskKey: draft.key });
@@ -858,7 +836,7 @@ describe("Read", () => {
 
   it("should report an imported CSV row without a node ID and add nothing", async () => {
     const statuses: Status.NotificationSpec[] = [];
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const held = createReadChannel();
     const draft = await createDraft(client, createReadConfig(dev.key, [held]));
     await renderRead({

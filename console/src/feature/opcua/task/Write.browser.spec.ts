@@ -17,7 +17,7 @@ import type { z } from "zod";
 import { OPCUA } from "@/feature/opcua";
 import {
   createMember,
-  createOPCDevice,
+  createOPCServer,
   createScannedDevice,
   createVariableNode,
   dragNode,
@@ -96,7 +96,7 @@ describe("Write", () => {
   });
 
   it("should create command and index channels on deploy", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const chA = createWriteChannel();
     const chB = createWriteChannel();
     const draft = await createDraft(client, createWriteConfig(dev.key, [chA, chB]));
@@ -129,7 +129,7 @@ describe("Write", () => {
   });
 
   it("should bind a new entry to the channel the device already maps", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const ch = createWriteChannel();
     const firstDraft = await createDraft(client, createWriteConfig(dev.key, [ch]));
     const first = await renderWrite({ client, taskKey: firstDraft.key });
@@ -154,7 +154,7 @@ describe("Write", () => {
   });
 
   it("should reuse existing command channels when redeploying", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const ch = createWriteChannel();
     const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
     const first = await renderWrite({ client, taskKey: draft.key });
@@ -189,7 +189,7 @@ describe("Write", () => {
   });
 
   it("should rename and remove a channel through the context menu", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const ch = createWriteChannel();
     const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
     await renderWrite({ client, taskKey: draft.key });
@@ -204,7 +204,7 @@ describe("Write", () => {
   });
 
   it("should withhold rename from a subject who cannot update channels", async () => {
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const ch = createWriteChannel();
     const draft = await createDraft(client, createWriteConfig(dev.key, [ch]));
     await renderWrite({
@@ -221,7 +221,7 @@ describe("Write", () => {
 
   it("should skip the structure field rows of an imported CSV", async () => {
     const picker = interceptFilePicker();
-    const dev = await createOPCDevice(client);
+    const dev = await createOPCServer(client);
     const draft = await createDraft(client, createWriteConfig(dev.key, []));
     await renderWrite({ client, taskKey: draft.key });
     const valve = uniqueName("valve").replace(/_/g, "");

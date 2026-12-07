@@ -100,8 +100,8 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
 });
 
 /**
- * @throws {ValidationError} if another slave or device, legacy or typed, has an
- * identifier that gives the same channel names.
+ * @throws {ValidationError} if another slave or device has an identifier that gives the
+ * same channel names.
  */
 const checkClash = async (
   client: Synnax,

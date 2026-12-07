@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { device, labjack, rack } from "@synnaxlabs/client";
+import type { labjack, rack } from "@synnaxlabs/client";
 
 import { useSuspended } from "@/feature/labjack/device/queries";
 import {
@@ -19,7 +19,7 @@ import {
 
 /** The fields of a LabJack device that task forms read. */
 export interface View {
-  key: device.Key;
+  key: labjack.device.Key;
   rack: rack.Key;
   name: string;
   model: Model;
@@ -50,5 +50,5 @@ const toView = ({
 });
 
 /** The view of the device with the key. Suspends until the device resolves. */
-export const useView = (query: { key: device.Key }): View =>
+export const useView = (query: { key: labjack.device.Key }): View =>
   toView(useSuspended(query));

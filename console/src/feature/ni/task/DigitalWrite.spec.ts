@@ -104,7 +104,7 @@ describe("DigitalWrite", () => {
     expect(c0.cmdChannel).not.toBe(0);
     expect(c1.stateChannel).not.toBe(0);
 
-    const identifier = dev.properties.identifier;
+    const identifier = dev.identifier;
     const cmd = await client.channels.retrieve(c0.cmdChannel);
     expect(cmd.name).toBe(`${identifier}_do_0_0_cmd`);
     const state = await client.channels.retrieve(c1.stateChannel);
@@ -351,7 +351,7 @@ describe("DigitalWrite channel names", () => {
   it("should show the names deploying gives each channel in the list", async () => {
     const dev = await createNIDevice(client);
     await renderDigitalWrite(createConfig([createChannel(0, 2)], dev.key));
-    const { identifier } = dev.properties;
+    const { identifier } = dev;
     const item = await findChannelListItem(`${identifier}_do_0_2_cmd`);
     expect(within(item).getByText(`${identifier}_do_0_2_state`)).toBeTruthy();
     expect(within(item).getAllByRole("img", { name: "New channel" })).toHaveLength(2);
@@ -361,7 +361,7 @@ describe("DigitalWrite channel names", () => {
     const dev = await createNIDevice(client);
     const ch = createChannel(0, 2, { disabled: true });
     const { draft } = await renderDigitalWrite(createConfig([ch], dev.key));
-    await findChannelListItem(`${dev.properties.identifier}_do_0_2_cmd`);
+    await findChannelListItem(`${dev.identifier}_do_0_2_cmd`);
     const editID = Task.getChannelNameID(ch.key, "cmd");
     act(() => Text.edit(editID));
     const el = await awaitTextEditing(editID);

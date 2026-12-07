@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { opcua } from "@synnaxlabs/client";
+import type { opcua } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -25,7 +25,6 @@ import {
   SecurityPolicyWarning,
   SelectSecurityPolicy,
 } from "@/feature/opcua/device/SelectSecurityPolicy";
-import type { SecurityPolicy } from "@/feature/opcua/device/types";
 import { Endpoints } from "@/feature/opcua/server/Endpoints";
 import type { FormValues } from "@/feature/opcua/server/form";
 import { Certificate } from "@/platform/certificate";
@@ -71,12 +70,7 @@ const PolicyField = ({
   onChange,
 }: Input.Control<opcua.server.SecurityPolicy>) => (
   <>
-    <SelectSecurityPolicy
-      value={value}
-      onChange={(policy: SecurityPolicy) =>
-        onChange(opcua.server.securityPolicyZ.parse(policy))
-      }
-    />
+    <SelectSecurityPolicy value={value} onChange={onChange} />
     <SecurityPolicyWarning policy={value} />
   </>
 );
