@@ -48,7 +48,7 @@ var _ = Describe("Check: a held tail block", func() {
 				func() {
 					stream := pattern(200)
 					h, short, long := grow(stream[:100], stream[100:])
-					rd := segment.NewReader()
+					rd := segment.NewReader(nil)
 					p := make([]byte, 10)
 					Expect(rd.Read(h, short, p, 0)).To(Succeed())
 					Expect(rd.Read(h, long, p, 150)).To(Succeed())
@@ -59,7 +59,7 @@ var _ = Describe("Check: a held tail block", func() {
 				func() {
 					stream := pattern(200)
 					h, short, long := grow(stream[:100], stream[100:])
-					rd := segment.NewReader()
+					rd := segment.NewReader(nil)
 					r := &countingReader{ReaderAt: h}
 					p := make([]byte, 10)
 					Expect(rd.Read(r, long, p, 150)).To(Succeed())
