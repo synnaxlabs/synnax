@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
@@ -480,6 +481,123 @@ var _ = Describe("Calculation records", func() {
 			Expect(createChannels(AuthedCtx(ctx, u), req)).Error().To(
 				MatchError(ContainSubstring("did you mean: " + hidden.Name)),
 			)
+		})
+
+		Describe("A heal that makes a cycle", func() {
+			var o, y apichannel.Channel
+			// cycleAt creates the calculated channel o, which resets on a boolean
+			// channel in folder g, and y, which reads o. It deletes the boolean channel
+			// and returns it. A calculated channel that reads y and takes its path
+			// closes a cycle through o.
+			cycleAt := func(ctx SpecContext, g *group.Key) channel.Channel {
+				GinkgoHelper()
+				dead := createChannel(ctx, telem.BooleanT)
+				o = create(ctx, apichannel.CreateRequest{Channels: []apichannel.Channel{
+					calculated(
+						createChannel(ctx, telem.Float32T),
+						channel.Operation{
+							Type:         channel.OperationTypeMax,
+							ResetChannel: dead.Key(),
+						},
+					),
+				}})
+				y = create(ctx, apichannel.CreateRequest{
+					Channels: []apichannel.Channel{reads(o.Name)},
+				})
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					w := channelSvc.NewWriter(tx)
+					if err := w.SetGroup(ctx, g, dead.Key()); err != nil {
+						return err
+					}
+					return w.Delete(ctx, dead.Key(), false)
+				})).To(Succeed())
+				return dead
+			}
+			closing := func(name string) apichannel.Channel {
+				return apichannel.Channel{
+					Name:       name,
+					DataType:   telem.BooleanT,
+					Virtual:    true,
+					Expression: fmt.Sprintf("return %s > 3", y.Name),
+				}
+			}
+			unnamed := func() OmegaMatcher {
+				return SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring(
+						"calculations that read the new channel path would read each other",
+					)),
+					Not(MatchError(ContainSubstring(o.Name))),
+					Not(MatchError(ContainSubstring(y.Name))),
+					Not(MatchError(ContainSubstring(o.Key.String()))),
+					Not(MatchError(ContainSubstring(y.Key.String()))),
+				)
+			}
+			grant := func(ctx SpecContext, ids ...resource.ID) {
+				GinkgoHelper()
+				grantOn(ctx, limited.ResourceID(), access.AllActions, append(
+					ids,
+					resource.ID{Type: resource.TypeCalculation},
+					resource.ID{Type: resource.TypeFramer},
+				)...)
+			}
+
+			It("Should name no channel when a rename takes the path", func(
+				ctx SpecContext,
+			) {
+				dead := cycleAt(ctx, nil)
+				x := create(ctx, apichannel.CreateRequest{
+					Channels: []apichannel.Channel{closing(UniqueChannelName())},
+				})
+				grant(ctx, channel.ResourceID(x.Key))
+				rename := apichannel.DispatchRequest{
+					Key: x.Key,
+					Actions: []channel.Action{channel.NewRenameAction(
+						channel.RenamePayload{Name: dead.Name},
+					)},
+				}
+				Expect(dispatch(AuthedCtx(ctx, limited), rename)).Error().To(unnamed())
+				Expect(dispatch(AuthedCtx(ctx, u), rename)).Error().To(unnamed())
+			})
+
+			It("Should name no channel when a move takes the path", func(
+				ctx SpecContext,
+			) {
+				g := createChannelGroup(ctx, UniqueChannelName())
+				dead := cycleAt(ctx, &g.Key)
+				x := create(ctx, apichannel.CreateRequest{
+					Channels: []apichannel.Channel{closing(dead.Name)},
+				})
+				grant(ctx, channel.ResourceID(x.Key), g.ResourceID())
+				move := apichannel.DispatchRequest{
+					Key: x.Key,
+					Actions: []channel.Action{channel.NewSetAction(channel.SetPayload{
+						Path:  []string{"group"},
+						Value: g.Key.String(),
+					})},
+				}
+				Expect(dispatch(AuthedCtx(ctx, limited), move)).Error().To(unnamed())
+				Expect(dispatch(AuthedCtx(ctx, u), move)).Error().To(unnamed())
+			})
+
+			It("Should name no channel when a create takes the path", func(
+				ctx SpecContext,
+			) {
+				dead := cycleAt(ctx, nil)
+				grant(ctx)
+				grantOn(
+					ctx,
+					limited.ResourceID(),
+					[]access.Action{access.ActionCreate},
+					resource.ID{Type: resource.TypeChannel},
+				)
+				req := apichannel.CreateRequest{
+					Channels: []apichannel.Channel{closing(dead.Name)},
+				}
+				Expect(createChannels(AuthedCtx(ctx, limited), req)).Error().
+					To(unnamed())
+				Expect(createChannels(AuthedCtx(ctx, u), req)).Error().To(unnamed())
+			})
 		})
 	})
 })
