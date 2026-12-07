@@ -141,6 +141,50 @@ var _ = Describe("Frame", func() {
 			concat(le32(0x464C5043, 0, log.MaxFrame-31, 0), make([]byte, 16)),
 		),
 	)
+
+	DescribeTable(
+		"Should find the first frame magic at a multiple of 8",
+		func(b []byte, base, at, want int64) {
+			Expect(log.NextMagic(b, base, at)).To(Equal(want))
+		},
+		Entry("no magic", make([]byte, 64), int64(0), int64(0), int64(-1)),
+		Entry(
+			"a magic at the start",
+			le32(0x464C5043, 0),
+			int64(0),
+			int64(0),
+			int64(0),
+		),
+		Entry(
+			"a magic before at",
+			le32(0x464C5043, 0, 0x464C5043, 0),
+			int64(0),
+			int64(1),
+			int64(8),
+		),
+		Entry(
+			"a magic off the grid before one on it",
+			concat(make([]byte, 4), le32(0x464C5043, 0x464C5043)),
+			int64(0),
+			int64(0),
+			int64(8),
+		),
+		Entry(
+			"a magic off the grid alone",
+			concat(make([]byte, 4), le32(0x464C5043, 0)),
+			int64(0),
+			int64(0),
+			int64(-1),
+		),
+		Entry(
+			"offsets from a base",
+			concat(make([]byte, 4), le32(0x464C5043, 0x464C5043)),
+			int64(4),
+			int64(4),
+			int64(8),
+		),
+		Entry("a cut magic", []byte{0x43, 0x50, 0x4C}, int64(0), int64(0), int64(-1)),
+	)
 })
 
 var _ = Describe("Header", func() {

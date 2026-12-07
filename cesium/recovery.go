@@ -541,7 +541,9 @@ func (r *recovery) frameIn(
 	base, from int64,
 	generation uint64,
 ) (int64, log.Frame, bool) {
-	for at := (from + 7) &^ 7; at+log.FrameHeaderSize <= base+int64(len(tail)); at += 8 {
+	end := base + int64(len(tail))
+	for at := log.NextMagic(tail, base, from); at >= 0 &&
+		at+log.FrameHeaderSize <= end; at = log.NextMagic(tail, base, at+8) {
 		c := tail[at-base:]
 		if _, ok := log.FrameSize(c); !ok {
 			continue
@@ -563,7 +565,8 @@ func (r *recovery) frameAcross(
 	pos, from, end, size int64,
 	generation uint64,
 ) (int64, log.Frame, bool, error) {
-	for at := (from + 7) &^ 7; at < end && at+log.FrameHeaderSize <= size; at += 8 {
+	for at := log.NextMagic(block, pos, from); at >= 0 && at < end &&
+		at+log.FrameHeaderSize <= size; at = log.NextMagic(block, pos, at+8) {
 		n, ok := log.FrameSize(block[at-pos:])
 		if !ok || at+int64(n) > size {
 			continue
