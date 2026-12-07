@@ -237,6 +237,7 @@ var _ = Describe("CopyOutages", func() {
 		}
 	}
 	retrieveStatus := func(ctx SpecContext, g Gomega, s tcpserver.Server) []status.Status[any] {
+		GinkgoHelper()
 		var out []status.Status[any]
 		g.Expect(stat.NewRetrieve[any]().
 			Where(status.MatchOwners[any](tcpserver.ResourceID(s.Key))).
