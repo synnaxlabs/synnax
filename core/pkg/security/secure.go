@@ -12,6 +12,7 @@ package security
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"fmt"
 	"net"
 	"os"
 	"slices"
@@ -138,20 +139,24 @@ func (p *secureProvider) baseTLSConfig(
 		MinVersion:           tls.VersionTLS13,
 		NextProtos:           []string{"http/1.1", "h2"},
 	}
-	if *p.HybridKeyExchangeRequired {
-		cfg.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
-		cfg.GetConfigForClient = p.warnWithoutHybrid
+	if groups := p.KeyExchange.groups(); groups != nil {
+		cfg.CurvePreferences = groups
+		cfg.GetConfigForClient = p.warnWithoutGroup
 	}
 	return cfg
 }
 
-// warnWithoutHybrid logs a warning, once for each remote host, when a client does not
-// offer X25519MLKEM768. The handshake then fails because the config allows no other
-// key exchange. It returns a nil config, so the handshake uses the listener's config.
-func (p *secureProvider) warnWithoutHybrid(
+// warnWithoutGroup logs a warning, once for each remote host, when a client offers none
+// of the key exchange groups that the mode accepts. The handshake then fails because
+// the config allows no other key exchange. It returns a nil config, so the handshake
+// uses the listener's config.
+func (p *secureProvider) warnWithoutGroup(
 	hello *tls.ClientHelloInfo,
 ) (*tls.Config, error) {
-	if slices.Contains(hello.SupportedCurves, tls.X25519MLKEM768) {
+	groups := p.KeyExchange.groups()
+	if slices.ContainsFunc(hello.SupportedCurves, func(c tls.CurveID) bool {
+		return slices.Contains(groups, c)
+	}) {
 		return nil, nil
 	}
 	host := "unknown"
@@ -163,9 +168,14 @@ func (p *secureProvider) warnWithoutHybrid(
 	}
 	if p.refused.add(host) {
 		p.L.Warn(
-			"refused a TLS client that does not offer hybrid key exchange "+
-				"X25519MLKEM768. Update the client runtime, or start the Core "+
-				"without --hybrid-key-exchange-required",
+			fmt.Sprintf(
+				"refused a TLS client that offers none of the key exchange groups "+
+					"that --key-exchange=%s needs (%s). Update the client runtime, "+
+					"or start the Core with a different --key-exchange (%s)",
+				p.KeyExchange,
+				groupNames(groups),
+				KeyExchangeModes,
+			),
 			zap.String("remote_host", host),
 		)
 	}
