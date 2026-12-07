@@ -163,8 +163,19 @@ struct Request {
     std::string body;
 };
 
-/// @brief the most bytes of a response body that Response::body_excerpt keeps.
+/// @brief the most bytes of text that excerpt keeps.
 constexpr std::size_t MAX_BODY_EXCERPT_SIZE = 500;
+
+/// @brief returns the start of text on one line, for quoting in a status. Text over
+/// MAX_BODY_EXCERPT_SIZE bytes is cut at a UTF-8 character boundary and ends in "...".
+[[nodiscard]] inline std::string excerpt(const std::string &text) {
+    if (text.size() <= MAX_BODY_EXCERPT_SIZE)
+        return x::strings::escape_line_breaks(text);
+    auto end = MAX_BODY_EXCERPT_SIZE;
+    while (end > 0 && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80)
+        end--;
+    return x::strings::escape_line_breaks(text.substr(0, end)) + "...";
+}
 
 /// @brief an HTTP response.
 struct Response {
@@ -175,17 +186,8 @@ struct Response {
     /// @brief time range spanning the request.
     x::telem::TimeRange time_range;
 
-    /// @brief returns the start of the body on one line, for quoting in a status. A
-    /// body over MAX_BODY_EXCERPT_SIZE bytes is cut at a UTF-8 character boundary and
-    /// ends in "...".
-    [[nodiscard]] std::string body_excerpt() const {
-        if (this->body.size() <= MAX_BODY_EXCERPT_SIZE)
-            return x::strings::escape_line_breaks(this->body);
-        auto end = MAX_BODY_EXCERPT_SIZE;
-        while (end > 0 && (static_cast<unsigned char>(this->body[end]) & 0xC0) == 0x80)
-            end--;
-        return x::strings::escape_line_breaks(this->body.substr(0, end)) + "...";
-    }
+    /// @brief returns the excerpt of the body.
+    [[nodiscard]] std::string body_excerpt() const { return excerpt(this->body); }
 };
 
 /// @brief validates that str is a well-formed JSON Pointer, accumulating an error

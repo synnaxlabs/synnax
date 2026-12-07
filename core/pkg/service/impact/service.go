@@ -211,7 +211,6 @@ func isChoice(e Effect) bool {
 	return false
 }
 
-// sees reports whether the caller may see r.
 func (p Picks) sees(r resource.ID) bool { return p.visible == nil || p.visible(r) }
 
 // Of returns the pick for e, or its default, or nothing when e allows no pick. A pick

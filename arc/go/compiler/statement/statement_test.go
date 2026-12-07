@@ -1080,6 +1080,38 @@ var _ = Describe("Statement Compiler", func() {
 		})
 	})
 
+	DescribeTable("Should set an element of a stateful series in its state",
+		func(bCtx SpecContext, write string) {
+			block := MustSucceed(parser.ParseBlock("{\ns series i64 $= [1, 2]\n" +
+				write + "\n}"))
+			aCtx := acontext.NewRoot(bCtx, block, NewRoot(nil))
+			MustSucceed(aCtx.Scope.Add(aCtx, symbol.Symbol{
+				Name: "testFunc",
+				Kind: symbol.KindFunction,
+			}))
+			aCtx.Scope = MustSucceed(aCtx.Scope.Resolve(aCtx, "testFunc"))
+			analyzer.AnalyzeBlock(aCtx)
+			Expect(aCtx.Diagnostics.Ok()).To(BeTrue(), aCtx.Diagnostics.String())
+			Expect(aCtx.Constraints.Unify()).To(Succeed())
+			for node, t := range aCtx.TypeMap {
+				aCtx.TypeMap[node] = aCtx.Constraints.ApplySubstitutions(t)
+			}
+			ctx := context.NewRoot(
+				bCtx,
+				aCtx.Scope,
+				aCtx.TypeMap,
+				resolve.NewResolver(),
+			)
+			Expect(statement.CompileBlock(ctx.Child(block))).To(BeFalse())
+			FinalizeContext(ctx)
+			names := ImportNames(bCtx, ctx.Module)
+			Expect(names).To(ContainElement("set_series_element_i64"))
+			Expect(names).ToNot(ContainElement("store_series_i64"))
+		},
+		Entry("assignment", "s[0] = 5"),
+		Entry("compound assignment", "s[-1] += 5"),
+	)
+
 	Describe("Series Literals with Inferred Variables and Literal Coercion", func() {
 		It(
 			"Should compile inferred int variable with exact-integer float literal",

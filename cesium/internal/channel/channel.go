@@ -82,7 +82,7 @@ type Channel struct {
 // x/go/control.
 type Concurrency uint8
 
-// String implements fmt.Stringer to return nicely formatted channel info.
+// String implements fmt.Stringer. It returns the channel key in angle brackets.
 func (c Channel) String() string { return fmt.Sprintf("<%d>", c.Key) }
 
 // Clock returns the key of the clock that times the channel: its own key for an index,

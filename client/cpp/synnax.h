@@ -376,7 +376,7 @@ public:
         ),
         arcs(this->t.arc_retrieve, this->t.arc_create, this->t.arc_calculations),
         control(this->t.control_retrieve),
-        icds(this->t.icd_create, this->t.icd_retrieve),
+        icds(this->t.icd_create, this->t.icd_retrieve, this->t.icd_shapes),
         enumerations(this->t.enumeration_retrieve) {
         details::check_little_endian();
     }

@@ -635,7 +635,7 @@ describe("logout", () => {
     ["an OpenID Connect code", { oidc: { ...CODE, code: "secret" } }],
   ])("should keep no copy of %s on the client", async (_, given) => {
     const client = new Synnax({ host: "localhost", port: 9090, ...given });
-    await client.auth.logout();
+    await client.auth.logOut();
     const text = JSON.stringify(client.params, (_, v: unknown) =>
       typeof v === "bigint" ? v.toString() : v,
     );
@@ -654,7 +654,7 @@ describe("close", () => {
   it("should not wait past the deadline for a logout the Core never answers", async () => {
     const client = createTestClient();
     await client.connect();
-    vi.spyOn(client.auth, "logout").mockReturnValue(new Promise(() => {}));
+    vi.spyOn(client.auth, "logOut").mockReturnValue(new Promise(() => {}));
     const start = performance.now();
     await client.close();
     expect(performance.now() - start).toBeLessThan(5000);

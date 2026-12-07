@@ -112,7 +112,9 @@ func (s *Server) Hover(
 		} else {
 			scopeAtCursor = s.cfg.NewRoot()
 		}
-		contents = s.getUserSymbolHover(ctx, scopeAtCursor, qualifiedWord)
+		contents = s.getUserSymbolHover(
+			ctx, scopeAtCursor, qualifiedWord, d.calleeAt(params.Position),
+		)
 	}
 
 	if contents == "" {
@@ -285,9 +287,12 @@ var keywordDocs = map[string]string{
 	).Render(),
 	parser.LiteralNEXT: doc.New(
 		doc.TitleWithKind(parser.LiteralNEXT, "Keyword"),
-		doc.Paragraph("Transitions to a stage unconditionally."),
+		doc.Paragraph(
+			"Goes to the next stage in definition order, or completes the "+
+				"sequence from its last stage or step.",
+		),
 		doc.Divider(),
-		doc.Code("arc", "stage first {\n    next second\n}"),
+		doc.Code("arc", "stage first {\n    pressure > 500 => next\n}"),
 	).Render(),
 	parser.LiteralI8: intTypeDoc(
 		parser.LiteralI8,
@@ -337,8 +342,8 @@ var keywordDocs = map[string]string{
 		doc.TitleWithKind(parser.LiteralF64, "Type"),
 		doc.Paragraph("64-bit floating point number (double precision)."),
 	).Render(),
-	"string": doc.New(
-		doc.TitleWithKind("string", "Type"),
+	parser.LiteralSTR: doc.New(
+		doc.TitleWithKind(parser.LiteralSTR, "Type"),
 		doc.Paragraph("Immutable UTF-8 encoded string."),
 	).Render(),
 	parser.LiteralBOOL: doc.New(
@@ -352,14 +357,6 @@ var keywordDocs = map[string]string{
 	parser.LiteralFALSE: doc.New(
 		doc.TitleWithKind(parser.LiteralFALSE, "Constant"),
 		doc.Paragraph("Boolean false"),
-	).Render(),
-	"timestamp": doc.New(
-		doc.TitleWithKind("timestamp", "Type"),
-		doc.Paragraph("Point in time represented as nanoseconds since Unix epoch."),
-	).Render(),
-	"timespan": doc.New(
-		doc.TitleWithKind("timespan", "Type"),
-		doc.Paragraph("Duration represented as nanoseconds."),
 	).Render(),
 	parser.LiteralSERIES: doc.New(
 		doc.TitleWithKind(parser.LiteralSERIES, "Type"),
@@ -539,15 +536,20 @@ func cleanDocComment(comments []string) string {
 	return strings.TrimSpace(strings.Join(lines, "\n"))
 }
 
-// resolveDotted resolves a possibly-qualified name like "time.now". Resolution mirrors
-// user-code resolution (no IncludeInternal), so hovering a member of a module the
-// document has not imported returns nothing, matching the analyzer's diagnostic.
+// resolveDotted resolves a possibly-qualified name like "time.now", as a callee when
+// callee is true. Resolution mirrors user-code resolution (no IncludeInternal), so
+// hovering a member of a module the document has not imported returns nothing,
+// matching the analyzer's diagnostic.
 func resolveDotted(
 	ctx context.Context,
 	scope *symbol.Symbol,
 	name string,
+	callee bool,
 ) (*symbol.Symbol, error) {
 	head, tail, _ := strings.Cut(name, ".")
+	if callee {
+		return scope.ResolveCallee(ctx, head, tail, symbol.WithoutUsageTracking)
+	}
 	return scope.ResolveMember(ctx, head, tail, symbol.WithoutUsageTracking)
 }
 
@@ -594,8 +596,9 @@ func (s *Server) getUserSymbolHover(
 	ctx context.Context,
 	scope *symbol.Symbol,
 	name string,
+	callee bool,
 ) string {
-	sym, err := resolveDotted(ctx, scope, name)
+	sym, err := resolveDotted(ctx, scope, name, callee)
 	if err != nil {
 		return ""
 	}

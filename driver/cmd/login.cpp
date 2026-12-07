@@ -53,7 +53,7 @@ int log_in(x::args::Parser &args) {
     if (err || sec_err) return 1;
     LOG(INFO) << x::log::GREEN() << "enrolled rack " << cfg.rack.name << " ("
               << cfg.rack.key << ") and saved its API key" << x::log::RESET();
-    LOG(INFO) << "start driver: " << x::log::BLUE() << "synnax-driver start -s"
+    LOG(INFO) << "start the Driver: " << x::log::BLUE() << "synnax-driver start -s"
               << x::log::RESET();
     return 0;
 }

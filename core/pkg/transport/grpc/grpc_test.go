@@ -65,6 +65,7 @@ var expectedServiceNames = []string{
 	"grpc.http_server.HTTPServerRetrieveService",
 	"grpc.icd.ICDCreateService",
 	"grpc.icd.ICDRetrieveService",
+	"grpc.icd.ICDShapesService",
 	"grpc.labjack_device.LabJackDeviceCreateService",
 	"grpc.labjack_device.LabJackDeviceDeleteService",
 	"grpc.labjack_device.LabJackDeviceDispatchService",

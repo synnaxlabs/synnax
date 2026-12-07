@@ -23,6 +23,7 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	. "github.com/synnaxlabs/x/lsp/testutil"
+	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 	"go.lsp.dev/uri"
 )
@@ -61,6 +62,17 @@ var _ = Describe("Check: the tokens of a request by position", func() {
 			DebounceDelay:    delay,
 			MaxDebounceDelay: delay,
 		})
+		// An analysis spec waits on a semantic tokens refresh, and the server sends one
+		// only to a client that declares it takes one.
+		MustSucceed(server.Initialize(ctx, &protocol.InitializeParams{
+			Capabilities: protocol.ClientCapabilities{
+				Workspace: &protocol.WorkspaceClientCapabilities{
+					SemanticTokens: &protocol.SemanticTokensWorkspaceClientCapabilities{
+						RefreshSupport: new(true),
+					},
+				},
+			},
+		}))
 		OpenArcDocument(server, ctx, docURI, content)
 		DeferCleanup(func(ctx SpecContext) {
 			Expect(server.DidClose(ctx, &protocol.DidCloseTextDocumentParams{

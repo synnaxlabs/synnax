@@ -15,7 +15,6 @@ import (
 	"bytes"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/samber/lo"
@@ -31,6 +30,7 @@ import (
 	"github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/enum"
 	"github.com/synnaxlabs/oracle/plugin/internal/arrays"
+	"github.com/synnaxlabs/oracle/plugin/internal/literal"
 	"github.com/synnaxlabs/oracle/plugin/output"
 	"github.com/synnaxlabs/oracle/plugin/pb/instance"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
@@ -1618,15 +1618,16 @@ func primitiveArrayConversion(
 }
 
 // elementConversion returns the per-item statements that translate an array element
-// that proto cannot hold as is: a uuid (directly or through aliases and distinct
-// types), a type hand-written in C++, or an enum. toPB takes the proto adder and fromPB
-// takes the C++ container prefix ("cpp.field." or "cpp.field->"). Both read the loop
-// variable item.
+// that proto cannot hold as is: a uuid or bytes (directly or through aliases and
+// distinct types), a type hand-written in C++, or an enum. toPB takes the proto adder
+// and fromPB takes the C++ container prefix ("cpp.field." or "cpp.field->"). Both read
+// the loop variable item.
 func (p *Plugin) elementConversion(
 	elemType resolution.TypeRef,
 	data *templateData,
 ) (toPB, fromPB func(string) string, ok bool) {
-	if key.ResolvePrimitive(elemType, data.table) == "uuid" {
+	switch key.ResolvePrimitive(elemType, data.table) {
+	case "uuid":
 		toPB = func(add string) string {
 			return add + "(item.to_string());"
 		}
@@ -1634,6 +1635,14 @@ func (p *Plugin) elementConversion(
 			return fmt.Sprintf(`auto [v, err] = x::uuid::UUID::parse(item);
             if (err) return {{}, err};
             %spush_back(v);`, dst)
+		}
+		return toPB, fromPB, true
+	case "bytes":
+		toPB = func(add string) string {
+			return add + "(item.data(), item.size());"
+		}
+		fromPB = func(dst string) string {
+			return dst + "emplace_back(item.begin(), item.end());"
 		}
 		return toPB, fromPB, true
 	}
@@ -1764,7 +1773,7 @@ func narrowMapKey(backward, keyType string) string {
 func checkMapKey(backward string, members []string) string {
 	quoted := make([]string, len(members))
 	for i, m := range members {
-		quoted[i] = strconv.Quote(m)
+		quoted[i] = literal.CppString(m)
 	}
 	check := fmt.Sprintf(`
         if (auto key_err = x::pb::member(k, {%s}); key_err) return {{}, key_err};`,

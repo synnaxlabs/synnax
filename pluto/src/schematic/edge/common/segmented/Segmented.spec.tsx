@@ -130,6 +130,19 @@ const drag = async (
   fireEvent.pointerUp(window, { ...POINTER, clientX: to.x, clientY: to.y });
 };
 
+// One copy of the label "LOX", 30 percent along LINE.
+const LOX_COPY: Lines.Label = {
+  text: "LOX",
+  size: 10,
+  at: { x: 100, y: 10 },
+  angle: 0,
+  along: 0.3,
+  below: false,
+  index: 0,
+  group: "edge",
+  copies: 1,
+};
+
 describe("Segmented", () => {
   it("should draw nothing before its line is laid out", () => {
     expect(renderEdge().container.querySelector("path")).toBeNull();
@@ -203,18 +216,7 @@ describe("Segmented", () => {
       ...spec.defaultConfig(),
       label,
     });
-    const copy: Lines.Label = {
-      text: "LOX",
-      size: 10,
-      at: { x: 100, y: 10 },
-      angle: 0,
-      along: 0.3,
-      below: false,
-      index: 0,
-      group: "edge",
-      copies: 1,
-    };
-    act(() => lines.commit([{ ...LINE, labels: [copy] }]));
+    act(() => lines.commit([{ ...LINE, labels: [LOX_COPY] }]));
     fireEvent.doubleClick(container.querySelector(`[${Segmented.LABEL_ATTRIBUTE}]`)!);
     await act(async () => await scheduler.nextFrame());
     const field = document.querySelector<HTMLElement>("[contenteditable='true']");
@@ -237,18 +239,7 @@ describe("Segmented", () => {
       ...spec.defaultConfig(),
       label,
     });
-    const copy: Lines.Label = {
-      text: "LOX",
-      size: 10,
-      at: { x: 100, y: 10 },
-      angle: 0,
-      along: 0.3,
-      below: false,
-      index: 0,
-      group: "edge",
-      copies: 1,
-    };
-    act(() => lines.commit([{ ...LINE, labels: [copy] }]));
+    act(() => lines.commit([{ ...LINE, labels: [LOX_COPY] }]));
     const grip = container.querySelector(`[${Segmented.LABEL_ATTRIBUTE}]`)!;
     const pointer = { pointerId: 1, button: 0, isPrimary: true };
     fireEvent.pointerDown(grip, { ...pointer, clientX: 100, clientY: 10 });

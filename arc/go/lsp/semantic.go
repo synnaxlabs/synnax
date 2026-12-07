@@ -138,6 +138,7 @@ func extractSemanticTokens(
 			t,
 			prevType,
 			nextType,
+			text.CalleeAt(allTokens, i),
 			importIdents.Contains(i),
 			docIR,
 			qualifier,
@@ -261,7 +262,7 @@ func classifyToken(
 	ctx context.Context,
 	t antlr.Token,
 	prevTokenType, nextTokenType int,
-	inImport bool,
+	callee, inImport bool,
 	docIR ir.IR,
 	qualifier string,
 ) *uint32 {
@@ -270,6 +271,7 @@ func classifyToken(
 		t,
 		prevTokenType,
 		nextTokenType,
+		callee,
 		inImport,
 		docIR,
 		t.GetLine(),
@@ -280,12 +282,13 @@ func classifyToken(
 
 // Variant with explicit (line1, col0) for tokens lexed out of a sub-string.
 // qualifier is the identifier preceding the DOT when t is a member access
-// (e.g. "time" in "time.now"); it is empty otherwise.
+// (e.g. "time" in "time.now"); it is empty otherwise. callee is true when a call
+// follows the name that t is a segment of.
 func classifyTokenAt(
 	ctx context.Context,
 	t antlr.Token,
 	prevTokenType, nextTokenType int,
-	inImport bool,
+	callee, inImport bool,
 	docIR ir.IR,
 	line1, col0 int,
 	qualifier string,
@@ -339,7 +342,14 @@ func classifyTokenAt(
 		return &tokenType
 	}
 	if antlrType == parser.ArcLexerIDENTIFIER && docIR.Symbols != nil {
-		return classifyIdentifierAt(ctx, t.GetText(), line1, col0, docIR.Symbols)
+		return classifyIdentifierAt(
+			ctx,
+			t.GetText(),
+			callee,
+			line1,
+			col0,
+			docIR.Symbols,
+		)
 	}
 	return mapLexerTokenType(antlrType)
 }
@@ -347,11 +357,14 @@ func classifyTokenAt(
 func classifyIdentifierAt(
 	ctx context.Context,
 	name string,
+	callee bool,
 	line1, col0 int,
 	rootScope *symbol.Symbol,
 ) *uint32 {
 	scope := symbol.ScopeAt(rootScope, line1, col0)
-	sym, err := scope.Resolve(ctx, name, symbol.WithoutUsageTracking)
+	sym, err := scope.ResolveName(
+		ctx, parser.Name{Head: name, Callee: callee}, symbol.WithoutUsageTracking,
+	)
 	if err != nil || sym == nil {
 		return nil
 	}
@@ -602,6 +615,7 @@ func (e *fmtStrEmitter) emitInner(seg literal.FmtStrSegment) {
 			it,
 			prev,
 			next,
+			text.CalleeAt(inner, i),
 			false,
 			e.docIR,
 			int(e.at[a].Line)+1,

@@ -32,9 +32,12 @@ namespace synnax::tcp::server {
 struct StatusDetails;
 struct Where;
 struct Cursor;
+struct Order;
 struct RetrieveRequest;
 struct Server;
 struct RetrieveResponse;
+
+constexpr const char *ORDER_FIELD_NAME = "name";
 
 using Key = x::uuid::UUID;
 
@@ -98,8 +101,23 @@ struct Where {
 struct Cursor {
     /// @brief key is the key of the server at the position.
     Key key;
+    /// @brief name is the name of the server at the position, when the order sorts by
+    /// it.
+    std::optional<std::string> name;
 
     static Cursor parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief Order is a sort of servers.
+struct Order {
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
+    std::string field;
+    /// @brief descending sorts from the greatest value to the least.
+    bool descending = false;
+
+    static Order parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -109,6 +127,8 @@ using Status = ::synnax::status::Status<StatusDetails>;
 struct RetrieveOptions {
     /// @brief search_term keeps the servers that match the term, closest match first.
     std::string search_term = "";
+    /// @brief order sorts the servers. An absent order returns them in no set order.
+    std::optional<Order> order;
     /// @brief after starts the servers strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most servers to return.
@@ -124,6 +144,8 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the servers that match the term, closest match first.
     std::string search_term = "";
+    /// @brief order sorts the servers. An absent order returns them in no set order.
+    std::optional<Order> order;
     /// @brief after starts the servers strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most servers to return.
@@ -136,6 +158,7 @@ struct RetrieveRequest {
         return {
             .where = std::move(where),
             .search_term = options.search_term,
+            .order = options.order,
             .after = options.after,
             .limit = options.limit,
             .include_status = options.include_status,

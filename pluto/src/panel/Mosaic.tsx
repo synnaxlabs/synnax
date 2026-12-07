@@ -432,7 +432,7 @@ export const Mosaic = ({
   return (
     <Portal.Context>
       <PortaledContents>{children}</PortaledContents>
-      <Select.Context value={selected} onSelect={onSelect}>
+      <Select.Context value={selected} onSelect={onSelect} reselectNoop>
         <Menu.ContextMenu menu={renderMenu} {...menuProps}>
           <Base.Frame
             onDrop={handleDrop}

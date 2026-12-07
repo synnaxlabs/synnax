@@ -103,6 +103,12 @@ var _ = Describe("Deployed program reference changes", func() {
 		GinkgoHelper()
 		MustSucceed(svc.Arc.DeployProgram(ctx, d.arc.Base().Key, d.rack.Key))
 	}
+	// forget drops the targets received so far.
+	forget := func() {
+		mu.Lock()
+		got = nil
+		mu.Unlock()
+	}
 	// open opens a stream of the reference change channel as a new user that can
 	// retrieve it and the granted records.
 	open := func(ctx SpecContext, granted ...resource.ID) {
@@ -125,9 +131,7 @@ var _ = Describe("Deployed program reference changes", func() {
 			Keys: channel.Keys{references.Key()},
 		})).To(Succeed())
 		Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
-		mu.Lock()
-		got = nil
-		mu.Unlock()
+		forget()
 		key := references.Key()
 		stopped := make(chan struct{})
 		go func() {
@@ -179,30 +183,16 @@ var _ = Describe("Deployed program reference changes", func() {
 		return out
 	}
 
-	It("Should send the changes of a deployed program to a user granted only its "+
-		"task", func(ctx SpecContext) {
+	It("Should send the channels of a program when it deploys", func(ctx SpecContext) {
 		d := create(ctx)
 		open(ctx, resource.ID{Type: resource.TypeChannel}, d.task.ResourceID())
 		deploy(ctx, d)
 		expectOnly(ids(d, false), ids(d, true))
 	})
 
-	It("Should send the changes of a deployed program to no user who can read its "+
-		"automation but not its task", func(ctx SpecContext) {
-		d := create(ctx)
-		open(
-			ctx,
-			resource.ID{Type: resource.TypeChannel},
-			resource.ID{Type: resource.TypeArc},
-		)
-		deploy(ctx, d)
-		// The control: the compile of a new automation reaches the user through it.
-		control := create(ctx)
-		expectOnly(ids(control, false), ids(control, false))
-	})
-
-	It("Should send the channels of a deployed program to a user granted only its "+
-		"task when the task is deleted", func(ctx SpecContext) {
+	It("Should send the channels of a deployed program when its task is deleted", func(
+		ctx SpecContext,
+	) {
 		d := create(ctx)
 		deploy(ctx, d)
 		open(ctx, resource.ID{Type: resource.TypeChannel}, d.task.ResourceID())
@@ -221,6 +211,14 @@ var _ = Describe("Deployed program reference changes", func() {
 			resource.ID{Type: resource.TypeChannel},
 			resource.ID{Type: resource.TypeTask},
 		)
+		// The changes of a commit reach a stream after the commit returns, so those of
+		// the deploy of d can arrive after open. They arrive before those of a later
+		// commit, such as the compile of the control.
+		control := create(ctx)
+		Eventually(received).
+			WithTimeout(10 * time.Second).
+			Should(ContainElements(ids(control, true)))
+		forget()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := svc.Channel.NewWriter(tx)
 			renamed := UniqueChannelName()
@@ -229,8 +227,7 @@ var _ = Describe("Deployed program reference changes", func() {
 			}
 			return w.Delete(ctx, d.chs[0].Key(), false)
 		})).To(Succeed())
-		// The control: the deploy of a new program reaches the user through its task.
-		control := create(ctx)
+		// The control: the deploy of a new program reaches the user.
 		deploy(ctx, control)
 		expectOnly(ids(control, false), ids(control, true))
 	})

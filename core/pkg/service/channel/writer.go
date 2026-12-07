@@ -633,7 +633,8 @@ func (w Writer) prepareCreate(channels []Channel) error {
 
 // resetStoredKeys resets each channel whose key exists to its stored record. Only a
 // calculated channel keeps a key at this point. A stored key is an error unless the
-// create retrieves channels that exist.
+// create retrieves channels that exist. A calculated channel whose key is not stored
+// loses its key and index, so the create allocates new ones.
 func (w Writer) resetStoredKeys(
 	ctx context.Context,
 	channels []Channel,
@@ -666,6 +667,11 @@ func (w Writer) resetStoredKeys(
 		at := keyPositions[c.Key()][0]
 		channels[at] = c
 		reset = addPosition(reset, at)
+	}
+	for i, k := range keys {
+		if k.LocalKey() != 0 && !reset.Contains(i) {
+			channels[i].LocalKey, channels[i].LocalIndex = 0, 0
+		}
 	}
 	return reset, nil
 }

@@ -20,6 +20,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/json"
 	"github.com/synnaxlabs/x/payload"
 )
 
@@ -127,15 +128,48 @@ func FormatOf(data []byte) payload.Format {
 	}
 }
 
-// Display returns the start of data as an answer shows it, from at most limit bytes,
-// and true when it cut data at limit. Data whose format is JSON or text shows as text,
+// displayLimit is the most bytes of a document that a sample shows.
+const displayLimit = 16 << 10
+
+// display returns the start of data as a sample shows it, from at most displayLimit
+// bytes, and true when it cut data. Data whose format is JSON or text shows as text,
 // cut at a rune boundary. Data of any other format shows as hex digits.
-func Display(data []byte, format payload.Format, limit int) (string, bool) {
-	truncated := len(data) > limit
+func display(data []byte, format payload.Format) (string, bool) {
+	truncated := len(data) > displayLimit
 	if format != payload.FormatJSON && format != payload.FormatText {
-		return hex.EncodeToString(data[:min(len(data), limit)]), truncated
+		return hex.EncodeToString(data[:min(len(data), displayLimit)]), truncated
 	}
-	return CutText(data, limit), truncated
+	return CutText(data, displayLimit), truncated
+}
+
+// Sample is a document that a sample read, as a person reads it.
+type Sample struct {
+	// Format is the format of the whole document.
+	Format payload.Format
+	// Payload is the start of the document, from at most 16 KiB. JSON and text show as
+	// text, cut at a rune boundary, and other formats as hex digits.
+	Payload string
+	// Truncated is true when Payload holds only the start of the document.
+	Truncated bool
+}
+
+// Infer returns the shapes of the JSON documents of docs, and each document as a person
+// reads it. A document that is not JSON takes the format that formatOf gives it.
+func Infer(
+	docs []json.Document,
+	formatOf func([]byte) payload.Format,
+) ([]json.Shape, []Sample) {
+	shapes, isJSON := json.Infer(docs)
+	samples := make([]Sample, len(docs))
+	for i, d := range docs {
+		s := &samples[i]
+		s.Format = payload.FormatJSON
+		if !isJSON[i] {
+			s.Format = formatOf(d.Data)
+		}
+		s.Payload, s.Truncated = display(d.Data, s.Format)
+	}
+	return shapes, samples
 }
 
 // CutText returns at most limit bytes from the start of text, cut at a rune boundary.

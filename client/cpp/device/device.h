@@ -125,7 +125,7 @@ public:
     x::errors::Error create(Device &device) const;
 
     /// @brief Creates multiple devices in the cluster.
-    /// @param devs The devices to create. Will be updated with the assigned keys.
+    /// @param devs The devices to create.
     /// @returns An error if the creation failed.
     [[nodiscard]]
     x::errors::Error create(const std::vector<Device> &devs) const;

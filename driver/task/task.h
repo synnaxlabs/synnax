@@ -129,6 +129,10 @@ public:
     /// to write. Never waits for the Core.
     virtual void set_device_status(synnax::device::Status status) = 0;
 
+    /// @brief keeps the status as the latest status of its device, a typed resource
+    /// such as a TCP server, for the next flush to write. Never waits for the Core.
+    virtual void set_device_status(synnax::status::Status<x::json::json> status) = 0;
+
     /// @brief writes the device statuses that changed since their last write, each with
     /// the current name and rack of its device. Writes no status of a device on another
     /// rack.
@@ -149,17 +153,20 @@ public:
 class MockContext final : public Context {
     std::mutex mu;
     std::vector<synnax::device::Status> device_statuses;
+    std::vector<synnax::status::Status<x::json::json>> resource_statuses;
     std::shared_ptr<::driver::outbox::Outbox> calls;
     x::errors::Error calls_err;
+    std::shared_ptr<control::States> states;
 
 public:
     std::vector<synnax::task::Status> statuses;
 
     explicit MockContext(
         const std::shared_ptr<synnax::Synnax> &client,
-        std::shared_ptr<::driver::outbox::Outbox> outbox
+        std::shared_ptr<::driver::outbox::Outbox> outbox,
+        std::shared_ptr<control::States> states = nullptr
     ):
-        Context(client), calls(std::move(outbox)) {}
+        Context(client), calls(std::move(outbox)), states(std::move(states)) {}
 
     /// @brief creates a context whose outbox failed to open with outbox_err, so a task
     /// that queues Core calls fails to start. By default, it has no outbox.
@@ -177,6 +184,8 @@ public:
         return {this->calls, this->calls_err};
     }
 
+    std::shared_ptr<control::States> control_states() override { return this->states; }
+
     void set_status(synnax::task::Status &status) override {
         mu.lock();
         statuses.push_back(status);
@@ -188,6 +197,11 @@ public:
     void set_device_status(synnax::device::Status status) override {
         std::lock_guard lock(this->mu);
         this->device_statuses.push_back(std::move(status));
+    }
+
+    void set_device_status(synnax::status::Status<x::json::json> status) override {
+        std::lock_guard lock(this->mu);
+        this->resource_statuses.push_back(std::move(status));
     }
 
     x::errors::Error flush_device_statuses() override { return x::errors::NIL; }
@@ -216,11 +230,19 @@ public:
         return this->device_statuses;
     }
 
+    /// @brief returns a copy of the statuses of typed devices, safe to read while tasks
+    /// send more.
+    std::vector<synnax::status::Status<x::json::json>> resource_snapshot() {
+        std::lock_guard lock(this->mu);
+        return this->resource_statuses;
+    }
+
     /// @brief drops every status, safe to call while tasks send more.
     void clear() {
         std::lock_guard lock(this->mu);
         this->statuses.clear();
         this->device_statuses.clear();
+        this->resource_statuses.clear();
     }
 };
 
@@ -306,6 +328,10 @@ public:
     }
 
     void set_device_status(synnax::device::Status status) override {
+        this->device_statuses->set(status);
+    }
+
+    void set_device_status(synnax::status::Status<x::json::json> status) override {
         this->device_statuses->set(std::move(status));
     }
 

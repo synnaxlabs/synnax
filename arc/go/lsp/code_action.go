@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/x/diagnostics"
 	lsp "github.com/synnaxlabs/x/lsp"
 	"go.lsp.dev/protocol"
@@ -275,10 +276,11 @@ func missingImportPaths(
 	if snap.Symbols == nil {
 		return nil
 	}
-	token := firstIdentifierInRange(snap.Tokens, diag.Range)
-	if token == nil {
+	i := firstIdentifierInRange(snap.Tokens, diag.Range)
+	if i < 0 {
 		return nil
 	}
+	token := snap.Tokens[i]
 	name := token.GetText()
 	pos := protocol.Position{
 		Line:      uint32(token.GetLine() - 1),
@@ -288,9 +290,9 @@ func missingImportPaths(
 	if scope == nil {
 		return nil
 	}
-	if sym, err := scope.Resolve(
+	if sym, err := scope.ResolveName(
 		ctx,
-		name,
+		parser.Name{Head: name, Callee: text.CalleeAt(snap.Tokens, i)},
 		symbol.WithoutUsageTracking,
 	); err == nil &&
 		sym != nil {
@@ -309,16 +311,16 @@ func missingImportPaths(
 	return paths
 }
 
-// firstIdentifierInRange returns the first IDENTIFIER token whose start
-// position falls inside r, or nil when none does.
-func firstIdentifierInRange(tokens []antlr.Token, r protocol.Range) antlr.Token {
-	for _, t := range tokens {
+// firstIdentifierInRange returns the index of the first IDENTIFIER token whose start
+// position falls inside r, or -1 when none does.
+func firstIdentifierInRange(tokens []antlr.Token, r protocol.Range) int {
+	for i, t := range tokens {
 		if t.GetTokenType() != parser.ArcLexerIDENTIFIER {
 			continue
 		}
 		if tokenInRange(t, r) {
-			return t
+			return i
 		}
 	}
-	return nil
+	return -1
 }

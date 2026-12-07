@@ -152,8 +152,8 @@ class EdgeTask(
 class Device(device.Device):
     """An MQTT broker device.
 
-    MQTT tasks run on the driver inside the Core. Create the device on the rack of
-    that driver::
+    MQTT tasks run on the Driver inside the Core. Create the device on the rack of
+    that Driver::
 
         rack = client.racks.retrieve(integration=sy.mqtt.INTEGRATION)[0]
         broker = sy.mqtt.Device(host="127.0.0.1", rack=rack.key, name="Broker")
@@ -176,7 +176,7 @@ class Device(device.Device):
         STATE message under this ID. Empty makes the Core a passive host.
     :param groups: Sparkplug B group IDs to browse. Empty browses every group.
     :param name: Human-readable name for the device.
-    :param rack: Key of the rack of the driver inside the Core.
+    :param rack: Key of the rack of the Driver inside the Core.
     :param key: Unique key. Auto-generated if empty.
     :param configured: Whether the device has been configured.
     :raises ValueError: If port or keep_alive is out of range.

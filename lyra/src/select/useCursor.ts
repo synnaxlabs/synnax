@@ -373,8 +373,11 @@ export const useCursor = <K extends record.Key>(
       capture: true,
       passive: true,
     });
-    return () =>
+    return () => {
       window.removeEventListener("pointermove", handleMove, { capture: true });
+      // A move can reach an item of the next open before this effect listens again.
+      pointerMovedRef.current = false;
+    };
   }, [listening]);
   const setHover = (key: K): void => {
     if (

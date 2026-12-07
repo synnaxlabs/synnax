@@ -191,6 +191,10 @@ jobs:
         if: steps.base.outputs.touched == 'true'
         env:
           BASE: ${{ steps.base.outputs.sha }}
+          # The head's surface.sh runs, and a head older than its -trimpath flag would
+          # build the Core twice without a cache, which takes more than 45 minutes on
+          # Windows. Go applies this flag only to the commands that take it.
+          GOFLAGS: -trimpath
           SURFACE: ${{ matrix.surface }}
         run: |
           # A branch older than the surface reports cannot be compared, so a human

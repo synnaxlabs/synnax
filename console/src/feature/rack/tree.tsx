@@ -260,15 +260,11 @@ const TreeItem = Tree.createItem({
           ),
         ]
       : []),
-    ...(FLAGS.typedEtherCATDevices
-      ? [
-          Tree.createSource(
-            client.ethercat.masters,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("ethercat_master"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.ethercat.masters,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("ethercat_master"),
+    ),
     ...(FLAGS.typedLabJackDevices
       ? [
           Tree.createSource(
@@ -284,6 +280,15 @@ const TreeItem = Tree.createItem({
             client.modbus.servers,
             { where: { rack: { eq: Number(id.key) } } },
             Tree.toResource("modbus_server"),
+          ),
+        ]
+      : []),
+    ...(FLAGS.typedTCPServers
+      ? [
+          Tree.createSource(
+            client.tcp.servers,
+            { where: { rack: { eq: Number(id.key) } } },
+            Tree.toResource("tcp_server"),
           ),
         ]
       : []),

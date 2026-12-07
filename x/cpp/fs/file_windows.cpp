@@ -135,6 +135,48 @@ File::open_read(const std::filesystem::path &path) {
     };
 }
 
+std::pair<std::unique_ptr<File>, x::errors::Error>
+File::open_rw(const std::filesystem::path &path) {
+    const HANDLE h = CreateFileW(
+        path.c_str(),
+        GENERIC_READ | GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        OPEN_EXISTING,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr
+    );
+    if (h == INVALID_HANDLE_VALUE)
+        return {nullptr, last_error("failed to open " + path.string())};
+    return {
+        std::unique_ptr<File>(new File(reinterpret_cast<std::intptr_t>(h))),
+        x::errors::NIL
+    };
+}
+
+std::pair<std::unique_ptr<File>, x::errors::Error>
+File::create_rw(const std::filesystem::path &path) {
+    const HANDLE h = CreateFileW(
+        path.c_str(),
+        GENERIC_READ | GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        CREATE_NEW,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr
+    );
+    if (h == INVALID_HANDLE_VALUE) {
+        const auto code = GetLastError();
+        if (code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS)
+            return {nullptr, x::errors::Error(EXISTS, path.string())};
+        return {nullptr, last_error("failed to create " + path.string())};
+    }
+    return {
+        std::unique_ptr<File>(new File(reinterpret_cast<std::intptr_t>(h))),
+        x::errors::NIL
+    };
+}
+
 std::pair<std::size_t, x::errors::Error>
 File::read(const std::uint64_t pos, char *dst, const std::size_t size) const {
     std::size_t done = 0;
@@ -185,6 +227,23 @@ x::errors::Error File::write(std::string_view data) const {
         if (!WriteFile(to_handle(this->handle), data.data(), len, &n, nullptr))
             return last_error("failed to write");
         data.remove_prefix(n);
+    }
+    return x::errors::NIL;
+}
+
+x::errors::Error File::write_at(std::uint64_t pos, std::string_view data) const {
+    while (!data.empty()) {
+        OVERLAPPED overlapped{};
+        overlapped.Offset = static_cast<DWORD>(pos & 0xFFFFFFFF);
+        overlapped.OffsetHigh = static_cast<DWORD>(pos >> 32);
+        DWORD n = 0;
+        const auto len = static_cast<DWORD>(
+            std::min<std::size_t>(data.size(), MAXDWORD)
+        );
+        if (!WriteFile(to_handle(this->handle), data.data(), len, &n, &overlapped))
+            return last_error("failed to write");
+        data.remove_prefix(n);
+        pos += n;
     }
     return x::errors::NIL;
 }
