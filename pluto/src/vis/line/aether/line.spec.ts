@@ -1069,7 +1069,7 @@ describe("line", () => {
       window: Window,
       from: telem.Client = client,
     ) => ({
-      x: create({ channel: dataKey, useIndexOfChannel: true, window }, from),
+      x: create({ channel: dataKey, time: true, window }, from),
       y: create({ channel: dataKey, window }, from),
     });
 

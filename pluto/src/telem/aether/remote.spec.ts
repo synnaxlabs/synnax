@@ -617,11 +617,11 @@ describe("remote", () => {
       await expect.poll(readBounds, POLL).toBe("error");
     });
 
-    it("should report the cache's error for a virtual channel's index", async () => {
+    it("should report the cache's error for the time of a virtual channel", async () => {
       const core = createCore({ derived: true });
       const x = create(connect(core), {
         channel: core.virtual!.key,
-        useIndexOfChannel: true,
+        time: true,
       });
       await expect.poll(() => x.value().status.variant, POLL).toBe("error");
       expect(x.value().status).toMatchObject({
@@ -630,15 +630,15 @@ describe("remote", () => {
       });
     });
 
-    it("should report only the samples of an index channel as sorted", async () => {
+    it("should report only time and the samples of an index as sorted", async () => {
       const core = createCore({ channels: 2 });
       const client = connect(core);
       const [a, b] = core.data.map((c) => c.key);
-      const index = create(client, { channel: a, useIndexOfChannel: true });
+      const time = create(client, { channel: a, time: true });
       const data = create(client, { channel: a });
       const xy = create(client, { channel: b, xChannel: a });
-      await Promise.all([settle(index), settle(data), settle(xy)]);
-      expect([index, data, xy].map((s) => s.value().sorted)).toEqual([
+      await Promise.all([settle(time), settle(data), settle(xy)]);
+      expect([time, data, xy].map((s) => s.value().sorted)).toEqual([
         true,
         false,
         false,
@@ -726,7 +726,7 @@ describe("remote", () => {
       const core = createCore();
       const x = create(connect(core), {
         channel: core.data[0].key,
-        useIndexOfChannel: true,
+        time: true,
       });
       await settle(x);
       expect(x.value().data[0]).toEqual(HOME.numericBounds);
@@ -744,7 +744,7 @@ describe("remote", () => {
         const { key } = core.data[0];
         const x = create(connect(core), {
           channel: key,
-          useIndexOfChannel: true,
+          time: true,
           window: OPEN,
         });
         await settle(x);
@@ -760,7 +760,7 @@ describe("remote", () => {
         const { key } = core.data[0];
         const x = create(connect(core), {
           channel: key,
-          useIndexOfChannel: true,
+          time: true,
           window: OPEN,
         });
         await settle(x);
@@ -822,7 +822,7 @@ describe("remote", () => {
         const core = createCore();
         const x = create(connect(core), {
           channel: core.data[0].key,
-          useIndexOfChannel: true,
+          time: true,
           window: staticWindow(new TimeRange(TimeStamp.MAX, TimeStamp.MAX)),
         });
         await settle(x);
@@ -835,7 +835,7 @@ describe("remote", () => {
         const end = NOW.add(TimeSpan.hours(1));
         const x = create(connect(core), {
           channel: key,
-          useIndexOfChannel: true,
+          time: true,
           window: staticWindow(new TimeRange(FROM, end)),
         });
         await settle(x);
@@ -851,7 +851,7 @@ describe("remote", () => {
 
       it("should keep its samples while those of a new window load", async () => {
         const core = createCore();
-        const props = { channel: core.data[0].key, useIndexOfChannel: true };
+        const props = { channel: core.data[0].key, time: true };
         const x = create(connect(core), props);
         await settle(x);
         expect(x.update({ ...props, window: staticWindow(SHORT) })).toBe(true);
@@ -862,7 +862,7 @@ describe("remote", () => {
 
       it("should draw the samples of its new window", async () => {
         const core = createCore();
-        const props = { channel: core.data[0].key, useIndexOfChannel: true };
+        const props = { channel: core.data[0].key, time: true };
         const x = create(connect(core), props);
         await settle(x);
         x.update({ ...props, window: staticWindow(SHORT) });
@@ -873,7 +873,7 @@ describe("remote", () => {
 
       it("should keep its samples when a live window stops", async () => {
         const core = createCore();
-        const props = { channel: core.data[0].key, useIndexOfChannel: true };
+        const props = { channel: core.data[0].key, time: true };
         const x = create(connect(core), {
           ...props,
           window: dynamicWindow(TimeSpan.minutes(1)),
@@ -925,7 +925,7 @@ describe("remote", () => {
       const span = TimeSpan.seconds(10);
       const x = create(connect(core), {
         channel: key,
-        useIndexOfChannel: true,
+        time: true,
         window: dynamicWindow(span),
       });
       await settle(x);
@@ -949,7 +949,7 @@ describe("remote", () => {
         const client = connect(core);
         const props = { channel: core.data[0].key, window: dynamicWindow(SPAN) };
         return [
-          create(client, { ...props, useIndexOfChannel: true }),
+          create(client, { ...props, time: true }),
           create(client, props),
         ];
       };
@@ -1139,7 +1139,7 @@ describe("remote", () => {
         closers.push(() => source.cleanup());
         return source;
       };
-      const x = create(indexAsX ? { channel: xChannel } : { useIndexOfChannel: true });
+      const x = create(indexAsX ? { channel: xChannel } : { time: true });
       return [x, create({})];
     };
 
