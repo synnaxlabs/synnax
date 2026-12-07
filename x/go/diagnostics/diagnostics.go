@@ -90,15 +90,23 @@ func rangeOf(ctx antlr.ParserRuleContext) protocol.Range {
 	start := ctx.GetStart()
 	stop := ctx.GetStop()
 	r := protocol.Range{Start: position(start)}
-	if stop == nil {
-		stop = start
+	switch {
+	case stop == nil:
+		r.End = tokenEnd(start)
+	case unplaced(stop):
+		r.End = r.Start
+	default:
+		r.End = tokenEnd(stop)
 	}
-	r.End = tokenEnd(stop)
 	return r
 }
 
+// unplaced reports whether t has no place in the source, such as a token that error
+// recovery makes at line 0 or column -1.
+func unplaced(t antlr.Token) bool { return t.GetLine() < 1 || t.GetColumn() < 0 }
+
 // position returns the start of t. ANTLR lines are 1-indexed, so the line drops by one.
-// A token with no place in the source, at line 0 or column -1, starts at 0.
+// An unplaced token starts at 0.
 func position(t antlr.Token) protocol.Position {
 	return protocol.Position{
 		Line:      xmath.MustNarrow[uint32](max(t.GetLine()-1, 0)),
@@ -107,10 +115,14 @@ func position(t antlr.Token) protocol.Position {
 }
 
 // tokenEnd returns the position just past t. Characters count code points to match
-// the ANTLR column of the start.
+// the ANTLR column of the start. The text of an unplaced token is a placeholder such as
+// "<EOF>", so its end is its start.
 func tokenEnd(t antlr.Token) protocol.Position {
-	text := t.GetText()
 	end := position(t)
+	if unplaced(t) {
+		return end
+	}
+	text := t.GetText()
 	if i := strings.LastIndexByte(text, '\n'); i >= 0 {
 		end.Line += xmath.MustNarrow[uint32](strings.Count(text, "\n"))
 		end.Character = 0

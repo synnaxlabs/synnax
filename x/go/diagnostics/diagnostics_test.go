@@ -661,10 +661,20 @@ var _ = Describe("Diagnostics", func() {
 			Expect(d.String()).To(Equal("1:0 error: m"))
 		})
 
-		It("Should start a token with no place in the source at 0", func() {
-			ctx := ruleCtxAt(&fakeToken{line: 0, column: -1, text: "x"}, nil)
+		It("Should give a token with no place in the source an empty range", func() {
+			ctx := ruleCtxAt(&fakeToken{line: 0, column: -1, text: "<EOF>"}, nil)
+			Expect(diagnostics.Errorf(ctx, "m").Range).To(Equal(protocol.Range{}))
+		})
+
+		It("Should end at the start when the stop has no place in the source", func() {
+			ctx := ruleCtxAt(
+				&fakeToken{line: 4, column: 2, text: "x"},
+				&fakeToken{line: 0, column: -1, text: "<missing ';'>"},
+			)
+			start := protocol.Position{Line: 3, Character: 2}
 			Expect(diagnostics.Errorf(ctx, "m").Range).To(Equal(protocol.Range{
-				End: protocol.Position{Character: 1},
+				Start: start,
+				End:   start,
 			}))
 		})
 
