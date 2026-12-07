@@ -151,6 +151,24 @@ describe("useModal", () => {
     await screen.findByText("in 90 days");
   });
 
+  it("should count the expiry from the clock that the dialog reads", async () => {
+    const client = createTestClient();
+    const { key: role } = await createEmptyRole(client);
+    const subject = await client.users.create({ name: uniqueName("user"), role });
+    const id = user.resourceID(subject.key);
+    const now = TimeStamp.now().add(TimeSpan.days(10));
+    await openModal(Credential.useModal, {
+      client,
+      params: { subject: id },
+      clock: () => now,
+    });
+    await screen.findByText("No API keys");
+    await createKey(uniqueName("key"));
+    await screen.findByText(/^syk_/);
+    const [created] = await client.auth.apiKeys.retrieve([id]);
+    expect(created.expires.equals(now.add(TimeSpan.days(90)))).toBe(true);
+  });
+
   it("should create a key with no expiry", async () => {
     const client = createTestClient();
     const { key: role } = await createEmptyRole(client);

@@ -17,7 +17,7 @@ import {
   TimeStamp,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { useNow } from "@synnaxlabs/lyra/hooks";
+import { useClock, useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
@@ -54,9 +54,10 @@ interface NameProps extends CloseProps {
 
 const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   const [name, setName] = useState("");
+  const clock = useClock();
   const [expiry, setExpiry] = useState<Expiry>(DEFAULT_EXPIRY);
   const [custom, setCustom] = useState(() =>
-    Number(TimeStamp.now().add(TimeSpan.days(90)).valueOf()),
+    Number(clock().add(TimeSpan.days(90)).valueOf()),
   );
   const query = { subject };
   const refreshKeys = Credential.APIKey.useRefresh();
@@ -76,7 +77,7 @@ const Name = ({ subject, close, onCreated }: NameProps): ReactElement => {
   const past = expiry === "custom" && !customAt.after(now);
   const handleCreate = (): void => {
     if (empty || past) return;
-    const expires = resolve(expiry, customAt, TimeStamp.now());
+    const expires = resolve(expiry, customAt, clock());
     update({ subject, name: name.trim(), expires });
   };
   return (
