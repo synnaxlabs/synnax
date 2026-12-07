@@ -258,6 +258,10 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
   it("should configure a new slave", async () => {
     const identifier = createIdentifier();
     const slave = await setup({ configured: false });
+    expect(screen.getByRole("textbox", { name: "Identifier *" })).toHaveProperty(
+      "placeholder",
+      "",
+    );
     fireEvent.change(identifierInput(), { target: { value: identifier } });
     await save();
     await waitFor(async () =>
