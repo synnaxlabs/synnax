@@ -883,6 +883,80 @@ var _ = Describe("Analyzer Integration", func() {
 			},
 		)
 
+		It("Should allow self-recursion in a for loop body", func(bCtx SpecContext) {
+			analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) i64 {
+					total i64 := 0
+					for i := range(n) {
+						total = total + a(n - 1)
+					}
+					return total
+				}
+			`, chResolver)
+		})
+
+		It(
+			"Should allow self-recursion in the right operand of and",
+			func(bCtx SpecContext) {
+				analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) bool {
+					x := n > 0 and a(n - 1)
+					return x
+				}
+			`, chResolver)
+			},
+		)
+
+		It("Should error on self-recursion in an if condition", func(bCtx SpecContext) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) i64 {
+					if a(n) > 0 {
+						return 1
+					}
+					return 0
+				}
+			`, chResolver)
+			Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+		})
+
+		It("Should error on self-recursion in a return value", func(bCtx SpecContext) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) i64 {
+					return a(n - 1) + 1
+				}
+			`, chResolver)
+			Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+		})
+
+		It(
+			"Should error on self-recursion in the left operand of or",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) bool {
+					x := a(n) or n > 0
+					return x
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should error on self-recursion in a for loop clause",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) i64 {
+					total i64 := 0
+					for i := range(a(n)) {
+						total = total + i
+					}
+					return total
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
 		It("Should allow self-recursion in else-if block", func(bCtx SpecContext) {
 			analyzeAndExpectWithResolver(bCtx, `
 				func a() {

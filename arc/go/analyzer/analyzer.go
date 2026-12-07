@@ -315,9 +315,12 @@ func blockAlwaysCalls(
 	}
 	for _, stmt := range block.AllStatement() {
 		if stmt.ReturnStatement() != nil {
-			return false
+			return containsSite(stmt, sites)
 		}
 		if ifStmt := stmt.IfStatement(); ifStmt != nil {
+			if containsSite(ifStmt.Expression(), sites) {
+				return true
+			}
 			if function.IfStmtAlwaysReturns(ifStmt) {
 				return false
 			}
@@ -329,7 +332,14 @@ func blockAlwaysCalls(
 			}
 			continue
 		}
-		if stmtContainsSite(stmt, sites) {
+		if forStmt := stmt.ForStatement(); forStmt != nil {
+			// The loop body can run zero times, so only its clause counts.
+			if containsSite(forStmt.ForClause(), sites) {
+				return true
+			}
+			continue
+		}
+		if containsSite(stmt, sites) {
 			return true
 		}
 	}
@@ -371,27 +381,36 @@ func ifSometimesReturns(ifStmt parser.IIfStatementContext) bool {
 	return false
 }
 
-// stmtContainsSite checks if any call site is a descendant of the given statement.
-func stmtContainsSite(
-	stmt parser.IStatementContext,
-	sites []antlr.ParserRuleContext,
-) bool {
+// containsSite returns true if node always evaluates at least one call site when it
+// runs. A site in a right operand of 'and' or 'or' does not count, since short-circuit
+// evaluation can skip it.
+func containsSite(node antlr.Tree, sites []antlr.ParserRuleContext) bool {
+	if node == nil {
+		return false
+	}
 	for _, site := range sites {
-		if isDescendant(site, stmt) {
+		if alwaysEvaluated(site, node) {
 			return true
 		}
 	}
 	return false
 }
 
-// isDescendant returns true if child is a descendant of ancestor in the AST. O(D).
-func isDescendant(child, ancestor antlr.Tree) bool {
-	node := child.GetParent()
+// alwaysEvaluated returns true if child is a descendant of ancestor in the AST and
+// no short-circuit operator between them can skip child. O(D).
+func alwaysEvaluated(child, ancestor antlr.Tree) bool {
+	prev, node := child, child.GetParent()
 	for node != nil {
+		switch node.(type) {
+		case parser.ILogicalOrExpressionContext, parser.ILogicalAndExpressionContext:
+			if node.GetChild(0) != prev {
+				return false
+			}
+		}
 		if node == ancestor {
 			return true
 		}
-		node = node.GetParent()
+		prev, node = node, node.GetParent()
 	}
 	return false
 }
