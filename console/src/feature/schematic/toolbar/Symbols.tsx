@@ -486,7 +486,8 @@ const GroupTab = ({ itemKey }: GroupTabProps): ReactElement | null => {
   // Static groups ship with the Console under non-UUID keys and have no server record.
   const isRemote = z.validate(group.keyZ, itemKey);
   return (
-    <Tabs.Tab itemKey={itemKey}>
+    // A click on the selected tab must reach onReselect, which clears the search.
+    <Tabs.Tab itemKey={itemKey} preventClick={false}>
       {GroupIcon != null && <GroupIcon />}
       <Text.MaybeEditable
         id={List.itemNameID(itemKey)}
