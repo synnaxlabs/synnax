@@ -35,6 +35,7 @@
 
 #include "driver/bypass/outage.h"
 #include "driver/pipeline/acquisition.h"
+#include "driver/spool/spool.h"
 
 namespace driver::bypass::pipeline {
 /// @brief an estimate of the bookkeeping bytes that one heap allocation costs.
@@ -76,12 +77,19 @@ struct Drops {
     size_t stopped = 0;
     /// @brief frames still queued when a Core error stopped the forwarder.
     size_t failed = 0;
+    /// @brief frames that the spool did not take while the Core was unreachable.
+    size_t unspooled = 0;
 
     /// @returns the frames dropped for any cause.
     [[nodiscard]] size_t total() const {
-        return this->full + this->stopped + this->failed;
+        return this->full + this->stopped + this->failed + this->unspooled;
     }
 };
+
+/// @brief starts a spool segment for the frames of one forwarder. Called from the
+/// forwarder thread.
+using OpenSegment = std::function<
+    std::pair<std::unique_ptr<spool::Writer>, x::errors::Error>()>;
 
 /// @brief configures a Forwarder.
 struct ForwarderConfig {
@@ -126,6 +134,10 @@ struct ForwarderConfig {
     /// because another writer holds its control subject, from the first refusal. Past
     /// it, the refusal stops the forwarder.
     x::telem::TimeSpan subject_wait = ::driver::pipeline::SUBJECT_WAIT;
+    /// @brief starts the spool segment of an outage. While it backs off from the Core,
+    /// and when it stops, the forwarder stores its queued frames there, so the Core
+    /// gets them later. Null drops and counts them.
+    OpenSegment open_segment;
 };
 
 /// @brief delivers a task's frames and authority changes to the Core in order, on its
@@ -133,9 +145,11 @@ struct ForwarderConfig {
 /// writer is open, as it would on a direct Core writer. It opens and reopens the Core
 /// writer after a transient Core error, also when the stream of an idle writer fails,
 /// and for up to ForwarderConfig::subject_wait while the Core refuses it for its
-/// control subject. Any other Core error stops it, drops and counts what it holds, and
-/// its next write returns that error. All methods are safe to call from one task
-/// thread.
+/// control subject. While it backs off, and when it stops, it stores what the Core did
+/// not take in a spool segment, and closes the segment before the next live writer
+/// opens, so the spooled frames come first. Any other Core error stops it, drops and
+/// counts what it holds, and its next write returns that error. All methods are safe
+/// to call from one task thread.
 class Forwarder {
     using Op = std::variant<x::telem::Frame, ::driver::pipeline::Authorities>;
 
@@ -158,6 +172,7 @@ class Forwarder {
     const std::function<void()> on_close;
     const x::breaker::Config backoff;
     const x::telem::TimeSpan subject_wait;
+    const OpenSegment open_segment;
 
     // Only the forwarder thread touches these.
     size_t failures = 0;
@@ -169,6 +184,10 @@ class Forwarder {
     /// @brief the time until which the forwarder waits for more ops after it takes a
     /// batch, so a steady stream of writes need not wake it.
     std::chrono::steady_clock::time_point linger_until;
+    /// @brief the spool segment of the current outage, from open_segment.
+    std::unique_ptr<spool::Writer> segment;
+    /// @brief the error that kept the last frame out of the spool.
+    x::errors::Error spool_err;
 
     /// @brief the entries that the forwarder thread took from the queue and sends.
     std::deque<Entry> batch;
@@ -306,6 +325,7 @@ class Forwarder {
         add(dropped.full, "the Driver's queue for the Core was full");
         add(dropped.stopped, "the task stopped before delivery to the Core");
         add(dropped.failed, "a Core error stopped delivery");
+        add(dropped.unspooled, "the Driver could not store them on disk for the Core");
         this->show("Dropped frames", description);
     }
 
@@ -429,6 +449,108 @@ class Forwarder {
         }
     }
 
+    /// @brief stores fr in the segment of the outage, and starts one when there is
+    /// none.
+    x::errors::Error store(const x::telem::Frame &fr) {
+        if (this->segment == nullptr) {
+            auto [seg, err] = this->open_segment();
+            if (err) return err;
+            this->segment = std::move(seg);
+        }
+        return this->segment->write(fr);
+    }
+
+    /// @brief stores the frames of batch in the spool, drops and counts the ones it
+    /// does not take, and keeps its authority changes for the next open.
+    void spool_batch() {
+        size_t unspooled = 0;
+        for (const auto &entry: this->batch) {
+            if (const auto *fr = std::get_if<x::telem::Frame>(&entry.op)) {
+                if (auto err = this->store(*fr)) {
+                    if (!this->spool_err)
+                        LOG(WARNING)
+                            << "[bypass.forwarder] " << this->config.subject.name
+                            << " cannot spool frames: " << err;
+                    this->spool_err = err;
+                    unspooled++;
+                }
+            } else
+                std::get<::driver::pipeline::Authorities>(entry.op).apply(this->config);
+            this->queue_bytes.fetch_sub(entry.bytes, std::memory_order_relaxed);
+            if (!this->reachable) this->budget->unstrand(entry.bytes);
+            this->budget->release(entry.bytes);
+        }
+        this->batch.clear();
+        if (unspooled == 0) return;
+        std::lock_guard lock(this->mu);
+        this->drops.unspooled += unspooled;
+        this->dropped_total = this->drops.total();
+    }
+
+    /// @brief closes the segment of the outage, so the spool can send it to the Core.
+    void end_segment() {
+        if (this->segment == nullptr) return;
+        if (const auto err = this->segment->close())
+            LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                         << " failed to close its spool segment: " << err;
+        this->segment = nullptr;
+        this->spool_err = x::errors::NIL;
+    }
+
+    /// @brief stores the queue in the spool when there is one, then drops and counts
+    /// what is left as stopped.
+    void stop_queue() {
+        if (this->open_segment) {
+            {
+                std::lock_guard lock(this->mu);
+                this->batch.swap(this->queue);
+                this->pending_bytes = 0;
+                this->urgent = false;
+            }
+            this->spool_batch();
+            this->end_segment();
+        }
+        this->drop_queue(&Drops::stopped);
+    }
+
+    /// @brief why wait_batch returned.
+    enum class Woke { TIME, STOP, RETRY };
+
+    /// @brief waits until until, a stop, a retry, or, with a spool, a batch of ops,
+    /// which it moves into batch.
+    Woke wait_batch(const std::chrono::steady_clock::time_point until) {
+        std::unique_lock lock(this->mu);
+        const bool spooled = static_cast<bool>(this->open_segment);
+        auto wake = std::min(
+            until,
+            std::chrono::steady_clock::now() + this->drop_report_interval
+        );
+        if (this->segment != nullptr)
+            wake = std::min(
+                wake,
+                std::chrono::steady_clock::now() +
+                    this->segment->sync_interval().chrono()
+            );
+        if (spooled && !this->queue.empty())
+            wake = std::min(wake, this->first_queued + this->forward_interval);
+        this->waiting = spooled;
+        this->cv.wait_until(lock, wake, [this, spooled] {
+            return this->closing || this->retrying ||
+                   (spooled &&
+                    (this->urgent || this->pending_bytes >= this->forward_size));
+        });
+        this->waiting = false;
+        if (this->closing) return Woke::STOP;
+        if (spooled) {
+            this->batch.swap(this->queue);
+            this->pending_bytes = 0;
+            this->urgent = false;
+        }
+        if (!this->retrying) return Woke::TIME;
+        this->retrying = false;
+        return Woke::RETRY;
+    }
+
     /// @brief drops every waiting frame and counts it under cause.
     void drop_queue(size_t Drops::*cause) {
         std::lock_guard lock(this->mu);
@@ -444,9 +566,10 @@ class Forwarder {
         this->budget->release(bytes);
     }
 
-    /// @brief waits out the backoff after a transient Core error, or until retry(), and
-    /// reports the queue while it waits. Returns false once close() begins, so a stop
-    /// never waits it out.
+    /// @brief waits out the backoff after a transient Core error, or until retry(),
+    /// spools the queue, and reports it while it waits. Returns false once close()
+    /// begins, so a stop never waits it out. Returns true with the queue spooled, so
+    /// the next live writer gets only newer frames.
     bool back_off(const x::errors::Error &err) {
         this->failures++;
         const auto interval = this->backoff.interval(this->failures);
@@ -454,22 +577,19 @@ class Forwarder {
                      << this->failures << " in " << interval.seconds() << " s: " << err;
         const auto until = std::chrono::steady_clock::now() + interval.chrono();
         while (true) {
-            {
-                std::unique_lock lock(this->mu);
-                const auto wake = std::min(
-                    until,
-                    std::chrono::steady_clock::now() + this->drop_report_interval
-                );
-                this->cv.wait_until(lock, wake, [this] {
-                    return this->closing || this->retrying;
-                });
-                if (this->closing) return false;
-                if (this->retrying) {
-                    this->retrying = false;
-                    return true;
+            const auto woke = this->wait_batch(until);
+            if (woke == Woke::STOP) return false;
+            this->spool_batch();
+            if (this->segment != nullptr) {
+                if (const auto sync_err = this->segment->sync_if_due();
+                    sync_err && !this->spool_err) {
+                    LOG(WARNING) << "[bypass.forwarder] " << this->config.subject.name
+                                 << " failed to sync its spool segment: " << sync_err;
+                    this->spool_err = sync_err;
                 }
             }
-            if (std::chrono::steady_clock::now() >= until) return true;
+            if (woke == Woke::RETRY || std::chrono::steady_clock::now() >= until)
+                return true;
             this->report();
         }
     }
@@ -479,7 +599,7 @@ class Forwarder {
     /// false when the forwarder must stop.
     bool wait(const x::errors::Error &err) {
         if (this->expired()) {
-            this->drop_queue(&Drops::stopped);
+            this->stop_queue();
             this->settle();
             return false;
         }
@@ -490,7 +610,7 @@ class Forwarder {
             synnax::errors::classify(err) == synnax::errors::Kind::TRANSIENT) {
             this->settle();
             if (this->back_off(err)) return true;
-            this->drop_queue(&Drops::stopped);
+            this->stop_queue();
             return false;
         }
         LOG(ERROR) << "[bypass.forwarder] " << this->config.subject.name
@@ -623,6 +743,7 @@ class Forwarder {
     void run() {
         x::thread::set_name("fwd:" + this->config.subject.name);
         x::defer::defer settle([this] {
+            this->end_segment();
             this->settle();
             this->report_closed();
             {
@@ -656,6 +777,7 @@ class Forwarder {
                 this->retrying = false;
                 this->set_reachable(true);
             }
+            this->end_segment();
             // The writer opens with the authorities sent so far, so it is current only
             // once it sends the changes queued before the open.
             size_t stale = this->queued_authorities();
@@ -698,7 +820,7 @@ class Forwarder {
             // The Core ends a writer's stream with an error unless the writer closes.
             if (!err && lost) err = synnax::framer::WRITER_CLOSED;
             if (!err) {
-                this->drop_queue(&Drops::stopped);
+                this->stop_queue();
                 return;
             }
             if (!this->wait(err)) return;
@@ -730,6 +852,7 @@ public:
         on_close(cfg.on_close),
         backoff(cfg.breaker),
         subject_wait(cfg.subject_wait),
+        open_segment(cfg.open_segment),
         open_canceler(std::move(open_canceler)) {
         this->thread = std::thread([this] { this->run(); });
     }

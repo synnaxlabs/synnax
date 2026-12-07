@@ -177,9 +177,13 @@ public:
     /// fails, the frame stays in the segment, and readers can read it.
     x::errors::Error write(const x::telem::Frame &frame);
 
-    /// @brief syncs the segment when a sync is due. Call it when no frames come, so the
-    /// last frames reach the disk in one second.
+    /// @brief syncs the segment when a sync is due. Call it at least once per
+    /// sync_interval() when no frames come, so the last frames reach the disk in time.
     x::errors::Error sync_if_due();
+
+    /// @returns the longest time between a write and the sync after it,
+    /// Config::sync_interval.
+    [[nodiscard]] x::telem::TimeSpan sync_interval() const;
 
     /// @brief ends the segment with a close record, then syncs and closes it, so
     /// readers can open it. Readers then treat any damage in the segment as CORRUPT.

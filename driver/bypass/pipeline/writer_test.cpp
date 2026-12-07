@@ -9,6 +9,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <filesystem>
 #include <thread>
 
 #include "gtest/gtest.h"
@@ -18,6 +19,7 @@
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
 #include "driver/bypass/pipeline/writer.h"
 #include "driver/pipeline/acquisition.h"
@@ -1362,5 +1364,65 @@ TEST(WriterTest, ReopensAtOnceOnReconnect) {
     ASSERT_EVENTUALLY_EQ(mock_factory->writes->size(), 1);
     ASSERT_EQ(mock_factory->writer_opens.load(), 2);
     ASSERT_NIL(writer->close());
+}
+
+/// @brief it should spool the frames of an outage under a header with the channels of
+/// the writer, and an index of 0 for an index that the writer does not hold.
+TEST(WriterTest, SpoolsWithTheChannelsOfTheWriter) {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("writer_test_" + x::uuid::create().to_string());
+    x::defer::defer remove([&] { std::filesystem::remove_all(dir); });
+    const std::shared_ptr spool = ASSERT_NIL_P(spool::Spool::open({.dir = dir}));
+    const auto cluster = x::uuid::create();
+    const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>{freighter::UNREACHABLE}
+    );
+    WriterFactory factory(
+        server,
+        std::make_shared<Bus>(),
+        std::make_shared<control::States>(),
+        7,
+        [](const std::vector<synnax::channel::Key> &,
+           const std::shared_ptr<freighter::Canceler> &) {
+            return std::pair{
+                std::vector<synnax::channel::Channel>{
+                    {.key = 1, .data_type = x::telem::TIMESTAMP_T, .is_index = true},
+                    {.key = 2, .data_type = x::telem::FLOAT32_T, .index = 1},
+                    {.key = 3, .data_type = x::telem::FLOAT64_T, .index = 99},
+                },
+                x::errors::NIL,
+            };
+        },
+        {.breaker = {.base_interval = x::telem::HOUR}},
+        {.spool = spool, .header = {.cluster = cluster, .rack = 7}}
+    );
+    auto writer = ASSERT_NIL_P(factory.open_writer(
+        {.channels = {1, 2, 3}, .subject = {.name = "task"}},
+        nullptr
+    ));
+    x::telem::Frame fr;
+    fr.emplace(1, x::telem::Series(x::telem::TimeStamp(10)));
+    fr.emplace(2, x::telem::Series(1.5f));
+    fr.emplace(3, x::telem::Series(2.5));
+    ASSERT_NIL(writer->write(fr));
+    ASSERT_NIL(writer->close());
+    const auto keys = spool->segments();
+    ASSERT_EQ(keys.size(), 1);
+    const auto reader = ASSERT_NIL_P(spool->open_reader(keys[0]));
+    EXPECT_EQ(reader->header.cluster, cluster);
+    EXPECT_EQ(reader->header.rack, 7);
+    EXPECT_EQ(reader->header.subject.name, "task");
+    EXPECT_EQ(reader->header.subject.group, 7);
+    EXPECT_EQ(reader->header.channels, (std::vector<std::uint32_t>{1, 2, 3}));
+    EXPECT_EQ(reader->header.indexes, (std::vector<std::uint32_t>{1, 1, 0}));
+    EXPECT_EQ(
+        reader->header.data_types,
+        (std::vector{x::telem::TIMESTAMP_T, x::telem::FLOAT32_T, x::telem::FLOAT64_T})
+    );
+    const auto read = ASSERT_NIL_P(reader->read());
+    ASSERT_TRUE(read.has_value());
+    EXPECT_EQ(read.value().at<float>(2, 0), 1.5f);
+    EXPECT_EQ(read.value().at<double>(3, 0), 2.5);
 }
 }
