@@ -30,6 +30,7 @@ class TaskTargets:
         self._channels: dict[sy.channel.Key, sy.channel.Key] = {}
         self._devices: dict[sy.device.Key, sy.device.Key] = {}
         self._slaves: dict[UUID, UUID] = {}
+        self._ports: dict[UUID, UUID] = {}
         self._master: UUID | None = None
 
     def attach(self, config: BaseModel) -> None:
@@ -50,7 +51,10 @@ class TaskTargets:
             elif name == "device" and isinstance(value, str):
                 setattr(config, name, self._device(value))
             elif name == "device" and isinstance(value, UUID):
-                setattr(config, name, self._slave(value))
+                if isinstance(config, (sy.serial.ReadConfig, sy.serial.WriteConfig)):
+                    setattr(config, name, self._port(value))
+                else:
+                    setattr(config, name, self._slave(value))
             elif name == "status" and isinstance(value, str):
                 self._status(value)
 
@@ -75,9 +79,22 @@ class TaskTargets:
             ).key
         return self._devices[key]
 
+    def _port(self, key: UUID) -> UUID:
+        """Returns a new serial port for key."""
+        if key not in self._ports:
+            self._ports[key] = self._client.serial.ports.create(
+                sy.serial.port.Port(
+                    rack=self.rack,
+                    name=random_name(),
+                    path="/dev/ttyUSB0",
+                    line=sy.serial.port.Line(),
+                )
+            ).key
+        return self._ports[key]
+
     def _slave(self, key: UUID) -> UUID:
-        """Returns a new EtherCAT slave for key. Only EtherCAT configs hold a UUID
-        device."""
+        """Returns a new EtherCAT slave for key. Of the other configs, only EtherCAT
+        configs hold a UUID device."""
         if self._master is None:
             self._master = self._client.ethercat.masters.create(
                 sy.ethercat.master.Master(
