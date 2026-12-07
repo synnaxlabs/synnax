@@ -133,8 +133,6 @@ class DisconnectModbus(DisconnectTask[sy.modbus.ReadTask], ModbusReadMixed):
     Modbus TCP disconnect/reconnect test.
     """
 
-    REFUSAL = "references it"
-
     def device_key(self) -> str:
         return str(self.client.modbus.servers.retrieve(name=self.device_name).key)
 
