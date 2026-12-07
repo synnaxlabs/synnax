@@ -104,10 +104,10 @@ var _ = Describe("Context", func() {
 				) (*symbol.Symbol, error) {
 					return ctx.ResolveName(parser.Name{Head: "pt"})
 				}),
-				Entry("ResolveQualified", func(
+				Entry("ResolveCallee", func(
 					ctx analyzerContext.Context[*testutil.MockAST],
 				) (*symbol.Symbol, error) {
-					return ctx.ResolveQualified("pt", "")
+					return ctx.ResolveCallee("pt", "")
 				}),
 			}
 
