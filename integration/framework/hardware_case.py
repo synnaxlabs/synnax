@@ -12,10 +12,44 @@
 Designed for multiple inheritance with TestCase subclasses.
 """
 
-from typing import Unpack
+from collections.abc import Sequence
+from typing import Any, Protocol, Unpack
 
 import synnax as sy
 from framework.test_case import Config, TestCase
+
+
+class _Keyed(Protocol):
+    @property
+    def key(self) -> Any: ...
+
+
+class _RackRecords(Protocol):
+    """The client of a type of record that links to a rack."""
+
+    def retrieve(self, *, rack: int) -> Sequence[_Keyed]: ...
+
+    def delete(self, keys: list[Any]) -> None: ...
+
+
+def _rack_records(client: sy.Synnax) -> list[_RackRecords]:
+    """Returns the client of each type of record that stops the delete of its rack. A
+    master deletes its slaves and a chassis its NI devices, so each comes first."""
+    return [
+        client.devices,
+        client.ethercat.masters,
+        client.ethercat.slaves,
+        client.http.servers,
+        client.labjack.devices,
+        client.modbus.servers,
+        client.ni.chassis,
+        client.ni.devices,
+        client.opcua.servers,
+        client.serial.ports,
+        client.sift.environments,
+        client.tcp.servers,
+        client.udp.sockets,
+    ]
 
 
 class HardwareCase(TestCase):
@@ -78,17 +112,14 @@ class HardwareCase(TestCase):
         self._test_icd_keys.extend(i.key for i in icds)
 
     def delete_racks(self, keys: list[int]) -> None:
-        """Deletes the racks with the tasks, devices, NI devices, and NI chassis on
-        them. The Core refuses to delete a rack while any of them is attached."""
+        """Deletes the racks with the tasks and the hardware records on them. The Core
+        refuses to delete a rack while a task or hardware record links to it."""
         for key in keys:
             if tasks := self.client.tasks.list(rack=key):
                 self.client.tasks.delete([t.key for t in tasks])
-            if devices := self.client.devices.retrieve(rack=key):
-                self.client.devices.delete([d.key for d in devices])
-            if ni_devices := self.client.ni.devices.retrieve(rack=key):
-                self.client.ni.devices.delete([d.key for d in ni_devices])
-            if chassis := self.client.ni.chassis.retrieve(rack=key):
-                self.client.ni.chassis.delete([c.key for c in chassis])
+            for records in _rack_records(self.client):
+                if found := records.retrieve(rack=key):
+                    records.delete([r.key for r in found])
         self.client.racks.delete(keys)
 
     def teardown(self) -> None:
