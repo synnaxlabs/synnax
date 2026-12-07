@@ -2157,21 +2157,21 @@ var _ = Describe("Iterator Behavior", Ordered, func() {
 					//
 					// idx [1, 2, 3, 4]
 					//
-					// this domain will have alignment (0d0p - 0d3p). Now, if you write
-					// another domain to the index
+					// this domain has alignment (0d0p - 0d3p). Write another domain to
+					// the
+					// index:
 					//
 					// idx [1, 2, 3, 4] [5, 6, 7, 8]
 					//
-					// the new domain will have alignment (1d0p - 1d3p). Then, we write
-					// to a data channel aligned at the second domain
+					// the new domain has alignment (1d0p - 1d3p). Then write to a data
+					// channel aligned at the second domain:
 					//
 					// idx  [1, 2, 3, 4] [5, 6, 7, 8]
 					// data              [8, 9, 10, 11]
 					//
-					// the data domain will have alignment (0d0p - 0d3p), but it
-					// actually aligns with the index domain at (1d0p - 1d3p). This spec
-					// tests a fix made to ensure that the data domain has the alignment
-					// (1d0p - 1d3p)
+					// The data domain is the first domain of its channel, but it must
+					// have the alignment of the index domain, (1d0p - 1d3p), not (0d0p
+					// - 0d3p).
 					It(
 						"Should correctly define the alignment of a series when a domain has already been written to the index channel",
 						func(ctx SpecContext) {
