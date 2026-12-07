@@ -15,6 +15,8 @@ import pytest
 from pydantic import ValidationError
 
 import synnax as sy
+from tests.bus import create_write_target
+from tests.task_targets import TaskTargets
 from x import payload
 from x.payload import Float, Integer, Unsigned
 from x.testutil import assert_eventually
@@ -544,6 +546,21 @@ class TestICD:
             assert ic.key in [r.key for r in results]
 
         assert_eventually(check)
+
+    def test_retrieve_unused(self, client: sy.Synnax) -> None:
+        """Should retrieve empty uses for an ICD that no task uses."""
+        ic = client.icds.create(create_icd())
+        assert client.icds.retrieve(key=ic.key, include_uses=True).uses == []
+        assert client.icds.retrieve(key=ic.key).uses is None
+
+    def test_retrieve_uses(self, client: sy.Synnax, task_targets: TaskTargets) -> None:
+        """Should retrieve the tasks that use an ICD."""
+        target = create_write_target(client)
+        task = sy.tcp.WriteTask(name="Write", device="some-server", targets=[target])
+        task_targets.attach(task.config)
+        client.tasks.configure(task)
+        res = client.icds.retrieve(keys=[target.icd], include_uses=True)
+        assert [ic.uses for ic in res] == [[sy.task.resource_id(task.key)]]
 
     def test_rename(self, client: sy.Synnax) -> None:
         """Should rename an ICD."""

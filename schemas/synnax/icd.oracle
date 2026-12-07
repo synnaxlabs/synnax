@@ -9,6 +9,7 @@
 
 import "schemas/synnax/channel"
 import "schemas/synnax/enumeration"
+import "schemas/synnax/resource"
 import "schemas/x/filter"
 import "schemas/x/json"
 import "schemas/x/patch"
@@ -605,7 +606,7 @@ ICD struct {
         @doc value "is the unique identifier for the ICD."
         @key
     }
-    name     string    {
+    name     string         {
         @doc value    "is a human-readable name for the ICD."
         @index sorted
         @search
@@ -613,11 +614,20 @@ ICD struct {
     messages Message[] = [] {
         @doc value "are the messages the ICD holds."
     }
-    framing  Framing?  {
+    framing  Framing?       {
         @doc value """
             is how a byte stream splits into the ICD's messages, or absent when each
             message arrives whole.
         """
+    }
+    uses     resource.ID[]? {
+        @doc value     """
+            are the tasks that use the ICD and that the caller can read, filled only
+            when a retrieve request asks for them.
+        """
+        @go marshal    omit
+        @include
+        @validate skip
     }
 
     action Create {

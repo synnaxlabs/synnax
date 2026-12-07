@@ -299,7 +299,8 @@ func OrdersFromPB(pbs []*Order) ([]icd.Order, error) {
 // RetrieveRequestToPB converts RetrieveRequest to RetrieveRequest.
 func RetrieveRequestToPB(r icd.RetrieveRequest) (*RetrieveRequest, error) {
 	pb := &RetrieveRequest{
-		SearchTerm: r.SearchTerm,
+		SearchTerm:  r.SearchTerm,
+		IncludeUses: r.IncludeUses,
 	}
 	if r.Where != nil {
 		var err error
@@ -339,6 +340,7 @@ func RetrieveRequestFromPB(pb *RetrieveRequest) (icd.RetrieveRequest, error) {
 	}
 	defaults.Prefill(&r)
 	r.SearchTerm = pb.SearchTerm
+	r.IncludeUses = pb.IncludeUses
 	if pb.Where != nil {
 		val, err := icdpb.WhereFromPB(pb.Where)
 		if err != nil {
