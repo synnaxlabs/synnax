@@ -22,23 +22,37 @@ def _echo(conn: socket.socket) -> None:
             conn.sendall(data)
 
 
-def _serve(listener: socket.socket) -> None:
-    while True:
-        try:
-            conn, _ = listener.accept()
-        except OSError:
-            return
-        threading.Thread(target=_echo, args=(conn,), daemon=True).start()
+class Target:
+    """An echo server that keeps each connection it accepts."""
+
+    def __init__(self) -> None:
+        self.listener = socket.create_server(("127.0.0.1", 0))
+        self.port = int(self.listener.getsockname()[1])
+        self.conns: list[socket.socket] = []
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self) -> None:
+        while True:
+            try:
+                conn, _ = self.listener.accept()
+            except OSError:
+                return
+            self.conns.append(conn)
+            threading.Thread(target=_echo, args=(conn,), daemon=True).start()
 
 
 @pytest.fixture
-def proxy() -> Iterator[SeverableProxy]:
-    listener = socket.create_server(("127.0.0.1", 0))
-    threading.Thread(target=_serve, args=(listener,), daemon=True).start()
-    p = SeverableProxy(target_host="127.0.0.1", target_port=listener.getsockname()[1])
+def target() -> Iterator[Target]:
+    t = Target()
+    yield t
+    t.listener.close()
+
+
+@pytest.fixture
+def proxy(target: Target) -> Iterator[SeverableProxy]:
+    p = SeverableProxy(target_host="127.0.0.1", target_port=target.port)
     yield p
     p.close()
-    listener.close()
 
 
 def _connect(proxy: SeverableProxy) -> socket.socket:
@@ -79,3 +93,64 @@ class TestSeverableProxy:
         assert proxy.port == port
         with _connect(proxy) as conn:
             assert _round_trip(conn, b"ping") == b"ping"
+
+    def test_should_hold_bytes_until_resumed_when_stalled(
+        self, proxy: SeverableProxy
+    ) -> None:
+        with _connect(proxy) as conn:
+            assert _round_trip(conn, b"ping") == b"ping"
+            proxy.stall()
+            conn.sendall(b"held")
+            _expect_silent(conn)
+            proxy.resume()
+            assert conn.recv(1024) == b"held"
+
+    def test_should_accept_but_not_connect_new_links_when_stalled(
+        self, proxy: SeverableProxy, target: Target
+    ) -> None:
+        proxy.stall()
+        with _connect(proxy) as conn:
+            conn.sendall(b"held")
+            _expect_silent(conn)
+            assert target.conns == []
+            proxy.resume()
+            assert conn.recv(1024) == b"held"
+        assert len(target.conns) == 1
+
+    def test_should_pass_no_close_through_when_stalled(
+        self, proxy: SeverableProxy, target: Target
+    ) -> None:
+        with _connect(proxy) as conn:
+            assert _round_trip(conn, b"ping") == b"ping"
+            proxy.stall()
+            target.conns[0].shutdown(socket.SHUT_RDWR)
+            _expect_silent(conn)
+            proxy.resume()
+            try:
+                assert conn.recv(1024) == b""
+            except ConnectionResetError:
+                pass
+
+    def test_should_end_a_stall_when_severed(self, proxy: SeverableProxy) -> None:
+        proxy.stall()
+        proxy.sever()
+        proxy.restore()
+        with _connect(proxy) as conn:
+            assert _round_trip(conn, b"ping") == b"ping"
+
+    def test_should_listen_on_the_listen_host(self, target: Target) -> None:
+        proxy = SeverableProxy(
+            target_host="127.0.0.1", target_port=target.port, listen_host="0.0.0.0"
+        )
+        try:
+            with _connect(proxy) as conn:
+                assert _round_trip(conn, b"ping") == b"ping"
+        finally:
+            proxy.close()
+
+
+def _expect_silent(conn: socket.socket) -> None:
+    conn.settimeout(0.3)
+    with pytest.raises(TimeoutError):
+        conn.recv(1024)
+    conn.settimeout(5)
