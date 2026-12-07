@@ -55,8 +55,8 @@ func listsOf(ctx context.Context, n testutil.Node, key arc.Key) [2][]channel.Key
 	return [2][]channel.Key{a.Base().Reads, a.Base().Writes}
 }
 
-// applyTo applies acts to the stored calculation that writes the channel with key.
-func applyTo(
+// apply applies acts to the stored calculation that writes the channel with key.
+func apply(
 	ctx context.Context,
 	n testutil.Node,
 	l *service.Layer,
@@ -66,7 +66,7 @@ func applyTo(
 	GinkgoHelper()
 	c := calculationOf(ctx, n, l.Calculation, key)
 	return n.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		_, _, err := l.Calculation.NewWriter(tx).ApplyTo(ctx, c, acts...)
+		_, err := l.Calculation.NewWriter(tx).Apply(ctx, c.Key, acts...)
 		return err
 	})
 }
@@ -227,7 +227,7 @@ var _ = Describe("Path upgrade", func() {
 
 			DescribeTable("Should refuse an edit that leaves the name bare",
 				func(ctx SpecContext, act calculation.Action) {
-					Expect(applyTo(ctx, n, l, stored[2].Key(), act)).To(MatchError(
+					Expect(apply(ctx, n, l, stored[2].Key(), act)).To(MatchError(
 						ContainSubstring(`"pt" reads channel "Stand A.pt"`),
 					))
 					Expect(calculationOf(ctx, n, l.Calculation, stored[2].Key()).Reads).
@@ -293,7 +293,7 @@ var _ = Describe("Path upgrade", func() {
 
 			It("Should take an edit that writes the path, and read the channel by its "+
 				"path", func(ctx SpecContext) {
-				Expect(applyTo(
+				Expect(apply(
 					ctx,
 					n,
 					l,
