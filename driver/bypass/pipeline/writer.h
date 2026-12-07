@@ -9,12 +9,15 @@
 
 #pragma once
 
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <utility>
 #include <vector>
 
 #include "absl/log/log.h"
+
+#include "client/cpp/errors/errors.h"
 
 #include "driver/bypass/bypass.h"
 #include "driver/bypass/pipeline/forwarder.h"
@@ -35,19 +38,24 @@ class Writer final : public ::driver::pipeline::Writer {
     /// @brief publishes to the bus. It owns the bus, since a held frame publishes after
     /// write returns.
     control::Publish publish;
+    std::shared_ptr<std::atomic<size_t>> carried_drops;
 
 public:
+    /// @param carried_drops receives the drop count on close when the acquisition
+    /// pipeline reopens after the close error, and 0 otherwise. May be null.
     Writer(
         std::unique_ptr<Forwarder> forwarder,
         std::shared_ptr<Bus> bus,
         std::shared_ptr<control::States> states,
-        synnax::framer::WriterConfig cfg
+        synnax::framer::WriterConfig cfg,
+        std::shared_ptr<std::atomic<size_t>> carried_drops = nullptr
     ):
         forwarder(std::move(forwarder)),
         bus(std::move(bus)),
         states(std::move(states)),
         cfg(std::move(cfg)),
-        publish([bus = this->bus](const x::telem::Frame &f) { bus->publish(f); }) {}
+        publish([bus = this->bus](const x::telem::Frame &f) { bus->publish(f); }),
+        carried_drops(std::move(carried_drops)) {}
 
     /// @brief publishes fr to the bus and queues it for the Core.
     /// @returns the Core error that stopped delivery, if any.
@@ -75,7 +83,16 @@ public:
         return this->forwarder->set_authority(authorities);
     }
 
-    [[nodiscard]] x::errors::Error close() override { return this->forwarder->close(); }
+    [[nodiscard]] x::errors::Error close() override {
+        auto err = this->forwarder->close();
+        if (this->carried_drops != nullptr)
+            this->carried_drops->store(
+                synnax::errors::is_temporarily_unavailable(err)
+                    ? this->forwarder->dropped()
+                    : 0
+            );
+        return err;
+    }
 };
 
 /// @brief returns the channels with the given keys. The canceler ends a retrieve that
@@ -99,6 +116,9 @@ class WriterFactory final : public ::driver::pipeline::WriterFactory {
     std::uint32_t group;
     RetrieveChannels retrieve_channels;
     ForwarderConfig forwarder;
+    /// @brief the drop count that a reopened writer of the same run starts from.
+    std::shared_ptr<std::atomic<size_t>>
+        carried_drops = std::make_shared<std::atomic<size_t>>(0);
 
 public:
     WriterFactory(
@@ -126,12 +146,14 @@ public:
         auto [channels, retrieve_err] = this->retrieve_channels(cfg.channels, canceler);
         if (retrieve_err) return {nullptr, retrieve_err};
         this->bus->register_channels(channels);
-        auto forwarder = std::make_unique<Forwarder>(
-            this->server,
-            cfg,
-            this->forwarder
-        );
-        if (auto err = forwarder->opened()) return {nullptr, err};
+        auto forwarder_cfg = this->forwarder;
+        forwarder_cfg.dropped = this->carried_drops->load();
+        auto forwarder = std::make_unique<Forwarder>(this->server, cfg, forwarder_cfg);
+        if (auto err = forwarder->opened()) {
+            if (!synnax::errors::is_temporarily_unavailable(err))
+                this->carried_drops->store(0);
+            return {nullptr, err};
+        }
         // The Core gives control at open, before its control update reaches the mirror.
         for (size_t i = 0; i < cfg.channels.size(); i++) {
             auto auth = x::control::AUTHORITY_ABSOLUTE;
@@ -146,7 +168,8 @@ public:
                 std::move(forwarder),
                 this->bus,
                 this->states,
-                cfg
+                cfg,
+                this->carried_drops
             ),
             x::errors::NIL,
         };
