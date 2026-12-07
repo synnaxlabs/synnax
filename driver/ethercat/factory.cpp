@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
@@ -23,6 +24,7 @@
 #include "driver/ethercat/ethercat.h"
 #include "driver/ethercat/read_task.h"
 #include "driver/ethercat/scan_task.h"
+#include "driver/ethercat/slaves.h"
 #include "driver/ethercat/soem/filter.h"
 #include "driver/ethercat/soem/master.h"
 #include "driver/ethercat/write_task.h"
@@ -76,58 +78,46 @@ std::unique_ptr<master::Manager> default_manager() {
     return std::make_unique<soem::Manager>();
 }
 
-/// @brief returns the settings saved for the slaves on the network. Its errors call the
-/// network name.
-/// @returns errors::SLAVE_CONFIG_ERROR when a slave on the network has invalid
-/// properties, since the bus starts every slave on it.
+/// @brief returns the settings saved for the slaves on the bus of the master of rack
+/// on network. Its errors call the network name.
 std::pair<std::vector<engine::SavedSlave>, x::errors::Error> slave_configs(
     const std::shared_ptr<synnax::Synnax> &client,
     const synnax::rack::Key rack,
     const std::string &network,
     const std::string &name
 ) {
-    auto [devices, dev_err] = client->devices.retrieve(
-        synnax::device::Where{
-            .make = DEVICE_MAKE,
-            .model = SLAVE_DEVICE_MODEL,
-            .rack = rack,
-        }
+    const auto read_err = [&name](const x::errors::Error &err) {
+        return x::errors::Error(
+            err,
+            "The Driver could not read the module settings for " + name +
+                " from the Core: " + err.data()
+        );
+    };
+    auto [masters, m_err] = client->ethercat.masters.retrieve(
+        synnax::ethercat::master::Where{.interface = network, .rack = rack}
     );
-    if (dev_err)
-        return {
-            {},
-            x::errors::Error(
-                dev_err,
-                "The Driver could not read the module settings for " + name +
-                    " from the Core: " + dev_err.data()
-            )
-        };
+    if (m_err) return {{}, read_err(m_err)};
+    if (masters.empty()) return {{}, x::errors::NIL};
+    auto [slaves, s_err] = client->ethercat.slaves.retrieve(
+        synnax::ethercat::slave::Where{.master = masters.front().key}
+    );
+    if (s_err) return {{}, read_err(s_err)};
+    const auto &order = masters.front().slaves;
     std::vector<engine::SavedSlave> saved;
-    for (const auto &dev: devices) {
-        auto parser = x::json::Parser(dev.properties);
-        const auto props = slave::Properties::parse(parser);
-        if (props.network != network) continue;
-        if (parser.error())
-            return {
-                {},
-                x::errors::Error(
-                    errors::SLAVE_CONFIG_ERROR,
-                    dev.name + " has invalid properties. Every module on " + name +
-                        " starts with the bus, so fix them before you start the "
-                        "task.\n" +
-                        common::config_err_description(parser.error())
-                )
-            };
+    for (const auto &s: slaves) {
+        const auto at = std::ranges::find(order, s.key);
+        // A slave that its master does not list is off the bus.
+        if (at == order.end()) continue;
         saved.push_back({
             .identity =
                 {
-                    .position = props.position,
-                    .vendor_id = props.vendor_id,
-                    .product_code = props.product_code,
-                    .serial = props.serial,
-                    .name = dev.name,
+                    .position = static_cast<uint16_t>(at - order.begin() + 1),
+                    .vendor_id = s.vendor_id,
+                    .product_code = s.product_code,
+                    .serial = s.serial,
+                    .name = s.name,
                 },
-            .config = props.config,
+            .config = config(s),
         });
     }
     return {std::move(saved), x::errors::NIL};

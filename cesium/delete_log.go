@@ -26,13 +26,18 @@ import (
 
 // deleteLog deletes keys as Delete does on the pointer log layout. It logs a delete
 // intent for each key in one entry, and returns once the entry is durable. Run then
-// removes their files. The caller holds db.mu.
+// removes their files. A key that already has a live intent gets no new intent, and Run
+// tries its removal again. The caller holds db.mu.
 func (db *DB) deleteLog(keys []ChannelKey) error {
-	keys = lo.Filter(lo.Uniq(keys), func(key ChannelKey, _ int) bool {
+	asked := lo.Uniq(keys)
+	keys = lo.Filter(asked, func(key ChannelKey, _ int) bool {
 		_, ok := db.mu.channels[key]
 		return ok || db.mu.skippedDirs.Contains(key) || db.mu.torn.Contains(key)
 	})
 	if len(keys) == 0 {
+		if slices.ContainsFunc(asked, db.mu.deleting.Contains) {
+			db.engine.askDelete()
+		}
 		return nil
 	}
 	var entry log.Entry
@@ -97,9 +102,10 @@ func (db *DB) removeDeleted(ctx context.Context) {
 
 // removeKey removes the files of the deleted key, and reports whether its Drop is
 // durable. A failure goes to the error handler, and a stop of Run to the Debug log. A
-// key whose removal fails before its Drop keeps its intent, and the next Open finishes
-// it. A key whose directory a failed or stopped removal leaves after the Drop is torn,
-// so a Delete of the key removes the directory, as after the next Open.
+// key whose removal fails before its Drop keeps its intent, so a Delete of the key, a
+// later pass, or the next Open finishes it. A key whose directory a failed or stopped
+// removal leaves after the Drop is torn, so a Delete of the key removes the directory,
+// as after the next Open.
 func (db *DB) removeKey(ctx context.Context, key ChannelKey) (dropped bool) {
 	sequence, err := db.dropKey(key)
 	if dropped = err == nil; dropped {

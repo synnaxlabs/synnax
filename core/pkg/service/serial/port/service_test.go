@@ -11,10 +11,12 @@ package port_test
 
 import (
 	"context"
+	"strings"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -259,5 +261,70 @@ var _ = Describe("Service", func() {
 				Key:  "not-a-uuid",
 			}})).Error().To(MatchError(validate.ErrValidation))
 		})
+	})
+
+	Describe("OrderBy", func() {
+		var (
+			breaker port.Port
+			prefix  string
+		)
+		BeforeEach(func(ctx SpecContext) {
+			prefix = uuid.New().String()
+			var created []port.Key
+			// A sorted walk reads committed entries, so the ports commit. The spec's
+			// transaction holds the write lock, so it closes first.
+			Expect(tx.Close()).To(Succeed())
+			Expect(env.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				for _, name := range []string{"Valve", "amber", "Breaker"} {
+					p := newPort()
+					p.Name = prefix + name
+					if err := svc.NewWriter(tx).Create(ctx, &p); err != nil {
+						return err
+					}
+					created = append(created, p.Key)
+					breaker = p
+				}
+				return nil
+			})).To(Succeed())
+			DeferCleanup(func(ctx SpecContext) {
+				Expect(env.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).Delete(ctx, created...)
+				})).To(Succeed())
+			})
+		})
+		names := func(ctx context.Context, o port.Order) []string {
+			GinkgoHelper()
+			var res []port.Port
+			Expect(svc.NewRetrieve().OrderBy(o).Entries(&res).Exec(ctx, env.DB)).
+				To(Succeed())
+			return lo.FilterMap(res, func(p port.Port, _ int) (string, bool) {
+				return strings.CutPrefix(p.Name, prefix)
+			})
+		}
+		DescribeTable(
+			"Should walk the ports by name, ignoring case",
+			func(ctx SpecContext, dir gorp.Direction, expected []string) {
+				Expect(names(ctx, port.OrderByName(dir))).To(Equal(expected))
+			},
+			Entry(
+				"ascending",
+				gorp.DirectionAsc,
+				[]string{"amber", "Breaker", "Valve"},
+			),
+			Entry(
+				"descending",
+				gorp.DirectionDesc,
+				[]string{"Valve", "Breaker", "amber"},
+			),
+		)
+		DescribeTable(
+			"Should start strictly past the name and key",
+			func(ctx SpecContext, dir gorp.Direction, expected []string) {
+				o := port.OrderByNameAfter(dir, breaker.Name, breaker.Key)
+				Expect(names(ctx, o)).To(Equal(expected))
+			},
+			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
+			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+		)
 	})
 })

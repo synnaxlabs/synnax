@@ -119,7 +119,7 @@ var completions = []completionInfo{
 		Category: categoryType,
 	},
 	{
-		Label:    "string",
+		Label:    parser.LiteralSTR,
 		Detail:   "String type",
 		Doc:      "Immutable UTF-8 string",
 		Kind:     protocol.CompletionItemKindClass,
@@ -143,12 +143,6 @@ var completions = []completionInfo{
 		Detail:   "Boolean false",
 		Kind:     protocol.CompletionItemKindConstant,
 		Category: categoryValue,
-	},
-	{
-		Label:    "timestamp",
-		Detail:   "Timestamp type",
-		Kind:     protocol.CompletionItemKindClass,
-		Category: categoryType,
 	},
 	{
 		Label:    parser.LiteralSERIES,
@@ -1105,13 +1099,15 @@ func (s *Server) resolveFunctionType(
 	root *symbol.Symbol,
 ) (types.Type, bool) {
 	if doc.IR.Symbols != nil {
-		sym, err := doc.IR.Symbols.Resolve(ctx, name, symbol.WithoutUsageTracking)
+		sym, err := doc.IR.Symbols.ResolveCallee(
+			ctx, name, "", symbol.WithoutUsageTracking,
+		)
 		if err == nil && sym.Type.Kind == types.KindFunction {
 			return sym.Type, true
 		}
 	}
 	if root != nil {
-		sym, err := root.Resolve(ctx, name, symbol.WithoutUsageTracking)
+		sym, err := root.ResolveCallee(ctx, name, "", symbol.WithoutUsageTracking)
 		if err == nil && sym.Type.Kind == types.KindFunction {
 			return sym.Type, true
 		}

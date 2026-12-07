@@ -35,12 +35,15 @@ export const typedSiftEnvironments = false;
 // Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes HTTP
 // servers in their typed table. Turns on when the Driver reads them.
 export const typedHTTPServers = false;
-// Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads EtherCAT masters and
-// slaves from their typed tables. Turns on when the Driver writes them.
-export const typedEtherCATDevices = false;
 // Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads LabJack devices
 // from their typed table. Turns on when the Console switches LabJack over.
 export const typedLabJackDevices = false;
 // Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes Modbus
 // servers in their typed table. Turns on when the Driver reads them.
 export const typedModbusServers = false;
+// Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes TCP
+// servers in their typed table. Turns on when the Driver reads them.
+export const typedTCPServers = false;
+// Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes serial
+// ports in their typed table. Turns on when the Driver reads them.
+export const typedSerialPorts = false;

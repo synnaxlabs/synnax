@@ -55,25 +55,25 @@ class Size(int):
     @property
     def mb(self) -> float:
         """:returns: The decimal number of megabytes in the Size, including
-        fractional gigabytes"""
+        fractional megabytes"""
         return float(self / Size.MB)
 
     @property
     def mb_int(self) -> int:
         """:returns: The integer number of megabytes in the Size, NOT including
-        fractional gigabytes"""
+        fractional megabytes"""
         return int(self / Size.MB)
 
     @property
     def kb(self) -> float:
         """:returns: The decimal number of kilobytes in the Size, including
-        fractional gigabytes"""
+        fractional kilobytes"""
         return float(self / Size.KB)
 
     @property
     def kb_int(self) -> int:
         """:returns: The integer number of kilobytes in the Size, NOT including
-        fractional gigabytes"""
+        fractional kilobytes"""
         return int(self / Size.KB)
 
     @property
@@ -82,15 +82,15 @@ class Size(int):
         return int(self)
 
     def trunc(self, size: CrudeSize) -> Size:
-        """Truncates the Size to th nearest integer of hte given size.
+        """Truncates the Size to an integer multiple of the given size, toward zero.
 
         For example,
 
-        (Size.GIGABYTE + Size.MEGABYTE).trunc(Size.GIGABYTE)
+        (Size.GB + Size.MB).trunc(Size.GB)
 
         would return
 
-        Size.GIGABYTE
+        Size.GB
 
         :param size: The Size to truncate by.
         """

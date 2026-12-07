@@ -16,9 +16,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiserver "github.com/synnaxlabs/synnax/pkg/api/opcua/server"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
@@ -58,12 +58,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Server: svc.OPCUA.Servers,
 		Status: svc.Status,
 	}))
-	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: svc.TaskHolders,
-		DB:      node.DB,
-		RBAC:    svc.RBAC,
-		Held:    apiauth.HeldTables(),
-	}))
+	binder := apitestutil.NewBinder(node.DB, svc)
 	create = bind.Write(binder, apiSvc.Create)
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)

@@ -21,7 +21,7 @@
 #include "client/cpp/device/key.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/rate.h"
 #include "x/cpp/thermocouple/types.gen.h"
 
 namespace synnax::labjack {

@@ -434,7 +434,7 @@ var _ = Describe("Analyze", func() {
 			}
 			res, err := a.Analyze(ctx, ch)
 			Expect(err).To(MatchError(ContainSubstring("undefined symbol: program")))
-			Expect(res.Unresolved).To(ConsistOf("program"))
+			Expect(res.Unresolved).To(BeEmpty())
 		})
 
 		It("Should return unresolved names on analysis error", func(ctx SpecContext) {

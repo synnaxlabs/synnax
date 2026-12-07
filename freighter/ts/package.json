@@ -27,7 +27,7 @@
   },
   "dependencies": {
     "@synnaxlabs/x": "catalog:",
-    "undici": "catalog:node22",
+    "undici": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

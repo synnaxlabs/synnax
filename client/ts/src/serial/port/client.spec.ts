@@ -165,6 +165,41 @@ describe("Serial port", async () => {
     });
   });
 
+  describe("order", () => {
+    const createNamed = async (
+      r: number,
+      names: string[],
+    ): Promise<serial.port.Port[]> =>
+      await client.serial.ports.create(
+        names.map((name): serial.port.New => ({ ...createNew(name), rack: r })),
+      );
+
+    it("should retrieve ports by name, ignoring case", async () => {
+      const r = await client.racks.create({ name: "serial-order" });
+      await createNamed(r.key, ["beta", "Alpha", "gamma"]);
+      const ports = await client.serial.ports.retrieve({
+        rack: r.key,
+        order: { field: "name" },
+      });
+      expect(ports.map(({ name }) => name)).toEqual(["Alpha", "beta", "gamma"]);
+    });
+
+    it("should place a created port in a watched list by name", async () => {
+      const r = await client.racks.create({ name: "serial-order-watch" });
+      await createNamed(r.key, ["alpha", "Gamma"]);
+      const list = client.serial.ports.watch({
+        rack: r.key,
+        order: { field: "name", descending: true },
+      });
+      onTestFinished(list.onChange(() => {}));
+      await list.retrieve();
+      await createNamed(r.key, ["Beta"]);
+      await expect
+        .poll(() => list.getCached()?.records.map(({ name }) => name))
+        .toEqual(["Gamma", "Beta", "alpha"]);
+    });
+  });
+
   describe("dispatch", () => {
     it("should apply the actions to the cached port before the Core replies", async () => {
       const s = await create();

@@ -99,7 +99,7 @@ class TimeSpan(int):
 
     @classmethod
     def since(cls, ts: CrudeTimeStamp) -> TimeSpan:
-        """:returns: a TimeStamp representing the amount of time elapsed since the given
+        """:returns: a TimeSpan representing the amount of time elapsed since the given
         TimeStamp."""
         return TimeStamp.now().span(ts)
 
@@ -256,7 +256,7 @@ class TimeSpan(int):
         return int(self)
 
     def trunc(self, span: CrudeTimeSpan) -> TimeSpan:
-        """Truncates the TimeSpan to the nearest integer multiple of the given span.
+        """Truncates the TimeSpan to an integer multiple of the given span, toward zero.
 
         For example,
 
@@ -439,8 +439,9 @@ class TimeSpan(int):
     MIN: TimeSpan
     """The minimum possible value for a TimeSpan"""
     ZERO: TimeSpan
-    """A dictionary mapping unit string to its corresponding TimeSan"""
+    """A zero-length TimeSpan."""
     UNITS: dict[TimeSpanUnits, TimeSpan]
+    """A dictionary mapping unit string to its corresponding TimeSpan."""
 
 
 TimeSpan.NANOSECOND = TimeSpan(1)

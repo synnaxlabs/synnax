@@ -11,8 +11,8 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import type { record } from "@synnaxlabs/x";
 
 /**
- * This type should be used when the user wants to drop a tab in the mosaic.
- * Dropping an item with this signature will call the {@link Frame} onDrop handler.
+ * The haul type of a tab dropped in the mosaic. Dropping an item of this type calls the
+ * {@link Frame} onDrop handler.
  */
 export const HAUL_DROP_TYPE = "pluto_mosaic_tab_drop";
 
@@ -43,8 +43,10 @@ export const filterTabDropHaulItems = (items: Haul.Item[]): TabDropHaulItem[] =>
 export const canDropTabDropHaulItem =
   Haul.canDropOfType<TabDropHaulItem>(HAUL_DROP_TYPE);
 
-/** This type should be used when the user wants to create a new tab in the mosaic.
-Dropping an item with this signature will call the {@link Frame} onCreate handler. */
+/**
+ * The haul type of a tab created in the mosaic. Dropping an item of this type calls the
+ * {@link Frame} onCreate handler.
+ */
 export const HAUL_CREATE_TYPE = "pluto_mosaic_tab_create";
 
 export type TabCreateHaulItem = Haul.Item<typeof HAUL_CREATE_TYPE, string, undefined>;

@@ -40,6 +40,12 @@ const edge = (key: string, source: string, target: string): Edge => ({
 
 const edgeKey = (e: Edge): string => e.key;
 
+const createSnapshot = (
+  nodes: Node[],
+  edges: Edge[] = [],
+  configs: Record<string, record.Unknown> = {},
+): Diagram.Snapshot<Node, Edge> => ({ nodes, edges, configs });
+
 /**
  * fakeClipboardEvent builds a minimal ReactClipboardEvent backed by an in-memory
  * data store, recording whether preventDefault was called.
@@ -94,11 +100,10 @@ describe("clipboard", () => {
 
   describe("onCopy", () => {
     it("should write the selected nodes and edges to the clipboard", () => {
-      const snapshot: Diagram.Snapshot<Node, Edge> = {
-        nodes: [node("a", xy.construct(0, 0)), node("b", xy.construct(10, 20))],
-        edges: [edge("e1", "a", "b")],
-        configs: {},
-      };
+      const snapshot = createSnapshot(
+        [node("a", xy.construct(0, 0)), node("b", xy.construct(10, 20))],
+        [edge("e1", "a", "b")],
+      );
       const { onCopy } = renderClipboard(makeAdapter(snapshot), ["a", "b", "e1"]);
       const { event, store, preventDefault } = fakeClipboardEvent();
       onCopy(event, xy.ZERO);
@@ -110,11 +115,10 @@ describe("clipboard", () => {
     });
 
     it("should write a human-readable description to text/plain", () => {
-      const snapshot: Diagram.Snapshot<Node, Edge> = {
-        nodes: [node("a", xy.ZERO), node("b", xy.ZERO)],
-        edges: [edge("e1", "a", "b")],
-        configs: {},
-      };
+      const snapshot = createSnapshot(
+        [node("a", xy.ZERO), node("b", xy.ZERO)],
+        [edge("e1", "a", "b")],
+      );
       const { onCopy } = renderClipboard(makeAdapter(snapshot), ["a", "b", "e1"]);
       const { event, store } = fakeClipboardEvent();
       onCopy(event, xy.ZERO);
@@ -122,11 +126,7 @@ describe("clipboard", () => {
     });
 
     it("should singularize a single node and pluralize zero edges", () => {
-      const snapshot: Diagram.Snapshot<Node, Edge> = {
-        nodes: [node("a", xy.ZERO)],
-        edges: [],
-        configs: {},
-      };
+      const snapshot = createSnapshot([node("a", xy.ZERO)]);
       const { onCopy } = renderClipboard(makeAdapter(snapshot), ["a"]);
       const { event, store } = fakeClipboardEvent();
       onCopy(event, xy.ZERO);
@@ -134,11 +134,10 @@ describe("clipboard", () => {
     });
 
     it("should only copy items that are selected", () => {
-      const snapshot: Diagram.Snapshot<Node, Edge> = {
-        nodes: [node("a", xy.ZERO), node("b", xy.ZERO), node("c", xy.ZERO)],
-        edges: [edge("e1", "a", "b"), edge("e2", "b", "c")],
-        configs: {},
-      };
+      const snapshot = createSnapshot(
+        [node("a", xy.ZERO), node("b", xy.ZERO), node("c", xy.ZERO)],
+        [edge("e1", "a", "b"), edge("e2", "b", "c")],
+      );
       const { onCopy } = renderClipboard(makeAdapter(snapshot), ["a", "b", "e1"]);
       const { event, store } = fakeClipboardEvent();
       onCopy(event, xy.ZERO);
@@ -153,11 +152,11 @@ describe("clipboard", () => {
         b: { label: "B" },
         e1: { stroke: "red" },
       };
-      const snapshot: Diagram.Snapshot<Node, Edge> = {
-        nodes: [node("a", xy.ZERO), node("b", xy.ZERO)],
-        edges: [edge("e1", "a", "b")],
+      const snapshot = createSnapshot(
+        [node("a", xy.ZERO), node("b", xy.ZERO)],
+        [edge("e1", "a", "b")],
         configs,
-      };
+      );
       const { onCopy } = renderClipboard(makeAdapter(snapshot), ["a", "e1"]);
       const { event, store } = fakeClipboardEvent();
       onCopy(event, xy.ZERO);
@@ -166,11 +165,10 @@ describe("clipboard", () => {
     });
 
     it("should compute the anchor as the centroid of the copied nodes", () => {
-      const snapshot: Diagram.Snapshot<Node, Edge> = {
-        nodes: [node("a", xy.construct(0, 0)), node("b", xy.construct(10, 30))],
-        edges: [],
-        configs: {},
-      };
+      const snapshot = createSnapshot([
+        node("a", xy.construct(0, 0)),
+        node("b", xy.construct(10, 30)),
+      ]);
       const { onCopy } = renderClipboard(makeAdapter(snapshot), ["a", "b"]);
       const { event, store } = fakeClipboardEvent();
       onCopy(event, xy.ZERO);
@@ -182,11 +180,7 @@ describe("clipboard", () => {
       vi.spyOn(window, "getSelection").mockReturnValue({
         toString: () => "selected text",
       } as Selection);
-      const snapshot: Diagram.Snapshot<Node, Edge> = {
-        nodes: [node("a", xy.ZERO)],
-        edges: [],
-        configs: {},
-      };
+      const snapshot = createSnapshot([node("a", xy.ZERO)]);
       const { onCopy } = renderClipboard(makeAdapter(snapshot), ["a"]);
       const { event, store, preventDefault } = fakeClipboardEvent();
       onCopy(event, xy.ZERO);
@@ -203,11 +197,7 @@ describe("clipboard", () => {
     });
 
     it("should do nothing when nothing is selected", () => {
-      const snapshot: Diagram.Snapshot<Node, Edge> = {
-        nodes: [node("a", xy.ZERO)],
-        edges: [],
-        configs: {},
-      };
+      const snapshot = createSnapshot([node("a", xy.ZERO)]);
       const { onCopy } = renderClipboard(makeAdapter(snapshot));
       const { event, store, preventDefault } = fakeClipboardEvent();
       onCopy(event, xy.ZERO);
@@ -216,11 +206,7 @@ describe("clipboard", () => {
     });
 
     it("should do nothing when the selection matches no nodes or edges", () => {
-      const snapshot: Diagram.Snapshot<Node, Edge> = {
-        nodes: [node("a", xy.ZERO)],
-        edges: [edge("e1", "a", "a")],
-        configs: {},
-      };
+      const snapshot = createSnapshot([node("a", xy.ZERO)], [edge("e1", "a", "a")]);
       const { onCopy } = renderClipboard(makeAdapter(snapshot), ["missing"]);
       const { event, store, preventDefault } = fakeClipboardEvent();
       onCopy(event, xy.ZERO);
@@ -231,11 +217,10 @@ describe("clipboard", () => {
 
   describe("onCut", () => {
     it("should write the selection and remove it from the diagram", () => {
-      const snapshot: Diagram.Snapshot<Node, Edge> = {
-        nodes: [node("a", xy.ZERO), node("b", xy.ZERO)],
-        edges: [edge("e1", "a", "b")],
-        configs: {},
-      };
+      const snapshot = createSnapshot(
+        [node("a", xy.ZERO), node("b", xy.ZERO)],
+        [edge("e1", "a", "b")],
+      );
       const adapter = makeAdapter(snapshot);
       const { onCut } = renderClipboard(adapter, ["a", "b", "e1"]);
       const { event, store, preventDefault } = fakeClipboardEvent();
@@ -251,11 +236,7 @@ describe("clipboard", () => {
     });
 
     it("should report the surviving selection to onCut", () => {
-      const snapshot: Diagram.Snapshot<Node, Edge> = {
-        nodes: [node("a", xy.ZERO), node("b", xy.ZERO)],
-        edges: [],
-        configs: {},
-      };
+      const snapshot = createSnapshot([node("a", xy.ZERO), node("b", xy.ZERO)]);
       const onCutCb = vi.fn();
       // "b" is selected but absent from the snapshot, so it survives the cut.
       const snapshotOnlyA = { ...snapshot, nodes: [node("a", xy.ZERO)] };
@@ -268,11 +249,7 @@ describe("clipboard", () => {
     });
 
     it("should not invoke onCut when nothing was written", () => {
-      const snapshot: Diagram.Snapshot<Node, Edge> = {
-        nodes: [node("a", xy.ZERO)],
-        edges: [],
-        configs: {},
-      };
+      const snapshot = createSnapshot([node("a", xy.ZERO)]);
       const onCutCb = vi.fn();
       const { onCut } = renderClipboard(makeAdapter(snapshot), [], { onCut: onCutCb });
       const { event } = fakeClipboardEvent();
@@ -281,11 +258,7 @@ describe("clipboard", () => {
     });
 
     it("should not remove anything when nothing is selected", () => {
-      const snapshot: Diagram.Snapshot<Node, Edge> = {
-        nodes: [node("a", xy.ZERO)],
-        edges: [],
-        configs: {},
-      };
+      const snapshot = createSnapshot([node("a", xy.ZERO)]);
       const adapter = makeAdapter(snapshot);
       const { onCut } = renderClipboard(adapter);
       const { event, store, preventDefault } = fakeClipboardEvent();
@@ -299,11 +272,7 @@ describe("clipboard", () => {
       vi.spyOn(window, "getSelection").mockReturnValue({
         toString: () => "selected text",
       } as Selection);
-      const snapshot: Diagram.Snapshot<Node, Edge> = {
-        nodes: [node("a", xy.ZERO)],
-        edges: [],
-        configs: {},
-      };
+      const snapshot = createSnapshot([node("a", xy.ZERO)]);
       const adapter = makeAdapter(snapshot);
       const { onCut } = renderClipboard(adapter, ["a"]);
       const { event, store, preventDefault } = fakeClipboardEvent();
@@ -317,18 +286,25 @@ describe("clipboard", () => {
   describe("onPaste", () => {
     const writePayload = (
       store: Map<string, string>,
-      payload: Record<string, unknown>,
-    ) => store.set(MIME, JSON.stringify(payload));
+      payload: { nodes: Node[] } & Record<string, unknown>,
+    ) =>
+      store.set(
+        MIME,
+        JSON.stringify({
+          version: 2,
+          edges: [],
+          configs: {},
+          anchor: xy.ZERO,
+          ...payload,
+        }),
+      );
 
     it("should remap node keys and offset positions to the cursor", () => {
       const adapter = makeAdapter(null);
       const { onPaste } = renderClipboard(adapter);
       const { event, store } = fakeClipboardEvent();
       writePayload(store, {
-        version: 2,
         nodes: [node("a", xy.construct(0, 0)), node("b", xy.construct(10, 10))],
-        edges: [],
-        configs: {},
         anchor: { x: 5, y: 5 },
       });
       onPaste(event, xy.construct(105, 205));
@@ -349,13 +325,7 @@ describe("clipboard", () => {
       const adapter = makeAdapter(null);
       const { onPaste } = renderClipboard(adapter);
       const { event, store } = fakeClipboardEvent();
-      writePayload(store, {
-        version: 2,
-        nodes: [node("a", xy.ZERO, "valve")],
-        edges: [],
-        configs: {},
-        anchor: xy.ZERO,
-      });
+      writePayload(store, { nodes: [node("a", xy.ZERO, "valve")] });
       onPaste(event, xy.ZERO);
       const result = pasteResultOf(adapter);
       expect(result.nodes[0].node.type).toEqual("valve");
@@ -366,11 +336,8 @@ describe("clipboard", () => {
       const { onPaste } = renderClipboard(adapter);
       const { event, store } = fakeClipboardEvent();
       writePayload(store, {
-        version: 2,
         nodes: [node("a", xy.ZERO), node("b", xy.ZERO)],
         edges: [edge("e1", "a", "b")],
-        configs: {},
-        anchor: xy.ZERO,
       });
       onPaste(event, xy.ZERO);
       const result = pasteResultOf(adapter);
@@ -385,11 +352,8 @@ describe("clipboard", () => {
       const { onPaste } = renderClipboard(adapter);
       const { event, store } = fakeClipboardEvent();
       writePayload(store, {
-        version: 2,
         nodes: [node("a", xy.ZERO)],
         edges: [edge("e1", "a", "ghost")],
-        configs: {},
-        anchor: xy.ZERO,
       });
       onPaste(event, xy.ZERO);
       const result = pasteResultOf(adapter);
@@ -402,11 +366,9 @@ describe("clipboard", () => {
       const { onPaste } = renderClipboard(adapter);
       const { event, store } = fakeClipboardEvent();
       writePayload(store, {
-        version: 2,
         nodes: [node("a", xy.ZERO), node("b", xy.ZERO)],
         edges: [edge("e1", "a", "b")],
         configs: { a: { label: "A" }, e1: { stroke: "red" } },
-        anchor: xy.ZERO,
       });
       onPaste(event, xy.ZERO);
       const result = pasteResultOf(adapter);
@@ -437,13 +399,7 @@ describe("clipboard", () => {
       const adapter = makeAdapter(null);
       const { onPaste } = renderClipboard(adapter);
       const { event, store, preventDefault } = fakeClipboardEvent();
-      writePayload(store, {
-        version: 999,
-        nodes: [node("a", xy.ZERO)],
-        edges: [],
-        configs: {},
-        anchor: xy.ZERO,
-      });
+      writePayload(store, { version: 999, nodes: [node("a", xy.ZERO)] });
       onPaste(event, xy.ZERO);
       expect(adapter.apply).not.toHaveBeenCalled();
       expect(preventDefault).not.toHaveBeenCalled();
@@ -453,13 +409,7 @@ describe("clipboard", () => {
       const adapter = makeAdapter(null);
       const { onPaste } = renderClipboard(adapter);
       const { event, store, preventDefault } = fakeClipboardEvent();
-      writePayload(store, {
-        version: 2,
-        nodes: [],
-        edges: [edge("e1", "a", "b")],
-        configs: {},
-        anchor: xy.ZERO,
-      });
+      writePayload(store, { nodes: [], edges: [edge("e1", "a", "b")] });
       onPaste(event, xy.ZERO);
       expect(adapter.apply).not.toHaveBeenCalled();
       expect(preventDefault).toHaveBeenCalled();
@@ -468,11 +418,11 @@ describe("clipboard", () => {
 
   describe("round trip", () => {
     it("should copy a selection and paste it back as fresh nodes and edges", () => {
-      const snapshot: Diagram.Snapshot<Node, Edge> = {
-        nodes: [node("a", xy.construct(0, 0)), node("b", xy.construct(20, 0))],
-        edges: [edge("e1", "a", "b")],
-        configs: { a: { label: "A" }, e1: { stroke: "red" } },
-      };
+      const snapshot = createSnapshot(
+        [node("a", xy.construct(0, 0)), node("b", xy.construct(20, 0))],
+        [edge("e1", "a", "b")],
+        { a: { label: "A" }, e1: { stroke: "red" } },
+      );
       const adapter = makeAdapter(snapshot);
       const { onCopy, onPaste } = renderClipboard(adapter, ["a", "b", "e1"]);
       const { event } = fakeClipboardEvent();
@@ -626,6 +576,21 @@ describe("clipboard", () => {
       return seen;
     };
 
+    // Renders the clipboard with a native copy that fires onCopy into one store.
+    const renderCopyOnExec = (selected: string[]) => {
+      const execCommand = stubExecCommand();
+      const adapter = makeAdapter(SNAPSHOT);
+      const clipboard = renderClipboard(adapter, selected, {
+        container: makeContainer(),
+      });
+      const { event, store } = fakeClipboardEvent();
+      execCommand.mockImplementation(() => {
+        clipboard.onCopy(event, xy.ZERO);
+        return true;
+      });
+      return { adapter, clipboard, store };
+    };
+
     afterEach(() => {
       Reflect.deleteProperty(document, "execCommand");
       containers.splice(0).forEach((el) => el.remove());
@@ -663,15 +628,7 @@ describe("clipboard", () => {
     });
 
     it("should remove what cut's copy event wrote", () => {
-      const execCommand = stubExecCommand();
-      const container = makeContainer();
-      const adapter = makeAdapter(SNAPSHOT);
-      const clipboard = renderClipboard(adapter, ["a", "b", "e1"], { container });
-      const { event, store } = fakeClipboardEvent();
-      execCommand.mockImplementation(() => {
-        clipboard.onCopy(event, xy.ZERO);
-        return true;
-      });
+      const { adapter, clipboard, store } = renderCopyOnExec(["a", "b", "e1"]);
       clipboard.cut();
       expect(store.has(MIME)).toBe(true);
       expect(adapter.remove).toHaveBeenCalledWith({
@@ -681,45 +638,21 @@ describe("clipboard", () => {
     });
 
     it("should not remove when cut's copy event writes nothing", () => {
-      const execCommand = stubExecCommand();
-      const container = makeContainer();
-      const adapter = makeAdapter(SNAPSHOT);
-      const clipboard = renderClipboard(adapter, [], { container });
-      const { event, store } = fakeClipboardEvent();
-      execCommand.mockImplementation(() => {
-        clipboard.onCopy(event, xy.ZERO);
-        return true;
-      });
+      const { adapter, clipboard, store } = renderCopyOnExec([]);
       clipboard.cut();
       expect(store.has(MIME)).toBe(false);
       expect(adapter.remove).not.toHaveBeenCalled();
     });
 
     it("should never remove on a copy trigger", () => {
-      const execCommand = stubExecCommand();
-      const container = makeContainer();
-      const adapter = makeAdapter(SNAPSHOT);
-      const clipboard = renderClipboard(adapter, ["a", "b", "e1"], { container });
-      const { event, store } = fakeClipboardEvent();
-      execCommand.mockImplementation(() => {
-        clipboard.onCopy(event, xy.ZERO);
-        return true;
-      });
+      const { adapter, clipboard, store } = renderCopyOnExec(["a", "b", "e1"]);
       clipboard.copy();
       expect(store.has(MIME)).toBe(true);
       expect(adapter.remove).not.toHaveBeenCalled();
     });
 
     it("should not remove on a copy after a cut completes", () => {
-      const execCommand = stubExecCommand();
-      const container = makeContainer();
-      const adapter = makeAdapter(SNAPSHOT);
-      const clipboard = renderClipboard(adapter, ["a", "b", "e1"], { container });
-      const { event } = fakeClipboardEvent();
-      execCommand.mockImplementation(() => {
-        clipboard.onCopy(event, xy.ZERO);
-        return true;
-      });
+      const { adapter, clipboard } = renderCopyOnExec(["a", "b", "e1"]);
       clipboard.cut();
       expect(adapter.remove).toHaveBeenCalledTimes(1);
       const { event: second } = fakeClipboardEvent();

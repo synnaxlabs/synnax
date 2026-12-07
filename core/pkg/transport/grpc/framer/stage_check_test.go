@@ -37,17 +37,21 @@ var _ = Describe("gRPC stages across key updates", func() {
 			}
 			return out
 		}
-		// The first response counts the update that adds b and the one that removes
-		// it, the second still holds b, and the third counts the update with no keys
+		// Applied is the total of the updates since the open. The first response counts
+		// the update that adds b and the one that removes it, the second counts no new
+		// update and still holds b, and the third also counts the update with no keys
 		// and the one that adds b again.
 		serve(
 			transport.FrameStreamer,
 			5,
 			framer.StreamerResponse{Frame: frame.NewMulti(a, series(1)), Applied: 2},
-			framer.StreamerResponse{Frame: frame.NewMulti(both, series(2, 9))},
+			framer.StreamerResponse{
+				Frame:   frame.NewMulti(both, series(2, 9)),
+				Applied: 2,
+			},
 			framer.StreamerResponse{
 				Frame:   frame.NewMulti(both, series(3, 4)),
-				Applied: 2,
+				Applied: 4,
 			},
 		)
 		res := exchange(

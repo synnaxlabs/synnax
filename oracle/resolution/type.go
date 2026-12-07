@@ -710,8 +710,14 @@ func recordFields(typ Type, args []TypeRef, table *Table) ([]Field, bool) {
 		fields = slices.Clone(UnifiedFields(typ, table))
 	case UnionForm:
 		for _, ext := range form.Extends {
-			if base, _, ok := Dealias(ext, table); ok {
-				fields = append(fields, UnifiedFields(base, table)...)
+			base, ref, ok := Dealias(ext, table)
+			if !ok {
+				continue
+			}
+			baseArgs := TypeArgMap(TypeParams(base.Form), ref.TypeArgs)
+			for _, f := range UnifiedFields(base, table) {
+				f.Type = SubstituteTypeRef(f.Type, baseArgs)
+				fields = append(fields, f)
 			}
 		}
 		// The tag of an unnamed enum has no type to give the field.

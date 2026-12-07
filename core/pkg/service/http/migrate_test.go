@@ -170,7 +170,6 @@ var _ = Describe("Task migration", func() {
 	)
 })
 
-// retrieveICD returns the ICD with key.
 func retrieveICD(ctx context.Context, key icd.Key) icd.ICD {
 	GinkgoHelper()
 	var ic icd.ICD

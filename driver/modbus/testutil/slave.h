@@ -137,7 +137,6 @@ class Slave {
 #endif
     }
 
-    // Helper function to find the highest address in a map
     template<typename T>
     int get_max_address(const std::unordered_map<int, T> &map) {
         int max_addr = -1;

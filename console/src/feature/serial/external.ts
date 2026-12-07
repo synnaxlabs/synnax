@@ -8,5 +8,6 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/feature/serial/device";
+export * from "@/feature/serial/port";
 export * from "@/feature/serial/task";
 export { ContextMenuItems } from "@/feature/serial/task/integration";
