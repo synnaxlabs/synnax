@@ -455,8 +455,9 @@ jobs:
           ARGS=()
           if [ -n "${APP_VERSION:-}" ]; then ARGS=(--app-version "$APP_VERSION"); fi
           for FILE in files/*; do
-            # A rerun downloads the signatures of the first run too.
-            case "$FILE" in *.sig) continue ;; esac
+            # A rerun downloads the signatures of the first run too, and the Core and
+            # Driver releases hold the ML-DSA signatures of sign-ml-dsa.
+            case "$FILE" in *.sig | *.mldsa) continue ;; esac
             npx --yes @tauri-apps/cli@2.12.6 signer sign "${ARGS[@]}" "$FILE"
           done
 
@@ -465,11 +466,14 @@ jobs:
         run: gh release upload --clobber "$TAG" files/*.sig
 
   # The Core embeds the manifest with the other Console update files, so it goes into
-  # the draft before the Core builds. Its links work when the release is public.
+  # the draft before the Core builds. Its links work when the release is public. The
+  # manifest carries the ML-DSA signatures of the bundles, so the job reads the ML-DSA
+  # key and never the updater key.
   manifest-console:
     name: Write Console updater manifest
     needs: [resolve, sign-console]
     if: ${{ !cancelled() && needs.sign-console.result == 'success' }}
+    environment: release-signing
     permissions:
       actions: read
       contents: write
@@ -487,6 +491,7 @@ jobs:
           tag: ${{ needs.resolve.outputs.console_tag }}
           version: ${{ needs.resolve.outputs.console_version }}
           app: Synnax
+          ml_dsa_key: ${{ secrets.RELEASE_ML_DSA_KEY }}
 
   draft-driver:
     name: Draft Driver
@@ -1259,13 +1264,14 @@ jobs:
           overwrite: true
 
   # The bundles and the updater manifest go into the draft, so the publish only makes
-  # the draft public.
+  # the draft public. Like manifest-console, the job reads only the ML-DSA key.
   upload-desktop:
     name: Upload Desktop bundles
     needs: [resolve, draft-desktop, sign-desktop]
     if: >-
       !cancelled() && needs.draft-desktop.result == 'success' &&
       needs.sign-desktop.result == 'success'
+    environment: release-signing
     permissions:
       actions: read
       contents: write
@@ -1295,6 +1301,7 @@ jobs:
           tag: ${{ needs.resolve.outputs.desktop_tag }}
           version: ${{ needs.resolve.outputs.desktop_version }}
           app: Synnax Desktop
+          ml_dsa_key: ${{ secrets.RELEASE_ML_DSA_KEY }}
 
   # The only job that makes a release public. It runs after Verify, the migration audit,
   # and every build of the run pass. A publish of a release that is already public
