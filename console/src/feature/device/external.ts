@@ -39,7 +39,7 @@ export const COMMANDS: Command.Command[] = [
   MQTT.Broker.CONNECT_COMMAND,
   ...OPCUA.Server.COMMANDS,
   Sift.Environment.CONNECT_COMMAND,
-  ...(FLAGS.typedSerialPorts ? Serial.Port.COMMANDS : Serial.Device.COMMANDS),
+  ...Serial.Port.COMMANDS,
   ...(FLAGS.typedTCPServers ? TCP.Server.COMMANDS : TCP.Device.COMMANDS),
   ...(FLAGS.typedUDPSockets ? UDP.Socket.COMMANDS : UDP.Device.COMMANDS),
   ...CAN.Device.COMMANDS,

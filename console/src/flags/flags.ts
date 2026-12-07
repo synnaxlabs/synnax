@@ -22,9 +22,6 @@
 // Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes TCP
 // servers in their typed table. Turns on when the Driver reads them.
 export const typedTCPServers = false;
-// Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes serial
-// ports in their typed table. Turns on when the Driver reads them.
-export const typedSerialPorts = false;
 // Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes UDP
 // sockets in their typed table. Turns on when the Driver reads them.
 export const typedUDPSockets = false;
