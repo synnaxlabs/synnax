@@ -89,6 +89,13 @@ on:
           file."
         type: string
         default: ""
+      transcript:
+        description:
+          "Artifact name. When set and the AGENT_TRANSCRIPT_PUBLIC_KEY variable holds a
+          GPG public key, the job uploads the agent's CLI output, encrypted to that key,
+          as this artifact for 7 days. A private agent keeps no transcript."
+        type: string
+        default: ""
       posthog:
         description:
           "Repository Python script that reads PostHog into the directory in its first
@@ -317,6 +324,9 @@ jobs:
           BUDGET: ${{ inputs.timeout-minutes }}
           RESUME: ${{ inputs.resume-minutes }}
           RECIPIENT: ${{ inputs.recipient }}
+          TRANSCRIPT_KEY:
+            ${{ inputs.transcript != '' && inputs.recipient == '' &&
+            vars.AGENT_TRANSCRIPT_PUBLIC_KEY || '' }}
           PRIVATE: ${{ inputs.private || inputs.posthog != '' }}
           SANDBOX: ${{ inputs.sandbox || inputs.posthog != '' }}
         run: |
@@ -347,6 +357,12 @@ jobs:
           else
             args+=(--app "$APP_CLIENT_ID" --app-key-fd 3)
           fi
+          # The repository is public, so its artifacts are too.
+          if [ -n "$TRANSCRIPT_KEY" ]; then
+            printf '%s\n' "$TRANSCRIPT_KEY" > "$RUNNER_TEMP/transcript-key.asc"
+            args+=(--transcript "$RUNNER_TEMP/transcript.asc")
+            args+=(--transcript-key "$RUNNER_TEMP/transcript-key.asc")
+          fi
           # The wrapper mints a token every 45 minutes, since one lives an hour. The
           # key reaches it on a descriptor, so no process environment holds it.
           exec env -u APP_KEY "$RUNNER_TEMP/agent/run" "${args[@]}" 3<<< "$APP_KEY"
@@ -370,6 +386,16 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
           retention-days: 30
+
+      - name: Upload the transcript
+        if: always() && inputs.transcript != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ inputs.transcript }}
+          path: ${{ runner.temp }}/transcript.asc
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
 
       # The runners of a seat share its login, so at a usage limit every job on the
       # seat fails. The fleet controller moves the limit to the login, which no seat

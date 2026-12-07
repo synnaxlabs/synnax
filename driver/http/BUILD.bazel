@@ -60,6 +60,20 @@ cc_test(
 )
 
 cc_test(
+    name = "scan_task_core_test",
+    srcs = ["scan_task_core_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":http",
+        "//client/cpp/testutil",
+        "//driver/http/testutil",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "write_task_test",
     srcs = ["write_task_test.cpp"],
     linkstatic = True,

@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
@@ -32,7 +31,7 @@ func openChannels(ctx context.Context, node testutil.Node) *channel.Service {
 	statuses := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        node.DB,
-		NameRules: channeltestutil.NameRules(),
+		NameRules: NameRules(),
 	}))
 	return MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
