@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
@@ -170,7 +169,7 @@ func (p *pathPass) arc(
 
 // calculations rewrites the expression of each calculation. Each channel in a folder
 // that the expression still reads by a bare name joins the reads of its calculation, so
-// that a compile reads the name as that channel and refuses it.
+// that its compile refuses the name (resolver.BareGuard).
 func (p *pathPass) calculations(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -213,9 +212,9 @@ func (p *pathPass) calculations(
 		if err = p.reportRepeats(ctx, w, noun, name, read); err != nil {
 			return err
 		}
-		reads := slices.Sorted(slices.Values(
-			lo.Uniq(slices.Concat(c.Reads, rw.Kept(kept.References))),
-		))
+		reads := slices.Concat(c.Reads, rw.Kept(kept.References))
+		slices.Sort(reads)
+		reads = slices.Compact(reads)
 		if res.Text != c.Expression || !slices.Equal(reads, c.Reads) {
 			c.Expression, c.Reads = res.Text, reads
 			changed = append(changed, c)
@@ -225,8 +224,8 @@ func (p *pathPass) calculations(
 		Set(ctx, changed...)
 }
 
-// rewritten returns each channel that a reference of res reads by the path that the
-// upgrade wrote.
+// rewritten returns the channel of each channel reference of res that the upgrade did
+// not keep bare.
 func (p *pathPass) rewritten(res channelv1.Result) []channel.Key {
 	var keys []channel.Key
 	for _, r := range res.References {

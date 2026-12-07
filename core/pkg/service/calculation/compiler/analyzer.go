@@ -59,8 +59,7 @@ type Analyzer struct {
 	// channels reads the channels that each analysis keeps.
 	channels *channel.Service
 	// lookups records the reads of the channels that each analysis keeps. It is nil
-	// when
-	// no caller checks them again.
+	// when no caller checks them again.
 	lookups *resolver.Lookups
 	// stl holds the Arc standard library symbols, built on the first analysis.
 	// symbol.NewRoot copies them into each analysis, so later analyses reuse them.

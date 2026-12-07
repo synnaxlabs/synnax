@@ -322,7 +322,9 @@ var _ = Describe("Path rename", func() {
 
 		DescribeTable(
 			"Should leave out a reference",
-			func(ref v1.Reference) { Expect(w.Kept([]v1.Reference{ref})).To(BeEmpty()) },
+			func(ref v1.Reference) {
+				Expect(w.Kept([]v1.Reference{ref})).To(BeEmpty())
+			},
 			Entry("that the rewrite wrote", v1.Reference{Name: "ox"}),
 			Entry(
 				"of a channel that is not in a folder",

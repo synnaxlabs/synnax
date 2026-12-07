@@ -58,7 +58,7 @@ type Unsaved struct {
 	// reads them instead of analyzing the expression again.
 	Compiled bool
 	// Reads are the channels that the stored calculation reads. Inputs reads them when
-	// Compiled is true, and otherwise keeps them as an analysis keeps them.
+	// Compiled is true, and otherwise passes them to the analysis as the kept channels.
 	Reads channel.Keys
 }
 

@@ -211,14 +211,14 @@ var _ = Describe("Path upgrade", func() {
 				Expect(c.Expression).To(Equal("return pt * 2"))
 				Expect(c.Reads).To(Equal([]channel.Key{stored[1].Key()}))
 				Expect(statusDescriptions(ctx, n, kept)).To(ConsistOf(
-					`The text of calculated channel "doubled" reads channel "pt" by a ` +
-						`bare name at line 1, column 8. A bare name now reads only a ` +
-						`channel that is not in a folder. The upgrade did not write the ` +
-						`path "Stand A.pt" of the channel that the text read before, ` +
-						`because Arc cannot read a folder name of the path. Calculated ` +
-						`channel "doubled" does not compile until its text reads that ` +
-						`path. Rename the folder whose name Arc cannot read, then write ` +
-						`the new path in the text.`,
+					`The text of calculated channel "doubled" reads channel "pt" by ` +
+						`a bare name at line 1, column 8. A bare name now reads only ` +
+						`a channel that is not in a folder. The upgrade did not ` +
+						`write the path "Stand A.pt" of the channel that the text ` +
+						`read before, because Arc cannot read a folder name of the ` +
+						`path. Calculated channel "doubled" does not compile until ` +
+						`its text reads that path. Rename the folder whose name Arc ` +
+						`cannot read, then write the new path in the text.`,
 				))
 				Expect(statusDescriptions(ctx, n, failed)).To(ConsistOf(
 					ContainSubstring(`"pt" reads channel "Stand A.pt"`),
@@ -277,9 +277,9 @@ var _ = Describe("Path upgrade", func() {
 				Expect(c.Reads).To(Equal([]channel.Key{stored[1].Key()}))
 				Expect(statusDescriptions(ctx, n, kept)).To(ConsistOf(
 					ContainSubstring(
-						`Calculated channel "sum" does not compile until its ` +
-							`text reads that path. Rename the symbol or the folder that takes ` +
-							`the name, then write the path in the text.`,
+						`Calculated channel "sum" does not compile until its text ` +
+							`reads that path. Rename the symbol or the folder that ` +
+							`takes the name, then write the path in the text.`,
 					),
 				))
 				Expect(statusDescriptions(ctx, n, repeated)).To(BeEmpty())
@@ -389,12 +389,12 @@ var _ = Describe("Path upgrade", func() {
 		Expect(statusDescriptions(ctx, n, kept)).To(ConsistOf(
 			`The text of Arc "text" reads channel "inf" by a bare name at line 2, ` +
 				`column 23. A bare name now reads only a channel that is not in a ` +
-				`folder. The upgrade did not write the path "math.inf" of the channel ` +
-				`that the text read before, because a symbol that the text declares ` +
-				`holds the name there, or the path names a member of an imported ` +
-				`module. Arc "text" does not compile until its text reads that path. ` +
-				`Rename the symbol or the folder that takes the name, then write the ` +
-				`path in the text.`,
+				`folder. The upgrade did not write the path "math.inf" of the ` +
+				`channel that the text read before, because a symbol that the text ` +
+				`declares holds the name there, or the path names a member of an ` +
+				`imported module. Arc "text" does not compile until its text reads ` +
+				`that path. Rename the symbol or the folder that takes the name, ` +
+				`then write the path in the text.`,
 		))
 	})
 

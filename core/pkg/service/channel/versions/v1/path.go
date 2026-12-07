@@ -133,9 +133,9 @@ func (w Rewriter) Unreadable(ctx context.Context, src Source) ([]Reference, erro
 
 // Held returns each channel in a folder that the text of src, which res rewrote, still
 // reads and writes by a bare name, each sorted with no repeats. When the text does not
-// compile without the modules of a Core, the reads are each channel in a folder that a
-// kept reference of res, or a reference that Arc cannot read, binds. It reads no
-// calculation.
+// compile without the modules of a Core, it returns as reads each channel in a folder
+// that a kept reference of res, or a reference that Arc cannot read, binds, and no
+// writes. It reads no calculation.
 func (w Rewriter) Held(
 	ctx context.Context,
 	src Source,
@@ -156,8 +156,7 @@ func (w Rewriter) Held(
 }
 
 // Kept returns each channel in a folder that a kept reference of refs binds, sorted
-// with
-// no repeats.
+// with no repeats.
 func (w Rewriter) Kept(refs []Reference) []Key {
 	kept := make(set.Set[Key])
 	for _, r := range refs {
