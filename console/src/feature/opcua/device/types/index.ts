@@ -16,7 +16,7 @@ export const MAKE = v0.MAKE;
 
 /** The name a rack lists in its integrations when its Driver runs this one. */
 export const INTEGRATION_KEY = "opc";
-export const makeZ = v0.makeZ;
+const makeZ = v0.makeZ;
 
 export const BASIC128_RSA15_SECURITY_POLICY = v0.BASIC128_RSA15_SECURITY_POLICY;
 export const BASIC256_SECURITY_POLICY = v0.BASIC256_SECURITY_POLICY;
@@ -27,7 +27,7 @@ export const AES256_SHA256_RSAPSS_SECURITY_POLICY =
   v0.AES256_SHA256_RSAPSS_SECURITY_POLICY;
 export type SecurityPolicy = v0.SecurityPolicy;
 
-export const propertiesZ: z.ZodType<v2.Properties> = v2.propertiesZ
+const propertiesZ: z.ZodType<v2.Properties> = v2.propertiesZ
   .or(v1.propertiesZ.transform(v2.propertiesMigration))
   .or(
     v0.propertiesZ.transform(v1.propertiesMigration).transform(v2.propertiesMigration),
