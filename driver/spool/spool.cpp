@@ -581,9 +581,9 @@ x::errors::Error Reader::commit() {
             BASE_ERROR,
             "segment " + std::to_string(this->key) + " is removed"
         );
-    return this->spool.offsets.at(this->key)->commit(
-        {.segment = this->key, .pos = this->pos}
-    );
+    auto [file, err] = this->spool.offset_file(this->key);
+    if (err) return err;
+    return file->commit({.segment = this->key, .pos = this->pos});
 }
 
 Spool::Spool(Config cfg, std::unique_ptr<x::fs::Lock> lock):
@@ -689,6 +689,22 @@ std::filesystem::path Spool::segment_path(const std::uint64_t key) const {
 
 std::filesystem::path Spool::offset_path(const std::uint64_t key) const {
     return this->cfg.dir / (std::to_string(key) + OFFSET_EXT);
+}
+
+std::pair<journal::OffsetFile *, x::errors::Error>
+Spool::offset_file(const std::uint64_t key) {
+    if (const auto it = this->offsets.find(key); it != this->offsets.end())
+        return {it->second.get(), x::errors::NIL};
+    auto [file, err] = journal::OffsetFile::open(
+        this->offset_path(key),
+        OFFSET_MAGIC,
+        this->cfg.on_create
+    );
+    if (err) return {nullptr, err};
+    return {
+        this->offsets.emplace(key, std::move(file)).first->second.get(),
+        x::errors::NIL
+    };
 }
 
 x::errors::Error Spool::reserve(const std::uint64_t bytes) {
@@ -832,17 +848,9 @@ Spool::open_reader(const std::uint64_t key) {
     reader->types = types_of(*header);
     reader->header = std::move(*header);
     reader->pos = file->pos();
-    auto it = this->offsets.find(key);
-    if (it == this->offsets.end()) {
-        auto [offset_file, o_err] = journal::OffsetFile::open(
-            this->offset_path(key),
-            OFFSET_MAGIC,
-            this->cfg.on_create
-        );
-        if (o_err) return {nullptr, o_err};
-        it = this->offsets.emplace(key, std::move(offset_file)).first;
-    }
-    const auto offset = it->second->offset();
+    auto [offset_file, o_err] = this->offset_file(key);
+    if (o_err) return {nullptr, o_err};
+    const auto offset = offset_file->offset();
     offset_lock.unlock();
     if (offset) {
         if (offset->segment != key)

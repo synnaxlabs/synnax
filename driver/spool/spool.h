@@ -233,7 +233,7 @@ class Spool {
     /// removed segment, and a reader never removes the temp file of a commit. Lock it
     /// before mu.
     std::mutex offset_mu;
-    /// @brief the open read offset file of each segment that a reader opened. Requires
+    /// @brief the open read offset file of each segment, from offset_file. Requires
     /// offset_mu.
     std::map<std::uint64_t, std::unique_ptr<journal::OffsetFile>> offsets;
     mutable std::mutex mu;
@@ -254,6 +254,9 @@ class Spool {
     Spool(Config cfg, std::unique_ptr<x::fs::Lock> lock);
     [[nodiscard]] std::filesystem::path segment_path(std::uint64_t key) const;
     [[nodiscard]] std::filesystem::path offset_path(std::uint64_t key) const;
+    /// @returns the read offset file of the segment, opened on its first use. Requires
+    /// offset_mu.
+    std::pair<journal::OffsetFile *, x::errors::Error> offset_file(std::uint64_t key);
     x::errors::Error reserve(std::uint64_t bytes);
     void release(std::uint64_t bytes);
     void close(std::uint64_t key, std::uint64_t size);

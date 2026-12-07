@@ -834,6 +834,22 @@ TEST_F(SpoolTest, KeepsLastCommitOfTwoReaders) {
     ASSERT_EQ(value_of(frame.value()), 1);
 }
 
+#ifndef _WIN32
+/// @brief it should commit from an open reader after a remove of its segment fails.
+/// Windows cannot put a directory at the name of a removed file that a reader holds.
+TEST_F(SpoolTest, CommitsAfterFailedRemove) {
+    const auto spool = this->open_spool();
+    this->write_frames(*spool, header_of(1), 2);
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    ASSERT_NIL_P(reader->read());
+    std::filesystem::remove(this->dir / "0.seg");
+    std::filesystem::create_directories(this->dir / "0.seg" / "child");
+    ASSERT_OCCURRED_AS(spool->remove(0), x::fs::FS_ERROR);
+    ASSERT_NIL(reader->commit());
+    std::filesystem::remove_all(this->dir / "0.seg");
+}
+#endif
+
 /// @brief it should read a segment as fully read when its offset is at or past the
 /// close record that recover writes.
 TEST_F(SpoolTest, ReadsOffsetAtCloseRecordAsFullyRead) {
