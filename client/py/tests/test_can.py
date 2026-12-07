@@ -157,14 +157,23 @@ class TestCANTask:
         with pytest.raises(sy.ValidationError, match="remove the poll"):
             client.tasks.configure(task)
 
-    def test_reject_message_with_no_identifier(
+    def test_save_message_with_no_identifier(
         self, client: sy.Synnax, task_targets: TaskTargets
     ) -> None:
-        """Should refuse a message with no CAN identifier."""
+        """Should save a message with no CAN identifier and report on the task status
+        that the task cannot start."""
         dev = _create_device(client, task_targets.rack)
         task = _write_task(client, task_targets, dev, None)
-        with pytest.raises(sy.ValidationError, match="has no CAN identifier"):
-            client.tasks.configure(task)
+        client.tasks.configure(task)
+        ic = client.icds.retrieve(key=task.config.targets[0].icd)
+        status = client.tasks.retrieve(key=task.key, include_status=True).status
+        assert status is not None
+        assert status.variant == sy.status.VARIANT_ERROR
+        assert status.message == "Task cannot start"
+        assert (
+            f"Message Reading of ICD {ic.name} has no CAN identifier. Change the "
+            "config, then deploy the task." in status.description
+        )
 
     def test_reject_write_on_listen_only_device(
         self, client: sy.Synnax, task_targets: TaskTargets
