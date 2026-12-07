@@ -311,6 +311,29 @@ var _ = Describe("Calculation", func() {
 		})).Error().To(MatchError(access.ErrDenied))
 	})
 
+	It("Should refuse a create whose output the subject cannot retrieve without its "+
+		"name", func(ctx SpecContext) {
+		u := createUser(ctx)
+		grant(ctx, access.AllActions, u.ResourceID(), anyCalculation)
+		out := createVirtual(ctx)
+		createCalculation(ctx, out)
+		Expect(create(AuthedCtx(ctx, u), apicalculation.CreateRequest{
+			Calculations: []apicalculation.Input{{
+				Calculation: calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return 2",
+				},
+			}},
+		})).Error().To(SatisfyAll(
+			MatchError(access.Denied(
+				u.ResourceID(),
+				access.ActionRetrieve,
+				channel.ResourceID(out.Key()),
+			)),
+			Not(MatchError(ContainSubstring(out.Name))),
+		))
+	})
+
 	It("Should leave out a calculation whose output the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {

@@ -120,13 +120,27 @@ type CreateResponse struct {
 	Calculations []calculation.Calculation `json:"calculations" msgpack:"calculations"`
 }
 
+var _ bind.Named = CreateRequest{}
+
+// Named implements bind.Named. It returns the outputs that the calculations name, so a
+// subject that cannot retrieve one gets a denial before any error that names it.
+func (r CreateRequest) Named() []resource.ID {
+	var ids []resource.ID
+	for _, in := range r.Calculations {
+		if in.Calculation.Output != 0 {
+			ids = append(ids, channel.ResourceID(in.Calculation.Output))
+		}
+	}
+	return ids
+}
+
 // Create creates the calculations, stopping at the first error. It returns a validation
 // error when a calculation is not valid, when its output is not a virtual channel that
 // no other record writes, or when an input both names an output and sets the fields of
 // one to make. It returns an error wrapping query.ErrNotFound when an output that a
 // calculation names does not exist, and an error wrapping access.ErrDenied when the
-// subject cannot retrieve the data of a channel that a calculation reads, directly or
-// through another calculation.
+// subject cannot retrieve an output that a calculation names, or the data of a channel
+// that a calculation reads, directly or through another calculation.
 func (s *Service) Create(
 	ctx context.Context,
 	tx gorp.Tx,
