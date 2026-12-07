@@ -464,10 +464,10 @@ jobs:
             --project '*webkit' --project '*firefox' "${specs[@]}")
           webkit_files=$(grep -c -E '^\[[^] ]*webkit[] ]' <<< "$list" || true)
           firefox_files=$(grep -c -E '^\[[^] ]*firefox[] ]' <<< "$list" || true)
-          listed=$(grep -c '\.spec\.' <<< "$list" || true)
-          if ((webkit_files + firefox_files != listed)); then
-            echo "::error::$listed spec files listed: $webkit_files WebKit," \
-              "$firefox_files Firefox"
+          spec_files=$(grep -c '\.spec\.' <<< "$list" || true)
+          if ((webkit_files + firefox_files != spec_files)); then
+            echo "::error::The WebKit and Firefox labels match" \
+              "$((webkit_files + firefox_files)) of the $spec_files listed spec files."
             exit 1
           fi
           runs=1
