@@ -19,7 +19,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
 )
 
 // readConfigReferences returns the references of ReadConfig.
@@ -122,59 +122,59 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, device.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, slave.Key]{
 			Name:     "channels.device",
-			Table:    "device",
+			Table:    "ethercat_slave",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Targets: func(e *ReadConfig) []device.Key {
-				var targets []device.Key
+			Targets: func(e *ReadConfig) []slave.Key {
+				var targets []slave.Key
 				for _, v1 := range e.Channels {
 					switch v2 := v1.Variant.(type) {
 					case EntryReadChannel:
-						if v2.Device != "" {
+						if v2.Device != nil {
 							if targets == nil {
-								targets = make([]device.Key, 0, len(e.Channels))
+								targets = make([]slave.Key, 0, len(e.Channels))
 							}
-							targets = append(targets, v2.Device)
+							targets = append(targets, *v2.Device)
 						}
 					case UnresolvedReadChannel:
-						if v2.Device != "" {
+						if v2.Device != nil {
 							if targets == nil {
-								targets = make([]device.Key, 0, len(e.Channels))
+								targets = make([]slave.Key, 0, len(e.Channels))
 							}
-							targets = append(targets, v2.Device)
+							targets = append(targets, *v2.Device)
 						}
 					}
 				}
 				return targets
 			},
-			Locate: func(e *ReadConfig, t device.Key) []string {
+			Locate: func(e *ReadConfig, t slave.Key) []string {
 				for i7, v8 := range e.Channels {
 					switch v9 := v8.Variant.(type) {
 					case EntryReadChannel:
-						if v9.Device == t {
+						if v9.Device != nil && *v9.Device == t {
 							return []string{"channels", strconv.Itoa(i7), "device"}
 						}
 					case UnresolvedReadChannel:
-						if v9.Device == t {
+						if v9.Device != nil && *v9.Device == t {
 							return []string{"channels", strconv.Itoa(i7), "device"}
 						}
 					}
 				}
 				return nil
 			},
-			Detach: func(e *ReadConfig, t device.Key) {
+			Detach: func(e *ReadConfig, t slave.Key) {
 				for i3 := range e.Channels {
 					switch v4 := e.Channels[i3].Variant.(type) {
 					case EntryReadChannel:
-						if v4.Device == t {
-							v4.Device = ""
+						if v4.Device != nil && *v4.Device == t {
+							v4.Device = nil
 						}
 						e.Channels[i3].Variant = v4
 					case UnresolvedReadChannel:
-						if v4.Device == t {
-							v4.Device = ""
+						if v4.Device != nil && *v4.Device == t {
+							v4.Device = nil
 						}
 						e.Channels[i3].Variant = v4
 					}
@@ -199,18 +199,22 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				_ context.Context,
 				_ gorp.Tx,
 				e *ReadConfig,
-				to map[device.Key]device.Key,
+				to map[slave.Key]slave.Key,
 			) error {
 				for i5 := range e.Channels {
 					switch v6 := e.Channels[i5].Variant.(type) {
 					case EntryReadChannel:
-						if t, ok := to[v6.Device]; ok {
-							v6.Device = t
+						if v6.Device != nil {
+							if t, ok := to[*v6.Device]; ok {
+								*v6.Device = t
+							}
 						}
 						e.Channels[i5].Variant = v6
 					case UnresolvedReadChannel:
-						if t, ok := to[v6.Device]; ok {
-							v6.Device = t
+						if v6.Device != nil {
+							if t, ok := to[*v6.Device]; ok {
+								*v6.Device = t
+							}
 						}
 						e.Channels[i5].Variant = v6
 					}
@@ -218,35 +222,35 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, device.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, slave.Key]{
 			Name:     "startup_parameters.device",
-			Table:    "device",
+			Table:    "ethercat_slave",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Targets: func(e *ReadConfig) []device.Key {
-				var targets []device.Key
+			Targets: func(e *ReadConfig) []slave.Key {
+				var targets []slave.Key
 				for _, v1 := range e.StartupParameters {
-					if v1.Device != "" {
+					if v1.Device != nil {
 						if targets == nil {
-							targets = make([]device.Key, 0, len(e.StartupParameters))
+							targets = make([]slave.Key, 0, len(e.StartupParameters))
 						}
-						targets = append(targets, v1.Device)
+						targets = append(targets, *v1.Device)
 					}
 				}
 				return targets
 			},
-			Locate: func(e *ReadConfig, t device.Key) []string {
+			Locate: func(e *ReadConfig, t slave.Key) []string {
 				for i4, v5 := range e.StartupParameters {
-					if v5.Device == t {
+					if v5.Device != nil && *v5.Device == t {
 						return []string{"startup_parameters", strconv.Itoa(i4), "device"}
 					}
 				}
 				return nil
 			},
-			Detach: func(e *ReadConfig, t device.Key) {
+			Detach: func(e *ReadConfig, t slave.Key) {
 				for i2 := range e.StartupParameters {
-					if e.StartupParameters[i2].Device == t {
-						e.StartupParameters[i2].Device = ""
+					if e.StartupParameters[i2].Device != nil && *e.StartupParameters[i2].Device == t {
+						e.StartupParameters[i2].Device = nil
 					}
 				}
 			},
@@ -262,11 +266,13 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 				_ context.Context,
 				_ gorp.Tx,
 				e *ReadConfig,
-				to map[device.Key]device.Key,
+				to map[slave.Key]slave.Key,
 			) error {
 				for i3 := range e.StartupParameters {
-					if t, ok := to[e.StartupParameters[i3].Device]; ok {
-						e.StartupParameters[i3].Device = t
+					if e.StartupParameters[i3].Device != nil {
+						if t, ok := to[*e.StartupParameters[i3].Device]; ok {
+							*e.StartupParameters[i3].Device = t
+						}
 					}
 				}
 				return nil
@@ -472,59 +478,59 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 				return nil
 			},
 		}),
-		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, device.Key]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, slave.Key]{
 			Name:     "channels.device",
-			Table:    "device",
+			Table:    "ethercat_slave",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
-			Targets: func(e *WriteConfig) []device.Key {
-				var targets []device.Key
+			Targets: func(e *WriteConfig) []slave.Key {
+				var targets []slave.Key
 				for _, v1 := range e.Channels {
 					switch v2 := v1.Variant.(type) {
 					case EntryWriteChannel:
-						if v2.Device != "" {
+						if v2.Device != nil {
 							if targets == nil {
-								targets = make([]device.Key, 0, len(e.Channels))
+								targets = make([]slave.Key, 0, len(e.Channels))
 							}
-							targets = append(targets, v2.Device)
+							targets = append(targets, *v2.Device)
 						}
 					case UnresolvedWriteChannel:
-						if v2.Device != "" {
+						if v2.Device != nil {
 							if targets == nil {
-								targets = make([]device.Key, 0, len(e.Channels))
+								targets = make([]slave.Key, 0, len(e.Channels))
 							}
-							targets = append(targets, v2.Device)
+							targets = append(targets, *v2.Device)
 						}
 					}
 				}
 				return targets
 			},
-			Locate: func(e *WriteConfig, t device.Key) []string {
+			Locate: func(e *WriteConfig, t slave.Key) []string {
 				for i7, v8 := range e.Channels {
 					switch v9 := v8.Variant.(type) {
 					case EntryWriteChannel:
-						if v9.Device == t {
+						if v9.Device != nil && *v9.Device == t {
 							return []string{"channels", strconv.Itoa(i7), "device"}
 						}
 					case UnresolvedWriteChannel:
-						if v9.Device == t {
+						if v9.Device != nil && *v9.Device == t {
 							return []string{"channels", strconv.Itoa(i7), "device"}
 						}
 					}
 				}
 				return nil
 			},
-			Detach: func(e *WriteConfig, t device.Key) {
+			Detach: func(e *WriteConfig, t slave.Key) {
 				for i3 := range e.Channels {
 					switch v4 := e.Channels[i3].Variant.(type) {
 					case EntryWriteChannel:
-						if v4.Device == t {
-							v4.Device = ""
+						if v4.Device != nil && *v4.Device == t {
+							v4.Device = nil
 						}
 						e.Channels[i3].Variant = v4
 					case UnresolvedWriteChannel:
-						if v4.Device == t {
-							v4.Device = ""
+						if v4.Device != nil && *v4.Device == t {
+							v4.Device = nil
 						}
 						e.Channels[i3].Variant = v4
 					}
@@ -549,18 +555,22 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 				_ context.Context,
 				_ gorp.Tx,
 				e *WriteConfig,
-				to map[device.Key]device.Key,
+				to map[slave.Key]slave.Key,
 			) error {
 				for i5 := range e.Channels {
 					switch v6 := e.Channels[i5].Variant.(type) {
 					case EntryWriteChannel:
-						if t, ok := to[v6.Device]; ok {
-							v6.Device = t
+						if v6.Device != nil {
+							if t, ok := to[*v6.Device]; ok {
+								*v6.Device = t
+							}
 						}
 						e.Channels[i5].Variant = v6
 					case UnresolvedWriteChannel:
-						if t, ok := to[v6.Device]; ok {
-							v6.Device = t
+						if v6.Device != nil {
+							if t, ok := to[*v6.Device]; ok {
+								*v6.Device = t
+							}
 						}
 						e.Channels[i5].Variant = v6
 					}

@@ -73,12 +73,13 @@ GitHub registration of runners idle past --idle-cooldown (1 min) and drains them
 once a drained runner is offline, deletes its registration again and stops its instance.
 An offline runner counts as idle when it is drained or its instance is up longer than
 --boot-grace (4 min). --scale sets the start state (enabled); runner_scaler_cmd switches
-it at runtime, runner_scaler_enabled beats the state, runner_scaler_log carries its log.
+it at runtime, runner_scaler_enabled beats the state, runner_scaler_history stores its
+log on runner_scaler_history_time.
 
 Seats (seats.py): starts a stopped agent or review seat when a job that asks for its
 labels queues, or when such a job waits FULL_AFTER while every up seat is busy, on a
 login it picks (logins.py). The scaler switch holds these starts too, and they log to
-runner_scaler_log.
+runner_scaler_history.
 
 Gate (gate.py): fans global_gh_cmd out to every <runner>_gh_cmd, disconnecting the
 fleet from GitHub without stopping instances. --gh sets the start state (enabled);
@@ -500,7 +501,9 @@ def main() -> None:
         log=Log(client=client, channels=channels, channel=GATE_LOG),
         enabled=args.gh == "enabled",
     )
-    scaler_log = Log(client=client, channels=channels, channel=SCALER_LOG)
+    scaler_log = Log(
+        client=client, channels=channels, channel=SCALER_LOG, persisted=True
+    )
     scaler = Scaler(
         client=client,
         cooldown=args.idle_cooldown,

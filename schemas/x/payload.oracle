@@ -153,6 +153,7 @@ JSONType enum {
     }
 
     @doc value "is the JSON type a channel value is serialized as in a payload."
+    @pb
 }
 
 ScalarType enum extends JSONType {
@@ -217,4 +218,5 @@ Format enum {
     }
 
     @doc value "is the encoding of a whole payload."
+    @pb
 }

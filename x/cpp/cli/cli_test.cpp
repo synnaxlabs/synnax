@@ -186,4 +186,12 @@ TEST(CLITest, PromptNumericExhaustedStreamWithoutDefaultReturnsZero) {
     std::ostringstream out;
     EXPECT_EQ(prompt<int>("Count", std::nullopt, in, out), 0);
 }
+
+/// @brief it should re-prompt when the number does not fit in the type.
+TEST(CLITest, PromptNumericRetriesOnOutOfRangeInput) {
+    std::istringstream in("70000\n-1\n8080\n");
+    std::ostringstream out;
+    EXPECT_EQ(prompt<std::uint16_t>("Port", std::nullopt, in, out), 8080);
+    EXPECT_NE(out.str().find("Invalid input"), std::string::npos);
+}
 }

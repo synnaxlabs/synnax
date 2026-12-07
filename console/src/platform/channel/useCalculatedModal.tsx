@@ -23,7 +23,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Arc, Channel, Code } from "@synnaxlabs/pluto";
 import { primitive } from "@synnaxlabs/x";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Analytics } from "@/platform/analytics";
 import { ContextMenu } from "@/platform/context-menu";
@@ -56,6 +56,7 @@ const Calculated = ({
 }: Modals.ContentProps<CalculatedModalParams, void>) => {
   const isEdit = primitive.isNonZero(channelKey);
   const { capture } = Analytics.use();
+  const nameRef = useRef<HTMLInputElement>(null);
   const {
     form,
     variant,
@@ -65,12 +66,19 @@ const Calculated = ({
     query: primitive.isZero(channelKey) ? null : { key: channelKey },
     afterSave: ({ reset }) => {
       if (!isEdit) capture("channel_created", { calculated: true });
-      if (createMore) reset();
-      else close();
+      if (!createMore) {
+        close();
+        return;
+      }
+      reset();
+      // The editor reads its value only on mount. Remounting it drops focus.
+      setResets((n) => n + 1);
+      nameRef.current?.focus();
     },
   });
   Modals.useBusy(variant === "loading");
   const [createMore, setCreateMore] = useState(false);
+  const [resets, setResets] = useState(0);
   const operationType = Form.useFieldValue(path.operations[0].type, {
     optional: true,
     ctx: form,
@@ -87,12 +95,13 @@ const Calculated = ({
             path={path.name}
             showLabel={false}
             padHelpText={false}
-            inputProps={NAME_INPUT_PROPS}
+            inputProps={{ ...NAME_INPUT_PROPS, ref: nameRef }}
           />
           <Form.Field path={path.expression} grow>
             {({ value, onChange }) => (
               <Flex.Box grow className={CSS.B("calculated", "editor")}>
                 <Code.Editor
+                  key={resets}
                   initialValue={value}
                   language={Arc.NAME}
                   onValueChange={onChange}
@@ -158,7 +167,7 @@ const Calculated = ({
           {variant !== "success" && <Status.Summary status={stat} center={false} />}
         </Nav.Bar.Start>
         <Nav.Bar.End align="center" gap="large">
-          {isEdit && (
+          {!isEdit && (
             <Flex.Box x align="center" gap="small">
               <Input.Switch value={createMore} onChange={setCreateMore} />
               <Text.Text color={9}>Create more</Text.Text>

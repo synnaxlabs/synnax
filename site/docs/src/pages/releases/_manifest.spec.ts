@@ -27,6 +27,7 @@ const listing = (...tags: string[]): Releases =>
 
 const failing = new Releases({
   fetch: async () => new Response(null, { status: 500 }),
+  retry: { maxRetries: 0 },
 });
 
 describe("releases manifest", () => {
