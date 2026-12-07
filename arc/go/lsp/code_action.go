@@ -291,7 +291,7 @@ func missingImportPaths(
 	}
 	if sym, err := scope.ResolveName(
 		ctx,
-		parser.Name{Head: name, Callee: callFollows(snap.Tokens, i)},
+		parser.Name{Head: name, Callee: calleeAt(snap.Tokens, i)},
 		symbol.WithoutUsageTracking,
 	); err == nil &&
 		sym != nil {

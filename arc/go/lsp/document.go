@@ -263,19 +263,22 @@ func (d *document) resolveSymbolAtPosition(
 	}
 	return scope.ResolveName(
 		ctx,
-		parser.Name{Head: word, Callee: d.callFollowsAt(pos)},
+		parser.Name{Head: word, Callee: d.calleeAt(pos)},
 		symbol.WithoutUsageTracking,
 	)
 }
 
-// callFollowsAt reports whether a call follows the token of code that holds pos.
-func (d *document) callFollowsAt(pos protocol.Position) bool {
+// calleeAt reports whether a call follows the name of code that holds pos.
+func (d *document) calleeAt(pos protocol.Position) bool {
 	tokens := d.tokens.of(d.displayContent()).tokens
 	for i, t := range tokens {
+		if t.GetTokenType() != parser.ArcLexerIDENTIFIER {
+			continue
+		}
 		col := uint32(t.GetColumn())
 		if uint32(t.GetLine()-1) == pos.Line && col <= pos.Character &&
 			pos.Character <= col+uint32(len(t.GetText())) {
-			return callFollows(tokens, i)
+			return calleeAt(tokens, i)
 		}
 	}
 	return false

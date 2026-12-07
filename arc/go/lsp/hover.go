@@ -113,7 +113,7 @@ func (s *Server) Hover(
 			scopeAtCursor = s.cfg.NewRoot()
 		}
 		contents = s.getUserSymbolHover(
-			ctx, scopeAtCursor, qualifiedWord, d.callFollowsAt(params.Position),
+			ctx, scopeAtCursor, qualifiedWord, d.calleeAt(params.Position),
 		)
 	}
 

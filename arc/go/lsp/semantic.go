@@ -137,6 +137,7 @@ func extractSemanticTokens(
 			t,
 			prevType,
 			nextType,
+			calleeAt(allTokens, i),
 			importIdents.Contains(i),
 			docIR,
 			qualifier,
@@ -366,7 +367,7 @@ func classifyToken(
 	ctx context.Context,
 	t antlr.Token,
 	prevTokenType, nextTokenType int,
-	inImport bool,
+	callee, inImport bool,
 	docIR ir.IR,
 	qualifier string,
 ) *uint32 {
@@ -375,6 +376,7 @@ func classifyToken(
 		t,
 		prevTokenType,
 		nextTokenType,
+		callee,
 		inImport,
 		docIR,
 		t.GetLine(),
@@ -385,12 +387,13 @@ func classifyToken(
 
 // Variant with explicit (line1, col0) for tokens lexed out of a sub-string.
 // qualifier is the identifier preceding the DOT when t is a member access
-// (e.g. "time" in "time.now"); it is empty otherwise.
+// (e.g. "time" in "time.now"); it is empty otherwise. callee is true when a call
+// follows the name that t is a segment of.
 func classifyTokenAt(
 	ctx context.Context,
 	t antlr.Token,
 	prevTokenType, nextTokenType int,
-	inImport bool,
+	callee, inImport bool,
 	docIR ir.IR,
 	line1, col0 int,
 	qualifier string,
@@ -444,7 +447,6 @@ func classifyTokenAt(
 		return &tokenType
 	}
 	if antlrType == parser.ArcLexerIDENTIFIER && docIR.Symbols != nil {
-		callee := nextTokenType == parser.ArcLexerLPAREN
 		return classifyIdentifierAt(
 			ctx,
 			t.GetText(),
@@ -718,6 +720,7 @@ func (e *fmtStrEmitter) emitInner(seg literal.FmtStrSegment) {
 			it,
 			prev,
 			next,
+			calleeAt(inner, i),
 			false,
 			e.docIR,
 			int(e.at[a].Line)+1,

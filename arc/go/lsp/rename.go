@@ -185,7 +185,7 @@ func (s *Server) tokenRenameEdits(
 		scope := doc.findScopeAtPosition(start)
 		sym, err := scope.ResolveName(
 			ctx,
-			parser.Name{Head: tokenText, Callee: callFollows(tokens, i)},
+			parser.Name{Head: tokenText, Callee: calleeAt(tokens, i)},
 			symbol.WithoutUsageTracking,
 		)
 		if !isRenameable(sym, err) {

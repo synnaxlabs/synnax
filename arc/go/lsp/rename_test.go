@@ -534,6 +534,41 @@ func main() {
 		)
 
 		It(
+			"should not rename the channel from the first character of a call that "+
+				"shares its name",
+			func(ctx SpecContext) {
+				calls := 0
+				onRename := func(context.Context, *symbol.Symbol, string, string) error {
+					calls++
+					return nil
+				}
+				server = MustSucceed(lsp.New(lsp.Config{
+					NewRoot: func() *symbol.Symbol {
+						return NewRoot(StaticResolver{{
+							Name:       "len",
+							Type:       types.Chan(types.I64()),
+							Kind:       symbol.KindChannel,
+							ID:         44,
+							Renameable: true,
+						}})
+					},
+					OnRename: onRename,
+				}))
+				server.SetClient(&MockClient{})
+				OpenArcDocument(server, ctx, uri, "func test() {s str} i64 {\n"+
+					"    x := len\n"+
+					"    return len(s)\n"+
+					"}")
+				Expect(server.Rename(ctx, &protocol.RenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+					Position:     protocol.Position{Line: 2, Character: 11},
+					NewName:      "size",
+				})).To(BeNil())
+				Expect(calls).To(BeZero())
+			},
+		)
+
+		It(
 			"should not rename a call of a built-in func that the channel shares a name with",
 			func(ctx SpecContext) {
 				onRename := func(context.Context, *symbol.Symbol, string, string) error { return nil }
