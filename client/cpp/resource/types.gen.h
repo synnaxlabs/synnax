@@ -28,7 +28,6 @@ constexpr const char *TYPE_POLICY = "policy";
 constexpr const char *TYPE_PROJECT = "project";
 constexpr const char *TYPE_RACK = "rack";
 constexpr const char *TYPE_RANGE = "range";
-constexpr const char *TYPE_RANGE_ALIAS = "range-alias";
 constexpr const char *TYPE_ROLE = "role";
 constexpr const char *TYPE_SCHEMATIC = "schematic";
 constexpr const char *TYPE_SCHEMATIC_SYMBOL = "schematic_symbol";

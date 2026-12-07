@@ -248,7 +248,7 @@ func (s *Service) roleOf(
 		resource.TypeDevice, resource.TypeFramer, resource.TypeGroup,
 		resource.TypeLabel, resource.TypeLineplot, resource.TypeLog, resource.TypeNode,
 		resource.TypePanel, resource.TypePolicy, resource.TypeProject,
-		resource.TypeRange, resource.TypeRangeAlias, resource.TypeRole,
+		resource.TypeRange, resource.TypeRole,
 		resource.TypeSchematic, resource.TypeSchematicSymbol, resource.TypeStatus,
 		resource.TypeTable, resource.TypeTask, resource.TypeView,
 		resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,

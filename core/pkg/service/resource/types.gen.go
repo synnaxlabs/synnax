@@ -50,8 +50,6 @@ const (
 	TypeRack Type = versions.TypeRack
 	// TypeRange identifies a range.
 	TypeRange Type = versions.TypeRange
-	// TypeRangeAlias identifies a range alias. The Core no longer stores range aliases.
-	TypeRangeAlias Type = versions.TypeRangeAlias
 	// TypeRole identifies an access control role.
 	TypeRole Type = versions.TypeRole
 	// TypeSchematic identifies a schematic.
