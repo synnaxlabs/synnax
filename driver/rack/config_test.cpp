@@ -936,7 +936,7 @@ TEST_F(RackConfigTest, RejectsAZeroOutageInterval) {
     );
     const auto [cfg, err] = Config::resolve(config_args, brk);
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
-    EXPECT_NE(err.data.find("reopen_interval"), std::string::npos);
+    EXPECT_NE(err.data().find("reopen_interval"), std::string::npos);
     EXPECT_EQ(cfg.outage.reopen_interval, x::telem::SECOND);
 }
 
