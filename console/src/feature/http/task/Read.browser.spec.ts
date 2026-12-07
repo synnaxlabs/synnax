@@ -1672,6 +1672,20 @@ describe("Add data", () => {
     });
   });
 
+  it("should add nothing when the user clears the last picked value", async () => {
+    const { scan } = await renderScanned([
+      await createEndpoint({ key: "ep1", path: "/status" }),
+    ]);
+    const { dialog } = await openAddData(scan, "/status");
+    const temp = await dialog.findByRole("checkbox", { name: "Record /temp" });
+    fireEvent.click(temp);
+    await waitFor(() => expect(temp).toBeChecked());
+    fireEvent.click(temp);
+    await waitFor(() =>
+      expect(dialog.getByRole("button", { name: "Add fields" })).toBeDisabled(),
+    );
+  });
+
   it("should send the request of the endpoint again", async () => {
     const { scan } = await renderScanned([
       await createEndpoint({ key: "ep1", path: "/status" }),

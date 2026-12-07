@@ -124,7 +124,8 @@ const additionOf = (
   taken: Taken,
   pointers: Iterable<string>,
 ): Addition | undefined => {
-  const picked = new Set(pointers);
+  const locked = lockedIndex(shape, taken);
+  const picked = new Set([...pointers].filter((p) => p !== locked));
   if (picked.size === 0 || taken.read == null) return undefined;
   const index = indexOf(shape, taken);
   return {
