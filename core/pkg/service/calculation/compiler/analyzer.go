@@ -164,32 +164,16 @@ func (a *Analyzer) AnalyzeExpression(
 	derivative bool,
 	kept ...channel.Key,
 ) (AnalysisResult, error) {
-	if len(kept) > 0 && a.channels == nil {
-		return AnalysisResult{}, errors.New(
-			"cannot analyze an expression that keeps channels with no channel service",
-		)
-	}
-	lookups := a.lookups
-	if lookups == nil {
-		lookups = new(resolver.Lookups)
-	}
-	guard, err := resolver.NewBareGuard(
-		ctx,
-		a.channels,
-		a.snap,
-		lookups,
-		resolver.NewConsistent(a.symbols),
-		kept,
-	)
+	guard, err := a.guard(ctx, kept)
 	if err != nil {
 		return AnalysisResult{}, err
 	}
 	a.resolver.SymbolResolver = guard
 	a.resolver.unresolved = make(set.Set[string])
 	a.resolver.readErr = nil
-	t, err := parser.ParseBlock(fmt.Sprintf("{%s}", expression), a.cfg)
-	if err != nil {
-		return AnalysisResult{}, err
+	t, parseErr := parser.ParseBlock(fmt.Sprintf("{%s}", expression), a.cfg)
+	if parseErr != nil {
+		return AnalysisResult{}, parseErr
 	}
 	if a.stl == nil {
 		a.stl = calculationSymbols()
@@ -201,16 +185,9 @@ func (a *Analyzer) AnalyzeExpression(
 	if a.resolver.readErr != nil {
 		return AnalysisResult{}, a.resolver.readErr
 	}
-	var failed error
-	if !aCtx.Diagnostics.Ok() {
-		failed = aCtx.Diagnostics
-	} else if failed = guard.Check(
-		ctx,
-		[]types.Channels{channelsOf(aCtx, t)},
-	); failed != nil {
-		if _, ok := errors.AsType[*diagnostics.Diagnostics](failed); !ok {
-			return AnalysisResult{}, failed
-		}
+	failed, err := refusal(ctx, aCtx, t, guard)
+	if err != nil {
+		return AnalysisResult{}, err
 	}
 	if failed != nil {
 		return AnalysisResult{
@@ -241,6 +218,53 @@ func (a *Analyzer) AnalyzeExpression(
 		Reads:                readNames,
 		ExpressionReturnType: dataType,
 	}, nil
+}
+
+// guard returns the channel resolver of an analysis that keeps the channels with keys
+// kept.
+func (a *Analyzer) guard(
+	ctx context.Context,
+	kept []channel.Key,
+) (*resolver.BareGuard, error) {
+	if len(kept) > 0 && a.channels == nil {
+		return nil, errors.New(
+			"cannot analyze an expression that keeps channels with no channel service",
+		)
+	}
+	lookups := a.lookups
+	if lookups == nil {
+		lookups = new(resolver.Lookups)
+	}
+	return resolver.NewBareGuard(
+		ctx,
+		a.channels,
+		a.snap,
+		lookups,
+		resolver.NewConsistent(a.symbols),
+		kept,
+	)
+}
+
+// refusal returns the diagnostics of the analysis of block t, or else those of the
+// check of guard over the channels that t resolved. It returns nil for both when the
+// analysis passes, and an error when the check fails to read.
+func refusal(
+	ctx context.Context,
+	aCtx acontext.Context[parser.IBlockContext],
+	t parser.IBlockContext,
+	guard *resolver.BareGuard,
+) (*diagnostics.Diagnostics, error) {
+	if !aCtx.Diagnostics.Ok() {
+		return aCtx.Diagnostics, nil
+	}
+	err := guard.Check(ctx, []types.Channels{channelsOf(aCtx, t)})
+	if err == nil {
+		return nil, nil
+	}
+	if diag, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
+		return diag, nil
+	}
+	return nil, err
 }
 
 // reads returns the keys of the channels that the analysis of block t resolved, in
