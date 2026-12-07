@@ -69,7 +69,12 @@ describe("block", () => {
   describe("align", () => {
     it("should count offsets of a series from the base", () => {
       const ts = createTimestamps(500n, 1, 2, 3, 4);
-      const [aligned] = cacheBlock.align(2, 10, [ts], [createValues(501n, [1, 2])]);
+      const [{ series: aligned }] = cacheBlock.align(
+        2,
+        10,
+        [ts],
+        [createValues(501n, [1, 2])],
+      );
       expect(aligned.alignment).toBe(blockAlignment(2, 11));
       expect(Array.from(aligned)).toEqual([1, 2]);
     });
@@ -81,13 +86,15 @@ describe("block", () => {
         alignment: 501n,
         clock: 7,
       });
-      const [aligned] = cacheBlock.align(0, 0, [ts], [values]);
+      const [{ series: aligned }] = cacheBlock.align(0, 0, [ts], [values]);
       expect(aligned.clock).toBe(7);
     });
 
     it("should join index series with consecutive Core alignments", () => {
       const ts = [createTimestamps(500n, 1, 2), createTimestamps(502n, 3, 4)];
-      const [aligned] = cacheBlock.align(0, 0, ts, [createValues(501n, [1, 2, 3])]);
+      const [{ series: aligned }] = cacheBlock.align(0, 0, ts, [
+        createValues(501n, [1, 2, 3]),
+      ]);
       expect(aligned.alignment).toBe(blockAlignment(0, 1));
     });
 
@@ -97,7 +104,7 @@ describe("block", () => {
         createValues(500n, [1, 2]),
         createValues(9001n, [4, 5]),
       ]);
-      expect(aligned.map((s) => s.alignment)).toEqual([
+      expect(aligned.map(({ series }) => series.alignment)).toEqual([
         blockAlignment(0, 0),
         blockAlignment(0, 3),
       ]);
@@ -106,17 +113,17 @@ describe("block", () => {
     it("should align index series to themselves", () => {
       const ts = [createTimestamps(500n, 1, 2), createTimestamps(9000n, 3)];
       const aligned = cacheBlock.align(4, 7, ts, ts);
-      expect(aligned.map((s) => s.alignment)).toEqual([
+      expect(aligned.map(({ series }) => series.alignment)).toEqual([
         blockAlignment(4, 7),
         blockAlignment(4, 9),
       ]);
-      expect(Array.from(aligned[1])).toEqual([seconds(3).valueOf()]);
+      expect(Array.from(aligned[1].series)).toEqual([seconds(3).valueOf()]);
     });
 
     it("should keep the data and time range of each series", () => {
       const tr = seconds(5).range(seconds(9));
       const values = createValues(500n, [7, 8], tr);
-      const [aligned] = cacheBlock.align(
+      const [{ series: aligned }] = cacheBlock.align(
         0,
         0,
         [createTimestamps(500n, 5, 6)],
@@ -137,7 +144,7 @@ describe("block", () => {
         createValues(500n, [1, 2]),
         createValues(500n, [3, 4]),
       ]);
-      expect(aligned.map((s) => s.alignment)).toEqual([
+      expect(aligned.map(({ series }) => series.alignment)).toEqual([
         blockAlignment(0, 0),
         blockAlignment(0, 2),
       ]);

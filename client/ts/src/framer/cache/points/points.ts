@@ -240,14 +240,14 @@ export class Points {
     // The rebuild cuts the stream's buffer at a static window's end.
     if (!this.dynamic && end?.after(this.home().end)) return this.rebuild(now);
     this.grown = false;
-    const { series, streaming } = memo.snapshot;
+    const { series, streaming, stretches } = memo.snapshot;
     let { time } = memo.snapshot;
     if (memo.times != null && memo.growing >= 0) {
       const grew = this.rawTime(series.series[memo.growing]);
       memo.times = grew == null ? undefined : memo.times.with(memo.growing, grew);
       time = memo.times == null ? undefined : new MultiSeries(memo.times);
     }
-    memo.snapshot = { series, time, status, end, streaming };
+    memo.snapshot = { series, time, stretches, status, end, streaming };
     return memo.snapshot;
   }
 
@@ -297,6 +297,7 @@ export class Points {
     const snapshot = {
       series: new MultiSeries(series),
       time: times == null ? undefined : new MultiSeries(times),
+      stretches: this.stretches(tiled, raw, tail),
       status: this.status(),
       end: this.end(tailSeries),
       streaming: this.streaming,
@@ -330,6 +331,23 @@ export class Points {
       times.push(time);
     }
     return times;
+  }
+
+  // Returns the stretch of each series served from the tiles, raw samples, and tail, or
+  // undefined while the stretch of one is unknown. A tile keeps its Core alignment.
+  private stretches(
+    tiled: Series[],
+    raw: Series[],
+    tail: join.Held[],
+  ): bigint[] | undefined {
+    const stretches = tiled.map((s) => cacheBlock.domainOf(s.alignment));
+    for (const s of raw) {
+      const tile = Number(cacheBlock.domainOf(s.alignment));
+      const stretch = this.props.store.findRaw(this.key, tile)?.stretchOf(s);
+      if (stretch == null) return undefined;
+      stretches.push(stretch);
+    }
+    return [...stretches, ...tail.map((h) => h.stretch)];
   }
 
   // Returns the stamps of a raw series from the block of its clock, or the series when

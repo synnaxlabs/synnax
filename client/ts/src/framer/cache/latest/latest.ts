@@ -260,14 +260,50 @@ export class Latest {
     )
       return this.snapshot;
     this.unserved = 0;
-    this.snapshot = {
-      series: this.snapshot.series,
+    this.snapshot = this.create(this.snapshot.series, status, reading);
+    return this.snapshot;
+  }
+
+  // Returns a snapshot of the series. Its time starts the time source when first read,
+  // as timeAt does.
+  private create(
+    series: MultiSeries,
+    status: status.Status,
+    reading: boolean,
+  ): Snapshot {
+    const time = (): MultiSeries | undefined => this.timeOf(series.series);
+    return {
+      series,
+      get time() {
+        return time();
+      },
       status,
       end: this.end(),
       appended: this.appended,
       reading,
     };
-    return this.snapshot;
+  }
+
+  // Returns the stamps of each held series, or undefined until the stamps of each are
+  // known.
+  private timeOf(held: Series[]): MultiSeries | undefined {
+    this.timed = true;
+    const { timeSource } = this;
+    if (timeSource == null) return undefined;
+    const times: Series[] = [];
+    for (const s of held) {
+      let time: Series | undefined;
+      if (timeSource === "self") time = s;
+      else if (timeSource === "stamps") time = this.stamps?.timeOf(s.alignmentBounds);
+      else {
+        this.indexStamps ??= this.streamIndex(timeSource.index);
+        time = this.indexStamps.timeOf(s.alignmentBounds);
+        if (time == null) void this.readIndex(timeSource.index, s.alignment);
+      }
+      if (time == null) return undefined;
+      times.push(time);
+    }
+    return new MultiSeries(times);
   }
 
   private rebuild(): Snapshot {
@@ -279,13 +315,11 @@ export class Latest {
     this.indexReads = this.indexReads.filter((r) =>
       spans.some((s) => bounds.overlapsWith(s, r.span)),
     );
-    this.snapshot = {
-      series: new MultiSeries(series),
-      status: this.status(),
-      end: this.end(),
-      appended: this.appended,
-      reading: this.running != null,
-    };
+    this.snapshot = this.create(
+      new MultiSeries(series),
+      this.status(),
+      this.running != null,
+    );
     return this.snapshot;
   }
 

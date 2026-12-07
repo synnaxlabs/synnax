@@ -81,6 +81,12 @@ const derive = (
     clock: s.clock,
   });
 
+/** A series in block alignment, with its stretch: the domain of its Core alignment. */
+export interface Placed {
+  series: Series;
+  stretch: bigint;
+}
+
 // A run of index samples with consecutive Core alignments.
 interface Segment {
   start: bigint;
@@ -104,7 +110,7 @@ export const align = (
   base: number,
   timestamps: Series[],
   series: Series[],
-): Series[] => {
+): Placed[] => {
   const segments: Segment[] = [];
   let offset = base;
   for (const s of timestamps) {
@@ -137,9 +143,12 @@ export const align = (
       cursor = g;
       taken = upper;
       const seg = segments[g];
-      return derive(s, {
-        alignment: alignmentOf(tile, seg.offset + Number(lower - seg.start)),
-      });
+      return {
+        series: derive(s, {
+          alignment: alignmentOf(tile, seg.offset + Number(lower - seg.start)),
+        }),
+        stretch: domainOf(s.alignment),
+      };
     });
 };
 
@@ -245,6 +254,16 @@ const sumBytes = (series: Series[]): number =>
 
 const NO_SERIES: readonly Series[] = [];
 
+// The offset at which the samples of a clock start a stretch.
+interface Mark {
+  offset: number;
+  stretch: bigint;
+}
+
+// Returns the stretch of the sample at the offset.
+const stretchAt = (marks: Mark[], offset: number): bigint | undefined =>
+  marks.findLast((m) => m.offset <= offset)?.stretch;
+
 const byStart = (a: Series, b: Series): number => {
   const x = a.timeRange.start.valueOf();
   const y = b.timeRange.start.valueOf();
@@ -273,6 +292,9 @@ export class Raw implements Block {
   // counts holds the stamps of each clock in [range.start, coveredEnd), with an entry
   // for every clock the block holds a series or a count of.
   private readonly counts = new Map<number, number>();
+  // marks holds the offsets at which each clock's stretches start, in offset order.
+  // Each write marks the offsets it covers, so a cut keeps its samples' stretches.
+  private readonly marks = new Map<number, Mark[]>();
   /** The channel's live buffer while a stream writes into the block. */
   buffer: dynamic.Dynamic | null = null;
   /** Settles when the fetch that fills the block lands. */
@@ -548,6 +570,29 @@ export class Raw implements Block {
       alignment: s.alignment,
       clock: this.channel,
     });
+  }
+
+  /** Records the stretch of the placed series' samples. */
+  mark({ series: s, stretch }: Placed): void {
+    if (s.length === 0) return;
+    const from = offsetOf(s.alignment);
+    const to = from + s.length;
+    const marks = this.marks.get(s.clock) ?? [];
+    const after = stretchAt(marks, to);
+    const next = marks.filter((m) => m.offset < from);
+    const add = (offset: number, stretch: bigint): void => {
+      if (next.at(-1)?.stretch !== stretch) next.push({ offset, stretch });
+    };
+    add(from, stretch);
+    if (after != null) add(to, after);
+    marks.filter((m) => m.offset > to).forEach((m) => add(m.offset, m.stretch));
+    this.marks.set(s.clock, next);
+  }
+
+  /** @returns the stretch of the series' first sample, or undefined when unknown. */
+  stretchOf(s: Series): bigint | undefined {
+    const marks = this.marks.get(s.clock);
+    return marks == null ? undefined : stretchAt(marks, offsetOf(s.alignment));
   }
 
   /** @returns the block offset of the first index sample stamped at or after t. */

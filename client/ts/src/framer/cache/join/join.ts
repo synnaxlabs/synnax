@@ -148,7 +148,7 @@ class Join {
   }
 }
 
-/** A streamed series that a join holds, with its time. */
+/** A streamed series that a join holds, with its time and stretch. */
 export interface Held {
   series: Series;
   /**
@@ -156,6 +156,8 @@ export interface Held {
    * holds no index sample for one of them.
    */
   time?: Series;
+  /** The domain of the series' Core alignment. */
+  stretch: bigint;
 }
 
 /**
@@ -232,7 +234,11 @@ export class Joins {
     if (!j.indexMember.joined)
       return m.held.flatMap(before).map((s) => {
         const series = this.copy(s);
-        return { series, time: m === j.indexMember ? series : this.heldTime(j, s) };
+        return {
+          series,
+          time: m === j.indexMember ? series : this.heldTime(j, s),
+          stretch: cacheBlock.domainOf(s.alignment),
+        };
       });
     if (m.joined) return [];
     return m.held.flatMap(before).flatMap((s) => this.cut(j, s));
@@ -512,6 +518,7 @@ export class Joins {
       ({ block, from, to, offset }) => ({
         series: piece(s, from - at.pos, to - at.pos, times, from, block, offset),
         time: times.sub(from, to),
+        stretch: cacheBlock.domainOf(s.alignment),
       }),
     );
     this.pieces.set(s, held);
@@ -528,8 +535,9 @@ export class Joins {
       const runs = this.runs(j.index, s);
       const fresh = runs.filter((r) => r.fresh < r.to);
       for (const { from, fresh: at, to, block, offset } of fresh)
-        this.store.append(
+        this.append(
           this.store.raw(j.index, block),
+          s,
           piece(s, at, to, s, at, block, offset + at - from),
           at === 0 && startsRun(s),
         );
@@ -587,6 +595,12 @@ export class Joins {
     }
   }
 
+  // Appends a piece of the streamed series to the block, in the series' stretch.
+  private append(block: cacheBlock.Raw, s: Series, p: Series, newRun: boolean): void {
+    block.mark({ series: p, stretch: cacheBlock.domainOf(s.alignment) });
+    this.store.append(block, p, newRun);
+  }
+
   // Writes the samples of a data series into the blocks its index samples went into. A
   // series that starts past its blocks' samples follows a pause, and leaves a hole. A
   // hole at the member's first placement after a landing holds samples the read missed
@@ -619,7 +633,7 @@ export class Joins {
       });
     }
     if (pieces.length === 0) return true;
-    pieces.forEach(({ block, p, newRun }) => this.store.append(block, p, newRun));
+    pieces.forEach(({ block, p, newRun }) => this.append(block, s, p, newRun));
     m.fresh = false;
     return true;
   }

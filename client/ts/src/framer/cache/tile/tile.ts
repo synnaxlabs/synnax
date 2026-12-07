@@ -10,9 +10,11 @@
 import { Unreachable } from "@synnaxlabs/freighter";
 import {
   type Aggregation,
+  errors,
   math,
   MultiSeries,
   scheduler,
+  type Series,
   sync,
   type TimeRange,
   TimeSpan,
@@ -21,11 +23,23 @@ import {
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
-import { UnexpectedError } from "@/errors";
+import { NotFoundError, UnexpectedError } from "@/errors";
 import type { block } from "@/framer/cache/block";
 import { grid } from "@/framer/cache/grid";
 import { reader } from "@/framer/cache/reader";
 import type { store as cacheStore } from "@/framer/cache/store";
+import type { Frame } from "@/framer/frame";
+
+// Returns the time that the read brought for the series, reduced with it, or undefined
+// for a series that the read left untimed.
+const timeOf = (frame: Frame, s: Series): Series | undefined => {
+  try {
+    return frame.time(s);
+  } catch (e) {
+    if (NotFoundError.matches(e)) return undefined;
+    throw errors.fromUnknown(e);
+  }
+};
 
 /** Identifies one tile of one channel, reduced under a point limit. */
 export interface Spec extends grid.Bounds {
@@ -231,10 +245,9 @@ export class Reader {
       const results = new Map(
         keys.map((key) => {
           const series = frame.get(key);
-          // A series with a clock pairs with the clock's samples that the Core reduced
-          // with it.
-          const time = series.series.some((s) => s.clock !== 0)
-            ? new MultiSeries(series.series.map((s) => frame.time(s)))
+          const times = series.series.map((s) => timeOf(frame, s));
+          const time = times.every((t) => t != null)
+            ? new MultiSeries(times)
             : undefined;
           return [key, { series, time }];
         }),
