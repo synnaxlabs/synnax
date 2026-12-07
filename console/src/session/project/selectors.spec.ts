@@ -8,12 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import { act, renderHook } from "@testing-library/react";
-import type { FC, PropsWithChildren, ReactElement } from "react";
-import { Provider } from "react-redux";
 import { describe, expect, it } from "vitest";
 
 import { Project } from "@/session/project";
-import { createMinimalStore } from "@/testutil";
+import { createMinimalStore, createStoreWrapper } from "@/testutil";
 
 const selected = "00000000-0000-0000-0000-000000000001";
 const other = "00000000-0000-0000-0000-000000000002";
@@ -25,16 +23,6 @@ const withoutSelected = { [Project.SLICE_NAME]: Project.ZERO_SLICE_STATE };
 
 const createStore = () =>
   createMinimalStore({ reducer: { [Project.SLICE_NAME]: Project.reducer } });
-
-const createWrapper = (
-  store: ReturnType<typeof createStore>,
-): FC<PropsWithChildren> => {
-  const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-    <Provider store={store}>{children}</Provider>
-  );
-  Wrapper.displayName = "Wrapper";
-  return Wrapper;
-};
 
 describe("project selectors", () => {
   describe("raw selectors", () => {
@@ -56,7 +44,7 @@ describe("project selectors", () => {
     it("should read the current selected project on demand across dispatches", () => {
       const store = createStore();
       const { result } = renderHook(() => Project.useGetSelected(), {
-        wrapper: createWrapper(store),
+        wrapper: createStoreWrapper(store),
       });
       const get = result.current;
       act(() => {

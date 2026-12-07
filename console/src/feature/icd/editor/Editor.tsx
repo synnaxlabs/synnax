@@ -19,16 +19,18 @@ import { Portal } from "@synnaxlabs/lyra/portal";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, ICD, Panel } from "@synnaxlabs/pluto";
 import { deep, uuid } from "@synnaxlabs/x";
-import { type ReactElement, useEffect, useRef, useState } from "react";
+import { type ReactElement, useEffect, useId, useRef, useState } from "react";
 import type { z } from "zod";
 
 import { Framing } from "@/feature/icd/editor/Framing";
 import { Message } from "@/feature/icd/editor/Message";
 import { Messages } from "@/feature/icd/editor/Messages";
+import { useUses } from "@/feature/icd/editor/useUses";
 import { useImport } from "@/feature/icd/useImport";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { Task } from "@/platform/task";
+import { UsedBy } from "@/platform/used-by";
 import { Session } from "@/session";
 
 const uniqueName = (messages: icd.Message[]): string => {
@@ -160,6 +162,9 @@ export const Editor = (): ReactElement => {
     mode: canEdit ? "normal" : "preview",
   });
   ICD.useCheck({ key, form });
+  const uses = useUses(key);
+  // The ICD's item in the settings list names its popover by the ICD's key.
+  const usesID = useId();
   const handleImport = useImport();
   return (
     <Form.Form<typeof ICD.formSchema> {...form}>
@@ -188,6 +193,7 @@ export const Editor = (): ReactElement => {
               />
             )}
           </Form.Field>
+          <UsedBy.Popover itemKey={usesID} kind="ICD" uses={uses} anchor={null} />
           {canEdit && (
             <Button.Button variant="outlined" onClick={() => handleImport(key)}>
               <Icon.Import />

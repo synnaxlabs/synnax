@@ -54,10 +54,11 @@ lockfile:
 overrides:
   # GHSA-9wv6-86v2-598j. Lift when @vercel/routing-utils ships a fixed version.
   '@vercel/routing-utils>path-to-regexp': 6.3.0
-  # GHSA-g3hv-75wg-m249. glob 13 breaks on minimatch 11, so glob moves to 14 as well.
-  # Lift when eslint, typescript-estree, vsce, and vscode-languageclient move to it.
+  # GHSA-g3hv-75wg-m249 and GHSA-3924-r96c-gp9w. glob 13 breaks on minimatch 11, so glob
+  # moves to 14 as well. Lift when eslint, typescript-estree, vsce, and
+  # vscode-languageclient move to it.
   '@vercel/nft>glob': ^14.0.3
-  minimatch@10: ^11.0.4
+  minimatch@10: ^11.0.10
   # GHSA-72fp-85cc-g945 and others. node-pre-gyp 2.0.3 asks for tar 7, but loads it
   # only in its install and package commands, which @vercel/nft never calls. Lift when
   # node-pre-gyp allows tar 8.
@@ -228,6 +229,7 @@ catalog:
   turbo: ^2.11.13
   typescript: ^7.0.2
   typescript-eslint: ^8.73.0
+  undici: ^8.14.1
   uuid: ^14.0.3
   vite: ^8.3.4
   vitest: ^5.1.1
@@ -245,10 +247,6 @@ catalog:
 catalogs:
   ts6:
     typescript: ^6.0.3
-  # TODO(SY-7249): remove this Undici 7 pin. Undici 8 needs Node.js 22.19 or later,
-  # which the floor of the published packages now meets.
-  node22:
-    undici: ^7.30.2
 # Dependencies do not install agent skills into the repository.
 permissions:
   compromise:

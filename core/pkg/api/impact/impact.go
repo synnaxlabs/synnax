@@ -92,7 +92,6 @@ func (r PlanRequest) Named() []resource.ID { return named(r.Change) }
 // Named implements bind.Named, as PlanRequest does.
 func (r ApplyRequest) Named() []resource.ID { return named(r.Change) }
 
-// named returns the records that c names.
 func named(c Change) []resource.ID {
 	switch v := c.Variant.(type) {
 	case DeleteChange:

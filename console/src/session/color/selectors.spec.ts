@@ -9,25 +9,13 @@
 
 import { Color as PColor } from "@synnaxlabs/lyra/color";
 import { act, renderHook } from "@testing-library/react";
-import type { FC, PropsWithChildren, ReactElement } from "react";
-import { Provider } from "react-redux";
 import { describe, expect, it } from "vitest";
 
 import { Color } from "@/session/color";
-import { createMinimalStore } from "@/testutil";
+import { createMinimalStore, createStoreWrapper } from "@/testutil";
 
 const createStore = () =>
   createMinimalStore({ reducer: { [Color.SLICE_NAME]: Color.reducer } });
-
-const createWrapper = (
-  store: ReturnType<typeof createStore>,
-): FC<PropsWithChildren> => {
-  const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-    <Provider store={store}>{children}</Provider>
-  );
-  Wrapper.displayName = "Wrapper";
-  return Wrapper;
-};
 
 const withFrequent: PColor.ContextState = {
   ...PColor.ZERO_CONTEXT_STATE,
@@ -37,7 +25,9 @@ const withFrequent: PColor.ContextState = {
 describe("color selectors", () => {
   describe("useProviderProps", () => {
     const renderProps = (store: ReturnType<typeof createStore>) =>
-      renderHook(() => Color.useProviderProps(), { wrapper: createWrapper(store) });
+      renderHook(() => Color.useProviderProps(), {
+        wrapper: createStoreWrapper(store),
+      });
 
     it("reflects the color context", () => {
       const store = createStore();

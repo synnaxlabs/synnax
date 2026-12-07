@@ -9,25 +9,13 @@
 
 import type { Haul as PHaul } from "@synnaxlabs/lyra/haul";
 import { act, renderHook } from "@testing-library/react";
-import type { FC, PropsWithChildren, ReactElement } from "react";
-import { Provider } from "react-redux";
 import { describe, expect, it } from "vitest";
 
 import { Haul } from "@/session/haul";
-import { createMinimalStore } from "@/testutil";
+import { createMinimalStore, createStoreWrapper } from "@/testutil";
 
 const createStore = () =>
   createMinimalStore({ reducer: { [Haul.SLICE_NAME]: Haul.reducer } });
-
-const createWrapper = (
-  store: ReturnType<typeof createStore>,
-): FC<PropsWithChildren> => {
-  const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-    <Provider store={store}>{children}</Provider>
-  );
-  Wrapper.displayName = "Wrapper";
-  return Wrapper;
-};
 
 const dragging: PHaul.State = {
   key: "drag",
@@ -38,7 +26,7 @@ const dragging: PHaul.State = {
 describe("haul selectors", () => {
   describe("useProviderProps", () => {
     const renderProps = (store: ReturnType<typeof createStore>) =>
-      renderHook(() => Haul.useProviderProps(), { wrapper: createWrapper(store) });
+      renderHook(() => Haul.useProviderProps(), { wrapper: createStoreWrapper(store) });
 
     it("reflects the dragging state", () => {
       const store = createStore();
