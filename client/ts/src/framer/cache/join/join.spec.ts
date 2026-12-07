@@ -434,27 +434,75 @@ describe("Joins", () => {
       expect(streamed(store, DATA)).toEqual([30, 40]);
     });
 
-    it("should send the join back to wait on a gap in its index stream", () => {
+    it("should keep the join through a gap in its index stream", () => {
       const { store, joins } = createJoined();
       const { waiting } = joins.write(
         createFrame([INDEX, createIndex([4, 5], 5n)], [DATA, createData([40, 50], 5n)]),
       );
-      expect(waiting).toEqual(new Set([INDEX]));
-      expect(keysOf(joins)).toEqual([INDEX, DATA]);
-      expect(store.raw(INDEX, BLOCK).count(INDEX)).toBe(2);
-      expect(joins.catchUpFrom(INDEX, at(1000))).toBe(BLOCK);
+      expect(waiting.size).toBe(0);
+      expect(joins.joined(DATA)).toBe(true);
+      expect(store.raw(INDEX, BLOCK).count(INDEX)).toBe(4);
+      expect(store.raw(DATA, BLOCK).count(INDEX)).toBe(4);
     });
 
-    it("should continue the index stream into a new Core domain", () => {
+    it("should keep the join through a gap into a new Core domain", () => {
       const { joins } = createJoined();
+      joins.write(createFrame([INDEX, createIndex([3], block.alignmentOf(1, 0))]));
       const { waiting } = joins.write(
-        createFrame([INDEX, createIndex([3], block.alignmentOf(1, 0))]),
+        createFrame([INDEX, createIndex([4], block.alignmentOf(2, 5))]),
       );
       expect(waiting.size).toBe(0);
-      expect(
-        joins.write(createFrame([INDEX, createIndex([4], block.alignmentOf(2, 5))]))
-          .waiting,
-      ).toEqual(new Set([INDEX]));
+      expect(joins.joined(INDEX)).toBe(true);
+    });
+
+    describe("pauses", () => {
+      it("should place a data series after a pause past a hole", () => {
+        const { store, joins } = createJoined();
+        const { waiting } = joins.write(
+          createFrame(
+            [INDEX, createIndex([3, 4, 5], 2n)],
+            [DATA, createData([50], 4n)],
+          ),
+        );
+        expect(waiting.size).toBe(0);
+        expect(joins.joined(DATA)).toBe(true);
+        const series = seriesOf(store, DATA, BLOCK);
+        expect(series.map((s) => Array.from(s).map(Number))).toEqual([[10, 20], [50]]);
+        expect(series.map((s) => s.alignment)).toEqual([
+          block.alignmentOf(BLOCK, 0),
+          block.alignmentOf(BLOCK, 4),
+        ]);
+        expect(store.raw(DATA, BLOCK).count(INDEX)).toBe(5);
+      });
+
+      it("should count every stamp of a block that a pause ends", () => {
+        const { store, joins } = createJoined();
+        // The data channel pauses from second 3 into the next block.
+        const { waiting } = joins.write(
+          createFrame(
+            [INDEX, createIndex([3, 64, 66, 67], 2n)],
+            [DATA, createData([67], 5n)],
+          ),
+        );
+        expect(waiting.size).toBe(0);
+        const first = store.raw(DATA, BLOCK);
+        expect(first.coveredEnd).toEqual(RANGE.end);
+        expect(first.count(INDEX)).toBe(4);
+        const next = seriesOf(store, DATA, BLOCK + 1);
+        expect(next.map((s) => Array.from(s).map(Number))).toEqual([[67]]);
+        expect(next[0].alignment).toBe(block.alignmentOf(BLOCK + 1, 1));
+      });
+
+      it("should send back a member whose first sample after a landing skips stamps", () => {
+        const { store, joins } = createJoins();
+        joins.landed(INDEX, waitsOf(joins, INDEX, DATA));
+        const { waiting } = joins.write(
+          createFrame([INDEX, createIndex([1, 2], 0n)], [DATA, createData([20], 1n)]),
+        );
+        expect(waiting).toEqual(new Set([INDEX]));
+        expect(keysOf(joins)).toEqual([DATA]);
+        expect(store.raw(DATA, BLOCK).fetched).toEqual([]);
+      });
     });
 
     describe("runs", () => {
