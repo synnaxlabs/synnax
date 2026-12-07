@@ -75,11 +75,11 @@ on another subnet, add the IP address of the device to the LJM
 Find the LabJack devices that the Driver found:
 
 ```python
-for dev in client.devices.retrieve(makes=["LabJack"]):
-    print(dev.key, dev.name, dev.model, dev.location)
+for dev in client.labjack.devices.retrieve():
+    print(dev.key, dev.name, dev.model, dev.serial)
 ```
 
-The key of a LabJack device is its serial number. Configure devices in the Console.
+Configure devices in the Console.
 
   </Fragment>
   <Fragment slot="typescript">
@@ -87,11 +87,11 @@ The key of a LabJack device is its serial number. Configure devices in the Conso
 Find the LabJack devices that the Driver found:
 
 ```typescript
-const devices = await client.devices.retrieve({ where: { make: { eq: "LabJack" } } });
-for (const dev of devices) console.log(dev.key, dev.name, dev.model, dev.location);
+const devices = await client.labjack.devices.retrieve({});
+for (const dev of devices) console.log(dev.key, dev.name, dev.model, dev.serial);
 ```
 
-The key of a LabJack device is its serial number. Configure devices in the Console.
+Configure devices in the Console.
 
   </Fragment>
 </Client.Tabs>
