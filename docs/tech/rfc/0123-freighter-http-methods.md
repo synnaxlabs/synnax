@@ -75,20 +75,25 @@ UUID on each create, so they cannot collide. A channel create with
 `retrieve_if_name_exists` returns the existing record. When a client retries a create
 after a lost response, a client-assigned key gets `409`, and a server-assigned key makes
 a second record. The `Idempotency-Key` of RFC 0122 prevents both. `Exclusive()` fails
-with `sy.validation` (`gorp/create.go:55`). Phase 6 adds `errors.Mark` with
-`query.ErrUniqueViolation` to that error. The `/api/v2` status function finds the mark
-with `errors.Is` and answers `409` (RFC 9110 §15.5.10). The codec's `CheapIs` does not
-see marks, so the wire type stays `sy.validation`, and `/api/v1` keeps its `400`.
-`PUT /{collection}/{key}` is only for a service that upserts by a client key, because
-`PUT` creates or replaces its target and is idempotent (RFC 9110 §9.3.4). Only a status
-with no owner does this, and `PUT /statuses/{key}` fails with `422` when the body
-carries an owner. An owned status is a singleton under its owner, by the nesting rule
-above: `GET` and `PUT /{owner collection}/{key}/status`, such as `/tasks/{key}/status`.
-The owners are tasks, racks, devices and each typed device collection, Arcs, channels
-for calculations, and certificates. `POST /statuses:batchSet` keeps today's owner lookup
-for the bulk writes of the Driver (`driver/common/status.h:48`). §6 lists each upsert.
-The `/api/v2` prefix lets old and new paths run together for one minor. After that,
-versions follow the Core minor again.
+with `sy.validation` (`gorp/create.go:55`), while a unique index conflict already
+encodes as `sy.query.unique_violation` (`gorp/unique.go:49`). Phase 6 adds `errors.Mark`
+with `query.ErrUniqueViolation` to the `Exclusive()` error. The `/api/v2` handler checks
+the mark with `errors.Is` before it encodes, and sends a marked error as
+`sy.query.unique_violation` with `409` (RFC 9110 §15.5.10). So both conflicts get one
+type. The codec's `CheapIs` does not see marks, so `/api/v1` keeps `sy.validation` and
+`400`. `PUT /{collection}/{key}` is only for a service that upserts by a client key,
+because `PUT` creates or replaces its target and is idempotent (RFC 9110 §9.3.4). Only a
+status with no owner does this, and `PUT /statuses/{key}` fails with `422` when the body
+carries an owner. With no owner, `Set` keeps the path key (§2.3). A `PUT` keeps the
+stored labels (`status/writer.go:146`), because labels change through their own routes.
+An owned status is a singleton under its owner, by the nesting rule above: `GET` and
+`PUT /{owner collection}/{key}/status`, such as `/tasks/{key}/status`. The owners are
+tasks, racks, devices and each typed device collection, Arcs, channels for calculations,
+and certificates. `POST /statuses:batchSet` keeps today's owner lookup for the
+TypeScript and Python clients (`client/ts/src/status/client.ts:264`,
+`client/py/synnax/status/client.py:53`). The Driver sets statuses through gRPC. §6 lists
+each upsert. The `/api/v2` prefix lets old and new paths run together for one minor.
+After that, versions follow the Core minor again.
 
 ### 2.1 Routes that do not fit
 
@@ -174,9 +179,10 @@ hand-written request types at startup. gRPC is out of scope.
 
 - **Status codes**: The status function of RFC 0122 maps Freighter error types:
   `sy.validation` to `400`, `sy.auth` to `401` or `403`, a not-found `sy.query` to
-  `404`, RFC 0122's errors to `409` and `422`, and `sy.internal` to `500`. A `401`
-  carries `WWW-Authenticate: Bearer` (RFC 9110 §15.5.2, RFC 6750 §3). A rate limit, when
-  the Core gets one, answers `429` with `Retry-After` (RFC 6585 §4).
+  `404`, `sy.query.unique_violation` and the `Exclusive()` mark (§2.0) to `409`, RFC
+  0122's errors to `409` and `422`, and `sy.internal` to `500`. A `401` carries
+  `WWW-Authenticate: Bearer` (RFC 9110 §15.5.2, RFC 6750 §3). A rate limit, when the
+  Core gets one, answers `429` with `Retry-After` (RFC 6585 §4).
 - **Problem details**: A `/api/v2` error body is `application/problem+json` (RFC 9457).
   `type` is `https://docs.synnaxlabs.com/errors/<freighter type>`. It resolves from the
   start, because RFC 9457 §3.1.1 encourages resolvable type URIs, and a later switch
@@ -195,7 +201,7 @@ hand-written request types at startup. gRPC is out of scope.
   `Accept-Query`, and `Accept-Patch`.
 - **Caching**: `GET` and `QUERY` responses can be stored (RFC 9111 §3, RFC 10008 §2.7),
   and each one depends on the session. The Core sends `Cache-Control: no-store` (RFC
-  9111 §5.2.2.5), no `ETag`, and no `Content-Location` for `QUERY` results.
+  9111 §5.2.2.5) and no `Content-Location` for `QUERY` results. §2.7 adds `ETag`.
 
 ### 2.6 Clients and CORS
 
@@ -224,11 +230,15 @@ the browser uses 5 s (Fetch §4.8). The web Console that the Core serves is same
 ### 2.7 Server profile
 
 - **Trace context**: The Core reads W3C Trace Context `traceparent` and `tracestate`
-  (Trace Context §3.2, §3.3). The Freighter Alamos middleware already extracts them
-  (`freighter/go/alamos/alamos.go:91`), but the Core sets no tracer, and only tests set
-  `propagation.TraceContext` (`alamos/go/testutil/instrumentation.go:95`). The Core sets
-  both and adds the middleware to the router. Each problem body carries the trace ID in
-  the extension member `trace_id` (RFC 9457 §3.2).
+  (Trace Context §3.2, §3.3). Today the Freighter Alamos middleware cannot read them:
+  its carrier puts `alamos-` before each key (`keyF`,
+  `freighter/go/alamos/alamos.go:122`), and `Params` holds Fiber's canonical names, such
+  as `Traceparent` (`freighter/go/http/http.go:85`). Phase 12 changes the carrier to
+  read and write the W3C names with no prefix, and to match them without regard to case.
+  The Core also sets a tracer with `propagation.TraceContext`, which only tests set
+  today (`alamos/go/testutil/instrumentation.go:95`), and adds the middleware to the
+  router. Each problem body carries the trace ID in the extension member `trace_id` (RFC
+  9457 §3.2).
 - **HSTS**: Off by default. The Core setting `hsts_enabled` (`--hsts-enabled`) turns it
   on, and then each response over TLS sends `Strict-Transport-Security: max-age=86400`,
   with no `includeSubDomains` and no `preload`. A browser ignores the field over plain
@@ -244,14 +254,21 @@ the browser uses 5 s (Fetch §4.8). The web Console that the Core serves is same
   (MDN). Today only streaming unary responses use `gzip` (`unary_server.go:226`). Frame
   streams stay uncompressed. A route whose response carries a secret, such as a login, a
   session renewal, or an API key create, is not compressed, because of BREACH (RFC 7457
-  §2.6). The Oracle route declaration marks those routes.
+  §2.6). The Oracle route declaration marks those routes. Only `/api/v2` routes
+  compress, so the hand-written `/api/v1` secret routes (`auth/session/create`,
+  `auth/session/renew`, `auth/api-key/create`, `secret/*`) stay as they are today.
 - **Body limit**: The Core sets no limit today, so Fiber uses 4 MiB (v3.7.0
-  `app.go:659`). Frame writes use streams, with their own 256 MiB limit
-  (`router.go:49`). The largest unary bodies are imports, and the largest schematic in
-  the fixtures is 222 kB (`schematic/versions/v7/testdata/v5_operator.json`). The
-  default is 64 MiB, so a project with a few hundred such schematics fits. The phase
-  measures a large real project export before it fixes the default. `--http-body-limit`
-  changes it. A larger body gets `413` (RFC 9110 §15.5.14) with a problem body.
+  `app.go:659`). fasthttp reads a body before routing, so before auth, and the limit
+  holds for the whole app. The app limit stays 4 MiB, set explicitly as
+  `--http-body-limit`, so a caller with no session cannot make the Core buffer more.
+  Frame writes use streams, with their own 256 MiB limit (`router.go:49`). Only imports
+  need more: the largest schematic in the fixtures is 222 kB
+  (`schematic/versions/v7/testdata/v5_operator.json`), and a project holds many. The
+  Core sets `StreamRequestBody`, so a larger body reaches the handler as a stream, and
+  every other route still applies the app limit. Each import route reads the stream
+  after auth, up to `--http-import-body-limit` (default 64 MiB). The phase measures a
+  large real project export before it fixes that default. A larger body gets `413` (RFC
+  9110 §15.5.14) with a problem body.
 - **ETag and If-Match**: A `GET`, `PUT`, or `PATCH` response sends a strong `ETag` (RFC
   9110 §8.8.3), a hash of the stored encoding of the record, since Gorp keeps no record
   version. A `PUT`, `PATCH`, or `DELETE` with `If-Match` compares it in the write
@@ -263,15 +280,25 @@ the browser uses 5 s (Fetch §4.8). The web Console that the Core serves is same
   `frame-ancestors 'none'`. It adds `Referrer-Policy: no-referrer`. The CSP fits what
   the Console loads: module workers from `'self'` (`pluto/src/aether/store.ts:262`,
   `pluto/src/code/Provider.tsx:34`), so `worker-src 'self'` and no `blob:`; WASM, so
-  `'wasm-unsafe-eval'`; and `connect-src` with `http: https: ws: wss:`, because the
-  Console can reach any Core. The phase removes `'unsafe-eval'` if the Console runs
+  `'wasm-unsafe-eval'`; and `connect-src` with `data: http: https: ws: wss:`, because
+  Monaco fetches the Arc grammar as `data:` URLs (`pluto/src/code/language.ts:78`) and
+  the Console can reach any Core. The phase removes `'unsafe-eval'` if the Console runs
   without it. The Tauri Console has its own CSP (`console/src-tauri/tauri.conf.json`).
 - **Overload**: During startup and shutdown, the Core answers `503` with `Retry-After`
   (RFC 9110 §15.6.4, §10.2.3) before any handler runs. So a client can retry any method.
   The clients wait as `Retry-After` says, at most 10 s each time and 3 times in total.
 - **HTTP/2**: Comes before HTTP/3, with these limits:
   - fasthttp has no HTTP/2 (fasthttp issue 144). The secure mux sends HTTP/2 to a
-    `net/http` server that serves the Fiber app through `adaptor.FiberApp`.
+    `net/http` server that serves the Fiber app through `adaptor.FiberApp`. The mux
+    decrypts TLS and hands over a `*cmux.MuxConn` (`freighter/go/grpc/tls.go:62`), and
+    `net/http` serves `h2` through `TLSNextProto` only on a `*tls.Conn`. So the server
+    sets `Protocols.SetUnencryptedHTTP2` and serves the decrypted connection. Only the
+    secure mux reaches it, so the wire still carries TLS.
+  - `core/pkg/security/secure.go:109` lists `NextProtos` as `http/1.1` then `h2`, and Go
+    uses the server's first match (`crypto/tls` `negotiateALPN`). So a browser gets
+    HTTP/1.1 today, and only gRPC clients, which offer only `h2`, get HTTP/2. The phase
+    puts `h2` first in the same PR as the gRPC matcher below. Otherwise browser HTTP/2
+    goes to gRPC through `cmux.Any()`.
   - Browsers use HTTP/2 only over TLS with ALPN `h2` (RFC 9113 §3.2, caniuse). An
     insecure Core stays on HTTP/1.1. Cleartext `h2c` (RFC 9113 §3.3) would help only
     non-browser clients, so the Core does not add it.
@@ -358,12 +385,12 @@ each one is one small PR. Phase 20 is last, and it waits for the HTTP/3 gates in
 | 11    | Remove the v1 routes from the Core                  | `core/pkg/transport/http`, `core/pkg/api`                                                                                                                                                         | 8, 9, 10   |
 | 12    | Accept trace context and return trace IDs           | `alamos/go`, `freighter/go/alamos`, `freighter/go/http`, `core/cmd/start`                                                                                                                         | 6          |
 | 13    | Add an opt-in HSTS setting for TLS responses        | `core/pkg/server`, `core/cmd/start`                                                                                                                                                               | -          |
-| 14    | Compress unary responses with zstd and gzip         | `freighter/go/http`, `oracle`, `schemas/synnax`                                                                                                                                                   | 4          |
-| 15    | Set a configurable unary body limit                 | `core/pkg/server`, `core/cmd/start`                                                                                                                                                               | 6          |
+| 14    | Compress unary responses with zstd and gzip         | `freighter/go/http`, `oracle`, `schemas/synnax`                                                                                                                                                   | 5          |
+| 15    | Set a configurable unary body limit                 | `core/pkg/server`, `core/pkg/transport/http`, `freighter/go/http`, `core/cmd/start`                                                                                                               | 6          |
 | 16    | Send ETag and check If-Match on v2 writes           | `gorp`, `core/pkg/api`, `freighter/go/http`                                                                                                                                                       | 5          |
 | 17    | Add Referrer-Policy and tighten the Console CSP     | `core/pkg/console`                                                                                                                                                                                | -          |
 | 18    | Answer 503 with Retry-After at startup and shutdown | `core/pkg/server`, `freighter/ts/src`, `freighter/py/freighter`                                                                                                                                   | 6          |
-| 19    | Serve HTTP/2 over TLS beside HTTP/1.1               | `core/pkg/server`, `core/cmd/start`, `freighter/go/http`                                                                                                                                          | 18         |
+| 19    | Serve HTTP/2 over TLS beside HTTP/1.1               | `core/pkg/server`, `core/pkg/security`, `core/cmd/start`, `freighter/go/http`                                                                                                                     | 18         |
 | 20    | Serve HTTP/3 beside HTTP/1.1 and HTTP/2             | `core/pkg/server`, `core/cmd/start`, `freighter/go/http`                                                                                                                                          | 19         |
 
 Phase 5 also sets `Cache-Control`, `Accept-Query`, `OPTIONS`, and the CORS settings. It
