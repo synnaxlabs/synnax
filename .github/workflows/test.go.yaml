@@ -302,8 +302,7 @@ jobs:
 
       # Each save holds every entry it restored, so stale builds pile up until their
       # extraction fills the disk. An entry with an mtime from before the build did not
-      # serve this lint. A size budget below the size of one lint deletes entries that
-      # the next lint needs.
+      # serve this lint.
       - name: Trim the Go caches
         if: success() && github.ref == 'refs/heads/main'
         env:
