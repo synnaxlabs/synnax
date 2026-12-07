@@ -261,10 +261,16 @@ var _ = Describe("Path rename", func() {
 				[]v1.Key{2},
 			),
 			Entry("of a graph function body", body("{ return out }"), []v1.Key{2}, nil),
+			Entry(
+				"of the expression of a calculation",
+				calculation("return out"),
+				[]v1.Key{2},
+				nil,
+			),
 		)
 
-		It("Should list as reads the channels that the kept references of a text "+
-			"that does not analyze bind", func(ctx SpecContext) {
+		It("Should list as reads the channels in a folder whose path Arc cannot read, "+
+			"of a text that does not analyze", func(ctx SpecContext) {
 			w := pathRewriter(
 				map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("out")},
 				map[v1.Key]string{1: "Stand A.pt", 2: "Stand A.out"},
@@ -282,6 +288,13 @@ var _ = Describe("Path rename", func() {
 		) {
 			reads, writes := held(ctx, program("func {"))
 			Expect(reads).To(BeEmpty())
+			Expect(writes).To(BeEmpty())
+		})
+
+		It("Should list as reads the channels that the kept references of a text "+
+			"that does not parse bind", func(ctx SpecContext) {
+			reads, writes := held(ctx, program("func f() f64 { return pt"))
+			Expect(reads).To(Equal([]v1.Key{1}))
 			Expect(writes).To(BeEmpty())
 		})
 
@@ -303,10 +316,52 @@ var _ = Describe("Path rename", func() {
 			Expect(reads).To(Equal([]v1.Key{1, 3}))
 			Expect(writes).To(BeEmpty())
 		})
+	})
 
-		It("Should fail for a calculation", func(ctx SpecContext) {
-			Expect(w.Held(ctx, calculation("return pt"), v1.Result{})).Error().
-				To(MatchError(ContainSubstring("no channels of text form")))
+	Describe("Reads", func() {
+		DescribeTable("Should return each channel that a calculation read",
+			func(ctx SpecContext, folder, text string, reads []v1.Key) {
+				w := pathRewriter(
+					map[v1.Key]v1.TextChannel{
+						1: f64("pt"),
+						2: f64("pt"),
+						3: f64("flow"),
+					},
+					map[v1.Key]string{2: folder + ".pt"},
+				)
+				src := calculation(text)
+				Expect(w.Reads(ctx, src, MustSucceed(w.Rewrite(ctx, src)))).
+					To(Equal(reads))
+			},
+			Entry(
+				"by the path that the rewrite wrote, and by an unchanged name",
+				"plant",
+				"return pt * flow",
+				[]v1.Key{2, 3},
+			),
+			Entry(
+				"by the name that the rewrite kept, and by an unchanged name",
+				"Stand A",
+				"return pt * flow",
+				[]v1.Key{2, 3},
+			),
+			Entry(
+				"by a name that a later local takes",
+				"plant",
+				"y := pt * 1\npt := y\nreturn y + pt",
+				[]v1.Key{2},
+			),
+		)
+
+		It("Should return the channels in a folder that the kept references of a "+
+			"text that does not parse bind", func(ctx SpecContext) {
+			w := pathRewriter(
+				map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("flow")},
+				map[v1.Key]string{1: "plant.pt"},
+			)
+			src := calculation("return pt * flow +")
+			Expect(w.Reads(ctx, src, MustSucceed(w.Rewrite(ctx, src)))).
+				To(Equal([]v1.Key{1}))
 		})
 	})
 

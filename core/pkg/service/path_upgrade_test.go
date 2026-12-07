@@ -306,24 +306,64 @@ var _ = Describe("Path upgrade", func() {
 		},
 	)
 
-	It("Should keep the other reads of a calculation, and drop the channel of a kept "+
-		"name that is not in a folder", func(ctx SpecContext) {
-		n := testutil.NewNode(ctx)
-		stand := folder("Stand A")
-		stored := storeV062(
-			ctx,
-			n,
+	DescribeTable("Should set the reads of a calculation to the channels that its "+
+		"text read before the upgrade",
+		func(
+			ctx SpecContext,
+			names []string,
+			folded int,
+			expression string,
+			reads []int,
+			warnings int,
+		) {
+			n := testutil.NewNode(ctx)
+			stand := folder("Stand A")
+			out := len(names) - 1
+			stored := storeV062(
+				ctx,
+				n,
+				names,
+				func(cs []channelv1.Channel) {
+					cs[folded].Group = &stand.Key
+					cs[out].Expression = expression
+				},
+				stand,
+			)
+			l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			c := calculationOf(ctx, n, l.Calculation, stored[out].Key())
+			Expect(c.Expression).To(Equal(expression))
+			keys := make([]channel.Key, len(reads))
+			for i, r := range reads {
+				keys[i] = stored[r].Key()
+			}
+			Expect(c.Reads).To(Equal(keys))
+			Expect(statusDescriptions(ctx, n, kept)).To(HaveLen(warnings))
+		},
+		Entry(
+			"of a name kept bare, beside a channel of the name that is not in a folder",
 			[]string{"pt", "pt", "flow", "product"},
-			func(cs []channelv1.Channel) {
-				cs[1].Group = &stand.Key
-				cs[3].Expression = "return pt * flow"
-			},
-			stand,
-		)
-		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
-		Expect(calculationOf(ctx, n, l.Calculation, stored[3].Key()).Reads).
-			To(Equal([]channel.Key{stored[1].Key(), stored[2].Key()}))
-	})
+			1,
+			"return pt * flow",
+			[]int{1, 2},
+			1,
+		),
+		Entry(
+			"of a name kept bare, with no channel of the name that is not in a folder",
+			[]string{"pt", "flow", "product"},
+			0,
+			"return pt * flow",
+			[]int{0, 1},
+			1,
+		),
+		Entry(
+			"of a name that read the channel that is not in a folder",
+			[]string{"pt", "pt", "product"},
+			0,
+			"return pt * 2",
+			[]int{1},
+			0,
+		),
+	)
 
 	It("Should list a kept channel of an Arc that imports a module, and fail its "+
 		"compile", func(ctx SpecContext) {

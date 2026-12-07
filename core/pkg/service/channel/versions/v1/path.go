@@ -135,7 +135,7 @@ func (w Rewriter) Unreadable(ctx context.Context, src Source) ([]Reference, erro
 // reads and writes by a bare name, each sorted with no repeats. When the text does not
 // compile without the modules of a Core, it returns as reads each channel in a folder
 // that a kept reference of res, or a reference that Arc cannot read, binds, and no
-// writes. It reads no calculation.
+// writes.
 func (w Rewriter) Held(
 	ctx context.Context,
 	src Source,
@@ -148,11 +148,34 @@ func (w Rewriter) Held(
 	if analyzed {
 		return w.bare(res, reads), w.bare(res, writes), nil
 	}
+	reads, err = w.keptReads(ctx, src, res)
+	return reads, nil, err
+}
+
+// Reads returns each channel that the text of src, which res rewrote, reads as
+// w.Renames binds its names, sorted with no repeats. When the text does not compile, it
+// returns each channel in a folder that a kept reference of res, or a reference that
+// Arc cannot read, binds.
+func (w Rewriter) Reads(ctx context.Context, src Source, res Result) ([]Key, error) {
+	reads, _, analyzed, err := w.channels(ctx, src)
+	if err != nil || analyzed {
+		return reads, err
+	}
+	return w.keptReads(ctx, src, res)
+}
+
+// keptReads returns each channel in a folder that a kept reference of res, or a
+// reference of the text of src that Arc cannot read, binds, sorted with no repeats.
+func (w Rewriter) keptReads(
+	ctx context.Context,
+	src Source,
+	res Result,
+) ([]Key, error) {
 	unreadable, err := w.Unreadable(ctx, src)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return w.Kept(slices.Concat(res.References, unreadable)), nil, nil
+	return w.Kept(slices.Concat(res.References, unreadable)), nil
 }
 
 // Kept returns each channel in a folder that a kept reference of refs binds, sorted
@@ -175,8 +198,8 @@ func (w Rewriter) Kept(refs []Reference) []Key {
 
 // channels returns the channels that the text of src reads and writes as w.Renames
 // binds its names, each sorted with no repeats: of a program, those of its nodes and
-// functions, and of a graph function, those of its body. It reports false when the text
-// does not compile.
+// functions, of a graph function, those of its body, and of a calculation, those of its
+// expression. It reports false when the text does not compile.
 func (w Rewriter) channels(
 	ctx context.Context,
 	src Source,
@@ -193,15 +216,17 @@ func (w Rewriter) channels(
 		if held, analyzed = w.programChannels(ctx, src, root); !analyzed {
 			return nil, nil, false, nil
 		}
-	case FormBody:
+	case FormBody, FormCalculation:
 		p, parsed, err := w.parse(ctx, src, src.Text, names{renames: w.Renames})
 		if err != nil || !parsed {
 			return nil, nil, false, err
 		}
 		p.analyze()
-		held = []types.Channels{p.scope.Channels}
-	case FormCalculation:
-		fallthrough
+		c, err := p.channels()
+		if err != nil {
+			return nil, nil, false, err
+		}
+		held = []types.Channels{c}
 	default:
 		return nil, nil, false, errors.Newf("no channels of text form %d", src.Form)
 	}

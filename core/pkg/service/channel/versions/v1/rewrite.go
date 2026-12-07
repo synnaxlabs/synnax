@@ -735,6 +735,22 @@ type parsed struct {
 	// shift is how far the columns of the first line move in scope.
 	shift   int
 	analyze func()
+	// block is the expression of a calculation, whose function the analysis adds under
+	// scope.
+	block parser.IBlockContext
+}
+
+// channels returns the channels that the analysis of p read and wrote. Call it after
+// analyze.
+func (p parsed) channels() (types.Channels, error) {
+	if p.block == nil {
+		return p.scope.Channels, nil
+	}
+	fn, err := p.scope.GetChildByParserRule(p.block)
+	if err != nil {
+		return types.Channels{}, err
+	}
+	return fn.Channels, nil
 }
 
 // column returns the column of r in the scope of p.
@@ -764,6 +780,7 @@ func (w Rewriter) parse(
 				scope:   root,
 				shift:   1,
 				analyze: func() { statement.AnalyzeFunctionBody(aCtx) },
+				block:   block,
 			}, true, nil
 		}
 	case FormBody:
