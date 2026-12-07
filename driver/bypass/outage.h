@@ -26,7 +26,8 @@ namespace driver::bypass {
 struct OutageConfig {
     /// @brief the bytes that frames waiting for the Core may hold, for all tasks of the
     /// Driver together. When it is full, a write waits while the Core is reachable, and
-    /// drops its frame while the Core is not.
+    /// drops its frame while the Core is not. A write to a reachable Core does not
+    /// count the frames that wait out an outage, so those can hold this size again.
     size_t queue_size = size_t{256} * 1024 * 1024;
     /// @brief the longest time that a stopping task sends the frames that wait for the
     /// Core. It drops the rest.
@@ -97,11 +98,13 @@ struct OutageConfig {
     }
 };
 
-/// @brief a count of bytes that many queues share, up to a fixed size. Safe for
+/// @brief a count of bytes that many queues share, up to a fixed size. Some of the
+/// bytes can be stranded: held by a queue that waits out a Core outage. Safe for
 /// concurrent use. Only wait and wake take a lock.
 class Budget {
     const size_t cap;
     std::atomic<size_t> held = 0;
+    std::atomic<size_t> stranded = 0;
     std::atomic<size_t> waiters = 0;
     std::mutex mu;
     std::condition_variable cv;
@@ -126,6 +129,28 @@ public:
         } while (!this->held.compare_exchange_weak(current, current + bytes));
         return true;
     }
+
+    /// @brief takes bytes from the budget when they fit beside the bytes that are not
+    /// stranded.
+    /// @returns false, and takes nothing, when the bytes do not fit.
+    bool reserve_live(const size_t bytes) {
+        auto current = this->held.load();
+        do {
+            const auto strand = this->stranded.load();
+            const auto live = current > strand ? current - strand : 0;
+            if (live + bytes > this->cap) return false;
+        } while (!this->held.compare_exchange_weak(current, current + bytes));
+        return true;
+    }
+
+    /// @brief marks held bytes as stranded, and wakes the callers of wait.
+    void strand(const size_t bytes) {
+        this->stranded.fetch_add(bytes);
+        if (this->waiters.load() > 0) this->wake();
+    }
+
+    /// @brief marks stranded bytes as held by a live queue again.
+    void unstrand(const size_t bytes) { this->stranded.fetch_sub(bytes); }
 
     /// @brief gives back bytes that reserve took, and wakes the callers of wait.
     void release(const size_t bytes) {
