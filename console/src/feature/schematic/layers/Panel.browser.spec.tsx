@@ -27,6 +27,7 @@ import {
   getLayerCaret,
   getLayers,
   getLayersBody,
+  getPane,
   preloadTab,
   queryLayer,
   readMenuLabels,
@@ -474,14 +475,36 @@ describe("Layers.Panel", () => {
       await expectCentered(canvasLeft);
     });
 
-    it("should center the symbols beside the panel on a fit after it opens", async () => {
-      await renderClosed();
-      await expectCentered(canvasLeft);
-      fireEvent.click(screen.getByRole("button", { name: "Show layers" }));
-      await waitFor(() => getLayer("g"));
-      fireEvent.click(screen.getByRole("button", { name: "Fit view to contents" }));
-      await expectCentered(panelRight);
-    });
+    it.each([
+      {
+        fit: "the fit button",
+        run: () =>
+          fireEvent.click(screen.getByRole("button", { name: "Fit view to contents" })),
+      },
+      {
+        fit: "Zoom to fit",
+        run: async () => {
+          fireEvent.click(screen.getByRole("button", { name: "Zoom" }));
+          fireEvent.click(
+            await screen.findByRole("menuitem", { name: /^Zoom to fit/, hidden: true }),
+          );
+        },
+      },
+      {
+        fit: "a Control-click of empty canvas",
+        run: () => fireEvent.pointerDown(getPane(), { button: 0, ctrlKey: true }),
+      },
+    ])(
+      "should center the symbols beside the panel on $fit after it opens",
+      async ({ run }) => {
+        await renderClosed();
+        await expectCentered(canvasLeft);
+        fireEvent.click(screen.getByRole("button", { name: "Show layers" }));
+        await waitFor(() => getLayer("g"));
+        await run();
+        await expectCentered(panelRight);
+      },
+    );
 
     it("should center the symbols in the whole canvas outside edit mode", async () => {
       await renderSchematic(InHaul, {
