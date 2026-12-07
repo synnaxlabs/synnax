@@ -46,21 +46,32 @@ cc_binary(
 cc_test(
     name = "bypass_test",
     srcs = [
-        "factory_test.cpp",
         "streamer_test.cpp",
         "writer_test.cpp",
     ],
     deps = [
         "//client/cpp/errors",
-        "//client/cpp/testutil",
         "//driver/bypass/pipeline",
-        "//driver/control",
         "//driver/pipeline",
         "//driver/pipeline/testutil",
-        "//driver/task",
         "//x/cpp/breaker",
         "//x/cpp/defer",
         "//x/cpp/sync",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "factory_test",
+    srcs = ["factory_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        "//client/cpp/testutil",
+        "//driver/bypass",
+        "//driver/bypass/pipeline",
+        "//driver/control",
+        "//driver/task",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",
     ],
