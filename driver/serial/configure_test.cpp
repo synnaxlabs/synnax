@@ -319,11 +319,12 @@ TEST_F(SerialConfigure, WritesPortStatusToCore) {
         synnax::serial::port::RetrieveOptions{.include_status = true}
     ));
     ASSERT_TRUE(stored.status.has_value());
-    EXPECT_EQ(stored.status->name, "serial port");
-    EXPECT_EQ(stored.status->variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(stored.status->message, "Device connected");
-    EXPECT_EQ(stored.status->details.port, this->port.key);
-    EXPECT_EQ(stored.status->details.rack, this->port.rack);
-    EXPECT_TRUE(stored.status->details.connected);
+    const auto &status = stored.status.value();
+    EXPECT_EQ(status.name, "serial port");
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(status.message, "Device connected");
+    EXPECT_EQ(status.details.port, this->port.key);
+    EXPECT_EQ(status.details.rack, this->port.rack);
+    EXPECT_TRUE(status.details.connected);
 }
 }
