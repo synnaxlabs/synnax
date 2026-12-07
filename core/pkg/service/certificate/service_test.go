@@ -514,8 +514,8 @@ var _ = Describe("Service", func() {
 		base := v0.Base{Key: uuid.New(), Name: "Plant"}
 		Expect(gorp.NewCreate[v0.Key, v0.Certificate]().
 			Entry(&v0.Certificate{Variant: v0.FileCertificate{
-				Base: base,
-				Path: "/c.pem",
+				Base:            base,
+				CertificatePath: "/c.pem",
 			}}).
 			Exec(ctx, e.db)).To(Succeed())
 		Expect(old.Close()).To(Succeed())

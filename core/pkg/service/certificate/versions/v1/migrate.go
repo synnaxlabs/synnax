@@ -33,11 +33,14 @@ func NewMigration(rk rack.Key) gorp.Migration {
 			if err != nil {
 				return Certificate{}, err
 			}
-			if file, ok := c.Variant.(FileCertificate); ok {
-				file.Path = old.Variant.(v0.FileCertificate).CertificatePath
-				file.Rack = rk
-				c.Variant = file
+			file, isFile := c.Variant.(FileCertificate)
+			oldFile, wasFile := old.Variant.(v0.FileCertificate)
+			if !isFile || !wasFile {
+				return c, nil
 			}
+			file.Path = oldFile.CertificatePath
+			file.Rack = rk
+			c.Variant = file
 			return c, nil
 		},
 	)

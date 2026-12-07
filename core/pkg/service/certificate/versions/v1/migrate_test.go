@@ -22,7 +22,9 @@ import (
 )
 
 var _ = Describe("NewMigration", func() {
-	It("Should move each file certificate to the given rack and keep its path", func(ctx SpecContext) {
+	It("Should move each file certificate to the given rack and keep its path", func(
+		ctx SpecContext,
+	) {
 		db := DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[v0.Key, v0.Certificate]{DB: db}))
