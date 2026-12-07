@@ -87,6 +87,7 @@ cc_test(
         "//client/cpp/testutil",
         "//driver/ni",
         "//driver/ni/daqmx:mock",
+        "//driver/ni/testutil",
         "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//x/cpp/defer",

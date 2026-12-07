@@ -397,20 +397,13 @@ export class Client extends query.Retriever<
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/device/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/device/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   async rename(key: Key, name: string): Promise<void> {
@@ -440,17 +433,12 @@ export class Client extends query.Retriever<
       added: boolean,
     ) => void,
   ): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set")
-        handler(event.value, event.origin, event.added === true);
-    });
+    return util.onSet(this.store, handler);
   }
 
   /** Subscribes to every device delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private compose(cached: Omit<Device, "status">, includeStatus: boolean): Device {

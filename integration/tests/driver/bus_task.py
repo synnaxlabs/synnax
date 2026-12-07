@@ -105,14 +105,7 @@ class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]):
         message = sy.icd.Message(
             name="reading", payload=sy.icd.TextPayload(fields=fields)
         )
-        ic = self.client.icds.create(
-            sy.icd.ICD(
-                name=device.name,
-                messages=[message],
-                framing=sy.icd.DelimitedFraming(),
-            )
-        )
-        self.track_test_icds([ic])
+        ic = self.create_test_line_icd(device.name, message)
         bindings = [
             sy.icd.ReadBinding(field=f.key, channel=ch)
             for f, ch in zip(fields, self._channels, strict=True)
@@ -180,14 +173,7 @@ class BusWriteCase[TaskT: Task](SimulatorCase, WriteTaskCase[TaskT]):
             name="setpoint",
             payload=sy.icd.TextPayload(prefix="SET", fields=[field]),
         )
-        ic = self.client.icds.create(
-            sy.icd.ICD(
-                name=device.name,
-                messages=[message],
-                framing=sy.icd.DelimitedFraming(),
-            )
-        )
-        self.track_test_icds([ic])
+        ic = self.create_test_line_icd(device.name, message)
         return self.task(
             name=task_name,
             device=device.key,

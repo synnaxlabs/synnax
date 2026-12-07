@@ -12,7 +12,7 @@ import { deep, type record } from "@synnaxlabs/x";
 import type { FC } from "react";
 import { z } from "zod";
 
-import type { DeviceModule, Properties } from "@/platform/bus/device";
+import type { DeviceModule, Holder } from "@/platform/bus/device";
 import { Device } from "@/platform/device";
 import { Task } from "@/platform/task";
 
@@ -35,20 +35,18 @@ export const createSchemas = <Type extends string, C extends z.ZodType<Config>>(
     statusData: z.unknown().optional(),
   }) as const satisfies task.Schemas;
 
-interface CreateFormParams<
-  P extends z.ZodType<Properties>,
-  Make extends z.ZodType<string>,
-  Model extends z.ZodType<string>,
-  C extends ConfigZ,
-> {
-  device: DeviceModule<P, Make, Model>;
+/** A device that a task form renders against. */
+export type FormDevice = Pick<device.Device, "key" | "name" | "configured">;
+
+interface CreateFormParams<D extends FormDevice, C extends ConfigZ> {
+  device: DeviceModule<D>;
   schemas: ReturnType<typeof createSchemas<string, C>>;
-  Content: FC<Device.TaskFormContentProps<device.Device<P, Make, Model>>>;
-  /** Gives the task its channels, and keeps them in the properties of dev. */
+  Content: FC<Device.TaskFormContentProps<D>>;
+  /** Gives the task its channels, and keeps them in the channels of holder. */
   configure: (
     client: Synnax,
     config: z.infer<C>,
-    dev: device.Device<P, Make, Model>,
+    holder: Holder,
     task: task.Key,
   ) => Promise<void>;
   /** Returns the tooltip of Redeploy. Runs under the form. */
@@ -59,18 +57,13 @@ interface CreateFormParams<
  * Returns the form of a task on one device. A deploy needs a device, and stores the
  * channels that configure keeps on it, so the next deploy reuses them.
  */
-export const createForm = <
-  P extends z.ZodType<Properties>,
-  Make extends z.ZodType<string>,
-  Model extends z.ZodType<string>,
-  C extends ConfigZ,
->({
-  device: { SCHEMAS, use, useConnectModal, useNoneSelected, Select },
+export const createForm = <D extends FormDevice, C extends ConfigZ>({
+  device: { channels, use, useConnectModal, useNoneSelected, Select },
   schemas,
   Content,
   configure,
   useRedeployTooltip,
-}: CreateFormParams<P, Make, Model, C>) => {
+}: CreateFormParams<D, C>) => {
   const Form = Device.wrapTaskForm({
     use,
     useConfigure: useConnectModal,
@@ -78,15 +71,15 @@ export const createForm = <
     Content,
   });
   const onConfigure: Task.OnConfigure<C> = async (client, config, _, key) => {
-    const dev = await client.devices.retrieve({ key: config.device, schemas: SCHEMAS });
+    const holder = await channels.retrieve(client, config.device);
     // A deploy that fails partway keeps the channels it made for the next one.
-    const before = deep.copy(dev.properties);
+    const before = deep.copy({ read: holder.read, write: holder.write });
     try {
-      await configure(client, config, dev, key);
+      await configure(client, config, holder, key);
     } finally {
-      await Device.setProperties(client, dev, before, SCHEMAS);
+      await channels.store(client, holder, before);
     }
-    return [config, dev.rack];
+    return [config, holder.rack];
   };
   return Task.wrapForm({
     Properties: Select,

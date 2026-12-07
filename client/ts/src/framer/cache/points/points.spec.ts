@@ -295,6 +295,34 @@ describe("Points", () => {
       }
     });
 
+    it("should keep the time of a waiting join's samples when the status changes", async () => {
+      const core = createCore();
+      const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+      const { subscribe, close } = createPoints(core, async (tr, keys, reduction) => {
+        if (reduction == null) await gate;
+        return core.read(tr, keys, reduction);
+      });
+      const key = core.data[0].key;
+      const points = subscribe(key, window, RAW);
+      try {
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+        await expect.poll(() => points.value().time, POLL).toBeDefined();
+        core.advance(TimeSpan.seconds(2));
+        await expect.poll(() => points.value().series.length, POLL).toBe(200);
+        const before = points.value();
+        core.disconnect();
+        await expect
+          .poll(() => points.value().status.variant, POLL)
+          .not.toBe(before.status.variant);
+        const after = points.value();
+        expect(after.series).toBe(before.series);
+        expect(after.time?.valueOf()).toBe(before.time?.valueOf());
+      } finally {
+        release();
+        await close();
+      }
+    });
+
     it("should serve the new buffer when the stream fills one", async () => {
       const core = createCore();
       const { store, joins, subscribe, close } = createPoints(core, undefined, {

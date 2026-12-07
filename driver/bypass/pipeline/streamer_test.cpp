@@ -76,6 +76,11 @@ public:
     x::errors::Error close() override { return this->inner->close(); }
 
     void close_send() override { this->inner->close_send(); }
+
+    x::errors::Error
+    set_channels(const std::vector<synnax::channel::Key> &channels) override {
+        return this->inner->set_channels(channels);
+    }
 };
 
 /// @brief opens one HandledStreamer over the given factory.
@@ -134,6 +139,75 @@ TEST(StreamerTest, DeliversLocalBusFrames) {
     ASSERT_EQ(frame.size(), 1);
     streamer->close_send();
     ASSERT_NIL(streamer->close());
+}
+
+/// @brief it should deliver bus frames of the channels that set_channels names, and
+/// not of the channels it replaced.
+TEST(StreamerTest, SetChannelsReplacesBusChannels) {
+    auto bus = std::make_shared<Bus>();
+    auto mock_factory = ::driver::pipeline::testutil::simple_streamer_factory(
+        {1},
+        std::make_shared<std::vector<x::telem::Frame>>()
+    );
+    StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
+    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
+    ASSERT_NIL(streamer->set_channels({2}));
+    bus->publish(x::telem::Frame(1, x::telem::Series(1.0f)));
+    bus->publish(x::telem::Frame(2, x::telem::Series(2.0f)));
+    auto frame = ASSERT_NIL_P(streamer->read());
+    ASSERT_EQ(frame.size(), 1);
+    ASSERT_TRUE(frame.contains(2));
+    streamer->close_send();
+    ASSERT_NIL(streamer->close());
+}
+
+/// @brief it should keep its bus channels and return the error when the Core half
+/// rejects a channel set.
+TEST(StreamerTest, SetChannelsKeepsBusChannelsWhenCoreRejects) {
+    auto bus = std::make_shared<Bus>();
+    auto sets = std::make_shared<::driver::pipeline::testutil::ChannelSets>();
+    auto mock_factory = failing_core_factory(
+        {},
+        {{std::make_shared<std::vector<x::telem::Frame>>(),
+          {},
+          x::errors::NIL,
+          sets,
+          x::errors::VALIDATION}}
+    );
+    StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
+    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
+    ASSERT_OCCURRED_AS(streamer->set_channels({2}), x::errors::VALIDATION);
+    bus->publish(x::telem::Frame(2, x::telem::Series(2.0f)));
+    bus->publish(x::telem::Frame(1, x::telem::Series(1.0f)));
+    auto frame = ASSERT_NIL_P(streamer->read());
+    ASSERT_EQ(frame.size(), 1);
+    ASSERT_TRUE(frame.contains(1));
+    ASSERT_EQ(sets->snapshot(), std::vector<std::vector<synnax::channel::Key>>{{2}});
+    streamer->close_send();
+    ASSERT_NIL(streamer->close());
+}
+
+/// @brief it should give the Core half the channels set while the Core was unreachable
+/// once it reopens.
+TEST(StreamerTest, ReopensCoreWithChannelsSetWhileUnreachable) {
+    auto bus = std::make_shared<Bus>();
+    auto sets = std::make_shared<::driver::pipeline::testutil::ChannelSets>();
+    auto mock_factory = failing_core_factory(
+        {freighter::UNREACHABLE, freighter::UNREACHABLE, freighter::UNREACHABLE},
+        {{std::make_shared<std::vector<x::telem::Frame>>(), {}, x::errors::NIL, sets}}
+    );
+    StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
+    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
+    ASSERT_NIL(streamer->set_channels({2}));
+    ASSERT_EVENTUALLY_GE(mock_factory->streamer_opens.load(), 4);
+    streamer->close_send();
+    ASSERT_NIL(streamer->close());
+    const std::vector<synnax::channel::Key> want{2};
+    const auto calls = sets->snapshot();
+    EXPECT_TRUE(
+        mock_factory->config.channels == want ||
+        (!calls.empty() && calls.back() == want)
+    );
 }
 
 TEST(StreamerTest, DeliversCoreFrames) {

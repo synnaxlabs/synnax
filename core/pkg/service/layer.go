@@ -1068,9 +1068,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.EtherCAT, err = ethercat.OpenService(ctx, ethercat.ServiceConfig{
 		Instrumentation: cfg.Child("ethercat"),
 		DB:              cfg.Distribution.DB,
-		Device:          l.Device,
 		Status:          l.Status,
 		Signals:         l.Signals,
+		Legacy:          l.Device,
 	}); !ok(err, l.EtherCAT) {
 		return nil, err
 	}
@@ -1186,6 +1186,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Sift) {
 		return nil, err
 	}
+	ok(nil, io.NoFailCloserFunc(l.Rack.CopyOutages(rackedDevices...)))
 	if l.File, err = file.OpenService(ctx, file.ServiceConfig{
 		Instrumentation: cfg.Child("file"),
 		DB:              cfg.Distribution.DB,
@@ -1376,6 +1377,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		Framer:          l.Framer,
+		Control:         cfg.Distribution.Control,
 		Status:          l.Status,
 		GetProgram:      l.Arc.DeployProgram,
 		Ranger:          l.Ranger,
@@ -1521,10 +1523,34 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	return l, nil
 }
 
+// rackedDevices are the resource types of the records that a rack's Driver connects
+// to. When the Driver stops reporting, each of them gets the outage of its rack.
+var rackedDevices = []resource.Type{
+	resource.TypeNIChassis,
+	resource.TypeNIDevice,
+	resource.TypeOPCUAServer,
+	resource.TypeModbusServer,
+	resource.TypeLabjackDevice,
+	resource.TypeHTTPServer,
+	resource.TypeEtherCATMaster,
+	resource.TypeEtherCATSlave,
+	resource.TypeMqttBroker,
+	resource.TypeKafkaCluster,
+	resource.TypeSiftEnvironment,
+	resource.TypeTCPServer,
+	resource.TypeUDPSocket,
+	resource.TypeSerialPort,
+}
+
 // movedDevices are the resource types that legacy devices move into when their
 // services open, before the Composition migrations run. The policy migration runs once
 // per store, so the list must be complete before a stable release ships it.
-var movedDevices = []resource.Type{resource.TypeNIChassis, resource.TypeNIDevice}
+var movedDevices = []resource.Type{
+	resource.TypeNIChassis,
+	resource.TypeNIDevice,
+	resource.TypeEtherCATMaster,
+	resource.TypeEtherCATSlave,
+}
 
 // typedDevices are the resource types of the devices whose tables hold their own
 // channel links. A heal keeps each of them on the deleted key.
@@ -1535,6 +1561,7 @@ var typedDevices = []resource.Type{
 	resource.TypeLabjackDevice,
 	resource.TypeHTTPServer,
 	resource.TypeEtherCATSlave,
+	resource.TypeTCPServer,
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:

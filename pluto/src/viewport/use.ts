@@ -255,8 +255,8 @@ export const use = ({
   const dragBoundRef = useRef<DragBound | null>(null);
   const [previewMode, setPreviewMode] = useState<Mode>(defaultMode);
   const [stateRef, setStateRef] = useStateRef<box.Box>(initial);
-  // stateRef holds the start of the previous pan, so comparing against it re-renders
-  // even when the viewport barely moved. This ref holds the result of the previous pan.
+  // The cursor of the last pan change. Each change re-renders, so a pan sends one only
+  // once the cursor moves CURSOR_TRANSLATION_THRESHOLD or more from this point.
   const prevCursorRef = useRef<xy.XY>(xy.ZERO);
   const canvasRef = useRef<HTMLDivElement | null>(null);
 

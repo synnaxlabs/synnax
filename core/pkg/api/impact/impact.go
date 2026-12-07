@@ -7,7 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-// Package impact serves the plan and apply routes of the delete of records.
+// Package impact serves the plan and apply routes of a change to records, such as a
+// delete, a move, or a rename.
 package impact
 
 import (
@@ -83,7 +84,6 @@ func (r PlanRequest) Named() []resource.ID { return named(r.Change) }
 // Named implements bind.Named, as PlanRequest does.
 func (r ApplyRequest) Named() []resource.ID { return named(r.Change) }
 
-// named returns the records that c names.
 func named(c Change) []resource.ID {
 	switch v := c.Variant.(type) {
 	case DeleteChange:

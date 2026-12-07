@@ -20,6 +20,7 @@ import {
 import { Button } from "@synnaxlabs/lyra/button";
 import { Description } from "@synnaxlabs/lyra/description";
 import { Flex } from "@synnaxlabs/lyra/flex";
+import { Form } from "@synnaxlabs/lyra/form";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
@@ -420,7 +421,10 @@ const OFFER_NOTE =
 const CHANGED_NOTE =
   "The server sent a different certificate. Compare its thumbprint with the certificate on the server, then trust it.";
 
-/** Says how the device trusts a server certificate, and offers one the server sent. */
+/**
+ * Says how the device trusts a server certificate, and offers one the server sent. It
+ * lines up with the controls of the form section that holds it.
+ */
 export const ServerCertificate = ({
   trusted,
   offer,
@@ -430,7 +434,7 @@ export const ServerCertificate = ({
   if (offer != null) note = trusted ? CHANGED_NOTE : OFFER_NOTE;
   if (note == null) return null;
   return (
-    <Flex.Box y gap={2}>
+    <Form.Aligned gap={2}>
       <Text.Text level="small" color={9} className={CSS.BE("opc-certificate", "line")}>
         {note}
       </Text.Text>
@@ -449,6 +453,6 @@ export const ServerCertificate = ({
           </Description.List>
         </Card>
       )}
-    </Flex.Box>
+    </Form.Aligned>
   );
 };

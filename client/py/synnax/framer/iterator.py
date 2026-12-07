@@ -86,12 +86,12 @@ class _WSIteratorCodec(WSCodec):
 
 
 class Iterator:
-    """Used to iterate over a databases telemetry in time-order. It should not be
-    instantiated directly, and should instead be instantiated using the segment Client.
+    """Used to iterate over a databases telemetry in time-order. Do not instantiate it
+    directly. Use the open_iterator method of the framer Client instead.
 
     Using an iterator is ideal when querying/processing large ranges of data, but is
     relatively complex and difficult to use. If you're looking to retrieve telemetry
-    between two timestamps, see the segment Client read method instead.
+    between two timestamps, see the framer Client read method instead.
     """
 
     _stream: Stream[_Request, _Response]
@@ -128,10 +128,7 @@ class Iterator:
 
     def _open(self) -> None:
         """Opens the iterator, configuring it to iterate over the telemetry in the
-        channels with the given keys within the provided time range.
-
-        :param keys: The keys of the channels to iterate over.
-        :param tr: The time range to iterate over.
+        adapter's channels within the iterator's time range.
         """
         self._exec(
             _Request(
@@ -174,7 +171,7 @@ class Iterator:
     def seek_first(self) -> bool:
         """Seeks the iterator to the first segment in the time range, but does not read
         it. Also invalidates the iterator. The iterator will not be considered valid
-        until a call to first, last, next, prev, prev_span, next_span, or next_range.
+        until a call to next or prev.
 
         :returns: False if the iterator is not pointing to a valid segment for a
         particular channel or has accumulated an error.
@@ -184,7 +181,7 @@ class Iterator:
     def seek_last(self) -> bool:
         """Seeks the iterator to the last segment in the time range, but does not read
         it. Also invalidates the iterator. The iterator will not be considered valid
-        until a call to first, last, next, prev, prev_span, next_span, or next_range.
+        until a call to next or prev.
 
         :returns: False if the iterator is not pointing to a valid segment for a
         particular channel or has accumulated an error.
@@ -194,8 +191,7 @@ class Iterator:
     def seek_le(self, stamp: TimeStamp) -> bool:
         """Seeks the iterator to the first segment whose start is less than or equal to
         the provided timestamp. Also invalidates the iterator. The iterator will not be
-        considered valid until a call to first, last, next, prev, prev_span, next_span,
-        or next_range.
+        considered valid until a call to next or prev.
 
         :returns: False if the iterator is not pointing to a valid segment for a
         particular channel or has accumulated an error.
@@ -205,8 +201,7 @@ class Iterator:
     def seek_ge(self, stamp: TimeStamp) -> bool:
         """Seeks the iterator to the first segment whose start is greater than or equal
         to the provided timestamp. Also invalidates the iterator. The iterator will not
-        be considered valid until a call to first, last, next, prev, prev_span,
-        next_span, or next_range.
+        be considered valid until a call to next or prev.
 
         :returns: False if the iterator is not pointing to a valid segment for a
         particular channel or has accumulated an error.

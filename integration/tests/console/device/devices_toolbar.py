@@ -157,8 +157,6 @@ class DevicesToolbar(ConsoleCase):
             location="0:1",
         )
 
-    # ── Helpers ────────────────────────────────────────────────────────
-
     def _create_device(
         self,
         *,
@@ -209,8 +207,6 @@ class DevicesToolbar(ConsoleCase):
             assert any(mod.name in child for child in children), (
                 f"Module '{mod.name}' should be under '{chassis_name}', got {children}"
             )
-
-    # ── Test Runner ────────────────────────────────────────────────────
 
     def run(self) -> None:
         self.test_devices_visible()

@@ -45,7 +45,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Group *group.Service
-	// Signals is used to propagate changes to symbols throughout the cluster.
+	// Signals propagates symbol changes through the cluster.
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider

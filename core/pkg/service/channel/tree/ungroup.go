@@ -169,11 +169,13 @@ func (s *Service) planUngroup(
 
 // outerParent returns the parent of the outermost ancestor of f in ungrouped, or of f
 // when its parent is not in ungrouped, with that parent's group key, or nil when the
-// parent is not a group.
+// parent is not a group. A chain of ungrouped folders that comes back to a folder it
+// passed, as a v0.62 Core could store, has no parent.
 func outerParent(
 	f group.Group,
 	ungrouped map[group.Key]group.Group,
 ) (*resource.ID, *group.Key, error) {
+	passed := set.New(f.Key)
 	for f.Parent != nil && f.Parent.Type == resource.TypeGroup {
 		k, err := group.KeyFromResourceID(*f.Parent)
 		if err != nil {
@@ -183,6 +185,10 @@ func outerParent(
 		if !ok {
 			return f.Parent, &k, nil
 		}
+		if passed.Contains(k) {
+			return nil, nil, nil
+		}
+		passed.Add(k)
 		f = outer
 	}
 	return f.Parent, nil, nil

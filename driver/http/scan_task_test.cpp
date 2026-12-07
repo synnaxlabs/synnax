@@ -655,6 +655,112 @@ TEST(HTTPScanTask, ScanHealthCheckValidationFailure) {
     server.stop();
 }
 
+/// @brief it should compare the whole response body when the response pointer is
+/// empty.
+TEST(HTTPScanTask, ScanHealthCheckEmptyPointerComparesWholeBody) {
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::GET,
+                .path = "/health",
+                .response_body = R"({"status": "degraded"})",
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+
+    auto dev = make_device(
+        host_port_from_url(server.base_url()),
+        {
+            {"health_check",
+             {
+                 {"method", "GET"},
+                 {"path", "/health"},
+                 {"response",
+                  {
+                      {"pointer", ""},
+                      {"expected_value", {{"status", "ok"}}},
+                  }},
+             }},
+        }
+    );
+
+    std::unordered_map<std::string, synnax::device::Device> devices;
+    devices[dev.key] = dev;
+    common::ScannerContext scan_ctx{.devices = &devices};
+
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    task.rack = 1;
+    task.name = "HTTP Scanner";
+
+    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto processor = std::make_shared<Processor>();
+    Scanner scanner(ctx, task, processor);
+
+    const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(result[0].status.value().variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(result[0].status.value().message, "Health check failed");
+    EXPECT_EQ(
+        result[0].status.value().description,
+        "The value at '' is {\"status\":\"degraded\"}, but the health check expects "
+        "{\"status\":\"ok\"}."
+    );
+
+    server.stop();
+}
+
+/// @brief it should quote at most MAX_BODY_EXCERPT_SIZE bytes of a mismatched value.
+TEST(HTTPScanTask, ScanHealthCheckCapsTheMismatchedValue) {
+    const std::string long_value(MAX_BODY_EXCERPT_SIZE * 2, 'a');
+    testutil::Server server(
+        testutil::ServerConfig{
+            .routes = {{
+                .method = Method::GET,
+                .path = "/health",
+                .response_body = x::json::json(long_value).dump(),
+            }},
+        }
+    );
+    ASSERT_NIL(server.start());
+
+    auto dev = make_device(
+        host_port_from_url(server.base_url()),
+        {
+            {"health_check",
+             {
+                 {"method", "GET"},
+                 {"path", "/health"},
+                 {"response", {{"pointer", ""}, {"expected_value", "ok"}}},
+             }},
+        }
+    );
+
+    std::unordered_map<std::string, synnax::device::Device> devices;
+    devices[dev.key] = dev;
+    common::ScannerContext scan_ctx{.devices = &devices};
+
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    task.rack = 1;
+    task.name = "HTTP Scanner";
+
+    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto processor = std::make_shared<Processor>();
+    Scanner scanner(ctx, task, processor);
+
+    const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
+    ASSERT_EQ(result.size(), 1);
+    EXPECT_EQ(
+        result[0].status.value().description,
+        "The value at '' is \"" + std::string(MAX_BODY_EXCERPT_SIZE - 1, 'a') +
+            "..., but the health check expects \"ok\"."
+    );
+
+    server.stop();
+}
+
 TEST(HTTPScanTask, ScanHealthCheckValidationSuccess) {
     testutil::Server server(
         testutil::ServerConfig{
@@ -990,6 +1096,50 @@ TEST(HTTPScanTask, ScanHealthCheckArrayIndexOverflow) {
     server.stop();
 }
 
+namespace {
+/// @brief runs a command of type with args on a new scanner, and returns its status.
+synnax::task::Status exec_once(const std::string &type, const x::json::json &args) {
+    const auto ctx = std::make_shared<task::MockContext>(nullptr);
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    task.rack = 1;
+    task.name = "HTTP Scanner";
+    Scanner scanner(ctx, task, std::make_shared<Processor>());
+    synnax::task::Command cmd;
+    cmd.type = type;
+    cmd.key = "cmd-1";
+    cmd.args = args;
+    EXPECT_TRUE(scanner.exec(cmd, task, ctx));
+    EXPECT_EQ(ctx->statuses.size(), 1);
+    return ctx->statuses.back();
+}
+
+/// @brief returns the arguments of a connection test of a GET of /health on base_url
+/// that waits timeout_ms, with the extra health check fields of check.
+x::json::json test_connection_args(
+    const std::string &base_url,
+    const x::json::json &check = x::json::json::object(),
+    const int timeout_ms = 1000
+) {
+    x::json::json health_check = {{"method", "GET"}, {"path", "/health"}};
+    health_check.update(check);
+    return {
+        {"connection",
+         {{"base_url", base_url}, {"timeout_ms", timeout_ms}, {"verify_ssl", false}}},
+        {"health_check", health_check},
+    };
+}
+
+/// @brief returns the arguments of a sample of a GET of path on base_url.
+x::json::json sample_args(const std::string &base_url, const std::string &path) {
+    return {
+        {"connection",
+         {{"base_url", base_url}, {"timeout_ms", 1000}, {"verify_ssl", false}}},
+        {"endpoint", {{"method", "GET"}, {"path", path}}},
+    };
+}
+}
+
 TEST(HTTPScanTask, TestConnectionSuccess) {
     testutil::Server server(
         testutil::ServerConfig{
@@ -1000,73 +1150,25 @@ TEST(HTTPScanTask, TestConnectionSuccess) {
     );
     ASSERT_NIL(server.start());
 
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    synnax::task::Command cmd;
-    cmd.type = TEST_CONNECTION_CMD_TYPE;
-    cmd.key = "cmd-1";
-    cmd.args = {
-        {"connection",
-         {
-             {"base_url", server.base_url()},
-             {"timeout_ms", 1000},
-             {"verify_ssl", false},
-         }},
-        {"health_check",
-         {
-             {"method", "GET"},
-             {"path", "/health"},
-         }},
-    };
-
-    EXPECT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_FALSE(ctx->statuses.empty());
-    EXPECT_EQ(ctx->statuses.back().variant, synnax::status::VARIANT_SUCCESS);
-    EXPECT_EQ(ctx->statuses.back().message, "Connected to server");
+    const auto status = exec_once(
+        TEST_CONNECTION_CMD_TYPE,
+        test_connection_args(server.base_url())
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
+    EXPECT_EQ(status.message, "Connected to server");
 
     server.stop();
 }
 
 TEST(HTTPScanTask, TestConnectionUnreachable) {
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    synnax::task::Command cmd;
-    cmd.type = TEST_CONNECTION_CMD_TYPE;
-    cmd.key = "cmd-1";
-    cmd.args = {
-        {"connection",
-         {
-             {"base_url", "http://127.0.0.1:1"},
-             {"timeout_ms", 500},
-             {"verify_ssl", false},
-         }},
-        {"health_check",
-         {
-             {"method", "GET"},
-             {"path", "/health"},
-         }},
-    };
-
-    EXPECT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_FALSE(ctx->statuses.empty());
-    EXPECT_EQ(ctx->statuses.back().variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(ctx->statuses.back().message, "Failed to connect to server");
+    const auto status = exec_once(
+        TEST_CONNECTION_CMD_TYPE,
+        test_connection_args("http://127.0.0.1:1", x::json::json::object(), 500)
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to connect to server");
     EXPECT_NE(
-        ctx->statuses.back().description.find("Could not connect to server"),
+        status.description.find("Could not connect to server"),
         std::string::npos
     );
 }
@@ -1083,43 +1185,17 @@ TEST(HTTPScanTask, TestConnectionValidationFailure) {
     );
     ASSERT_NIL(server.start());
 
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    synnax::task::Command cmd;
-    cmd.type = TEST_CONNECTION_CMD_TYPE;
-    cmd.key = "cmd-1";
-    cmd.args = {
-        {"connection",
-         {
-             {"base_url", server.base_url()},
-             {"timeout_ms", 1000},
-             {"verify_ssl", false},
-         }},
-        {"health_check",
-         {
-             {"method", "GET"},
-             {"path", "/health"},
-             {"response",
-              {
-                  {"pointer", "/status"},
-                  {"expected_value", "ok"},
-              }},
-         }},
-    };
-
-    EXPECT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_FALSE(ctx->statuses.empty());
-    EXPECT_EQ(ctx->statuses.back().variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(ctx->statuses.back().message, "Health check failed");
+    const auto status = exec_once(
+        TEST_CONNECTION_CMD_TYPE,
+        test_connection_args(
+            server.base_url(),
+            {{"response", {{"pointer", "/status"}, {"expected_value", "ok"}}}}
+        )
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Health check failed");
     EXPECT_EQ(
-        ctx->statuses.back().description,
+        status.description,
         "The value at '/status' is \"bad\", but the health check expects \"ok\"."
     );
 
@@ -1139,38 +1215,14 @@ TEST(HTTPScanTask, TestConnectionNon2xxStatus) {
     );
     ASSERT_NIL(server.start());
 
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    synnax::task::Command cmd;
-    cmd.type = TEST_CONNECTION_CMD_TYPE;
-    cmd.key = "cmd-1";
-    cmd.args = {
-        {"connection",
-         {
-             {"base_url", server.base_url()},
-             {"timeout_ms", 1000},
-             {"verify_ssl", false},
-         }},
-        {"health_check",
-         {
-             {"method", "GET"},
-             {"path", "/health"},
-         }},
-    };
-
-    EXPECT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_FALSE(ctx->statuses.empty());
-    EXPECT_EQ(ctx->statuses.back().variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(ctx->statuses.back().message, "Health check failed");
+    const auto status = exec_once(
+        TEST_CONNECTION_CMD_TYPE,
+        test_connection_args(server.base_url())
+    );
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Health check failed");
     EXPECT_EQ(
-        ctx->statuses.back().description,
+        status.description,
         "The server responded with HTTP 503: Service Unavailable"
     );
 
@@ -1245,60 +1297,17 @@ TEST(HTTPScanTask, ScanExecutesHealthChecksInParallel) {
 }
 
 TEST(HTTPScanTask, TestConnectionInvalidArgs) {
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
-    auto processor = std::make_shared<Processor>();
-    Scanner scanner(ctx, task, processor);
-
-    synnax::task::Command cmd;
-    cmd.type = TEST_CONNECTION_CMD_TYPE;
-    cmd.key = "cmd-1";
-    cmd.args = x::json::json::object();
-
-    EXPECT_TRUE(scanner.exec(cmd, task, ctx));
-    ASSERT_FALSE(ctx->statuses.empty());
-    EXPECT_EQ(ctx->statuses.back().variant, synnax::status::VARIANT_ERROR);
-    EXPECT_EQ(ctx->statuses.back().message, "Failed to parse test command");
-    EXPECT_NE(ctx->statuses.back().description.find("connection"), std::string::npos);
-    EXPECT_NE(ctx->statuses.back().description.find("health_check"), std::string::npos);
-}
-
-namespace {
-/// @brief runs a sample command with args on a new scanner, and returns its status.
-synnax::task::Status
-sample_once(const std::shared_ptr<task::MockContext> &ctx, const x::json::json &args) {
-    synnax::task::Task task;
-    task.key = x::uuid::create();
-    task.rack = 1;
-    task.name = "HTTP Scanner";
-    Scanner scanner(ctx, task, std::make_shared<Processor>());
-    synnax::task::Command cmd;
-    cmd.type = SAMPLE_CMD_TYPE;
-    cmd.key = "cmd-1";
-    cmd.args = args;
-    EXPECT_TRUE(scanner.exec(cmd, task, ctx));
-    EXPECT_EQ(ctx->statuses.size(), 1);
-    return ctx->statuses.back();
-}
-
-/// @brief returns the arguments of a sample of a GET of path on base_url.
-x::json::json sample_args(const std::string &base_url, const std::string &path) {
-    return {
-        {"connection",
-         {{"base_url", base_url}, {"timeout_ms", 1000}, {"verify_ssl", false}}},
-        {"endpoint", {{"method", "GET"}, {"path", path}}},
-    };
-}
+    const auto status = exec_once(TEST_CONNECTION_CMD_TYPE, x::json::json::object());
+    EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
+    EXPECT_EQ(status.message, "Failed to parse test command");
+    EXPECT_NE(status.description.find("connection"), std::string::npos);
+    EXPECT_NE(status.description.find("health_check"), std::string::npos);
 }
 
 /// @brief it should answer a sample of a server it cannot reach with an error.
 TEST(HTTPScanTask, SampleUnreachable) {
-    const auto status = sample_once(
-        std::make_shared<task::MockContext>(nullptr),
+    const auto status = exec_once(
+        SAMPLE_CMD_TYPE,
         sample_args("http://127.0.0.1:1", "/data")
     );
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
@@ -1321,8 +1330,8 @@ TEST(HTTPScanTask, SampleNon2xxStatus) {
         }
     );
     ASSERT_NIL(server.start());
-    const auto status = sample_once(
-        std::make_shared<task::MockContext>(nullptr),
+    const auto status = exec_once(
+        SAMPLE_CMD_TYPE,
         sample_args(server.base_url(), "/data")
     );
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
@@ -1347,8 +1356,8 @@ TEST(HTTPScanTask, SampleResponseTooLarge) {
         }
     );
     ASSERT_NIL(server.start());
-    const auto status = sample_once(
-        std::make_shared<task::MockContext>(nullptr),
+    const auto status = exec_once(
+        SAMPLE_CMD_TYPE,
         sample_args(server.base_url(), "/data")
     );
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
@@ -1372,7 +1381,7 @@ TEST(HTTPScanTask, SampleResponseLargerThanDeviceMax) {
     ASSERT_NIL(server.start());
     auto args = sample_args(server.base_url(), "/data");
     args["connection"]["max_response_size"] = 1024;
-    const auto status = sample_once(std::make_shared<task::MockContext>(nullptr), args);
+    const auto status = exec_once(SAMPLE_CMD_TYPE, args);
     EXPECT_EQ(status.message, "Response too large to sample");
     EXPECT_EQ(status.description, "The response body is larger than 1024 bytes.");
     server.stop();
@@ -1382,7 +1391,7 @@ TEST(HTTPScanTask, SampleResponseLargerThanDeviceMax) {
 TEST(HTTPScanTask, SampleInvalidEndpoint) {
     auto args = sample_args("http://127.0.0.1:1", "/data");
     args["endpoint"]["headers"] = {{{"name", "X-Key"}, {"value", ""}}};
-    const auto status = sample_once(std::make_shared<task::MockContext>(nullptr), args);
+    const auto status = exec_once(SAMPLE_CMD_TYPE, args);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to parse sample command");
     EXPECT_NE(status.description.find("headers"), std::string::npos);
@@ -1408,10 +1417,7 @@ TEST(HTTPScanTask, SampleRequestCapsTimeout) {
 /// @brief it should answer a sample command whose arguments do not parse with an
 /// error that names the bad fields.
 TEST(HTTPScanTask, SampleInvalidArgs) {
-    const auto status = sample_once(
-        std::make_shared<task::MockContext>(nullptr),
-        x::json::json::object()
-    );
+    const auto status = exec_once(SAMPLE_CMD_TYPE, x::json::json::object());
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to parse sample command");
     EXPECT_NE(status.description.find("connection"), std::string::npos);

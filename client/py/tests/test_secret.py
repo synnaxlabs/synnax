@@ -33,7 +33,7 @@ class TestSecret:
             secret.NewFile(name="Client key", file_name="client.key", rack=r.key)
         )
         assert isinstance(s, secret.FileSecret)
-        assert s.file_name == "client.key"
+        assert s.filename == "client.key"
         assert s.rack == r.key
 
     def test_create_from_keywords(self, client: sy.Synnax) -> None:
@@ -44,7 +44,7 @@ class TestSecret:
         r = client.racks.create(name="Keyword file secret")
         file = client.secrets.create(name="Key file", file_name="key.pem", rack=r.key)
         assert isinstance(file, secret.FileSecret)
-        assert file.file_name == "key.pem"
+        assert file.filename == "key.pem"
         assert file.rack == r.key
 
     @pytest.mark.parametrize(

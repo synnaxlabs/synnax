@@ -104,6 +104,23 @@ std::vector<std::shared_ptr<stl::Module>> build_stl_modules(
     };
 }
 
+/// @brief opens the WASM module of program with the STL modules on new state.
+std::shared_ptr<wasm::Module> open_with_stl(const arc::program::Program &program) {
+    auto str_st = std::make_shared<stl::strings::State>();
+    return ASSERT_NIL_P(
+        wasm::Module::open({
+            .program = program,
+            .modules = build_stl_modules(
+                std::make_shared<stl::channels::State>(),
+                str_st,
+                std::make_shared<stl::series::State>(),
+                std::make_shared<stl::stateful::Variables>()
+            ),
+            .strings = str_st,
+        })
+    );
+}
+
 /// @brief compiles a single Arc function definition, calls its exported WASM
 /// function directly with the given params, and returns the first output value.
 /// A function declaration compiles and exports to WASM on its own, so the
@@ -122,20 +139,8 @@ T call_func(
     auto name_end = func_def.find_first_of("( ", name_start);
     auto func_name = func_def.substr(name_start, name_end - name_start);
 
-    auto str_st = std::make_shared<stl::strings::State>();
-    auto series_st = std::make_shared<stl::series::State>();
-    auto var_st = std::make_shared<stl::stateful::Variables>();
-    auto channel_st = std::make_shared<stl::channels::State>();
-    auto stl_modules = build_stl_modules(channel_st, str_st, series_st, var_st);
-
     auto mod = testutil::compile_text(client, func_def);
-    auto wasm_mod = ASSERT_NIL_P(
-        wasm::Module::open({
-            .program = mod,
-            .modules = stl_modules,
-            .strings = str_st,
-        })
-    );
+    auto wasm_mod = open_with_stl(mod);
 
     auto func = ASSERT_NIL_P(wasm_mod->func(func_name));
     std::vector<wasm::Module::Function::Result> results;
@@ -1938,20 +1943,8 @@ func str_len() {s str} i64 {
 )" + input_name + " -> str_len() -> " +
                                output_name;
 
-    auto str_st = std::make_shared<stl::strings::State>();
-    auto series_st = std::make_shared<stl::series::State>();
-    auto var_st = std::make_shared<stl::stateful::Variables>();
-    auto channel_st = std::make_shared<stl::channels::State>();
-    auto stl_modules = build_stl_modules(channel_st, str_st, series_st, var_st);
-
     auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(
-        wasm::Module::open({
-            .program = mod,
-            .modules = stl_modules,
-            .strings = str_st,
-        })
-    );
+    auto wasm_mod = open_with_stl(mod);
 
     const auto *func_node = find_node_by_type(mod, "str_len");
     ASSERT_NE(func_node, nullptr);
@@ -2069,20 +2062,8 @@ func labeler() {x i64} (label str, value i64) {
         " -> labeler() -> {label: \"ok\" -> " + label_out_name + ", value: 0 -> " +
         value_out_name + "}";
 
-    auto str_st = std::make_shared<stl::strings::State>();
-    auto series_st = std::make_shared<stl::series::State>();
-    auto var_st = std::make_shared<stl::stateful::Variables>();
-    auto channel_st = std::make_shared<stl::channels::State>();
-    auto stl_modules = build_stl_modules(channel_st, str_st, series_st, var_st);
-
     auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(
-        wasm::Module::open({
-            .program = mod,
-            .modules = stl_modules,
-            .strings = str_st,
-        })
-    );
+    auto wasm_mod = open_with_stl(mod);
 
     const auto *func_node = find_node_by_type(mod, "labeler");
     ASSERT_NE(func_node, nullptr);
@@ -2189,20 +2170,8 @@ func qstr_len() {s str} i64 {
 )" + input_name + " -> qstr_len() -> " +
                                output_name;
 
-    auto str_st = std::make_shared<stl::strings::State>();
-    auto series_st = std::make_shared<stl::series::State>();
-    auto var_st = std::make_shared<stl::stateful::Variables>();
-    auto channel_st = std::make_shared<stl::channels::State>();
-    auto stl_modules = build_stl_modules(channel_st, str_st, series_st, var_st);
-
     auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(
-        wasm::Module::open({
-            .program = mod,
-            .modules = stl_modules,
-            .strings = str_st,
-        })
-    );
+    auto wasm_mod = open_with_stl(mod);
 
     const auto *func_node = find_node_by_type(mod, "qstr_len");
     ASSERT_NE(func_node, nullptr);
@@ -2287,20 +2256,8 @@ func produce_str() str {
 }
 produce_str() -> )" + output_name;
 
-    auto str_st = std::make_shared<stl::strings::State>();
-    auto series_st = std::make_shared<stl::series::State>();
-    auto var_st = std::make_shared<stl::stateful::Variables>();
-    auto channel_st = std::make_shared<stl::channels::State>();
-    auto stl_modules = build_stl_modules(channel_st, str_st, series_st, var_st);
-
     auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(
-        wasm::Module::open({
-            .program = mod,
-            .modules = stl_modules,
-            .strings = str_st,
-        })
-    );
+    auto wasm_mod = open_with_stl(mod);
 
     const auto *func_node = find_node_by_type(mod, "produce_str");
     ASSERT_NE(func_node, nullptr);
@@ -2398,20 +2355,8 @@ func concat_len() {a str, b str} i64 {
 )" + input_a_name + ", " + input_b_name +
                                " -> concat_len() -> " + output_name;
 
-    auto str_st = std::make_shared<stl::strings::State>();
-    auto series_st = std::make_shared<stl::series::State>();
-    auto var_st = std::make_shared<stl::stateful::Variables>();
-    auto channel_st = std::make_shared<stl::channels::State>();
-    auto stl_modules = build_stl_modules(channel_st, str_st, series_st, var_st);
-
     auto mod = testutil::compile_text(client, source);
-    auto wasm_mod = ASSERT_NIL_P(
-        wasm::Module::open({
-            .program = mod,
-            .modules = stl_modules,
-            .strings = str_st,
-        })
-    );
+    auto wasm_mod = open_with_stl(mod);
 
     const auto *func_node = find_node_by_type(mod, "concat_len");
     ASSERT_NE(func_node, nullptr);
@@ -3147,16 +3092,8 @@ func sum2() {x i32, y i32} i32 {
     return x + y
 }
 )";
-    auto str_st = std::make_shared<stl::strings::State>();
-    auto series_st = std::make_shared<stl::series::State>();
-    auto var_st = std::make_shared<stl::stateful::Variables>();
-    auto channel_st = std::make_shared<stl::channels::State>();
-    auto stl_modules = build_stl_modules(channel_st, str_st, series_st, var_st);
-
     auto mod = testutil::compile_text(client, func_def);
-    auto wasm_mod = ASSERT_NIL_P(
-        wasm::Module::open({.program = mod, .modules = stl_modules, .strings = str_st})
-    );
+    auto wasm_mod = open_with_stl(mod);
 
     arc::types::Param x;
     x.name = "x";

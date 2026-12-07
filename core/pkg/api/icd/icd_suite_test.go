@@ -17,9 +17,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	apiicd "github.com/synnaxlabs/synnax/pkg/api/icd"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -65,12 +65,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		ICD:    svc.ICD,
 		Errors: errors.NewCodec(validate.ErrorProvider()),
 	}))
-	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		Holders: svc.TaskHolders,
-		DB:      db,
-		RBAC:    svc.RBAC,
-		Held:    apiauth.HeldTables(),
-	}))
+	binder := apitestutil.NewBinder(db, svc)
 	create = bind.Write(binder, apiSvc.Create)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	check = bind.Read(binder, apiSvc.Check)

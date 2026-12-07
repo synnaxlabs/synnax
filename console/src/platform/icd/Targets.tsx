@@ -7,13 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  bus,
-  channel,
-  type device,
-  DisconnectedError,
-  type icd,
-} from "@synnaxlabs/client";
+import { bus, channel, DisconnectedError, type icd } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
@@ -35,9 +29,9 @@ import { Empty } from "@/platform/empty";
 import { CycleField } from "@/platform/icd/CycleField";
 import {
   AddField,
+  MessageError,
   MessageFrame,
   MessageMark,
-  MessageWarning,
 } from "@/platform/icd/Details";
 import {
   formatOf,
@@ -178,7 +172,8 @@ const TargetDetails = ({ target: key, onAddField, made }: TargetDetailsProps) =>
             formats={payload.FORMATS}
             preview={isPreview}
           />
-          <MessageWarning message={message} written />
+          <MessageError message={message} written />
+          <Write.ChannelError path={path.message.bindings} message={message} />
           <CycleField
             path={path.period}
             label="Period"
@@ -217,9 +212,8 @@ const duplicate = (target: bus.WriteTarget): bus.WriteTarget => ({
 });
 
 export interface TargetsProps {
-  device: Pick<device.Device, "key" | "name"> & {
-    properties: { write: Record<string, channel.Key> };
-  };
+  /** The device of the targets, with the channels that deploys stored for it. */
+  device: { key: string; name: string; write: Record<string, channel.Key> };
 }
 
 interface PanesProps extends TargetsProps {
@@ -254,10 +248,10 @@ const Panes = ({
   const others = Write.useOthers(device.key, othersParams(prefix));
   const specs = commandChannelsOf(
     commandTargets(prefix, targets),
-    device.properties.write,
+    device.write,
     others,
   );
-  const plans = Task.useCommandChannelPlans(device.properties.write, specs);
+  const plans = Task.useCommandChannelPlans(device.write, specs);
   const messageOf = (target: bus.WriteTarget): Write.TargetMessage => ({
     icd: target.icd,
     message: target.message.message,
@@ -347,9 +341,6 @@ const Panes = ({
           onClick={handleAdd}
         />
       )}
-      {targets.map(({ key, icd: icdKey }) => (
-        <Write.Suit key={key} icdKey={icdKey} path={TARGETS[key].message} />
-      ))}
     </Task.Views.Panes>
   );
 };

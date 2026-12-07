@@ -1,0 +1,15 @@
+*
+!pyproject.toml
+!uv.lock
+!.github/scripts/pyproject.toml
+!alamos/py
+!client/py
+!freighter/py
+!integration/pyproject.toml
+!scripts/pyproject.toml
+!scripts/common/pyproject.toml
+!x/py
+!deploy/preview/devices
+**/.venv
+**/__pycache__
+**/tests

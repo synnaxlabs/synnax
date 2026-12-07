@@ -185,6 +185,37 @@ TEST_F(OutboxTest, SendsCallsInOrder) {
     ASSERT_EQ(keys, (std::vector<std::string>{"key", "key"}));
 }
 
+/// @brief it should give the error of on_resolved to the done callback of a set the
+/// Core took.
+TEST_F(OutboxTest, GivesResolveErrorToDone) {
+    const auto save_err = x::errors::Error(BASE_ERROR, "disk full");
+    Config cfg{
+        .dir = this->dir,
+        .statuses = synnax::status::Client(
+            nullptr,
+            nullptr,
+            nullptr,
+            transport_of({x::errors::NIL})
+        ),
+        .on_resolved = [save_err](const std::string &, const std::string &) {
+            return save_err;
+        },
+    };
+    const auto outbox = ASSERT_NIL_P(Outbox::open(cfg));
+    std::mutex mu;
+    x::errors::Error got;
+    ASSERT_NIL(outbox->set_status(
+        set_of("first"),
+        [&](const synnax::status::SetByKeyOrNameResult &, const x::errors::Error &err) {
+            std::lock_guard lock(mu);
+            got = err;
+        }
+    ));
+    ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
+    std::lock_guard lock(mu);
+    ASSERT_OCCURRED_AS(got, BASE_ERROR);
+}
+
 /// @brief it should send the calls it held on disk after a reopen.
 TEST_F(OutboxTest, SendsCallsAfterReopen) {
     {
@@ -235,7 +266,9 @@ TEST_F(OutboxTest, RefusesCorruptOffset) {
         ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
     }
     auto offset = read_file(this->dir / "offset");
-    offset.back() = static_cast<char>(~offset.back());
+    offset[journal::HEADER_SIZE - 1] = static_cast<char>(
+        ~offset[journal::HEADER_SIZE - 1]
+    );
     {
         std::ofstream file(this->dir / "offset", std::ios::binary | std::ios::trunc);
         file.write(offset.data(), static_cast<std::streamsize>(offset.size()));
@@ -331,6 +364,14 @@ TEST_F(OutboxTest, RefusesCallsWhenFull) {
     ASSERT_FALSE(err.data().empty());
     ASSERT_EQ(outbox->refused(), 1);
     ASSERT_EQ(outbox->size(), 2);
+}
+
+/// @brief it should run a posted function on the send thread.
+TEST_F(OutboxTest, RunsPostedFunctions) {
+    const auto outbox = this->open_outbox(transport_of({}));
+    std::atomic<bool> ran = false;
+    outbox->post([&] { ran = true; });
+    ASSERT_EVENTUALLY_TRUE(ran.load());
 }
 
 /// @brief it should keep the calls before a call that a crash cut off, and count the
@@ -606,8 +647,12 @@ TEST_F(OutboxTest, SavesOffsetOnlyAfterSync) {
         ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
     }
     const auto offset = ASSERT_NIL_P(
-        journal::read_offset(this->dir / "offset", OFFSET_MAGIC)
-    );
+                            journal::OffsetFile::open(
+                                this->dir / "offset",
+                                OFFSET_MAGIC
+                            )
+    )
+                            ->offset();
     ASSERT_TRUE(offset.has_value());
     EXPECT_EQ(offset.value().segment, 0);
     EXPECT_EQ(offset.value().pos, journal::HEADER_SIZE);
@@ -643,11 +688,8 @@ TEST_F(OutboxTest, RefusesOffsetPastSegmentEnd) {
         ASSERT_NIL(outbox->set_status(set_of("first"), nullptr));
     }
     ASSERT_NIL(
-        journal::commit_offset(
-            this->dir / "offset",
-            OFFSET_MAGIC,
-            {.segment = 0, .pos = 1000}
-        )
+        ASSERT_NIL_P(journal::OffsetFile::open(this->dir / "offset", OFFSET_MAGIC))
+            ->commit({.segment = 0, .pos = 1000})
     );
     auto [outbox, err] = Outbox::open({.dir = this->dir});
     ASSERT_OCCURRED_AS(err, journal::CORRUPT);
@@ -853,8 +895,12 @@ TEST_F(OutboxTest, KeepsCompactionWhenOffsetSaveFails) {
                 const auto n = ++saves;
                 if (n == 2) return x::errors::Error(journal::BASE_ERROR, "disk failed");
                 if (n == 1)
-                    first = journal::read_offset(this->dir / "offset", OFFSET_MAGIC)
-                                .first;
+                    if (const auto f = journal::OffsetFile::open(
+                                           this->dir / "offset",
+                                           OFFSET_MAGIC
+                        )
+                                           .first)
+                        first = f->offset();
                 return err;
             },
         };
@@ -926,11 +972,8 @@ TEST_F(OutboxTest, RemovesSegmentOfStoppedCompaction) {
             ASSERT_NIL(outbox->set_status(set_of(msg), nullptr));
     }
     ASSERT_NIL(
-        journal::commit_offset(
-            this->dir / "offset",
-            OFFSET_MAGIC,
-            {.segment = 0, .pos = journal::HEADER_SIZE}
-        )
+        ASSERT_NIL_P(journal::OffsetFile::open(this->dir / "offset", OFFSET_MAGIC))
+            ->commit({.segment = 0, .pos = journal::HEADER_SIZE})
     );
     const auto partial = this->dir / "5.calls";
     {
@@ -991,9 +1034,9 @@ TEST_F(OutboxTest, CallsOnCreateForEveryFile) {
     EXPECT_GE(files, 3);
 }
 
-/// @brief it should wait for a spare segment once per full tail, and then keep writing
-/// to the tail without a wait.
-TEST_F(OutboxTest, WaitsForSpareOncePerTail) {
+/// @brief it should never wait for a spare segment, and keep writing to the full tail
+/// until the sync thread opens one.
+TEST_F(OutboxTest, NeverWaitsForSpare) {
     std::mutex mu;
     std::condition_variable cv;
     bool blocked = false;
@@ -1026,14 +1069,10 @@ TEST_F(OutboxTest, WaitsForSpareOncePerTail) {
             std::unique_lock lock(mu);
             cv.wait(lock, [&] { return blocked; });
         }
-        ASSERT_NIL(outbox->set_status(set_of("first"), nullptr));
         const auto start = std::chrono::steady_clock::now();
-        ASSERT_NIL(outbox->set_status(set_of("second"), nullptr));
-        EXPECT_GE(std::chrono::steady_clock::now() - start, cfg.sync_interval.chrono());
-        const auto after = std::chrono::steady_clock::now();
-        for (const auto *msg: {"third", "fourth"})
+        for (const auto *msg: {"first", "second", "third", "fourth"})
             ASSERT_NIL(outbox->set_status(set_of(msg), nullptr));
-        EXPECT_LT(std::chrono::steady_clock::now() - after, cfg.sync_interval.chrono());
+        EXPECT_LT(std::chrono::steady_clock::now() - start, cfg.sync_interval.chrono());
         EXPECT_EQ(outbox->size(), 4);
         std::lock_guard lock(mu);
         released = true;
@@ -1220,7 +1259,8 @@ TEST_F(OutboxTest, CompactsCallOverSmallerMaxPayload) {
     EXPECT_EQ(messages.back(), "199");
 }
 
-/// @brief it should take a push at once when the disk recovers from a fault.
+/// @brief it should take pushes again once the sync thread opens a segment after the
+/// disk recovers from a fault, since a push never waits for that open.
 TEST_F(OutboxTest, TakesPushesAfterFaultClears) {
     std::atomic<bool> failing = false;
     const auto fault = x::errors::Error(journal::BASE_ERROR, "disk full");
@@ -1252,6 +1292,6 @@ TEST_F(OutboxTest, TakesPushesAfterFaultClears) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     failing = false;
-    ASSERT_NIL(outbox->set_status(set_of("recovered"), nullptr));
+    ASSERT_EVENTUALLY_NIL(outbox->set_status(set_of("recovered"), nullptr));
 }
 }

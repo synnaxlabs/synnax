@@ -160,7 +160,7 @@ var _ = Describe("Service", func() {
 		GinkgoHelper()
 		s := secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "Broker password file"},
-			FileName: "password.txt",
+			Filename: "password.txt",
 			Rack:     r,
 		}}
 		Expect(secrets.NewWriter(tx).Create(ctx, &s, nil)).To(Succeed())

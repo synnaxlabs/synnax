@@ -237,7 +237,7 @@ const normalizeNode = (id: string): string => {
 const isNode = FLAGS.typedOPCUAServers
   ? (stored: string, id: string): boolean => normalizeNode(stored) === normalizeNode(id)
   : (stored: string, id: string): boolean =>
-      stored === id || stored === caseconv.snakeToCamel(id);
+      stored === id || stored === caseconv.snakeToCamelKey(id);
 
 /** A task channel that reads a node, or a member of the node's structure value. */
 export interface ReadSource {

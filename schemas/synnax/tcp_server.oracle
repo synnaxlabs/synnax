@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/channel"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -15,6 +16,7 @@ import "schemas/x/patch"
 
 @cpp output "client/cpp/tcp/server"
 @go output  "core/pkg/service/tcp/server"
+@pb
 @py output  "client/py/synnax/tcp/server"
 @ts output  "client/ts/src/tcp/server"
 
@@ -22,12 +24,53 @@ Key = uuid {
     @doc value "uniquely identifies a TCP server."
 }
 
+ReadChannels struct {
+    index    channel.Key = 0 {
+        @doc value     "is the index channel of the message's fields."
+        @ref direction write
+        @ref kind      use
+        @ref on_delete detach
+    }
+    channels map<string, channel.Key> = {} {
+        @doc value        """
+            maps the pointer of each JSON field, and the key of each other field, to the
+            channel that holds it.
+        """
+        @ref direction    write
+        @ref kind         use
+        @ref on_delete    detach
+        @ts preserve_keys
+    }
+
+    @cpp omit
+    @doc value  "holds the channels that a deploy made for one message."
+    @go marshal
+    @pb omit
+}
+
+WriteChannel struct {
+    channel channel.Key = 0 {
+        @doc value     "is the command channel of the bound field."
+        @ref direction read
+        @ref kind      use
+        @ref on_delete detach
+    }
+
+    @cpp omit
+    @doc value  "holds the command channel that a deploy made for one bound field."
+    @go marshal
+    @pb omit
+}
+
 StatusDetails struct {
-    rack   rack.Key {
+    rack      rack.Key {
         @doc value "is the key of the rack the server belongs to."
     }
-    server Key      {
+    server    Key      {
         @doc value "is the key of the server."
+    }
+    connected bool = false {
+        @doc value "is true when a task on the server holds an open connection to it."
     }
 
     @doc value "identifies the server and rack that a status pertains to."
@@ -42,26 +85,49 @@ Server struct {
         @doc value "uniquely identifies the server."
         @key
     }
-    rack    rack.Key     {
+    rack    rack.Key                  {
         @doc value         "is the key of the rack whose Driver connects to the server."
         @patch
         @ref kind          place
         @ref on_delete     restrict
         @validate required
     }
-    name    string       {
+    name    string                    {
         @doc value         "is a human-readable name for the server."
         @filter
         @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
+        @index sorted
         @patch
         @search
         @validate required
     }
-    address net.Endpoint {
+    address net.Endpoint              {
         @doc value "is the host and port of the server."
         @patch
     }
-    status  Status?      {
+    reads   map<string, ReadChannels> = {} {
+        @cpp omit
+        @doc value        """
+            holds the channels that deploying read tasks made for each message, keyed by
+            the key of the read entry and the key of the message joined as
+            <entry>#<message>. The next deploy reuses them.
+        """
+        @patch
+        @pb omit
+        @ts preserve_keys
+    }
+    writes  map<string, WriteChannel> = {} {
+        @cpp omit
+        @doc value        """
+            holds the command channel that deploying write tasks made for each bound
+            field, keyed by the key of the write target and the key of the field joined
+            as <target>#<field>. The next deploy reuses them.
+        """
+        @patch
+        @pb omit
+        @ts preserve_keys
+    }
+    status  Status?                   {
         @doc value  "is the current connection status of the server."
         @go marshal omit
         @include

@@ -32,7 +32,7 @@
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/net/types.gen.h"
 #include "x/cpp/payload/types.gen.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/http/server/pb/http_server.pb.h"

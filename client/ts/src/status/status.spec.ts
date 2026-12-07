@@ -1461,4 +1461,21 @@ describe("toString", () => {
       "ERROR: failed to start\n\nDescription: channel is not writable",
     );
   });
+
+  describe("cache", () => {
+    it("should report a status that another client deletes", async () => {
+      const created = await client.statuses.set({
+        variant: "info",
+        message: "on-delete",
+      });
+      const other = createTestClient();
+      await other.statuses.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.statuses.onDelete((key) => deleted.push(key));
+      await client.statuses.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
+    });
+  });
 });
