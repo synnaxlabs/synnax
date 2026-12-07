@@ -578,6 +578,22 @@ class TestSeries:
         assert s.data_type == telem.DataType.JSON
         assert list(s) == values
 
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
+    @pytest.mark.parametrize("crude", ["list", "np", "pd"])
+    def test_construction_with_json_data_type_refuses_nan(
+        self, value: float, crude: str
+    ) -> None:
+        """Should refuse NaN and infinity as JSON samples, since JSON has no token for
+        them"""
+        values = [1.0, value]
+        data: telem.CrudeSeries = values
+        if crude == "pd":
+            data = pd.Series(values)
+        elif crude == "np":
+            data = np.array(values)
+        with pytest.raises(ValueError):
+            telem.Series(data, data_type=telem.DataType.JSON)
+
     @pytest.mark.parametrize(
         ("dtype", "values"),
         [

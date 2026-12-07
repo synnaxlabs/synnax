@@ -59,7 +59,9 @@ SampleValue: TypeAlias = (
 
 def _encode_samples(samples: list[Any], data_type: DataType) -> bytes:
     if data_type == DataType.JSON:
-        return _encode_variable([json.dumps(d).encode("utf-8") for d in samples])
+        return _encode_variable(
+            [json.dumps(d, allow_nan=False).encode("utf-8") for d in samples]
+        )
     if data_type == DataType.STRING:
         return _encode_variable([str(d).encode("utf-8") for d in samples])
     if data_type == DataType.TIMESTAMP:
