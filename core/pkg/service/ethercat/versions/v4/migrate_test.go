@@ -296,8 +296,8 @@ var _ = Describe("Migrate", func() {
 		ctx SpecContext,
 	) {
 		unresolved := v4.UnresolvedReadChannel{
-			Key: "a",
-			PDO: "Value",
+			BaseReadChannel: v4.BaseReadChannel{Key: "a"},
+			PDO:             "Value",
 		}
 		cfg := v4.ReadConfig{Channels: []v4.ReadChannel{{Variant: unresolved}}}
 		Expect(v4.ResolveReadConfig(ctx, nil, failLookup, &cfg)).To(Succeed())

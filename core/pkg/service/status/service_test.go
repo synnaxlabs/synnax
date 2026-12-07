@@ -139,7 +139,7 @@ var _ = Describe("Dispatch", Ordered, func() {
 					key := uuid.New().String()
 					Expect(setStatus(ctx, &status.Status[any]{
 						Key: key, Name: "by_key_orig", Variant: status.VariantInfo,
-						Message: "old", Time: telem.Now(),
+						Message: "old", Time: telem.Now().Add(-telem.Second),
 					})).To(Succeed())
 
 					before := telem.Now()
