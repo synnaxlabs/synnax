@@ -31,7 +31,7 @@ def _log_in(
 ) -> sy.Synnax:
     host, port, _, _ = login_info
     return sy.Synnax(
-        host=host, port=port, username=username, password=password, secure=False
+        host=host, port=port, username=username, password=password, insecure=True
     )
 
 
@@ -406,7 +406,7 @@ class TestAPIKeys:
         """Should fail the next request of a client whose key was deleted."""
         host, port, _, _ = login_info
         token, key = fresh_client.auth.api_keys.create("deleted")
-        keyed = sy.Synnax(host=host, port=port, api_key=token, secure=False)
+        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         fresh_client.auth.api_keys.delete(key.key)
         with pytest.raises(sy.AuthError):
             keyed.auth.sessions.retrieve()
@@ -422,7 +422,7 @@ class TestAPIKeys:
         expires = sy.Timestamp.now() + sy.TimeSpan.SECOND
         token, key = fresh_client.auth.api_keys.create("short", expires=expires)
         assert key.expires == expires
-        keyed = sy.Synnax(host=host, port=port, api_key=token, secure=False)
+        keyed = sy.Synnax(host=host, port=port, api_key=token, insecure=True)
         time.sleep(1.5)
         with pytest.raises(sy.AuthError):
             keyed.auth.sessions.retrieve()
