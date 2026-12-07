@@ -82,26 +82,20 @@ protected:
         return retries && this->breaker.wait_unlimited(err);
     }
 
-    /// @brief returns the canceler for one open of a writer or streamer. A stop cancels
-    /// it until end_open runs, and a canceler started after a stop is already
-    /// cancelled.
+    /// @brief returns the canceler for one open. A stop cancels it until end_open runs,
+    /// and it starts cancelled when the pipeline already stopped.
     std::shared_ptr<freighter::Canceler> start_open() {
-        auto canceler = std::make_shared<freighter::Canceler>();
         std::lock_guard lock(this->open_mu);
-        if (this->breaker.running())
-            this->opening = canceler;
-        else
-            canceler->cancel();
-        return canceler;
+        this->opening = std::make_shared<freighter::Canceler>();
+        if (!this->breaker.running()) this->opening->cancel();
+        return this->opening;
     }
 
-    /// @brief ends the open that start_open began, so a later stop no longer cancels
-    /// it.
+    /// @brief ends the open that start_open began.
     /// @returns true if a stop cancelled the open.
     bool end_open() {
         std::lock_guard lock(this->open_mu);
-        const auto cancelled = this->opening != nullptr &&
-                               this->opening->is_cancelled();
+        const auto cancelled = this->opening->is_cancelled();
         this->opening.reset();
         return cancelled;
     }

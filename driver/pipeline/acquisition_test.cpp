@@ -1555,6 +1555,13 @@ class CancelerWriterFactory final : public WriterFactory {
 public:
     testutil::WriterFactory mock;
 
+    explicit CancelerWriterFactory(std::vector<x::errors::Error> close_errors = {}):
+        mock(
+            std::make_shared<x::sync::List<x::telem::Frame>>(),
+            {},
+            std::move(close_errors)
+        ) {}
+
     std::pair<std::unique_ptr<Writer>, x::errors::Error> open_writer(
         const synnax::framer::WriterConfig &config,
         const std::shared_ptr<freighter::Canceler> &canceler
@@ -1609,10 +1616,13 @@ TEST(AcquisitionPipeline, KeepsOpenWriterOnStop) {
     ASSERT_FALSE(factory->canceler()->is_cancelled());
 }
 
-/// @brief it should stop with no error when the stop comes as the writer opens.
+/// @brief it should stop with no error when the stop comes as the writer opens, which
+/// also cancels the writer.
 TEST(AcquisitionPipeline, StopsWhenStopComesAsWriterOpens) {
     std::promise<void> release;
-    const auto factory = std::make_shared<CancelerWriterFactory>();
+    const auto factory = std::make_shared<CancelerWriterFactory>(
+        std::vector{x::errors::CANCELLED}
+    );
     factory->mock.open_gate = release.get_future().share();
     const auto source = std::make_shared<MockSource>(x::telem::TimeStamp::now());
     auto pipeline = Acquisition(
@@ -1628,6 +1638,5 @@ TEST(AcquisitionPipeline, StopsWhenStopComesAsWriterOpens) {
     release.set_value();
     stopped.get();
     ASSERT_NIL(source->stopped_err);
-    ASSERT_EQ(source->writer_opens.load(), 0);
 }
 }
