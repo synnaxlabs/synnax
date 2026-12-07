@@ -380,7 +380,7 @@ export class Reader {
         const aligned: Series[] = [];
         const counts = new Map<number, number>();
         partsOf.forEach((parts, clock) => {
-          const part = parts.get(block.tile) ?? { timestamps: [], series: [] };
+          const part = parts.get(block.tile) ?? NO_PART;
           const base = merged ? 0 : block.count(clock);
           aligned.push(
             ...cacheBlock.align(block.tile, base, part.timestamps, part.series),
@@ -430,16 +430,12 @@ export class Reader {
   }
 }
 
+const NO_PART: cacheBlock.Part = { timestamps: [], series: [], newestEnd: null };
+
 // Returns the end of the span of the newest sample in the parts, or start when there is
 // none.
-const newestEnd = (parts: cacheBlock.Part[], start: TimeStamp): TimeStamp => {
-  const part = parts.findLast((p) => p.series.length > 0);
-  if (part == null) return start;
-  const last = part.series[part.series.length - 1];
-  const alignment = last.alignment + BigInt(last.length - 1);
-  const ts = part.timestamps.find((t) => alignment < t.alignment + BigInt(t.length))!;
-  return new TimeStamp(BigInt(ts.data[Number(alignment - ts.alignment)]) + 1n);
-};
+const newestEnd = (parts: cacheBlock.Part[], start: TimeStamp): TimeStamp =>
+  parts.findLast((p) => p.newestEnd != null)?.newestEnd ?? start;
 
 // Splits one channel's pending requests into runs of adjacent blocks that one Core read
 // can fill: a run starts at the coverage end of its first block, and every later block

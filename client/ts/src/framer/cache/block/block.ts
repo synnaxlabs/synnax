@@ -146,10 +146,12 @@ export const search = (s: Series, t: bigint, lo = 0): number =>
 export const countBefore = (timestamps: Series[], ts: TimeStamp): number =>
   timestamps.reduce((count, s) => count + search(s, ts.valueOf()), 0);
 
-/** The index samples and samples of one channel that a fetch read in one block. */
+/** The stamps of a clock and samples of one channel that a fetch read in one block. */
 export interface Part {
   timestamps: Series[];
   series: Series[];
+  /** The end of the span of the part's newest sample, or null with no samples. */
+  newestEnd: TimeStamp | null;
 }
 
 const cut = (s: Series, tr: TimeRange): Series =>
@@ -172,9 +174,14 @@ const cut = (s: Series, tr: TimeRange): Series =>
  */
 export const split = (timestamps: Series[], series: Series[]): Map<number, Part> => {
   const parts = new Map<number, Part>();
-  // edges holds the Core alignment bounds of the index samples of each part, in order.
-  const edges: Array<{ part: Part; range: TimeRange; lower: bigint; upper: bigint }> =
-    [];
+  // edges holds the stamps of each part and their Core alignment bounds, in order.
+  const edges: Array<{
+    part: Part;
+    range: TimeRange;
+    stamps: Series;
+    lower: bigint;
+    upper: bigint;
+  }> = [];
   for (const ts of timestamps)
     for (let lo = 0; lo < ts.length;) {
       const tile = rawTile(new TimeStamp(ts.data[lo]));
@@ -183,10 +190,12 @@ export const split = (timestamps: Series[], series: Series[]): Map<number, Part>
       const part = map.getOrInsert(parts, tile, () => ({
         timestamps: [],
         series: [],
+        newestEnd: null,
       }));
-      part.timestamps.push(cut(ts.slice(lo, hi), range));
+      const stamps = cut(ts.slice(lo, hi), range);
+      part.timestamps.push(stamps);
       const lower = ts.alignment + BigInt(lo);
-      edges.push({ part, range, lower, upper: lower + BigInt(hi - lo) });
+      edges.push({ part, range, stamps, lower, upper: lower + BigInt(hi - lo) });
       lo = hi;
     }
   // A series takes the edges from the cursor on that its Core alignments overlap. A
@@ -211,6 +220,9 @@ export const split = (timestamps: Series[], series: Series[]): Map<number, Part>
       const to = edge.upper < upper ? edge.upper : upper;
       edge.part.series.push(
         cut(s.slice(Number(from - lower), Number(to - lower)), edge.range),
+      );
+      edge.part.newestEnd = new TimeStamp(
+        BigInt(edge.stamps.data[Number(to - 1n - edge.lower)]) + 1n,
       );
       prev = edge.upper;
       e = i;

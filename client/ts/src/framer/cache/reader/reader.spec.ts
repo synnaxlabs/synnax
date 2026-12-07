@@ -236,6 +236,43 @@ describe("Reader", () => {
       expect(store.raw(2, 100).count(1)).toBe(18);
       expect(store.raw(2, 100).coveredEnd).toEqual(at(17).add(1));
     });
+
+    it.each([
+      ["steps down", 8n << 32n],
+      ["repeats", 0n],
+    ])(
+      "should cover a channel to its newest sample when its Core number %s",
+      async (_, shift) => {
+        // The Core answers each series in two halves. The second starts again at the
+        // series' number, and the first moves up by the shift: with none, the number
+        // repeats, and with one, it steps down as after a backfill.
+        const renumber = (s: Series, from: number, to: number, alignment: bigint) =>
+          new Series({
+            data: s.data.slice(from, to),
+            dataType: s.dataType,
+            timeRange: s.timeRange,
+            alignment,
+            clock: s.clock,
+          });
+        const { reader, store } = createReader({
+          elapsed: 20,
+          answer: (frame) => {
+            const out = new framer.Frame();
+            frame.forEach((k, s) => {
+              const half = Math.floor(s.length / 2);
+              out.push(k, renumber(s, 0, half, s.alignment + shift));
+              out.push(k, renumber(s, half, s.length, s.alignment));
+            });
+            return out;
+          },
+        });
+        await reader.catchUp(2, 100);
+        const block = store.raw(2, 100);
+        expect(block.count(1)).toBe(20);
+        expect(block.coveredEnd).toEqual(at(19).add(1));
+        expect(block.fetched.map((s) => s.length)).toEqual([10, 10]);
+      },
+    );
   });
 
   describe("clocks", () => {

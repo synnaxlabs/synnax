@@ -193,7 +193,7 @@ export class Store {
   /**
    * Caches the block under the key as the most recently used, replacing any block
    * there, and evicts least recently used blocks past the budget. A raw block takes the
-   * floor of its channel's index. The block it sets is never evicted. Call it again
+   * floor of each clock it holds. The block it sets is never evicted. Call it again
    * after the block changes, so its new size counts against the budget.
    */
   set(key: string, block: cacheBlock.Block): void {
@@ -322,8 +322,8 @@ export class Store {
   }
 
   /**
-   * Records the channel, which decides whether history signals name it, and which
-   * index's floor its raw samples follow.
+   * Records the channel, which decides whether history signals name it, and which index
+   * the streamer groups its missed spans under.
    */
   setChannel(p: channel.Payload): void {
     this.names.set(p.key, p.name);
