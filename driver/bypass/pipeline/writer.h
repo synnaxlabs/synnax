@@ -74,14 +74,11 @@ public:
     [[nodiscard]] x::errors::Error
     set_authority(const ::driver::pipeline::Authorities &authorities) override {
         if (auto err = authorities.validate()) return err;
-        auto keys = authorities.keys;
-        if (keys.empty()) keys = this->cfg.channels;
-        for (size_t i = 0; i < keys.size(); i++) {
-            auto auth = authorities.authorities.size() == 1
-                          ? authorities.authorities[0]
-                          : authorities.authorities[i];
-            this->states->set_authority(this->cfg.subject, keys[i], auth);
-        }
+        this->states->set_authority(
+            this->cfg.subject,
+            authorities.keys.empty() ? this->cfg.channels : authorities.keys,
+            authorities.authorities
+        );
         return this->forwarder->set_authority(authorities);
     }
 

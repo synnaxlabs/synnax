@@ -275,16 +275,25 @@ class States {
             this->recompute(channel);
     }
 
-    /// @brief requires mu.
+    /// @brief sets the authority of subject on each channel: authorities[0] on all when
+    /// it holds one, else the one at the same index. Requires mu.
     void set_authority_locked(
         const x::control::Subject &subject,
-        const synnax::channel::Key channel,
-        const x::control::Authority authority
+        const std::vector<synnax::channel::Key> &channels,
+        const std::vector<x::control::Authority> &authorities
     ) {
         auto &g = this->gate(subject);
-        g.authorities[channel] = authority;
-        if (this->decided_by_core(subject.key)) this->predict(g, channel);
-        this->recompute(channel);
+        const bool by_core = this->decided_by_core(subject.key);
+        for (size_t i = 0; i < channels.size(); i++) {
+            auto auth = x::control::AUTHORITY_ABSOLUTE;
+            if (authorities.size() == 1)
+                auth = authorities[0];
+            else if (i < authorities.size())
+                auth = authorities[i];
+            g.authorities[channels[i]] = auth;
+            if (by_core) this->predict(g, channels[i]);
+            this->recompute(channels[i]);
+        }
     }
 
     /// @brief applies update to the Core's holders. Requires mu.
@@ -671,14 +680,7 @@ public:
     ) {
         std::unique_lock lock(this->mu);
         this->gate(subject).on_connect = std::move(on_connect);
-        for (size_t i = 0; i < channels.size(); i++) {
-            auto auth = x::control::AUTHORITY_ABSOLUTE;
-            if (authorities.size() == 1)
-                auth = authorities[0];
-            else if (i < authorities.size())
-                auth = authorities[i];
-            this->set_authority_locked(subject, channels[i], auth);
-        }
+        this->set_authority_locked(subject, channels, authorities);
     }
 
     /// @brief sets the authority of subject on channel. A higher authority than the
@@ -689,8 +691,18 @@ public:
         const synnax::channel::Key channel,
         const x::control::Authority authority
     ) {
+        this->set_authority(subject, std::vector{channel}, std::vector{authority});
+    }
+
+    /// @brief sets the authority of subject on each channel, as the single channel form
+    /// does: authorities[0] on all when it holds one, else the one at the same index.
+    void set_authority(
+        const x::control::Subject &subject,
+        const std::vector<synnax::channel::Key> &channels,
+        const std::vector<x::control::Authority> &authorities
+    ) {
         std::unique_lock lock(this->mu);
-        this->set_authority_locked(subject, channel, authority);
+        this->set_authority_locked(subject, channels, authorities);
     }
 
     /// @brief closes the gate of a local writer. Each channel it held goes to the next
