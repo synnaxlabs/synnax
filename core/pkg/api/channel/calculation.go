@@ -290,7 +290,7 @@ func (s *Service) applyCalculation(
 		WithAllowed(allowed)
 	// The reads that ApplyTo adds belong to the calculation, which the old API does not
 	// show.
-	_, _, err = w.ApplyTo(
+	_, err = w.ApplyTo(
 		ctx,
 		c,
 		calculation.NewSetAction(calculation.SetPayload{

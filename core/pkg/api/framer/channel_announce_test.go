@@ -317,7 +317,7 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 	)
 
 	DescribeTable(
-		"Should send the calculation fields of the output after a calculation API "+
+		"Should send the new expression of the output after a calculation API "+
 			"expression edit",
 		func(ctx SpecContext, driver bool) {
 			in, next, witness := virtual(ctx, telem.Float32T),
