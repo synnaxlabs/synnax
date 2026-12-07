@@ -40,6 +40,7 @@ import {
   openDelete,
   waitForDelete,
 } from "@/feature/channel/testutil";
+import { ContextMenu } from "@/platform/context-menu";
 import { findLastButton, findSurface } from "@/platform/modals/testutil";
 import {
   createResource,
@@ -274,6 +275,21 @@ describe("channel/tree", () => {
       await waitFor(async () =>
         expect((await client.channels.retrieve(ch.key)).name).toBe(renamed),
       );
+    });
+
+    it("shows the rename key on Rename in the menu the tree opens", async () => {
+      const ch = await createChannel();
+      await renderLiveTree({
+        client,
+        root: HOST_ID,
+        items: { ...Channel.TREE_ITEMS, ...hostChannels(ch) },
+        bindings: { [ContextMenu.RENAME_COMMAND]: ["F2"] },
+      });
+      await openTreeRowContextMenu(ch.name);
+      const rename = (await screen.findByText("Rename")).closest("[role='menuitem']");
+      if (!(rename instanceof HTMLElement))
+        throw new Error("Rename is not a menu item");
+      expect(within(rename).getByLabelText("shortcut")).toBeTruthy();
     });
 
     it("deletes a channel that nothing else uses", async () => {
