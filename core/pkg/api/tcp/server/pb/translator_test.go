@@ -41,8 +41,12 @@ var _ = Describe("Translator", func() {
 					},
 					Not: &server.Where{Name: &filter.String{Eq: new("Old")}},
 				},
-				SearchTerm:    "PLC",
-				After:         &apiserver.Cursor{Key: uuid.New()},
+				SearchTerm: "PLC",
+				Order: &apiserver.Order{
+					Field:      apiserver.OrderFieldName,
+					Descending: true,
+				},
+				After:         &apiserver.Cursor{Key: uuid.New(), Name: new("PLC")},
 				Limit:         new(uint32(10)),
 				IncludeStatus: true,
 			}
@@ -65,6 +69,13 @@ var _ = Describe("Translator", func() {
 
 	It("Should decode a nil retrieve request as an empty one", func() {
 		Expect(pb.RetrieveRequestFromPB(nil)).To(Equal(apiserver.RetrieveRequest{}))
+	})
+
+	It("Should reject an order field it does not know", func() {
+		Expect(pb.OrderFieldToPB(apiserver.OrderField("rack"))).Error().
+			To(MatchError(ContainSubstring("unrecognized")))
+		Expect(pb.OrderFieldFromPB(pb.OrderField_ORDER_FIELD_UNSPECIFIED)).Error().
+			To(MatchError(ContainSubstring("unrecognized")))
 	})
 
 	It("Should reject a cursor key that is not a UUID", func() {
