@@ -733,7 +733,8 @@ void Module::bind_to(wasmtime::Linker &linker, wasmtime::Store::Context cx) {
                 if (src == nullptr) return 0;
                 const auto first = slice_bound(start, src->size());
                 const auto last = slice_bound(end, src->size());
-                if (first >= last) return 0;
+                if (first >= last)
+                    return ss->store(x::telem::Series(src->data_type(), 0));
                 const auto slice_len = last - first;
                 auto sliced = x::telem::Series(src->data_type(), slice_len);
                 const auto density = src->data_type().density();
