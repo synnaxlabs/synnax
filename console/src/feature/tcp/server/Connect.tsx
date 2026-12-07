@@ -14,7 +14,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import type { Flux } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { INTEGRATION_KEY } from "@/feature/tcp/device/types";
+import { Device } from "@/feature/tcp/device";
 import {
   formPath,
   type formSchema,
@@ -34,7 +34,7 @@ const beforeValidate = ({
 };
 
 /** The connect form of a typed TCP server. Closes with the key of the server. */
-export const Connect = ({
+const Connect = ({
   deviceKey,
   rack: defaultRack,
   close,
@@ -52,13 +52,13 @@ export const Connect = ({
     beforeValidate,
     afterSave: ({ get }) => {
       if (deviceKey == null)
-        capture("device_connected", { integration: INTEGRATION_KEY });
+        capture("device_connected", { integration: Device.INTEGRATION_KEY });
       close(get(formPath.key).value);
     },
   });
   const rackKey = Form.useFieldValue(formPath.rack, { ctx: form });
   const reason = Rack.useBlockedReason({
-    integration: INTEGRATION_KEY,
+    integration: Device.INTEGRATION_KEY,
     name: "TCP",
     rack: rackKey,
   });
@@ -88,7 +88,7 @@ export const Connect = ({
                   padHelpText={false}
                 />
               </Flex.Box>
-              <PlatformDevice.RackField integration={INTEGRATION_KEY} />
+              <PlatformDevice.RackField integration={Device.INTEGRATION_KEY} />
             </Form.Section>
           </Form.Sections>
         </Form.Form>
@@ -107,7 +107,7 @@ export const Connect = ({
 
 export const useConnectModal = PlatformDevice.createConnectModal(
   Connect,
-  INTEGRATION_KEY,
+  Device.INTEGRATION_KEY,
 );
 
 const HEADER = ["Device", "Connect", "TCP device"];
