@@ -54,6 +54,13 @@ class myStreamServiceImpl final : public test::StreamMessageService::Service {
     ) override {
         // Send initial metadata
         context->AddInitialMetadata("test", "dog");
+        // Echoes a requested error, as the Core does when a stream fails to open.
+        const auto err = context->client_metadata().find("error");
+        if (err != context->client_metadata().end())
+            context->AddInitialMetadata(
+                "error",
+                std::string(err->second.data(), err->second.size())
+            );
         stream->SendInitialMetadata();
         test::Message request;
         while (stream->Read(&request)) {
