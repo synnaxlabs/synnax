@@ -137,6 +137,18 @@ describe("Schematic toolbar Symbols", () => {
     expect(await screen.findByText("Tank")).toBeDefined();
   });
 
+  it("should search every symbol while one of the user's groups is selected", async () => {
+    const name = uniqueName("other_sym");
+    const { grp } = await createRemoteSymbolGroup([name]);
+    await renderSymbolsToolbar();
+    fireEvent.click(await screen.findByText(grp.name));
+    await screen.findByText(name);
+    fireEvent.change(screen.getByPlaceholderText("Search symbols..."), {
+      target: { value: "tank" },
+    });
+    expect(await screen.findByText("Tank")).toBeDefined();
+  });
+
   it("adds a built-in symbol as a symbol node", async () => {
     const { key } = await renderSymbolsToolbar();
     fireEvent.click(await screen.findByText("Valves"));

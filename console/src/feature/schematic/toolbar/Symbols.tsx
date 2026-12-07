@@ -772,12 +772,12 @@ export const Symbols = ({ change }: SymbolsProps): ReactElement => {
   let symbolList = (
     <StaticSymbolList key={groupKey} groupKey={groupKey} onSelectGroup={setGroupKey} />
   );
-  if (isRemoteGroup)
-    symbolList = <RemoteSymbolList key={groupKey} groupKey={groupKey} />;
-  else if (searchMode)
+  if (searchMode)
     symbolList = (
       <SearchSymbolList searchTerm={searchTerm} onSelectGroup={setGroupKey} />
     );
+  else if (isRemoteGroup)
+    symbolList = <RemoteSymbolList key={groupKey} groupKey={groupKey} />;
   return (
     <ChangeContext value={change}>
       <Flex.Box
