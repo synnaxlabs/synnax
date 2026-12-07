@@ -93,10 +93,11 @@ writer opens. No channel record, task config, or client library keeps it.
   stamp, then the lowest key. With no candidate left, it leases a new key. Each key of
   the group on another clock moves to the chosen clock once, with one new segment. So a
   task restart, a changed config, a task copy, and a `client.write` loop keep one clock.
-- **One session per clock**: A clock has at most one live open session, which holds its
+- **One session per clock**: A clock has at most one live open session that holds its
   claim (RFC 0121 §5.8); until Phase 50 a `Bounded` session of an index shares it. A
-  second writer of the same channels at once gets a new clock. A key moves between
-  sessions only through a handoff (§4.8).
+  `time_of` session only pins its source's clock and holds no claim on it, so the
+  source's next open still continues that clock. A second writer of the same channels at
+  once gets a new clock. A key moves between sessions only through a handoff (§4.8).
 - **Takeover**: A session takes over the open segment of a continued clock, and of each
   key on it, once the earlier commits are durable, and appends at the committed length
   (RFC 0121 §5.8). At a handoff on one clock the new holder takes over at once, with the
@@ -119,7 +120,7 @@ writer opens. No channel record, task config, or client library keeps it.
   range delete that leaves a clock with no user ends it in the same entry, a retired
   index clock included. No rule reads a key range, since channels and clocks share one
   counter from Phase 50 (RFC 0121 §4.1). `Keys` marks each clock, and the Core counts a
-  clock as accounted for. The Core never deletes a key on the absence of its record ; a
+  clock as accounted for. The Core never deletes a key on the absence of its record; a
   clock never has one.
 - **Key ranges**: A channel's local key stays below 2^20 until Phase 50
   (`core/pkg/distribution/channel/counter.go:38-40`), because a v2 channel record cannot
@@ -128,17 +129,18 @@ writer opens. No channel record, task config, or client library keeps it.
   the largest key below `0xFFF00000` that the table or storage holds when that is higher
   (RFC 0121 §4.1), since a Core from a cluster before 0.61 can have another host key and
   hold keys on other leases. Cesium takes keys in leases of 256 through an open option
-  (NEW), so no counter write sits on the commit path, and a restart loses at most 256
-  keys. The Core takes the next lease at half of the current one, so an open never waits
-  on the metadata store, and one that finds no leased key fails with the metadata
-  store's error, as on `main`. The free keys of today sit at `0xFFF00000` and up, and
-  their counter still serves virtual channels, such as signals and calculation outputs.
-  The v3 record of Phase 50 stores `key` whole and drops `leaseholder` and `local_key`
-  (RFC 0119 §4.0); from then one counter serves both, above the largest key issued below
-  `0xFFF00000`, and it never enters the free range. So no value is both a channel and a
-  clock. The Core raises a warning status at half of the clock range, and at its end an
-  open that needs a new clock fails with a typed error. Storage makes a clock only when
-  continuation finds none, and one new clock per second lasts 136 years.
+  (NEW), so no counter write sits on the commit path. The Core takes the next lease at
+  half of the current one, so an open never waits on the metadata store, and one that
+  finds no leased key fails with the metadata store's error, as on `main`. A restart
+  loses at most 384 keys: up to half of the current lease and all of the next. The free
+  keys of today sit at `0xFFF00000` and up, and their counter still serves virtual
+  channels, such as signals and calculation outputs. The v3 record of Phase 50 stores
+  `key` whole and drops `leaseholder` and `local_key` (RFC 0119 §4.0); from then one
+  counter serves both, above the largest key issued below `0xFFF00000`, and it never
+  enters the free range. So no value is both a channel and a clock. The Core raises a
+  warning status at half of the clock range, and at its end an open that needs a new
+  clock fails with a typed error. Storage makes a clock only when continuation finds
+  none, and one new clock per second lasts 136 years.
 - **Index keys become clock keys**: The key of each index channel of today becomes the
   key of its clock, so stored data, stored positions, and frames keep their numbers.
 
@@ -392,26 +394,30 @@ fields carry the layout of §4.2 (`core/pkg/transport/grpc/framer/framer.proto:5
   the mean stamp, and of a `decimate` series the first stamp. Until Phase 50 a read can
   name an index channel that is the clock of another requested key; the frame then holds
   that series once, as the time series, and the reader also shows it under the channel,
-  except in a frame that holds a calculated data series on that clock and no data series
-  whose record names that index, so a calculation's frame adds no entry to it while a
-  stream of the index alone still gets its own samples. The Python and TypeScript
-  readers build the rule at Phase 13 and the C++ time store at Phase 31, with a spec of
-  a calculation's frame built by hand and one of `["time"]` alone. A reader keeps one
-  copy of a clock's stamps per alignment range, which the cache builds at Phase 14 with
-  a spec of two frames that carry one clock's stamps. Phase 44 runs those specs live. A
-  channel that times itself, such as a kept timestamp channel, comes once too, and
-  `frame.time` of it returns that series. Time series sit in a store of the frame of
-  their own, keyed by clock, and never appear among its channels, keys, or columns. In
-  C++, `x::telem::Frame` gains that store at Phase 31; until then the C++ decoder puts
-  each time series among the channels under its clock key, an index key until Phase 44,
-  which every Driver sink skips as a key that it does not command
-  (`driver/common/write_task.h:157-165`). `frame["time"]` fails and names `frame.time`.
-  `to_df()` has a `DatetimeIndex` named `time`: an outer join on time across clocks,
-  with blanks, as today. A range channel has `time` (Python `ScopedChannel.time`). A
-  TypeScript cache `Snapshot` has `time`, one time series per series, and its old
-  `time`, the end of the newest sample, becomes `end`
-  (`client/ts/src/framer/subscription.ts:81`), at Phase 14, whose per-clock blocks fill
-  it.
+  except in a streamed frame that holds a calculated data series on that clock and no
+  data series whose record names that index, so a calculation's frame adds no entry to
+  it while a stream of the index alone still gets its own samples. A history read holds
+  each key once per chunk, so it always shows a requested index, as `main` returns it
+  beside a calculation (`core/pkg/service/framer/iterator/calculation.go:99-116`). The
+  Python and TypeScript readers build the rule at Phase 13 and the C++ time store at
+  Phase 31, with a spec of a calculation's streamed frame built by hand, one of
+  `["time"]` alone, and one of a history read of an index and a calculation on its
+  clock. A reader keeps one copy of a clock's stamps per alignment range, which the
+  cache builds at Phase 14 with a spec of two frames that carry one clock's stamps.
+  Phase 44 runs those specs live. A channel that times itself, such as a kept timestamp
+  channel, comes once too, and `frame.time` of it returns that series. Time series sit
+  in a store of the frame of their own, keyed by clock, and never appear among its
+  channels, keys, or columns. In C++, `x::telem::Frame` gains that store at Phase 31;
+  until then the C++ decoder puts each time series among the channels under its clock
+  key, an index key until Phase 44, which every Driver sink skips as a key that it does
+  not command (`driver/common/write_task.h:157-165`). `frame["time"]` fails and names
+  `frame.time`. `to_df()` has a `DatetimeIndex` named `time`: an outer join on time
+  across clocks, with blanks, as today. A range channel has `time` (Python
+  `ScopedChannel.time`). A TypeScript cache `Snapshot` has `time`, one time series per
+  series, and its old `time`, the end of the newest sample, becomes `end`
+  (`client/ts/src/framer/subscription.ts:81`), at Phase 16, with the Pluto readers of
+  the old field (`pluto/src/telem/aether/remote.ts:199`, `:437`,
+  `pluto/src/telem/aether/telem.ts:304-305`).
 - **Mixed types**: Series lists and frames hold more than one type in TypeScript,
   Python, and C++. A read of one series keeps its exact type. A read of a whole channel
   as one array widens by the NumPy rule (`int64` with `float64` gives `float64`), which
@@ -570,19 +576,19 @@ holds every channel of one clock and maps values by position
 (`sift/ingest/flow.go:48-54`). The encoder casts each value to the flow's type, where it
 takes the series' type today (`encode.go:129-160`). Every ICD write (Kafka, MQTT, HTTP,
 UDP, TCP, and serial) fixes a field's type at configure and reads each command sample by
-that type today (`core/pkg/service/icd/write/documents.go:82`,
-`x/go/json/number.go:592-616`, `driver/icd/writer.cpp:152-160`), so after a type change
-a command of 1.0 could reach a `uint8` field as 0, or a read could run past the sample.
-From Phase 11 each encoder takes a command sample by its series' type and converts it to
-the field's type with a range check, through a checked convert that Phase 11 adds to
-`x::telem` and `x/go/telem`, since `x::telem::cast` is a plain `static_cast` today
-(`x/cpp/telem/telem.h:868-875`); the NI, LabJack, Modbus, and EtherCAT sinks take it
-too. A value that the field's type cannot hold is not sent, and the task raises an error
-status that names the channel and the value. A Sparkplug edge tag converts to its birth
-type (`core/pkg/service/mqtt/edge_task.go:74-79`). A spec sends a command of the old
-type and one of the new type after a type change, and each encodes the right value. A
-clock move is not a channel edit: storage moves a key at continuation, at a handoff, and
-at a pause move (§4.0, §4.8), from Phase 25.
+that type today (`core/pkg/service/icd/write/payloads.go:75-83`,
+`x/go/json/number.go:622`, `driver/icd/writer.cpp:171-179`, `:225-226`), so after a type
+change a command of 1.0 could reach a `uint8` field as 0, or a read could run past the
+sample. From Phase 11 each encoder takes a command sample by its series' type and
+converts it to the field's type with a range check, through a checked convert that Phase
+11 adds to `x::telem` and `x/go/telem`, since `x::telem::cast` is a plain `static_cast`
+today (`x/cpp/telem/telem.h:868-875`); the NI, LabJack, Modbus, and EtherCAT sinks take
+it too. A value that the field's type cannot hold is not sent, and the task raises an
+error status that names the channel and the value. A Sparkplug edge tag converts to its
+birth type (`core/pkg/service/mqtt/edge_task.go:74-79`). A spec sends a command of the
+old type and one of the new type after a type change, and each encodes the right value.
+A clock move is not a channel edit: storage moves a key at continuation, at a handoff,
+and at a pause move (§4.0, §4.8), from Phase 25.
 
 ### 4.7 Calculations and XY plots across clocks
 
@@ -606,9 +612,11 @@ alignment and inputs of two clocks by sample time:
 | History look back                             | One hold limit and at least 17 samples per input; one window for a window; to the read start for a running operation, as on `main`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 
 - **History is the canonical value**: Live output is the value at arrival: with a wait
-  budget of 0 it differs from history only where an input was late. The TypeScript cache
-  replaces the alignment range that a historical read of a calculation output covered,
-  and keeps the live samples past it.
+  budget of 0 it differs from history only where an input was late, or in a running
+  operation, which starts at the read start in history and at the open live (below). The
+  TypeScript cache replaces the alignment range that a historical read of a calculation
+  output covered, and keeps the live samples past it, so one plot can show a running
+  operation from more than one start, which decision 13 accepts.
 - **Inputs with no clock**: A live-only input pairs by arrival with hold. Such a
   calculation has no historical values, and its live blocks are not replaced.
 - **Running operations**: An operation that keeps state across samples with no window,
@@ -661,8 +669,8 @@ writer.write({"time": sy.TimeStamp.now(), "temperature": 20.0})
 
 - **The key**: `"time"` is a reserved key in a write. Its value is the time of each
   group that has a channel in the write, and it never looks up a channel. From Phase 50
-  a new channel whose path is `time` fails at create. A stored one keeps its name , and
-  a write reaches it by key.
+  a new channel whose path is `time` fails at create. A stored one keeps its name, and a
+  write reaches it by key.
 - **Groups**: An open may name `time_groups`, a partition of its stored channels. Each
   stored channel is in exactly one group, a virtual channel in none, and no group is
   empty, or the open fails and names the channel. Until Phase 50 an index channel in the
@@ -957,14 +965,14 @@ continuation. A partial group from a task fails loud, as a partial index group d
 
 **Port maps**: Every channel field of a typed device carries a tracked link,
 `@ref kind use` with `@ref on_delete restrict`, map values included, as `main` has them
-(`schemas/synnax/ni_device.oracle:117-154`). A channel appears once across the port maps
+(`schemas/synnax/ni_device.oracle:168-188`). A channel appears once across the port maps
 of a device, which the save checks. The phase of each integration drops every index
-field of its typed device in a new schema version: the five of the NI device
-(`ni_device.oracle:134`, `:157`, `:178`, `:194`, `:210`), `read_index` and
-`write_state_index` of the LabJack device (`labjack_device.oracle:125-130`, `:186-191`),
-and `index` of an OPC UA read binding (`opcua_server.oracle:178-183`). For a channel on
-two ports, the migration keeps the first in the order of the port maps in the schema,
-then of port numbers, drops the others, and writes a warning status.
+field of its typed device in a new schema version: the four of the NI device
+(`ni_device.oracle:169`, `:195`, `:219`, `:237`), `read_index` and `write_state_index`
+of the LabJack device (`labjack_device.oracle:412`, `:421`), and `index` of an OPC UA
+read binding (`opcua_server.oracle:197`). For a channel on two ports, the migration
+keeps the first in the order of the port maps in the schema, then of port numbers, drops
+the others, and writes a warning status.
 
 **Amendments to RFC 0081:**
 
@@ -1001,10 +1009,12 @@ new fields and no break):
    `time_groups`. The drainer retries each storage error, such as `ErrDiskFull`, EIO, or
    a read-only file system (RFC 0121 §5.4), with backoff and a status, and sets aside,
    with a status that names it, only a segment that fails its own checks. An open
-   refused for stored data, after a retry, skips, per key, the samples at or before that
-   key's stored end and counts them in its status, as RFC 0113 drops an overlap, and
-   writes the rest of the frame's groups, so a full Core disk never loses a spooled
-   segment and a bad one never blocks the spool.
+   refused for stored data, after a retry, skips, per key, the samples up to the end of
+   the stored domain that holds the open's start, never up to the key's newest sample,
+   counts them in its status, as RFC 0113 drops an overlap, and opens again at the next
+   sample, so the frames of the outage that the Core never stored still write. It writes
+   the rest of the frame's groups, so a full Core disk never loses a spooled segment and
+   a bad one never blocks the spool.
 2. **Authority in the spool**: The forwarder spools the frame after the local authority
    filter, as RFC 0113 §3.3 does, and records with it the keys that the filter dropped.
    When the dropped set of a frame changes, the drainer closes its writer and opens one
@@ -1080,25 +1090,26 @@ opens.
 | Holder                                                                                                            | Rule                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | NI, LabJack, and OPC UA server devices                                                                            | A new schema version drops the index fields (§4.9)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| EtherCAT and OPC UA client devices, the `core/v0.62.0` LabJack, HTTP, Modbus, and MQTT devices, and Kafka devices | A composition step drops the index keys from untyped JSON, by shape and not by release, as `l.Kafka.ICDMigration` does (`core/pkg/service/layer.go:1239`). A Kafka device's `read` sources hold `index` (`console/src/feature/kafka/device/types.ts:27`, `console/src/platform/task/channels.ts:58-61`), so a stable release before Phase 50 ships them. The fields per make: OPC UA `read.index`, `read.indexes`, and each `read.channels` and `read.fields` entry whose key the retired index table holds, found by value since the Console writes the index key there too (`console/src/feature/opcua/task/Read.tsx:170-191`), EtherCAT `readIndex` and `writeStateIndex`, LabJack `readIndex`, `thermocoupleIndex`, and `writeStateIndex`, Modbus `read.index`, HTTP `readIndexes` of the v0 shape (`console/src/feature/http/device/types.ts:200`), and HTTP, MQTT, and Kafka `read[source].index`. An EtherCAT PDO `index` is a hardware address and stays                                                                                                    |
+| EtherCAT and OPC UA client devices, the `core/v0.62.0` LabJack, HTTP, Modbus, and MQTT devices, and Kafka devices | A composition step drops the index keys from untyped JSON, by shape and not by release, as `l.Kafka.ICDMigration` does (`core/pkg/service/layer.go:1334`). A Kafka device's `read` sources hold `index` (`console/src/feature/kafka/device/types.ts:27`, `console/src/platform/task/channels.ts:58-61`), so a stable release before Phase 50 ships them. The fields per make: OPC UA `read.index`, `read.indexes`, and each `read.channels` and `read.fields` entry whose key the retired index table holds, found by value since the Console writes the index key there too (`console/src/feature/opcua/task/Read.tsx:170-191`), EtherCAT `readIndex` and `writeStateIndex`, LabJack `readIndex`, `thermocoupleIndex`, and `writeStateIndex`, Modbus `read.index`, HTTP `readIndexes` of the v0 shape (`console/src/feature/http/device/types.ts:200`), and HTTP, MQTT, and Kafka `read[source].index`. An EtherCAT PDO `index` is a hardware address and stays                                                                                                    |
 | HTTP, Kafka, MQTT, and ICD messages                                                                               | Phase 37 renames the index field to the time field in a new ICD schema version, with each schema and service that embeds `icd.ReadMessage` (HTTP, Kafka, MQTT, UDP, TCP, and serial), and that step registers at once, since its readers move with it. At Phase 50 a new ICD schema version, with one for each schema that embeds the message, drops the time field's binding where its key holds a retired entry, and keeps it where it binds a timestamp data channel (§4.9), so an imported `core/v0.62.0` HTTP, Kafka, or MQTT task migrates too                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| OPC UA read                                                                                                       | A read channel with `is_index` becomes the task's time node, and its binding drops. A channel CSV import maps a line of its `index` column to the time node (`console/src/feature/opcua/task/csv/csv.ts:17`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| OPC UA read                                                                                                       | A read channel with `is_index` becomes the task's time node, and its binding drops. The step needs no retired index table, and it registers at Phase 36 with the Driver that reads the time node, so no stored task loses its server stamps. A channel CSV import maps a line of its `index` column to the time node (`console/src/feature/opcua/task/csv/csv.ts:17`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | Sift                                                                                                              | Phase 42 groups Sift flows by the clock of each series, where it refuses a channel with no index today (`core/pkg/service/sift/ingest/flow.go:129-130`). A composition step drops retired keys from `channels`, by the retired index table, before the records go, since the list is `restrict`. A stored position keeps its key, which is now a clock. A flow for a new clock takes the name of its task, or of its first channel, and no status text shows a clock key                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | Line plot, log                                                                                                    | A composition step, by the retired index table, sets a line plot axis that names a retired key to x 0, which shows time (`schemas/synnax/lineplot.oracle:230`), and drops a y line or a log channel that names one. Not `DropDangling`, which keeps a dead key that the Core issued (RFC 0119)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Arc and calculation text and graph nodes                                                                          | A read of a retired key, by the retired index table, becomes `time.of` of a data channel that it times, from `DB.Keys` (RFC 0121 §4.1): the lowest key of those that the same program reads, else, among the keys with a record, the one with the latest last stamp that `DB.Keys` returns, which the upgrade status names. A graph `on` node that names one takes the same source. A graph `write` node that names one drops, with its edges, and the upgrade status names it, since the group carries its time. A calculation's `primary` or `reset` that names one moves to the data channel of its `time.of` rewrite, and the step compiles the record in the same action, as RFC 0119's retarget does, with a spec for a calculation that reads only an index. A retired key that times no data channel stays, and the compile fails with an error that names `time.of`. The step drops `authority` entries for index channels. A text write to one stays, and the compile fails with an error that says the group carries its time; the release notes name it |
 | Schematic symbol, table cell                                                                                      | Keeps a weak link, and the Console shows a missing channel. The release notes name the loss                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 
-- **Order**: The channel step writes the entries. The holder steps merge dark in the
-  phase of their integration (32 to 40), and at Phases 42 and 43, each with an injected
-  predicate that tells a retired key, which Phase 50 wires to the retired index table,
-  so no step needs the table's type before Phase 50. They register at Phase 50 as
-  composition migrations after the channel step and before `SyncHashes`
-  (`core/pkg/service/layer.go:1228-1252`), so task hashes see their edits. Each runs
-  once, as a Gorp migration does. The retire runs last, so no `restrict` link blocks it.
-  A crash before the retire leaves the entries for the next start, and the steps that
-  already ran do not run again. No writer opens during the upgrade: from Phase 50 the
-  metrics service opens after the composition migrations, where today it opens before
-  them (`core/pkg/service/layer.go:1209`, `:1228-1246`).
+- **Order**: The channel step writes the entries. The OPC UA read step and the ICD
+  rename register in their own phases (36 and 37), since their readers move with them.
+  The other holder steps merge dark in the phase of their integration (32 to 40), and at
+  Phases 42 and 43, each with an injected predicate that tells a retired key, which
+  Phase 50 wires to the retired index table, so no step needs the table's type before
+  Phase 50. They register at Phase 50 as composition migrations after the channel step
+  and before `Task.SyncConfigs` (`core/pkg/service/layer.go:1323-1358`), so task configs
+  see their edits. Each runs once, as a Gorp migration does. The retire runs last, so no
+  `restrict` link blocks it. A crash before the retire leaves the entries for the next
+  start, and the steps that already ran do not run again. No writer opens during the
+  upgrade: the metrics service opens after the composition migrations
+  (`core/pkg/service/layer.go:1499`).
 - **Imports**: Imports always migrate. A line plot, log, graph node, or Sift list key
   that has no record and that `DB.Keys` marks as a clock takes its step's rule, so an
   old plot draws against time. Arc or calculation text of a `core/v0.62.0` file binds
@@ -1176,7 +1187,7 @@ which leases clock keys from it through an injected open option.
 ### 4.13 Performance gate
 
 No speed gate runs on `main` or in CI. The box runs the benchmarks of each branch
-against `main` and reports to the founder session.
+against `main` and reports the results to the maintainers.
 
 - **R1, the live path pays nothing new**: Per frame, one presence count per declared
   group, one store per series, and one compare per series in each filter. Only an
@@ -1192,13 +1203,13 @@ against `main` and reports to the founder session.
 - **The read prototype** (Phase 18): The storage reads of §4.5 on the pointer log, with
   today's index keys as clocks and no format change. It ships with one-clock specs; the
   multi-clock specs land with the first phase that moves a key, and the reads with two
-  clocks or 64 pauses are measured on a commit of the bench branch that is never merged
-  . Phases 24 to 54 merge only when the one-clock reads are within 15% of `main`, the
+  clocks or 64 pauses are measured on a commit of the bench branch that is never merged.
+  Phases 24 to 54 merge only when the one-clock reads are within 15% of `main`, the
   prototype is within 3% of the storage branch on them, and the reads with two clocks or
   64 pauses are within 2 times their one-clock reads. The writer time groups of Phases
   28 to 30 may be built before the gate, while index channels exist; Phases 24 to 27,
   which lease, pick, pause, and hide clocks, start after it. A failed gate stops the
-  line for a new plan, with no waiver (founder delegation).
+  line for a new plan, with no waiver.
 - **The compare script**: Before the prototype is measured, the box's
   `scripts/compare_benchmarks.py` gets `layout=log` cases for `ReadDomains`,
   `ReadSamples`, and `StreamFixedSpan`, puts `ReadOneClock` and `SeekPointerLog` in its
@@ -1284,7 +1295,7 @@ it opens, each part green alone.
   regenerated client models then drop with no error; and from Phase 50 a read that names
   a retired index by name or key, such as `client.read(tr, ["time", "temperature"])`,
   which fails with an error that names `frame.time`. No old field stays as an input,
-  since no `core/v0.62.0` script is owed . Phases 36 and 37 move the repository's own
+  since no `core/v0.62.0` script is owed. Phases 36 and 37 move the repository's own
   integration tests and examples that set the old fields.
 - **No channel before its readers**: No stored channel and no calculation exists with no
   index channel before Phase 44, and Phase 44 follows every reader that keys on an
@@ -1363,9 +1374,9 @@ Phase 42. Keys of `core/v0.62.0` keep their numbers.
 | 11    | Accept mixed data types in every reader                      | `x/go/telem`, `x/ts/src/telem`, `x/py/x/telem`, `client/ts/src/framer`, `pluto/src/vis/line`, `core/pkg/transport/http/framer`, `arc/go/stl/channels`, `core/pkg/service/arc`, `arc/cpp/stl/channels`, `core/pkg/service/icd`, `x/go/json`, `core/pkg/service/kafka`, `core/pkg/service/mqtt`, `driver/icd`, `driver/http`, `driver/codec`, `driver/ni`, `driver/labjack`, `driver/modbus`, `driver/ethercat`, `x/cpp/telem`                                                                                                                                                                                                                                                                 | 1, 9                                               |
 | 12    | Send the time of its data with every read and stream         | `core/pkg/distribution/framer/relay`, `core/pkg/service/framer/iterator`, `core/pkg/service/framer/calculation`, `core/pkg/api/framer`, `core/pkg/transport/grpc/framer`, `client/ts/src/framer`, `client/py/synnax/framer`                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | 10                                                 |
 | 13    | Read and write time by channel in Python and TypeScript      | `client/py/synnax/framer`, `client/py/synnax/ranger`, `client/ts/src/framer`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 12                                                 |
-| 14    | Keep one alignment space and floor per clock in cache blocks | `client/ts/src/framer/cache`, `client/ts/src/framer/subscription.ts`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | 12                                                 |
+| 14    | Keep one alignment space and floor per clock in cache blocks | `client/ts/src/framer/cache`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 12                                                 |
 | 15    | Tell a pause from a dropped frame in the cache join          | `client/ts/src/framer/cache`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 14                                                 |
-| 16    | Bring time through the TypeScript cache to subscribers       | `client/ts/src/framer/cache`, `client/ts/src/framer`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | 15                                                 |
+| 16    | Bring time through the TypeScript cache to subscribers       | `client/ts/src/framer/cache`, `client/ts/src/framer`, `pluto/src/telem/aether`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 15                                                 |
 | 17    | Draw lines against each series' own time in Pluto            | `pluto/src/telem/aether`, `pluto/src/vis/line`, `pluto/src/lineplot`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | 16                                                 |
 | 18    | Find each segment's clock in one storage read step           | `cesium`, `cesium/internal/unary`, `cesium/internal/domain`, `core/pkg/service/framer/iterator`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | 2, 12                                              |
 | 19    | Export one time column in CSV and TDMS                       | `core/pkg/transport/http/framer`, `core/pkg/api/framer`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 12                                                 |
@@ -1418,8 +1429,8 @@ Phase 42. Keys of `core/v0.62.0` keep their numbers.
 
 ## 7 Resolved decisions
 
-The founder delegated every open rule of this RFC to the most robust option, with a stop
-for a new plan at a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 settle them.
+Every open rule of this RFC takes the most robust option, with a stop for a new plan at
+a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 settle them.
 
 1. **Sparse overrides over dense fields**: Rejected: a type byte on every series of a
    frame that is not steady, a shared clock per frame, and defaults fixed for the life
@@ -1451,10 +1462,10 @@ for a new plan at a failed gate. Decisions 10, 13, 19, 29, 32, and 35 to 44 sett
    double the stream bytes of a value display. A read that returns a bare series is
    untimed.
 9. **Storage picks each clock, and nothing stores it**: Rejected: a clock per producer,
-   named in task configs and kept per client ID in the framer which needs owner lookups,
-   pending-drop notes, and a unique space of clock keys; and a clock per session, which
-   makes 864,000 clocks per day for a 10 Hz `client.write` loop. Continuation keeps one
-   clock where a producer kept one.
+   named in task configs and kept per client ID in the framer, which needs owner
+   lookups, pending-drop notes, and a unique space of clock keys; and a clock per
+   session, which makes 864,000 clocks per day for a 10 Hz `client.write` loop.
+   Continuation keeps one clock where a producer kept one.
 10. **Time is a key in the write, and the kind is fixed at open**: One reserved key
     keeps a write one mapping. `arrival_timed` and `time_of` name the other kinds, so a
     write that forgets its time fails. Rejected: a `time=` argument and a constant key,
