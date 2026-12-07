@@ -43,7 +43,7 @@ on:
         default: 0.1s
       repetitions:
         description:
-          The number of times each run of a binary repeats each case, in a random order
+          The number of times each run of a binary repeats each case, in a random order.
           A case with a fixed iteration count sets its own number of repetitions.
         required: false
         type: number
