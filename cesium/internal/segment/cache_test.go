@@ -223,6 +223,20 @@ var _ = Describe("Cache", func() {
 		Expect(r.reads).To(Equal(2))
 	})
 
+	It("Should read past the cache while the reader does not use it", func() {
+		cache := segment.NewCache(4 * entry)
+		rd := segment.NewReader(cache)
+		p := make([]byte, 8)
+		rd.UseCache(false)
+		Expect(rd.Read(h, com, p, block(0))).To(Succeed())
+		Expect(p).To(Equal(stream[block(0) : block(0)+8]))
+		rd.UseCache(true)
+		Expect(rd.Read(h, com, p, block(1))).To(Succeed())
+		Expect(probe(cache, r, block(0))).To(Succeed())
+		Expect(probe(cache, r, block(1))).To(Succeed())
+		Expect(r.reads).To(Equal(1), "only block 1 is cached")
+	})
+
 	It("Should take the first read after a reset as a probe", func() {
 		cache := segment.NewCache(4 * entry)
 		rd := segment.NewReader(cache)

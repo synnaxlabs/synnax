@@ -240,12 +240,15 @@ type logCursor struct {
 	// cur is the range of the last valid move, which a failed Next or Prev keeps, as on
 	// the old layout. A seek loads again, so one that finds no range leaves none.
 	cur state.Range
-	// rd is the segment reader that c lends to one range reader at a time, so a read
-	// that goes on from the last read of an earlier range reads past the block cache.
-	// It is nil until the first checked OpenReader. lent is true while a range reader
-	// holds rd.
+	// rd is the segment reader that c lends to each of its range readers, so the block
+	// that one range reader holds stays held for the next. It is nil until the first
+	// checked OpenReader, and resets at Close. open counts the range readers that hold
+	// it.
 	rd   *segment.Reader
-	lent bool
+	open int
+	// seeked is true from a seek of c until a step or the next OpenReader, so only the
+	// first range reader after a seek may fill the block cache.
+	seeked bool
 }
 
 var _ domain.Ranges = (*logCursor)(nil)
@@ -293,6 +296,7 @@ func (c *logCursor) at(pos int) bool {
 // finds no range leaves the cursor at pos with no range, so it never offers a range
 // outside its load.
 func (c *logCursor) seek(pos int) bool {
+	c.seeked = true
 	if !c.at(pos) {
 		c.pos, c.cur = pos, state.Range{}
 	}
@@ -326,12 +330,14 @@ func (c *logCursor) SeekGE(_ context.Context, stamp telem.TimeStamp) bool {
 // Next implements domain.Ranges.
 func (c *logCursor) Next() bool {
 	c.live()
+	c.seeked = false
 	return c.valid && c.at(c.pos+1)
 }
 
 // Prev implements domain.Ranges.
 func (c *logCursor) Prev() bool {
 	c.live()
+	c.seeked = false
 	return c.valid && c.at(c.pos-1)
 }
 
@@ -386,21 +392,18 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	if !ok {
 		lr = &logReader{}
 	}
-	var (
-		rd     *segment.Reader
-		lender *logCursor
-	)
-	if e.readsChecked && !c.lent {
+	var lender *logCursor
+	if e.readsChecked {
 		if c.rd == nil {
 			c.rd = e.segmentReader()
 		}
-		rd, lender, c.lent = c.rd, c, true
-	} else if e.readsChecked {
-		rd = e.segmentReader()
+		c.rd.UseCache(c.seeked)
+		lender = c
+		c.open++
 	}
+	c.seeked = false
 	*lr = logReader{
 		e:      e,
-		rd:     rd,
 		lender: lender,
 		seg: segment.Committed{
 			Config:  e.segmentConfig(*r.Segment),
@@ -423,7 +426,7 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 // used after it.
 func (c *logCursor) Close() error {
 	c.live()
-	if invariants.Enabled && c.lent {
+	if invariants.Enabled && c.open > 0 {
 		panic("cesium: close of a pointer log cursor with an open range reader")
 	}
 	s := c.src
@@ -448,9 +451,9 @@ func (c *logCursor) Close() error {
 // of its cursor or its view keeps the segment for the call that opens and closes it.
 // With read checks on, it checks each block that it reads.
 type logReader struct {
-	e  *engine
-	rd *segment.Reader
-	// lender is the cursor that lent rd, or nil when r took rd from the pool.
+	e *engine
+	// lender is the cursor whose segment reader r reads through, or nil when reads are
+	// not checked.
 	lender *logCursor
 	seg    segment.Committed
 	hs     *segmentHandles
@@ -473,8 +476,8 @@ func (r *logReader) ReadAt(p []byte, off int64) (int, error) {
 	n := int(min(int64(len(p)), int64(r.size)-off))
 	at := int64(r.offset) + off
 	var err error
-	if r.rd != nil {
-		err = r.rd.Read(r.file, r.seg, p[:n], at)
+	if r.lender != nil {
+		err = r.lender.rd.Read(r.file, r.seg, p[:n], at)
 	} else if fileOff, ok := r.seg.BlockOffset(at, n); !ok {
 		err = r.seg.ReadStored(r.file, p[:n], at)
 	} else if _, rerr := r.file.ReadAt(p[:n], fileOff); rerr != nil {
@@ -500,10 +503,7 @@ func (r *logReader) Size() telem.Size {
 func (r *logReader) Close() error {
 	r.live()
 	if r.lender != nil {
-		r.lender.lent = false
-	} else if r.rd != nil {
-		r.rd.Reset()
-		r.e.segmentReaders.Put(r.rd)
+		r.lender.open--
 	}
 	r.h.Release()
 	r.hs.give(r.h)
