@@ -45,7 +45,7 @@ func serveRouter(router *fhttp.Router) (*fiber.App, address.Address) {
 	return app, addr
 }
 
-var _ = Describe("Stream", Ordered, Serial, func() {
+var _ = Describe("Stream", Ordered, func() {
 	var (
 		server freighter.StreamServer[testutil.Request, testutil.Response]
 		client freighter.StreamClient[testutil.Request, testutil.Response]
@@ -414,7 +414,10 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 			},
 		)
 	})
+})
 
+// Each spec serves its own router, so the specs can run in parallel.
+var _ = Describe("Stream", func() {
 	Describe("Keep-alive", func() {
 		var ownAddr address.Address
 		BeforeEach(func() {
@@ -740,7 +743,7 @@ var _ = Describe("Stream", Ordered, Serial, func() {
 		})
 
 		It("Should apply the write deadline to each part", func(ctx SpecContext) {
-			huge := testutil.Response{Message: strings.Repeat("a", 16<<20)}
+			huge := testutil.Response{Message: strings.Repeat("a", 8<<20)}
 			size := 256 << 10
 			deadline := 300 * time.Millisecond
 			addr := serve(fhttp.RouterConfig{
