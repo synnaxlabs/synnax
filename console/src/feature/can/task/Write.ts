@@ -11,4 +11,8 @@ import { DEVICE } from "@/feature/can/task/device";
 import { WRITE_SCHEMAS } from "@/feature/can/task/types";
 import { Bus } from "@/platform/bus";
 
-export const Write = Bus.createWrite({ device: DEVICE, schemas: WRITE_SCHEMAS });
+export const Write = Bus.createWrite({
+  device: DEVICE,
+  schemas: WRITE_SCHEMAS,
+  identifier: "can",
+});

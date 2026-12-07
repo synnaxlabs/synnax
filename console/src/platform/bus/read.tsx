@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { bus, device } from "@synnaxlabs/client";
+import type { bus, device, icd } from "@synnaxlabs/client";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { deep, type record } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -48,6 +48,8 @@ export interface CreateReadParams<
   schemas: ReadSchemas<Config>;
   /** Hides the poll of each entry, for a device that sends on its own. */
   pollUnsupported?: boolean;
+  /** The type of identifier that each message needs, such as a CAN ID. */
+  identifier?: icd.IdentifierType;
 }
 
 /**
@@ -58,12 +60,15 @@ export const createRead = <D extends FormDevice, Config extends ConfigZ<ReadConf
   device,
   schemas,
   pollUnsupported = false,
+  identifier,
 }: CreateReadParams<D, Config>) => {
   const Content = ({ device: dev }: Device.TaskFormContentProps<D>): ReactElement => (
-    <ICD.Entries
-      device={{ name: dev.name, read: device.channels.of(dev).read }}
-      pollUnsupported={pollUnsupported}
-    />
+    <ICD.RequireIdentifier type={identifier}>
+      <ICD.Entries
+        device={{ name: dev.name, read: device.channels.of(dev).read }}
+        pollUnsupported={pollUnsupported}
+      />
+    </ICD.RequireIdentifier>
   );
   return createForm({
     device,

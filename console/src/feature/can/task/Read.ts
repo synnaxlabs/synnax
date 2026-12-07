@@ -16,4 +16,5 @@ export const Read = Bus.createRead({
   device: DEVICE,
   schemas: READ_SCHEMAS,
   pollUnsupported: true,
+  identifier: "can",
 });
