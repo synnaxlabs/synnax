@@ -9,6 +9,8 @@
 
 #pragma once
 
+#include <cstddef>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <utility>
@@ -18,6 +20,7 @@
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/thread/rt/rt.h"
 
+#include "driver/arc/status/keys.h"
 #include "driver/common/common.h"
 #include "driver/task/task.h"
 
@@ -55,6 +58,9 @@ struct Config {
 class Factory final : public task::Factory {
     std::shared_ptr<x::thread::rt::Manager> rt_manager;
     Config config;
+    /// @brief the keys of resolved status sets, or the error that kept them from
+    /// loading, whose data tells the user what to do.
+    std::pair<std::shared_ptr<status::Keys>, x::errors::Error> keys;
 
     /// @brief configures an arc runtime task.
     std::pair<common::ConfigureResult, x::errors::Error> configure(
@@ -63,11 +69,13 @@ class Factory final : public task::Factory {
     );
 
 public:
-    explicit Factory(
-        std::shared_ptr<x::thread::rt::Manager> rt_manager = nullptr,
+    /// @param keys the keys of resolved status sets, or the error that kept them from
+    /// loading, whose data tells the user what to do.
+    Factory(
+        std::shared_ptr<x::thread::rt::Manager> rt_manager,
+        std::pair<std::shared_ptr<status::Keys>, x::errors::Error> keys,
         Config config = {}
-    ):
-        rt_manager(std::move(rt_manager)), config(config) {}
+    );
 
     std::pair<std::unique_ptr<task::Task>, bool> configure_task(
         const std::shared_ptr<task::Context> &ctx,
