@@ -3662,9 +3662,12 @@ sequence main {
     const auto status = scope_status::last(ctx);
     EXPECT_TRUE(status.details.running);
     EXPECT_TRUE(scope_status::data_of(status).scopes.empty());
-    EXPECT_TRUE(std::ranges::any_of(r.writer->writes->snapshot(), [&r](const auto &fr) {
-        return fr.contains(r.out);
-    }));
+    // The writer thread and the status thread do not share an order.
+    ASSERT_EVENTUALLY_TRUE(
+        std::ranges::any_of(r.writer->writes->snapshot(), [&r](const auto &fr) {
+            return fr.contains(r.out);
+        })
+    );
 }
 
 /// @brief runs Arc programs that call exit. A mock streamer sends each value of the
