@@ -556,7 +556,7 @@ describe("Custom.Drawing hold fill", () => {
   });
 });
 
-const BUILT_IN_TOGGLE_SPEC = Custom.createBuiltIn({
+const BUILT_IN_TOGGLE_SPEC = Custom.createBuiltin({
   family: "valve",
   svg:
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">' +

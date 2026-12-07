@@ -233,7 +233,7 @@ var _ = Describe("Built-in channels", func() {
 			}),
 		)
 		Expect(res.Channels).To(HaveLen(1))
-		Expect(res.Channels[0].BuiltIn).To(BeTrue())
+		Expect(res.Channels[0].Builtin).To(BeTrue())
 	})
 
 	retrieveBuiltIn := func(ctx SpecContext, u user.User) []apichannel.Channel {
@@ -241,7 +241,7 @@ var _ = Describe("Built-in channels", func() {
 		return MustSucceed(retrieveChannels(
 			AuthedCtx(ctx, u),
 			apichannel.RetrieveRequest{
-				Where: &channel.Where{BuiltIn: &filter.Bool{Eq: new(true)}},
+				Where: &channel.Where{Builtin: &filter.Bool{Eq: new(true)}},
 			},
 		)).Channels
 	}
@@ -269,7 +269,7 @@ var _ = Describe("Built-in channels", func() {
 		chs := retrieveBuiltIn(ctx, u)
 		keys := make([]channel.Key, 0, len(chs))
 		for _, ch := range chs {
-			Expect(ch.BuiltIn).To(BeTrue())
+			Expect(ch.Builtin).To(BeTrue())
 			keys = append(keys, ch.Key)
 		}
 		Expect(keys).To(ContainElement(builtIn.Key()))

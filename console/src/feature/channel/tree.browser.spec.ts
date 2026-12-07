@@ -87,7 +87,7 @@ const clickDelete = async () => {
 
 // Clients cannot create built-in channels, so this reads one the Core made.
 const retrieveBuiltInChannel = async (): Promise<channelClient.Channel> => {
-  const [ch] = await client.channels.retrieve({ builtIn: true, limit: 1 });
+  const [ch] = await client.channels.retrieve({ builtin: true, limit: 1 });
   assertDefined(ch);
   return ch;
 };

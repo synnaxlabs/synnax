@@ -29,11 +29,15 @@
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
+#include "driver/bus/testutil/testutil.h"
 #include "driver/task/task.h"
 #include "driver/tcp/tcp.h"
 
 namespace driver::tcp {
 namespace {
+using bus::testutil::create_lines;
+using bus::testutil::create_setpoints;
+
 /// @brief TCPConfigure configures TCP tasks on a device of a live Core.
 class TCPConfigure : public ::testing::Test {
 protected:
@@ -73,21 +77,17 @@ protected:
         synnax::tcp::ReadConfig cfg;
         cfg.device = this->dev.key;
         cfg.entries = {entry};
-        this->cancel.start();
-        auto [tsk, handled] = this->factory->configure_task(
+        return bus::testutil::configure(
+            *this->factory,
             this->ctx,
+            this->cancel,
             synnax::task::Task{
                 .key = x::uuid::create(),
                 .name = name,
                 .type = READ_TASK_TYPE,
                 .config = cfg.to_json(),
-            },
-            "start-cmd",
-            this->cancel
+            }
         );
-        this->cancel.stop();
-        EXPECT_TRUE(handled);
-        return std::move(tsk);
     }
 
     /// @returns the task of a commanded configure of a write task with target, or
@@ -97,21 +97,17 @@ protected:
         synnax::tcp::WriteConfig cfg;
         cfg.device = this->dev.key;
         cfg.targets = {target};
-        this->cancel.start();
-        auto [tsk, handled] = this->factory->configure_task(
+        return bus::testutil::configure(
+            *this->factory,
             this->ctx,
+            this->cancel,
             synnax::task::Task{
                 .key = x::uuid::create(),
                 .name = "tcp write",
                 .type = WRITE_TASK_TYPE,
                 .config = cfg.to_json(),
-            },
-            "start-cmd",
-            this->cancel
+            }
         );
-        this->cancel.stop();
-        EXPECT_TRUE(handled);
-        return std::move(tsk);
     }
 
     /// @brief creates the device again with the address of server.
@@ -131,54 +127,6 @@ protected:
         const auto statuses = this->ctx->snapshot();
         EXPECT_FALSE(statuses.empty());
         return statuses.empty() ? synnax::task::Status{} : statuses.back();
-    }
-
-    /// @returns an entry that reads lines of one text field into the channel with key,
-    /// on an ICD that it creates.
-    synnax::bus::ReadEntry lines(const synnax::channel::Key key) {
-        synnax::icd::DelimitedTextField v;
-        v.key = x::uuid::create();
-        v.name = "v";
-        synnax::icd::Message m;
-        m.key = x::uuid::create();
-        m.name = "reading";
-        m.payload = synnax::icd::TextPayload{.fields = {v}};
-        synnax::icd::ICD ic;
-        ic.key = x::uuid::create();
-        ic.name = "sensor";
-        ic.framing = synnax::icd::DelimitedFraming{};
-        ic.messages = {m};
-        EXPECT_NIL(this->client->icds.create(ic));
-        return {
-            .icd = ic.key,
-            .messages = {{
-                .message = m.key,
-                .bindings = {{.field = v.key, .channel = key}},
-            }},
-        };
-    }
-
-    /// @returns a target that sends lines such as "SET,12.5" of the channel with key,
-    /// on an ICD that it creates.
-    synnax::bus::WriteTarget setpoints(const synnax::channel::Key key) {
-        synnax::icd::DelimitedTextField v;
-        v.key = x::uuid::create();
-        v.name = "setpoint";
-        v.position = 1;
-        synnax::icd::Message m;
-        m.key = x::uuid::create();
-        m.name = "setpoint";
-        m.payload = synnax::icd::TextPayload{.prefix = "SET", .fields = {v}};
-        synnax::icd::ICD ic;
-        ic.key = x::uuid::create();
-        ic.name = "controller";
-        ic.framing = synnax::icd::DelimitedFraming{};
-        ic.messages = {m};
-        EXPECT_NIL(this->client->icds.create(ic));
-        synnax::icd::ChannelWriteBinding b;
-        b.field = v.key;
-        b.channel = key;
-        return {.icd = ic.key, .message = {.message = m.key, .bindings = {b}}};
     }
 
     /// @returns a virtual float64 channel that it creates.
@@ -212,7 +160,9 @@ TEST_F(TCPConfigure, MarksDeviceConnectedWhileReadTaskReads) {
         asio::ip::tcp::endpoint(asio::ip::make_address("127.0.0.1"), 0)
     );
     this->serve(server);
-    const auto tsk = this->configure_task(this->lines(this->channel().key));
+    const auto tsk = this->configure_task(
+        create_lines(*this->client, this->channel().key)
+    );
     ASSERT_NE(tsk, nullptr);
     synnax::task::Command start{.type = "start", .key = "start"};
     tsk->exec(start, this->cancel);
@@ -236,7 +186,9 @@ TEST_F(TCPConfigure, MarksDeviceConnectedWhileWriteTaskWrites) {
         asio::ip::tcp::endpoint(asio::ip::make_address("127.0.0.1"), 0)
     );
     this->serve(server);
-    const auto tsk = this->configure_write_task(this->setpoints(this->channel().key));
+    const auto tsk = this->configure_write_task(
+        create_setpoints(*this->client, this->channel().key)
+    );
     ASSERT_NE(tsk, nullptr);
     synnax::task::Command start{.type = "start", .key = "start"};
     tsk->exec(start, this->cancel);
@@ -254,7 +206,9 @@ TEST_F(TCPConfigure, MarksDeviceConnectedWhileWriteTaskWrites) {
 /// @brief it should warn that the device cannot be reached, with the error, while its
 /// read task cannot connect.
 TEST_F(TCPConfigure, WarnsDeviceUnreachableWhileReadTaskCannotConnect) {
-    const auto tsk = this->configure_task(this->lines(this->channel().key));
+    const auto tsk = this->configure_task(
+        create_lines(*this->client, this->channel().key)
+    );
     ASSERT_NE(tsk, nullptr);
     synnax::task::Command start{.type = "start", .key = "start"};
     tsk->exec(start, this->cancel);
@@ -269,7 +223,7 @@ TEST_F(TCPConfigure, WarnsDeviceUnreachableWhileReadTaskCannotConnect) {
 /// @brief it should refuse a second read task on a device and name the first, and
 /// configure the second once the first is gone.
 TEST_F(TCPConfigure, RefusesSecondReadTaskOnDevice) {
-    const auto entry = this->lines(this->channel().key);
+    const auto entry = create_lines(*this->client, this->channel().key);
     auto first = this->configure_task(entry, "oven");
     ASSERT_NE(first, nullptr);
     const auto status = this->configure(entry);

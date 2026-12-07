@@ -196,13 +196,13 @@ describe("Secret", () => {
       const s = await client.secrets.create({
         name: "Client key",
         source: "file",
-        fileName: "client.key",
+        filename: "client.key",
         rack: r.key,
       });
       expect(s).toMatchObject({
         name: "Client key",
         source: "file",
-        fileName: "client.key",
+        filename: "client.key",
         rack: r.key,
       });
     });
@@ -212,7 +212,7 @@ describe("Secret", () => {
       const r = await client.racks.create({ name: "Multiple secrets" });
       const secrets = await client.secrets.create([
         { name: "Token", source: "stored", value: "abc" },
-        { name: "Key file", source: "file", fileName: "key.pem", rack: r.key },
+        { name: "Key file", source: "file", filename: "key.pem", rack: r.key },
       ]);
       expect(secrets).toHaveLength(2);
       expect(secrets[0]).toMatchObject({ name: "Token", source: "stored" });
@@ -269,8 +269,8 @@ describe("Secret", () => {
         client.racks.create({ name: "Other" }),
       ]);
       const [kept] = await client.secrets.create([
-        { name: "On rack", source: "file", fileName: "a", rack: r.key },
-        { name: "On other rack", source: "file", fileName: "b", rack: other.key },
+        { name: "On rack", source: "file", filename: "a", rack: r.key },
+        { name: "On other rack", source: "file", filename: "b", rack: other.key },
         { name: "Stored", source: "stored", value: "c" },
       ]);
       expect(await createTestClient().secrets.retrieve({ racks: [r.key] })).toEqual([
@@ -289,8 +289,8 @@ describe("Secret", () => {
       try {
         expect((await list.retrieve()).records).toEqual([]);
         const [added] = await client.secrets.create([
-          { name: "Watched", source: "file", fileName: "a", rack: r.key },
-          { name: "Unwatched", source: "file", fileName: "b", rack: other.key },
+          { name: "Watched", source: "file", filename: "a", rack: r.key },
+          { name: "Unwatched", source: "file", filename: "b", rack: other.key },
         ]);
         await vi.waitFor(() =>
           expect(expectLive(list.getCached()).records).toEqual([added]),
@@ -544,6 +544,56 @@ describe("Secret", () => {
           expect(listFetches).toHaveLength(0);
         } finally {
           off();
+        }
+      },
+    );
+
+    it(
+      "should fetch a list that reads uses again only for a foreign secret it matches",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const prefix = id.create();
+        const otherName = id.create();
+        const client = createTestClient();
+        const writer = createTestClient();
+        await waitForStreamLive(client.connection);
+        const list = client.secrets.watch({
+          name: { startsWith: prefix },
+          includeUses: true,
+        });
+        // Lists the foreign secret that the list with uses does not match.
+        const others = client.secrets.watch({ name: { eq: otherName } });
+        const offs = [list.onChange(() => {}), others.onChange(() => {})];
+        try {
+          await list.retrieve();
+          await others.retrieve();
+          const count = await countRequests(client);
+          const other = await writer.secrets.create({
+            name: otherName,
+            source: "stored",
+            value: "abc",
+          });
+          await expect
+            .poll(() => others.getCached()?.records.map(({ key }) => key))
+            .toEqual([other.key]);
+          // Past the debounce of a refetch that the secret could start.
+          await sleep.sleep(TimeSpan.milliseconds(250));
+          const listFetches = count
+            .to("/secret/retrieve")
+            .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
+          expect(listFetches).toHaveLength(0);
+          const matched = await writer.secrets.create({
+            name: `${prefix}-0`,
+            source: "stored",
+            value: "abc",
+          });
+          await expect
+            .poll(() =>
+              list.getCached()?.records.map(({ key, uses }) => ({ key, uses })),
+            )
+            .toEqual([{ key: matched.key, uses: [] }]);
+        } finally {
+          offs.forEach((off) => off());
         }
       },
     );
@@ -920,7 +970,7 @@ describe("Secret", () => {
       const r = await client.racks.create({ name: "Delete" });
       const secrets = await client.secrets.create([
         { name: "Delete 1", source: "stored", value: "a" },
-        { name: "Delete 2", source: "file", fileName: "b", rack: r.key },
+        { name: "Delete 2", source: "file", filename: "b", rack: r.key },
       ]);
       const keys = secrets.map((s) => s.key);
       await client.secrets.delete(keys);

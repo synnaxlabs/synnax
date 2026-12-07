@@ -30,7 +30,7 @@ import {
 
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
-import { MessageLabel, SuitRead } from "@/platform/icd/Bindings";
+import { MessageLabel } from "@/platform/icd/Bindings";
 import { type BoundMessage, messageOf } from "@/platform/icd/configure";
 import {
   AddField,
@@ -493,11 +493,6 @@ export const Entries = ({ device }: EntriesProps): ReactElement => {
           onExpand={setExpanded}
           made={made}
         />
-        {entries.flatMap(({ key, messages }) =>
-          messages.map(({ message }, read) => (
-            <SuitRead key={`${key}/${message}`} path={entryPath(key)} read={read} />
-          )),
-        )}
       </EntryPlans>
     </WithFormats>
   );

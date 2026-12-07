@@ -20,6 +20,12 @@ import (
 // Key uniquely identifies a TCP server.
 type Key = versions.Key
 
+// ReadChannels holds the channels that a deploy made for one message.
+type ReadChannels = versions.ReadChannels
+
+// WriteChannel holds the command channel that a deploy made for one bound field.
+type WriteChannel = versions.WriteChannel
+
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails = versions.StatusDetails
 

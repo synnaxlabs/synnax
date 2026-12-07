@@ -36,6 +36,26 @@ const std::string KEY_PATH = "freighter/cpp/grpc/testutil/test_key.pem";
 const std::string LEAF_CERT_PATH = "freighter/cpp/grpc/testutil/test_leaf_cert.pem";
 const std::string LEAF_KEY_PATH = "freighter/cpp/grpc/testutil/test_leaf_key.pem";
 const std::string CA_CERT_PATH = "freighter/cpp/grpc/testutil/test_ca_cert.pem";
+/// ML-DSA-65 certificates, made with Go's crypto/x509 as the Core makes them.
+const std::string ML_DSA_CA_CERT_PATH = "freighter/cpp/grpc/testutil/"
+                                        "test_ml_dsa_ca_cert.pem";
+const std::string RSA_CA_CERT_PATH = "freighter/cpp/grpc/testutil/test_rsa_ca_cert.pem";
+const std::string ML_DSA_LEAF_CERT_PATH = "freighter/cpp/grpc/testutil/"
+                                          "test_ml_dsa_leaf_cert.pem";
+const std::string ML_DSA_LEAF_KEY_PATH = "freighter/cpp/grpc/testutil/"
+                                         "test_ml_dsa_leaf_key.pem";
+const std::string ML_DSA_SIGNED_RSA_LEAF_CERT_PATH = "freighter/cpp/grpc/testutil/"
+                                                     "test_ml_dsa_signed_rsa_leaf_cert"
+                                                     ".pem";
+const std::string ML_DSA_SIGNED_RSA_LEAF_KEY_PATH = "freighter/cpp/grpc/testutil/"
+                                                    "test_ml_dsa_signed_rsa_leaf_key"
+                                                    ".pem";
+const std::string RSA_SIGNED_ML_DSA_LEAF_CERT_PATH = "freighter/cpp/grpc/testutil/"
+                                                     "test_rsa_signed_ml_dsa_leaf_cert"
+                                                     ".pem";
+const std::string RSA_SIGNED_ML_DSA_LEAF_KEY_PATH = "freighter/cpp/grpc/testutil/"
+                                                    "test_rsa_signed_ml_dsa_leaf_key"
+                                                    ".pem";
 
 test::Message message() {
     test::Message m;
@@ -126,6 +146,47 @@ TEST(testTLS, unrelatedTrustAnchorRejectsServer) {
         testutil::tls_credentials(LEAF_CERT_PATH, LEAF_KEY_PATH)
     );
     ASSERT_OCCURRED_AS_P(send_trusting(CERT_PATH, server.target), UNREACHABLE);
+}
+
+/// @brief a secure pool verifies a chain whose CA and leaf both use ML-DSA.
+TEST(testTLS, mlDSAChainIsVerified) {
+    const testutil::Server server(
+        testutil::tls_credentials(ML_DSA_LEAF_CERT_PATH, ML_DSA_LEAF_KEY_PATH)
+    );
+    const auto res = ASSERT_NIL_P(send_trusting(ML_DSA_CA_CERT_PATH, server.target));
+    ASSERT_EQ(res.payload(), EXPECTED);
+}
+
+/// @brief a secure pool verifies an RSA leaf that an ML-DSA CA signed.
+TEST(testTLS, mlDSASignatureIsVerified) {
+    const testutil::Server server(
+        testutil::tls_credentials(
+            ML_DSA_SIGNED_RSA_LEAF_CERT_PATH,
+            ML_DSA_SIGNED_RSA_LEAF_KEY_PATH
+        )
+    );
+    const auto res = ASSERT_NIL_P(send_trusting(ML_DSA_CA_CERT_PATH, server.target));
+    ASSERT_EQ(res.payload(), EXPECTED);
+}
+
+/// @brief a secure pool verifies an ML-DSA leaf that an RSA CA signed.
+TEST(testTLS, mlDSAKeyIsVerified) {
+    const testutil::Server server(
+        testutil::tls_credentials(
+            RSA_SIGNED_ML_DSA_LEAF_CERT_PATH,
+            RSA_SIGNED_ML_DSA_LEAF_KEY_PATH
+        )
+    );
+    const auto res = ASSERT_NIL_P(send_trusting(RSA_CA_CERT_PATH, server.target));
+    ASSERT_EQ(res.payload(), EXPECTED);
+}
+
+/// @brief a secure pool rejects an ML-DSA chain that reaches no trust anchor.
+TEST(testTLS, unrelatedTrustAnchorRejectsMLDSAServer) {
+    const testutil::Server server(
+        testutil::tls_credentials(ML_DSA_LEAF_CERT_PATH, ML_DSA_LEAF_KEY_PATH)
+    );
+    ASSERT_OCCURRED_AS_P(send_trusting(RSA_CA_CERT_PATH, server.target), UNREACHABLE);
 }
 
 /// @brief a plaintext pool cannot reach a TLS server.

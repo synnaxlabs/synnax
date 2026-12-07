@@ -146,8 +146,8 @@ one-way**
 - Generalizes to: user interfaces as much as code. Not to:
   - showing every internal choice: hide what the system chose, and show it when it
     changes what the user should do or believe;
-  - placement: a deep module can still hold logic that belongs elsewhere, as Cesium
-    holds control logic today;
+  - placement: a deep module can still hold logic that belongs elsewhere, as Cesium held
+    control logic until it moved to the framer;
   - you MAY also exclude a module with one implementation modeled on `io.Reader` whose
     contract pushes work onto callers, a hardware limit that is the user's concern, and
     the forwarding methods a composed type needs to show its parts' behavior.
@@ -262,7 +262,7 @@ one-way**
     widening: remove the seam, move it, or generalize it on purpose.
 - Why: seams can make great software, and misplaced seams make bad software. The Pluto
   log source widened the telemetry seam one optional member at a time, and Cesium, a
-  storage engine, holds control logic.
+  storage engine, held control logic until it moved to the framer.
 - Deviate when: a general-purpose seam has a clear shape and a second user planned in
   the current program.
 - Generalizes to: any shared extension point. Not to removing a seam with many

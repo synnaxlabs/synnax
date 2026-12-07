@@ -9,6 +9,7 @@
 
 import { ethercat } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { id } from "@synnaxlabs/x";
 import { screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -25,14 +26,15 @@ describe("EtherCAT.Device.HARDWARE", () => {
     const { HARDWARE } = EtherCAT.Device;
     const rack = await createRunningRack(client, HARDWARE.key);
     const master = await createMaster(client, rack.key);
+    const networkName = id.create();
     await client.ethercat.masters.dispatch(
       master.key,
-      ethercat.master.set({ path: ["network_name"], value: "Ethernet 2" }),
+      ethercat.master.set({ path: ["network_name"], value: networkName }),
     );
     await createBusSlave(client, master);
     const second = await createBusSlave(client, master, { identifier: "" });
     await renderModalOpener(Device.useFindModal, [{ hardware: HARDWARE }], { client });
     await screen.findByText(second.name);
-    expect(screen.getByText("Ethernet 2, slot 2")).toBeTruthy();
+    expect(screen.getByText(`${networkName}, slot 2`)).toBeTruthy();
   });
 });

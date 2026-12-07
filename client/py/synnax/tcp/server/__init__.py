@@ -28,6 +28,7 @@ from synnax.tcp.server.types_gen import (
     Key,
     Order,
     OrderField,
+    ReadChannels,
     RetrieveRequest,
     RetrieveResponse,
     Server,
@@ -35,6 +36,7 @@ from synnax.tcp.server.types_gen import (
     StatusDetails,
     Where,
     WhereInput,
+    WriteChannel,
     resource_id,
 )
 
@@ -50,6 +52,7 @@ __all__ = [
     "MovePayload",
     "Order",
     "OrderField",
+    "ReadChannels",
     "RemovePayload",
     "RetrieveRequest",
     "RetrieveResponse",
@@ -59,6 +62,7 @@ __all__ = [
     "StatusDetails",
     "Where",
     "WhereInput",
+    "WriteChannel",
     "create",
     "insert",
     "move",

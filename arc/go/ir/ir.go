@@ -13,7 +13,7 @@
 //
 //   - Functions: Template definitions for reusable computations (stages and user
 //     functions)
-//   - Nodes: Instantiated functions with concrete configuration values
+//   - Nodes: Instantiated functions in the dataflow graph
 //   - Edges: Dataflow connections between node parameters (Handle-to-Handle mappings)
 //   - Strata: Execution stratification for deterministic, glitch-free reactive
 //     execution
@@ -31,14 +31,14 @@
 //
 // # Core Concepts
 //
-// Functions are templates that define reusable computations with typed inputs, outputs,
-// and configuration parameters. They are analogous to function signatures in
-// traditional languages but can represent both pure functions and stateful reactive
-// stages.
+// Functions are templates that define reusable computations with typed inputs and
+// outputs. They are analogous to function signatures in traditional languages but can
+// represent both pure functions and stateful reactive stages.
 //
 // Nodes are concrete instantiations of Functions in the dataflow graph. Each node has a
-// unique key, references its function type, stores configuration values, and declares
-// its input/output parameter types. Nodes are the executable units of Arc programs.
+// unique key, references its function type, and declares its input/output parameter
+// types and the channels it reads and writes. Nodes are the executable units of Arc
+// programs.
 //
 // Edges represent dataflow connections. Each edge connects a source Handle (node +
 // parameter) to a target Handle (node + parameter), forming the dependency graph that

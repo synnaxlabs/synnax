@@ -104,7 +104,7 @@ const createTarget = async (
     key: "t1",
     topic: "plant.pumps",
     icd: ic.key,
-    message: { message: message.key, bindings: ICD.Write.suit([], message) },
+    message: ICD.Write.create(message),
     ...overrides,
   });
   return { ic, message, target };

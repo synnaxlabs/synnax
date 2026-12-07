@@ -10,6 +10,7 @@
 import { tcp } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
+import { useConnectModal } from "@/feature/tcp/server/Connect";
 import { useDelete, useRetrieve } from "@/feature/tcp/server/queries";
 import { Device } from "@/platform/device";
 import type { Tree } from "@/platform/tree";
@@ -20,6 +21,8 @@ const TreeItem = Device.createStatusTreeItem({
   resourceID: tcp.server.resourceID,
   useRetrieve,
   useDelete,
+  useConnectModal,
+  linkable: true,
 });
 
 export const TREE_ITEMS = { tcp_server: TreeItem } satisfies Tree.Items;
