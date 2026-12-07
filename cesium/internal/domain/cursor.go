@@ -42,7 +42,7 @@ type Ranges interface {
 	// gives its ranges no location.
 	Location() (Location, bool)
 	// OpenReader returns a reader of the bytes of the current range, which the caller
-	// closes.
+	// closes before it closes the cursor.
 	OpenReader(ctx context.Context) (RangeReader, error)
 	// Close closes the cursor.
 	Close() error
@@ -202,7 +202,8 @@ func (c *Cursor) Location() (Location, bool) {
 	return c.ranges.Location()
 }
 
-// OpenReader returns a reader of the bytes of the current range.
+// OpenReader returns a reader of the bytes of the current range, which the caller
+// closes before it closes c.
 func (c *Cursor) OpenReader(ctx context.Context) (RangeReader, error) {
 	if c.ranges == nil {
 		return c.it.OpenReader(ctx)

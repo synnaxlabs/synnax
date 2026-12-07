@@ -128,8 +128,8 @@ var _ = Describe("Block cache", func() {
 		Expect(reads.Load()).To(BeZero())
 	})
 
-	It("Should keep the block of a point read, and add no block for a scan over many "+
-		"pointers", func(ctx SpecContext) {
+	It("Should keep the block of a point read, and add only the first block of a scan "+
+		"over many pointers", func(ctx SpecContext) {
 		idx, data := GenerateChannelKey(), GenerateChannelKey()
 		reads := &atomic.Int64{}
 		db := openCounted(ctx, idx, data, data, reads)
@@ -158,7 +158,7 @@ var _ = Describe("Block cache", func() {
 		}
 		Expect(w.Close()).To(Succeed())
 		// pointRead reads sample i and returns the reads of the data segment that it
-		// made. Samples 12_288, 18_000, and 28_672 lie in blocks 1, 2, and 3.
+		// made. Samples 0, 12_288, 18_000, and 28_672 lie in blocks 0, 1, 2, and 3.
 		pointRead := func(i int) int64 {
 			GinkgoHelper()
 			reads.Store(0)
@@ -174,7 +174,8 @@ var _ = Describe("Block cache", func() {
 		Expect(fr.Get(data).Len()).To(Equal(int64(20_000)))
 		Expect(reads.Load()).To(Equal(int64(3)), "one read for each of blocks 0 to 2")
 		Expect(pointRead(28_672)).To(BeZero(), "the block of the point read stays")
-		Expect(pointRead(12_288)).To(BeNumerically(">", 0), "the scan adds no block")
-		Expect(pointRead(18_000)).To(BeNumerically(">", 0), "the scan adds no block")
+		Expect(pointRead(0)).To(BeZero(), "the first read of the scan is a probe")
+		Expect(pointRead(12_288)).To(BeNumerically(">", 0), "the scan did not add it")
+		Expect(pointRead(18_000)).To(BeNumerically(">", 0), "the scan did not add it")
 	})
 })

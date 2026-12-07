@@ -214,8 +214,8 @@ func (c *logCursor) OpenReader(context.Context) (domain.RangeReader, error) {
 	return lr, nil
 }
 
-// Close implements domain.Ranges. It gives c back to the engine, so c must not be used
-// after it.
+// Close implements domain.Ranges. Each range reader of c must close before it. It gives
+// c back to the engine, so c must not be used after it.
 func (c *logCursor) Close() error {
 	c.live()
 	if invariants.Enabled && c.lent {
