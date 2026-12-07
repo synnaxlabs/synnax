@@ -1389,19 +1389,15 @@ class StringSeriesIterator implements Iterator<string> {
 
 class JSONSeriesIterator implements Iterator<unknown> {
   private readonly wrapped: Iterator<string>;
-  private static schema = z.record(z.string(), z.unknown());
 
   constructor(wrapped: Iterator<string>) {
     this.wrapped = wrapped;
   }
 
-  next(): IteratorResult<object> {
+  next(): IteratorResult<unknown> {
     const next = this.wrapped.next();
     if (next.done === true) return { done: true, value: undefined };
-    return {
-      done: false,
-      value: binary.JSON_CODEC.decodeString(next.value, JSONSeriesIterator.schema),
-    };
+    return { done: false, value: binary.JSON_CODEC.decodeString(next.value) };
   }
 }
 

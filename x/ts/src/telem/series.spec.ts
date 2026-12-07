@@ -1575,6 +1575,12 @@ describe("Series", () => {
       ]);
     });
 
+    it("should construct a JS array from a JSON series of non-object values", () => {
+      const values = [[1, 2], "foo_bar", 3, true];
+      const s = new Series({ data: values, dataType: DataType.JSON });
+      expect(Array.from(s)).toEqual(values);
+    });
+
     it("should construct a JS array from a UUID series", () => {
       const s = new Series({ data: SAMPLE_UUID_BYTES, dataType: DataType.UUID });
       const arr = Array.from(s);
