@@ -968,6 +968,19 @@ TEST_F(RackConfigTest, LoadOutageConfigFromEnvironmentVariables) {
     ASSERT_EQ(cfg.outage.forward_size, 4096);
 }
 
+/// @brief it should read an outage interval as text and reject one out of range.
+TEST_F(RackConfigTest, OutageIntervalsAsTextOrOutOfRange) {
+    x::env::set("SYNNAX_DRIVER_FORWARD_INTERVAL", "5ms");
+    x::defer::defer unset_env([] {
+        x::env::unset("SYNNAX_DRIVER_FORWARD_INTERVAL");
+        x::env::unset("SYNNAX_DRIVER_DRAIN_TIMEOUT");
+    });
+    const auto cfg = ASSERT_NIL_P(Config::resolve(args, brk));
+    ASSERT_EQ(cfg.outage.forward_interval, 5 * x::telem::MILLISECOND);
+    x::env::set("SYNNAX_DRIVER_DRAIN_TIMEOUT", "inf");
+    ASSERT_OCCURRED_AS_P(Config::resolve(args, brk), x::errors::VALIDATION);
+}
+
 /// @brief it should load the secrets folder from the config file as an absolute path.
 TEST_F(RackConfigTest, LoadSecretsDirFromFile) {
     const std::string config_path = DIR + "/secrets-config.json";
