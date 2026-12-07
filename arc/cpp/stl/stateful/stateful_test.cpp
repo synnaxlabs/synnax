@@ -136,6 +136,7 @@ TEST(StatefulModule, LoadAndStoreBoolSeriesViaHandles) {
     EXPECT_EQ(ser2->at<uint8_t>(0), 0);
 }
 
+/// @brief it should set a series element in place, in the handle and the stored state.
 TEST(StatefulModule, SetSeriesElementWritesHandleAndState) {
     Fixture f{std::string(BOOL_WAT)};
     f.vars->set_current_node_key("node1");
@@ -151,6 +152,7 @@ TEST(StatefulModule, SetSeriesElementWritesHandleAndState) {
     EXPECT_EQ(f.vars->get_series(0)->at<uint8_t>(0), 0);
 }
 
+/// @brief it should trap on an out-of-bounds index and leave the state unchanged.
 TEST(StatefulModule, SetSeriesElementTrapsOutOfBounds) {
     Fixture f{std::string(BOOL_WAT)};
     f.vars->set_current_node_key("node1");
