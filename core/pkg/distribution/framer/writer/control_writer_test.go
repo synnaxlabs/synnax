@@ -1225,8 +1225,8 @@ func (f persistHoldFile) Truncate(size int64) error {
 	return f.File.Truncate(size)
 }
 
-// writeHoldFS holds the first Write to a domain data file in one of the directories
-// dirs once armed, until release.
+// writeHoldFS holds the first Write to a domain data file, or the first WriteAt to a
+// segment of the pointer log, in one of the directories dirs once armed, until release.
 type writeHoldFS struct {
 	xfs.FS
 	*hold
@@ -1253,10 +1253,32 @@ func (f *writeHoldFS) Sub(name string) (xfs.FS, error) {
 
 func (f *writeHoldFS) Open(name string, flag int) (xfs.File, error) {
 	file, err := f.FS.Open(name, flag)
-	if err != nil || !slices.Contains(f.dirs, f.sub) || !domainFile.MatchString(name) {
+	if err != nil {
 		return file, err
 	}
+	m := segmentFile.FindStringSubmatch(name)
+	if m != nil && slices.Contains(f.dirs, m[1]) {
+		return segmentHoldFile{File: file, hold: f.hold}, nil
+	}
+	if !slices.Contains(f.dirs, f.sub) || !domainFile.MatchString(name) {
+		return file, nil
+	}
 	return writeHoldFile{File: file, hold: f.hold}, nil
+}
+
+// segmentFile matches the name of a segment of the pointer log, with the directory of
+// its channel as the first group.
+var segmentFile = regexp.MustCompile(`^(\d+)/[0-9a-f]+\.seg$`)
+
+// segmentHoldFile holds a WriteAt, which each write of samples to a segment makes.
+type segmentHoldFile struct {
+	xfs.File
+	*hold
+}
+
+func (f segmentHoldFile) WriteAt(p []byte, off int64) (int, error) {
+	f.block()
+	return f.File.WriteAt(p, off)
 }
 
 // writeHoldFile holds a Write, which each write of samples makes.

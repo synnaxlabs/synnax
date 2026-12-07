@@ -43,6 +43,7 @@ var _ = Describe("Flight", func() {
 		g, _ := MustSucceed2(c.OpenGate(cfg))
 		return g
 	}
+	keepNone := func(channel.Key) bool { return false }
 
 	It("Should mark the write of a gate only while the gate has control", func() {
 		c := newController(key, control.ConcurrencyExclusive)
@@ -142,7 +143,7 @@ var _ = Describe("Flight", func() {
 			Expect(old.Enter()).To(BeTrue())
 			transfer(c, old)
 			Expect(oldFlight.Lost()).ToNot(Receive())
-			Expect(oldFlight.Drop(nil)).To(BeEmpty())
+			Expect(oldFlight.Drop(nil, keepNone)).To(BeEmpty())
 		},
 		Entry(
 			"when a lower gate opens",
@@ -236,6 +237,26 @@ var _ = Describe("Flight", func() {
 		Expect(third.Pending()).To(BeNil())
 	})
 
+	It("Should keep a lost gate that keep reports stale until the write ends", func() {
+		const other channel.Key = 2
+		keptC := newController(key, control.ConcurrencyExclusive)
+		droppedC := newController(other, control.ConcurrencyExclusive)
+		f := controller.NewFlight()
+		Expect(open(keptC, "old", 1, f).Enter()).To(BeTrue())
+		Expect(open(droppedC, "old", 1, f).Enter()).To(BeTrue())
+		nextKept, nextDropped := controller.NewFlight(), controller.NewFlight()
+		Expect(open(keptC, "next", 2, nextKept).Enter()).To(BeTrue())
+		Expect(open(droppedC, "next", 2, nextDropped).Enter()).To(BeTrue())
+		keep := func(k channel.Key) bool { return k == key }
+		Expect(f.Drop(nil, keep)).To(ConsistOf(other))
+		Expect(nextDropped.Pending()).To(BeNil())
+		Expect(nextKept.Pending()).ToNot(BeNil())
+		Expect(f.Drop(nil, keep)).To(BeEmpty())
+		Expect(nextKept.Pending()).ToNot(BeNil())
+		f.End()
+		Expect(nextKept.Pending()).To(BeNil())
+	})
+
 	It("Should drop only the gates that lost control", func() {
 		const other channel.Key = 2
 		lost := newController(key, control.ConcurrencyExclusive)
@@ -245,9 +266,9 @@ var _ = Describe("Flight", func() {
 		Expect(open(kept, "old", 1, f).Enter()).To(BeTrue())
 		next := controller.NewFlight()
 		Expect(open(lost, "next", 2, next).Enter()).To(BeTrue())
-		Expect(f.Drop(nil)).To(ConsistOf(key))
+		Expect(f.Drop(nil, keepNone)).To(ConsistOf(key))
 		Expect(next.Pending()).To(BeNil())
-		Expect(f.Drop(nil)).To(BeEmpty())
+		Expect(f.Drop(nil, keepNone)).To(BeEmpty())
 		nextKept := controller.NewFlight()
 		Expect(open(kept, "next", 2, nextKept).Enter()).To(BeTrue())
 		Expect(nextKept.Pending()).ToNot(BeNil())

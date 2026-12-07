@@ -32,7 +32,10 @@ type Flight struct {
 	// holding mu.
 	mu sync.Mutex
 	// stale holds the marked gates that lost control during the running write.
-	stale    []*Gate
+	stale []*Gate
+	// dropping holds the gates that Drop takes out of stale, until it clears their
+	// marks.
+	dropping []*Gate
 	barriers []*barrier
 	// lost gets a signal, without blocking, when a gate of the flight goes stale.
 	lost chan struct{}
@@ -99,24 +102,37 @@ func (f *Flight) Pending() <-chan struct{} {
 // Lost returns a channel that receives when a gate of f goes stale.
 func (f *Flight) Lost() <-chan struct{} { return f.lost }
 
-// Drop ends the marks of the stale gates of f, so that no write waits for them, and
-// appends the channel of each to keys.
-func (f *Flight) Drop(keys []channel.Key) []channel.Key {
+// Drop ends the marks of the stale gates of f whose channel keep does not report, so
+// that no write waits for them, and appends the channel of each to keys. The gates that
+// keep reports stay stale until the write ends. Drop calls keep while it holds a lock
+// of f.
+func (f *Flight) Drop(keys []channel.Key, keep func(channel.Key) bool) []channel.Key {
 	f.mu.Lock()
-	dropped := f.stale
-	f.stale = nil
-	f.state.And(^uint64(1))
-	for _, g := range dropped {
+	kept := f.stale[:0]
+	for _, g := range f.stale {
+		key := g.region.controller.Key
+		if keep(key) {
+			kept = append(kept, g)
+			continue
+		}
 		g.staleAt = 0
 		close(g.ended)
-		keys = append(keys, g.region.controller.Key)
+		f.dropping = append(f.dropping, g)
+		keys = append(keys, key)
+	}
+	clear(f.stale[len(kept):])
+	f.stale = kept
+	if len(kept) == 0 {
+		f.state.And(^uint64(1))
 	}
 	f.mu.Unlock()
-	for _, g := range dropped {
+	for _, g := range f.dropping {
 		g.region.RLock()
 		g.mark = 0
 		g.region.RUnlock()
 	}
+	clear(f.dropping)
+	f.dropping = f.dropping[:0]
 	return keys
 }
 

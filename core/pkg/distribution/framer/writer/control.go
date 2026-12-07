@@ -176,9 +176,11 @@ type gates struct {
 	written set.Set[channel.Key]
 	// flight is the running write, which marks each gate whose control it reads.
 	flight *controller.Flight
-	// dropped holds the channels of the running write that lost control while it
+	// dropped holds the leased channels of the running write that lost control while it
 	// waited, and that it no longer sends.
 	dropped channel.Keys
+	// sent holds the keys of each clock that the running write called Cesium for.
+	sent [][]cesium.ChannelKey
 }
 
 // group is the index of the session and the data channels it indexes.
@@ -318,10 +320,12 @@ func (g *gates) exclude(fr frame.Frame) (frame.Frame, bool) {
 }
 
 // drain waits until the writes that lost control to the running write end. The caller
-// holds no lock. Before each wait, drain drops the channels that the running write
-// lost. When one of them is in unwritten, the keys of the clock that the write calls
-// Cesium for next, drain returns true at once, and the caller reads control of that
-// clock again. drain adds each other dropped channel to dropped.
+// holds no lock. Before each wait, drain drops the channels that the running write lost
+// and has not sent to Cesium, and keeps the others until the write ends. When a dropped
+// channel is in unwritten, the keys of the clock that the write calls Cesium for next,
+// drain returns true at once, and the caller reads control of that clock again. drain
+// adds each other dropped channel, which is leased, to dropped. When drain returns
+// false, the write calls Cesium for unwritten.
 func (g *gates) drain(
 	ctx context.Context,
 	unwritten []cesium.ChannelKey,
@@ -329,10 +333,13 @@ func (g *gates) drain(
 	for {
 		pending := g.flight.Pending()
 		if pending == nil {
+			if unwritten != nil {
+				g.sent = append(g.sent, unwritten)
+			}
 			return false, nil
 		}
 		start := len(g.dropped)
-		g.dropped = g.flight.Drop(g.dropped)
+		g.dropped = g.flight.Drop(g.dropped, g.isSent)
 		others := slices.DeleteFunc(g.dropped[start:], func(key channel.Key) bool {
 			return slices.Contains(unwritten, uint32(key))
 		})
@@ -358,10 +365,21 @@ func (g *gates) discard(fr frame.Frame) frame.Frame {
 	return fr.ExcludeKeys(g.dropped)
 }
 
+// isSent reports whether the running write called Cesium for the clock of key.
+func (g *gates) isSent(key channel.Key) bool {
+	for _, keys := range g.sent {
+		if slices.Contains(keys, uint32(key)) {
+			return true
+		}
+	}
+	return false
+}
+
 // end ends the running write, so that no other write waits for it.
 func (g *gates) end() {
 	g.flight.End()
 	g.dropped = g.dropped[:0]
+	g.sent = g.sent[:0]
 }
 
 // setAuthority sets the authority of the session over its channels. Naming a data

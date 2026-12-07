@@ -10,7 +10,6 @@
 package writer
 
 import (
-	"cmp"
 	"context"
 	"slices"
 	"sync"
@@ -191,10 +190,9 @@ type clockWriter struct {
 	// shares is true when the session writes through the entry's writer.
 	shares bool
 	// lacked holds the keys of member that the session lacked control of when the
-	// running call of an own writer read control.
+	// running call read control.
 	lacked []cesium.ChannelKey
-	// skipLacked reports from lacked. It is nil unless the handle has an own writer and
-	// an entry.
+	// skipLacked reports from lacked. It is nil unless the handle follows an entry.
 	skipLacked func(cesium.ChannelKey) bool
 }
 
@@ -227,9 +225,9 @@ func (c *clockWriter) unlock() {
 	}
 }
 
-// readControl returns the skip of a Cesium call. For an own writer that follows an
-// entry, it reads skip for each key of the session on the clock under the entry's read
-// lock, and returns skipLacked, which reports what it read. Otherwise it returns skip.
+// readControl returns the skip of a Cesium call. For a handle that follows an entry, it
+// reads skip for each key of the session on the clock under the entry's read lock, and
+// returns skipLacked, which reports what it read. Otherwise it returns skip.
 func (c *clockWriter) readControl(
 	skip func(cesium.ChannelKey) bool,
 ) func(cesium.ChannelKey) bool {
@@ -253,9 +251,9 @@ func (c *clockWriter) lackedAtRead(key cesium.ChannelKey) bool {
 	return slices.Contains(c.lacked, key)
 }
 
-// readWrite reads control for a write of the clock, as readControl does. An own writer
-// that follows an entry then waits with drain, with no lock held, and reads the whole
-// clock again when drain dropped one of its channels.
+// readWrite reads control for a write of the clock, as readControl does. A handle that
+// follows an entry then waits with drain, with no lock held, and reads the whole clock
+// again when drain dropped one of its channels.
 func (c *clockWriter) readWrite(
 	ctx context.Context,
 	skip func(cesium.ChannelKey) bool,
@@ -426,11 +424,14 @@ func (c *clockWriter) EndDomain(
 		}
 	}
 	kept, err := w.EndDomain(ctx, skip)
-	return !kept, err
+	if err != nil {
+		return false, err
+	}
+	return !kept, nil
 }
 
-// lockEntries locks the entries of ws in rising order of clock, and returns the
-// function that unlocks them.
+// lockEntries locks the entries of ws, which clockWriters returns in rising order of
+// clock, and returns the function that unlocks them.
 func lockEntries(ws []*clockWriter) func() {
 	entries := make([]*clockEntry, 0, len(ws))
 	for _, c := range ws {
@@ -438,9 +439,6 @@ func lockEntries(ws []*clockWriter) func() {
 			entries = append(entries, c.entry)
 		}
 	}
-	slices.SortFunc(entries, func(a, b *clockEntry) int {
-		return cmp.Compare(a.clock, b.clock)
-	})
 	for _, e := range entries {
 		e.mu.Lock()
 	}

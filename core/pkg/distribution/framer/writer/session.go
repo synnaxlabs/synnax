@@ -225,8 +225,8 @@ func (s *session) write(
 			return false, err
 		}
 	}
-	// The writes that lost control to this one send first. A shared writer and the
-	// leased virtual channels wait here, and an own writer waited before its call.
+	// The writes that lost control to this one send first. The leased virtual channels
+	// wait here, and each clock waited before its call.
 	if _, err = s.gates.drain(ctx, nil); err != nil {
 		return false, err
 	}
