@@ -61,7 +61,11 @@ SIM_LABEL=synnax.preview.sim
 # Each deploy pulls a new image, so the replaced one must go or the disk fills.
 prune_images() { docker image prune --all --force > /dev/null; }
 
-reload_caddy() { docker exec caddy caddy reload --config /etc/caddy/Caddyfile "$@"; }
+# Caddy reads no Console that a site stopped naming, so the reload frees it.
+reload_caddy() {
+    docker exec caddy caddy reload --config /etc/caddy/Caddyfile "$@"
+    prune_consoles
+}
 
 # One wildcard certificate covers every preview, so a new preview never counts against
 # the Let's Encrypt limit for the domain.
@@ -180,10 +184,100 @@ mark() {
     if (($3 >= saved)); then echo "$3 $2" > "$file"; fi
 }
 
+# Caddy reads the Console of each preview under its configuration mount. Each deploy
+# copies the Console to a new folder, and the file of pull request $1 names the one its
+# site serves, so a failed deploy leaves the old site whole.
+CONSOLES=${PREVIEW_SITES%/*}/console
+CONSOLE_LABEL=synnax.preview.console
+console_file() { echo "$PREVIEW_SITES/pr-$1.console"; }
+console_dir() { cat "$(console_file "$1")" 2> /dev/null || true; }
+
+# Puts the Console of sample image $2 in place for pull request $1. A sample image with
+# no Console label has none, so the Core serves its own.
+put_console() {
+    local file dir id
+    file=$(console_file "$1")
+    docker pull --quiet "$2" > /dev/null
+    if [[ $(docker image inspect -f "{{index .Config.Labels \"$CONSOLE_LABEL\"}}" \
+        "$2") != true ]]; then
+        rm -f "$file"
+        return
+    fi
+    mkdir -p "$CONSOLES"
+    id=$(docker create "$2")
+    dir=$CONSOLES/pr-$1-$id
+    if ! docker cp "$id:/console" "$dir"; then
+        docker rm "$id" > /dev/null
+        rm -rf "$dir"
+        echo "could not copy the Console out of $2" >&2
+        exit 1
+    fi
+    docker rm "$id" > /dev/null
+    echo "$dir" > "$file.new"
+    mv "$file.new" "$file"
+}
+
+# Removes the Consoles that no site serves.
+prune_consoles() {
+    local used dir
+    used=$(cat "$PREVIEW_SITES"/pr-*.console 2> /dev/null || true)
+    for dir in "$CONSOLES"/pr-*; do
+        if [[ -e $dir ]] && ! grep -qxF "$dir" <<< "$used"; then rm -rf "$dir"; fi
+    done
+}
+
+# The Content-Security-Policy that the Core sends with the Console's HTML.
+CSP="default-src 'self'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; "
+CSP+="style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+CSP+="font-src 'self' data:; connect-src 'self' data: http: https: ws: wss:; "
+CSP+="worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; "
+CSP+="frame-src 'none'; frame-ancestors 'none'"
+
+# Prints the routes of the site of pull request $1. A Caddy reload closes every proxied
+# websocket unless delayed, so without the delay one preview's deploy breaks the streams
+# of all the others. With a Console in place, Caddy serves it as the Core serves its
+# embedded one, and sends the Core only the paths the Core owns.
+site_routes() {
+    local core dir newline=$'\n'
+    core="reverse_proxy $(container "$1"):9090 {
+        stream_close_delay 1h
+    }"
+    dir=$(console_dir "$1")
+    if [[ -z $dir || ! -d $dir ]]; then
+        echo "    $core"
+        return
+    fi
+    # A path with no extension gets the app shell, and a missing file answers 404.
+    cat << ROUTES
+    @core path /api/* /console/update/*
+    handle @core {
+        ${core//$newline/$newline    }
+    }
+    handle {
+        root * $dir
+        encode zstd gzip
+        header X-Content-Type-Options nosniff
+        @hashed path_regexp (^|/)assets/
+        @unhashed not path_regexp (^|/)assets/
+        header @hashed {
+            Cache-Control "public, max-age=31536000, immutable"
+            match status 2xx
+        }
+        header @unhashed Cache-Control no-store
+        @page not path_regexp \.[^/]*$
+        @html path *.html
+        header @page Content-Security-Policy "$CSP"
+        header @html Content-Security-Policy "$CSP"
+        rewrite @page /index.html
+        file_server
+    }
+ROUTES
+}
+
 # Routes the site of pull request $1 to its Core, behind the GitHub login.
 write_site() {
-    # A Caddy reload closes every proxied websocket unless delayed, so without the delay
-    # one preview's deploy breaks the streams of all the others.
+    local routes
+    routes=$(site_routes "$1")
     cat > "$PREVIEW_SITES/pr-$1.caddy" << SITE
 pr-$1.$PREVIEW_DOMAIN {
     tls $CERT.crt $CERT.key
@@ -197,9 +291,7 @@ pr-$1.$PREVIEW_DOMAIN {
             redir * https://$AUTH/oauth2/start?rd={scheme}://{host}{uri}
         }
     }
-    reverse_proxy $(container "$1"):9090 {
-        stream_close_delay 1h
-    }
+$routes
 }
 SITE
 }
@@ -292,6 +384,7 @@ up() {
         if docker exec "$name" curl -fsS -o /dev/null -X POST \
             -H "Content-Type: application/json" -d '{}' \
             http://localhost:9090/api/v1/connectivity/check; then
+            put_console "$pr" "$sample"
             write_site "$pr"
             reload_caddy
             # The lock stays held through the load, so another up cannot evict the Core
@@ -318,6 +411,8 @@ remove() {
     rm -f "$PREVIEW_SITES/pr-$1.caddy" "$PREVIEW_LOGS/pr-$1.log" "$(mark_file "$1")" \
         "$(sim_file "$1")"
     reload_caddy
+    rm -f "$(console_file "$1")"
+    prune_consoles
 }
 
 down() {

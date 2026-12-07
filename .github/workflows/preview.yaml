@@ -7,7 +7,7 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Deploys a live Core with the Console embedded for each pull request with the preview
+# Deploys a live Core and the Console of each pull request with the preview
 # label, again on each push while the label stays, and removes it when the pull request
 # closes. The host is in deploy/preview. Fork pull requests never deploy: their code
 # must not reach the AWS role. Nothing runs until the PREVIEW_* variables exist.
@@ -100,9 +100,40 @@ jobs:
           TAG="pr-$PR-$SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
           echo "image=$REGISTRY/synnax-preview:$TAG" >> "$GITHUB_OUTPUT"
 
+      # A pull request with no Go changes can run a Core image that main built, since
+      # the host serves the Console from the sample image. A failed lookup builds the
+      # Core.
+      - name: Find a Core image of main
+        id: core
+        continue-on-error: true
+        run: |
+          git fetch --quiet --no-tags --deepen=30 origin "$(git rev-parse HEAD)"
+          .github/scripts/preview_core_image.sh ghcr.io/synnaxlabs/synnax
+
+      # PREVIEW_SKIP_CORE_BUILD is true once the host runs a preview script that serves
+      # the Console of the sample image. Devices need a Core with the Driver embedded. A
+      # failed copy builds the Core.
+      - name: Copy the Core image of main
+        id: copy
+        continue-on-error: true
+        if:
+          steps.core.outputs.image != '' && vars.PREVIEW_SKIP_CORE_BUILD == 'true' &&
+          vars.PREVIEW_DEVICES != 'true'
+        env:
+          SOURCE: ${{ steps.core.outputs.image }}
+          IMAGE: ${{ steps.tag.outputs.image }}
+          COMMIT: ${{ steps.core.outputs.commit }}
+        run: |
+          docker pull --quiet "$SOURCE"
+          docker tag "$SOURCE" "$IMAGE"
+          docker push --quiet "$IMAGE"
+          note="This pull request changes no Go code, so the Core comes from main at"
+          echo "note=$note $COMMIT." >> "$GITHUB_OUTPUT"
+
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        if: steps.copy.outcome != 'success'
         with:
           context: .
           file: ./core/Dockerfile
@@ -241,6 +272,7 @@ jobs:
             | `viewer`   | Viewer   |
 
             Built from ${{ github.event.pull_request.head.sha }}.
+            ${{ steps.copy.outputs.note }}
         run: .github/scripts/sticky_comment.sh
 
   # Eviction keeps previews waiting on a human review, so the host learns when the
