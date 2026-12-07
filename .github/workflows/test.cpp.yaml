@@ -245,6 +245,8 @@ jobs:
       - name: Upload coverage
         if: runner.os == 'Linux' && inputs.coverage_flag != ''
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        timeout-minutes: 10
+        continue-on-error: ${{ github.event_name == 'merge_group' }}
         env:
           CURL_HOME: ${{ github.workspace }}/.github/codecov
         with:
