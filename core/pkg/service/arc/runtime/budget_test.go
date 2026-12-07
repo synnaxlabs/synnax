@@ -39,7 +39,11 @@ func count() i64 {
 }
 
 func recurse() i64 {
-	return recurse()
+	n := 0
+	if n == 0 {
+		return recurse()
+	}
+	return n
 }
 `
 
