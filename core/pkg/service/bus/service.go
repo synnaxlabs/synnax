@@ -96,6 +96,17 @@ type ServiceConfig[R, W gorp.Entry[uuid.UUID]] struct {
 	//
 	// [OPTIONAL]
 	CheckWrite func(ctx context.Context, snap gorp.Snapshot, cfg *W) error
+	// CheckReadStart checks a read task config, read through snap, before the task
+	// starts, after every other check passes. It refuses what a save accepts but the
+	// task cannot start with, and returns a validation error at the path of the
+	// problem.
+	//
+	// [OPTIONAL]
+	CheckReadStart func(ctx context.Context, snap gorp.Snapshot, cfg *R) error
+	// CheckWriteStart is CheckReadStart for write task configs.
+	//
+	// [OPTIONAL]
+	CheckWriteStart func(ctx context.Context, snap gorp.Snapshot, cfg *W) error
 	// Unframed is true when each message is a frame of its own, such as a CAN frame.
 	// The tasks then read no byte stream, so the framing of an ICD does not reach them.
 	//
@@ -126,6 +137,8 @@ func (c ServiceConfig[R, W]) Override(other ServiceConfig[R, W]) ServiceConfig[R
 	c.Targets = override.Nil(c.Targets, other.Targets)
 	c.CheckRead = override.Nil(c.CheckRead, other.CheckRead)
 	c.CheckWrite = override.Nil(c.CheckWrite, other.CheckWrite)
+	c.CheckReadStart = override.Nil(c.CheckReadStart, other.CheckReadStart)
+	c.CheckWriteStart = override.Nil(c.CheckWriteStart, other.CheckWriteStart)
 	c.Unframed = override.If(c.Unframed, other.Unframed, other.Unframed)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
@@ -160,6 +173,8 @@ type Service[R, W gorp.Entry[uuid.UUID]] struct {
 	targets    func(cfg *W) []WriteTarget
 	readCheck  func(ctx context.Context, snap gorp.Snapshot, cfg *R) error
 	writeCheck func(ctx context.Context, snap gorp.Snapshot, cfg *W) error
+	readStart  func(ctx context.Context, snap gorp.Snapshot, cfg *R) error
+	writeStart func(ctx context.Context, snap gorp.Snapshot, cfg *W) error
 	framed     bool
 	closer     xio.MultiCloser
 }
@@ -183,6 +198,8 @@ func OpenService[
 		targets:    cfg.Targets,
 		readCheck:  cfg.CheckRead,
 		writeCheck: cfg.CheckWrite,
+		readStart:  cfg.CheckReadStart,
+		writeStart: cfg.CheckWriteStart,
 		framed:     !cfg.Unframed,
 	}
 	cleanup, ok := service.NewOpener(ctx, &s.closer)
@@ -260,8 +277,8 @@ func (s *Service[R, W]) checkRead(
 	return s.readCheck(ctx, snap, cfg)
 }
 
-// checkReadStart checks cfg as checkRead does, and that each message of an entry binds
-// a field, which the task needs to start.
+// checkReadStart checks cfg as checkRead does, that each message of an entry binds a
+// field, which the task needs to start, and then against CheckReadStart.
 func (s *Service[R, W]) checkReadStart(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -270,7 +287,11 @@ func (s *Service[R, W]) checkReadStart(
 	if err := s.checkRead(ctx, snap, cfg); err != nil {
 		return err
 	}
-	return s.reads.CheckBound(ctx, snap, s.readsOf(cfg))
+	if err := s.reads.CheckBound(ctx, snap, s.readsOf(cfg)); err != nil ||
+		s.readStart == nil {
+		return err
+	}
+	return s.readStart(ctx, snap, cfg)
 }
 
 // hashRead writes to h the payload of each ICD message that an entry of cfg reads, and
@@ -319,8 +340,9 @@ func (s *Service[R, W]) checkWrite(
 	return s.writeCheck(ctx, snap, cfg)
 }
 
-// checkWriteStart checks cfg as checkWrite does, and refuses a target of a message with
-// no fields, which the task cannot start with.
+// checkWriteStart checks cfg as checkWrite does, refuses a target of a message with no
+// fields, which the task cannot start with, and then checks cfg against
+// CheckWriteStart.
 func (s *Service[R, W]) checkWriteStart(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -329,7 +351,11 @@ func (s *Service[R, W]) checkWriteStart(
 	if err := s.checkWrite(ctx, snap, cfg); err != nil {
 		return err
 	}
-	return s.writes.CheckBound(ctx, snap, s.writesOf(cfg))
+	if err := s.writes.CheckBound(ctx, snap, s.writesOf(cfg)); err != nil ||
+		s.writeStart == nil {
+		return err
+	}
+	return s.writeStart(ctx, snap, cfg)
 }
 
 // hashWrite writes to h the payload of the ICD message that each target of cfg sends,

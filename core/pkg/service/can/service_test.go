@@ -263,11 +263,6 @@ var _ = Describe("Service", func() {
 				return readConfig(classic, e)
 			}, "entries.0.poll: a CAN device sends frames on its own, so remove the "+
 				"poll"),
-			Entry("that reads a message with no CAN identifier",
-				func() msgpack.EncodedJSON {
-					return readConfig(classic, entry(engine, speed, plain))
-				}, "entries.0.messages.1.message: message Plain of ICD Engine has no "+
-					"CAN identifier, so a CAN task cannot match or send its frames"),
 			Entry("that reads a CAN FD message on a device with no CAN FD",
 				func() msgpack.EncodedJSON {
 					return readConfig(classic, entry(engine, torque))
@@ -283,6 +278,33 @@ var _ = Describe("Service", func() {
 				return readConfig(port, entry(engine, speed))
 			}, "device: device Port has the make serial, not can"),
 		)
+
+		It("Should save a message with no CAN identifier and report on the task "+
+			"status that the task cannot start", func(ctx SpecContext) {
+			bound := entry(engine)
+			bound["messages"] = lo.Map(
+				[]icd.Message{speed, plain},
+				func(m icd.Message, i int) any {
+					payload, ok := m.Payload.Variant.(icd.BinaryPayload)
+					return map[string]any{
+						"message": m.Key,
+						"bindings": []any{map[string]any{
+							"field":   MustBeOk(payload, ok).Fields[0].Base().Key,
+							"channel": commands[i],
+						}},
+					}
+				},
+			)
+			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(classic, bound)))
+			Expect(MustSucceed(svc.Read.Read(ctx, db, key))["entries"]).To(HaveLen(1))
+			st := taskStatus(ctx, key)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("Task cannot start"))
+			Expect(st.Description).To(ContainSubstring(
+				"Message Plain of ICD Engine has no CAN identifier. Change the config, " +
+					"then deploy the task.",
+			))
+		})
 
 		It("Should report on the task status an ICD edit that makes a message a CAN "+
 			"FD frame on a device with no CAN FD", func(ctx SpecContext) {
@@ -336,6 +358,21 @@ var _ = Describe("Service", func() {
 			Expect(MustSucceed(svc.Write.Read(ctx, db, key))["targets"]).To(HaveLen(2))
 		})
 
+		It("Should save a message with no CAN identifier and report on the task "+
+			"status that the task cannot start", func(ctx SpecContext) {
+			key := MustSucceed(tasks.Create(
+				ctx, svc.Write, writeConfig(classic, engine, speed, plain),
+			))
+			Expect(MustSucceed(svc.Write.Read(ctx, db, key))["targets"]).To(HaveLen(2))
+			st := taskStatus(ctx, key)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Message).To(Equal("Task cannot start"))
+			Expect(st.Description).To(ContainSubstring(
+				"Message Plain of ICD Engine has no CAN identifier. Change the config, " +
+					"then deploy the task.",
+			))
+		})
+
 		DescribeTable("Should refuse a config", func(
 			ctx SpecContext,
 			config func() msgpack.EncodedJSON,
@@ -351,11 +388,6 @@ var _ = Describe("Service", func() {
 				return writeConfig(listener, engine, speed)
 			}, "device: device Listener is listen-only, so a write task cannot send "+
 				"on it"),
-			Entry("that sends a message with no CAN identifier",
-				func() msgpack.EncodedJSON {
-					return writeConfig(classic, engine, speed, plain)
-				}, "targets.1.message.message: message Plain of ICD Engine has no "+
-					"CAN identifier, so a CAN task cannot match or send its frames"),
 			Entry("that sends a CAN FD message on a device with no CAN FD",
 				func() msgpack.EncodedJSON {
 					return writeConfig(classic, engine, torque)

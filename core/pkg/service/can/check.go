@@ -43,15 +43,11 @@ type bound struct {
 }
 
 // read checks cfg. A CAN device sends frames on its own, so an entry cannot poll it.
-// Each message must have a CAN identifier, a CAN FD message needs a device with CAN FD,
-// and no two messages can match the same frame.
+// A CAN FD message needs a device with CAN FD, and no two messages can match the same
+// frame. A message with no CAN identifier passes, and readStart refuses it.
 func (c checker) read(ctx context.Context, snap gorp.Snapshot, cfg *ReadConfig) error {
-	var refs []ref
 	for i, e := range cfg.Entries {
-		if e.Disabled {
-			continue
-		}
-		if e.Poll != nil {
+		if !e.Disabled && e.Poll != nil {
 			return validate.PathedError(
 				validate.Errorf(
 					"a CAN device sends frames on its own, so remove the poll",
@@ -61,29 +57,20 @@ func (c checker) read(ctx context.Context, snap gorp.Snapshot, cfg *ReadConfig) 
 				"poll",
 			)
 		}
-		for j, rm := range e.Messages {
-			refs = append(refs, ref{
-				path: []string{
-					"entries", strconv.Itoa(i), "messages", strconv.Itoa(j), "message",
-				},
-				icd:     e.ICD,
-				message: rm.Message,
-			})
-		}
 	}
 	dev, props, err := c.device(ctx, snap, cfg.Device)
 	if err != nil {
 		return err
 	}
-	msgs, err := c.messages(ctx, snap, refs)
+	msgs, err := c.messages(ctx, snap, readRefs(cfg))
 	if err != nil {
 		return err
 	}
 	var claims icd.CANClaims
 	for i, b := range msgs {
-		id, err := identifier(b)
-		if err != nil {
-			return err
+		id, ok := identifier(b)
+		if !ok {
+			continue
 		}
 		if err = checkFD(id, b, dev, props); err != nil {
 			return err
@@ -100,8 +87,9 @@ func (c checker) read(ctx context.Context, snap gorp.Snapshot, cfg *ReadConfig) 
 	return nil
 }
 
-// write checks cfg. A listen-only device sends no frames, each message must have a CAN
-// identifier, and a CAN FD message needs a device with CAN FD.
+// write checks cfg. A listen-only device sends no frames, and a CAN FD message needs a
+// device with CAN FD. A message with no CAN identifier passes, and writeStart refuses
+// it.
 func (c checker) write(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -116,6 +104,72 @@ func (c checker) write(
 			"device %s is listen-only, so a write task cannot send on it", dev.Name,
 		), "device")
 	}
+	msgs, err := c.messages(ctx, snap, writeRefs(cfg))
+	if err != nil {
+		return err
+	}
+	for _, b := range msgs {
+		id, ok := identifier(b)
+		if !ok {
+			continue
+		}
+		if err = checkFD(id, b, dev, props); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// readStart refuses cfg when a message of an entry has no CAN identifier, since the
+// task could not match its frames.
+func (c checker) readStart(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+) error {
+	msgs, err := c.messages(ctx, snap, readRefs(cfg))
+	if err != nil {
+		return err
+	}
+	return identified(msgs)
+}
+
+// writeStart refuses cfg when the message of a target has no CAN identifier, since the
+// task could not send its frames.
+func (c checker) writeStart(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *WriteConfig,
+) error {
+	msgs, err := c.messages(ctx, snap, writeRefs(cfg))
+	if err != nil {
+		return err
+	}
+	return identified(msgs)
+}
+
+// readRefs returns the messages that the enabled entries of cfg read.
+func readRefs(cfg *ReadConfig) []ref {
+	var refs []ref
+	for i, e := range cfg.Entries {
+		if e.Disabled {
+			continue
+		}
+		for j, rm := range e.Messages {
+			refs = append(refs, ref{
+				path: []string{
+					"entries", strconv.Itoa(i), "messages", strconv.Itoa(j), "message",
+				},
+				icd:     e.ICD,
+				message: rm.Message,
+			})
+		}
+	}
+	return refs
+}
+
+// writeRefs returns the messages that the enabled targets of cfg send.
+func writeRefs(cfg *WriteConfig) []ref {
 	var refs []ref
 	for i, t := range cfg.Targets {
 		if !t.Disabled {
@@ -126,20 +180,7 @@ func (c checker) write(
 			})
 		}
 	}
-	msgs, err := c.messages(ctx, snap, refs)
-	if err != nil {
-		return err
-	}
-	for _, b := range msgs {
-		id, err := identifier(b)
-		if err != nil {
-			return err
-		}
-		if err = checkFD(id, b, dev, props); err != nil {
-			return err
-		}
-	}
-	return nil
+	return refs
 }
 
 // device returns the device of key, read through snap, and its properties. It returns a
@@ -203,20 +244,31 @@ func (c checker) messages(
 	return msgs, nil
 }
 
-// identifier returns the CAN identifier of the payload of b, and a validation error
-// when it has none, since a CAN task could not match or send its frames.
-func identifier(b bound) (icd.CANIdentifier, error) {
+// identifier returns the CAN identifier of the payload of b, and false when it has
+// none.
+func identifier(b bound) (icd.CANIdentifier, bool) {
 	if p, ok := b.message.Payload.Variant.(icd.BinaryPayload); ok &&
 		p.Identifier != nil {
 		if id, ok := p.Identifier.Variant.(icd.CANIdentifier); ok {
-			return id, nil
+			return id, true
 		}
 	}
-	return icd.CANIdentifier{}, validate.PathedError(validate.Errorf(
-		"message %s of ICD %s has no CAN identifier, so a CAN task cannot match or "+
-			"send its frames",
-		b.message.Name, b.icd.Name,
-	), b.path...)
+	return icd.CANIdentifier{}, false
+}
+
+// identified returns a validation error at the path of the first of msgs with no CAN
+// identifier.
+func identified(msgs []bound) error {
+	for _, b := range msgs {
+		if _, ok := identifier(b); !ok {
+			return validate.PathedError(validate.Errorf(
+				"message %s of ICD %s has no CAN identifier",
+				b.message.Name,
+				b.icd.Name,
+			), b.path...)
+		}
+	}
+	return nil
 }
 
 // checkFD returns a validation error when id is a CAN FD frame and dev, with props,

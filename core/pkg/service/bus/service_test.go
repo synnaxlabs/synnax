@@ -890,6 +890,50 @@ var _ = Describe("Hooks", func() {
 		))
 	})
 
+	It("Should save a read config that CheckReadStart refuses and report it on the "+
+		"task status", func(ctx SpecContext) {
+		svc, tasks := open(ctx, func(c *testConfig) {
+			c.CheckReadStart = func(
+				context.Context,
+				gorp.Snapshot,
+				*tcp.ReadConfig,
+			) error {
+				return refused
+			}
+		})
+		key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(nil)))
+		Expect(
+			svc.Read.Check(ctx, db, key),
+		).To(MatchError("device: the make refuses it"))
+		st := taskStatus(ctx, statusSvc, key)
+		Expect(st.Message).To(Equal("Task cannot start"))
+		Expect(st.Description).To(ContainSubstring(
+			"The make refuses it. Change the config, then deploy the task.",
+		))
+	})
+
+	It("Should save a write config that CheckWriteStart refuses and report it on the "+
+		"task status", func(ctx SpecContext) {
+		svc, tasks := open(ctx, func(c *testConfig) {
+			c.CheckWriteStart = func(
+				context.Context,
+				gorp.Snapshot,
+				*tcp.WriteConfig,
+			) error {
+				return refused
+			}
+		})
+		key := MustSucceed(tasks.Create(ctx, svc.Write, writeConfig()))
+		Expect(
+			svc.Write.Check(ctx, db, key),
+		).To(MatchError("device: the make refuses it"))
+		st := taskStatus(ctx, statusSvc, key)
+		Expect(st.Message).To(Equal("Task cannot start"))
+		Expect(st.Description).To(ContainSubstring(
+			"The make refuses it. Change the config, then deploy the task.",
+		))
+	})
+
 	Describe("Unframed", func() {
 		// setFraming sets the framing of the ICD to SLIP.
 		setFraming := func(ctx context.Context) {

@@ -97,6 +97,8 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 		Targets:         func(c *WriteConfig) []bus.WriteTarget { return c.Targets },
 		CheckRead:       c.read,
 		CheckWrite:      c.write,
+		CheckReadStart:  c.readStart,
+		CheckWriteStart: c.writeStart,
 		Unframed:        true,
 		Instrumentation: cfg.Instrumentation,
 	})
