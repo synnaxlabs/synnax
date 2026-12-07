@@ -142,6 +142,7 @@ var _ = Describe("Dispatch", Ordered, func() {
 						Message: "old", Time: telem.Now(),
 					})).To(Succeed())
 
+					before := telem.Now()
 					gotKey, multi := MustSucceed2(
 						svc.SetByKeyOrName(
 							ctx,
@@ -162,7 +163,7 @@ var _ = Describe("Dispatch", Ordered, func() {
 					).To(Succeed())
 					Expect(s.Variant).To(Equal(status.VariantWarning))
 					Expect(s.Message).To(Equal("new"))
-					Expect(s.Time).ToNot(BeZero())
+					Expect(s.Time).To(BeNumerically(">=", before))
 				},
 			)
 
