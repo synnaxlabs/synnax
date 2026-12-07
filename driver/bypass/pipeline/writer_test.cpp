@@ -855,6 +855,7 @@ TEST(WriterTest, StartsEachRunWithNoDrops) {
             std::make_shared<Bus>(),
             std::make_shared<control::States>(),
             0,
+            unindexed,
             ForwarderConfig{
                 .budget = std::make_shared<Budget>(2 * frame_size),
                 .drain_timeout = 10 * x::telem::MILLISECOND,
