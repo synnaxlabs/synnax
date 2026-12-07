@@ -80,6 +80,10 @@ func (r refInfo) Detaches() bool {
 	return r.OnDelete == "Detach" || (r.OnDelete == "Weak" && r.HoldsNone())
 }
 
+// Drops reports whether the reference gets a Drop where an array or a map holds its
+// field: a Restrict reference, whose holder a delete can drop in place of failing.
+func (r refInfo) Drops() bool { return r.OnDelete == "Restrict" }
+
 // ZeroOperand returns Zero in a form that can follow == in Go.
 func (r refInfo) ZeroOperand() string {
 	if strings.HasSuffix(r.Zero, "{}") {

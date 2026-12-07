@@ -29,7 +29,7 @@ const ENTRIES = record.keys(ARRANGE_COMMANDS);
  * toolbar everywhere else. The symbol under the pointer stays still. Render inside the
  * schematic in edit mode.
  */
-export const Keys = (): ReactElement => {
+export const EditCommands = (): ReactElement => {
   const { hasFocus, hoveredNode } = Diagram.useContext();
   const getState = Session.Schematic.useGet();
   const arrange = useCanvasArrange();

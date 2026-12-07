@@ -787,24 +787,24 @@ var _ = Describe("Move", func() {
 		})
 
 		It("Should refuse the rename of a built-in channel", func(ctx SpecContext) {
-			builtIn := channel.Channel{
+			builtin := channel.Channel{
 				Name:     UniqueChannelName(),
 				DataType: telem.Float32T,
 				Virtual:  true,
 			}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channels.NewWriter(tx).Declare(ctx, &builtIn)
+				return channels.NewWriter(tx).Declare(ctx, &builtin)
 			})).To(Succeed())
 			Expect(rename(
 				ctx,
-				builtIn.Key(),
+				builtin.Key(),
 				UniqueChannelName(),
 				impact.ApplyOptions{},
 			)).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("can't rename built-in channel")),
 			))
-			Expect(nameOf(ctx, builtIn.Key())).To(Equal(builtIn.Name))
+			Expect(nameOf(ctx, builtin.Key())).To(Equal(builtin.Name))
 		})
 
 		It("Should refuse a name that another channel holds", func(ctx SpecContext) {

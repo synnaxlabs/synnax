@@ -456,7 +456,6 @@ func (s *Service) retrieve(
 		where := channel.NormalizeWhere(*req.Where)
 		req.Where = &where
 	}
-	// The rewrite of the virtual line moves a top-level name under an and.
 	lookups := exactLookups(req.Where)
 	if req.Where != nil && hasVirtual(*req.Where) {
 		outputs, err := s.outputs(ctx, snap)
@@ -543,12 +542,14 @@ func withOldVirtual(w channel.Where, outputs []channel.Key) channel.Where {
 		{Virtual: new(true)},
 		{Not: &output},
 	}}
-	rest := w
-	rest.Virtual = nil
-	if *w.Virtual {
-		return channel.Where{And: []channel.Where{rest, virtual}}
+	line := virtual
+	if !*w.Virtual {
+		line = channel.Where{Not: &virtual}
 	}
-	return channel.Where{And: []channel.Where{rest, {Not: &virtual}}}
+	w.Virtual = nil
+	// Joining the and of w keeps the path of every other line in a validation error.
+	w.And = append(w.And, line)
+	return w
 }
 
 // enforceLookups returns access denied when the subject of snap cannot retrieve a
@@ -779,7 +780,7 @@ func (s *Service) translateForward(
 	calcs map[channel.Key]calculation.Calculation,
 	shown map[channel.Key]calculation.Calculation,
 ) []Channel {
-	translated := translateChannelsForward(channels, s.internal.IsBuiltIn)
+	translated := translateChannelsForward(channels, s.internal.IsBuiltin)
 	for i := range translated {
 		_, translated[i].Calculated = calcs[translated[i].Key]
 		c, ok := shown[translated[i].Key]
@@ -853,7 +854,7 @@ func allowedIn(snap bind.Snapshot) func(ids []resource.ID) (bool, error) {
 
 func translateChannelsForward(
 	channels []channel.Channel,
-	builtIn func(channel.Key) bool,
+	builtin func(channel.Key) bool,
 ) []Channel {
 	translated := make([]Channel, len(channels))
 	for i, ch := range channels {
@@ -866,7 +867,7 @@ func translateChannelsForward(
 			Index:       ch.Index(),
 			Virtual:     ch.Virtual,
 			Concurrency: ch.Concurrency,
-			Builtin:     builtIn(ch.Key()),
+			Builtin:     builtin(ch.Key()),
 			Group:       ch.Group,
 			Description: ch.Description,
 		}

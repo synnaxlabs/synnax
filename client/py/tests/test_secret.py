@@ -30,7 +30,7 @@ class TestSecret:
         """Should create a file secret on a rack."""
         r = client.racks.create(name="File secret")
         s = client.secrets.create(
-            secret.NewFile(name="Client key", file_name="client.key", rack=r.key)
+            secret.NewFile(name="Client key", filename="client.key", rack=r.key)
         )
         assert isinstance(s, secret.FileSecret)
         assert s.filename == "client.key"
@@ -42,7 +42,7 @@ class TestSecret:
         assert isinstance(stored, secret.StoredSecret)
         assert stored.name == "Token"
         r = client.racks.create(name="Keyword file secret")
-        file = client.secrets.create(name="Key file", file_name="key.pem", rack=r.key)
+        file = client.secrets.create(name="Key file", filename="key.pem", rack=r.key)
         assert isinstance(file, secret.FileSecret)
         assert file.filename == "key.pem"
         assert file.rack == r.key
@@ -51,8 +51,8 @@ class TestSecret:
         "kwargs",
         [
             {"name": "Missing"},
-            {"name": "Both", "value": "abc", "file_name": "key.pem"},
-            {"name": "No rack", "file_name": "key.pem"},
+            {"name": "Both", "value": "abc", "filename": "key.pem"},
+            {"name": "No rack", "filename": "key.pem"},
             {"value": "abc"},
         ],
     )
@@ -63,7 +63,7 @@ class TestSecret:
         with pytest.raises(
             sy.ValidationError,
             match=(
-                r"A secret needs a name and exactly one of a value or a file name "
+                r"A secret needs a name and exactly one of a value or a filename "
                 r"and rack\."
             ),
         ):
@@ -75,7 +75,7 @@ class TestSecret:
         secrets = client.secrets.create(
             [
                 secret.NewStored(name="Token", value="abc"),
-                secret.NewFile(name="Key file", file_name="key.pem", rack=r.key),
+                secret.NewFile(name="Key file", filename="key.pem", rack=r.key),
             ]
         )
         assert isinstance(secrets[0], secret.StoredSecret)
@@ -190,7 +190,7 @@ class TestSecret:
         secrets = client.secrets.create(
             [
                 secret.NewStored(name="Delete 1", value="a"),
-                secret.NewFile(name="Delete 2", file_name="b", rack=r.key),
+                secret.NewFile(name="Delete 2", filename="b", rack=r.key),
             ]
         )
         client.secrets.delete([s.key for s in secrets])

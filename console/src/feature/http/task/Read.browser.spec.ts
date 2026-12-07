@@ -255,6 +255,14 @@ describe("Read", () => {
     expect(within(details).queryByRole("button", { name: "Add endpoint" })).toBeNull();
   });
 
+  it("should focus the tree on a new endpoint", async () => {
+    await renderWithDevice();
+    await addEndpoint();
+    const item = await screen.findByRole("treeitem", { name: /New endpoint/ });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
+    expect(item.getAttribute("aria-selected")).toBe("true");
+  });
+
   it("should make an ICD named after the task for the message of a new endpoint", async () => {
     const { draft } = await renderWithDevice();
     await addEndpoint();

@@ -56,7 +56,7 @@ var _ = Describe("New", func() {
 
 	It("Should mark built-in channels as not Renameable", func(ctx SpecContext) {
 		ch := &channel.Channel{
-			Name:     "resolver_built_in_ch",
+			Name:     "resolver_builtin_ch",
 			Virtual:  true,
 			DataType: telem.Float32T,
 		}
@@ -65,14 +65,14 @@ var _ = Describe("New", func() {
 		})).To(Succeed())
 
 		sym := MustSucceed(
-			resolver.New(svc, db).Resolve(ctx, "resolver_built_in_ch"),
+			resolver.New(svc, db).Resolve(ctx, "resolver_builtin_ch"),
 		)
 		Expect(sym.Renameable).To(BeFalse())
 	})
 
 	It("Should keep the partial matches of a search when a built-in channel matches "+
 		"every word", func(ctx SpecContext) {
-		builtIn := channel.Channel{
+		builtin := channel.Channel{
 			Name:     "kiwiberry_mangosteen",
 			Virtual:  true,
 			DataType: telem.Float32T,
@@ -84,7 +84,7 @@ var _ = Describe("New", func() {
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := svc.NewWriter(tx)
-			if err := w.Declare(ctx, &builtIn); err != nil {
+			if err := w.Declare(ctx, &builtin); err != nil {
 				return err
 			}
 			return w.Create(ctx, &partial)
@@ -95,7 +95,7 @@ var _ = Describe("New", func() {
 				if err := w.Delete(ctx, partial.Key(), false); err != nil {
 					return err
 				}
-				return w.Delete(ctx, builtIn.Key(), true)
+				return w.Delete(ctx, builtin.Key(), true)
 			})).To(Succeed())
 		})
 		Expect(resolver.New(svc, db).Search(ctx, "kiwiberry mangosteen")).
@@ -353,6 +353,32 @@ var _ = Describe("New", func() {
 		Expect(resolver.New(svc, db).Search(ctx, ch.Name)).
 			To(ContainElement(HaveField("Name", ch.Name)))
 	})
+})
+
+var _ = Describe("AllowDashedNames", func() {
+	DescribeTable("Should allow a dash in a name only when channels do not validate "+
+		"names",
+		func(ctx SpecContext, validate, allowed bool) {
+			node := testutil.NewNode(ctx)
+			db := node.DB
+			groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
+			statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+			svc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+				Channel:       node.Channel,
+				TS:            node.Storage.TS,
+				Framer:        node.Framer,
+				DB:            db,
+				HostKey:       node.Identity.HostKey,
+				Status:        statusSvc,
+				Group:         groupSvc,
+				ValidateNames: new(validate),
+			}))
+			Expect(resolver.AllowDashedNames(svc)).To(Equal(allowed))
+		},
+		Entry("of channels that validate names", true, false),
+		Entry("of channels that do not validate names", false, true),
+	)
 })
 
 var _ = Describe("NewConsistent", func() {

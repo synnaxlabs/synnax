@@ -86,7 +86,7 @@ var _ = Describe("Service", func() {
 					DataType: telem.Float64T,
 					Virtual:  true,
 				}
-				builtIn := channel.Channel{
+				builtin := channel.Channel{
 					Name:        UniqueChannelName(),
 					DataType:    telem.TimestampT,
 					IsIndex:     true,
@@ -104,7 +104,7 @@ var _ = Describe("Service", func() {
 					if err := w.Create(ctx, &virtual); err != nil {
 						return err
 					}
-					if err := w.Declare(ctx, &builtIn); err != nil {
+					if err := w.Declare(ctx, &builtin); err != nil {
 						return err
 					}
 					Expect(countSvc.CountLimited()).To(Equal(base))

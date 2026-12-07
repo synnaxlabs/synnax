@@ -107,6 +107,28 @@ var _ = Describe("Calculation records", func() {
 			Exists(ctx, db)).To(BeTrue())
 	})
 
+	DescribeTable("Should keep the path of an invalid line beside a virtual line",
+		func(ctx SpecContext, where channel.Where, path string) {
+			input := createChannel(ctx, telem.Float32T)
+			create(ctx, apichannel.CreateRequest{
+				Channels: []apichannel.Channel{calculated(input)},
+			})
+			Expect(retrieveChannels(
+				AuthedCtx(ctx, u),
+				apichannel.RetrieveRequest{Where: &where},
+			)).Error().To(MatchError(path +
+				": error parsing regexp: missing closing ): `(a`: validation error"))
+		},
+		Entry("at the top level", channel.Where{
+			Virtual: new(true),
+			Name:    &filter.String{Regex: new("(a")},
+		}, "where.name.regex"),
+		Entry("in a branch of an and", channel.Where{And: []channel.Where{{
+			Virtual: new(false),
+			Name:    &filter.String{Regex: new("(a")},
+		}}}, "where.and.0.name.regex"),
+	)
+
 	It("Should give a failed create the position of its channel in the request", func(
 		ctx SpecContext,
 	) {

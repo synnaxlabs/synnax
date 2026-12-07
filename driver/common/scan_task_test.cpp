@@ -370,7 +370,7 @@ public:
         this->streamed_channels.push_back(config.channels);
         if (this->signals)
             return {std::make_unique<QueueStreamer>(this->signals), x::errors::NIL};
-        if (streamer_factory) return streamer_factory->open_streamer(config);
+        if (streamer_factory) return streamer_factory->open_streamer(config, nullptr);
         return {nullptr, x::errors::NIL};
     }
 
