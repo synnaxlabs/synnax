@@ -90,24 +90,6 @@ func readConfigOf(ic icd.ICD, reads ...map[string]any) msgpack.EncodedJSON {
 	return msgpack.EncodedJSON{"endpoints": endpoints}
 }
 
-// setEndpoints returns the cursors of a save that sets the endpoints of a config.
-func setEndpoints(endpoints ...map[string]any) []patch.Cursor {
-	GinkgoHelper()
-	return []patch.Cursor{MustSucceed(patch.Begin(patch.Set{
-		Path: []string{"config", "endpoints"}, Value: endpoints,
-	})).Next()}
-}
-
-// removeMessage removes the message with key from ic.
-func removeMessage(ctx context.Context, ic icd.ICD, key icd.Key) {
-	GinkgoHelper()
-	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, icd.NewRemoveAction(
-			icd.RemovePayload{Path: []string{"messages"}, Key: key.String()},
-		))
-	})).To(Succeed())
-}
-
 // taskStatus returns the status of the task with the given key.
 func taskStatus(ctx context.Context, key task.Key) task.Status {
 	GinkgoHelper()
@@ -117,6 +99,22 @@ func taskStatus(ctx context.Context, key task.Key) task.Status {
 		Entry(&st).
 		Exec(ctx, db)).To(Succeed())
 	return st
+}
+
+func setEndpoints(endpoints ...map[string]any) []patch.Cursor {
+	GinkgoHelper()
+	return []patch.Cursor{MustSucceed(patch.Begin(patch.Set{
+		Path: []string{"config", "endpoints"}, Value: endpoints,
+	})).Next()}
+}
+
+func removeMessage(ctx context.Context, ic icd.ICD, key icd.Key) {
+	GinkgoHelper()
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, icd.NewRemoveAction(
+			icd.RemovePayload{Path: []string{"messages"}, Key: key.String()},
+		))
+	})).To(Succeed())
 }
 
 var _ = Describe("Read config", func() {
