@@ -167,10 +167,11 @@ func (p *pathPass) arc(
 	return true, nil
 }
 
-// calculations rewrites the expression of each calculation, and sets its reads to the
-// channels that the expression read before the upgrade, in place of those that a
-// compile at start found. A compile then refuses a bare name that still reads a channel
-// in a folder (resolver.BareGuard).
+// calculations rewrites the expression of each calculation. Its reads become the
+// channels that the expression read before the upgrade: the pass drops each read that a
+// compile at start found by a name that read another channel, and adds each channel
+// whose path it wrote or whose name it kept. A compile then refuses a bare name that
+// still reads a channel in a folder (resolver.BareGuard).
 func (p *pathPass) calculations(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -213,7 +214,11 @@ func (p *pathPass) calculations(
 		if err = p.reportRepeats(ctx, w, noun, name, set.New(bound...)); err != nil {
 			return err
 		}
-		reads := slices.Concat(bound, rw.Kept(kept.References))
+		reads := slices.DeleteFunc(slices.Clone(c.Reads), func(k channel.Key) bool {
+			v062, ok := p.renames.Bound(names[k])
+			return ok && v062 != k
+		})
+		reads = slices.Concat(reads, bound, rw.Kept(kept.References))
 		slices.Sort(reads)
 		reads = slices.Compact(reads)
 		if res.Text != c.Expression || !slices.Equal(reads, c.Reads) {

@@ -306,6 +306,25 @@ var _ = Describe("Path upgrade", func() {
 		},
 	)
 
+	It("Should keep the other reads of a calculation, and drop the channel of a kept "+
+		"name that is not in a folder", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		stand := folder("Stand A")
+		stored := storeV062(
+			ctx,
+			n,
+			[]string{"pt", "pt", "flow", "product"},
+			func(cs []channelv1.Channel) {
+				cs[1].Group = &stand.Key
+				cs[3].Expression = "return pt * flow"
+			},
+			stand,
+		)
+		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		Expect(calculationOf(ctx, n, l.Calculation, stored[3].Key()).Reads).
+			To(Equal([]channel.Key{stored[1].Key(), stored[2].Key()}))
+	})
+
 	It("Should list a kept channel of an Arc that imports a module, and fail its "+
 		"compile", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
