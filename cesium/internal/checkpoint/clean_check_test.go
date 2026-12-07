@@ -27,7 +27,31 @@ type crashAtSyncDir struct{ xfs.FS }
 
 func (crashAtSyncDir) SyncDir(string) error { return errors.New("crash") }
 
-var _ = Describe("Check: a crash in Clean", func() {
+// cleanAgainst runs an owner over fs whose recovery opened head live, until its first
+// step cleans the root against live, and returns the error that it reports for the
+// clean, or nil.
+func cleanAgainst(fs xfs.FS, live uint64) error {
+	GinkgoHelper()
+	failed := &calls{}
+	c := MustSucceed(checkpoint.New(checkpoint.Config{
+		FS:         fs,
+		DB:         db,
+		LogSize:    logSize,
+		OnPrepared: func(uint64, error) {},
+		OnFailed:   failed.on,
+		Executor:   goExec,
+		Live:       live,
+	}))
+	err := running(c, failed)()
+	if err != nil {
+		generation, last := lastFailure(failed)
+		Expect(generation).To(Equal(live))
+		Expect(last).To(beMarked(checkpoint.ErrCleanFailed))
+	}
+	return err
+}
+
+var _ = Describe("Check: a crash in the first clean of a checkpointer", func() {
 	for key := range uint64(32) {
 		It("Should leave the same files for one run key, run key "+itoa(int(key)),
 			func() {
@@ -41,7 +65,7 @@ var _ = Describe("Check: a crash in Clean", func() {
 						}
 					}
 					Expect(disk.SyncDir("")).To(Succeed())
-					Expect(checkpoint.Clean(crashAtSyncDir{disk}, 10)).
+					Expect(cleanAgainst(crashAtSyncDir{disk}, 10)).
 						To(MatchError(ContainSubstring("crash")))
 					image := MustSucceed(disk.Crash(fault.CrashConfig{
 						RunKey:            key,
