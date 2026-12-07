@@ -688,8 +688,8 @@ describe("Latest", () => {
   });
 
   describe("time", () => {
-    // Returns true when the snapshot times each sample, one period apart, and the newest
-    // ends the snapshot.
+    // Returns true when the snapshot times each sample, one period apart, and the
+    // newest ends the snapshot.
     const timedInOrder = (snapshot: framer.Snapshot): boolean => {
       const { series, time, end } = snapshot;
       if (time == null) return false;

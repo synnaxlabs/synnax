@@ -68,8 +68,8 @@ const isTile = (tr: TimeRange): boolean => {
 
 const PERIOD = Rate.hz(100).period.valueOf();
 
-// Returns true when each sample of the data series is the Core's value of the channel at
-// the stamp in the same position of the time series.
+// Returns true when each sample of the data series is the Core's value of the channel
+// at the stamp in the same position of the time series.
 const pairs = (key: channel.Key, data: Series, time: Series): boolean =>
   data.length === time.length &&
   Array.from(time).every((t, j) => {
