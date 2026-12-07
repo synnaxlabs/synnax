@@ -560,6 +560,25 @@ class TestSeries:
         assert list(s) == ["a", "b"]
 
     @pytest.mark.parametrize(
+        "values",
+        [[[1, 2], [3]], [1, 2], [1.5, 2.5], [{"a": 1}, "b"], [True, "b", 3]],
+    )
+    @pytest.mark.parametrize("crude", ["list", "np", "pd"])
+    def test_construction_with_json_data_type(
+        self, values: list[Any], crude: str
+    ) -> None:
+        """Should encode each sample as JSON when given the JSON data type, instead of
+        inferring a type from the samples"""
+        data: telem.CrudeSeries = values
+        if crude == "pd":
+            data = pd.Series(values)
+        elif crude == "np" and not isinstance(values[0], list):
+            data = np.array(values, dtype=object)
+        s = telem.Series(data, data_type=telem.DataType.JSON)
+        assert s.data_type == telem.DataType.JSON
+        assert list(s) == values
+
+    @pytest.mark.parametrize(
         ("dtype", "values"),
         [
             ("str", ["a", None]),

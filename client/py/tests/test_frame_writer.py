@@ -10,6 +10,7 @@
 import asyncio
 from collections.abc import Callable
 from types import MappingProxyType
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -804,6 +805,40 @@ class TestWriter:
         assert list(f[text.key]) == ["hello", "world"] * 2
         assert list(f[ints.key]) == [1, 2] * 2
         assert list(f[js.key]) == ["a", "b"] * 2
+
+    def test_write_back_json_channels_read_to_data_frame(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should write back a DataFrame read from JSON channels whose samples are
+        arrays, numbers, or a mix of objects and strings"""
+        samples: list[list[Any]] = [[[1, 2], [3]], [1, 2], [{"a": 1}, "b"]]
+
+        def create() -> tuple[sy.Channel, list[sy.Channel]]:
+            idx = client.channels.create(
+                name=random_name(), is_index=True, data_type=sy.DataType.TIMESTAMP
+            )
+            return idx, [
+                client.channels.create(
+                    name=random_name(), index=idx.key, data_type=sy.DataType.JSON
+                )
+                for _ in samples
+            ]
+
+        src_idx, src = create()
+        dst_idx, dst = create()
+        data: dict[sy.channel.Key, CrudeSeries] = {
+            src_idx.key: seconds_linspace(1, count=2)
+        }
+        data.update({ch.key: s for ch, s in zip(src, samples, strict=True)})
+        client.write(1 * sy.TimeSpan.SECOND, data)
+        read = client.read(sy.TimeRange.MAX, [src_idx.key, *(c.key for c in src)])
+        pairs = zip([src_idx, *src], [dst_idx, *dst], strict=True)
+        names = {a.name: b.name for a, b in pairs}
+        df = read.to_df().reset_index().rename(columns=names)
+        client.write(1 * sy.TimeSpan.SECOND, df)
+        f = client.read(sy.TimeRange.MAX, [c.key for c in dst])
+        for ch, s in zip(dst, samples, strict=True):
+            assert list(f[ch.key]) == s
 
     def test_write_json_channel(self, client: sy.Synnax) -> None:
         """Should write and read persisted JSON data"""
