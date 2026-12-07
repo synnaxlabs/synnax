@@ -257,18 +257,18 @@ Dimension enum {
 }
 
 SignedDimension enum {
-    signedWidth  = "signedWidth"
-    signedHeight = "signedHeight"
+    signed_width  = "signedWidth"
+    signed_height = "signedHeight"
 
     @doc value "is the name of a 2D signed size axis."
     @go omit
 }
 
 SignedDimensions struct {
-    signedWidth  float64 {
+    signed_width  float64 {
         @doc value "is the signed width."
     }
-    signedHeight float64 {
+    signed_height float64 {
         @doc value "is the signed height."
     }
 
@@ -280,10 +280,10 @@ SignedDimensions struct {
 }
 
 ClientXY struct {
-    clientX float64 {
+    client_x float64 {
         @doc value "is the horizontal coordinate in client (viewport) space."
     }
-    clientY float64 {
+    client_y float64 {
         @doc value "is the vertical coordinate in client (viewport) space."
     }
 

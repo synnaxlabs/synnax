@@ -333,25 +333,25 @@ Reduction union on variant {
 }
 
 TimestampFormat enum {
-    iso         = "ISO" {
+    iso          = "ISO" {
         @doc value "renders the full ISO 8601 timestamp."
     }
-    isoDate     = "ISODate" {
+    iso_date     = "ISODate" {
         @doc value "renders only the date of the ISO 8601 form."
     }
-    time        = "time" {
+    time         = "time" {
         @doc value "renders the time of day to the second."
     }
-    preciseTime = "preciseTime" {
+    precise_time = "preciseTime" {
         @doc value "renders the time of day to the millisecond."
     }
-    date        = "date" {
+    date         = "date" {
         @doc value "renders the short month and the day."
     }
-    preciseDate = "preciseDate" {
+    precise_date = "preciseDate" {
         @doc value "renders the short month, the day, and the time to the millisecond."
     }
-    dateTime    = "dateTime" {
+    date_time    = "dateTime" {
         @doc value "renders the short month, the day, and the time to the second."
     }
 

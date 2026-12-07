@@ -15,30 +15,30 @@ import { z } from "zod";
 import { channel } from "@/channel";
 
 export enum WriterCommand {
-  Open = 0,
-  Write = 1,
-  Commit = 2,
-  SetAuthority = 3,
+  open = 0,
+  write = 1,
+  commit = 2,
+  set_authority = 3,
 }
 export const writerCommandZ = z.enum(WriterCommand);
 
 export enum IteratorCommand {
-  Open = 0,
-  Next = 1,
-  Prev = 2,
-  SeekFirst = 3,
-  SeekLast = 4,
-  SeekLE = 5,
-  SeekGE = 6,
-  Valid = 7,
-  Error = 8,
+  open = 0,
+  next = 1,
+  prev = 2,
+  seek_first = 3,
+  seek_last = 4,
+  seek_le = 5,
+  seek_ge = 6,
+  valid = 7,
+  error = 8,
 }
 export const iteratorCommandZ = z.enum(IteratorCommand);
 
 export enum IteratorResponseVariant {
-  None = 0,
-  Ack = 1,
-  Data = 2,
+  none = 0,
+  ack = 1,
+  data = 2,
 }
 export const iteratorResponseVariantZ = z.enum(IteratorResponseVariant);
 

@@ -15,9 +15,9 @@ import "github.com/synnaxlabs/x/encoding/orc"
 
 // EncodeOrc writes the value to w in the Orc binary format.
 func (p Program) EncodeOrc(w *orc.Writer) error {
-	w.Bool(p.WASM != nil)
-	if p.WASM != nil {
-		w.WriteWithLen(p.WASM)
+	w.Bool(p.Wasm != nil)
+	if p.Wasm != nil {
+		w.WriteWithLen(p.Wasm)
 	}
 	w.Bool(p.OutputMemoryBases != nil)
 	if p.OutputMemoryBases != nil {
@@ -38,7 +38,7 @@ func (p *Program) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		if present {
-			p.WASM, err = r.ReadWithLen()
+			p.Wasm, err = r.ReadWithLen()
 			if err != nil {
 				return err
 			}

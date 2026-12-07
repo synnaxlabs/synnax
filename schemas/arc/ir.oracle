@@ -150,21 +150,21 @@ Activation struct {
 }
 
 Member struct {
-    nodeKey string? {
+    node_key string? {
         @doc value """
             is the key of the referenced node in IR.nodes. Null when this member is a
             nested scope.
         """
     }
-    scope   Scope?  {
+    scope    Scope?  {
         @doc value "is set when this member is a nested scope."
     }
 
     @cpp methods "[[nodiscard]] const std::string& key() const" "[[nodiscard]] std::string to_string() const" "[[nodiscard]] std::string to_string_with_prefix(const std::string& prefix) const" "friend std::ostream& operator<<(std::ostream& os, const Member& m)"
     @doc value   """
-        is a tagged union representing a single child of a Scope. Exactly one of nodeKey
-        or scope is set. The member's lookup key (used as the target of `=> name`
-        transitions) is derived from the set variant via Member.key().
+        is a tagged union representing a single child of a Scope. Exactly one of
+        node_key or scope is set. The member's lookup key (used as the target of `=>
+        name` transitions) is derived from the set variant via Member.key().
     """
 }
 

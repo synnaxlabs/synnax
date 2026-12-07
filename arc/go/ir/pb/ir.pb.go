@@ -426,7 +426,7 @@ func (x *Activation) GetKind() EdgeKind {
 }
 
 // Member is a tagged union representing a single child of a Scope. Exactly one of
-// nodeKey or scope is set. The member's lookup key (used as the target of `=> name`
+// node_key or scope is set. The member's lookup key (used as the target of `=> name`
 // transitions) is derived from the set variant via Member.key().
 type Member struct {
 	state protoimpl.MessageState `protogen:"open.v1"`

@@ -100,7 +100,7 @@ var _ = Describe("Codec", func() {
 				},
 				Text: text.Text{Raw: "test_45"},
 				Program: new(program.Program{
-					WASM:              []byte{47, 48, 49},
+					Wasm:              []byte{47, 48, 49},
 					OutputMemoryBases: map[string]uint32{"test_48": 49},
 				}),
 				Status: new(status.Status[v0.StatusDetails]{
@@ -199,7 +199,7 @@ func BenchmarkEncodeDecodeArc(b *testing.B) {
 		},
 		Text: text.Text{Raw: "test_45"},
 		Program: new(program.Program{
-			WASM:              []byte{47, 48, 49},
+			Wasm:              []byte{47, 48, 49},
 			OutputMemoryBases: map[string]uint32{"test_48": 49},
 		}),
 		Status: new(status.Status[v0.StatusDetails]{
@@ -296,7 +296,7 @@ func FuzzDecodeArc(f *testing.F) {
 			},
 			Text: text.Text{Raw: "test_45"},
 			Program: new(program.Program{
-				WASM:              []byte{47, 48, 49},
+				Wasm:              []byte{47, 48, 49},
 				OutputMemoryBases: map[string]uint32{"test_48": 49},
 			}),
 			Status: new(status.Status[v0.StatusDetails]{

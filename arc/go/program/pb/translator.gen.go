@@ -39,7 +39,7 @@ func ProgramToPB(r program.Program) (*Program, error) {
 		return nil, err
 	}
 	pb := &Program{
-		Wasm:              r.WASM,
+		Wasm:              r.Wasm,
 		OutputMemoryBases: r.OutputMemoryBases,
 		Functions:         functionsVal,
 		Nodes:             nodesVal,
@@ -77,7 +77,7 @@ func ProgramFromPB(pb *Program) (program.Program, error) {
 	if err != nil {
 		return program.Program{}, err
 	}
-	r.WASM = pb.Wasm
+	r.Wasm = pb.Wasm
 	r.OutputMemoryBases = pb.OutputMemoryBases
 	return r, nil
 }

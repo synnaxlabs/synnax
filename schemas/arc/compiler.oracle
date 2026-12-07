@@ -13,10 +13,10 @@
 @ts output  "client/ts/src/arc/compiler"
 
 Output struct {
-    WASM              bytes               {
+    wasm                bytes               {
         @doc value "is compiled WebAssembly bytecode for sandboxed execution."
     }
-    OutputMemoryBases map<string, uint32> {
+    output_memory_bases map<string, uint32> {
         @doc value """
             contains memory base addresses for multi-output functions, mapping function
             keys to their base addresses.

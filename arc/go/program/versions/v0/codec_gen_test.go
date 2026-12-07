@@ -34,18 +34,18 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v0.Program{
-				WASM:              []byte{1, 2, 3},
+				Wasm:              []byte{1, 2, 3},
 				OutputMemoryBases: map[string]uint32{"test_2": 3},
 			}),
-			Entry("zero values", v0.Program{WASM: nil, OutputMemoryBases: map[string]uint32{}}),
-			Entry("empty collections", v0.Program{WASM: []byte{1, 2, 3}, OutputMemoryBases: map[string]uint32{}}),
+			Entry("zero values", v0.Program{Wasm: nil, OutputMemoryBases: map[string]uint32{}}),
+			Entry("empty collections", v0.Program{Wasm: []byte{1, 2, 3}, OutputMemoryBases: map[string]uint32{}}),
 		)
 	})
 })
 
 func BenchmarkEncodeDecodeProgram(b *testing.B) {
 	seed := v0.Program{
-		WASM:              []byte{1, 2, 3},
+		Wasm:              []byte{1, 2, 3},
 		OutputMemoryBases: map[string]uint32{"test_2": 3},
 	}
 	w := orc.NewWriter(0)
@@ -66,7 +66,7 @@ func BenchmarkEncodeDecodeProgram(b *testing.B) {
 func FuzzDecodeProgram(f *testing.F) {
 	{
 		seed := v0.Program{
-			WASM:              []byte{1, 2, 3},
+			Wasm:              []byte{1, 2, 3},
 			OutputMemoryBases: map[string]uint32{"test_2": 3},
 		}
 		w := orc.NewWriter(0)
@@ -76,7 +76,7 @@ func FuzzDecodeProgram(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.Program{WASM: nil, OutputMemoryBases: map[string]uint32{}}
+		seed := v0.Program{Wasm: nil, OutputMemoryBases: map[string]uint32{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -84,7 +84,7 @@ func FuzzDecodeProgram(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v0.Program{WASM: []byte{1, 2, 3}, OutputMemoryBases: map[string]uint32{}}
+		seed := v0.Program{Wasm: []byte{1, 2, 3}, OutputMemoryBases: map[string]uint32{}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)

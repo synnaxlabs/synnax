@@ -13,10 +13,10 @@ import "schemas/x/telem"
 @ts output "client/ts/src/framer"
 
 WriterCommand enum {
-    Open         = 0
-    Write        = 1
-    Commit       = 2
-    SetAuthority = 3
+    open          = 0
+    write         = 1
+    commit        = 2
+    set_authority = 3
 
     @doc value """
         defines commands controlling the lifecycle of frame write operations in the
@@ -26,15 +26,15 @@ WriterCommand enum {
 }
 
 IteratorCommand enum {
-    Open      = 0
-    Next      = 1
-    Prev      = 2
-    SeekFirst = 3
-    SeekLast  = 4
-    SeekLE    = 5
-    SeekGE    = 6
-    Valid     = 7
-    Error     = 8
+    open       = 0
+    next       = 1
+    prev       = 2
+    seek_first = 3
+    seek_last  = 4
+    seek_le    = 5
+    seek_ge    = 6
+    valid      = 7
+    error      = 8
 
     @doc value """
         defines commands driving an iterator's traversal of a time range. Open
@@ -45,9 +45,9 @@ IteratorCommand enum {
 }
 
 IteratorResponseVariant enum {
-    None = 0
-    Ack  = 1
-    Data = 2
+    none = 0
+    ack  = 1
+    data = 2
 
     @doc value """
         distinguishes iterator response messages: Ack acknowledges a request completion

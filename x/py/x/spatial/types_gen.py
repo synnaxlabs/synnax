@@ -120,9 +120,9 @@ DIMENSION_HEIGHT: Literal["height"] = "height"
 
 Dimension = Literal["width", "height"]
 
-SIGNED_DIMENSION_SIGNEDWIDTH: Literal["signedWidth"] = "signedWidth"
+SIGNED_DIMENSION_SIGNED_WIDTH: Literal["signedWidth"] = "signedWidth"
 
-SIGNED_DIMENSION_SIGNEDHEIGHT: Literal["signedHeight"] = "signedHeight"
+SIGNED_DIMENSION_SIGNED_HEIGHT: Literal["signedHeight"] = "signedHeight"
 
 
 SignedDimension = Literal["signedWidth", "signedHeight"]

@@ -189,7 +189,7 @@ Functions: TypeAlias = list[Function]
 
 
 class Member(BaseModel):
-    """Is a tagged union representing a single child of a Scope. Exactly one of nodeKey
+    """Is a tagged union representing a single child of a Scope. Exactly one of node_key
     or scope is set. The member's lookup key (used as the target of `=> name`
     transitions) is derived from the set variant via Member.key().
 

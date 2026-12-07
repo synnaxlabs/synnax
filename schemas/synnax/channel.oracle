@@ -259,7 +259,7 @@ Status = status.Status<nil> {
     @go output "core/pkg/api/channel"
 }
 
-APIChannel struct {
+Payload struct {
     key         Key = 0 {
         @doc value """
             is the unique identifier for this channel, automatically assigned by Synnax.
@@ -363,12 +363,10 @@ APIChannel struct {
     @go name       "Channel"
     @go output     "core/pkg/api/channel"
     @pb name       "Channel"
-    @py name       "Payload"
     @resource type "channel"
-    @ts name       "Payload"
 }
 
-New struct extends APIChannel {
+New struct extends Payload {
     -status
     -uses
     -built_in
@@ -472,7 +470,7 @@ Where filter Channel {
         branches of one or. A strict retrieve takes no search term, order, cursor, or
         limit.
     """
-    @response type     APIChannel
+    @response type     Payload
 }
 
 PendingDrop struct {

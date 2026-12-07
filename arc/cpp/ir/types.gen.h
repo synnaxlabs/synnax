@@ -446,8 +446,8 @@ struct Edges : private std::vector<Edge> {
 using Members = std::vector<Member>;
 
 /// @brief Member is a tagged union representing a single child of a Scope. Exactly one
-/// of nodeKey or scope is set. The member's lookup key (used as the target of `=> name`
-/// transitions) is derived from the set variant via Member.key().
+/// of node_key or scope is set. The member's lookup key (used as the target of `=>
+/// name` transitions) is derived from the set variant via Member.key().
 struct Member {
     /// @brief node_key is the key of the referenced node in IR.nodes. Null when this
     /// member is a nested scope.

@@ -50,7 +50,7 @@ or generator logic and schemas disagree.
 - **The live file is a generated projection, then an annotation surface.** Sync writes
   each versioned resource's live schema by merging chain resolution (version-owned
   content) with the live file's own annotations (outputs, `@ts`/`@py`/`@cpp` bindings,
-  `@validate`, `@index`, `@pb`, wire-only types like `APIChannel`, and `action`
+  `@validate`, `@index`, `@pb`, wire-only types like `channel.Payload`, and `action`
   declarations — actions are wire mutations, not persisted content, so the analyzer
   rejects them in version files). Edit shapes in version files; edit live-only concerns
   in the live file. A `@validate` that a version file states on a declaration, a field,

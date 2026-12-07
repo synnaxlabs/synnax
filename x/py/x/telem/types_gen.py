@@ -180,17 +180,17 @@ Aggregation = Literal["min_max", "average", "decimate"]
 
 TIMESTAMP_FORMAT_ISO: Literal["ISO"] = "ISO"
 
-TIMESTAMP_FORMAT_ISODATE: Literal["ISODate"] = "ISODate"
+TIMESTAMP_FORMAT_ISO_DATE: Literal["ISODate"] = "ISODate"
 
 TIMESTAMP_FORMAT_TIME: Literal["time"] = "time"
 
-TIMESTAMP_FORMAT_PRECISETIME: Literal["preciseTime"] = "preciseTime"
+TIMESTAMP_FORMAT_PRECISE_TIME: Literal["preciseTime"] = "preciseTime"
 
 TIMESTAMP_FORMAT_DATE: Literal["date"] = "date"
 
-TIMESTAMP_FORMAT_PRECISEDATE: Literal["preciseDate"] = "preciseDate"
+TIMESTAMP_FORMAT_PRECISE_DATE: Literal["preciseDate"] = "preciseDate"
 
-TIMESTAMP_FORMAT_DATETIME: Literal["dateTime"] = "dateTime"
+TIMESTAMP_FORMAT_DATE_TIME: Literal["dateTime"] = "dateTime"
 
 
 TimestampFormat = Literal[
