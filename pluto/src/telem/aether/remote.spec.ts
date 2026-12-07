@@ -21,6 +21,7 @@ import {
   dynamicWindow,
   Rate,
   type Reduction,
+  scale,
   Series,
   sleep,
   staticWindow,
@@ -1204,6 +1205,34 @@ describe("remote", () => {
           .toEqual(samples(0, sample(core.now())));
       },
     );
+
+    // Returns the separate lines that x and y draw: their ops less the bridges that
+    // join them.
+    const linesOf = (x: telem.ChannelData, y: telem.ChannelData): number => {
+      const { data, stretches } = y.value();
+      const ops = line.buildDrawOperations(
+        x.value().data[1],
+        data[1],
+        line.DEFAULT_OVERLAP_THRESHOLD,
+        stretches,
+      );
+      return ops.length - line.bridgeVertices(ops, scale.XY.IDENTITY).length / 4;
+    };
+
+    it("should draw one line across a pause and two across a restart", async () => {
+      const { core, client } = createLive();
+      const key = core.data[0].key;
+      await stream(core, client, key, 20);
+      const [x, y] = createLine(core, client, TimeSpan.seconds(60), false);
+      await expect.poll(() => y.value().data[1].length, POLL).toBeGreaterThan(0);
+      core.pause([key], TimeSpan.seconds(2));
+      core.advance(TimeSpan.seconds(1));
+      await expect.poll(() => y.value().data[1].series.length, POLL).toBe(2);
+      await expect.poll(() => linesOf(x, y), POLL).toBe(1);
+      core.restart();
+      core.advance(TimeSpan.seconds(1));
+      await expect.poll(() => linesOf(x, y), POLL).toBe(2);
+    });
 
     // A paused view stays put while the line moves on, so it soon draws from blocks
     // reduced for history.
