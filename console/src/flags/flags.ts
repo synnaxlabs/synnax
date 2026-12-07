@@ -19,9 +19,6 @@
 // Keep each flag its own `export const`: the bundler folds `FLAGS.typedTCPServers` to
 // a literal, but not a property of an object.
 
-// Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads Sift environments
-// from their typed table. Turns on when the Console switches Sift over.
-export const typedSiftEnvironments = false;
 // Owner: Patrick Dotson. Umbrella: SY-5127. Removed in 0.63. Reads and writes TCP
 // servers in their typed table. Turns on when the Driver reads them.
 export const typedTCPServers = false;

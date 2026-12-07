@@ -18,6 +18,7 @@ import {
   query,
   rack,
   type resource,
+  sift,
   type Synnax as Client,
   task,
 } from "@synnaxlabs/client";
@@ -90,6 +91,7 @@ const TASK_FORM_READS = [
   project.TYPE_RESOURCE_ID,
   group.TYPE_RESOURCE_ID,
   mqtt.broker.TYPE_RESOURCE_ID,
+  sift.environment.TYPE_RESOURCE_ID,
 ];
 
 /**

@@ -19,7 +19,7 @@ import { describeResourceItem, findTreeRow } from "@/platform/tree/testutil";
 describeResourceItem("Sift environment tree item", {
   noun: "environment",
   typeName: "Sift environment",
-  items: Sift.Environment.TREE_ITEMS,
+  items: Sift.TREE_ITEMS,
   resourceID: sift.environment.resourceID,
   createRack,
   create: async (client, rack) => await createEnvironment(client, rack),

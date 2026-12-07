@@ -54,7 +54,7 @@ describe("getIntegration", () => {
     ["mqtt_read", "mqtt"],
     ["ni_analog_read", NI.Device.INTEGRATION_KEY],
     ["opc_read", OPCUA.Device.INTEGRATION_KEY],
-    ["sift_stream", Sift.Device.INTEGRATION],
+    ["sift_stream", Sift.Environment.INTEGRATION],
   ])("should give %s the integration %s that its Driver lists", (type, key) => {
     expect(Task.getIntegration(type)?.prefix).toBe(key);
   });
