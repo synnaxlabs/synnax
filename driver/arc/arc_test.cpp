@@ -1194,6 +1194,7 @@ TEST(ArcStatusVerification, StartStatusHasCorrectVariantAndRunning) {
         << "Should have a success status with running=false after stop";
 }
 
+/// @brief it should answer a stop command with a status that carries its key.
 TEST(ArcStatusVerification, StopCommandStatusCarriesCommandKey) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
 

@@ -482,8 +482,8 @@ export class Client extends query.Retriever<
         ),
     });
     // A reply names its command in details.cmd, and the Driver clears cmd on its next
-    // status, so the reply is matched on arrival. An Arc stop reply carries no cmd, so
-    // a status newer than the command also answers it.
+    // status, so the reply is matched on arrival. An older Driver's Arc stop reply
+    // lacks cmd, so a status newer than the command also answers it.
     statusStore.subscribe((event) => {
       if (event.variant !== "set") return;
       const [type, task] = event.key.split(":");
