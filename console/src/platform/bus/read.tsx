@@ -25,7 +25,8 @@ import { ICD } from "@/platform/icd";
 
 /** The config of a task that reads the ICD entries of one device. */
 export interface ReadConfig extends record.Unknown {
-  device: device.Key;
+  /** The device of the task. A typed device can be absent until the user picks one. */
+  device?: string;
   entries: bus.ReadEntry[];
 }
 
