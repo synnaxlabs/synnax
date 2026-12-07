@@ -51,7 +51,7 @@ const toMode = (prev: opcua.server.Security, mode: Mode): opcua.server.Security 
 };
 
 const ModeField = ({ value, onChange }: Input.Control<opcua.server.Security>) => (
-  <Flex.Box y gap="small">
+  <Flex.Box x justify="between" align="start" grow>
     <Select.Buttons<Mode>
       value={value.mode}
       onChange={(mode: Mode) => onChange(toMode(value, mode))}
