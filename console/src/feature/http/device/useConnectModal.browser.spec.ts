@@ -205,12 +205,12 @@ describe("useConnectModal", () => {
     await renderModalOpener(HTTP.Device.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.change(screen.getByPlaceholderText("www.example.com"), {
+    fireEvent.change(screen.getByLabelText(/^Host/), {
       target: { value: "localhost:8080" },
     });
     clickTab("Health check");
     fireEvent.click(getSwitchInput("Validate body"));
-    await screen.findByPlaceholderText("/status");
+    await screen.findByLabelText(/^JSON pointer/);
     pressSubmit();
     expect(await screen.findByText("JSON pointer is required")).toBeTruthy();
   });
