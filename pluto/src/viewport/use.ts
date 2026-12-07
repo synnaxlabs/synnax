@@ -41,7 +41,10 @@ const MOUSE_BUTTONS: MouseButton[] = ["left", "middle", "right"];
 const LEFT_BUTTON = 0;
 const RIGHT_BUTTON = 2;
 
-/** A key held with a mouse button. Mod is Command on macOS and Control elsewhere. */
+/**
+ * A key held with a mouse button. Mod shows as Command on macOS and Control elsewhere,
+ * but either key holds it on every platform.
+ */
 export type Modifier = "Shift" | "Alt" | "Mod";
 
 /** A press of a mouse button, alone or with one modifier key. */
