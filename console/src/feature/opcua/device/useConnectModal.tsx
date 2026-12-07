@@ -250,7 +250,6 @@ export const Connect = ({
     path.properties.connection.serverCertificate,
     { ctx: form },
   );
-  const serverCertificateTrusted = !primitive.isZero(serverCertificate);
   // An empty client certificate selects the Driver certificate, so a device that names
   // one has chosen it until the user picks again.
   const source =
@@ -386,15 +385,11 @@ export const Connect = ({
                     padHelpText={false}
                     allowNone
                   />
-                  {(serverCertificateOffer != null || !serverCertificateTrusted) && (
-                    <Form.Aligned>
-                      <ServerCertificate
-                        trusted={serverCertificateTrusted}
-                        offer={serverCertificateOffer}
-                        onTrust={handleTrust}
-                      />
-                    </Form.Aligned>
-                  )}
+                  <ServerCertificate
+                    trusted={!primitive.isZero(serverCertificate)}
+                    offer={serverCertificateOffer}
+                    onTrust={handleTrust}
+                  />
                   <ValidationField />
                 </>
               )}

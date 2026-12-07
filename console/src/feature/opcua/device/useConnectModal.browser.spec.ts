@@ -250,6 +250,25 @@ describe("OPCUA.Device.useConnectModal", () => {
     expect(box.bottom).toBeGreaterThan(label.top);
   });
 
+  it("should put the server certificate note under the certificate control", async () => {
+    const { width, height } = server.config.browser.viewport;
+    onTestFinished(async () => await page.viewport(width, height));
+    await page.viewport(1200, 1000);
+    await renderModalOpener(OPCUA.Device.useConnectModal, [{}], { client });
+    fireEvent.click(await screen.findByText("Sign"));
+    const note = (
+      await screen.findByText("No certificate yet. Connect to get one from the server.")
+    ).getBoundingClientRect();
+    const certificate = getInputItem("Server certificate")
+      .querySelector(".lyra-input-label + *")!
+      .getBoundingClientRect();
+    const policy = getInputItem("Policy")
+      .querySelector(".lyra-input-label + *")!
+      .getBoundingClientRect();
+    expect(note.left).toBe(policy.left);
+    expect(note.top).toBeGreaterThanOrEqual(certificate.bottom);
+  });
+
   it("should save a policy other than None with a security mode", async () => {
     const rack = await createRunningRack(client, "opc");
     const scan = await createScanTask(rack);

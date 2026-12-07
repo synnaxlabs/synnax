@@ -59,7 +59,7 @@ const part = (parent: Element, block: string, element: string): Element =>
   parent.querySelector(`.${CSS.BE(block, element)}`)!;
 
 describe("Modal", () => {
-  it("should inset the header and footer by one shared amount", async () => {
+  it("should inset the header and the footer bottom by one shared amount", async () => {
     const modal = await renderModal();
     const header = part(modal, "modal", "header");
     const footer = part(modal, "modal", "footer");
@@ -68,7 +68,14 @@ describe("Modal", () => {
     expect(px(header, "padding-bottom")).toBe(inset);
     expect(px(part(header, "navbar", "content"), "padding-left")).toBe(inset);
     expect(px(footer, "padding-bottom")).toBe(inset);
-    expect(px(part(footer, "navbar", "content"), "padding-right")).toBe(inset);
+  });
+
+  it("should end the footer buttons on the content edge of the body", async () => {
+    const modal = await renderModal();
+    const body = part(modal, "modal", "body");
+    const contentEdge = body.getBoundingClientRect().right - px(body, "padding-right");
+    const save = page.getByRole("button", { name: "Save" }).element();
+    expect(save.getBoundingClientRect().right).toBe(contentEdge);
   });
 
   it("should fit the window and scroll a tall body", async () => {
