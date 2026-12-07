@@ -18,12 +18,6 @@ export const MAKE = v0.MAKE;
 export const INTEGRATION_KEY = "opc";
 export const makeZ = v0.makeZ;
 
-export const NO_SECURITY_MODE = v0.NO_SECURITY_MODE;
-export const SIGN_SECURITY_MODE = v0.SIGN_SECURITY_MODE;
-export const SIGN_AND_ENCRYPT_SECURITY_MODE = v0.SIGN_AND_ENCRYPT_SECURITY_MODE;
-export type SecurityMode = v0.SecurityMode;
-
-export const NO_SECURITY_POLICY = v0.NO_SECURITY_POLICY;
 export const BASIC128_RSA15_SECURITY_POLICY = v0.BASIC128_RSA15_SECURITY_POLICY;
 export const BASIC256_SECURITY_POLICY = v0.BASIC256_SECURITY_POLICY;
 export const BASIC256_SHA256_SECURITY_POLICY = v0.BASIC256_SHA256_SECURITY_POLICY;
@@ -32,8 +26,6 @@ export const AES128_SHA256_RSAOAEP_SECURITY_POLICY =
 export const AES256_SHA256_RSAPSS_SECURITY_POLICY =
   v0.AES256_SHA256_RSAPSS_SECURITY_POLICY;
 export type SecurityPolicy = v0.SecurityPolicy;
-
-export type ConnectionConfig = v2.ConnectionConfig;
 
 export const propertiesZ: z.ZodType<v2.Properties> = v2.propertiesZ
   .or(v1.propertiesZ.transform(v2.propertiesMigration))
