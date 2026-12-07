@@ -240,10 +240,16 @@ lines. Phase 9 checks a `QUERY` with a body in each Tauri webview (WebView2, WKW
 WebKitGTK). Phase 6 adds the error pages: an `errors` content collection with one
 Markdown page per Freighter type, served by `site/docs/src/pages/errors/[type].astro`.
 Each `errors.Provider` (`x/go/errors/encode.go`) gains a `Types` field that lists its
-exported type constants, and `Codec.Types` returns their union. The test walks
-`api.NewErrorCodec().Types()` (`core/pkg/api/errors.go`), the Core's one wiring site,
-and fails when a type has no page. Phases 9 and 10 test that a non-2xx response with an
-HTML or empty body becomes a transport error with its status.
+exported type constants. `Codec.Types` returns their union plus `errors.TypeUnknown`,
+the Codec's fallback (`x/go/errors/encode.go:81`). `TypeRoach` is internal only. The
+router's own failures get types from a `freighter/go/http` provider: `not_found`,
+`method_not_allowed`, and `content_too_large` from Fiber, `unsupported_media_type` and
+`not_acceptable` from `unary_server.go:130`, `134`, and `upgrade_required` from
+`stream_server.go:142`. A Fiber `ErrorHandler` maps each to its type, and
+`api.NewErrorCodec` lists the provider. The test walks `api.NewErrorCodec().Types()`
+(`core/pkg/api/errors.go`), the Core's one wiring site, and fails when a type has no
+page. Phases 9 and 10 test that a non-2xx response with an HTML or empty body becomes a
+transport error with its status.
 
 ## 6 Appendix: route map
 
