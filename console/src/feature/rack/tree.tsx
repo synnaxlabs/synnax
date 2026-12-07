@@ -232,15 +232,11 @@ const TreeItem = Tree.createItem({
       { where: { rack: { eq: Number(id.key) } } },
       Tree.toResource("kafka_cluster"),
     ),
-    ...(FLAGS.typedSiftEnvironments
-      ? [
-          Tree.createSource(
-            client.sift.environments,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("sift_environment"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.sift.environments,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("sift_environment"),
+    ),
     Tree.createSource(
       client.http.servers,
       { where: { rack: { eq: Number(id.key) } } },
