@@ -174,6 +174,11 @@ type gates struct {
 	groups   map[channel.Key]*group
 	// written holds the channels that the session writes.
 	written set.Set[channel.Key]
+	// flight holds the gates that the running write marked.
+	flight *controller.Flight
+	// dropped holds the channels of the running write that lost control while it
+	// waited, and that it no longer sends.
+	dropped channel.Keys
 }
 
 // group is the index of the session and the data channels it indexes.
@@ -197,6 +202,7 @@ func (cs *controls) openGates(
 		byKey:    make(map[channel.Key]*gate, len(channels)),
 		groups:   make(map[channel.Key]*group),
 		written:  set.New[channel.Key](),
+		flight:   controller.NewFlight(),
 	}
 	defer func() {
 		if err != nil {
@@ -264,6 +270,7 @@ func (g *gates) open(
 		Subject:               cfg.ControlSubject,
 		Authority:             cfg.Authorities[i],
 		ErrOnUnauthorizedOpen: cfg.ErrOnUnauthorized,
+		Flight:                g.flight,
 	})
 	if err != nil {
 		g.controls.release(key)
@@ -290,16 +297,71 @@ func (g *gates) lacks(key cesium.ChannelKey) bool {
 	return ok && !gt.Authorized()
 }
 
-// exclude returns fr without the channels that the session lacks control of, and true
-// when it left one out.
+// skipWrite reports whether a write skips key because the session lacks control of it.
+// When the session has control, skipWrite marks the write of key in flight until end.
+// Like lacks, it takes only the read lock of the channel's region.
+func (g *gates) skipWrite(key cesium.ChannelKey) bool {
+	gt, ok := g.byKey[channel.Key(key)]
+	return ok && !gt.Enter()
+}
+
+// exclude returns fr without the channels that the write lacks control of, and true
+// when it left one out. It marks the channels it keeps, as skipWrite does.
 func (g *gates) exclude(fr frame.Frame) (frame.Frame, bool) {
 	var refused channel.Keys
 	for rawI, key := range fr.RawKeys() {
-		if !fr.ShouldExcludeRaw(rawI) && g.lacks(uint32(key)) {
+		if !fr.ShouldExcludeRaw(rawI) && g.skipWrite(uint32(key)) {
 			refused = append(refused, key)
 		}
 	}
 	return fr.ExcludeKeys(refused), len(refused) > 0
+}
+
+// drain waits until the writes that lost control to the running write end. The caller
+// holds no lock. Before each wait, drain drops the channels that the running write
+// lost. When one of them is in unwritten, the keys of the clock that the write calls
+// Cesium for next, drain returns true at once, and the caller reads control of that
+// clock again. drain adds each other dropped channel to dropped.
+func (g *gates) drain(
+	ctx context.Context,
+	unwritten []cesium.ChannelKey,
+) (bool, error) {
+	for {
+		pending := g.flight.Pending()
+		if pending == nil {
+			return false, nil
+		}
+		start := len(g.dropped)
+		g.dropped = g.flight.Drop(g.dropped)
+		kept := slices.DeleteFunc(g.dropped[start:], func(key channel.Key) bool {
+			return slices.Contains(unwritten, uint32(key))
+		})
+		reread := start+len(kept) < len(g.dropped)
+		g.dropped = g.dropped[:start+len(kept)]
+		if reread {
+			return true, nil
+		}
+		select {
+		case <-pending:
+		case <-g.flight.Lost():
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+	}
+}
+
+// discard returns fr without the channels that the running write dropped.
+func (g *gates) discard(fr frame.Frame) frame.Frame {
+	if len(g.dropped) == 0 {
+		return fr
+	}
+	return fr.ExcludeKeys(g.dropped)
+}
+
+// end ends the running write, so that no other write waits for it.
+func (g *gates) end() {
+	g.flight.End()
+	g.dropped = g.dropped[:0]
 }
 
 // setAuthority sets the authority of the session over its channels. Naming a data

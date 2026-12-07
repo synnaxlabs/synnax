@@ -11,6 +11,7 @@ package writer_test
 
 import (
 	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/onsi/gomega"
@@ -61,7 +62,7 @@ var paths = []struct {
 
 func BenchmarkWrite(b *testing.B) {
 	for _, path := range paths {
-		for _, channels := range []int{1, 100} {
+		for _, channels := range []int{1, 100, 500} {
 			for _, samples := range []int{1, 1000} {
 				name := fmt.Sprintf(
 					"%s/channels=%d/samples=%d",
@@ -183,7 +184,7 @@ func storedFrame(keys channel.Keys, ts telem.TimeStamp) frame.Frame {
 // allocations of an op do not move with scheduling.
 func BenchmarkWriteStored(b *testing.B) {
 	for _, contended := range []bool{false, true} {
-		for _, channels := range []int{1, 100} {
+		for _, channels := range []int{1, 100, 500} {
 			name := fmt.Sprintf("channels=%d", channels)
 			if contended {
 				name += "/contended"
@@ -237,5 +238,92 @@ func benchWriteStored(b *testing.B, channels int, contended bool) {
 	}
 	if err := w.Close(); err != nil {
 		b.Fatal(err)
+	}
+}
+
+// BenchmarkTakeover times a takeover of virtual channels, the first write of the new
+// holder, and the return of control. With contended set, the old holder writes in a
+// loop meanwhile, so a takeover can land while its write is in progress, and the new
+// holder's first write then waits for it.
+func BenchmarkTakeover(b *testing.B) {
+	for _, contended := range []bool{false, true} {
+		for _, channels := range []int{1, 100} {
+			name := fmt.Sprintf("channels=%d", channels)
+			if contended {
+				name += "/contended"
+			}
+			b.Run(name, func(b *testing.B) { benchTakeover(b, channels, contended) })
+		}
+	}
+}
+
+func benchTakeover(b *testing.B, channels int, contended bool) {
+	b.Helper()
+	dist, keys := openVirtual(b, 0, channels)
+	open := func(subject string, auth control.Authority) *writer.Writer {
+		return xtestutil.MustSucceed(dist.Framer.OpenWriter(
+			b.Context(),
+			writer.Config{
+				ControlSubject: control.Subject{Key: subject, Name: subject},
+				Keys:           keys,
+				Start:          10 * telem.SecondTS,
+				Authorities:    []control.Authority{auth},
+				Sync:           new(true),
+			},
+		))
+	}
+	newFrame := func() frame.Frame {
+		series := make([]telem.Series, len(keys))
+		for i := range series {
+			series[i] = telem.NewSeries([]int64{int64(i)})
+		}
+		return frame.NewMulti(keys, series)
+	}
+	low, high := open("low", 2), open("high", 1)
+	var (
+		done = make(chan struct{})
+		wg   sync.WaitGroup
+	)
+	if contended {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-done:
+					return
+				default:
+				}
+				if _, err := low.Write(newFrame()); err != nil {
+					b.Error(err)
+					return
+				}
+			}
+		}()
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		if err := high.SetAuthority(writer.Config{
+			Authorities: []control.Authority{3},
+		}); err != nil {
+			b.Fatal(err)
+		}
+		if authorized, err := high.Write(newFrame()); err != nil || !authorized {
+			b.Fatalf("write failed: authorized=%v, err=%v", authorized, err)
+		}
+		if err := high.SetAuthority(writer.Config{
+			Authorities: []control.Authority{1},
+		}); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.StopTimer()
+	close(done)
+	wg.Wait()
+	for _, w := range []*writer.Writer{low, high} {
+		if err := w.Close(); err != nil {
+			b.Fatal(err)
+		}
 	}
 }

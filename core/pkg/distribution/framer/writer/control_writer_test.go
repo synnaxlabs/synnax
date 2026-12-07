@@ -1425,8 +1425,8 @@ var _ = Describe("Calls while control moves", func() {
 	)
 
 	It(
-		"Should keep each sample of a write in progress at its index sample when the "+
-			"next holder writes during it",
+		"Should hold the next holder's write until a write in progress ends, and keep "+
+			"each sample at its index sample",
 		func(ctx SpecContext) {
 			lowFS := newWriteHoldFS(dirOf(d1))
 			DeferCleanup(lowFS.free)
@@ -1436,7 +1436,7 @@ var _ = Describe("Calls while control moves", func() {
 					entered: make(chan struct{}),
 					release: make(chan struct{}),
 				},
-				dirs: []string{dirOf(d2)},
+				dirs: []string{dirOf(idx)},
 			}
 			DeferCleanup(highFS.free)
 			db := mustOpenDBOnFS(ctx, highFS)
@@ -1466,10 +1466,11 @@ var _ = Describe("Calls while control moves", func() {
 					},
 				)))
 			}()
-			Eventually(highFS.entered).Should(BeClosed())
-			highFS.free()
+			Consistently(highFS.entered).ShouldNot(BeClosed())
 			lowFS.free()
 			Eventually(lowWritten).Should(Receive())
+			Eventually(highFS.entered).Should(BeClosed())
+			highFS.free()
 			Eventually(highWritten).Should(Receive())
 			MustSucceed(high.Commit(ctx))
 			expectPaired(ctx, db, d1)

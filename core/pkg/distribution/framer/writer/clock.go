@@ -38,6 +38,8 @@ import (
 // Lock order: mu, then a Cesium claim, then a gate region. The skip predicate of a
 // session never takes mu, and no path takes mu while it holds a claim or a region lock.
 // An open and an end of domain also take controls.mu, and then a controller, under mu.
+// A write waits for the writes that lost control to it only while it holds none of
+// these locks.
 type clockEntry struct {
 	mu    sync.RWMutex
 	clock cesium.ChannelKey
@@ -251,14 +253,38 @@ func (c *clockWriter) lackedAtRead(key cesium.ChannelKey) bool {
 	return slices.Contains(c.lacked, key)
 }
 
+// readWrite reads control for a write of the clock, as readControl does. An own writer
+// that follows an entry then waits with drain, with no lock held, and reads the whole
+// clock again when drain dropped one of its channels.
+func (c *clockWriter) readWrite(
+	ctx context.Context,
+	skip func(cesium.ChannelKey) bool,
+	drain func(context.Context, []cesium.ChannelKey) (bool, error),
+) (func(cesium.ChannelKey) bool, error) {
+	for {
+		read := c.readControl(skip)
+		if c.skipLacked == nil {
+			return read, nil
+		}
+		again, err := drain(ctx, c.member.keys)
+		if err != nil || !again {
+			return read, err
+		}
+	}
+}
+
 // Write writes fr through the writer of the clock, and leaves out the keys of the clock
-// when the session does not hold it.
+// when the session does not hold it. It reads control and waits as readWrite does.
 func (c *clockWriter) Write(
 	ctx context.Context,
 	fr cesium.Frame,
 	skip func(cesium.ChannelKey) bool,
+	drain func(context.Context, []cesium.ChannelKey) (bool, error),
 ) (cesium.Frame, bool, error) {
-	skip = c.readControl(skip)
+	skip, err := c.readWrite(ctx, skip, drain)
+	if err != nil {
+		return fr, false, err
+	}
 	c.lock()
 	defer c.unlock()
 	w, err := c.held()

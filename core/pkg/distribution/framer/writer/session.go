@@ -194,6 +194,7 @@ func (s *session) write(
 	ctx context.Context,
 	fr frame.Frame,
 ) (authorized bool, err error) {
+	defer s.gates.end()
 	fr, leased := s.split(fr)
 	leased, leasedRefused := s.gates.exclude(leased)
 	st := fr.ToStorage()
@@ -206,7 +207,8 @@ func (s *session) write(
 	// commit session, an own writer commits in its write, and a shared one here.
 	for _, w := range s.ws {
 		var clockRefused bool
-		if st, clockRefused, err = w.Write(ctx, st, s.lacks); err != nil {
+		st, clockRefused, err = w.Write(ctx, st, s.gates.skipWrite, s.gates.drain)
+		if err != nil {
 			return false, s.fail(err)
 		}
 		if s.autoCommit && w.shares {
@@ -223,7 +225,12 @@ func (s *session) write(
 			return false, err
 		}
 	}
-	refused = refused || leasedRefused
+	// The writes that lost control to this one send first. A shared writer and the
+	// leased virtual channels wait here, and an own writer waited before its call.
+	if _, err = s.gates.drain(ctx, nil); err != nil {
+		return false, err
+	}
+	refused = refused || leasedRefused || len(s.gates.dropped) > 0
 	s.writeRefused = s.writeRefused || refused
 	return !refused, s.relay(ctx, st, leased)
 }
@@ -327,6 +334,7 @@ func (s *session) relay(
 			fr = fr.Append(key, series)
 		}
 	}
+	fr = s.gates.discard(fr)
 	return sendWrite(ctx, s.writes, s.relayStopped, relay.Response{
 		Frame: fr,
 		Group: s.group,

@@ -102,17 +102,35 @@ func openTestDB(
 	extra ...cesium.Option,
 ) *testDB {
 	GinkgoHelper()
+	return openTestDBOn(ctx, fsys, pointerLog, ins, newTestRelay(10_000), extra...)
+}
+
+// mustOpenRelayDB opens a test DB in memory whose writes go into a stream of buffer
+// frames through r, which a spec can hook and stop.
+func mustOpenRelayDB(ctx context.Context, pointerLog bool, r *testRelay) *testDB {
+	GinkgoHelper()
+	return openTestDBOn(ctx, fs.NewMem(), pointerLog, alamos.Instrumentation{}, r)
+}
+
+func openTestDBOn(
+	ctx context.Context,
+	fsys fs.FS,
+	pointerLog bool,
+	ins alamos.Instrumentation,
+	r *testRelay,
+	extra ...cesium.Option,
+) *testDB {
+	GinkgoHelper()
 	opts := append([]cesium.Option{cesium.WithFS(fsys)}, extra...)
 	if pointerLog {
 		opts = append(opts, cesium.WithPointerLog())
 	}
 	db := DeferClose(MustSucceed(cesium.Open(ctx, "", opts...)))
 	StartRun(db.Run)
-	writes := confluence.NewStream[relay.Response](10_000)
 	svc := MustSucceed(writer.NewService(writer.ServiceConfig{
 		TS:                db,
-		Writes:            writes,
-		RelayStopped:      make(chan struct{}),
+		Writes:            r,
+		RelayStopped:      r.stopped,
 		Clock:             xtime.Real,
 		PointerLogEnabled: new(pointerLog),
 		Instrumentation:   ins,
@@ -120,11 +138,43 @@ func openTestDB(
 	tdb := &testDB{
 		DB:      db,
 		svc:     svc,
-		writes:  writes,
+		writes:  r.Stream,
 		virtual: make(map[channel.Key]channel.Channel),
 	}
 	svc.SetChannelResolver(tdb)
 	return tdb
+}
+
+// testRelay is the writes inlet of a test DB. Once armed, it runs a hook in the next
+// send of a writer, before the frame goes into its stream. Closing stopped stops it as
+// a relay that stops.
+type testRelay struct {
+	*confluence.Stream[relay.Response]
+	stopped chan struct{}
+	hook    func()
+	armed   atomic.Bool
+}
+
+// newTestRelay returns a relay into a stream of buffer frames.
+func newTestRelay(buffer int) *testRelay {
+	return &testRelay{
+		Stream:  confluence.NewStream[relay.Response](buffer),
+		stopped: make(chan struct{}),
+	}
+}
+
+// Inlet implements confluence.Inlet.
+func (r *testRelay) Inlet() chan<- relay.Response {
+	if r.armed.CompareAndSwap(true, false) {
+		r.hook()
+	}
+	return r.Stream.Inlet()
+}
+
+// onSend runs hook in the next send of a writer, before the frame goes into the stream.
+func (r *testRelay) onSend(hook func()) {
+	r.hook = hook
+	r.armed.Store(true)
 }
 
 // CreateChannel creates the stored channels of chs in Cesium and keeps the records of

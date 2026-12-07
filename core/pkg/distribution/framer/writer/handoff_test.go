@@ -1,0 +1,354 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package writer_test
+
+import (
+	"context"
+	"strconv"
+	"sync"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/relay"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// layout is the channels that a spec writes, and how the Core stores them.
+type layout struct {
+	// pointerLog is true for a DB on the pointer log.
+	pointerLog bool
+	// virtual is true for a leased virtual channel, and false for a stored channel and
+	// its index.
+	virtual bool
+	// shared is true for stored channels that writers of equal authority share.
+	shared bool
+}
+
+var _ = Describe("Writes across a handoff", func() {
+	var idx, data cesium.ChannelKey
+	BeforeEach(func() {
+		idx, data = GenerateChannelKey(), GenerateChannelKey()
+	})
+	createChannels := func(ctx SpecContext, db *testDB, l layout) channel.Keys {
+		GinkgoHelper()
+		if l.virtual {
+			Expect(db.CreateChannel(ctx, virtualChannel(data))).To(Succeed())
+			return channel.Keys{channel.Key(data)}
+		}
+		var concurrency cesium.Concurrency
+		if l.shared {
+			concurrency = cesium.Concurrency(control.ConcurrencyShared)
+		}
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{
+				Key:         idx,
+				IsIndex:     true,
+				DataType:    telem.TimestampT,
+				Concurrency: concurrency,
+			},
+			cesium.Channel{
+				Key:         data,
+				Index:       idx,
+				DataType:    telem.Int64T,
+				Concurrency: concurrency,
+			},
+		)).To(Succeed())
+		return channel.Keys{channel.Key(idx), channel.Key(data)}
+	}
+	// open opens a writer of name on keys in ctx, which bounds the writer's life.
+	open := func(
+		ctx context.Context,
+		db *testDB,
+		name string,
+		auth control.Authority,
+		keys channel.Keys,
+	) (*writer.Writer, error) {
+		return db.svc.Open(ctx, writer.Config{
+			ControlSubject:   control.Subject{Key: name, Name: name},
+			Keys:             keys,
+			Start:            10 * telem.SecondTS,
+			Authorities:      []control.Authority{auth},
+			EnableAutoCommit: new(false),
+			Sync:             new(true),
+		})
+	}
+	// frameOf returns a frame of keys that writes value to the data channel at second s
+	// of the index.
+	frameOf := func(keys channel.Keys, s telem.TimeStamp, value int64) frame.Frame {
+		if len(keys) == 1 {
+			return frame.NewMulti(keys, []telem.Series{telem.NewSeriesV(value)})
+		}
+		return frame.NewMulti(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(s),
+			telem.NewSeriesV(value),
+		})
+	}
+	// written returns the value that res writes to the data channel.
+	written := func(res relay.Response) int64 {
+		GinkgoHelper()
+		series := res.Frame.Get(channel.Key(data)).Series
+		Expect(series).To(HaveLen(1))
+		return series[0].Unmarshal[int64]()[0]
+	}
+	// write writes fr through w in the background, and returns where the result goes.
+	write := func(w *writer.Writer, fr frame.Frame) chan bool {
+		authorized := make(chan bool, 1)
+		go func() {
+			defer GinkgoRecover()
+			authorized <- MustSucceed(w.Write(fr))
+		}()
+		return authorized
+	}
+	// holdSend holds the next send of a writer into r until the spec releases it or
+	// ends. It returns a channel that closes once the send is held, and the release.
+	holdSend := func(ctx SpecContext, r *testRelay) (held chan struct{}, release func()) {
+		held = make(chan struct{})
+		released := make(chan struct{})
+		r.onSend(func() {
+			close(held)
+			select {
+			case <-released:
+			case <-ctx.Done():
+			}
+		})
+		return held, sync.OnceFunc(func() { close(released) })
+	}
+
+	DescribeTable(
+		"Should open a takeover while the old holder's frame waits to stream, and "+
+			"stream that frame first",
+		func(ctx SpecContext, l layout) {
+			r := newTestRelay(10)
+			db := mustOpenRelayDB(ctx, l.pointerLog, r)
+			keys := createChannels(ctx, db, l)
+			low := DeferClose(MustSucceed(open(ctx, db, "low", 1, keys)))
+			held, release := holdSend(ctx, r)
+			lowWrites := write(low, frameOf(keys, 10, 1))
+			Eventually(held).Should(BeClosed())
+			opened := make(chan *writer.Writer, 1)
+			go func() {
+				defer GinkgoRecover()
+				opened <- MustSucceed(open(ctx, db, "high", 2, keys))
+			}()
+			var high *writer.Writer
+			Eventually(opened).Should(Receive(&high))
+			DeferClose(high)
+			highWrites := write(high, frameOf(keys, 11, 2))
+			Consistently(highWrites).ShouldNot(Receive())
+			release()
+			Eventually(lowWrites).Should(Receive(BeTrue()))
+			Eventually(highWrites).Should(Receive(BeTrue()))
+			var first, second relay.Response
+			Eventually(r.Outlet()).Should(Receive(&first))
+			Eventually(r.Outlet()).Should(Receive(&second))
+			Expect([]int64{written(first), written(second)}).To(Equal([]int64{1, 2}))
+		},
+		Entry("on a leased virtual channel", layout{virtual: true}),
+		Entry("on a stored channel on the old layout", layout{}),
+		Entry("on a stored channel on the pointer log", layout{pointerLog: true}),
+	)
+
+	cancelWriter := func(_ *testRelay, cancel context.CancelFunc) { cancel() }
+	stopRelay := func(r *testRelay, _ context.CancelFunc) { close(r.stopped) }
+	expectClosed := func(w *writer.Writer, fr frame.Frame) {
+		GinkgoHelper()
+		Expect(w.Write(fr)).Error().To(MatchError(writer.ErrClosed))
+	}
+	expectUnsent := func(w *writer.Writer, fr frame.Frame) {
+		GinkgoHelper()
+		Expect(w.Write(fr)).To(BeTrue())
+	}
+	DescribeTable(
+		"Should not hold the next holder after a write that ended in its send",
+		func(
+			ctx SpecContext,
+			l layout,
+			end func(r *testRelay, cancel context.CancelFunc),
+			check func(w *writer.Writer, fr frame.Frame),
+		) {
+			// The relay holds one frame that no one reads, so the next send waits.
+			r := newTestRelay(1)
+			r.Inlet() <- relay.Response{}
+			db := mustOpenRelayDB(ctx, false, r)
+			keys := createChannels(ctx, db, l)
+			lowCtx, cancel := context.WithCancel(ctx)
+			DeferCleanup(cancel)
+			low := MustSucceed(open(lowCtx, db, "low", 1, keys))
+			sending := make(chan struct{})
+			r.onSend(func() { close(sending) })
+			lowEnded := make(chan struct{})
+			go func() {
+				defer GinkgoRecover()
+				defer close(lowEnded)
+				check(low, frameOf(keys, 10, 1))
+			}()
+			Eventually(sending).Should(BeClosed())
+			high := DeferClose(MustSucceed(open(ctx, db, "high", 2, keys)))
+			end(r, cancel)
+			Eventually(lowEnded).Should(BeClosed())
+			Expect(low.Close()).To(Succeed())
+			Eventually(r.Outlet()).Should(Receive())
+			Eventually(write(high, frameOf(keys, 11, 2))).Should(Receive(BeTrue()))
+		},
+		Entry(
+			"when the writer's context ends, on a stored channel",
+			layout{},
+			cancelWriter,
+			expectClosed,
+		),
+		Entry(
+			"when the writer's context ends, on a leased virtual channel",
+			layout{virtual: true},
+			cancelWriter,
+			expectClosed,
+		),
+		Entry(
+			"when the relay stops, on a stored channel",
+			layout{},
+			stopRelay,
+			expectUnsent,
+		),
+		Entry(
+			"when the relay stops, on a leased virtual channel",
+			layout{virtual: true},
+			stopRelay,
+			expectUnsent,
+		),
+	)
+
+	DescribeTable(
+		"Should not hold the next holder after a write that failed after its read",
+		func(
+			ctx SpecContext,
+			fail func(ctx SpecContext, db *testDB, low *writer.Writer, keys channel.Keys),
+		) {
+			db := mustOpenRelayDB(ctx, false, newTestRelay(10))
+			keys := createChannels(ctx, db, layout{})
+			low := MustSucceed(open(ctx, db, "low", 1, keys))
+			fail(ctx, db, low, keys)
+			high := DeferClose(MustSucceed(open(ctx, db, "high", 3, keys)))
+			Eventually(write(high, frameOf(keys, 11, 3))).Should(Receive(BeTrue()))
+		},
+		Entry(
+			"when Cesium refuses the frame",
+			func(_ SpecContext, _ *testDB, low *writer.Writer, keys channel.Keys) {
+				fr := frame.NewMulti(keys, []telem.Series{
+					telem.NewSeriesSecondsTSV(12, 11),
+					telem.NewSeriesV[int64](1, 2),
+				})
+				DeferCleanup(func() {
+					Expect(low.Close()).To(MatchError(validate.ErrValidation))
+				})
+				Expect(low.Write(fr)).Error().To(MatchError(validate.ErrValidation))
+			},
+		),
+		Entry(
+			"when the writer lacks control of a channel of the frame",
+			func(ctx SpecContext, db *testDB, low *writer.Writer, keys channel.Keys) {
+				DeferClose(low)
+				DeferClose(MustSucceed(open(ctx, db, "holder", 2, keys[1:])))
+				Expect(low.Write(frameOf(keys, 10, 1))).To(BeFalse())
+			},
+		),
+	)
+
+	DescribeTable(
+		"Should not hold a write for the write in progress of an equal writer",
+		func(ctx SpecContext, l layout) {
+			r := newTestRelay(10)
+			db := mustOpenRelayDB(ctx, false, r)
+			keys := createChannels(ctx, db, l)
+			first := DeferClose(MustSucceed(open(ctx, db, "first", 1, keys)))
+			second := DeferClose(MustSucceed(open(ctx, db, "second", 1, keys)))
+			held, release := holdSend(ctx, r)
+			firstWrites := write(first, frameOf(keys, 10, 1))
+			Eventually(held).Should(BeClosed())
+			Eventually(write(second, frameOf(keys, 11, 2))).Should(Receive(BeTrue()))
+			release()
+			Eventually(firstWrites).Should(Receive(BeTrue()))
+		},
+		Entry("on a leased virtual channel", layout{virtual: true}),
+		Entry("on a shared stored channel", layout{shared: true}),
+	)
+
+	It(
+		"Should finish two writes that each lost a channel that the other then reads",
+		func(ctx SpecContext) {
+			v, xIdx, xData := GenerateChannelKey(), GenerateChannelKey(), GenerateChannelKey()
+			fs := newWriteHoldFS(strconv.Itoa(int(xData)))
+			DeferCleanup(fs.free)
+			db := mustOpenDBOnFS(ctx, fs)
+			shared := cesium.Concurrency(control.ConcurrencyShared)
+			Expect(db.CreateChannel(
+				ctx,
+				virtualChannel(v),
+				cesium.Channel{Key: xIdx, IsIndex: true, DataType: telem.TimestampT},
+				cesium.Channel{Key: xData, Index: xIdx, DataType: telem.Int64T},
+				cesium.Channel{
+					Key:         idx,
+					IsIndex:     true,
+					DataType:    telem.TimestampT,
+					Concurrency: shared,
+				},
+				cesium.Channel{
+					Key:         data,
+					Index:       idx,
+					DataType:    telem.Int64T,
+					Concurrency: shared,
+				},
+			)).To(Succeed())
+			y := channel.Keys{channel.Key(idx), channel.Key(data)}
+			firstKeys := append(
+				channel.Keys{channel.Key(v), channel.Key(xIdx), channel.Key(xData)},
+				y...,
+			)
+			secondKeys := append(channel.Keys{channel.Key(v)}, y...)
+			first := DeferClose(MustSucceed(open(ctx, db, "first", 1, firstKeys)))
+			second := DeferClose(MustSucceed(open(ctx, db, "second", 1, secondKeys)))
+			fs.armed.Store(true)
+			firstWrites := write(first, frame.NewMulti(firstKeys, []telem.Series{
+				telem.NewSeriesV[int64](1),
+				telem.NewSeriesSecondsTSV(20),
+				telem.NewSeriesV[int64](1),
+				telem.NewSeriesSecondsTSV(21),
+				telem.NewSeriesV[int64](1),
+			}))
+			// Cesium holds the first write while its sample of v is in flight.
+			Eventually(fs.entered).Should(BeClosed())
+			takeover := func(name string, keys channel.Keys) {
+				GinkgoHelper()
+				Expect(MustSucceed(open(ctx, db, name, 2, keys)).Close()).To(Succeed())
+			}
+			// v changes hands and comes back, so the second write waits for the first.
+			takeover("v", channel.Keys{channel.Key(v)})
+			secondWrites := write(second, frame.NewMulti(secondKeys, []telem.Series{
+				telem.NewSeriesV[int64](2),
+				telem.NewSeriesSecondsTSV(22),
+				telem.NewSeriesV[int64](2),
+			}))
+			Consistently(secondWrites).ShouldNot(Receive())
+			// The second write then loses y in flight, and the first reads y next.
+			takeover("y", y)
+			fs.free()
+			// Whether each write keeps all its channels depends on when it reads
+			// control against the takeovers, so only the end of both writes is fixed.
+			Eventually(firstWrites).Should(Receive())
+			Eventually(secondWrites).Should(Receive())
+		},
+	)
+})
