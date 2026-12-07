@@ -48,6 +48,7 @@ jobs:
       agent: ${{ vars.AGENT_DEFAULT || 'claude' }}
       output: report
       progress: progress-nightly-${{ inputs.theme }}
+      transcript: transcript-nightly-${{ inputs.theme }}
       setup: .github/agents/setup.sh
       timeout-minutes: 180
       # The rules stop work with 20 minutes left, so a session that ends sooner stopped

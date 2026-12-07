@@ -48,8 +48,7 @@ var _ = Describe("Codec", func() {
 				Virtual:     true,
 				Concurrency: control.Concurrency(0),
 				Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
-				Rewires:     []v2.Rewire{{From: v2.Key(12), At: telem.TimeStamp(13)}},
-				Description: "test_13",
+				Description: "test_10",
 			}),
 			Entry("zero values", v2.Channel{
 				Name:        "",
@@ -61,21 +60,7 @@ var _ = Describe("Codec", func() {
 				Virtual:     false,
 				Concurrency: control.Concurrency(0),
 				Group:       nil,
-				Rewires:     []v2.Rewire{},
 				Description: "",
-			}),
-			Entry("empty collections", v2.Channel{
-				Name:        "test_1",
-				Leaseholder: node.Key(3),
-				DataType:    telem.DataType("test_3"),
-				IsIndex:     false,
-				LocalKey:    v2.LocalKey(6),
-				LocalIndex:  v2.LocalKey(7),
-				Virtual:     true,
-				Concurrency: control.Concurrency(0),
-				Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
-				Rewires:     []v2.Rewire{},
-				Description: "test_11",
 			}),
 		)
 	})
@@ -101,21 +86,6 @@ var _ = Describe("Codec", func() {
 			}),
 		)
 	})
-	Describe("Rewire", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v2.Rewire) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v2.Rewire
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", v2.Rewire{From: v2.Key(2), At: telem.TimeStamp(3)}),
-			Entry("zero values", v2.Rewire{From: v2.Key(0), At: telem.TimeStamp(0)}),
-		)
-	})
 	Describe("Tombstone", func() {
 		DescribeTable("should round-trip encode and decode",
 			func(original v2.Tombstone) {
@@ -128,22 +98,14 @@ var _ = Describe("Codec", func() {
 				Expect(decoded).To(Equal(original))
 			},
 			Entry("fully populated", v2.Tombstone{
-				Key:     v2.Key(2),
-				Name:    "test_2",
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
-				Rewires: []v2.Rewire{{From: v2.Key(6), At: telem.TimeStamp(7)}},
+				Key:   v2.Key(2),
+				Name:  "test_2",
+				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 			}),
 			Entry("zero values", v2.Tombstone{
-				Key:     v2.Key(0),
-				Name:    "",
-				Group:   nil,
-				Rewires: []v2.Rewire{},
-			}),
-			Entry("empty collections", v2.Tombstone{
-				Key:     v2.Key(2),
-				Name:    "test_2",
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
-				Rewires: []v2.Rewire{},
+				Key:   v2.Key(0),
+				Name:  "",
+				Group: nil,
 			}),
 		)
 	})
@@ -160,8 +122,7 @@ func BenchmarkEncodeDecodeChannel(b *testing.B) {
 		Virtual:     true,
 		Concurrency: control.Concurrency(0),
 		Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
-		Rewires:     []v2.Rewire{{From: v2.Key(12), At: telem.TimeStamp(13)}},
-		Description: "test_13",
+		Description: "test_10",
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -198,29 +159,11 @@ func BenchmarkEncodeDecodePendingDrop(b *testing.B) {
 	}
 }
 
-func BenchmarkEncodeDecodeRewire(b *testing.B) {
-	seed := v2.Rewire{From: v2.Key(2), At: telem.TimeStamp(3)}
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v2.Rewire
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
 func BenchmarkEncodeDecodeTombstone(b *testing.B) {
 	seed := v2.Tombstone{
-		Key:     v2.Key(2),
-		Name:    "test_2",
-		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
-		Rewires: []v2.Rewire{{From: v2.Key(6), At: telem.TimeStamp(7)}},
+		Key:   v2.Key(2),
+		Name:  "test_2",
+		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -249,8 +192,7 @@ func FuzzDecodeChannel(f *testing.F) {
 			Virtual:     true,
 			Concurrency: control.Concurrency(0),
 			Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
-			Rewires:     []v2.Rewire{{From: v2.Key(12), At: telem.TimeStamp(13)}},
-			Description: "test_13",
+			Description: "test_10",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -269,28 +211,7 @@ func FuzzDecodeChannel(f *testing.F) {
 			Virtual:     false,
 			Concurrency: control.Concurrency(0),
 			Group:       nil,
-			Rewires:     []v2.Rewire{},
 			Description: "",
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v2.Channel{
-			Name:        "test_1",
-			Leaseholder: node.Key(3),
-			DataType:    telem.DataType("test_3"),
-			IsIndex:     false,
-			LocalKey:    v2.LocalKey(6),
-			LocalIndex:  v2.LocalKey(7),
-			Virtual:     true,
-			Concurrency: control.Concurrency(0),
-			Group:       new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567809"))),
-			Rewires:     []v2.Rewire{},
-			Description: "test_11",
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -373,52 +294,12 @@ func FuzzDecodePendingDrop(f *testing.F) {
 	})
 }
 
-func FuzzDecodeRewire(f *testing.F) {
-	{
-		seed := v2.Rewire{From: v2.Key(2), At: telem.TimeStamp(3)}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v2.Rewire{From: v2.Key(0), At: telem.TimeStamp(0)}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v2.Rewire
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v2.Rewire
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
 func FuzzDecodeTombstone(f *testing.F) {
 	{
 		seed := v2.Tombstone{
-			Key:     v2.Key(2),
-			Name:    "test_2",
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
-			Rewires: []v2.Rewire{{From: v2.Key(6), At: telem.TimeStamp(7)}},
+			Key:   v2.Key(2),
+			Name:  "test_2",
+			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -428,23 +309,9 @@ func FuzzDecodeTombstone(f *testing.F) {
 	}
 	{
 		seed := v2.Tombstone{
-			Key:     v2.Key(0),
-			Name:    "",
-			Group:   nil,
-			Rewires: []v2.Rewire{},
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v2.Tombstone{
-			Key:     v2.Key(2),
-			Name:    "test_2",
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"))),
-			Rewires: []v2.Rewire{},
+			Key:   v2.Key(0),
+			Name:  "",
+			Group: nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

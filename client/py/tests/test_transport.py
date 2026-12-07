@@ -227,6 +227,19 @@ class TestTLS:
         """Should trust a Core certificate that ca_cert signs."""
         await _connect(tls_endpoints, ca_cert)
 
+    async def test_hybrid_key_exchange(
+        self,
+        tls_endpoints: tuple[URL, URL],
+        server_ctx: ssl.SSLContext,
+        ca_cert: str,
+    ) -> None:
+        """Should negotiate X25519MLKEM768 with a Core that offers only that group."""
+        if sys.version_info >= (3, 15):
+            server_ctx.set_groups("X25519MLKEM768")
+            await _connect(tls_endpoints, ca_cert)
+        else:
+            pytest.skip("A server can limit its key exchange groups from Python 3.15")
+
     async def test_untrusted(self, tls_endpoints: tuple[URL, URL]) -> None:
         """Should reject a Core certificate that the system store does not trust."""
         http_url, ws_url = tls_endpoints

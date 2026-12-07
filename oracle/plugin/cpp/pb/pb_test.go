@@ -1365,6 +1365,29 @@ var _ = Describe("C++ PB Plugin", func() {
 				ExpectContent(resp, "proto.gen.h").
 					ToContain("payload")
 			})
+
+			It(
+				"Should translate each item of a bytes array with its data and size",
+				func() {
+					source := `
+					@cpp output "client/cpp/types"
+					@pb output "core/pkg/service/types/pb"
+
+					Batch struct {
+						payloads bytes[]
+						backups  bytes[]?
+					}
+				`
+					resp := MustGenerate(source, "types", loader, pbPlugin)
+
+					ExpectContent(resp, "proto.gen.h").
+						ToContain("pb.add_payloads(item.data(), item.size());").
+						ToContain("cpp.payloads.emplace_back(item.begin(), item.end());").
+						ToContain("wrapper->add_values(item.data(), item.size());").
+						ToContain("cpp.backups->emplace_back(item.begin(), item.end());").
+						ToNotContain("pb.add_payloads(item)")
+				},
+			)
 		})
 
 		Context("optional uuid field", func() {

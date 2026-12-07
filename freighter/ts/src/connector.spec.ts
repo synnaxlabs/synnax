@@ -250,6 +250,63 @@ describe("trustCA", () => {
     });
   });
 
+  describe("with a server that offers only X25519MLKEM768", () => {
+    let hybrid: Server;
+    let hybridWSS: WebSocketServer;
+    let hybridEndpoint: url.URL;
+
+    beforeAll(async () => {
+      hybrid = createServer(
+        {
+          key: readFileSync(join(dir, "server.key")),
+          cert: readFileSync(join(dir, "server.crt")),
+          ecdhCurve: "X25519MLKEM768",
+        },
+        (req, res) => {
+          res.setHeader("Content-Type", "application/json");
+          req.pipe(res);
+        },
+      );
+      hybridWSS = new WebSocketServer({ server: hybrid });
+      hybridWSS.on("connection", (ws) => {
+        ws.send(Buffer.from(JSON.stringify({ type: "open" })));
+      });
+      await new Promise<void>((resolve) => hybrid.listen(0, "127.0.0.1", resolve));
+      const address = hybrid.address();
+      if (address == null || typeof address === "string")
+        throw new Error("the server has no TCP address");
+      hybridEndpoint = new url.URL({ host: "127.0.0.1", port: address.port });
+    });
+
+    afterAll(async () => {
+      hybridWSS.clients.forEach((ws) => ws.terminate());
+      hybrid.closeAllConnections();
+      await new Promise((resolve) => hybrid.close(resolve));
+    });
+
+    it("should negotiate the hybrid group for a request", async () => {
+      const client = new HTTPClient({
+        endpoint: hybridEndpoint,
+        codec: binary.JSON_CODEC,
+        secure: true,
+        connector: trustCA(ca),
+      });
+      const res = await client.send("/", { message: "hi" }, messageZ, messageZ);
+      expect(res).toEqual({ message: "hi" });
+    });
+
+    it("should negotiate the hybrid group for a stream", async () => {
+      const client = new WebSocketClient({
+        endpoint: hybridEndpoint,
+        codec: binary.JSON_CODEC,
+        secure: true,
+        connector: trustCA(ca),
+      });
+      const stream = await client.stream("/", messageZ, messageZ);
+      stream.closeSend();
+    });
+  });
+
   describe("in runtimes without a CA option for WebSockets", () => {
     afterEach(() => {
       vi.unstubAllGlobals();

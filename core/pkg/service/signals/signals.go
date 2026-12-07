@@ -45,9 +45,6 @@ type Provider struct {
 	// pipe as a margin. A stream that lags within its buffers finds each check, and a
 	// stream that lags more misses the samples whose checks are gone.
 	checkCommits int
-	// references is the reference change channel and its changes, zero until
-	// PublishReferenceChanges runs.
-	references ReferenceChanges
 	// started is true once Run starts.
 	started atomic.Bool
 	// ready closes when Run has opened its writer, or has returned.
