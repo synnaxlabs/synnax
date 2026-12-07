@@ -1399,15 +1399,27 @@ export const timeSpanZ = TimeSpan.z;
 export const rateZ = Rate.z;
 export const timeRangeBoundedZ = TimeRange.boundedZ;
 
-/** @deprecated Use `Timestamp`. The next minor release removes it. */
+/**
+ * @deprecated Use `Timestamp`. The next minor release removes it.
+ * @alias
+ */
 export const TimeStamp = Timestamp;
-/** @deprecated Use `Timestamp`. The next minor release removes it. */
+/**
+ * @deprecated Use `Timestamp`. The next minor release removes it.
+ * @alias
+ */
 export type TimeStamp = Timestamp;
 /** @deprecated Use `CrudeTimestamp`. The next minor release removes it. */
 export type CrudeTimeStamp = CrudeTimestamp;
 /** @deprecated Use `StringTimestamp`. The next minor release removes it. */
 export type StringTimeStamp = StringTimestamp;
-/** @deprecated Use `stringTimestampZ`. The next minor release removes it. */
+/**
+ * @deprecated Use `stringTimestampZ`. The next minor release removes it.
+ * @alias
+ */
 export const stringTimeStampZ = stringTimestampZ;
-/** @deprecated Use `timestampZ`. The next minor release removes it. */
+/**
+ * @deprecated Use `timestampZ`. The next minor release removes it.
+ * @alias
+ */
 export const timeStampZ = timestampZ;
