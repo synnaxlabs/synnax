@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { deep } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -81,27 +80,6 @@ describe("BindChannels", () => {
     expect(channelOf(form, "b")).toBe(0);
   });
 
-  it("should match an entry whose binding does not change", async () => {
-    // Marks the entry once match can see the channel it binds.
-    const match = (entry: Entry, channels: channel.Channel[]): Entry =>
-      entry.port === 9 || !channels.some(({ key }) => key === entry.channel)
-        ? entry
-        : { ...entry, port: 9 };
-    const { form } = await renderInTaskFormWithClient(
-      <Task.BindChannels<Entry>
-        path={CHANNELS}
-        resolve={() => ({ channel: MAPPED[1] })}
-        match={match}
-      />,
-      {
-        client,
-        values: { config: { channels: [{ key: "a", port: 1, channel: MAPPED[1] }] } },
-      },
-    );
-    await waitFor(() => expect(form.current?.get(CHANNELS.a.port).value).toBe(9));
-    expect(channelOf(form, "a")).toBe(MAPPED[1]);
-  });
-
   it("should leave every entry alone while the device is unknown", async () => {
     const { form } = await render([{ key: "a", port: 1, channel: 7 }], () => null);
     await act(async () => {});
@@ -126,6 +104,22 @@ describe("BindChannels", () => {
     await waitFor(() => expect(channelOf(form, "a")).toBe(MAPPED[1]));
     act(() => form.current?.set(CHANNELS.a.port, 2));
     await waitFor(() => expect(channelOf(form, "a")).toBe(0));
+  });
+
+  it("should remove an optional binding the device unmaps", async () => {
+    const { form } = await renderInTaskFormWithClient(
+      <Task.BindChannels<Entry>
+        path={CHANNELS}
+        resolve={resolveMapped}
+        bindingsOptional
+      />,
+      { client, values: { config: { channels: [{ key: "a", port: 1, channel: 0 }] } } },
+    );
+    await waitFor(() => expect(channelOf(form, "a")).toBe(MAPPED[1]));
+    act(() => form.current?.set(CHANNELS.a.port, 2));
+    await waitFor(() =>
+      expect(form.current?.get(CHANNELS.a).value).not.toHaveProperty("channel"),
+    );
   });
 
   it("should bind a channel nested in an object with the zero rule at the leaf", async () => {

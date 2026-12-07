@@ -15,9 +15,8 @@ import { page } from "vitest/browser";
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Haul } from "@/haul";
-import { renderThemed } from "@/styletest";
+import { renderThemed, treatment } from "@/styletest";
 import { mockBoundingClientRect } from "@/testutil";
-import { Triggers } from "@/triggers";
 
 const ITEMS: Haul.Item[] = [{ type: "cat", key: "whiskers" }];
 
@@ -77,11 +76,7 @@ const drag = async (
   content: (onStart: (s: Started) => void) => ReactNode,
 ): Promise<Started> => {
   const started: Started[] = [];
-  await renderThemed(
-    <Triggers.Provider>
-      <Haul.Provider>{content((s) => started.push(s))}</Haul.Provider>
-    </Triggers.Provider>,
-  );
+  await renderThemed(<Haul.Provider>{content((s) => started.push(s))}</Haul.Provider>);
   const source = page.getByText("Drag");
   await expect.element(source).toBeVisible();
   fireEvent.dragStart(source.element(), { dataTransfer: new DataTransfer() });
@@ -243,5 +238,13 @@ describe("Haul", () => {
       fireEvent.dragStart(screen.getByRole("treeitem", { name: "c" }), DRAG);
       expect(dimmed()).toEqual(["c"]);
     });
+  });
+});
+
+describe("Haul.Preview", () => {
+  it("should draw the facts and the count with proportional digits", async () => {
+    await renderThemed(<Haul.Preview name="pressure" facts={["float64"]} count={12} />);
+    expect(treatment(screen.getByText("float64"))).toBe("prose");
+    expect(treatment(screen.getByText("12"))).toBe("prose");
   });
 });

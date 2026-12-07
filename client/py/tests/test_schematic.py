@@ -49,7 +49,10 @@ class TestSchematic:
                     {
                         "key": "valve",
                         "position": {"x": 10, "y": 20},
-                        "config": {"variant": "solenoid_valve"},
+                        "config": {
+                            "variant": "symbol",
+                            "spec": {"type": "builtin", "name": "solenoid_valve"},
+                        },
                     },
                     {
                         "key": "tank",
@@ -68,7 +71,7 @@ class TestSchematic:
                 ],
             }
         )
-        assert isinstance(s.nodes[0].config, schematic.SolenoidValveNodeConfig)
+        assert isinstance(s.nodes[0].config, schematic.SymbolNodeConfig)
         assert isinstance(s.nodes[1].config, schematic.TankNodeConfig)
         assert isinstance(s.edges[0].config, schematic.PipeEdgeConfig)
         assert schematic.Schematic.model_validate_json(s.model_dump_json()) == s
@@ -96,6 +99,29 @@ class TestSchematic:
                 {"name": "Tank", "nodes": [{"key": "a", "position": {"x": 0, "y": 0}}]}
             )
 
+    def test_node_unlocked(self) -> None:
+        """Should default a node to unlocked."""
+        node = schematic.Node.model_validate(
+            {
+                "key": "g",
+                "position": {"x": 0, "y": 0},
+                "config": {"variant": "group_box"},
+            }
+        )
+        assert node.locked is False
+
+    def test_edge_rank(self) -> None:
+        """Should default an edge to the default rank."""
+        edge = schematic.Edge.model_validate(
+            {
+                "key": "e",
+                "source": {"node": "a", "param": "o"},
+                "target": {"node": "b", "param": "i"},
+                "config": {"variant": "pipe"},
+            }
+        )
+        assert edge.z_index == 0
+
     def test_hash(self) -> None:
         """Should hash a schematic by its key."""
         s = schematic.Schematic(name="Tank")
@@ -122,16 +148,6 @@ class TestNodeConfig:
         assert type(config) is cls
         assert NODE.validate_json(NODE.dump_json(config)) == config
 
-    def test_custom_actuator(self) -> None:
-        """Should require the spec key of a custom actuator."""
-        config = NODE.validate_python(
-            {"variant": "custom_actuator", "spec_key": "pump"}
-        )
-        assert isinstance(config, schematic.CustomActuatorNodeConfig)
-        assert config.state_overrides == []
-        with pytest.raises(ValidationError):
-            NODE.validate_python({"variant": "custom_actuator"})
-
     def test_color_refs(self) -> None:
         """Should keep a named and a fixed color reference on a look color."""
         key = uuid4()
@@ -147,17 +163,11 @@ class TestNodeConfig:
         assert config.fill_color == sy.color.FixedRef(value=sy.color.Color("#ff0000"))
         assert NODE.validate_json(NODE.dump_json(config)) == config
 
-    def test_toggle_stroke_value(self) -> None:
-        """Should keep a toggle symbol's stroke as a color value."""
-        config = NODE.validate_python({"variant": "valve", "stroke_color": "#ff0000"})
-        assert isinstance(config, schematic.ValveNodeConfig)
-        assert config.stroke_color == sy.color.Color("#ff0000")
-
     def test_group_box(self) -> None:
-        """Should default a group box to unlocked."""
+        """Should default a group box to no name."""
         config = NODE.validate_python({"variant": "group_box"})
         assert isinstance(config, schematic.GroupBoxNodeConfig)
-        assert config.locked is False
+        assert config.name == ""
 
 
 class TestEdgeConfig:
@@ -185,7 +195,6 @@ class TestSymbol:
                 "name": "Pump",
                 "data": {
                     "drawing": {"type": "svg", "markup": "<svg/>"},
-                    "variant": "actuator",
                     "parts": [{"key": "body", "name": "Body", "selectors": ["#b"]}],
                     "states": [
                         {"type": "enumeration", "key": "active", "name": "Active"}
@@ -228,7 +237,7 @@ class TestSymbol:
     def test_empty_svg(self) -> None:
         """Should reject a symbol spec with empty SVG markup."""
         with pytest.raises(ValidationError):
-            symbol.Spec(drawing=symbol.SvgDrawing(markup=""), variant="actuator")
+            symbol.Spec(drawing=symbol.SVGDrawing(markup=""))
 
     def test_resource_id(self) -> None:
         """Should build the resource ID of a symbol."""
@@ -257,12 +266,6 @@ class TestDefaults:
         assert config.command_channel == 0
         assert config.control.authority is None
 
-    def test_light_threshold(self) -> None:
-        """Should leave an omitted light threshold absent."""
-        config = NODE.validate_python({"variant": "light"})
-        assert isinstance(config, schematic.LightNodeConfig)
-        assert config.threshold is None
-
     def test_cylinder_border_radius(self) -> None:
         """Should leave an omitted cylinder border radius absent."""
         config = NODE.validate_python({"variant": "cylinder"})
@@ -284,7 +287,13 @@ class TestDefaults:
     def test_scale(self) -> None:
         """Should reject a scale that is not above 0."""
         with pytest.raises(ValidationError):
-            NODE.validate_python({"variant": "valve", "scale": 0})
+            NODE.validate_python(
+                {
+                    "variant": "symbol",
+                    "spec": {"type": "builtin", "name": "valve"},
+                    "scale": 0,
+                }
+            )
 
     def test_inline_size(self) -> None:
         """Should reject an inline size of 0."""
@@ -362,8 +371,7 @@ class TestClient:
         )
         created = client.schematics.create(diagram)
         retrieved = client.schematics.retrieve(key=created.key)
-        copied = client.schematics.copy(created.key, name="Diagram Copy")
-        for s in (created, retrieved, copied):
+        for s in (created, retrieved):
             assert s.nodes == diagram.nodes
             assert s.edges == diagram.edges
 
@@ -382,6 +390,38 @@ class TestClient:
             ],
         )
         with pytest.raises(sy.ValidationError, match="ghost is not a group box"):
+            client.schematics.create(diagram)
+
+    def test_create_shared_key(self, client: sy.Synnax, project: sy.Project) -> None:
+        """Should reject an edge whose key is the key of a node."""
+        diagram = sy.Schematic(
+            project=project.key,
+            name="Shared Key",
+            nodes=[
+                schematic.Node(
+                    key="a",
+                    position=spatial.XY(x=0, y=0),
+                    config=schematic.TankNodeConfig(),
+                ),
+                schematic.Node(
+                    key="b",
+                    position=spatial.XY(x=100, y=0),
+                    config=schematic.TankNodeConfig(),
+                ),
+            ],
+            edges=[
+                schematic.Edge(
+                    key="a",
+                    source=schematic.Handle(node="a", param="outlet"),
+                    target=schematic.Handle(node="b", param="inlet"),
+                    config=schematic.PipeEdgeConfig(),
+                )
+            ],
+        )
+        with pytest.raises(
+            sy.ValidationError,
+            match=r"edges\.0\.key: a is the key of another element of the schematic",
+        ):
             client.schematics.create(diagram)
 
     def test_create_multiple(self, client: sy.Synnax, project: sy.Project) -> None:
@@ -469,15 +509,6 @@ class TestClient:
         client.schematics.rename(s.key, "After Rename")
         assert client.schematics.retrieve(key=s.key).name == "After Rename"
 
-    def test_copy(self, client: sy.Synnax, project: sy.Project) -> None:
-        """Should copy a schematic under a new key and name."""
-        s = client.schematics.create(name="Original", project=project.key)
-        c = client.schematics.copy(s.key, name="Copy")
-        assert c.key != s.key
-        assert c.name == "Copy"
-        assert c.project == project.key
-        assert client.schematics.retrieve(key=c.key).name == "Copy"
-
     def test_delete(self, client: sy.Synnax, project: sy.Project) -> None:
         """Should delete a schematic."""
         s = client.schematics.create(name="To Delete", project=project.key)
@@ -496,9 +527,7 @@ class TestClient:
 def _symbol(name: str, g: group.Group | None = None) -> symbol.Symbol:
     return symbol.Symbol(
         name=name,
-        data=symbol.Spec(
-            drawing=symbol.SvgDrawing(markup="<svg></svg>"), variant="static"
-        ),
+        data=symbol.Spec(drawing=symbol.SVGDrawing(markup="<svg></svg>")),
         group=g.key if g is not None else None,
     )
 

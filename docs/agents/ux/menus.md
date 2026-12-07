@@ -1,0 +1,146 @@
+# Menus and selects
+
+- Menus use 13 px text in 28 px items. This includes context menus, the filter menu, and
+  its values.
+- The filter menu, its submenus, and the pickers of a filter chip use the context menu
+  surface: an l6 border, the large radius, 6 px padding, and the overlay shadow.
+- Menus and non-modal dialogs share one fill, `--pluto-gray-l1-l2`. A select keeps its
+  bordered search and its framed list. In a submenu, the list has no frame and sits on
+  the menu surface.
+- A submenu opens 100 ms after the pointer stops on its item, and at once on a click or
+  ArrowRight. ArrowLeft and Esc close one level. While the pointer moves toward an open
+  submenu, the items it crosses do not light or open.
+- A submenu opens with its first item level with its parent item, and laps 4 px over the
+  edge of the menu on either side. It fades in when it opens first, and it replaces
+  another submenu with no animation.
+- A menu goes at most one submenu deep, as the Apple HIG asks of context menus. A
+  submenu in a submenu makes the pointer cross two edges without a slip. When a group of
+  items needs its own submenu, put it in the menu, not in another submenu.
+- The item whose submenu is open stays lit (l4). Only one item is lit at a time. A
+  highlight follows the pointer with no fade.
+- The search of a menu or a submenu looks like the search of a select: the l3 fill and
+  an l7 hairline under it. It spans the top of the menu.
+- Typing in an open context menu or the filter menu filters its items, as in Linear. The
+  first printable key opens a search at the top, with the caret after that key. The
+  search is a normal field: a click places the caret. Items whose text does not match
+  hide, and so do dividers with no match on one side. With no match, one muted line says
+  "No matches". While the search has the focus, the first match is lit, and Enter picks
+  the lit item. The arrow keys move into the items, and a key typed on an item goes on
+  in the search. Esc closes the search, then the menu. Every menu is at least 32rem (192
+  px) wide, filtering or not. Keys typed into a field, such as the search of a picker,
+  never reach the filter.
+- The filter also searches in submenus. Each word must be in the item or in the names of
+  its submenus, in any order, so "copy link" finds Copy › Link. A match shows its icon,
+  the submenu name with a caret, then its label. A submenu whose name matches shows
+  itself, not its items. A picker, such as Color, shows nothing. A select shows its
+  matching options only when it opts in: Labels does, and Parent does not, because range
+  names would fill the menu. A key typed in an open submenu, outside a field, closes the
+  submenu and goes to the search.
+- Every explorer filters through `View.Filter`: one menu item for each property, which
+  opens its picker as a submenu. A chip opens the same picker below the chip.
+- Values have 4 px corners. A picked value tints, with no checkbox, and picked values
+  next to each other join into one highlight.
+- A context menu acts on the item that the user clicked, with no headings. On a plot, a
+  range name has the range actions, and a channel or a line has the channel actions.
+  Rejected: a range group and a channel group under headings in one menu. Each heading
+  style read as an item or as a disabled item.
+- A divider separates groups of actions, never single items. Delete and Reload Console
+  are the exception: each one is a group of its own. Every Console menu ends with Reload
+  Console, except the schematic canvas menu, which ends with its mode items.
+- A resource has one context menu on every surface that shows it. Ranges use the same
+  menu in the toolbar, the explorer, the overview, and the plot strip. A surface can add
+  items, and the action of a click on the resource comes first.
+- An item for an integration, such as "Upload to Sift", shows only while the Core has
+  that integration.
+- A submenu of targets keeps a target that already has the change, with a check, and
+  disables it. Add to plot does this for a plot that shows the range.
+- A selection of two or more ranges has Compare under Add to plot. It opens a new plot
+  in relative time with the ranges, named "Compare A and B".
+- In a selection, an option that only some of the items have shows a minus mark. The
+  first click adds it to all of them, and the next click removes it from all of them.
+- A picker leaves out a choice that the Core would reject. The Parent picker leaves out
+  the edited ranges and every range nested in them.
+- A single select whose value can be empty has a "No <noun>" option with the none icon
+  (`Icon.None`), such as "No parent". It is pinned under the list, below a divider, and
+  it shows during a search. A click on the current value to clear it is not sufficient,
+  because users do not find it.
+- A select of things users make, such as labels or ranges, creates them in place. With
+  an empty search, a pinned "New <noun>" opens the create modal. While the user types,
+  it changes to "Create <noun> "text"", which creates the item at once and picks it. An
+  item that needs a choice from the user opens the create modal with the text as its
+  name: a label asks for its color. An enumeration asks for its entries, so a mistake
+  never strands an empty one. The Console never picks a color for the user. The option
+  hides when the text matches a name in any case, and after a click until the text
+  changes, so a second click makes no copy. It needs create permission. A filter never
+  creates. A new parent range covers the ranges that move into it. Under the divider,
+  the create option comes first, then "No <noun>". The "Replace with" select of the
+  enumeration delete dialog only picks: a new enumeration has only a blank entry for the
+  users to move to.
+- A create button at the foot of a dialog, such as "New project" in the project selector
+  or "Create palette", is a small `Button.CreateListItem` with its own margin: 1rem from
+  the sides and the bottom of the dialog. Under a hairline, it keeps the same 1rem
+  above, so its fill has an even edge. It matches a small button: 24 px, with 12 px
+  text. A dialog never restyles it.
+- In a group, all items have an icon or none do.
+- "Copy" puts data on the clipboard. "Duplicate" makes a new resource. A menu never
+  calls a duplicate "Copy".
+- Copy as JSON in a resource tree copies the stored record of the resource. The
+  schematic canvas keeps Copy properties for its own copy (`symbols.md`, "Schematic
+  editing").
+- An open select marks the current value and opens scrolled to it. The first arrow key
+  moves on from the current value, as in a native dropdown.
+- An open select lists its current values first when it sets `selectedFirst`, as
+  `Select.Single` does, or when it pins them with `fixedItems`.
+- A `selectedFirst` select shows no divider: the joined tint of several values marks
+  where they end. Its order is set when it opens and holds while it stays open, so an
+  item never moves under the pointer. A current value that loads after it opens joins
+  the values listed first, until the user scrolls, moves the cursor, or searches. A
+  search lists its matches in their own order. GitHub and GitLab do the same.
+- Any other select keeps its order, as `Select.Simple` does. A filter menu keeps its own
+  order.
+- The placeholder of an empty `shadow` or `text` multiple select is a text button. A
+  click on it opens the select beside it, as a click on a tag does. The placeholder and
+  the add button take the select's size, medium by default, so they stand a step above
+  the small tags. A list item passes small, so the item keeps one height.
+- A tag or count that opens a select rests at l0, and fills l2 on hover and l3 on press.
+  Its outline goes from l6 to l8.
+- A click on a tag opens its select beside that tag. While the select is open, a change
+  to the tags never moves it sideways. It keeps its first x until the window resizes. If
+  the tag goes or folds into the count, the select stays where it is, in the window.
+- A group of tags that runs short stacks its tags, then folds the last ones into a
+  count: the dots of the first hidden tags, then "+N". With no tag shown, the count
+  reads "N labels", then "+N" with its dots. Only a group too narrow for that shows
+  nothing.
+- Only a tag that shows a color dot shows as a dot in the count. Tags with other icons,
+  such as channels, fold into a plain "+N".
+- The list of hidden tags lines up their names. When one has a dot, a tag with no dot
+  keeps the room of one.
+- An outlined group, such as a select in a form, keeps its outline at every step.
+- A field in a list item uses the `shadow` variant: no box at rest, a border on hover,
+  and a box while open. Fields in forms and detail panes keep their box.
+- A field that asks for a decision before a confirm keeps its box, even in a list item.
+- A `shadow` select hides its caret at rest and shows it on hover, on focus, and while
+  open. The caret keeps its space while hidden, so the value never moves. A select that
+  shows only its icon has no caret.
+- An option with a description shows the icon beside the name and the description under
+  the name, through `Select.ItemDescription`. The dropdown is wide enough for each
+  description on one line. Only a narrow window wraps it, and it is never cut.
+- An option shows a short preview after its name as one line of small, muted text, such
+  as the entries of an enumeration ("Open, Closed"). The preview fades at its end and
+  never wraps, so the option keeps the item height of its list. It is never tags.
+- A select with a few described options, such as the Arc performance level and the plot
+  line sampling, has no search. A user reads the options instead.
+- A role select shows each role's icon (`Access.Role.icon`) beside its name, in the
+  dropdown and on the closed select. Its floating dropdown stops at 60rem
+  (`--pluto-dialog-max-width`), so long descriptions wrap.
+- A select that shows only its icon is a square button, never a wide box.
+- A device select shows the selected device's status as a badge at the end of the
+  trigger, before the caret (`Device.StatusBadge`). The badge says "Connected" or
+  "Disconnected" from the status `connected` flag, in the color of the status variant.
+  Its tooltip shows the message and the description. A word from the variant was
+  rejected, because one variant covers both states. The Core gives a device that no
+  Driver has reached the disabled status "Device status unknown", so its badge is a gray
+  "Disconnected". Only a device with no status shows a gray "Unknown" badge, with no
+  tooltip. The disabled variant alone never means unknown: a Driver also writes it. A
+  select of a connectionless integration, such as UDP, shows no badge and no status dot,
+  because nothing checks whether the Driver reaches its devices.

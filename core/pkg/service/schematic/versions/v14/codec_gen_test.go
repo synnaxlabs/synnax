@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/versions/v14"
 	border "github.com/synnaxlabs/x/border/versions/v0"
 	xcolor "github.com/synnaxlabs/x/color/versions/v2"
+	control "github.com/synnaxlabs/x/control/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
 	notation "github.com/synnaxlabs/x/notation/versions/v0"
 	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
@@ -41,53 +42,12 @@ var (
 		}}),
 		Segments:    []v14.Segment{{Direction: spatial.Direction("x"), Length: 5.5}},
 		StrokeWidth: 7,
-	}
-	fullyPopulatedStaticSymbolConfig = v14.StaticSymbolConfig{
-		Label: v14.LabelConfig{
-			Label:         "test_2",
-			Level:         text.Level("h1"),
-			Orientation:   spatial.Location("top"),
-			Direction:     spatial.Direction("x"),
-			MaxInlineSize: 7,
-			Align:         v14.FlexAlignment("start"),
+		Bends:       []spatial.XY{{X: 8.5, Y: 9.5}},
+		Label: v14.EdgeLabel{
+			Text:      "test_11",
+			Level:     text.Level("h1"),
+			Positions: []v14.EdgeLabelPosition{{Along: 14.5, Below: true}},
 		},
-		Orientation: spatial.OuterLocation("top"),
-		Scale:       9.5,
-		StrokeColor: new(xcolor.Color{
-			R: 12,
-			G: 13,
-			B: 14,
-			A: 15,
-		}),
-	}
-	fullyPopulatedToggleSymbolConfig = v14.ToggleSymbolConfig{
-		Label: v14.LabelConfig{
-			Label:         "test_2",
-			Level:         text.Level("h1"),
-			Orientation:   spatial.Location("top"),
-			Direction:     spatial.Direction("x"),
-			MaxInlineSize: 7,
-			Align:         v14.FlexAlignment("start"),
-		},
-		Orientation:      spatial.OuterLocation("top"),
-		Scale:            9.5,
-		StalenessTimeout: telem.TimeSpan(11),
-		StateChannel:     channel.Key(12),
-		CommandChannel:   channel.Key(13),
-		Control: v14.ControlStateConfig{
-			Authority:       new(uint8(15)),
-			Hidden:          true,
-			ChipHidden:      false,
-			IndicatorHidden: true,
-			Orientation:     spatial.Location("top"),
-		},
-		OnClickDelay: telem.TimeSpan(20),
-		StrokeColor: new(xcolor.Color{
-			R: 22,
-			G: 23,
-			B: 24,
-			A: 25,
-		}),
 	}
 	fullyPopulatedLabeledConfig = v14.LabeledConfig{
 		Label: v14.LabelConfig{
@@ -107,14 +67,13 @@ var (
 		Notation:       notation.Notation("standard"),
 	}
 	fullyPopulatedStalenessConfig      = v14.StalenessConfig{StalenessTimeout: telem.TimeSpan(2)}
-	fullyPopulatedScaledConfig         = v14.ScaledConfig{Scale: 1.5}
 	fullyPopulatedScaleIndicatorConfig = v14.ScaleIndicatorConfig{
 		Channel:          channel.Key(2),
 		RollingAverage:   3,
 		Precision:        new(uint8(4)),
 		Notation:         notation.Notation("standard"),
 		StalenessTimeout: telem.TimeSpan(6),
-		Bounds:           spatial.ClosedBounds{Lower: 7.5, Upper: 8.5},
+		Bounds:           spatial.Endpoints{Lower: 7.5, Upper: 8.5},
 		LevelColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
 		}}),
@@ -132,49 +91,7 @@ var (
 		CaretSide:   spatial.OuterLocation("top"),
 		Level:       text.Level("h1"),
 	}
-	fullyPopulatedDummyToggleSymbolConfig = v14.DummyToggleSymbolConfig{
-		Label: v14.LabelConfig{
-			Label:         "test_2",
-			Level:         text.Level("h1"),
-			Orientation:   spatial.Location("top"),
-			Direction:     spatial.Direction("x"),
-			MaxInlineSize: 7,
-			Align:         v14.FlexAlignment("start"),
-		},
-		Orientation: spatial.OuterLocation("top"),
-		Scale:       9.5,
-		Enabled:     false,
-		Clickable:   true,
-		StrokeColor: new(xcolor.Color{
-			R: 14,
-			G: 15,
-			B: 16,
-			A: 17,
-		}),
-	}
-	fullyPopulatedToggleConfig = v14.ToggleConfig{
-		Label: v14.LabelConfig{
-			Label:         "test_2",
-			Level:         text.Level("h1"),
-			Orientation:   spatial.Location("top"),
-			Direction:     spatial.Direction("x"),
-			MaxInlineSize: 7,
-			Align:         v14.FlexAlignment("start"),
-		},
-		Orientation:      spatial.OuterLocation("top"),
-		Scale:            9.5,
-		StalenessTimeout: telem.TimeSpan(11),
-		StateChannel:     channel.Key(12),
-		CommandChannel:   channel.Key(13),
-		Control: v14.ControlStateConfig{
-			Authority:       new(uint8(15)),
-			Hidden:          true,
-			ChipHidden:      false,
-			IndicatorHidden: true,
-			Orientation:     spatial.Location("top"),
-		},
-		OnClickDelay: telem.TimeSpan(20),
-	}
+	fullyPopulatedScaledConfig = v14.ScaledConfig{Scale: 1.5}
 )
 
 var _ = Describe("Codec", func() {
@@ -208,17 +125,25 @@ var _ = Describe("Codec", func() {
 				Key:    "test_1",
 				Source: v14.Handle{Node: "test_3", Param: "test_4"},
 				Target: v14.Handle{Node: "test_6", Param: "test_7"},
+				ZIndex: 9,
 				Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}},
 			}),
 			Entry("zero values", v14.Edge{
 				Key:    "",
 				Source: v14.Handle{Node: "", Param: ""},
 				Target: v14.Handle{Node: "", Param: ""},
+				ZIndex: 0,
 				Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{
 					SegmentedEdgeConfig: v14.SegmentedEdgeConfig{
 						StrokeColor: nil,
 						Segments:    []v14.Segment{},
 						StrokeWidth: 0,
+						Bends:       []spatial.XY{},
+						Label: v14.EdgeLabel{
+							Text:      "",
+							Level:     text.Level(""),
+							Positions: []v14.EdgeLabelPosition{},
+						},
 					},
 				}},
 			}),
@@ -237,11 +162,56 @@ var _ = Describe("Codec", func() {
 			},
 			Entry("pipe variant", v14.EdgeConfig{Variant: v14.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
 			Entry("electric variant", v14.EdgeConfig{Variant: v14.ElectricEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
-			Entry("secondary variant", v14.EdgeConfig{Variant: v14.SecondaryEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
 			Entry("jacketed variant", v14.EdgeConfig{Variant: v14.JacketedEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
 			Entry("hydraulic variant", v14.EdgeConfig{Variant: v14.HydraulicEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
 			Entry("pneumatic variant", v14.EdgeConfig{Variant: v14.PneumaticEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
 			Entry("data variant", v14.EdgeConfig{Variant: v14.DataEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
+			Entry("connection variant", v14.EdgeConfig{Variant: v14.ConnectionEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
+			Entry("hose variant", v14.EdgeConfig{Variant: v14.HoseEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
+			Entry("capillary variant", v14.EdgeConfig{Variant: v14.CapillaryEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}),
+		)
+	})
+	Describe("EdgeLabel", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v14.EdgeLabel) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v14.EdgeLabel
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v14.EdgeLabel{
+				Text:      "test_1",
+				Level:     text.Level("h1"),
+				Positions: []v14.EdgeLabelPosition{{Along: 4.5, Below: true}},
+			}),
+			Entry("zero values", v14.EdgeLabel{
+				Text:      "",
+				Level:     text.Level(""),
+				Positions: []v14.EdgeLabelPosition{},
+			}),
+			Entry("empty collections", v14.EdgeLabel{
+				Text:      "test_1",
+				Level:     text.Level("h1"),
+				Positions: []v14.EdgeLabelPosition{},
+			}),
+		)
+	})
+	Describe("EdgeLabelPosition", func() {
+		DescribeTable("should round-trip encode and decode",
+			func(original v14.EdgeLabelPosition) {
+				w := orc.NewWriter(0)
+				Expect(original.EncodeOrc(w)).To(Succeed())
+				var decoded v14.EdgeLabelPosition
+				r := orc.NewReader(nil)
+				r.ResetBytes(w.Bytes())
+				Expect(decoded.DecodeOrc(r)).To(Succeed())
+				Expect(decoded).To(Equal(original))
+			},
+			Entry("fully populated", v14.EdgeLabelPosition{Along: 1.5, Below: false}),
+			Entry("zero values", v14.EdgeLabelPosition{Along: 0, Below: false}),
 		)
 	})
 	Describe("FormatConfig", func() {
@@ -282,15 +252,27 @@ var _ = Describe("Codec", func() {
 				Key:      "test_1",
 				Position: spatial.XY{X: 3.5, Y: 4.5},
 				ZIndex:   6,
-				Config:   v14.NodeConfig{Variant: v14.CapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}},
-				Parent:   new(string("test_7")),
+				Config: v14.NodeConfig{Variant: v14.BoxNodeConfig{
+					LabeledConfig: fullyPopulatedLabeledConfig,
+					StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+						Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+					}}),
+					FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+						Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
+					}}),
+					Dimensions:   spatial.Dimensions{Width: 12.5, Height: 13.5},
+					BorderRadius: new(uint16(15)),
+					StrokeWidth:  new(uint8(16)),
+				}},
+				Parent: new(string("test_16")),
+				Locked: true,
 			}),
 			Entry("zero values", v14.Node{
 				Key:      "",
 				Position: spatial.XY{X: 0, Y: 0},
 				ZIndex:   0,
-				Config: v14.NodeConfig{Variant: v14.CapNodeConfig{
-					StaticSymbolConfig: v14.StaticSymbolConfig{
+				Config: v14.NodeConfig{Variant: v14.BoxNodeConfig{
+					LabeledConfig: v14.LabeledConfig{
 						Label: v14.LabelConfig{
 							Label:         "",
 							Level:         text.Level(""),
@@ -300,11 +282,15 @@ var _ = Describe("Codec", func() {
 							Align:         v14.FlexAlignment(""),
 						},
 						Orientation: spatial.OuterLocation(""),
-						Scale:       0,
-						StrokeColor: nil,
 					},
+					StrokeColor:  nil,
+					FillColor:    nil,
+					Dimensions:   spatial.Dimensions{Width: 0, Height: 0},
+					BorderRadius: nil,
+					StrokeWidth:  nil,
 				}},
 				Parent: nil,
+				Locked: false,
 			}),
 		)
 	})
@@ -319,59 +305,6 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.DecodeOrc(r)).To(Succeed())
 				Expect(decoded).To(Equal(original))
 			},
-			Entry("cap variant", v14.NodeConfig{Variant: v14.CapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("filter variant", v14.NodeConfig{Variant: v14.FilterNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("flow_straightener variant", v14.NodeConfig{Variant: v14.FlowStraightenerNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("heater_element variant", v14.NodeConfig{Variant: v14.HeaterElementNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("iso_cap variant", v14.NodeConfig{Variant: v14.IsoCapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("iso_filter variant", v14.NodeConfig{Variant: v14.IsoFilterNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("nozzle variant", v14.NodeConfig{Variant: v14.NozzleNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("orifice variant", v14.NodeConfig{Variant: v14.OrificeNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("orifice_plate variant", v14.NodeConfig{Variant: v14.OrificePlateNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("strainer variant", v14.NodeConfig{Variant: v14.StrainerNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("strainer_cone variant", v14.NodeConfig{Variant: v14.StrainerConeNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("thruster variant", v14.NodeConfig{Variant: v14.ThrusterNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
-			Entry("vent variant", v14.NodeConfig{Variant: v14.VentNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("flowmeter_general variant", v14.NodeConfig{Variant: v14.FlowmeterGeneralNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("flowmeter_electromagnetic variant", v14.NodeConfig{Variant: v14.FlowmeterElectromagneticNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("flowmeter_variable_area variant", v14.NodeConfig{Variant: v14.FlowmeterVariableAreaNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("flowmeter_coriolis variant", v14.NodeConfig{Variant: v14.FlowmeterCoriolisNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("flowmeter_nozzle variant", v14.NodeConfig{Variant: v14.FlowmeterNozzleNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("flowmeter_venturi variant", v14.NodeConfig{Variant: v14.FlowmeterVenturiNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("flowmeter_ring_piston variant", v14.NodeConfig{Variant: v14.FlowmeterRingPistonNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("flowmeter_positive_displacement variant", v14.NodeConfig{Variant: v14.FlowmeterPositiveDisplacementNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("flowmeter_turbine variant", v14.NodeConfig{Variant: v14.FlowmeterTurbineNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("flowmeter_pulse variant", v14.NodeConfig{Variant: v14.FlowmeterPulseNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("flowmeter_float_sensor variant", v14.NodeConfig{Variant: v14.FlowmeterFloatSensorNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("flowmeter_orifice variant", v14.NodeConfig{Variant: v14.FlowmeterOrificeNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
 			Entry("box variant", v14.NodeConfig{Variant: v14.BoxNodeConfig{
 				LabeledConfig: fullyPopulatedLabeledConfig,
 				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
@@ -394,7 +327,7 @@ var _ = Describe("Codec", func() {
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
 				}}),
 				Control: v14.ControlStateConfig{
-					Authority:       new(uint8(9)),
+					Authority:       new(control.Authority(9)),
 					Hidden:          true,
 					ChipHidden:      false,
 					IndicatorHidden: true,
@@ -420,7 +353,7 @@ var _ = Describe("Codec", func() {
 				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
 				}}),
-				Bounds:   spatial.ClosedBounds{Lower: 7.5, Upper: 8.5},
+				Bounds:   spatial.Endpoints{Lower: 7.5, Upper: 8.5},
 				BarWidth: 10,
 				Location: spatial.LocationXY{
 					X: spatial.XCenterLocation("left"),
@@ -443,31 +376,12 @@ var _ = Describe("Codec", func() {
 				InlineSize:   11,
 				OnClickDelay: telem.TimeSpan(12),
 				Control: v14.ControlStateConfig{
-					Authority:       new(uint8(14)),
+					Authority:       new(control.Authority(14)),
 					Hidden:          false,
 					ChipHidden:      true,
 					IndicatorHidden: false,
 					Orientation:     spatial.Location("top"),
 				},
-			}}),
-			Entry("light variant", v14.NodeConfig{Variant: v14.LightNodeConfig{
-				LabeledConfig:   fullyPopulatedLabeledConfig,
-				ScaledConfig:    fullyPopulatedScaledConfig,
-				StalenessConfig: fullyPopulatedStalenessConfig,
-				Channel:         channel.Key(2),
-				Threshold:       new(spatial.Bounds{Lower: 3.5, Upper: 4.5}),
-				StrokeColor: new(xcolor.Color{
-					R: 7,
-					G: 8,
-					B: 9,
-					A: 10,
-				}),
-				OnColor: new(xcolor.Color{
-					R: 12,
-					G: 13,
-					B: 14,
-					A: 15,
-				}),
 			}}),
 			Entry("line variant", v14.NodeConfig{Variant: v14.LineNodeConfig{
 				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
@@ -508,28 +422,15 @@ var _ = Describe("Codec", func() {
 				FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
 				}}),
-				InlineSize: 7,
-				Options: []v14.StateMapping{
-					{
-						Key:   "test_8",
-						Name:  "test_9",
-						Value: 10.5,
-						Color: new(xcolor.Color{
-							R: 13,
-							G: 14,
-							B: 15,
-							A: 16,
-						}),
-					},
-				},
-				Enumeration:  new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
-				Disabled:     true,
-				OnClickDelay: telem.TimeSpan(19),
+				Enumeration:  new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+				InlineSize:   8,
+				Disabled:     false,
+				OnClickDelay: telem.TimeSpan(10),
 				Control: v14.ControlStateConfig{
-					Authority:       new(uint8(21)),
-					Hidden:          true,
-					ChipHidden:      false,
-					IndicatorHidden: true,
+					Authority:       new(control.Authority(12)),
+					Hidden:          false,
+					ChipHidden:      true,
+					IndicatorHidden: false,
 					Orientation:     spatial.Location("top"),
 				},
 			}}),
@@ -554,7 +455,7 @@ var _ = Describe("Codec", func() {
 				InlineSize:   12,
 				OnClickDelay: telem.TimeSpan(13),
 				Control: v14.ControlStateConfig{
-					Authority:       new(uint8(15)),
+					Authority:       new(control.Authority(15)),
 					Hidden:          true,
 					ChipHidden:      false,
 					IndicatorHidden: true,
@@ -568,21 +469,8 @@ var _ = Describe("Codec", func() {
 				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 				}}),
-				InlineSize: 5,
-				Options: []v14.StateMapping{
-					{
-						Key:   "test_6",
-						Name:  "test_7",
-						Value: 8.5,
-						Color: new(xcolor.Color{
-							R: 11,
-							G: 12,
-							B: 13,
-							A: 14,
-						}),
-					},
-				},
-				Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+				Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+				InlineSize:  6,
 				Size:        v14.ComponentSize("tiny"),
 			}}),
 			Entry("string_display variant", v14.NodeConfig{Variant: v14.StringDisplayNodeConfig{
@@ -599,7 +487,6 @@ var _ = Describe("Codec", func() {
 				Channel:    channel.Key(8),
 				Level:      text.Level("h1"),
 			}}),
-			Entry("switch variant", v14.NodeConfig{Variant: v14.SwitchNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
 			Entry("text_box variant", v14.NodeConfig{Variant: v14.TextBoxNodeConfig{
 				LabeledConfig: fullyPopulatedLabeledConfig,
 				TextColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
@@ -645,137 +532,6 @@ var _ = Describe("Codec", func() {
 					Y: spatial.YCenterLocation("top"),
 				},
 			}}),
-			Entry("agitator variant", v14.NodeConfig{Variant: v14.AgitatorNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
-			Entry("cross_beam_agitator variant", v14.NodeConfig{Variant: v14.CrossBeamAgitatorNodeConfig{
-				ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-			}}),
-			Entry("flat_blade_agitator variant", v14.NodeConfig{Variant: v14.FlatBladeAgitatorNodeConfig{
-				ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-			}}),
-			Entry("heat_exchanger_general variant", v14.NodeConfig{Variant: v14.HeatExchangerGeneralNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("heat_exchanger_m variant", v14.NodeConfig{Variant: v14.HeatExchangerMNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("heat_exchanger_straight_tube variant", v14.NodeConfig{Variant: v14.HeatExchangerStraightTubeNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("helical_agitator variant", v14.NodeConfig{Variant: v14.HelicalAgitatorNodeConfig{
-				ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-			}}),
-			Entry("paddle_agitator variant", v14.NodeConfig{Variant: v14.PaddleAgitatorNodeConfig{
-				ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-			}}),
-			Entry("propeller_agitator variant", v14.NodeConfig{Variant: v14.PropellerAgitatorNodeConfig{
-				ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-			}}),
-			Entry("rotary_mixer variant", v14.NodeConfig{Variant: v14.RotaryMixerNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
-			Entry("static_mixer variant", v14.NodeConfig{Variant: v14.StaticMixerNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("cavity_pump variant", v14.NodeConfig{Variant: v14.CavityPumpNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
-			Entry("centrifugal_compressor variant", v14.NodeConfig{Variant: v14.CentrifugalCompressorNodeConfig{
-				ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-			}}),
-			Entry("compressor variant", v14.NodeConfig{Variant: v14.CompressorNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
-			Entry("diaphragm_pump variant", v14.NodeConfig{Variant: v14.DiaphragmPumpNodeConfig{
-				ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-			}}),
-			Entry("ejection_pump variant", v14.NodeConfig{Variant: v14.EjectionPumpNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
-			Entry("ejector_compressor variant", v14.NodeConfig{Variant: v14.EjectorCompressorNodeConfig{
-				ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-			}}),
-			Entry("liquid_ring_compressor variant", v14.NodeConfig{Variant: v14.LiquidRingCompressorNodeConfig{
-				ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-			}}),
-			Entry("piston_pump variant", v14.NodeConfig{Variant: v14.PistonPumpNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
-			Entry("pump variant", v14.NodeConfig{Variant: v14.PumpNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
-			Entry("roller_vane_compressor variant", v14.NodeConfig{Variant: v14.RollerVaneCompressorNodeConfig{
-				ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-			}}),
-			Entry("screw_pump variant", v14.NodeConfig{Variant: v14.ScrewPumpNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
-			Entry("turbo_compressor variant", v14.NodeConfig{Variant: v14.TurboCompressorNodeConfig{
-				ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-			}}),
-			Entry("vacuum_pump variant", v14.NodeConfig{Variant: v14.VacuumPumpNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
-			Entry("burst_disc variant", v14.NodeConfig{Variant: v14.BurstDiscNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("flame_arrestor variant", v14.NodeConfig{Variant: v14.FlameArrestorNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("flame_arrestor_detonation variant", v14.NodeConfig{Variant: v14.FlameArrestorDetonationNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("flame_arrestor_explosion variant", v14.NodeConfig{Variant: v14.FlameArrestorExplosionNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("flame_arrestor_fire_res variant", v14.NodeConfig{Variant: v14.FlameArrestorFireResNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("flame_arrestor_fire_res_detonation variant", v14.NodeConfig{Variant: v14.FlameArrestorFireResDetonationNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("iso_burst_disc variant", v14.NodeConfig{Variant: v14.IsoBurstDiscNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("angled_valve variant", v14.NodeConfig{Variant: v14.AngledValveNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
-			Entry("angled_relief_valve variant", v14.NodeConfig{Variant: v14.AngledReliefValveNodeConfig{
-				DummyToggleSymbolConfig: fullyPopulatedDummyToggleSymbolConfig,
-			}}),
-			Entry("angled_spring_loaded_relief_valve variant", v14.NodeConfig{Variant: v14.AngledSpringLoadedReliefValveNodeConfig{
-				DummyToggleSymbolConfig: fullyPopulatedDummyToggleSymbolConfig,
-			}}),
-			Entry("ball_valve variant", v14.NodeConfig{Variant: v14.BallValveNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
-			Entry("breather_valve variant", v14.NodeConfig{Variant: v14.BreatherValveNodeConfig{
-				DummyToggleSymbolConfig: fullyPopulatedDummyToggleSymbolConfig,
-			}}),
-			Entry("butterfly_valve_one variant", v14.NodeConfig{Variant: v14.ButterflyValveOneNodeConfig{
-				ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-			}}),
-			Entry("butterfly_valve_two variant", v14.NodeConfig{Variant: v14.ButterflyValveTwoNodeConfig{
-				ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-			}}),
-			Entry("check_valve variant", v14.NodeConfig{Variant: v14.CheckValveNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("check_valve_with_arrow variant", v14.NodeConfig{Variant: v14.CheckValveWithArrowNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("electric_regulator variant", v14.NodeConfig{Variant: v14.ElectricRegulatorNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("electric_regulator_motorized variant", v14.NodeConfig{Variant: v14.ElectricRegulatorMotorizedNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("four_way_valve variant", v14.NodeConfig{Variant: v14.FourWayValveNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
-			Entry("gate_valve variant", v14.NodeConfig{Variant: v14.GateValveNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
-			Entry("iso_check_valve variant", v14.NodeConfig{Variant: v14.IsoCheckValveNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("manual_valve variant", v14.NodeConfig{Variant: v14.ManualValveNodeConfig{
-				DummyToggleSymbolConfig: fullyPopulatedDummyToggleSymbolConfig,
-			}}),
-			Entry("needle_valve variant", v14.NodeConfig{Variant: v14.NeedleValveNodeConfig{
-				DummyToggleSymbolConfig: fullyPopulatedDummyToggleSymbolConfig,
-			}}),
-			Entry("regulator variant", v14.NodeConfig{Variant: v14.RegulatorNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("regulator_manual variant", v14.NodeConfig{Variant: v14.RegulatorManualNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
-			Entry("relief_valve variant", v14.NodeConfig{Variant: v14.ReliefValveNodeConfig{
-				DummyToggleSymbolConfig: fullyPopulatedDummyToggleSymbolConfig,
-			}}),
-			Entry("solenoid_valve variant", v14.NodeConfig{Variant: v14.SolenoidValveNodeConfig{
-				ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-				NormallyOpen:       true,
-			}}),
-			Entry("spring_loaded_relief_valve variant", v14.NodeConfig{Variant: v14.SpringLoadedReliefValveNodeConfig{
-				DummyToggleSymbolConfig: fullyPopulatedDummyToggleSymbolConfig,
-			}}),
-			Entry("three_way_valve variant", v14.NodeConfig{Variant: v14.ThreeWayValveNodeConfig{
-				ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-			}}),
-			Entry("three_way_ball_valve variant", v14.NodeConfig{Variant: v14.ThreeWayBallValveNodeConfig{
-				ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-			}}),
-			Entry("valve variant", v14.NodeConfig{Variant: v14.ValveNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}),
-			Entry("cross_junction variant", v14.NodeConfig{Variant: v14.CrossJunctionNodeConfig{
-				StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-			}}),
 			Entry("cylinder variant", v14.NodeConfig{Variant: v14.CylinderNodeConfig{
 				LabeledConfig: fullyPopulatedLabeledConfig,
 				ScaledConfig:  fullyPopulatedScaledConfig,
@@ -800,7 +556,7 @@ var _ = Describe("Codec", func() {
 				Precision:        new(uint8(4)),
 				Notation:         notation.Notation("standard"),
 				StalenessTimeout: telem.TimeSpan(6),
-				Bounds:           spatial.ClosedBounds{Lower: 7.5, Upper: 8.5},
+				Bounds:           spatial.Endpoints{Lower: 7.5, Upper: 8.5},
 				LevelColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
 				}}),
@@ -832,47 +588,7 @@ var _ = Describe("Codec", func() {
 				ScaleVisible: true,
 				Side:         spatial.OuterLocation("top"),
 			}}),
-			Entry("t_junction variant", v14.NodeConfig{Variant: v14.TJunctionNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}),
-			Entry("custom_actuator variant", v14.NodeConfig{Variant: v14.CustomActuatorNodeConfig{
-				ToggleConfig: fullyPopulatedToggleConfig,
-				SpecKey:      "test_1",
-				StateOverrides: []symbol.StateOverride{
-					{
-						Key:  "test_3",
-						Name: "test_4",
-						Regions: []symbol.Region{
-							{
-								Key:         "test_6",
-								Name:        "test_7",
-								Selectors:   []string{"test_8"},
-								StrokeColor: new(xcolor.Color{}),
-								FillColor:   new(xcolor.Color{}),
-							},
-						},
-					},
-				},
-			}}),
-			Entry("custom_static variant", v14.NodeConfig{Variant: v14.CustomStaticNodeConfig{
-				LabeledConfig: fullyPopulatedLabeledConfig,
-				ScaledConfig:  fullyPopulatedScaledConfig,
-				SpecKey:       "test_1",
-				StateOverrides: []symbol.StateOverride{
-					{
-						Key:  "test_3",
-						Name: "test_4",
-						Regions: []symbol.Region{
-							{
-								Key:         "test_6",
-								Name:        "test_7",
-								Selectors:   []string{"test_8"},
-								StrokeColor: new(xcolor.Color{}),
-								FillColor:   new(xcolor.Color{}),
-							},
-						},
-					},
-				},
-			}}),
-			Entry("group_box variant", v14.NodeConfig{Variant: v14.GroupBoxNodeConfig{Locked: true}}),
+			Entry("group_box variant", v14.NodeConfig{Variant: v14.GroupBoxNodeConfig{Name: "test_1"}}),
 			Entry("symbol variant", v14.NodeConfig{Variant: v14.SymbolNodeConfig{
 				LabeledConfig:   fullyPopulatedLabeledConfig,
 				ScaledConfig:    fullyPopulatedScaledConfig,
@@ -899,12 +615,13 @@ var _ = Describe("Codec", func() {
 				},
 				Commands: []v14.CommandBinding{{Key: "test_23", Channel: channel.Key(25)}},
 				Control: new(v14.ControlStateConfig{
-					Authority:       new(uint8(27)),
+					Authority:       new(control.Authority(27)),
 					Hidden:          true,
 					ChipHidden:      false,
 					IndicatorHidden: true,
 					Orientation:     spatial.Location("top"),
 				}),
+				Mirrored: true,
 			}}),
 		)
 	})
@@ -926,7 +643,7 @@ var _ = Describe("Codec", func() {
 				Precision:        nil,
 				Notation:         notation.Notation(""),
 				StalenessTimeout: telem.TimeSpan(0),
-				Bounds:           spatial.ClosedBounds{Lower: 0, Upper: 0},
+				Bounds:           spatial.Endpoints{Lower: 0, Upper: 0},
 				LevelColor:       nil,
 				AxisColor:        nil,
 				TextColor:        nil,
@@ -959,20 +676,33 @@ var _ = Describe("Codec", func() {
 						Key:      "test_4",
 						Position: spatial.XY{X: 6.5, Y: 7.5},
 						ZIndex:   9,
-						Config:   v14.NodeConfig{Variant: v14.CapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}},
-						Parent:   new(string("test_10")),
+						Config: v14.NodeConfig{Variant: v14.BoxNodeConfig{
+							LabeledConfig: fullyPopulatedLabeledConfig,
+							StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+								Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+							}}),
+							FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+								Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+							}}),
+							Dimensions:   spatial.Dimensions{Width: 15.5, Height: 16.5},
+							BorderRadius: new(uint16(18)),
+							StrokeWidth:  new(uint8(19)),
+						}},
+						Parent: new(string("test_19")),
+						Locked: false,
 					},
 				},
 				Edges: []v14.Edge{
 					{
-						Key:    "test_12",
-						Source: v14.Handle{Node: "test_14", Param: "test_15"},
-						Target: v14.Handle{Node: "test_17", Param: "test_18"},
+						Key:    "test_22",
+						Source: v14.Handle{Node: "test_24", Param: "test_25"},
+						Target: v14.Handle{Node: "test_27", Param: "test_28"},
+						ZIndex: 30,
 						Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}},
 					},
 				},
-				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"))),
-				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"))),
+				Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
+				Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820"))),
 			}),
 			Entry("zero values", v14.Schematic{
 				Key:     uuid.Nil(),
@@ -1008,6 +738,12 @@ var _ = Describe("Codec", func() {
 				StrokeColor: nil,
 				Segments:    []v14.Segment{},
 				StrokeWidth: 0,
+				Bends:       []spatial.XY{},
+				Label: v14.EdgeLabel{
+					Text:      "",
+					Level:     text.Level(""),
+					Positions: []v14.EdgeLabelPosition{},
+				},
 			}),
 			Entry("empty collections", v14.SegmentedEdgeConfig{
 				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
@@ -1015,6 +751,12 @@ var _ = Describe("Codec", func() {
 				}}),
 				Segments:    []v14.Segment{},
 				StrokeWidth: 5,
+				Bends:       []spatial.XY{},
+				Label: v14.EdgeLabel{
+					Text:      "test_7",
+					Level:     text.Level("h1"),
+					Positions: []v14.EdgeLabelPosition{},
+				},
 			}),
 		)
 	})
@@ -1083,81 +825,6 @@ var _ = Describe("Codec", func() {
 			}),
 		)
 	})
-	Describe("ToggleConfig", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v14.ToggleConfig) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v14.ToggleConfig
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", fullyPopulatedToggleConfig),
-			Entry("zero values", v14.ToggleConfig{
-				Label: v14.LabelConfig{
-					Label:         "",
-					Level:         text.Level(""),
-					Orientation:   spatial.Location(""),
-					Direction:     spatial.Direction(""),
-					MaxInlineSize: 0,
-					Align:         v14.FlexAlignment(""),
-				},
-				Orientation:      spatial.OuterLocation(""),
-				Scale:            0,
-				StalenessTimeout: telem.TimeSpan(0),
-				StateChannel:     channel.Key(0),
-				CommandChannel:   channel.Key(0),
-				Control: v14.ControlStateConfig{
-					Authority:       nil,
-					Hidden:          false,
-					ChipHidden:      false,
-					IndicatorHidden: false,
-					Orientation:     spatial.Location(""),
-				},
-				OnClickDelay: telem.TimeSpan(0),
-			}),
-		)
-	})
-	Describe("ToggleSymbolConfig", func() {
-		DescribeTable("should round-trip encode and decode",
-			func(original v14.ToggleSymbolConfig) {
-				w := orc.NewWriter(0)
-				Expect(original.EncodeOrc(w)).To(Succeed())
-				var decoded v14.ToggleSymbolConfig
-				r := orc.NewReader(nil)
-				r.ResetBytes(w.Bytes())
-				Expect(decoded.DecodeOrc(r)).To(Succeed())
-				Expect(decoded).To(Equal(original))
-			},
-			Entry("fully populated", fullyPopulatedToggleSymbolConfig),
-			Entry("zero values", v14.ToggleSymbolConfig{
-				Label: v14.LabelConfig{
-					Label:         "",
-					Level:         text.Level(""),
-					Orientation:   spatial.Location(""),
-					Direction:     spatial.Direction(""),
-					MaxInlineSize: 0,
-					Align:         v14.FlexAlignment(""),
-				},
-				Orientation:      spatial.OuterLocation(""),
-				Scale:            0,
-				StalenessTimeout: telem.TimeSpan(0),
-				StateChannel:     channel.Key(0),
-				CommandChannel:   channel.Key(0),
-				Control: v14.ControlStateConfig{
-					Authority:       nil,
-					Hidden:          false,
-					ChipHidden:      false,
-					IndicatorHidden: false,
-					Orientation:     spatial.Location(""),
-				},
-				OnClickDelay: telem.TimeSpan(0),
-				StrokeColor:  nil,
-			}),
-		)
-	})
 })
 
 func BenchmarkEncodeDecodeCommandBinding(b *testing.B) {
@@ -1182,6 +849,7 @@ func BenchmarkEncodeDecodeEdge(b *testing.B) {
 		Key:    "test_1",
 		Source: v14.Handle{Node: "test_3", Param: "test_4"},
 		Target: v14.Handle{Node: "test_6", Param: "test_7"},
+		ZIndex: 9,
 		Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}},
 	}
 	w := orc.NewWriter(0)
@@ -1216,6 +884,44 @@ func BenchmarkEncodeDecodeEdgeConfig(b *testing.B) {
 	}
 }
 
+func BenchmarkEncodeDecodeEdgeLabel(b *testing.B) {
+	seed := v14.EdgeLabel{
+		Text:      "test_1",
+		Level:     text.Level("h1"),
+		Positions: []v14.EdgeLabelPosition{{Along: 4.5, Below: true}},
+	}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v14.EdgeLabel
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkEncodeDecodeEdgeLabelPosition(b *testing.B) {
+	seed := v14.EdgeLabelPosition{Along: 1.5, Below: false}
+	w := orc.NewWriter(0)
+	r := orc.NewReader(nil)
+	for b.Loop() {
+		w.Reset()
+		if err := seed.EncodeOrc(w); err != nil {
+			b.Fatal(err)
+		}
+		var decoded v14.EdgeLabelPosition
+		r.ResetBytes(w.Bytes())
+		if err := decoded.DecodeOrc(r); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
 func BenchmarkEncodeDecodeFormatConfig(b *testing.B) {
 	seed := v14.FormatConfig{
 		Units:     new(string("test_1")),
@@ -1242,8 +948,20 @@ func BenchmarkEncodeDecodeNode(b *testing.B) {
 		Key:      "test_1",
 		Position: spatial.XY{X: 3.5, Y: 4.5},
 		ZIndex:   6,
-		Config:   v14.NodeConfig{Variant: v14.CapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}},
-		Parent:   new(string("test_7")),
+		Config: v14.NodeConfig{Variant: v14.BoxNodeConfig{
+			LabeledConfig: fullyPopulatedLabeledConfig,
+			StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+			}}),
+			FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
+			}}),
+			Dimensions:   spatial.Dimensions{Width: 12.5, Height: 13.5},
+			BorderRadius: new(uint16(15)),
+			StrokeWidth:  new(uint8(16)),
+		}},
+		Parent: new(string("test_16")),
+		Locked: true,
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1261,7 +979,18 @@ func BenchmarkEncodeDecodeNode(b *testing.B) {
 }
 
 func BenchmarkEncodeDecodeNodeConfig(b *testing.B) {
-	seed := v14.NodeConfig{Variant: v14.CapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
+	seed := v14.NodeConfig{Variant: v14.BoxNodeConfig{
+		LabeledConfig: fullyPopulatedLabeledConfig,
+		StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567802"),
+		}}),
+		FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+			Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"),
+		}}),
+		Dimensions:   spatial.Dimensions{Width: 6.5, Height: 7.5},
+		BorderRadius: new(uint16(9)),
+		StrokeWidth:  new(uint8(10)),
+	}}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
 	for b.Loop() {
@@ -1303,20 +1032,33 @@ func BenchmarkEncodeDecodeSchematic(b *testing.B) {
 				Key:      "test_4",
 				Position: spatial.XY{X: 6.5, Y: 7.5},
 				ZIndex:   9,
-				Config:   v14.NodeConfig{Variant: v14.CapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}},
-				Parent:   new(string("test_10")),
+				Config: v14.NodeConfig{Variant: v14.BoxNodeConfig{
+					LabeledConfig: fullyPopulatedLabeledConfig,
+					StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+						Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+					}}),
+					FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+						Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+					}}),
+					Dimensions:   spatial.Dimensions{Width: 15.5, Height: 16.5},
+					BorderRadius: new(uint16(18)),
+					StrokeWidth:  new(uint8(19)),
+				}},
+				Parent: new(string("test_19")),
+				Locked: false,
 			},
 		},
 		Edges: []v14.Edge{
 			{
-				Key:    "test_12",
-				Source: v14.Handle{Node: "test_14", Param: "test_15"},
-				Target: v14.Handle{Node: "test_17", Param: "test_18"},
+				Key:    "test_22",
+				Source: v14.Handle{Node: "test_24", Param: "test_25"},
+				Target: v14.Handle{Node: "test_27", Param: "test_28"},
+				ZIndex: 30,
 				Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}},
 			},
 		},
-		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"))),
-		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"))),
+		Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
+		Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1411,40 +1153,6 @@ func BenchmarkEncodeDecodeStateBinding(b *testing.B) {
 	}
 }
 
-func BenchmarkEncodeDecodeToggleConfig(b *testing.B) {
-	seed := fullyPopulatedToggleConfig
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v14.ToggleConfig
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkEncodeDecodeToggleSymbolConfig(b *testing.B) {
-	seed := fullyPopulatedToggleSymbolConfig
-	w := orc.NewWriter(0)
-	r := orc.NewReader(nil)
-	for b.Loop() {
-		w.Reset()
-		if err := seed.EncodeOrc(w); err != nil {
-			b.Fatal(err)
-		}
-		var decoded v14.ToggleSymbolConfig
-		r.ResetBytes(w.Bytes())
-		if err := decoded.DecodeOrc(r); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
 func FuzzDecodeCommandBinding(f *testing.F) {
 	{
 		seed := v14.CommandBinding{Key: "test_1", Channel: channel.Key(3)}
@@ -1490,6 +1198,7 @@ func FuzzDecodeEdge(f *testing.F) {
 			Key:    "test_1",
 			Source: v14.Handle{Node: "test_3", Param: "test_4"},
 			Target: v14.Handle{Node: "test_6", Param: "test_7"},
+			ZIndex: 9,
 			Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}},
 		}
 		w := orc.NewWriter(0)
@@ -1503,11 +1212,18 @@ func FuzzDecodeEdge(f *testing.F) {
 			Key:    "",
 			Source: v14.Handle{Node: "", Param: ""},
 			Target: v14.Handle{Node: "", Param: ""},
+			ZIndex: 0,
 			Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{
 				SegmentedEdgeConfig: v14.SegmentedEdgeConfig{
 					StrokeColor: nil,
 					Segments:    []v14.Segment{},
 					StrokeWidth: 0,
+					Bends:       []spatial.XY{},
+					Label: v14.EdgeLabel{
+						Text:      "",
+						Level:     text.Level(""),
+						Positions: []v14.EdgeLabelPosition{},
+					},
 				},
 			}},
 		}
@@ -1557,14 +1273,6 @@ func FuzzDecodeEdgeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v14.EdgeConfig{Variant: v14.SecondaryEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
 		seed := v14.EdgeConfig{Variant: v14.JacketedEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1596,6 +1304,30 @@ func FuzzDecodeEdgeConfig(f *testing.F) {
 		}
 		f.Add(w.Bytes())
 	}
+	{
+		seed := v14.EdgeConfig{Variant: v14.ConnectionEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.EdgeConfig{Variant: v14.HoseEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.EdgeConfig{Variant: v14.CapillaryEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
 	f.Fuzz(func(t *testing.T, data []byte) {
 		var decoded v14.EdgeConfig
 		r := orc.NewReader(nil)
@@ -1608,6 +1340,104 @@ func FuzzDecodeEdgeConfig(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v14.EdgeConfig
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeEdgeLabel(f *testing.F) {
+	{
+		seed := v14.EdgeLabel{
+			Text:      "test_1",
+			Level:     text.Level("h1"),
+			Positions: []v14.EdgeLabelPosition{{Along: 4.5, Below: true}},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.EdgeLabel{
+			Text:      "",
+			Level:     text.Level(""),
+			Positions: []v14.EdgeLabelPosition{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.EdgeLabel{
+			Text:      "test_1",
+			Level:     text.Level("h1"),
+			Positions: []v14.EdgeLabelPosition{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v14.EdgeLabel
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v14.EdgeLabel
+		r.ResetBytes(w1.Bytes())
+		if err := redecoded.DecodeOrc(r); err != nil {
+			t.Fatalf("re-decode failed: %v", err)
+		}
+		if !testutil.DeepEqual(decoded, redecoded) {
+			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
+		}
+	})
+}
+
+func FuzzDecodeEdgeLabelPosition(f *testing.F) {
+	{
+		seed := v14.EdgeLabelPosition{Along: 1.5, Below: false}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v14.EdgeLabelPosition{Along: 0, Below: false}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	f.Fuzz(func(t *testing.T, data []byte) {
+		var decoded v14.EdgeLabelPosition
+		r := orc.NewReader(nil)
+		r.ResetBytes(data)
+		if err := decoded.DecodeOrc(r); err != nil {
+			return
+		}
+		w1 := orc.NewWriter(len(data))
+		if err := decoded.EncodeOrc(w1); err != nil {
+			t.Fatalf("encode after successful decode failed: %v", err)
+		}
+		var redecoded v14.EdgeLabelPosition
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)
@@ -1671,8 +1501,20 @@ func FuzzDecodeNode(f *testing.F) {
 			Key:      "test_1",
 			Position: spatial.XY{X: 3.5, Y: 4.5},
 			ZIndex:   6,
-			Config:   v14.NodeConfig{Variant: v14.CapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}},
-			Parent:   new(string("test_7")),
+			Config: v14.NodeConfig{Variant: v14.BoxNodeConfig{
+				LabeledConfig: fullyPopulatedLabeledConfig,
+				StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567808"),
+				}}),
+				FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+					Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
+				}}),
+				Dimensions:   spatial.Dimensions{Width: 12.5, Height: 13.5},
+				BorderRadius: new(uint16(15)),
+				StrokeWidth:  new(uint8(16)),
+			}},
+			Parent: new(string("test_16")),
+			Locked: true,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1685,8 +1527,8 @@ func FuzzDecodeNode(f *testing.F) {
 			Key:      "",
 			Position: spatial.XY{X: 0, Y: 0},
 			ZIndex:   0,
-			Config: v14.NodeConfig{Variant: v14.CapNodeConfig{
-				StaticSymbolConfig: v14.StaticSymbolConfig{
+			Config: v14.NodeConfig{Variant: v14.BoxNodeConfig{
+				LabeledConfig: v14.LabeledConfig{
 					Label: v14.LabelConfig{
 						Label:         "",
 						Level:         text.Level(""),
@@ -1696,11 +1538,15 @@ func FuzzDecodeNode(f *testing.F) {
 						Align:         v14.FlexAlignment(""),
 					},
 					Orientation: spatial.OuterLocation(""),
-					Scale:       0,
-					StrokeColor: nil,
 				},
+				StrokeColor:  nil,
+				FillColor:    nil,
+				Dimensions:   spatial.Dimensions{Width: 0, Height: 0},
+				BorderRadius: nil,
+				StrokeWidth:  nil,
 			}},
 			Parent: nil,
+			Locked: false,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1732,234 +1578,6 @@ func FuzzDecodeNode(f *testing.F) {
 
 func FuzzDecodeNodeConfig(f *testing.F) {
 	{
-		seed := v14.NodeConfig{Variant: v14.CapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FilterNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlowStraightenerNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.HeaterElementNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.IsoCapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.IsoFilterNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.NozzleNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.OrificeNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.OrificePlateNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.StrainerNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.StrainerConeNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.ThrusterNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.VentNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlowmeterGeneralNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlowmeterElectromagneticNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlowmeterVariableAreaNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlowmeterCoriolisNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlowmeterNozzleNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlowmeterVenturiNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlowmeterRingPistonNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlowmeterPositiveDisplacementNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlowmeterTurbineNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlowmeterPulseNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlowmeterFloatSensorNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlowmeterOrificeNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
 		seed := v14.NodeConfig{Variant: v14.BoxNodeConfig{
 			LabeledConfig: fullyPopulatedLabeledConfig,
 			StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
@@ -1989,7 +1607,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"),
 			}}),
 			Control: v14.ControlStateConfig{
-				Authority:       new(uint8(9)),
+				Authority:       new(control.Authority(9)),
 				Hidden:          true,
 				ChipHidden:      false,
 				IndicatorHidden: true,
@@ -2029,7 +1647,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
 			}}),
-			Bounds:   spatial.ClosedBounds{Lower: 7.5, Upper: 8.5},
+			Bounds:   spatial.Endpoints{Lower: 7.5, Upper: 8.5},
 			BarWidth: 10,
 			Location: spatial.LocationXY{
 				X: spatial.XCenterLocation("left"),
@@ -2059,38 +1677,12 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			InlineSize:   11,
 			OnClickDelay: telem.TimeSpan(12),
 			Control: v14.ControlStateConfig{
-				Authority:       new(uint8(14)),
+				Authority:       new(control.Authority(14)),
 				Hidden:          false,
 				ChipHidden:      true,
 				IndicatorHidden: false,
 				Orientation:     spatial.Location("top"),
 			},
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.LightNodeConfig{
-			LabeledConfig:   fullyPopulatedLabeledConfig,
-			ScaledConfig:    fullyPopulatedScaledConfig,
-			StalenessConfig: fullyPopulatedStalenessConfig,
-			Channel:         channel.Key(2),
-			Threshold:       new(spatial.Bounds{Lower: 3.5, Upper: 4.5}),
-			StrokeColor: new(xcolor.Color{
-				R: 7,
-				G: 8,
-				B: 9,
-				A: 10,
-			}),
-			OnColor: new(xcolor.Color{
-				R: 12,
-				G: 13,
-				B: 14,
-				A: 15,
-			}),
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -2159,28 +1751,15 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567805"),
 			}}),
-			InlineSize: 7,
-			Options: []v14.StateMapping{
-				{
-					Key:   "test_8",
-					Name:  "test_9",
-					Value: 10.5,
-					Color: new(xcolor.Color{
-						R: 13,
-						G: 14,
-						B: 15,
-						A: 16,
-					}),
-				},
-			},
-			Enumeration:  new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
-			Disabled:     true,
-			OnClickDelay: telem.TimeSpan(19),
+			Enumeration:  new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567806"))),
+			InlineSize:   8,
+			Disabled:     false,
+			OnClickDelay: telem.TimeSpan(10),
 			Control: v14.ControlStateConfig{
-				Authority:       new(uint8(21)),
-				Hidden:          true,
-				ChipHidden:      false,
-				IndicatorHidden: true,
+				Authority:       new(control.Authority(12)),
+				Hidden:          false,
+				ChipHidden:      true,
+				IndicatorHidden: false,
 				Orientation:     spatial.Location("top"),
 			},
 		}}
@@ -2219,7 +1798,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			InlineSize:   12,
 			OnClickDelay: telem.TimeSpan(13),
 			Control: v14.ControlStateConfig{
-				Authority:       new(uint8(15)),
+				Authority:       new(control.Authority(15)),
 				Hidden:          true,
 				ChipHidden:      false,
 				IndicatorHidden: true,
@@ -2240,21 +1819,8 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567803"),
 			}}),
-			InlineSize: 5,
-			Options: []v14.StateMapping{
-				{
-					Key:   "test_6",
-					Name:  "test_7",
-					Value: 8.5,
-					Color: new(xcolor.Color{
-						R: 11,
-						G: 12,
-						B: 13,
-						A: 14,
-					}),
-				},
-			},
-			Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780e"))),
+			Enumeration: new(enumeration.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567804"))),
+			InlineSize:  6,
 			Size:        v14.ComponentSize("tiny"),
 		}}
 		w := orc.NewWriter(0)
@@ -2278,14 +1844,6 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			Channel:    channel.Key(8),
 			Level:      text.Level("h1"),
 		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.SwitchNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -2352,529 +1910,6 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v14.NodeConfig{Variant: v14.AgitatorNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.CrossBeamAgitatorNodeConfig{
-			ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlatBladeAgitatorNodeConfig{
-			ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.HeatExchangerGeneralNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.HeatExchangerMNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.HeatExchangerStraightTubeNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.HelicalAgitatorNodeConfig{
-			ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.PaddleAgitatorNodeConfig{
-			ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.PropellerAgitatorNodeConfig{
-			ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.RotaryMixerNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.StaticMixerNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.CavityPumpNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.CentrifugalCompressorNodeConfig{
-			ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.CompressorNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.DiaphragmPumpNodeConfig{
-			ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.EjectionPumpNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.EjectorCompressorNodeConfig{
-			ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.LiquidRingCompressorNodeConfig{
-			ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.PistonPumpNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.PumpNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.RollerVaneCompressorNodeConfig{
-			ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.ScrewPumpNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.TurboCompressorNodeConfig{
-			ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.VacuumPumpNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.BurstDiscNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlameArrestorNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlameArrestorDetonationNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlameArrestorExplosionNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlameArrestorFireResNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FlameArrestorFireResDetonationNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.IsoBurstDiscNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.AngledValveNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.AngledReliefValveNodeConfig{
-			DummyToggleSymbolConfig: fullyPopulatedDummyToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.AngledSpringLoadedReliefValveNodeConfig{
-			DummyToggleSymbolConfig: fullyPopulatedDummyToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.BallValveNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.BreatherValveNodeConfig{
-			DummyToggleSymbolConfig: fullyPopulatedDummyToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.ButterflyValveOneNodeConfig{
-			ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.ButterflyValveTwoNodeConfig{
-			ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.CheckValveNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.CheckValveWithArrowNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.ElectricRegulatorNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.ElectricRegulatorMotorizedNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.FourWayValveNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.GateValveNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.IsoCheckValveNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.ManualValveNodeConfig{
-			DummyToggleSymbolConfig: fullyPopulatedDummyToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.NeedleValveNodeConfig{
-			DummyToggleSymbolConfig: fullyPopulatedDummyToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.RegulatorNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.RegulatorManualNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.ReliefValveNodeConfig{
-			DummyToggleSymbolConfig: fullyPopulatedDummyToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.SolenoidValveNodeConfig{
-			ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-			NormallyOpen:       true,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.SpringLoadedReliefValveNodeConfig{
-			DummyToggleSymbolConfig: fullyPopulatedDummyToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.ThreeWayValveNodeConfig{
-			ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.ThreeWayBallValveNodeConfig{
-			ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.ValveNodeConfig{ToggleSymbolConfig: fullyPopulatedToggleSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.CrossJunctionNodeConfig{
-			StaticSymbolConfig: fullyPopulatedStaticSymbolConfig,
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
 		seed := v14.NodeConfig{Variant: v14.CylinderNodeConfig{
 			LabeledConfig: fullyPopulatedLabeledConfig,
 			ScaledConfig:  fullyPopulatedScaledConfig,
@@ -2906,7 +1941,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			Precision:        new(uint8(4)),
 			Notation:         notation.Notation("standard"),
 			StalenessTimeout: telem.TimeSpan(6),
-			Bounds:           spatial.ClosedBounds{Lower: 7.5, Upper: 8.5},
+			Bounds:           spatial.Endpoints{Lower: 7.5, Upper: 8.5},
 			LevelColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
 				Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"),
 			}}),
@@ -2945,68 +1980,7 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 		f.Add(w.Bytes())
 	}
 	{
-		seed := v14.NodeConfig{Variant: v14.TJunctionNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.CustomActuatorNodeConfig{
-			ToggleConfig: fullyPopulatedToggleConfig,
-			SpecKey:      "test_1",
-			StateOverrides: []symbol.StateOverride{
-				{
-					Key:  "test_3",
-					Name: "test_4",
-					Regions: []symbol.Region{
-						{
-							Key:         "test_6",
-							Name:        "test_7",
-							Selectors:   []string{"test_8"},
-							StrokeColor: new(xcolor.Color{}),
-							FillColor:   new(xcolor.Color{}),
-						},
-					},
-				},
-			},
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.CustomStaticNodeConfig{
-			LabeledConfig: fullyPopulatedLabeledConfig,
-			ScaledConfig:  fullyPopulatedScaledConfig,
-			SpecKey:       "test_1",
-			StateOverrides: []symbol.StateOverride{
-				{
-					Key:  "test_3",
-					Name: "test_4",
-					Regions: []symbol.Region{
-						{
-							Key:         "test_6",
-							Name:        "test_7",
-							Selectors:   []string{"test_8"},
-							StrokeColor: new(xcolor.Color{}),
-							FillColor:   new(xcolor.Color{}),
-						},
-					},
-				},
-			},
-		}}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.NodeConfig{Variant: v14.GroupBoxNodeConfig{Locked: true}}
+		seed := v14.NodeConfig{Variant: v14.GroupBoxNodeConfig{Name: "test_1"}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
 			f.Fatal(err)
@@ -3040,12 +2014,13 @@ func FuzzDecodeNodeConfig(f *testing.F) {
 			},
 			Commands: []v14.CommandBinding{{Key: "test_23", Channel: channel.Key(25)}},
 			Control: new(v14.ControlStateConfig{
-				Authority:       new(uint8(27)),
+				Authority:       new(control.Authority(27)),
 				Hidden:          true,
 				ChipHidden:      false,
 				IndicatorHidden: true,
 				Orientation:     spatial.Location("top"),
 			}),
+			Mirrored: true,
 		}}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -3091,7 +2066,7 @@ func FuzzDecodeScaleIndicatorConfig(f *testing.F) {
 			Precision:        nil,
 			Notation:         notation.Notation(""),
 			StalenessTimeout: telem.TimeSpan(0),
-			Bounds:           spatial.ClosedBounds{Lower: 0, Upper: 0},
+			Bounds:           spatial.Endpoints{Lower: 0, Upper: 0},
 			LevelColor:       nil,
 			AxisColor:        nil,
 			TextColor:        nil,
@@ -3141,20 +2116,33 @@ func FuzzDecodeSchematic(f *testing.F) {
 					Key:      "test_4",
 					Position: spatial.XY{X: 6.5, Y: 7.5},
 					ZIndex:   9,
-					Config:   v14.NodeConfig{Variant: v14.CapNodeConfig{StaticSymbolConfig: fullyPopulatedStaticSymbolConfig}},
-					Parent:   new(string("test_10")),
+					Config: v14.NodeConfig{Variant: v14.BoxNodeConfig{
+						LabeledConfig: fullyPopulatedLabeledConfig,
+						StrokeColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+							Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780b"),
+						}}),
+						FillColor: new(servicecolor.Ref{Variant: servicecolor.NamedRef{
+							Key: uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"),
+						}}),
+						Dimensions:   spatial.Dimensions{Width: 15.5, Height: 16.5},
+						BorderRadius: new(uint16(18)),
+						StrokeWidth:  new(uint8(19)),
+					}},
+					Parent: new(string("test_19")),
+					Locked: false,
 				},
 			},
 			Edges: []v14.Edge{
 				{
-					Key:    "test_12",
-					Source: v14.Handle{Node: "test_14", Param: "test_15"},
-					Target: v14.Handle{Node: "test_17", Param: "test_18"},
+					Key:    "test_22",
+					Source: v14.Handle{Node: "test_24", Param: "test_25"},
+					Target: v14.Handle{Node: "test_27", Param: "test_28"},
+					ZIndex: 30,
 					Config: v14.EdgeConfig{Variant: v14.PipeEdgeConfig{SegmentedEdgeConfig: fullyPopulatedSegmentedEdgeConfig}},
 				},
 			},
-			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567814"))),
-			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567815"))),
+			Group:   new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456781f"))),
+			Project: new(project.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567820"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -3228,6 +2216,12 @@ func FuzzDecodeSegmentedEdgeConfig(f *testing.F) {
 			StrokeColor: nil,
 			Segments:    []v14.Segment{},
 			StrokeWidth: 0,
+			Bends:       []spatial.XY{},
+			Label: v14.EdgeLabel{
+				Text:      "",
+				Level:     text.Level(""),
+				Positions: []v14.EdgeLabelPosition{},
+			},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -3242,6 +2236,12 @@ func FuzzDecodeSegmentedEdgeConfig(f *testing.F) {
 			}}),
 			Segments:    []v14.Segment{},
 			StrokeWidth: 5,
+			Bends:       []spatial.XY{},
+			Label: v14.EdgeLabel{
+				Text:      "test_7",
+				Level:     text.Level("h1"),
+				Positions: []v14.EdgeLabelPosition{},
+			},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -3398,129 +2398,6 @@ func FuzzDecodeStateBinding(f *testing.F) {
 			t.Fatalf("encode after successful decode failed: %v", err)
 		}
 		var redecoded v14.StateBinding
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeToggleConfig(f *testing.F) {
-	{
-		seed := fullyPopulatedToggleConfig
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.ToggleConfig{
-			Label: v14.LabelConfig{
-				Label:         "",
-				Level:         text.Level(""),
-				Orientation:   spatial.Location(""),
-				Direction:     spatial.Direction(""),
-				MaxInlineSize: 0,
-				Align:         v14.FlexAlignment(""),
-			},
-			Orientation:      spatial.OuterLocation(""),
-			Scale:            0,
-			StalenessTimeout: telem.TimeSpan(0),
-			StateChannel:     channel.Key(0),
-			CommandChannel:   channel.Key(0),
-			Control: v14.ControlStateConfig{
-				Authority:       nil,
-				Hidden:          false,
-				ChipHidden:      false,
-				IndicatorHidden: false,
-				Orientation:     spatial.Location(""),
-			},
-			OnClickDelay: telem.TimeSpan(0),
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v14.ToggleConfig
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v14.ToggleConfig
-		r.ResetBytes(w1.Bytes())
-		if err := redecoded.DecodeOrc(r); err != nil {
-			t.Fatalf("re-decode failed: %v", err)
-		}
-		if !testutil.DeepEqual(decoded, redecoded) {
-			t.Fatal("round-trip mismatch: decoded value changed after an encode/decode cycle")
-		}
-	})
-}
-
-func FuzzDecodeToggleSymbolConfig(f *testing.F) {
-	{
-		seed := fullyPopulatedToggleSymbolConfig
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	{
-		seed := v14.ToggleSymbolConfig{
-			Label: v14.LabelConfig{
-				Label:         "",
-				Level:         text.Level(""),
-				Orientation:   spatial.Location(""),
-				Direction:     spatial.Direction(""),
-				MaxInlineSize: 0,
-				Align:         v14.FlexAlignment(""),
-			},
-			Orientation:      spatial.OuterLocation(""),
-			Scale:            0,
-			StalenessTimeout: telem.TimeSpan(0),
-			StateChannel:     channel.Key(0),
-			CommandChannel:   channel.Key(0),
-			Control: v14.ControlStateConfig{
-				Authority:       nil,
-				Hidden:          false,
-				ChipHidden:      false,
-				IndicatorHidden: false,
-				Orientation:     spatial.Location(""),
-			},
-			OnClickDelay: telem.TimeSpan(0),
-			StrokeColor:  nil,
-		}
-		w := orc.NewWriter(0)
-		if err := seed.EncodeOrc(w); err != nil {
-			f.Fatal(err)
-		}
-		f.Add(w.Bytes())
-	}
-	f.Fuzz(func(t *testing.T, data []byte) {
-		var decoded v14.ToggleSymbolConfig
-		r := orc.NewReader(nil)
-		r.ResetBytes(data)
-		if err := decoded.DecodeOrc(r); err != nil {
-			return
-		}
-		w1 := orc.NewWriter(len(data))
-		if err := decoded.EncodeOrc(w1); err != nil {
-			t.Fatalf("encode after successful decode failed: %v", err)
-		}
-		var redecoded v14.ToggleSymbolConfig
 		r.ResetBytes(w1.Bytes())
 		if err := redecoded.DecodeOrc(r); err != nil {
 			t.Fatalf("re-decode failed: %v", err)

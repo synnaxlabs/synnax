@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package pool caches resources such as network connections by key and gives them to
+// callers again, so that a caller opens a new resource only when no healthy one is
+// cached.
 package pool
 
 import (

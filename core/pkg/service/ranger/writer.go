@@ -11,10 +11,8 @@ package ranger
 
 import (
 	"context"
-	"slices"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -79,54 +77,6 @@ func (w Writer) CreateMany(ctx context.Context, ranges *[]Range) error {
 	for i := range *ranges {
 		(*ranges)[i].HasChildren = parents.Contains((*ranges)[i].Key)
 	}
-	return nil
-}
-
-// AddLabels adds labels to the range with the given key. After the transaction
-// commits, AddLabels broadcasts the change as a set action. It returns
-// query.ErrNotFound if no range has the key.
-func (w Writer) AddLabels(ctx context.Context, key Key, labels []label.Key) error {
-	return w.editLabels(ctx, key, func(stored []label.Key) []label.Key {
-		return lo.Union(stored, labels)
-	})
-}
-
-// ReplaceLabels makes labels the only labels of the range with the given key. After
-// the transaction commits, ReplaceLabels broadcasts the change as a set action. It
-// returns query.ErrNotFound if no range has the key.
-func (w Writer) ReplaceLabels(ctx context.Context, key Key, labels []label.Key) error {
-	return w.editLabels(ctx, key, func([]label.Key) []label.Key {
-		return slices.Clone(labels)
-	})
-}
-
-// RemoveLabels removes labels from the range with the given key. After the transaction
-// commits, RemoveLabels broadcasts the change as a set action. It returns
-// query.ErrNotFound if no range has the key.
-func (w Writer) RemoveLabels(ctx context.Context, key Key, labels []label.Key) error {
-	return w.editLabels(ctx, key, func(stored []label.Key) []label.Key {
-		return lo.Without(stored, labels...)
-	})
-}
-
-func (w Writer) editLabels(
-	ctx context.Context,
-	key Key,
-	edit func([]label.Key) []label.Key,
-) error {
-	var labels []label.Key
-	if err := w.table.
-		NewUpdate().
-		Where(gorp.MatchKeys[Key, Range](key)).
-		Change(func(_ gorp.Context, r Range) Range {
-			labels = edit(r.Labels)
-			r.Labels = labels
-			return r
-		}).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	w.dispatcher.Attach(w.tx, key, labelsAction(labels))
 	return nil
 }
 

@@ -203,7 +203,7 @@ class Client:
         :param names: Keeps enumerations with one of these names.
         :param search_term: A fuzzy search term matched against the names.
         :param limit: The maximum number of enumerations to retrieve.
-        :param order: The order of the enumerations. Defaults to key order.
+        :param order: The order of the enumerations. Defaults to no set order.
         :param after: Retrieves the enumerations past this position in the order: the
             key of the last enumeration of the page before, and its value of the order
             field.

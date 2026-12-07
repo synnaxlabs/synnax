@@ -11,7 +11,16 @@
 
 package v0
 
-import "github.com/synnaxlabs/x/patch"
+import (
+	"github.com/synnaxlabs/x/content"
+	"github.com/synnaxlabs/x/patch"
+)
+
+// HashContent writes the content of the value to h, without its keys.
+func (cb *ClosedBounds) HashContent(h *content.Hash) {
+	h.Float(cb.Lower)
+	h.Float(cb.Upper)
+}
 
 // Patch applies the path action at c, which is not done, to the value.
 func (d *Dimensions) Patch(c patch.Cursor) error {
@@ -20,6 +29,18 @@ func (d *Dimensions) Patch(c patch.Cursor) error {
 		return patch.Value(&d.Width, c.Next())
 	case "height":
 		return patch.Value(&d.Height, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (e *Endpoints) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "lower":
+		return patch.Value(&e.Lower, c.Next())
+	case "upper":
+		return patch.Value(&e.Upper, c.Next())
 	default:
 		return c.UnknownField()
 	}

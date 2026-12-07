@@ -9,12 +9,14 @@
 
 import json
 import re
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from review import (
     Dismissal,
+    Refusal,
     Target,
     Thread,
     authority,
@@ -25,7 +27,7 @@ from review import (
     render,
 )
 from review.__main__ import main
-from review.dismiss import REFUSED, UNNAMED, UNREASONED
+from review.dismiss import BOTH, NOT_ID, REFUSED, UNNAMED, UNREASONED, UNUSED
 
 REPO = "synnaxlabs/synnax"
 HEAD = "b" * 40
@@ -474,7 +476,7 @@ class TestDismiss:
 
     def test_should_fail_on_a_comment_on_no_finding(self, gh: FakeGH) -> None:
         gh.threads = [thread("T1", comment(2, "@sedosaur dismiss"))]
-        with pytest.raises(ValueError, match="comment 9 is not on a finding of pull"):
+        with pytest.raises(Refusal, match="Comment 9 is not on a finding of pull"):
             dismiss(TARGET, gh, comment=9, key=KEY)
         assert gh.posted() == []
         assert gh.replies == []
@@ -483,7 +485,7 @@ class TestDismiss:
         self, gh: FakeGH
     ) -> None:
         gh.threads = [thread("T1")]
-        with pytest.raises(ValueError, match="comment 1 is the finding 'Samples'"):
+        with pytest.raises(Refusal, match="Comment 1 is the finding 'Samples'"):
             dismiss(TARGET, gh, comment=1, key=KEY)
         assert gh.posted() == []
         assert gh.replies == []
@@ -518,7 +520,7 @@ class TestDismissByTitle:
         self, gh: FakeGH, reason: str
     ) -> None:
         gh.comments = [outside("Old")]
-        with pytest.raises(ValueError, match=re.escape(UNREASONED)):
+        with pytest.raises(Refusal, match=re.escape(UNREASONED)):
             dismiss_by_title(TARGET, gh, finding="Old", reason=reason, actor="someone")
         assert gh.posted() == []
 
@@ -577,7 +579,7 @@ class TestDismissByTitle:
     ) -> None:
         gh.comments = [outside("Old")]
         gh.runs = [check_run([["b.go", "Old"]])]
-        with pytest.raises(ValueError, match=REFUSED):
+        with pytest.raises(Refusal, match=REFUSED):
             by_title(gh, "Old", actor=actor)
         assert gh.posted() == []
         assert gh.checks() == []
@@ -592,7 +594,7 @@ class TestDismissByTitle:
         both = outside("Old")
         both["body"] += outside("Old", path="c.go")["body"]
         gh.comments = [both]
-        with pytest.raises(ValueError, match=re.escape(UNNAMED)):
+        with pytest.raises(Refusal, match=re.escape(UNNAMED)):
             by_title(gh, finding)
         assert gh.posted() == []
 
@@ -671,8 +673,81 @@ class TestCommand:
             Dismissal(path="b.go", title="Old", reason="meant")
         ]
 
-    def test_should_fail_on_a_title_naming_no_finding(
-        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(
+        ("env", "why"),
+        [
+            ({"FINDING": "Other"}, UNNAMED),
+            ({"FINDING": "Old", "COMMENT": "2"}, BOTH),
+        ],
+    )
+    def test_should_tell_why_it_refused_a_title(
+        self,
+        gh: FakeGH,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        env: dict[str, str],
+        why: str,
+    ) -> None:
+        summary = tmp_path / "summary.md"
+        self.setenv(gh, monkeypatch, summary, env)
+        gh.comments = [outside("Old")]
+        main(["dismiss-title"])
+        assert gh.posted() == [f"{UNUSED} {why}"]
+        assert summary.read_text() == f"{UNUSED} {why}\n"
+        assert dismissals(TARGET, gh, [], authority(TARGET, gh)) == []
+
+    def test_should_tell_why_it_refused_a_finding_given_as_the_reply(
+        self,
+        gh: FakeGH,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        summary = tmp_path / "summary.md"
+        self.setenv(gh, monkeypatch, summary, {"COMMENT": "1"})
+        gh.threads = [thread("T1")]
+        main(["dismiss"])
+        why = (
+            f"{UNUSED} Comment 1 is the finding 'Samples', not a reply. Give a reply "
+            "on its thread, or its title as the finding."
+        )
+        assert gh.posted() == [why]
+        assert summary.read_text() == why + "\n"
+        assert capsys.readouterr().out == "false\n"
+        assert gh.replies == []
+
+    def test_should_refuse_a_comment_that_is_not_an_id(
+        self, gh: FakeGH, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        summary = tmp_path / "summary.md"
+        self.setenv(gh, monkeypatch, summary, {"COMMENT": "discussion_r2"})
+        gh.threads = [thread("T1", comment(2, "@sedosaur dismiss"))]
+        main(["dismiss"])
+        why = f"{UNUSED} {NOT_ID.format(comment='discussion_r2')}"
+        assert gh.posted() == [why]
+        assert summary.read_text() == why + "\n"
+        assert gh.resolved == ["T1"]
+
+    def test_should_sweep_after_a_refusal(
+        self,
+        gh: FakeGH,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        self.setenv(gh, monkeypatch, tmp_path / "summary.md", {"COMMENT": "1"})
+        gh.threads = [thread("T1", comment(2, "@sedosaur dismiss"))]
+        main(["dismiss"])
+        assert gh.resolved == ["T1"]
+        assert gh.posted()[0].startswith(UNUSED)
+        assert capsys.readouterr().out == "false\n"
+
+    @staticmethod
+    def setenv(
+        gh: FakeGH,
+        monkeypatch: pytest.MonkeyPatch,
+        summary: Path,
+        extra: dict[str, str],
     ) -> None:
         monkeypatch.setattr("review.__main__.gh", gh)
         env = {
@@ -682,12 +757,10 @@ class TestCommand:
             "BASE_SHA": "base",
             "RUN_URL": TARGET.run_url,
             "BOT": "sedosaur",
-            "FINDING": "Other",
             "REASON": "meant",
             "ACTOR": "someone",
             "KEY": KEY,
+            "GITHUB_STEP_SUMMARY": str(summary),
         }
-        for k, v in env.items():
+        for k, v in (env | extra).items():
             monkeypatch.setenv(k, v)
-        with pytest.raises(SystemExit, match=re.escape(f"::error::{UNNAMED}")):
-            main(["dismiss-title"])

@@ -15,6 +15,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
+	stlchannels "github.com/synnaxlabs/arc/stl/channels"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
@@ -27,8 +28,8 @@ var _ node.Node = (*nodeImpl)(nil)
 
 // NodeKeySetter is implemented by modules that need to know which node is
 // currently executing (e.g., stateful variable scoping). The runtime calls
-// SetNodeKey before each WASM invocation. This follows the same optional
-// interface pattern as MemorySetter.
+// SetNodeKey before each WASM invocation. It is supplied via
+// Module.NodeKeySetter.
 type NodeKeySetter interface {
 	SetNodeKey(key string)
 	ClearNode(key string)
@@ -58,6 +59,7 @@ type nodeImpl struct {
 	varInputs     []bool
 	stringOutputs []bool
 	strings       *stlstrings.ProgramState
+	channels      *stlchannels.ProgramState
 	// batch is nil when the node's signature does not admit vectorization.
 	batch *batchCall
 }
@@ -117,6 +119,11 @@ func (n *nodeImpl) Next(ctx node.Context) {
 	defer func() {
 		if r := recover(); r != nil {
 			ctx.ReportError(errors.Newf("WASM trap in node %s: %v", n.ir.Key, r))
+		}
+	}()
+	defer func() {
+		if err := n.channels.TakeWriteError(); err != nil {
+			ctx.ReportError(err)
 		}
 	}()
 
@@ -405,6 +412,8 @@ func setValueAt(s telem.Series, i int, v uint64) {
 	case telem.Bit64:
 		telem.ByteOrder.PutUint64(s.Data[offset:offset+8], v)
 	case telem.UnknownDensity, telem.Bit128:
+		fallthrough
+	default:
 		panic("unsupported data density for WASM conversion")
 	}
 }
@@ -430,6 +439,8 @@ func valueAt(s telem.Series, i int) uint64 {
 	case telem.Bit64:
 		return telem.ByteOrder.Uint64(data)
 	case telem.UnknownDensity, telem.Bit128:
+		fallthrough
+	default:
+		panic("unsupported data density for WASM conversion")
 	}
-	panic("unsupported data density for WASM conversion")
 }

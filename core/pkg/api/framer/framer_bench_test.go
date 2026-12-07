@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/freighter"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
+	apichannel "github.com/synnaxlabs/synnax/pkg/api/channel"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/security"
@@ -27,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
@@ -59,7 +61,13 @@ func openServiceLayer(b *testing.B) (*service.Layer, *gorp.DB) {
 		SecretsKey:      secret.NewEncryptionKey(),
 	}))
 	b.Cleanup(func() {
-		if err := layer.Close(); err != nil {
+		if err := layer.Close(b.Context()); err != nil {
+			b.Error(err)
+		}
+	})
+	stop := xtestutil.GoRun(b.Context(), layer.Framer.Run)
+	b.Cleanup(func() {
+		if err := stop(); err != nil {
 			b.Error(err)
 		}
 	})
@@ -79,21 +87,20 @@ func createCalculatedChannels(
 		DataType: telem.Float32T,
 		Virtual:  true,
 	}
-	calcs := make([]channel.Channel, n)
-	for i := range calcs {
-		calcs[i] = channel.Channel{
+	calculations := make([]calctestutil.Calculation, n)
+	for i := range calculations {
+		calculations[i] = calctestutil.Calculation{
 			Name:       channeltestutil.UniqueChannelName(),
 			DataType:   telem.Float32T,
 			Expression: "return " + base.Name + " * 2",
 		}
 	}
 	gomega.Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-		w := layer.Channel.NewWriter(tx)
-		if err := w.Create(ctx, &base); err != nil {
-			return err
-		}
-		return w.CreateMany(ctx, &calcs)
+		return layer.Channel.NewWriter(tx).Create(ctx, &base)
 	})).To(gomega.Succeed())
+	creator := calctestutil.Creator{DB: db, Channel: layer.Channel}
+	calcs := xtestutil.MustSucceed(creator.CreateMany(ctx, calculations))
+	calcs = append(calcs, xtestutil.MustSucceed(creator.Indexes(ctx, calcs))...)
 	return channel.KeysFromChannels(append([]channel.Channel{base}, calcs...))
 }
 
@@ -131,12 +138,22 @@ func subjectContext(
 // read it.
 func BenchmarkStreamKeyChange(b *testing.B) {
 	layer, db := openServiceLayer(b)
-	api := xtestutil.MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
+	namer := xtestutil.MustSucceed(apichannel.NewNamer(apichannel.NamerConfig{
 		DB:      db,
-		Framer:  layer.Framer,
 		Channel: layer.Channel,
 		RBAC:    layer.RBAC,
-		Errors:  errors.NewCodec(),
+	}))
+	api := xtestutil.MustSucceed(apiframer.NewService(apiframer.ServiceConfig{
+		Namer:    namer,
+		DB:       db,
+		Framer:   layer.Framer,
+		Channel:  layer.Channel,
+		RBAC:     layer.RBAC,
+		Errors:   errors.NewCodec(),
+		User:     layer.User,
+		APIKey:   layer.APIKey,
+		Password: layer.Password,
+		Rack:     layer.Rack,
 	}))
 	for _, calculated := range []int{0, 1, 10, 100} {
 		b.Run(fmt.Sprintf("calculated=%d", calculated), func(b *testing.B) {

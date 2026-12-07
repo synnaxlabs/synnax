@@ -1,0 +1,169 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import { describe, expect, it, vi } from "vitest";
+
+import { Lines } from "@/schematic/edge/common/lines";
+
+const line = (key: string, y = 0): Lines.Line => ({
+  key,
+  points: [
+    { x: 0, y },
+    { x: 100, y },
+  ],
+  bridges: [],
+  gaps: [],
+  variant: "pipe",
+  strokeWidth: 2,
+  width: 10,
+  tubular: true,
+  labels: [],
+});
+
+const DRAFT: Lines.Draft = {
+  source: { node: "a", handle: { position: { x: 0, y: 0 }, orientation: "right" } },
+  bends: [{ x: 50, y: 0 }],
+  target: null,
+  invalid: false,
+};
+
+describe("Lines.createStore", () => {
+  it("should keep the identity of a line that did not change", () => {
+    const store = Lines.createStore();
+    store.commit([line("a"), line("b")]);
+    const a = store.line("a");
+    store.commit([line("a"), line("b", 10)]);
+    expect(store.line("a")).toBe(a);
+    expect(store.line("b")?.points[0].y).toBe(10);
+  });
+
+  it("should notify only when a line changes", () => {
+    const store = Lines.createStore();
+    const onChange = vi.fn();
+    store.subscribe(onChange);
+    store.commit([line("a")]);
+    store.commit([line("a")]);
+    expect(onChange).toHaveBeenCalledTimes(1);
+    store.commit([]);
+    expect(onChange).toHaveBeenCalledTimes(2);
+    expect(store.line("a")).toBeUndefined();
+  });
+
+  it("should notify commit listeners on each commit, also one that changes no line", () => {
+    const store = Lines.createStore();
+    const onCommit = vi.fn();
+    const unsubscribe = store.subscribeCommit(onCommit);
+    store.commit([line("a")]);
+    store.commit([line("a")]);
+    expect(onCommit).toHaveBeenCalledTimes(2);
+    unsubscribe();
+    store.commit([]);
+    expect(onCommit).toHaveBeenCalledTimes(2);
+  });
+
+  it("should report the lines the last commit found no path for", () => {
+    const store = Lines.createStore();
+    store.commit([line("a")], undefined, new Set(["b"]));
+    expect(store.unrouted("b")).toBe(true);
+    expect(store.unrouted("a")).toBe(false);
+    store.commit([line("a"), line("b")]);
+    expect(store.unrouted("b")).toBe(false);
+  });
+
+  it("should hold where the lines at each junction meet", () => {
+    const store = Lines.createStore();
+    const onChange = vi.fn();
+    store.subscribe(onChange);
+    store.commit([line("a")], new Map([["j", { x: -4, y: 2 }]]));
+    expect(store.meet("j")).toEqual({ x: -4, y: 2 });
+    store.commit([line("a")], new Map([["j", { x: -4, y: 2 }]]));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    store.commit([line("a")]);
+    expect(store.meet("j")).toBeUndefined();
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("should keep the point of a junction whose meet stays when another moves", () => {
+    const store = Lines.createStore();
+    store.commit(
+      [line("a")],
+      new Map([
+        ["j", { x: -4, y: 2 }],
+        ["k", { x: 1, y: 1 }],
+      ]),
+    );
+    const kept = store.meet("j");
+    store.commit(
+      [line("a")],
+      new Map([
+        ["j", { x: -4, y: 2 }],
+        ["k", { x: 3, y: 1 }],
+      ]),
+    );
+    expect(store.meet("j")).toBe(kept);
+    expect(store.meet("k")).toEqual({ x: 3, y: 1 });
+  });
+
+  it("should notify input listeners when the draft changes", () => {
+    const store = Lines.createStore();
+    const onInput = vi.fn();
+    store.subscribeInput(onInput);
+    store.setDraft(DRAFT);
+    store.setDraft({ ...DRAFT });
+    expect(onInput).toHaveBeenCalledTimes(1);
+    store.setDraft(null);
+    expect(onInput).toHaveBeenCalledTimes(2);
+    expect(store.draft()).toBeNull();
+  });
+
+  it("should hold a dragged path until the drag is released", () => {
+    const store = Lines.createStore();
+    const onInput = vi.fn();
+    store.subscribeInput(onInput);
+    const bends = [{ x: 20, y: 0 }];
+    store.drag("a", bends);
+    expect(store.dragged("a")).toEqual(bends);
+    store.release("a");
+    store.release("a");
+    expect(store.dragged("a")).toBeUndefined();
+    expect(onInput).toHaveBeenCalledTimes(2);
+  });
+
+  it("should hold slid labels until the drag is released", () => {
+    const store = Lines.createStore();
+    const onInput = vi.fn();
+    store.subscribeInput(onInput);
+    const positions = [
+      { along: 0.25, below: false },
+      { along: 0.75, below: true },
+    ];
+    store.slide("a", positions);
+    expect(store.slid("a")).toEqual(positions);
+    store.release("a");
+    store.release("a");
+    expect(store.slid("a")).toBeUndefined();
+    expect(onInput).toHaveBeenCalledTimes(2);
+  });
+
+  it("should hold the junction under the pointer and notify only when it changes", () => {
+    const store = Lines.createStore();
+    const onHot = vi.fn();
+    const onInput = vi.fn();
+    store.subscribeHot(onHot);
+    store.subscribeInput(onInput);
+    expect(store.hot()).toBeNull();
+    store.setHot("j");
+    store.setHot("j");
+    expect(store.hot()).toBe("j");
+    store.setHot(null);
+    expect(store.hot()).toBeNull();
+    expect(onHot).toHaveBeenCalledTimes(2);
+    expect(onInput).not.toHaveBeenCalled();
+  });
+});

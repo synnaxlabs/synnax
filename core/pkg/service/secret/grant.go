@@ -181,14 +181,7 @@ func (s *Service) open(sec Secret, reader rack.Key) ([]byte, error) {
 				variant.Rack,
 			)
 		}
-		if s.cfg.Folder == nil {
-			return nil, errors.Wrapf(
-				validate.ErrValidation,
-				"secret %q is a file, but the Core has no secrets folder",
-				base.Name,
-			)
-		}
-		value, err := fs.ReadFile(s.cfg.Folder, variant.FileName)
+		value, err := s.ReadFile(variant.Filename)
 		if err != nil {
 			return nil, errors.Wrapf(err, "read secret %q", base.Name)
 		}
@@ -196,4 +189,17 @@ func (s *Service) open(sec Secret, reader rack.Key) ([]byte, error) {
 	default:
 		return nil, errors.Newf("secret %q has no source", base.Name)
 	}
+}
+
+// ReadFile returns the contents of the file with name in the Core's secrets folder. It
+// is for Core code that connects with a file itself, which must never send the contents
+// to a client. It returns a validation error when the Core has no secrets folder.
+func (s *Service) ReadFile(name string) ([]byte, error) {
+	if s.cfg.Folder == nil {
+		return nil, errors.Wrap(
+			validate.ErrValidation,
+			"the Core has no secrets folder",
+		)
+	}
+	return fs.ReadFile(s.cfg.Folder, name)
 }

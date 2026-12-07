@@ -18,10 +18,11 @@ import (
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
-	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
+	device "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v4"
 	"github.com/synnaxlabs/x/errors"
+	spatial "github.com/synnaxlabs/x/spatial/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
@@ -158,22 +159,6 @@ const (
 	ExcitationSourceExternal ExcitationSource = v3.ExcitationSourceExternal
 	// ExcitationSourceNone uses no excitation.
 	ExcitationSourceNone ExcitationSource = v3.ExcitationSourceNone
-)
-
-// TerminalConfig selects the terminal configuration for an analog input channel.
-type TerminalConfig = v3.TerminalConfig
-
-const (
-	// TerminalConfigCfgDefault uses the default terminal configuration of the port.
-	TerminalConfigCfgDefault TerminalConfig = v3.TerminalConfigCfgDefault
-	// TerminalConfigRse is referenced single ended.
-	TerminalConfigRse TerminalConfig = v3.TerminalConfigRse
-	// TerminalConfigNrse is non-referenced single ended.
-	TerminalConfigNrse TerminalConfig = v3.TerminalConfigNrse
-	// TerminalConfigDiff is differential.
-	TerminalConfigDiff TerminalConfig = v3.TerminalConfigDiff
-	// TerminalConfigPseudoDiff is pseudo-differential.
-	TerminalConfigPseudoDiff TerminalConfig = v3.TerminalConfigPseudoDiff
 )
 
 // BridgeConfig selects the physical bridge wiring of a bridge-based sensor.
@@ -545,10 +530,42 @@ type PolynomialScale = v3.PolynomialScale
 type NoneScale = v3.NoneScale
 
 // MinMaxVal bounds the expected signal range in scaled units.
-type MinMaxVal = v3.MinMaxVal
+type MinMaxVal struct {
+	// Range is the expected signal range, in scaled units.
+	Range spatial.ClosedBounds `json:"range" msgpack:"range"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (m *MinMaxVal) SetDefaults() {
+	m.Range.Upper = 1
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (m MinMaxVal) Validate() error {
+	v := validate.New("MinMaxVal")
+	v.Exec(func() error { return validate.PathedError(m.Range.Validate(), "range") })
+	return v.Error()
+}
 
 // Terminal configures the terminal wiring of an analog input channel.
-type Terminal = v3.Terminal
+type Terminal struct {
+	// TerminalConfig selects the terminal configuration (RSE, NRSE, Diff, ...).
+	TerminalConfig device.TerminalConfig `json:"terminal_config" msgpack:"terminal_config"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (t *Terminal) SetDefaults() {
+	t.TerminalConfig = device.TerminalConfigCfgDefault
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (t Terminal) Validate() error {
+	v := validate.New("Terminal")
+	v.Ternaryf("terminal_config", !t.TerminalConfig.IsValid(), "invalid terminal_config: %v", t.TerminalConfig)
+	return v.Error()
+}
 
 // Sensitivity specifies a sensor's sensitivity rating.
 type Sensitivity = v3.Sensitivity
@@ -590,84 +607,9 @@ type BaseAIChannel struct {
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Port is the physical port the channel reads from.
 	Port uint16 `json:"port" msgpack:"port"`
-	// Device is the key of the device the channel belongs to.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the device the channel belongs to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 }
-
-// AIChannelType is the "type" value that selects a variant of AIChannel.
-type AIChannelType string
-
-const (
-	// AIVoltageChannelType reads a voltage.
-	AIVoltageChannelType AIChannelType = "ai_voltage"
-	// AIAccelChannelType reads acceleration from an accelerometer.
-	AIAccelChannelType AIChannelType = "ai_accel"
-	// AIBridgeChannelType reads a generic bridge-based sensor.
-	AIBridgeChannelType AIChannelType = "ai_bridge"
-	// AICurrentChannelType reads a current.
-	AICurrentChannelType AIChannelType = "ai_current"
-	// AIForceBridgeTableChannelType reads force from a bridge with a calibration table.
-	AIForceBridgeTableChannelType AIChannelType = "ai_force_bridge_table"
-	// AIForceBridgeTwoPointLinChannelType reads force from a bridge with two-point
-	// linear calibration.
-	AIForceBridgeTwoPointLinChannelType AIChannelType = "ai_force_bridge_two_point_lin"
-	// AIForceIEPEChannelType reads force from an IEPE sensor.
-	AIForceIEPEChannelType AIChannelType = "ai_force_iepe"
-	// AIMicrophoneChannelType reads sound pressure from a microphone.
-	AIMicrophoneChannelType AIChannelType = "ai_microphone"
-	// AIPressureBridgeTableChannelType reads pressure from a bridge with a calibration
-	// table.
-	AIPressureBridgeTableChannelType AIChannelType = "ai_pressure_bridge_table"
-	// AIPressureBridgeTwoPointLinChannelType reads pressure from a bridge with
-	// two-point linear calibration.
-	AIPressureBridgeTwoPointLinChannelType AIChannelType = "ai_pressure_bridge_two_point_lin"
-	// AIResistanceChannelType reads a resistance.
-	AIResistanceChannelType AIChannelType = "ai_resistance"
-	// AIRTDChannelType reads temperature from an RTD.
-	AIRTDChannelType AIChannelType = "ai_rtd"
-	// AIStrainGaugeChannelType reads strain from a strain gauge.
-	AIStrainGaugeChannelType AIChannelType = "ai_strain_gauge"
-	// AITempBuiltinChannelType reads temperature from the device's built-in sensor.
-	AITempBuiltinChannelType AIChannelType = "ai_temp_builtin"
-	// AIThermocoupleChannelType reads temperature from a thermocouple.
-	AIThermocoupleChannelType AIChannelType = "ai_thermocouple"
-	// AITorqueBridgeTableChannelType reads torque from a bridge with a calibration
-	// table.
-	AITorqueBridgeTableChannelType AIChannelType = "ai_torque_bridge_table"
-	// AITorqueBridgeTwoPointLinChannelType reads torque from a bridge with two-point
-	// linear calibration.
-	AITorqueBridgeTwoPointLinChannelType AIChannelType = "ai_torque_bridge_two_point_lin"
-	// AIVelocityIEPEChannelType reads velocity from an IEPE sensor.
-	AIVelocityIEPEChannelType AIChannelType = "ai_velocity_iepe"
-	// AIAccel4WireDCVoltageChannelType reads acceleration from a 4-wire DC-voltage
-	// accelerometer.
-	AIAccel4WireDCVoltageChannelType AIChannelType = "ai_accel_4_wire_dc_voltage"
-	// AIAccelChargeChannelType reads acceleration from a charge-mode accelerometer.
-	AIAccelChargeChannelType AIChannelType = "ai_accel_charge"
-	// AIChargeChannelType reads a raw charge.
-	AIChargeChannelType AIChannelType = "ai_charge"
-	// AICurrentRMSChannelType reads RMS current.
-	AICurrentRMSChannelType AIChannelType = "ai_current_rms"
-	// AIForceBridgePolynomialChannelType reads force from a bridge with polynomial
-	// calibration.
-	AIForceBridgePolynomialChannelType AIChannelType = "ai_force_bridge_polynomial"
-	// AIFreqVoltageChannelType reads frequency from a voltage signal.
-	AIFreqVoltageChannelType AIChannelType = "ai_freq_voltage"
-	// AIPressureBridgePolynomialChannelType reads pressure from a bridge with
-	// polynomial calibration.
-	AIPressureBridgePolynomialChannelType AIChannelType = "ai_pressure_bridge_polynomial"
-	// AIThermistorIexChannelType reads temperature from a current-excited thermistor.
-	AIThermistorIexChannelType AIChannelType = "ai_thermistor_iex"
-	// AIThermistorVexChannelType reads temperature from a voltage-excited thermistor.
-	AIThermistorVexChannelType AIChannelType = "ai_thermistor_vex"
-	// AITorqueBridgePolynomialChannelType reads torque from a bridge with polynomial
-	// calibration.
-	AITorqueBridgePolynomialChannelType AIChannelType = "ai_torque_bridge_polynomial"
-	// AIVoltageRMSChannelType reads RMS voltage.
-	AIVoltageRMSChannelType AIChannelType = "ai_voltage_rms"
-	// AIVoltageWithExcitChannelType reads a voltage with excitation.
-	AIVoltageWithExcitChannelType AIChannelType = "ai_voltage_with_excit"
-)
 
 // AIChannelVariant is implemented by every AIChannel variant.
 type AIChannelVariant interface {
@@ -684,26 +626,11 @@ type AIVoltageChannel struct {
 
 func (AIVoltageChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIVoltageChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIVoltageChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
 	a.CustomScale.SetDefaults()
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIVoltageChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -732,29 +659,14 @@ type AIAccelChannel struct {
 
 func (AIAccelChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIAccelChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIAccelChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
 	a.CurrentExcitation.SetDefaults()
 	a.CustomScale.SetDefaults()
 	a.Units = AccelUnitsG
 	a.SensitivityUnits = AccelSensitivityUnitsMVoltsPerG
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIAccelChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -783,28 +695,13 @@ type AIBridgeChannel struct {
 
 func (AIBridgeChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIBridgeChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIBridgeChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Bridge.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
 	a.CustomScale.SetDefaults()
 	a.Units = ElectricalUnitsMVoltsPerVolt
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIBridgeChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -833,28 +730,13 @@ type AICurrentChannel struct {
 
 func (AICurrentChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AICurrentChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AICurrentChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
 	a.CustomScale.SetDefaults()
 	a.ShuntResistorLoc = ShuntResistorLocationDefault
 	a.ExtShuntResistorVal = 1
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AICurrentChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -884,30 +766,15 @@ type AIForceBridgeTableChannel struct {
 
 func (AIForceBridgeTableChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIForceBridgeTableChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIForceBridgeTableChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Bridge.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
 	a.Table.SetDefaults()
 	a.CustomScale.SetDefaults()
 	a.Units = ForceUnitsNewtons
 	a.PhysicalUnits = ForceUnitsNewtons
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIForceBridgeTableChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -951,7 +818,7 @@ func (a *AIForceBridgeTwoPointLinChannel) SetDefaults() {
 // SetUngroupedDefaults sets every field that has a schema default outside a default
 // group to that default.
 func (a *AIForceBridgeTwoPointLinChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Bridge.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
 	a.TwoPointLin.SetUngroupedDefaults()
@@ -964,7 +831,6 @@ func (a *AIForceBridgeTwoPointLinChannel) SetUngroupedDefaults() {
 // this type and in the types it embeds or holds. A group with a non-zero member keeps
 // its values.
 func (a *AIForceBridgeTwoPointLinChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 	a.TwoPointLin.DefaultGroups()
 }
 
@@ -998,29 +864,14 @@ type AIForceIEPEChannel struct {
 
 func (AIForceIEPEChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIForceIEPEChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIForceIEPEChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
 	a.CurrentExcitation.SetDefaults()
 	a.CustomScale.SetDefaults()
 	a.Units = ForceUnitsNewtons
 	a.SensitivityUnits = ForceSensitivityUnitsMVoltsPerNewton
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIForceIEPEChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1083,30 +934,15 @@ type AIPressureBridgeTableChannel struct {
 
 func (AIPressureBridgeTableChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIPressureBridgeTableChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIPressureBridgeTableChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Bridge.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
 	a.Table.SetDefaults()
 	a.CustomScale.SetDefaults()
 	a.Units = PressureUnitsPoundsPerSquareInch
 	a.PhysicalUnits = PressureUnitsPoundsPerSquareInch
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIPressureBridgeTableChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1150,7 +986,7 @@ func (a *AIPressureBridgeTwoPointLinChannel) SetDefaults() {
 // SetUngroupedDefaults sets every field that has a schema default outside a default
 // group to that default.
 func (a *AIPressureBridgeTwoPointLinChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Bridge.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
 	a.TwoPointLin.SetUngroupedDefaults()
@@ -1163,7 +999,6 @@ func (a *AIPressureBridgeTwoPointLinChannel) SetUngroupedDefaults() {
 // this type and in the types it embeds or holds. A group with a non-zero member keeps
 // its values.
 func (a *AIPressureBridgeTwoPointLinChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 	a.TwoPointLin.DefaultGroups()
 }
 
@@ -1192,27 +1027,12 @@ type AIResistanceChannel struct {
 
 func (AIResistanceChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIResistanceChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIResistanceChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Resistance.SetDefaults()
 	a.CurrentExcitation.SetDefaults()
 	a.CustomScale.SetDefaults()
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIResistanceChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1234,36 +1054,21 @@ type AIRTDChannel struct {
 	CurrentExcitation
 	// Units are the units of the temperature measurement.
 	Units TemperatureUnits `json:"units" msgpack:"units"`
-	// RtdType selects the RTD resistance-temperature curve.
-	RtdType RTDType `json:"rtd_type" msgpack:"rtd_type"`
+	// RTDType selects the RTD resistance-temperature curve.
+	RTDType RTDType `json:"rtd_type" msgpack:"rtd_type"`
 	// R0 is the sensor resistance at 0 degrees Celsius, in Ohms.
 	R0 float64 `json:"r0" msgpack:"r0"`
 }
 
 func (AIRTDChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIRTDChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIRTDChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Resistance.SetDefaults()
 	a.CurrentExcitation.SetDefaults()
 	a.Units = TemperatureUnitsDegC
-	a.RtdType = RTDTypePt3750
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIRTDChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
+	a.RTDType = RTDTypePt3750
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1271,7 +1076,7 @@ func (a *AIRTDChannel) DefaultGroups() {
 func (a AIRTDChannel) Validate() error {
 	v := validate.New("AIRTDChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
-	v.Ternaryf("rtd_type", !a.RtdType.IsValid(), "invalid rtd_type: %v", a.RtdType)
+	v.Ternaryf("rtd_type", !a.RTDType.IsValid(), "invalid rtd_type: %v", a.RTDType)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Resistance.Validate)
 	v.Exec(a.CurrentExcitation.Validate)
@@ -1300,27 +1105,12 @@ type AIStrainGaugeChannel struct {
 
 func (AIStrainGaugeChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIStrainGaugeChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIStrainGaugeChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
 	a.CustomScale.SetDefaults()
 	a.StrainConfig = StrainConfigFullBridgeI
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIStrainGaugeChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1344,8 +1134,8 @@ type AITempBuiltinChannel struct {
 	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// Channel is the Synnax channel that raw samples are written to.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
-	// Device is the key of the device the channel belongs to.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the device the channel belongs to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Units are the units of the temperature measurement.
 	Units TemperatureUnits `json:"units" msgpack:"units"`
 }
@@ -1373,33 +1163,18 @@ type AIThermocoupleChannel struct {
 	Units TemperatureUnits `json:"units" msgpack:"units"`
 	// ThermocoupleType selects the thermocouple alloy type.
 	ThermocoupleType ThermocoupleType `json:"thermocouple_type" msgpack:"thermocouple_type"`
-	// Cjc is the cold-junction compensation applied to the reading.
-	Cjc CJC `json:"cjc" msgpack:"cjc"`
+	// CJC is the cold-junction compensation applied to the reading.
+	CJC CJC `json:"cjc" msgpack:"cjc"`
 }
 
 func (AIThermocoupleChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIThermocoupleChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIThermocoupleChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Units = TemperatureUnitsDegC
 	a.ThermocoupleType = ThermocoupleTypeJ
-	a.Cjc.Variant = BuiltInCJC{}
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIThermocoupleChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
+	a.CJC.Variant = BuiltInCJC{}
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1409,7 +1184,7 @@ func (a AIThermocoupleChannel) Validate() error {
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Ternaryf("thermocouple_type", !a.ThermocoupleType.IsValid(), "invalid thermocouple_type: %v", a.ThermocoupleType)
 	v.Exec(a.MinMaxVal.Validate)
-	v.Exec(func() error { return validate.PathedError(a.Cjc.Validate(), "cjc") })
+	v.Exec(func() error { return validate.PathedError(a.CJC.Validate(), "cjc") })
 	return v.Error()
 }
 
@@ -1429,30 +1204,15 @@ type AITorqueBridgeTableChannel struct {
 
 func (AITorqueBridgeTableChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AITorqueBridgeTableChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AITorqueBridgeTableChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Bridge.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
 	a.Table.SetDefaults()
 	a.CustomScale.SetDefaults()
 	a.Units = TorqueUnitsNewtonMeters
 	a.PhysicalUnits = TorqueUnitsNewtonMeters
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AITorqueBridgeTableChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1496,7 +1256,7 @@ func (a *AITorqueBridgeTwoPointLinChannel) SetDefaults() {
 // SetUngroupedDefaults sets every field that has a schema default outside a default
 // group to that default.
 func (a *AITorqueBridgeTwoPointLinChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Bridge.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
 	a.TwoPointLin.SetUngroupedDefaults()
@@ -1509,7 +1269,6 @@ func (a *AITorqueBridgeTwoPointLinChannel) SetUngroupedDefaults() {
 // this type and in the types it embeds or holds. A group with a non-zero member keeps
 // its values.
 func (a *AITorqueBridgeTwoPointLinChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 	a.TwoPointLin.DefaultGroups()
 }
 
@@ -1543,29 +1302,14 @@ type AIVelocityIEPEChannel struct {
 
 func (AIVelocityIEPEChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIVelocityIEPEChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIVelocityIEPEChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
 	a.CurrentExcitation.SetDefaults()
 	a.CustomScale.SetDefaults()
 	a.Units = VelocityUnitsMetersPerSecond
 	a.SensitivityUnits = VelocitySensitivityUnitsMVoltsPerMmPerSecond
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIVelocityIEPEChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1601,29 +1345,14 @@ type AIAccel4WireDCVoltageChannel struct {
 
 func (AIAccel4WireDCVoltageChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIAccel4WireDCVoltageChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIAccel4WireDCVoltageChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
 	a.CustomScale.SetDefaults()
 	a.Units = AccelUnitsG
 	a.SensitivityUnits = AccelSensitivityUnitsMVoltsPerG
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIAccel4WireDCVoltageChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1654,28 +1383,13 @@ type AIAccelChargeChannel struct {
 
 func (AIAccelChargeChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIAccelChargeChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIAccelChargeChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
 	a.CustomScale.SetDefaults()
 	a.Units = AccelUnitsG
 	a.SensitivityUnits = AccelChargeSensitivityUnitsPicoCoulombsPerG
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIAccelChargeChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1702,27 +1416,12 @@ type AIChargeChannel struct {
 
 func (AIChargeChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIChargeChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIChargeChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
 	a.CustomScale.SetDefaults()
 	a.Units = ChargeUnitsCoulombs
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIChargeChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1750,28 +1449,13 @@ type AICurrentRMSChannel struct {
 
 func (AICurrentRMSChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AICurrentRMSChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AICurrentRMSChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
 	a.CustomScale.SetDefaults()
 	a.ShuntResistorLoc = ShuntResistorLocationDefault
 	a.ExtShuntResistorVal = 1
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AICurrentRMSChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1801,30 +1485,15 @@ type AIForceBridgePolynomialChannel struct {
 
 func (AIForceBridgePolynomialChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIForceBridgePolynomialChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIForceBridgePolynomialChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Bridge.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
 	a.BridgePolynomial.SetDefaults()
 	a.CustomScale.SetDefaults()
 	a.Units = ForceUnitsNewtons
 	a.PhysicalUnits = ForceUnitsNewtons
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIForceBridgePolynomialChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1854,25 +1523,10 @@ type AIFreqVoltageChannel struct {
 
 func (AIFreqVoltageChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIFreqVoltageChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIFreqVoltageChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.CustomScale.SetDefaults()
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIFreqVoltageChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1901,30 +1555,15 @@ type AIPressureBridgePolynomialChannel struct {
 
 func (AIPressureBridgePolynomialChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIPressureBridgePolynomialChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIPressureBridgePolynomialChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Bridge.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
 	a.BridgePolynomial.SetDefaults()
 	a.CustomScale.SetDefaults()
 	a.Units = PressureUnitsPoundsPerSquareInch
 	a.PhysicalUnits = PressureUnitsPoundsPerSquareInch
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIPressureBridgePolynomialChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -1941,8 +1580,8 @@ func (a AIPressureBridgePolynomialChannel) Validate() error {
 	return v.Error()
 }
 
-// AIThermistorIexChannel reads temperature from a current-excited thermistor.
-type AIThermistorIexChannel struct {
+// AIThermistorIExChannel reads temperature from a current-excited thermistor.
+type AIThermistorIExChannel struct {
 	BaseAIChannel
 	MinMaxVal
 	Resistance
@@ -1957,35 +1596,20 @@ type AIThermistorIexChannel struct {
 	C float64 `json:"c" msgpack:"c"`
 }
 
-func (AIThermistorIexChannel) isAIChannelVariant() {}
+func (AIThermistorIExChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
-func (a *AIThermistorIexChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIThermistorIexChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+// SetDefaults sets every field that has a schema default to that default.
+func (a *AIThermistorIExChannel) SetDefaults() {
+	a.MinMaxVal.SetDefaults()
 	a.Resistance.SetDefaults()
 	a.CurrentExcitation.SetDefaults()
 	a.Units = TemperatureUnitsDegC
 }
 
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIThermistorIexChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (a AIThermistorIexChannel) Validate() error {
-	v := validate.New("AIThermistorIexChannel")
+func (a AIThermistorIExChannel) Validate() error {
+	v := validate.New("AIThermistorIExChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Resistance.Validate)
@@ -1993,8 +1617,8 @@ func (a AIThermistorIexChannel) Validate() error {
 	return v.Error()
 }
 
-// AIThermistorVexChannel reads temperature from a voltage-excited thermistor.
-type AIThermistorVexChannel struct {
+// AIThermistorVExChannel reads temperature from a voltage-excited thermistor.
+type AIThermistorVExChannel struct {
 	BaseAIChannel
 	MinMaxVal
 	Resistance
@@ -2011,35 +1635,20 @@ type AIThermistorVexChannel struct {
 	R1 float64 `json:"r1" msgpack:"r1"`
 }
 
-func (AIThermistorVexChannel) isAIChannelVariant() {}
+func (AIThermistorVExChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
-func (a *AIThermistorVexChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIThermistorVexChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+// SetDefaults sets every field that has a schema default to that default.
+func (a *AIThermistorVExChannel) SetDefaults() {
+	a.MinMaxVal.SetDefaults()
 	a.Resistance.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
 	a.Units = TemperatureUnitsDegC
 }
 
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIThermistorVexChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
-func (a AIThermistorVexChannel) Validate() error {
-	v := validate.New("AIThermistorVexChannel")
+func (a AIThermistorVExChannel) Validate() error {
+	v := validate.New("AIThermistorVExChannel")
 	v.Ternaryf("units", !a.Units.IsValid(), "invalid units: %v", a.Units)
 	v.Exec(a.MinMaxVal.Validate)
 	v.Exec(a.Resistance.Validate)
@@ -2064,30 +1673,15 @@ type AITorqueBridgePolynomialChannel struct {
 
 func (AITorqueBridgePolynomialChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AITorqueBridgePolynomialChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AITorqueBridgePolynomialChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Bridge.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
 	a.BridgePolynomial.SetDefaults()
 	a.CustomScale.SetDefaults()
 	a.Units = TorqueUnitsNewtonMeters
 	a.PhysicalUnits = TorqueUnitsNewtonMeters
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AITorqueBridgePolynomialChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2114,26 +1708,11 @@ type AIVoltageRMSChannel struct {
 
 func (AIVoltageRMSChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIVoltageRMSChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIVoltageRMSChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
 	a.CustomScale.SetDefaults()
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIVoltageRMSChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2162,28 +1741,13 @@ type AIVoltageWithExcitChannel struct {
 
 func (AIVoltageWithExcitChannel) isAIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AIVoltageWithExcitChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AIVoltageWithExcitChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.Terminal.SetDefaults()
 	a.VoltageExcitation.SetDefaults()
 	a.CustomScale.SetDefaults()
 	a.BridgeConfig = BridgeConfigFullBridge
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AIVoltageWithExcitChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -2211,154 +1775,154 @@ func (u AIChannel) MarshalJSONTo(enc *jsontext.Encoder) error {
 		return enc.WriteToken(jsontext.Null)
 	case AIVoltageChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIVoltageChannel
-		}{Type: AIVoltageChannelType, AIVoltageChannel: v})
+		}{Type: device.AIChannelTypeAIVoltage, AIVoltageChannel: v})
 	case AIAccelChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIAccelChannel
-		}{Type: AIAccelChannelType, AIAccelChannel: v})
+		}{Type: device.AIChannelTypeAIAccel, AIAccelChannel: v})
 	case AIBridgeChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIBridgeChannel
-		}{Type: AIBridgeChannelType, AIBridgeChannel: v})
+		}{Type: device.AIChannelTypeAIBridge, AIBridgeChannel: v})
 	case AICurrentChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AICurrentChannel
-		}{Type: AICurrentChannelType, AICurrentChannel: v})
+		}{Type: device.AIChannelTypeAICurrent, AICurrentChannel: v})
 	case AIForceBridgeTableChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIForceBridgeTableChannel
-		}{Type: AIForceBridgeTableChannelType, AIForceBridgeTableChannel: v})
+		}{Type: device.AIChannelTypeAIForceBridgeTable, AIForceBridgeTableChannel: v})
 	case AIForceBridgeTwoPointLinChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIForceBridgeTwoPointLinChannel
-		}{Type: AIForceBridgeTwoPointLinChannelType, AIForceBridgeTwoPointLinChannel: v})
+		}{Type: device.AIChannelTypeAIForceBridgeTwoPointLin, AIForceBridgeTwoPointLinChannel: v})
 	case AIForceIEPEChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIForceIEPEChannel
-		}{Type: AIForceIEPEChannelType, AIForceIEPEChannel: v})
+		}{Type: device.AIChannelTypeAIForceIEPE, AIForceIEPEChannel: v})
 	case AIMicrophoneChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIMicrophoneChannel
-		}{Type: AIMicrophoneChannelType, AIMicrophoneChannel: v})
+		}{Type: device.AIChannelTypeAIMicrophone, AIMicrophoneChannel: v})
 	case AIPressureBridgeTableChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIPressureBridgeTableChannel
-		}{Type: AIPressureBridgeTableChannelType, AIPressureBridgeTableChannel: v})
+		}{Type: device.AIChannelTypeAIPressureBridgeTable, AIPressureBridgeTableChannel: v})
 	case AIPressureBridgeTwoPointLinChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIPressureBridgeTwoPointLinChannel
-		}{Type: AIPressureBridgeTwoPointLinChannelType, AIPressureBridgeTwoPointLinChannel: v})
+		}{Type: device.AIChannelTypeAIPressureBridgeTwoPointLin, AIPressureBridgeTwoPointLinChannel: v})
 	case AIResistanceChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIResistanceChannel
-		}{Type: AIResistanceChannelType, AIResistanceChannel: v})
+		}{Type: device.AIChannelTypeAIResistance, AIResistanceChannel: v})
 	case AIRTDChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIRTDChannel
-		}{Type: AIRTDChannelType, AIRTDChannel: v})
+		}{Type: device.AIChannelTypeAIRTD, AIRTDChannel: v})
 	case AIStrainGaugeChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIStrainGaugeChannel
-		}{Type: AIStrainGaugeChannelType, AIStrainGaugeChannel: v})
+		}{Type: device.AIChannelTypeAIStrainGauge, AIStrainGaugeChannel: v})
 	case AITempBuiltinChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AITempBuiltinChannel
-		}{Type: AITempBuiltinChannelType, AITempBuiltinChannel: v})
+		}{Type: device.AIChannelTypeAITempBuiltin, AITempBuiltinChannel: v})
 	case AIThermocoupleChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIThermocoupleChannel
-		}{Type: AIThermocoupleChannelType, AIThermocoupleChannel: v})
+		}{Type: device.AIChannelTypeAIThermocouple, AIThermocoupleChannel: v})
 	case AITorqueBridgeTableChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AITorqueBridgeTableChannel
-		}{Type: AITorqueBridgeTableChannelType, AITorqueBridgeTableChannel: v})
+		}{Type: device.AIChannelTypeAITorqueBridgeTable, AITorqueBridgeTableChannel: v})
 	case AITorqueBridgeTwoPointLinChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AITorqueBridgeTwoPointLinChannel
-		}{Type: AITorqueBridgeTwoPointLinChannelType, AITorqueBridgeTwoPointLinChannel: v})
+		}{Type: device.AIChannelTypeAITorqueBridgeTwoPointLin, AITorqueBridgeTwoPointLinChannel: v})
 	case AIVelocityIEPEChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIVelocityIEPEChannel
-		}{Type: AIVelocityIEPEChannelType, AIVelocityIEPEChannel: v})
+		}{Type: device.AIChannelTypeAIVelocityIEPE, AIVelocityIEPEChannel: v})
 	case AIAccel4WireDCVoltageChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIAccel4WireDCVoltageChannel
-		}{Type: AIAccel4WireDCVoltageChannelType, AIAccel4WireDCVoltageChannel: v})
+		}{Type: device.AIChannelTypeAIAccel4WireDCVoltage, AIAccel4WireDCVoltageChannel: v})
 	case AIAccelChargeChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIAccelChargeChannel
-		}{Type: AIAccelChargeChannelType, AIAccelChargeChannel: v})
+		}{Type: device.AIChannelTypeAIAccelCharge, AIAccelChargeChannel: v})
 	case AIChargeChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIChargeChannel
-		}{Type: AIChargeChannelType, AIChargeChannel: v})
+		}{Type: device.AIChannelTypeAICharge, AIChargeChannel: v})
 	case AICurrentRMSChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AICurrentRMSChannel
-		}{Type: AICurrentRMSChannelType, AICurrentRMSChannel: v})
+		}{Type: device.AIChannelTypeAICurrentRMS, AICurrentRMSChannel: v})
 	case AIForceBridgePolynomialChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIForceBridgePolynomialChannel
-		}{Type: AIForceBridgePolynomialChannelType, AIForceBridgePolynomialChannel: v})
+		}{Type: device.AIChannelTypeAIForceBridgePolynomial, AIForceBridgePolynomialChannel: v})
 	case AIFreqVoltageChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIFreqVoltageChannel
-		}{Type: AIFreqVoltageChannelType, AIFreqVoltageChannel: v})
+		}{Type: device.AIChannelTypeAIFreqVoltage, AIFreqVoltageChannel: v})
 	case AIPressureBridgePolynomialChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIPressureBridgePolynomialChannel
-		}{Type: AIPressureBridgePolynomialChannelType, AIPressureBridgePolynomialChannel: v})
-	case AIThermistorIexChannel:
+		}{Type: device.AIChannelTypeAIPressureBridgePolynomial, AIPressureBridgePolynomialChannel: v})
+	case AIThermistorIExChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
-			AIThermistorIexChannel
-		}{Type: AIThermistorIexChannelType, AIThermistorIexChannel: v})
-	case AIThermistorVexChannel:
+			Type device.AIChannelType `json:"type"`
+			AIThermistorIExChannel
+		}{Type: device.AIChannelTypeAIThermistorIEx, AIThermistorIExChannel: v})
+	case AIThermistorVExChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
-			AIThermistorVexChannel
-		}{Type: AIThermistorVexChannelType, AIThermistorVexChannel: v})
+			Type device.AIChannelType `json:"type"`
+			AIThermistorVExChannel
+		}{Type: device.AIChannelTypeAIThermistorVEx, AIThermistorVExChannel: v})
 	case AITorqueBridgePolynomialChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AITorqueBridgePolynomialChannel
-		}{Type: AITorqueBridgePolynomialChannelType, AITorqueBridgePolynomialChannel: v})
+		}{Type: device.AIChannelTypeAITorqueBridgePolynomial, AITorqueBridgePolynomialChannel: v})
 	case AIVoltageRMSChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIVoltageRMSChannel
-		}{Type: AIVoltageRMSChannelType, AIVoltageRMSChannel: v})
+		}{Type: device.AIChannelTypeAIVoltageRMS, AIVoltageRMSChannel: v})
 	case AIVoltageWithExcitChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIVoltageWithExcitChannel
-		}{Type: AIVoltageWithExcitChannelType, AIVoltageWithExcitChannel: v})
+		}{Type: device.AIChannelTypeAIVoltageWithExcit, AIVoltageWithExcitChannel: v})
 	default:
 		return errors.Newf("AIChannel: unknown variant %T", v)
 	}
@@ -2376,7 +1940,7 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	}
 	opts := dec.Options()
 	var disc struct {
-		Type AIChannelType `json:"type"`
+		Type device.AIChannelType `json:"type"`
 	}
 	if err := json.Unmarshal(
 		data, &disc, opts, json.RejectUnknownMembers(false),
@@ -2384,64 +1948,59 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case AIVoltageChannelType:
+	case device.AIChannelTypeAIVoltage:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIVoltageChannel
 		}
-		v.AIVoltageChannel.SetUngroupedDefaults()
+		v.AIVoltageChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIVoltageChannel.DefaultGroups()
 		u.Variant = v.AIVoltageChannel
-	case AIAccelChannelType:
+	case device.AIChannelTypeAIAccel:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIAccelChannel
 		}
-		v.AIAccelChannel.SetUngroupedDefaults()
+		v.AIAccelChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIAccelChannel.DefaultGroups()
 		u.Variant = v.AIAccelChannel
-	case AIBridgeChannelType:
+	case device.AIChannelTypeAIBridge:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIBridgeChannel
 		}
-		v.AIBridgeChannel.SetUngroupedDefaults()
+		v.AIBridgeChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIBridgeChannel.DefaultGroups()
 		u.Variant = v.AIBridgeChannel
-	case AICurrentChannelType:
+	case device.AIChannelTypeAICurrent:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AICurrentChannel
 		}
-		v.AICurrentChannel.SetUngroupedDefaults()
+		v.AICurrentChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AICurrentChannel.DefaultGroups()
 		u.Variant = v.AICurrentChannel
-	case AIForceBridgeTableChannelType:
+	case device.AIChannelTypeAIForceBridgeTable:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIForceBridgeTableChannel
 		}
-		v.AIForceBridgeTableChannel.SetUngroupedDefaults()
+		v.AIForceBridgeTableChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIForceBridgeTableChannel.DefaultGroups()
 		u.Variant = v.AIForceBridgeTableChannel
-	case AIForceBridgeTwoPointLinChannelType:
+	case device.AIChannelTypeAIForceBridgeTwoPointLin:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIForceBridgeTwoPointLinChannel
 		}
 		v.AIForceBridgeTwoPointLinChannel.SetUngroupedDefaults()
@@ -2450,20 +2009,19 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIForceBridgeTwoPointLinChannel.DefaultGroups()
 		u.Variant = v.AIForceBridgeTwoPointLinChannel
-	case AIForceIEPEChannelType:
+	case device.AIChannelTypeAIForceIEPE:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIForceIEPEChannel
 		}
-		v.AIForceIEPEChannel.SetUngroupedDefaults()
+		v.AIForceIEPEChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIForceIEPEChannel.DefaultGroups()
 		u.Variant = v.AIForceIEPEChannel
-	case AIMicrophoneChannelType:
+	case device.AIChannelTypeAIMicrophone:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIMicrophoneChannel
 		}
 		v.AIMicrophoneChannel.SetDefaults()
@@ -2471,20 +2029,19 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AIMicrophoneChannel
-	case AIPressureBridgeTableChannelType:
+	case device.AIChannelTypeAIPressureBridgeTable:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIPressureBridgeTableChannel
 		}
-		v.AIPressureBridgeTableChannel.SetUngroupedDefaults()
+		v.AIPressureBridgeTableChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIPressureBridgeTableChannel.DefaultGroups()
 		u.Variant = v.AIPressureBridgeTableChannel
-	case AIPressureBridgeTwoPointLinChannelType:
+	case device.AIChannelTypeAIPressureBridgeTwoPointLin:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIPressureBridgeTwoPointLinChannel
 		}
 		v.AIPressureBridgeTwoPointLinChannel.SetUngroupedDefaults()
@@ -2493,42 +2050,39 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AIPressureBridgeTwoPointLinChannel.DefaultGroups()
 		u.Variant = v.AIPressureBridgeTwoPointLinChannel
-	case AIResistanceChannelType:
+	case device.AIChannelTypeAIResistance:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIResistanceChannel
 		}
-		v.AIResistanceChannel.SetUngroupedDefaults()
+		v.AIResistanceChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIResistanceChannel.DefaultGroups()
 		u.Variant = v.AIResistanceChannel
-	case AIRTDChannelType:
+	case device.AIChannelTypeAIRTD:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIRTDChannel
 		}
-		v.AIRTDChannel.SetUngroupedDefaults()
+		v.AIRTDChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIRTDChannel.DefaultGroups()
 		u.Variant = v.AIRTDChannel
-	case AIStrainGaugeChannelType:
+	case device.AIChannelTypeAIStrainGauge:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIStrainGaugeChannel
 		}
-		v.AIStrainGaugeChannel.SetUngroupedDefaults()
+		v.AIStrainGaugeChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIStrainGaugeChannel.DefaultGroups()
 		u.Variant = v.AIStrainGaugeChannel
-	case AITempBuiltinChannelType:
+	case device.AIChannelTypeAITempBuiltin:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AITempBuiltinChannel
 		}
 		v.AITempBuiltinChannel.SetDefaults()
@@ -2536,31 +2090,29 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AITempBuiltinChannel
-	case AIThermocoupleChannelType:
+	case device.AIChannelTypeAIThermocouple:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIThermocoupleChannel
 		}
-		v.AIThermocoupleChannel.SetUngroupedDefaults()
+		v.AIThermocoupleChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIThermocoupleChannel.DefaultGroups()
 		u.Variant = v.AIThermocoupleChannel
-	case AITorqueBridgeTableChannelType:
+	case device.AIChannelTypeAITorqueBridgeTable:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AITorqueBridgeTableChannel
 		}
-		v.AITorqueBridgeTableChannel.SetUngroupedDefaults()
+		v.AITorqueBridgeTableChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AITorqueBridgeTableChannel.DefaultGroups()
 		u.Variant = v.AITorqueBridgeTableChannel
-	case AITorqueBridgeTwoPointLinChannelType:
+	case device.AIChannelTypeAITorqueBridgeTwoPointLin:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AITorqueBridgeTwoPointLinChannel
 		}
 		v.AITorqueBridgeTwoPointLinChannel.SetUngroupedDefaults()
@@ -2569,148 +2121,135 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		}
 		v.AITorqueBridgeTwoPointLinChannel.DefaultGroups()
 		u.Variant = v.AITorqueBridgeTwoPointLinChannel
-	case AIVelocityIEPEChannelType:
+	case device.AIChannelTypeAIVelocityIEPE:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIVelocityIEPEChannel
 		}
-		v.AIVelocityIEPEChannel.SetUngroupedDefaults()
+		v.AIVelocityIEPEChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIVelocityIEPEChannel.DefaultGroups()
 		u.Variant = v.AIVelocityIEPEChannel
-	case AIAccel4WireDCVoltageChannelType:
+	case device.AIChannelTypeAIAccel4WireDCVoltage:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIAccel4WireDCVoltageChannel
 		}
-		v.AIAccel4WireDCVoltageChannel.SetUngroupedDefaults()
+		v.AIAccel4WireDCVoltageChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIAccel4WireDCVoltageChannel.DefaultGroups()
 		u.Variant = v.AIAccel4WireDCVoltageChannel
-	case AIAccelChargeChannelType:
+	case device.AIChannelTypeAIAccelCharge:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIAccelChargeChannel
 		}
-		v.AIAccelChargeChannel.SetUngroupedDefaults()
+		v.AIAccelChargeChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIAccelChargeChannel.DefaultGroups()
 		u.Variant = v.AIAccelChargeChannel
-	case AIChargeChannelType:
+	case device.AIChannelTypeAICharge:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIChargeChannel
 		}
-		v.AIChargeChannel.SetUngroupedDefaults()
+		v.AIChargeChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIChargeChannel.DefaultGroups()
 		u.Variant = v.AIChargeChannel
-	case AICurrentRMSChannelType:
+	case device.AIChannelTypeAICurrentRMS:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AICurrentRMSChannel
 		}
-		v.AICurrentRMSChannel.SetUngroupedDefaults()
+		v.AICurrentRMSChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AICurrentRMSChannel.DefaultGroups()
 		u.Variant = v.AICurrentRMSChannel
-	case AIForceBridgePolynomialChannelType:
+	case device.AIChannelTypeAIForceBridgePolynomial:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIForceBridgePolynomialChannel
 		}
-		v.AIForceBridgePolynomialChannel.SetUngroupedDefaults()
+		v.AIForceBridgePolynomialChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIForceBridgePolynomialChannel.DefaultGroups()
 		u.Variant = v.AIForceBridgePolynomialChannel
-	case AIFreqVoltageChannelType:
+	case device.AIChannelTypeAIFreqVoltage:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIFreqVoltageChannel
 		}
-		v.AIFreqVoltageChannel.SetUngroupedDefaults()
+		v.AIFreqVoltageChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIFreqVoltageChannel.DefaultGroups()
 		u.Variant = v.AIFreqVoltageChannel
-	case AIPressureBridgePolynomialChannelType:
+	case device.AIChannelTypeAIPressureBridgePolynomial:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIPressureBridgePolynomialChannel
 		}
-		v.AIPressureBridgePolynomialChannel.SetUngroupedDefaults()
+		v.AIPressureBridgePolynomialChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIPressureBridgePolynomialChannel.DefaultGroups()
 		u.Variant = v.AIPressureBridgePolynomialChannel
-	case AIThermistorIexChannelType:
+	case device.AIChannelTypeAIThermistorIEx:
 		var v struct {
-			Type AIChannelType `json:"type"`
-			AIThermistorIexChannel
+			Type device.AIChannelType `json:"type"`
+			AIThermistorIExChannel
 		}
-		v.AIThermistorIexChannel.SetUngroupedDefaults()
+		v.AIThermistorIExChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIThermistorIexChannel.DefaultGroups()
-		u.Variant = v.AIThermistorIexChannel
-	case AIThermistorVexChannelType:
+		u.Variant = v.AIThermistorIExChannel
+	case device.AIChannelTypeAIThermistorVEx:
 		var v struct {
-			Type AIChannelType `json:"type"`
-			AIThermistorVexChannel
+			Type device.AIChannelType `json:"type"`
+			AIThermistorVExChannel
 		}
-		v.AIThermistorVexChannel.SetUngroupedDefaults()
+		v.AIThermistorVExChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIThermistorVexChannel.DefaultGroups()
-		u.Variant = v.AIThermistorVexChannel
-	case AITorqueBridgePolynomialChannelType:
+		u.Variant = v.AIThermistorVExChannel
+	case device.AIChannelTypeAITorqueBridgePolynomial:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AITorqueBridgePolynomialChannel
 		}
-		v.AITorqueBridgePolynomialChannel.SetUngroupedDefaults()
+		v.AITorqueBridgePolynomialChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AITorqueBridgePolynomialChannel.DefaultGroups()
 		u.Variant = v.AITorqueBridgePolynomialChannel
-	case AIVoltageRMSChannelType:
+	case device.AIChannelTypeAIVoltageRMS:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIVoltageRMSChannel
 		}
-		v.AIVoltageRMSChannel.SetUngroupedDefaults()
+		v.AIVoltageRMSChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIVoltageRMSChannel.DefaultGroups()
 		u.Variant = v.AIVoltageRMSChannel
-	case AIVoltageWithExcitChannelType:
+	case device.AIChannelTypeAIVoltageWithExcit:
 		var v struct {
-			Type AIChannelType `json:"type"`
+			Type device.AIChannelType `json:"type"`
 			AIVoltageWithExcitChannel
 		}
-		v.AIVoltageWithExcitChannel.SetUngroupedDefaults()
+		v.AIVoltageWithExcitChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AIVoltageWithExcitChannel.DefaultGroups()
 		u.Variant = v.AIVoltageWithExcitChannel
 	default:
 		return errors.Wrapf(
@@ -2723,68 +2262,68 @@ func (u *AIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 }
 
 // Type returns the type of the active variant, or an empty type when there is none.
-func (u AIChannel) Type() AIChannelType {
+func (u AIChannel) Type() device.AIChannelType {
 	switch u.Variant.(type) {
 	case AIVoltageChannel:
-		return AIVoltageChannelType
+		return device.AIChannelTypeAIVoltage
 	case AIAccelChannel:
-		return AIAccelChannelType
+		return device.AIChannelTypeAIAccel
 	case AIBridgeChannel:
-		return AIBridgeChannelType
+		return device.AIChannelTypeAIBridge
 	case AICurrentChannel:
-		return AICurrentChannelType
+		return device.AIChannelTypeAICurrent
 	case AIForceBridgeTableChannel:
-		return AIForceBridgeTableChannelType
+		return device.AIChannelTypeAIForceBridgeTable
 	case AIForceBridgeTwoPointLinChannel:
-		return AIForceBridgeTwoPointLinChannelType
+		return device.AIChannelTypeAIForceBridgeTwoPointLin
 	case AIForceIEPEChannel:
-		return AIForceIEPEChannelType
+		return device.AIChannelTypeAIForceIEPE
 	case AIMicrophoneChannel:
-		return AIMicrophoneChannelType
+		return device.AIChannelTypeAIMicrophone
 	case AIPressureBridgeTableChannel:
-		return AIPressureBridgeTableChannelType
+		return device.AIChannelTypeAIPressureBridgeTable
 	case AIPressureBridgeTwoPointLinChannel:
-		return AIPressureBridgeTwoPointLinChannelType
+		return device.AIChannelTypeAIPressureBridgeTwoPointLin
 	case AIResistanceChannel:
-		return AIResistanceChannelType
+		return device.AIChannelTypeAIResistance
 	case AIRTDChannel:
-		return AIRTDChannelType
+		return device.AIChannelTypeAIRTD
 	case AIStrainGaugeChannel:
-		return AIStrainGaugeChannelType
+		return device.AIChannelTypeAIStrainGauge
 	case AITempBuiltinChannel:
-		return AITempBuiltinChannelType
+		return device.AIChannelTypeAITempBuiltin
 	case AIThermocoupleChannel:
-		return AIThermocoupleChannelType
+		return device.AIChannelTypeAIThermocouple
 	case AITorqueBridgeTableChannel:
-		return AITorqueBridgeTableChannelType
+		return device.AIChannelTypeAITorqueBridgeTable
 	case AITorqueBridgeTwoPointLinChannel:
-		return AITorqueBridgeTwoPointLinChannelType
+		return device.AIChannelTypeAITorqueBridgeTwoPointLin
 	case AIVelocityIEPEChannel:
-		return AIVelocityIEPEChannelType
+		return device.AIChannelTypeAIVelocityIEPE
 	case AIAccel4WireDCVoltageChannel:
-		return AIAccel4WireDCVoltageChannelType
+		return device.AIChannelTypeAIAccel4WireDCVoltage
 	case AIAccelChargeChannel:
-		return AIAccelChargeChannelType
+		return device.AIChannelTypeAIAccelCharge
 	case AIChargeChannel:
-		return AIChargeChannelType
+		return device.AIChannelTypeAICharge
 	case AICurrentRMSChannel:
-		return AICurrentRMSChannelType
+		return device.AIChannelTypeAICurrentRMS
 	case AIForceBridgePolynomialChannel:
-		return AIForceBridgePolynomialChannelType
+		return device.AIChannelTypeAIForceBridgePolynomial
 	case AIFreqVoltageChannel:
-		return AIFreqVoltageChannelType
+		return device.AIChannelTypeAIFreqVoltage
 	case AIPressureBridgePolynomialChannel:
-		return AIPressureBridgePolynomialChannelType
-	case AIThermistorIexChannel:
-		return AIThermistorIexChannelType
-	case AIThermistorVexChannel:
-		return AIThermistorVexChannelType
+		return device.AIChannelTypeAIPressureBridgePolynomial
+	case AIThermistorIExChannel:
+		return device.AIChannelTypeAIThermistorIEx
+	case AIThermistorVExChannel:
+		return device.AIChannelTypeAIThermistorVEx
 	case AITorqueBridgePolynomialChannel:
-		return AITorqueBridgePolynomialChannelType
+		return device.AIChannelTypeAITorqueBridgePolynomial
 	case AIVoltageRMSChannel:
-		return AIVoltageRMSChannelType
+		return device.AIChannelTypeAIVoltageRMS
 	case AIVoltageWithExcitChannel:
-		return AIVoltageWithExcitChannelType
+		return device.AIChannelTypeAIVoltageWithExcit
 	}
 	return ""
 }
@@ -2845,9 +2384,9 @@ func (u AIChannel) Validate() error {
 		v.Exec(variant.Validate)
 	case AIPressureBridgePolynomialChannel:
 		v.Exec(variant.Validate)
-	case AIThermistorIexChannel:
+	case AIThermistorIExChannel:
 		v.Exec(variant.Validate)
-	case AIThermistorVexChannel:
+	case AIThermistorVExChannel:
 		v.Exec(variant.Validate)
 	case AITorqueBridgePolynomialChannel:
 		v.Exec(variant.Validate)
@@ -2945,8 +2484,8 @@ const (
 type CIAngularVelocityUnits = v3.CIAngularVelocityUnits
 
 const (
-	// CIAngularVelocityUnitsRpm is revolutions per minute.
-	CIAngularVelocityUnitsRpm CIAngularVelocityUnits = v3.CIAngularVelocityUnitsRpm
+	// CIAngularVelocityUnitsRPM is revolutions per minute.
+	CIAngularVelocityUnitsRPM CIAngularVelocityUnits = v3.CIAngularVelocityUnitsRPM
 	// CIAngularVelocityUnitsRadiansPerSecond is radians per second.
 	CIAngularVelocityUnitsRadiansPerSecond CIAngularVelocityUnits = v3.CIAngularVelocityUnitsRadiansPerSecond
 	// CIAngularVelocityUnitsDegreesPerSecond is degrees per second.
@@ -3006,37 +2545,9 @@ type BaseCIChannel struct {
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Port is the physical counter the channel uses.
 	Port uint16 `json:"port" msgpack:"port"`
-	// Device is the key of the device the counter belongs to.
-	Device device.Key `json:"device" msgpack:"device"`
+	// Device is the key of the device the counter belongs to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 }
-
-// CIChannelType is the "type" value that selects a variant of CIChannel.
-type CIChannelType string
-
-const (
-	// CIFrequencyChannelType measures signal frequency.
-	CIFrequencyChannelType CIChannelType = "ci_frequency"
-	// CIEdgeCountChannelType counts signal edges.
-	CIEdgeCountChannelType CIChannelType = "ci_edge_count"
-	// CIPeriodChannelType measures signal period.
-	CIPeriodChannelType CIChannelType = "ci_period"
-	// CIPulseWidthChannelType measures pulse width.
-	CIPulseWidthChannelType CIChannelType = "ci_pulse_width"
-	// CISemiPeriodChannelType measures semi-period.
-	CISemiPeriodChannelType CIChannelType = "ci_semi_period"
-	// CITwoEdgeSepChannelType measures the separation between two edges.
-	CITwoEdgeSepChannelType CIChannelType = "ci_two_edge_sep"
-	// CIVelocityLinearChannelType measures linear velocity from an encoder.
-	CIVelocityLinearChannelType CIChannelType = "ci_velocity_linear"
-	// CIVelocityAngularChannelType measures angular velocity from an encoder.
-	CIVelocityAngularChannelType CIChannelType = "ci_velocity_angular"
-	// CIPositionLinearChannelType measures linear position from an encoder.
-	CIPositionLinearChannelType CIChannelType = "ci_position_linear"
-	// CIPositionAngularChannelType measures angular position from an encoder.
-	CIPositionAngularChannelType CIChannelType = "ci_position_angular"
-	// CIDutyCycleChannelType measures the duty cycle of a signal.
-	CIDutyCycleChannelType CIChannelType = "ci_duty_cycle"
-)
 
 // CIChannelVariant is implemented by every CIChannel variant.
 type CIChannelVariant interface {
@@ -3064,34 +2575,21 @@ type CIFrequencyChannel struct {
 
 func (CIFrequencyChannel) isCIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (c *CIFrequencyChannel) SetDefaults() {
-	c.SetUngroupedDefaults()
-	c.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (c *CIFrequencyChannel) SetUngroupedDefaults() {
 	c.CustomScale.SetDefaults()
-	c.MinMaxVal.SetUngroupedDefaults()
+	c.MinMaxVal.SetDefaults()
 	c.Units = CIFreqUnitsHz
 	c.Edge = CIEdgeRising
 	c.MeasMethod = CIMeasMethodDynamicAvg
 	c.MeasTime = 6000
-	c.Divisor = 4
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (c *CIFrequencyChannel) DefaultGroups() {
-	if c.MinVal == 0 && c.MaxVal == 0 {
-		c.MinVal = 2
-		c.MaxVal = 100
+	{
+		v0 := spatial.ClosedBounds{}
+		v0.Lower = 2
+		v0.Upper = 100
+		c.Range = v0
 	}
-	c.MinMaxVal.DefaultGroups()
+	c.Divisor = 4
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -3160,34 +2658,21 @@ type CIPeriodChannel struct {
 
 func (CIPeriodChannel) isCIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (c *CIPeriodChannel) SetDefaults() {
-	c.SetUngroupedDefaults()
-	c.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (c *CIPeriodChannel) SetUngroupedDefaults() {
 	c.CustomScale.SetDefaults()
-	c.MinMaxVal.SetUngroupedDefaults()
+	c.MinMaxVal.SetDefaults()
 	c.Units = CITimeUnitsSeconds
 	c.StartingEdge = CIEdgeRising
 	c.MeasMethod = CIMeasMethodDynamicAvg
 	c.MeasTime = 1000000
-	c.Divisor = 4
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (c *CIPeriodChannel) DefaultGroups() {
-	if c.MinVal == 0 && c.MaxVal == 0 {
-		c.MinVal = 1e-06
-		c.MaxVal = 0.1
+	{
+		v0 := spatial.ClosedBounds{}
+		v0.Lower = 1e-06
+		v0.Upper = 0.1
+		c.Range = v0
 	}
-	c.MinMaxVal.DefaultGroups()
+	c.Divisor = 4
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -3220,31 +2705,18 @@ type CIPulseWidthChannel struct {
 
 func (CIPulseWidthChannel) isCIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (c *CIPulseWidthChannel) SetDefaults() {
-	c.SetUngroupedDefaults()
-	c.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (c *CIPulseWidthChannel) SetUngroupedDefaults() {
 	c.CustomScale.SetDefaults()
-	c.MinMaxVal.SetUngroupedDefaults()
+	c.MinMaxVal.SetDefaults()
 	c.Units = CITimeUnitsSeconds
 	c.StartingEdge = CIEdgeRising
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (c *CIPulseWidthChannel) DefaultGroups() {
-	if c.MinVal == 0 && c.MaxVal == 0 {
-		c.MinVal = 1e-06
-		c.MaxVal = 0.1
+	{
+		v0 := spatial.ClosedBounds{}
+		v0.Lower = 1e-06
+		v0.Upper = 0.1
+		c.Range = v0
 	}
-	c.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -3271,30 +2743,17 @@ type CISemiPeriodChannel struct {
 
 func (CISemiPeriodChannel) isCIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (c *CISemiPeriodChannel) SetDefaults() {
-	c.SetUngroupedDefaults()
-	c.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (c *CISemiPeriodChannel) SetUngroupedDefaults() {
 	c.CustomScale.SetDefaults()
-	c.MinMaxVal.SetUngroupedDefaults()
+	c.MinMaxVal.SetDefaults()
 	c.Units = CITimeUnitsSeconds
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (c *CISemiPeriodChannel) DefaultGroups() {
-	if c.MinVal == 0 && c.MaxVal == 0 {
-		c.MinVal = 1e-06
-		c.MaxVal = 0.1
+	{
+		v0 := spatial.ClosedBounds{}
+		v0.Lower = 1e-06
+		v0.Upper = 0.1
+		c.Range = v0
 	}
-	c.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -3326,32 +2785,19 @@ type CITwoEdgeSepChannel struct {
 
 func (CITwoEdgeSepChannel) isCIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (c *CITwoEdgeSepChannel) SetDefaults() {
-	c.SetUngroupedDefaults()
-	c.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (c *CITwoEdgeSepChannel) SetUngroupedDefaults() {
 	c.CustomScale.SetDefaults()
-	c.MinMaxVal.SetUngroupedDefaults()
+	c.MinMaxVal.SetDefaults()
 	c.Units = CITimeUnitsSeconds
 	c.FirstEdge = CIEdgeRising
 	c.SecondEdge = CIEdgeFalling
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (c *CITwoEdgeSepChannel) DefaultGroups() {
-	if c.MinVal == 0 && c.MaxVal == 0 {
-		c.MinVal = 1e-06
-		c.MaxVal = 1
+	{
+		v0 := spatial.ClosedBounds{}
+		v0.Lower = 1e-06
+		v0.Upper = 1
+		c.Range = v0
 	}
-	c.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -3385,31 +2831,19 @@ type CIVelocityLinearChannel struct {
 
 func (CIVelocityLinearChannel) isCIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (c *CIVelocityLinearChannel) SetDefaults() {
-	c.SetUngroupedDefaults()
-	c.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (c *CIVelocityLinearChannel) SetUngroupedDefaults() {
 	c.CustomScale.SetDefaults()
-	c.MinMaxVal.SetUngroupedDefaults()
+	c.MinMaxVal.SetDefaults()
 	c.Units = CILinearVelocityUnitsMPerS
 	c.DecodingType = CIDecodingTypeX4
 	c.DistPerPulse = 0.001
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (c *CIVelocityLinearChannel) DefaultGroups() {
-	if c.MinVal == 0 && c.MaxVal == 0 {
-		c.MaxVal = 1
+	{
+		v0 := spatial.ClosedBounds{}
+		v0.Lower = 0
+		v0.Upper = 1
+		c.Range = v0
 	}
-	c.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -3442,31 +2876,19 @@ type CIVelocityAngularChannel struct {
 
 func (CIVelocityAngularChannel) isCIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (c *CIVelocityAngularChannel) SetDefaults() {
-	c.SetUngroupedDefaults()
-	c.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (c *CIVelocityAngularChannel) SetUngroupedDefaults() {
 	c.CustomScale.SetDefaults()
-	c.MinMaxVal.SetUngroupedDefaults()
-	c.Units = CIAngularVelocityUnitsRpm
+	c.MinMaxVal.SetDefaults()
+	c.Units = CIAngularVelocityUnitsRPM
 	c.DecodingType = CIDecodingTypeX4
 	c.PulsesPerRev = 24
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (c *CIVelocityAngularChannel) DefaultGroups() {
-	if c.MinVal == 0 && c.MaxVal == 0 {
-		c.MaxVal = 1
+	{
+		v0 := spatial.ClosedBounds{}
+		v0.Lower = 0
+		v0.Upper = 1
+		c.Range = v0
 	}
-	c.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -3577,30 +2999,17 @@ type CIDutyCycleChannel struct {
 
 func (CIDutyCycleChannel) isCIChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (c *CIDutyCycleChannel) SetDefaults() {
-	c.SetUngroupedDefaults()
-	c.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (c *CIDutyCycleChannel) SetUngroupedDefaults() {
 	c.CustomScale.SetDefaults()
-	c.MinMaxVal.SetUngroupedDefaults()
+	c.MinMaxVal.SetDefaults()
 	c.ActiveEdge = CIEdgeRising
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (c *CIDutyCycleChannel) DefaultGroups() {
-	if c.MinVal == 0 && c.MaxVal == 0 {
-		c.MinVal = 2
-		c.MaxVal = 10000
+	{
+		v0 := spatial.ClosedBounds{}
+		v0.Lower = 2
+		v0.Upper = 10000
+		c.Range = v0
 	}
-	c.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -3626,59 +3035,59 @@ func (u CIChannel) MarshalJSONTo(enc *jsontext.Encoder) error {
 		return enc.WriteToken(jsontext.Null)
 	case CIFrequencyChannel:
 		return json.MarshalEncode(enc, struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIFrequencyChannel
-		}{Type: CIFrequencyChannelType, CIFrequencyChannel: v})
+		}{Type: device.CIChannelTypeCIFrequency, CIFrequencyChannel: v})
 	case CIEdgeCountChannel:
 		return json.MarshalEncode(enc, struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIEdgeCountChannel
-		}{Type: CIEdgeCountChannelType, CIEdgeCountChannel: v})
+		}{Type: device.CIChannelTypeCIEdgeCount, CIEdgeCountChannel: v})
 	case CIPeriodChannel:
 		return json.MarshalEncode(enc, struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIPeriodChannel
-		}{Type: CIPeriodChannelType, CIPeriodChannel: v})
+		}{Type: device.CIChannelTypeCIPeriod, CIPeriodChannel: v})
 	case CIPulseWidthChannel:
 		return json.MarshalEncode(enc, struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIPulseWidthChannel
-		}{Type: CIPulseWidthChannelType, CIPulseWidthChannel: v})
+		}{Type: device.CIChannelTypeCIPulseWidth, CIPulseWidthChannel: v})
 	case CISemiPeriodChannel:
 		return json.MarshalEncode(enc, struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CISemiPeriodChannel
-		}{Type: CISemiPeriodChannelType, CISemiPeriodChannel: v})
+		}{Type: device.CIChannelTypeCISemiPeriod, CISemiPeriodChannel: v})
 	case CITwoEdgeSepChannel:
 		return json.MarshalEncode(enc, struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CITwoEdgeSepChannel
-		}{Type: CITwoEdgeSepChannelType, CITwoEdgeSepChannel: v})
+		}{Type: device.CIChannelTypeCITwoEdgeSep, CITwoEdgeSepChannel: v})
 	case CIVelocityLinearChannel:
 		return json.MarshalEncode(enc, struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIVelocityLinearChannel
-		}{Type: CIVelocityLinearChannelType, CIVelocityLinearChannel: v})
+		}{Type: device.CIChannelTypeCIVelocityLinear, CIVelocityLinearChannel: v})
 	case CIVelocityAngularChannel:
 		return json.MarshalEncode(enc, struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIVelocityAngularChannel
-		}{Type: CIVelocityAngularChannelType, CIVelocityAngularChannel: v})
+		}{Type: device.CIChannelTypeCIVelocityAngular, CIVelocityAngularChannel: v})
 	case CIPositionLinearChannel:
 		return json.MarshalEncode(enc, struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIPositionLinearChannel
-		}{Type: CIPositionLinearChannelType, CIPositionLinearChannel: v})
+		}{Type: device.CIChannelTypeCIPositionLinear, CIPositionLinearChannel: v})
 	case CIPositionAngularChannel:
 		return json.MarshalEncode(enc, struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIPositionAngularChannel
-		}{Type: CIPositionAngularChannelType, CIPositionAngularChannel: v})
+		}{Type: device.CIChannelTypeCIPositionAngular, CIPositionAngularChannel: v})
 	case CIDutyCycleChannel:
 		return json.MarshalEncode(enc, struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIDutyCycleChannel
-		}{Type: CIDutyCycleChannelType, CIDutyCycleChannel: v})
+		}{Type: device.CIChannelTypeCIDutyCycle, CIDutyCycleChannel: v})
 	default:
 		return errors.Newf("CIChannel: unknown variant %T", v)
 	}
@@ -3696,7 +3105,7 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	}
 	opts := dec.Options()
 	var disc struct {
-		Type CIChannelType `json:"type"`
+		Type device.CIChannelType `json:"type"`
 	}
 	if err := json.Unmarshal(
 		data, &disc, opts, json.RejectUnknownMembers(false),
@@ -3704,20 +3113,19 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case CIFrequencyChannelType:
+	case device.CIChannelTypeCIFrequency:
 		var v struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIFrequencyChannel
 		}
-		v.CIFrequencyChannel.SetUngroupedDefaults()
+		v.CIFrequencyChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.CIFrequencyChannel.DefaultGroups()
 		u.Variant = v.CIFrequencyChannel
-	case CIEdgeCountChannelType:
+	case device.CIChannelTypeCIEdgeCount:
 		var v struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIEdgeCountChannel
 		}
 		v.CIEdgeCountChannel.SetDefaults()
@@ -3725,75 +3133,69 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CIEdgeCountChannel
-	case CIPeriodChannelType:
+	case device.CIChannelTypeCIPeriod:
 		var v struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIPeriodChannel
 		}
-		v.CIPeriodChannel.SetUngroupedDefaults()
+		v.CIPeriodChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.CIPeriodChannel.DefaultGroups()
 		u.Variant = v.CIPeriodChannel
-	case CIPulseWidthChannelType:
+	case device.CIChannelTypeCIPulseWidth:
 		var v struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIPulseWidthChannel
 		}
-		v.CIPulseWidthChannel.SetUngroupedDefaults()
+		v.CIPulseWidthChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.CIPulseWidthChannel.DefaultGroups()
 		u.Variant = v.CIPulseWidthChannel
-	case CISemiPeriodChannelType:
+	case device.CIChannelTypeCISemiPeriod:
 		var v struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CISemiPeriodChannel
 		}
-		v.CISemiPeriodChannel.SetUngroupedDefaults()
+		v.CISemiPeriodChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.CISemiPeriodChannel.DefaultGroups()
 		u.Variant = v.CISemiPeriodChannel
-	case CITwoEdgeSepChannelType:
+	case device.CIChannelTypeCITwoEdgeSep:
 		var v struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CITwoEdgeSepChannel
 		}
-		v.CITwoEdgeSepChannel.SetUngroupedDefaults()
+		v.CITwoEdgeSepChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.CITwoEdgeSepChannel.DefaultGroups()
 		u.Variant = v.CITwoEdgeSepChannel
-	case CIVelocityLinearChannelType:
+	case device.CIChannelTypeCIVelocityLinear:
 		var v struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIVelocityLinearChannel
 		}
-		v.CIVelocityLinearChannel.SetUngroupedDefaults()
+		v.CIVelocityLinearChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.CIVelocityLinearChannel.DefaultGroups()
 		u.Variant = v.CIVelocityLinearChannel
-	case CIVelocityAngularChannelType:
+	case device.CIChannelTypeCIVelocityAngular:
 		var v struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIVelocityAngularChannel
 		}
-		v.CIVelocityAngularChannel.SetUngroupedDefaults()
+		v.CIVelocityAngularChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.CIVelocityAngularChannel.DefaultGroups()
 		u.Variant = v.CIVelocityAngularChannel
-	case CIPositionLinearChannelType:
+	case device.CIChannelTypeCIPositionLinear:
 		var v struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIPositionLinearChannel
 		}
 		v.CIPositionLinearChannel.SetDefaults()
@@ -3801,9 +3203,9 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CIPositionLinearChannel
-	case CIPositionAngularChannelType:
+	case device.CIChannelTypeCIPositionAngular:
 		var v struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIPositionAngularChannel
 		}
 		v.CIPositionAngularChannel.SetDefaults()
@@ -3811,16 +3213,15 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.CIPositionAngularChannel
-	case CIDutyCycleChannelType:
+	case device.CIChannelTypeCIDutyCycle:
 		var v struct {
-			Type CIChannelType `json:"type"`
+			Type device.CIChannelType `json:"type"`
 			CIDutyCycleChannel
 		}
-		v.CIDutyCycleChannel.SetUngroupedDefaults()
+		v.CIDutyCycleChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.CIDutyCycleChannel.DefaultGroups()
 		u.Variant = v.CIDutyCycleChannel
 	default:
 		return errors.Wrapf(
@@ -3833,30 +3234,30 @@ func (u *CIChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 }
 
 // Type returns the type of the active variant, or an empty type when there is none.
-func (u CIChannel) Type() CIChannelType {
+func (u CIChannel) Type() device.CIChannelType {
 	switch u.Variant.(type) {
 	case CIFrequencyChannel:
-		return CIFrequencyChannelType
+		return device.CIChannelTypeCIFrequency
 	case CIEdgeCountChannel:
-		return CIEdgeCountChannelType
+		return device.CIChannelTypeCIEdgeCount
 	case CIPeriodChannel:
-		return CIPeriodChannelType
+		return device.CIChannelTypeCIPeriod
 	case CIPulseWidthChannel:
-		return CIPulseWidthChannelType
+		return device.CIChannelTypeCIPulseWidth
 	case CISemiPeriodChannel:
-		return CISemiPeriodChannelType
+		return device.CIChannelTypeCISemiPeriod
 	case CITwoEdgeSepChannel:
-		return CITwoEdgeSepChannelType
+		return device.CIChannelTypeCITwoEdgeSep
 	case CIVelocityLinearChannel:
-		return CIVelocityLinearChannelType
+		return device.CIChannelTypeCIVelocityLinear
 	case CIVelocityAngularChannel:
-		return CIVelocityAngularChannelType
+		return device.CIChannelTypeCIVelocityAngular
 	case CIPositionLinearChannel:
-		return CIPositionLinearChannelType
+		return device.CIChannelTypeCIPositionLinear
 	case CIPositionAngularChannel:
-		return CIPositionAngularChannelType
+		return device.CIChannelTypeCIPositionAngular
 	case CIDutyCycleChannel:
-		return CIDutyCycleChannelType
+		return device.CIChannelTypeCIDutyCycle
 	}
 	return ""
 }
@@ -3985,24 +3386,13 @@ type BaseAOChannel struct {
 	Disabled bool `json:"disabled" msgpack:"disabled"`
 	// Port is the physical port the channel writes to.
 	Port uint16 `json:"port" msgpack:"port"`
+	// Device is the key of the device the channel belongs to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 }
 
 // CommandedAOChannel carries the command and state channels of a commanded analog
 // output.
 type CommandedAOChannel = v3.CommandedAOChannel
-
-// AOChannelType is the "type" value that selects a variant of AOChannel.
-type AOChannelType string
-
-const (
-	// AOCurrentChannelType drives a current output.
-	AOCurrentChannelType AOChannelType = "ao_current"
-	// AOFuncGenChannelType generates a waveform from task start to task stop, with no
-	// commands.
-	AOFuncGenChannelType AOChannelType = "ao_func_gen"
-	// AOVoltageChannelType drives a voltage output.
-	AOVoltageChannelType AOChannelType = "ao_voltage"
-)
 
 // AOChannelVariant is implemented by every AOChannel variant.
 type AOChannelVariant interface {
@@ -4019,25 +3409,10 @@ type AOCurrentChannel struct {
 
 func (AOCurrentChannel) isAOChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AOCurrentChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AOCurrentChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.CustomScale.SetDefaults()
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AOCurrentChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -4088,25 +3463,10 @@ type AOVoltageChannel struct {
 
 func (AOVoltageChannel) isAOChannelVariant() {}
 
-// SetDefaults sets every field outside a default group to its schema default. Each
-// default group takes its defaults only when all of its members are zero.
+// SetDefaults sets every field that has a schema default to that default.
 func (a *AOVoltageChannel) SetDefaults() {
-	a.SetUngroupedDefaults()
-	a.DefaultGroups()
-}
-
-// SetUngroupedDefaults sets every field that has a schema default outside a default
-// group to that default.
-func (a *AOVoltageChannel) SetUngroupedDefaults() {
-	a.MinMaxVal.SetUngroupedDefaults()
+	a.MinMaxVal.SetDefaults()
 	a.CustomScale.SetDefaults()
-}
-
-// DefaultGroups sets the defaults of each default group whose members are all zero, in
-// this type and in the types it embeds or holds. A group with a non-zero member keeps
-// its values.
-func (a *AOVoltageChannel) DefaultGroups() {
-	a.MinMaxVal.DefaultGroups()
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
@@ -4131,19 +3491,19 @@ func (u AOChannel) MarshalJSONTo(enc *jsontext.Encoder) error {
 		return enc.WriteToken(jsontext.Null)
 	case AOCurrentChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AOChannelType `json:"type"`
+			Type device.AOChannelType `json:"type"`
 			AOCurrentChannel
-		}{Type: AOCurrentChannelType, AOCurrentChannel: v})
+		}{Type: device.AOChannelTypeAOCurrent, AOCurrentChannel: v})
 	case AOFuncGenChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AOChannelType `json:"type"`
+			Type device.AOChannelType `json:"type"`
 			AOFuncGenChannel
-		}{Type: AOFuncGenChannelType, AOFuncGenChannel: v})
+		}{Type: device.AOChannelTypeAOFuncGen, AOFuncGenChannel: v})
 	case AOVoltageChannel:
 		return json.MarshalEncode(enc, struct {
-			Type AOChannelType `json:"type"`
+			Type device.AOChannelType `json:"type"`
 			AOVoltageChannel
-		}{Type: AOVoltageChannelType, AOVoltageChannel: v})
+		}{Type: device.AOChannelTypeAOVoltage, AOVoltageChannel: v})
 	default:
 		return errors.Newf("AOChannel: unknown variant %T", v)
 	}
@@ -4161,7 +3521,7 @@ func (u *AOChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	}
 	opts := dec.Options()
 	var disc struct {
-		Type AOChannelType `json:"type"`
+		Type device.AOChannelType `json:"type"`
 	}
 	if err := json.Unmarshal(
 		data, &disc, opts, json.RejectUnknownMembers(false),
@@ -4169,20 +3529,19 @@ func (u *AOChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		return err
 	}
 	switch disc.Type {
-	case AOCurrentChannelType:
+	case device.AOChannelTypeAOCurrent:
 		var v struct {
-			Type AOChannelType `json:"type"`
+			Type device.AOChannelType `json:"type"`
 			AOCurrentChannel
 		}
-		v.AOCurrentChannel.SetUngroupedDefaults()
+		v.AOCurrentChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AOCurrentChannel.DefaultGroups()
 		u.Variant = v.AOCurrentChannel
-	case AOFuncGenChannelType:
+	case device.AOChannelTypeAOFuncGen:
 		var v struct {
-			Type AOChannelType `json:"type"`
+			Type device.AOChannelType `json:"type"`
 			AOFuncGenChannel
 		}
 		v.AOFuncGenChannel.SetDefaults()
@@ -4190,16 +3549,15 @@ func (u *AOChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 			return err
 		}
 		u.Variant = v.AOFuncGenChannel
-	case AOVoltageChannelType:
+	case device.AOChannelTypeAOVoltage:
 		var v struct {
-			Type AOChannelType `json:"type"`
+			Type device.AOChannelType `json:"type"`
 			AOVoltageChannel
 		}
-		v.AOVoltageChannel.SetUngroupedDefaults()
+		v.AOVoltageChannel.SetDefaults()
 		if err := json.Unmarshal(data, &v, opts); err != nil {
 			return err
 		}
-		v.AOVoltageChannel.DefaultGroups()
 		u.Variant = v.AOVoltageChannel
 	default:
 		return errors.Wrapf(
@@ -4212,14 +3570,14 @@ func (u *AOChannel) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 }
 
 // Type returns the type of the active variant, or an empty type when there is none.
-func (u AOChannel) Type() AOChannelType {
+func (u AOChannel) Type() device.AOChannelType {
 	switch u.Variant.(type) {
 	case AOCurrentChannel:
-		return AOCurrentChannelType
+		return device.AOChannelTypeAOCurrent
 	case AOFuncGenChannel:
-		return AOFuncGenChannelType
+		return device.AOChannelTypeAOFuncGen
 	case AOVoltageChannel:
-		return AOVoltageChannelType
+		return device.AOChannelTypeAOVoltage
 	}
 	return ""
 }
@@ -4282,6 +3640,8 @@ type DIChannel struct {
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Port is the physical port the channel reads from.
 	Port uint16 `json:"port" msgpack:"port"`
+	// Device is the key of the device the channel belongs to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Line is the digital line within the port the channel reads from.
 	Line uint8 `json:"line" msgpack:"line"`
 }
@@ -4310,6 +3670,8 @@ type DOChannel struct {
 	StateChannelName string `json:"state_channel_name" msgpack:"state_channel_name"`
 	// Port is the physical port the channel writes to.
 	Port uint16 `json:"port" msgpack:"port"`
+	// Device is the key of the device the channel belongs to, if any.
+	Device *device.Key `json:"device,omitzero" msgpack:"device,omitempty"`
 	// Line is the digital line within the port the channel writes to.
 	Line uint8 `json:"line" msgpack:"line"`
 }
@@ -4409,7 +3771,24 @@ func (c CounterReadConfig) Validate() error {
 }
 
 // WriteConfig carries the configuration fields shared by NI write tasks.
-type WriteConfig = v3.WriteConfig
+type WriteConfig struct {
+	task.PersistConfig
+	// StateRate is the rate at which output state is reported to Synnax, in Hertz.
+	StateRate telem.Rate `json:"state_rate" msgpack:"state_rate"`
+}
+
+// SetDefaults sets every field that has a schema default to that default.
+func (w *WriteConfig) SetDefaults() {
+	w.StateRate = 10
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (w WriteConfig) Validate() error {
+	v := validate.New("WriteConfig")
+	v.GreaterThan("state_rate", w.StateRate, 0)
+	return v.Error()
+}
 
 // AnalogWriteConfig configures an NI analog write task.
 type AnalogWriteConfig struct {
@@ -4456,8 +3835,6 @@ func (a AnalogWriteConfig) Validate() error {
 // DigitalReadConfig configures an NI digital read task.
 type DigitalReadConfig struct {
 	task.ReadConfig
-	// Device is the key of the device the task acquires from.
-	Device device.Key `json:"device" msgpack:"device"`
 	// Channels are the digital input channels the task acquires.
 	Channels []DIChannel `json:"channels" msgpack:"channels"`
 }

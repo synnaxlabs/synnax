@@ -43,17 +43,17 @@ const blockAlignment = (index: number, offset: number): bigint =>
   (BigInt(index) << 32n) | BigInt(offset);
 
 describe("block", () => {
-  describe("rawIndex", () => {
+  describe("rawTile", () => {
     it("should return the index of the raw block that holds a timestamp", () => {
       const span = grid.tileSpan(cacheBlock.RAW_LEVEL);
-      expect(cacheBlock.rawIndex(TimeStamp.ZERO)).toBe(0);
-      expect(cacheBlock.rawIndex(new TimeStamp(span.valueOf() - 1n))).toBe(0);
-      expect(cacheBlock.rawIndex(new TimeStamp(span.valueOf()))).toBe(1);
-      expect(cacheBlock.rawIndex(new TimeStamp(span.valueOf() * 7n + 5n))).toBe(7);
+      expect(cacheBlock.rawTile(TimeStamp.ZERO)).toBe(0);
+      expect(cacheBlock.rawTile(new TimeStamp(span.valueOf() - 1n))).toBe(0);
+      expect(cacheBlock.rawTile(new TimeStamp(span.valueOf()))).toBe(1);
+      expect(cacheBlock.rawTile(new TimeStamp(span.valueOf() * 7n + 5n))).toBe(7);
     });
 
     it("should round the index of a timestamp before the epoch down", () => {
-      expect(cacheBlock.rawIndex(new TimeStamp(-1n))).toBe(-1);
+      expect(cacheBlock.rawTile(new TimeStamp(-1n))).toBe(-1);
     });
   });
 
@@ -69,6 +69,17 @@ describe("block", () => {
       const [aligned] = cacheBlock.align(2, 10, [ts], [createValues(501n, [1, 2])]);
       expect(aligned.alignment).toBe(blockAlignment(2, 11));
       expect(Array.from(aligned)).toEqual([1, 2]);
+    });
+
+    it("should keep the clock of a series", () => {
+      const ts = createTimestamps(500n, 1, 2);
+      const values = new Series({
+        data: new Float32Array([1]),
+        alignment: 501n,
+        clock: 7,
+      });
+      const [aligned] = cacheBlock.align(0, 0, [ts], [values]);
+      expect(aligned.clock).toBe(7);
     });
 
     it("should join index series with consecutive Core alignments", () => {
@@ -276,6 +287,19 @@ describe("block", () => {
         expect(tail.alignment).toBe(blockAlignment(0, 1));
         expect(tail.timeRange).toEqual(seconds(2).range(seconds(5)));
         expect(tail.data.buffer).toBe(whole.data.buffer);
+      });
+
+      it("should keep the clock of the series in both views", () => {
+        const block = new cacheBlock.Raw(1, 0);
+        const whole = new Series({
+          data: new Float32Array([1, 2]),
+          alignment: blockAlignment(0, 0),
+          timeRange: seconds(1).range(seconds(3)),
+          clock: 7,
+        });
+        block.fill([whole], seconds(3), 2);
+        block.split(blockAlignment(0, 1), seconds(2));
+        expect(block.fetched.map((s) => s.clock)).toEqual([7, 7]);
       });
     });
 

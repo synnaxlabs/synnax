@@ -701,6 +701,122 @@ describe("Cache", () => {
       await cache.close();
     });
 
+    it("should be current only once each reconcile ends", async () => {
+      const { state, opener } = missingOpener();
+      const cache = makeEngine(opener);
+      let gate = Promise.withResolvers<void>();
+      const fetch = vi.fn(async (keys: string[]) => {
+        await gate.promise;
+        return keys.map((key) => ({ key, name: "fresh" }));
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      table.set("k", { key: "k", name: "stale" });
+      await cache.ensureStreaming();
+      expect(cache.live).toBe(true);
+      expect(cache.current).toBe(false);
+      gate.resolve();
+      await expect.poll(() => cache.current).toBe(true);
+      gate = Promise.withResolvers<void>();
+      state.onMissed?.();
+      expect(cache.current).toBe(false);
+      gate.resolve();
+      await expect.poll(() => cache.current).toBe(true);
+      await cache.close();
+    });
+
+    it("should reconcile again after a failed reconcile until one succeeds", async () => {
+      const cache = makeEngine();
+      let refusals = 1;
+      const fetch = vi.fn(async (keys: string[]) => {
+        if (refusals-- > 0) throw new Error("refused");
+        return keys.map((key) => ({ key, name: "fresh" }));
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      table.set("k", { key: "k", name: "stale" });
+      await cache.ensureStreaming();
+      await expect.poll(() => cache.current).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(table.get("k")).toEqual({ key: "k", name: "fresh" });
+      await cache.close();
+    });
+
+    it("should stay behind once its reconcile retries run out until one succeeds", async () => {
+      const { state, opener } = missingOpener();
+      const cache = makeEngine(opener, { maxRetries: 2 });
+      let refused = true;
+      const fetch = vi.fn(async (keys: string[]) => {
+        if (refused) throw new Error("refused");
+        return keys.map((key) => ({ key, name: "fresh" }));
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      table.set("k", { key: "k", name: "stale" });
+      await cache.ensureStreaming();
+      await expect.poll(() => fetch.mock.calls.length).toBe(3);
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(fetch).toHaveBeenCalledTimes(3);
+      expect(cache.onError).toHaveBeenCalledTimes(3);
+      expect(cache.current).toBe(false);
+      refused = false;
+      state.onMissed?.();
+      await expect.poll(() => cache.current).toBe(true);
+      await cache.close();
+    });
+
+    it("should restore its reconcile retries once a reconcile succeeds", async () => {
+      const { state, opener } = missingOpener();
+      const cache = makeEngine(opener, { maxRetries: 1 });
+      let refusals = 1;
+      const fetch = vi.fn(async (keys: string[]) => {
+        if (refusals-- > 0) throw new Error("refused");
+        return keys.map((key) => ({ key, name: "fresh" }));
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      table.set("k", { key: "k", name: "stale" });
+      await cache.ensureStreaming();
+      await expect.poll(() => cache.current).toBe(true);
+      refusals = 1;
+      state.onMissed?.();
+      await expect.poll(() => cache.current).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(4);
+      await cache.close();
+    });
+
+    it("should restore its reconcile retries once the stream reopens", async () => {
+      const streams: MockStreamer[] = [];
+      const cache = makeEngine(
+        async () => {
+          const stream = new MockStreamer();
+          streams.push(stream);
+          return stream;
+        },
+        { maxRetries: 1 },
+      );
+      let refusals = 2;
+      const fetch = vi.fn(async (keys: string[]) => {
+        if (refusals-- > 0) throw new Error("refused");
+        return keys.map((key) => ({ key, name: "fresh" }));
+      });
+      const table = cache.createTable<string, Doc>({ name: "docs", fetch });
+      table.set("k", { key: "k", name: "stale" });
+      await cache.ensureStreaming();
+      await expect.poll(() => fetch.mock.calls.length).toBe(2);
+      refusals = 1;
+      streams[0].drop();
+      await expect.poll(() => cache.epoch).toBe(2);
+      await expect.poll(() => cache.current).toBe(true);
+      expect(fetch).toHaveBeenCalledTimes(4);
+      await cache.close();
+    });
+
+    it("should not be current while epoch listeners run", async () => {
+      const cache = makeEngine();
+      const seen: boolean[] = [];
+      cache.onEpoch(() => seen.push(cache.current));
+      await cache.ensureStreaming();
+      expect(seen).toEqual([false]);
+      await cache.close();
+    });
+
     it("runs one more reconcile for misses during a reconcile", async () => {
       const { state, opener } = missingOpener();
       const cache = makeEngine(opener);
@@ -867,6 +983,33 @@ describe("Cache", () => {
       });
       await cache.ensureStreaming();
       expect(await space.retrieve("all")).toEqual(docs(12));
+      await cache.close();
+    });
+
+    it("should compose a record that its source keeps through a trim", async () => {
+      const cache = capped(async () => new MockStreamer());
+      const source = cache.createTable<string, Doc>({ name: "docs" });
+      const derived = cache.derive<string, Doc, Doc>({
+        name: "docs.derived",
+        source,
+        compose: (doc) => doc,
+      });
+      const single = cache.queries<string, Doc, string, Doc>({
+        name: "doc",
+        table: derived,
+        fetch: async (key) => [(await source.retrieve([key]))[0].key],
+        compose: (records) => records[0],
+        keyOf: (key) => key,
+        single: true,
+      });
+      await cache.ensureStreaming();
+      source.set(docs(11));
+      await sleep.sleep(TimeSpan.milliseconds(1));
+      // An unchanged ingest touches each source record, not its derived entry.
+      source.ingest(docs(11));
+      source.set(docs(12)[11]);
+      await sleep.sleep(TimeSpan.milliseconds(1));
+      expect(await single.retrieve("0")).toEqual(docs(1)[0]);
       await cache.close();
     });
 

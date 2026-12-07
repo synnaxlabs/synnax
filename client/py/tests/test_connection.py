@@ -79,7 +79,7 @@ class TestChecker:
             client_version="0.54.0",
         )
         assert checker.state.status == "failed"
-        assert checker.state.error is not None
+        assert isinstance(checker.state.error, Unreachable)
         checker.stop()
 
     def test_clock_skew_exceeded(self) -> None:

@@ -46,7 +46,7 @@ import {
 const WORKSPACE = "workspace";
 const TITLE = "Console 0.61.0 cannot work with Core 0.60.1";
 const CORE_NAME = "Local";
-const USERNAME_PLACEHOLDER = "synnax";
+const USERNAME_LABEL = "Username";
 
 const INCOMPATIBLE_STATUS: connection.Status = {
   ...connection.DEFAULT_STATUS,
@@ -159,7 +159,7 @@ describe("Version.Guard", () => {
     fireEvent.click(findButton("Choose another Core"));
     expect(screen.queryByText(TITLE)).toBeNull();
     expect(await screen.findByText(CORE_NAME)).toBeTruthy();
-    expect(screen.queryByPlaceholderText(USERNAME_PLACEHOLDER)).toBeNull();
+    expect(screen.queryByLabelText(USERNAME_LABEL)).toBeNull();
   });
 
   it("should offer the update of the Console that a secure Core serves", async () => {

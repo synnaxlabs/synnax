@@ -72,9 +72,10 @@ def unreachable_client(host: str) -> HTTPClient:
 
 class TestUnreachable:
     def test_send(self, unreachable_client: HTTPClient) -> None:
-        """Should raise Unreachable when a send cannot connect."""
-        with pytest.raises(freighter.Unreachable):
+        """Should raise Unreachable with the reason the connection failed."""
+        with pytest.raises(freighter.Unreachable) as exc:
             unreachable_client.send("/echo", Message(id=1, message="hello"), Message)
+        assert "Failed to establish a new connection" in str(exc.value)
 
     def test_upload(self, unreachable_client: HTTPClient, tmp_path: Path) -> None:
         """Should raise Unreachable when an upload cannot connect."""
@@ -133,6 +134,52 @@ class TestReadFailure:
         )
         with pytest.raises(error):
             client.send("/echo", Message(id=1, message="hello"), Message)
+
+
+@pytest.fixture
+def interrupting_server(host: str) -> Generator[tuple[URL, list[int]]]:
+    """A server that answers each request with an interrupted error. The list counts
+    the requests it receives."""
+    listener = socket.create_server((host, 0))
+    # A close does not wake a blocked accept on every OS, so the server polls a stop
+    # flag between accepts.
+    listener.settimeout(0.1)
+    stopped = threading.Event()
+    received: list[int] = []
+    body = json.dumps({"type": "freighter.interrupted", "data": "stopped"}).encode()
+    res = (
+        b"HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\n"
+        + f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode()
+        + body
+    )
+
+    def serve() -> None:
+        while not stopped.is_set():
+            try:
+                conn, _ = listener.accept()
+            except TimeoutError:
+                continue
+            with conn:
+                conn.recv(1 << 16)
+                received.append(1)
+                conn.sendall(res)
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    yield URL(host=host, port=listener.getsockname()[1]), received
+    stopped.set()
+    thread.join(5)
+    listener.close()
+
+
+class TestInterrupted:
+    def test_send(self, interrupting_server: tuple[URL, list[int]]) -> None:
+        """Should raise Interrupted without resending the request."""
+        url, received = interrupting_server
+        client = HTTPClient(url=url, codec=JSONCodec(), registry=create_registry())
+        with pytest.raises(freighter.Interrupted, match="stopped"):
+            client.send("/echo", Message(id=1, message="hello"), Message)
+        assert len(received) == 1
 
 
 @pytest.mark.http

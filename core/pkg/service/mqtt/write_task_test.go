@@ -124,8 +124,9 @@ var _ = Describe("Write task", func() {
 	) {
 		GinkgoHelper()
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  keys,
-			Start: telem.Now(),
+			Keys:           keys,
+			Start:          telem.Now(),
+			ControlSubject: testSubject,
 		}))
 		defer func() { Expect(w.Close()).To(Succeed()) }()
 		e := Eventually(func(g Gomega) {
@@ -214,22 +215,69 @@ var _ = Describe("Write task", func() {
 			},
 		)
 
-		It("Should publish the label of an enum value, and a value outside it as is",
+		It("Should publish the word of the entry that has the commanded value",
 			func(ctx SpecContext) {
 				ch := createVirtual(ctx, telem.Uint8T)
+				st := createStates(ctx, word{"closed", 0}, word{"open", 1})
 				start(ctx, writeConfig(dev, fieldTarget(
 					ctx, "plant/valve3/set", ch,
-					jsonField("state", "/state", icd.UnsignedJSONField{
-						EnumValues: []payload.UnsignedEntry{
-							{Label: "closed", Value: 0}, {Label: "open", Value: 1},
-						},
-					}),
+					jsonField("state", "/state", icd.UnsignedJSONField{States: &st}),
 				)))
-				command(ctx, ch, telem.NewSeriesV[uint8](1, 5), func(g Gomega) {
+				command(ctx, ch, telem.NewSeriesV[uint8](1, 0), func(g Gomega) {
 					g.Expect(payloads("plant/valve3/set")).
-						To(ContainElements(`{"state":"open"}`, `{"state":5}`))
+						To(ContainElements(`{"state":"open"}`, `{"state":"closed"}`))
 				})
 			},
+		)
+
+		volts := uuid.New()
+		DescribeTable("Should publish a message in its format",
+			func(ctx SpecContext, p icd.Payload, expected string) {
+				ch := createVirtual(ctx, telem.Float64T)
+				m := icd.Message{Key: uuid.New(), Name: "Command", Payload: p}
+				start(ctx, writeConfig(dev, messageTarget(
+					"plant/psu/set",
+					createICD(ctx, m),
+					m,
+					map[string]any{
+						"type":    "channel",
+						"field":   volts,
+						"channel": ch.Key(),
+					},
+				)))
+				command(ctx, ch, telem.NewSeriesV(20.5), func(g Gomega) {
+					g.Expect(payloads("plant/psu/set")).To(ContainElement(expected))
+				})
+			},
+			Entry("binary",
+				icd.Payload{Variant: icd.BinaryPayload{Fields: []icd.BinaryField{
+					{
+						Variant: icd.IntegerBinaryField{
+							BinaryBaseField: icd.BinaryBaseField{
+								Key:       volts,
+								Name:      "volts",
+								Scale:     0.1,
+								BitLength: 16,
+								ByteOrder: icd.ByteOrderLittleEndian,
+							},
+						},
+					},
+				}}},
+				"\xcd\x00",
+			),
+			Entry("text",
+				icd.Payload{Variant: icd.TextPayload{
+					Delimiter: ",",
+					Fields: []icd.TextField{{Variant: icd.DelimitedTextField{
+						TextBaseField: icd.TextBaseField{
+							Key:   volts,
+							Name:  "volts",
+							Scale: 1,
+						},
+					}}},
+				}},
+				"20.5",
+			),
 		)
 
 		It("Should publish the fixed value of a binding in each payload",
@@ -268,7 +316,7 @@ var _ = Describe("Write task", func() {
 					jsonField("priority", "/priority", icd.IntegerJSONField{
 						Default: new(payload.Integer(3)),
 					}),
-					jsonField("id", "/id", icd.UuidJSONField{
+					jsonField("id", "/id", icd.UUIDJSONField{
 						Default: &icd.UUIDDefault{Variant: icd.RandomUUIDDefault{}},
 					}),
 				)))
@@ -441,19 +489,26 @@ var _ = Describe("Write task", func() {
 			_, configured := start(ctx, writeConfig(dev, pointTarget(
 				ctx, icd.FloatJSONField{},
 			)))
-			send(ctx, channel.Keys{x.Key(), y.Key()},
-				both(telem.NewSeriesV(1.0), telem.NewSeriesV(2.0)),
-				func(g Gomega) {
-					g.Expect(payloads("plant/point")).ToNot(BeEmpty())
-				},
-			)
+			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{x.Key(), y.Key()},
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
+			}))
+			// The start opens the streamer, so one write is enough. A second write that
+			// is still on its way at the stop reaches the next run.
+			Expect(w.Write(both(telem.NewSeriesV(1.0), telem.NewSeriesV(2.0)))).
+				To(BeTrue())
+			Expect(w.Close()).To(Succeed())
+			Eventually(func() []string { return payloads("plant/point") }).
+				Should(ContainElement(`{"x":1,"y":2}`))
 			Expect(configured.Exec(ctx, task.Command{Type: "stop", Key: "stop"})).
 				To(Succeed())
 			Expect(configured.Exec(ctx, task.Command{Type: "start", Key: "again"})).
 				To(Succeed())
-			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  channel.Keys{x.Key()},
-				Start: telem.Now(),
+			w = MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
+				Keys:           channel.Keys{x.Key()},
+				Start:          telem.Now(),
+				ControlSubject: testSubject,
 			}))
 			Consistently(func(g Gomega) {
 				g.Expect(w.Write(frame.NewUnary(x.Key(), telem.NewSeriesV(3.0)))).
@@ -554,8 +609,9 @@ var _ = Describe("Write task", func() {
 					g.Expect(stat.Details.Running).To(BeTrue())
 				}, 5*time.Second).Should(Succeed())
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:  channel.Keys{ch.Key()},
-					Start: telem.Now(),
+					Keys:           channel.Keys{ch.Key()},
+					Start:          telem.Now(),
+					ControlSubject: testSubject,
 				}))
 				Expect(w.Write(frame.NewUnary(ch.Key(), telem.NewSeriesV(1.0)))).
 					To(BeTrue())
@@ -652,7 +708,7 @@ var _ = Describe("Write task", func() {
 			stat := taskStatus(ctx, t)
 			Expect(stat.Variant).To(Equal(status.VariantError))
 			Expect(stat.Message).To(Equal("Failed to configure task"))
-			Expect(stat.Description).To(ContainSubstring(message))
+			Expect(stat.Description).To(containSubstringFold(message))
 			Expect(stat.Details.Cmd).To(Equal("configure"))
 		}
 
@@ -676,7 +732,7 @@ var _ = Describe("Write task", func() {
 			ch := createVirtual(ctx, telem.Float64T)
 			m := jsonMessage("Command", nil, jsonField("v", "/v", icd.FloatJSONField{}))
 			ic := createICD(ctx, m)
-			t, configured := start(ctx, writeConfig(
+			t, _ := start(ctx, writeConfig(
 				dev, messageTarget("plant/edit", ic, m, channelBinding(m, 0, ch)),
 			))
 			command(ctx, ch, telem.NewSeriesV(1.5), func(g Gomega) {
@@ -693,13 +749,19 @@ var _ = Describe("Write task", func() {
 					},
 				))
 			})).To(Succeed())
-			Expect(configured.Stop(false)).To(Succeed())
-			expectRejected(
-				ctx,
-				t,
-				"target plant/edit: message Command: field unit: needs a channel or a "+
-					"default",
-			)
+			msg := "target plant/edit: message Command: field unit: needs a channel " +
+				"or a default"
+			Expect(factory.ConfigureTask(ctx, t, "configure")).Error().
+				To(MatchError(ContainSubstring(msg)))
+			stat := taskStatus(ctx, t)
+			Expect(stat.Variant).To(Equal(status.VariantError))
+			Expect(stat.Message).To(Equal("Failed to deploy changes"))
+			Expect(stat.Description).To(Equal(
+				"The task still runs its last deployed config. Target plant/edit: " +
+					"message Command: field unit: needs a channel or a default. " +
+					"Change the config, then deploy the task.",
+			))
+			Expect(stat.Details.Running).To(BeTrue())
 		})
 
 		DescribeTable(
@@ -722,12 +784,12 @@ var _ = Describe("Write task", func() {
 					)
 					disabled["disabled"] = true
 					return writeConfig(dev, disabled),
-						"targets: the task has no enabled targets"
+						"the task has no enabled targets"
 				},
 			),
 			Entry("a null target", func(context.Context) (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"device": dev.Key, "targets": []any{nil}},
-					"targets: a target is null"
+					"the target is null"
 			}),
 			Entry("a topic that holds a wildcard",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
@@ -745,7 +807,7 @@ var _ = Describe("Write task", func() {
 					)
 					target["qos"] = "bogus"
 					return writeConfig(dev, target),
-						`target plant/x: qos: unknown value "bogus"`
+						`target plant/x: unknown QoS "bogus"`
 				},
 			),
 			Entry("a channel that does not exist",
@@ -772,6 +834,28 @@ var _ = Describe("Write task", func() {
 					)), "icd: ICD " + missing.Key.String() + " does not exist"
 				},
 			),
+			Entry("the first of two ICDs that do not exist",
+				func(ctx context.Context) (msgpack.EncodedJSON, string) {
+					m := jsonMessage(
+						"Command",
+						nil,
+						jsonField("v", "/v", icd.FloatJSONField{}),
+					)
+					first := icd.ICD{Key: uuid.New()}
+					ch := createVirtual(ctx, telem.Float64T)
+					return writeConfig(
+						dev,
+						valueTarget(ctx, "plant/a", ch),
+						messageTarget("plant/b", first, m, channelBinding(m, 0, ch)),
+						messageTarget(
+							"plant/c",
+							icd.ICD{Key: uuid.New()},
+							m,
+							channelBinding(m, 0, ch),
+						),
+					), "icd: ICD " + first.Key.String() + " does not exist"
+				},
+			),
 			Entry("a message that the ICD lacks",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
 					ic := createICD(ctx)
@@ -782,25 +866,8 @@ var _ = Describe("Write task", func() {
 					)
 					ch := createVirtual(ctx, telem.Float64T)
 					return writeConfig(dev, messageTarget(
-							"plant/x", ic, m, channelBinding(m, 0, ch),
-						)), "target plant/x: message " + m.Key.String() +
-							" does not exist in ICD Plant"
-				},
-			),
-			Entry("a message that is not JSON",
-				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					m := icd.Message{
-						Key:     uuid.New(),
-						Name:    "Frame",
-						Payload: icd.Payload{Variant: icd.BinaryPayload{}},
-					}
-					ch := createVirtual(ctx, telem.Float64T)
-					return writeConfig(dev, messageTarget(
-						"plant/x", createICD(ctx, m), m,
-						map[string]any{
-							"type": "channel", "field": uuid.New(), "channel": ch.Key(),
-						},
-					)), "target plant/x: message Frame is not a JSON message"
+						"plant/x", ic, m, channelBinding(m, 0, ch),
+					)), "target plant/x: the ICD Plant does not have the message"
 				},
 			),
 			Entry("a message that binds no channels",
@@ -816,7 +883,7 @@ var _ = Describe("Write task", func() {
 							dev,
 							messageTarget("plant/x", createICD(ctx, m), m),
 						),
-						"target plant/x: message Command binds no channels"
+						`target plant/x: message "Command" has no field on a channel`
 				},
 			),
 			Entry("a field with no binding and no default",

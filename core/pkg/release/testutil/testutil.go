@@ -11,36 +11,51 @@
 package testutil
 
 import (
-	"bytes"
+	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
 	"fmt"
-	"io"
+	"slices"
 	"time"
 
-	"aead.dev/minisign"
 	"github.com/samber/lo"
+	"golang.org/x/crypto/blake2b"
 )
 
 // Signer signs files with its own key.
 type Signer struct {
 	// PublicKey is the minisign public key that checks the signatures of the Signer.
 	PublicKey string
-	key       minisign.PrivateKey
+	id        []byte
+	key       ed25519.PrivateKey
 }
 
 // NewSigner returns a Signer with a new key.
 func NewSigner() Signer {
-	pub, key := lo.Must2(minisign.GenerateKey(rand.Reader))
-	return Signer{PublicKey: pub.String(), key: key}
+	pub, key := lo.Must2(ed25519.GenerateKey(rand.Reader))
+	id := make([]byte, 8)
+	lo.Must(rand.Read(id))
+	return Signer{
+		PublicKey: base64.StdEncoding.EncodeToString(
+			slices.Concat([]byte("Ed"), id, pub),
+		),
+		id:  id,
+		key: key,
+	}
 }
 
 // Sign returns the signature file of data in the file name, in the format of the Tauri
-// signer.
+// signer: the base64 text of a minisign signature of the BLAKE2b-512 hash of data.
 func (s Signer) Sign(name string, data []byte) []byte {
-	r := minisign.NewReader(bytes.NewReader(data))
-	lo.Must(io.Copy(io.Discard, r))
+	hash := blake2b.Sum512(data)
+	file := ed25519.Sign(s.key, hash[:])
 	trusted := fmt.Sprintf("timestamp:%d\tfile:%s", time.Now().Unix(), name)
-	signature := r.SignWithComments(s.key, trusted, "signature from tauri secret key")
-	return []byte(base64.StdEncoding.EncodeToString(signature))
+	global := ed25519.Sign(s.key, slices.Concat(file, []byte(trusted)))
+	text := fmt.Sprintf(
+		"untrusted comment: signature from tauri secret key\n%s\ntrusted comment: %s\n%s\n",
+		base64.StdEncoding.EncodeToString(slices.Concat([]byte("ED"), s.id, file)),
+		trusted,
+		base64.StdEncoding.EncodeToString(global),
+	)
+	return []byte(base64.StdEncoding.EncodeToString([]byte(text)))
 }

@@ -13,6 +13,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strconv"
+	stdstrings "strings"
+	"sync"
 	stdtime "time"
 
 	"github.com/synnaxlabs/arc/ir"
@@ -37,6 +40,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/internal/taskreporter"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/internal/timer"
+	"github.com/synnaxlabs/synnax/pkg/service/arc/program"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	arcstatus "github.com/synnaxlabs/synnax/pkg/service/arc/status"
@@ -49,6 +53,7 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xio "github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/set"
@@ -73,10 +78,20 @@ type impl struct {
 	// status is the authority on this instance's current status.
 	status *driver.StatusHandler
 
+	// lifecycle serializes start, stop, and the stop that an exit call starts.
+	lifecycle sync.Mutex
+	// exits tracks the stops that exit calls start.
+	exits sync.WaitGroup
+	// run counts the runtimes that open built, so an exit stops only its own runtime.
+	run int
 	// closer shuts down the runtime, nil once released.
 	closer io.Closer
 	// sCtx is the runtime's context. A runtime that fails cancels it.
 	sCtx signal.Context
+	// scopesMu guards scopes.
+	scopesMu sync.Mutex
+	// scopes is the data of the last scope status of this run, which a warning keeps.
+	scopes msgpack.EncodedJSON
 }
 
 var _ driver.Task = (*impl)(nil)
@@ -89,7 +104,7 @@ func (t *impl) Exec(ctx context.Context, cmd task.Command) error {
 	case "start":
 		err, answerErr = t.start(ctx, cmd.Key)
 	case "stop":
-		err, answerErr = t.stop(ctx, cmd.Key, true)
+		err, answerErr = t.stop(ctx, cmd.Key)
 	default:
 		return driver.ErrUnsupportedCommand
 	}
@@ -120,6 +135,8 @@ func (t *impl) release() error {
 // start returns the error that kept the runtime from starting, and the error of the
 // status write that answers cmdKey.
 func (t *impl) start(ctx context.Context, cmdKey string) (err, answerErr error) {
+	t.lifecycle.Lock()
+	defer t.lifecycle.Unlock()
 	if t.isRunning() {
 		return nil, t.status.Ack(ctx, cmdKey, true)
 	}
@@ -131,6 +148,9 @@ func (t *impl) start(ctx context.Context, cmdKey string) (err, answerErr error) 
 			)
 		}
 	}
+	t.scopesMu.Lock()
+	t.scopes = nil
+	t.scopesMu.Unlock()
 	flow, err := t.open(ctx)
 	if err != nil {
 		return err, t.status.Send(
@@ -139,7 +159,7 @@ func (t *impl) start(ctx context.Context, cmdKey string) (err, answerErr error) 
 			status.VariantError,
 			false,
 			"Failed to start task",
-			err.Error(),
+			t.describe(ctx, err),
 		)
 	}
 	answerErr = t.status.Send(
@@ -174,11 +194,24 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	if err != nil {
 		return nil, err
 	}
-	if err = t.newScheduler(f, &drt); err != nil {
+	scopes := newPendingScopes()
+	if err = t.newScheduler(f, &drt, scopes); err != nil {
 		return nil, err
 	}
 	drt.startReading = timer.Now()
 	drt.writeKeys = deps.Writes.Slice()
+	authorities := buildAuthorities(t.prog.Program.Authorities, drt.writeKeys)
+	if len(drt.writeKeys) > 0 {
+		if drt.blocked, err = t.openBlocked(
+			ctx,
+			deps,
+			drt.writeKeys,
+			authorities,
+			&closers,
+		); err != nil {
+			return nil, err
+		}
+	}
 	pipeline := plumber.New()
 	ticker, err := t.newTicker(drt)
 	if err != nil {
@@ -206,17 +239,38 @@ func (t *impl) open(ctx context.Context) (flow func(), err error) {
 	if err = in.flow(ctx, sCtx, opts...); err != nil {
 		return nil, err
 	}
-	if err = t.connectWriter(ctx, pipeline, deps.Writes); err != nil {
+	if err = t.connectWriter(ctx, pipeline, drt.writeKeys, authorities); err != nil {
 		return nil, err
 	}
 	t.sCtx = sCtx
+	// A runtime that fails cancels sCtx and writes no status, so the status writers
+	// stop with it.
+	statusCtx, stopStatus := context.WithCancel(sCtx)
+	var statusWG sync.WaitGroup
+	statusWG.Go(func() { t.writeScopes(statusCtx, scopes) })
+	if drt.blocked != nil {
+		statusWG.Go(func() { t.writeBlocked(statusCtx, drt.blocked) })
+	}
+	// Closers run in reverse order. The status writers stop first, since the writer
+	// releases control as it stops, and a stop or delete must write no status. The
+	// writer stops after the runtime has ended.
 	closers = append(
 		closers,
 		signal.NewGracefulShutdown(sCtx, cancel),
 		in.closeSignal,
+		xio.CloserFunc(func() error {
+			stopStatus()
+			statusWG.Wait()
+			return nil
+		}),
 	)
 	t.closer, closers = closers, nil
-	return func() { pipeline.Flow(sCtx, opts...) }, nil
+	return func() {
+		if drt.blocked != nil {
+			drt.blocked.start()
+		}
+		pipeline.Flow(sCtx, opts...)
+	}, nil
 }
 
 // newWASMRuntime returns the WASM runtime of the program and adds its closer to
@@ -256,11 +310,15 @@ func (t *impl) newDataRuntime(
 			nodes: make(map[string]*errorLog, len(t.prog.Program.Nodes)),
 		},
 	}
-	drt.state.nodes = node.New(t.prog.Program.IR)
+	var err error
+	if drt.state.nodes, err = node.New(t.prog.Program.IR); err != nil {
+		return dataRuntime{}, runtime.Dependencies{}, err
+	}
 	drt.state.channel = channels.NewProgramState(deps.ChannelDigests)
 	drt.state.series = series.NewProgramState()
 	drt.state.strings = strings.NewProgramState()
 	drt.state.authority = &stlcontrol.ProgramState{}
+	drt.state.exit = &program.ExitState{}
 	return drt, deps, nil
 }
 
@@ -348,6 +406,10 @@ func (t *impl) newFactory(
 	if err != nil {
 		return nil, err
 	}
+	programMod, err := program.NewModule(program.ModuleConfig{Exit: drt.state.exit})
+	if err != nil {
+		return nil, err
+	}
 	rangesMod, err := ranges.NewModule(ctx, ranges.ModuleConfig{
 		DB:       t.factoryCfg.DB,
 		Ranger:   t.factoryCfg.Ranger,
@@ -359,7 +421,7 @@ func (t *impl) newFactory(
 		return nil, err
 	}
 	// One more slot holds the WASM guest when the program has one.
-	f := make(node.CompoundFactory, 0, 13)
+	f := make(node.CompoundFactory, 0, 14)
 	f = append(
 		f,
 		h.channels,
@@ -372,6 +434,7 @@ func (t *impl) newFactory(
 		stable.NewHost(),
 		statusMod,
 		rangesMod,
+		programMod,
 		stlcontrol.NewHost(drt.state.authority),
 		h.math,
 	)
@@ -413,12 +476,18 @@ func (t *impl) instantiate(
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       drt.state.strings,
+		Channels:      drt.state.channel,
 		NodeKeySetter: h.stateful,
+		BatchCapacity: t.factoryCfg.BatchCapacity,
 	}, nil
 }
 
 // newScheduler creates the nodes of the program with f and sets the scheduler of drt.
-func (t *impl) newScheduler(f node.CompoundFactory, drt *dataRuntime) error {
+func (t *impl) newScheduler(
+	f node.CompoundFactory,
+	drt *dataRuntime,
+	scopes *pendingScopes,
+) error {
 	nodes := make(map[string]node.Node)
 	for _, irNode := range t.prog.Program.Nodes {
 		n, err := f.Create(node.Config{
@@ -450,10 +519,11 @@ func (t *impl) newScheduler(f node.CompoundFactory, drt *dataRuntime) error {
 						zap.Error(err),
 					)
 				}
-				t.setRuntimeError(ctx, nodeKey, text)
+				t.setRuntimeError(ctx, nodeKey, err)
 			},
 		),
 	)
+	sched.SetScopeHandler(scopes.put)
 	drt.scheduler = sched
 	return nil
 }
@@ -465,13 +535,17 @@ func (t *impl) newTicker(drt dataRuntime) (*tickerRuntime, error) {
 	if !ok {
 		return nil, errors.Newf("unknown performance %q", t.cfg.Performance)
 	}
+	t.run++
+	run := t.run
 	return &tickerRuntime{
 		dataRuntime: drt,
 		spin:        spin,
+		exit: func(e program.Exit) {
+			t.exits.Go(func() { t.exit(run, e) })
+		},
 		overrun: func(ctx context.Context, err error) {
 			t.setStatus(
 				ctx,
-				driver.NoCommand,
 				status.VariantError,
 				false,
 				"Program ran too long",
@@ -541,31 +615,24 @@ func (in input) flow(
 	return ctx.Err()
 }
 
-// connectWriter adds a writer of the channels in writes to pipeline, fed by the
-// runtime. It adds nothing when writes is empty.
+// connectWriter adds a writer of writeKeys to pipeline, fed by the runtime. It adds
+// nothing when writeKeys is empty.
 func (t *impl) connectWriter(
 	ctx context.Context,
 	pipeline *plumber.Pipeline,
-	writes set.Set[channel.Key],
+	writeKeys channel.Keys,
+	authorities []control.Authority,
 ) error {
-	if len(writes) == 0 {
+	if len(writeKeys) == 0 {
 		return nil
 	}
-	// Critical: ToSlice is extracted from a map, so we need to convert it to a slice
-	// ONCE in order go guarantee stable order.
-	writeKeys := writes.Slice()
 	writerCfg := framer.WriterConfig{
 		ControlSubject: control.Subject{
 			Name: t.prog.Name,
 			Key:  t.task.Key.String(),
 		},
-		Keys: writeKeys,
-	}
-	if authorities := buildAuthorities(
-		t.prog.Program.Authorities,
-		writeKeys,
-	); len(authorities) > 0 {
-		writerCfg.Authorities = authorities
+		Keys:        writeKeys,
+		Authorities: authorities,
 	}
 	wrt, err := t.factoryCfg.Framer.NewStreamWriter(ctx, writerCfg)
 	if err != nil {
@@ -592,11 +659,10 @@ func (t *impl) handleWriterResponse(
 		)
 		t.setStatus(
 			ctx,
-			driver.NoCommand,
 			status.VariantError,
 			false,
 			"Failed to write channel data",
-			res.Err.Error(),
+			t.describe(ctx, res.Err),
 		)
 		return res.Err
 	} else if !res.Authorized {
@@ -610,39 +676,91 @@ func (t *impl) handleWriterResponse(
 	return nil
 }
 
-func (t *impl) Stop(sendStatus bool) error {
-	/// TODO until we fix our usage of contexts in general:
-	// https://linear.app/synnax/issue/SY-4002/refactor-usages-of-contextcontext
-	return errors.Combine(t.stop(context.TODO(), driver.NoCommand, sendStatus))
+// Run implements driver.Task. It returns nil at once: a start command starts the
+// runtime.
+func (t *impl) Run(context.Context) error { return nil }
+
+// Stop implements driver.Task.
+func (t *impl) Stop() error {
+	t.lifecycle.Lock()
+	var err error
+	if t.closer != nil {
+		err = t.release()
+	}
+	t.lifecycle.Unlock()
+	t.exits.Wait()
+	return err
 }
 
 // stop releases the runtime. It guards on the closer rather than isRunning so that a
 // runtime that already failed is still released, and its failure still reported. It
 // returns the error that ended the runtime, and the error of the status write that
 // answers cmdKey.
-func (t *impl) stop(
-	ctx context.Context,
-	cmdKey string,
-	sendStatus bool,
-) (err, answerErr error) {
+func (t *impl) stop(ctx context.Context, cmdKey string) (err, answerErr error) {
+	t.lifecycle.Lock()
+	defer t.lifecycle.Unlock()
 	if t.closer == nil {
-		if sendStatus {
-			return nil, t.status.Ack(ctx, cmdKey, false)
-		}
-		return nil, nil
+		return nil, t.status.Ack(ctx, cmdKey, false)
 	}
 	err = t.release()
-	if !sendStatus {
-		return err, nil
-	}
 	if err != nil {
 		return err, t.status.Send(
-			ctx, cmdKey, status.VariantError, false, "Failed to stop task", err.Error(),
+			ctx,
+			cmdKey,
+			status.VariantError,
+			false,
+			"Failed to stop task",
+			t.describe(ctx, err),
 		)
 	}
 	return nil, t.status.Send(
 		ctx, cmdKey, status.VariantSuccess, false, "Stopped task", "",
 	)
+}
+
+// exitDescription is the description of the status that an exit call writes.
+const exitDescription = "The program stopped the task."
+
+// exit releases the runtime of run, which an exit call stopped, and writes the status
+// that the call asks for. It does nothing when a stop already released run.
+func (t *impl) exit(run int, e program.Exit) {
+	t.lifecycle.Lock()
+	defer t.lifecycle.Unlock()
+	if t.closer == nil || t.run != run {
+		return
+	}
+	ctx := context.Background()
+	if err := t.release(); err != nil {
+		t.setStatus(
+			ctx,
+			status.VariantError,
+			false,
+			"Failed to stop task",
+			t.describe(ctx, err),
+		)
+		return
+	}
+	message, description := e.Message, exitDescription
+	if message == "" {
+		message = "Stopped task"
+	}
+	variant := e.Variant
+	switch {
+	case variant == "":
+		variant = status.VariantSuccess
+	case !variant.IsValid():
+		description = fmt.Sprintf(
+			"The program stopped the task with the unknown variant %q.",
+			variant,
+		)
+		variant = status.VariantError
+	}
+	t.setStatus(ctx, variant, false, message, description)
+}
+
+// describe returns the text of err for a status, with the channels of err named.
+func (t *impl) describe(ctx context.Context, err error) string {
+	return t.factoryCfg.Channel.NameErrors(ctx, err, nil).Error()
 }
 
 func (t *impl) reporter() taskreporter.Reporter {
@@ -652,9 +770,12 @@ func (t *impl) reporter() taskreporter.Reporter {
 		message string,
 		description string,
 	) {
+		if variant == status.VariantWarning {
+			t.warn(ctx, message, description)
+			return
+		}
 		t.setStatus(
 			ctx,
-			driver.NoCommand,
 			variant,
 			t.isRunning(),
 			message,
@@ -663,9 +784,23 @@ func (t *impl) reporter() taskreporter.Reporter {
 	}
 }
 
+// warn writes a warning that keeps the data of the last scope status, since the
+// program still runs its scopes.
+func (t *impl) warn(ctx context.Context, message, description string) {
+	t.scopesMu.Lock()
+	scopes := t.scopes
+	t.scopesMu.Unlock()
+	if err := t.status.Warn(ctx, driver.Warning{
+		Message:     message,
+		Description: description,
+		Data:        scopes,
+	}); err != nil {
+		t.factoryCfg.L.Error("failed to set warning status", zap.Error(err))
+	}
+}
+
 func (t *impl) setStatus(
 	ctx context.Context,
-	cmdKey string,
 	variant status.Variant,
 	running bool,
 	message string,
@@ -673,7 +808,7 @@ func (t *impl) setStatus(
 ) {
 	if err := t.status.Send(
 		ctx,
-		cmdKey,
+		driver.NoCommand,
 		variant,
 		running,
 		message,
@@ -688,17 +823,157 @@ func (t *impl) setStatus(
 	}
 }
 
-func (t *impl) setRuntimeError(ctx context.Context, nodeKey, text string) {
+// pathSeparator separates the keys of a scope path in a status message.
+const pathSeparator = " › "
+
+// scopeText returns the status message and description that show the active top-level
+// scopes of a program.
+func scopeText(data StatusData) (message, description string) {
+	if len(data.Scopes) == 0 {
+		return "Idle", "No sequence or stage runs. A trigger can start one."
+	}
+	paths := make([]string, len(data.Scopes))
+	for i, sc := range data.Scopes {
+		paths[i] = stdstrings.Join(sc.Path, pathSeparator)
+	}
+	return "Running " + stdstrings.Join(paths, ", "), ""
+}
+
+// pendingScopes holds the latest active paths of a program until a writer takes them.
+type pendingScopes struct {
+	mu    sync.Mutex
+	paths [][]string
+	set   bool
+	// ready holds a signal while paths wait for the writer.
+	ready chan struct{}
+}
+
+func newPendingScopes() *pendingScopes {
+	return &pendingScopes{ready: make(chan struct{}, 1)}
+}
+
+// put replaces the pending paths. It never blocks, so the runtime cycle calls it.
+func (p *pendingScopes) put(_ context.Context, paths [][]string) {
+	p.mu.Lock()
+	p.paths, p.set = paths, true
+	p.mu.Unlock()
+	select {
+	case p.ready <- struct{}{}:
+	default:
+	}
+}
+
+// take returns the pending paths and clears them. ok is false when none wait.
+func (p *pendingScopes) take() (paths [][]string, ok bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	paths, ok = p.paths, p.set
+	p.paths, p.set = nil, false
+	return paths, ok
+}
+
+// writeScopes shows each pending set of paths in the task status, at most once per
+// StatusWindow, until ctx ends.
+func (t *impl) writeScopes(ctx context.Context, scopes *pendingScopes) {
+	window := stdtime.NewTimer(0)
+	defer window.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-scopes.ready:
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-window.C:
+		}
+		// A stop waits for the write in progress instead of canceling it.
+		if paths, ok := scopes.take(); ok {
+			t.setScopes(context.WithoutCancel(ctx), paths)
+		}
+		window.Reset(t.factoryCfg.StatusWindow.Duration())
+	}
+}
+
+// setScopes shows the active paths of the program in the status of the task.
+func (t *impl) setScopes(ctx context.Context, paths [][]string) {
+	data := StatusData{Scopes: make([]Scope, len(paths))}
+	for i, p := range paths {
+		data.Scopes[i] = Scope{Path: p}
+	}
+	encoded, err := msgpack.NewEncodedJSON(data)
+	if err == nil {
+		t.scopesMu.Lock()
+		t.scopes = encoded
+		t.scopesMu.Unlock()
+		message, description := scopeText(data)
+		err = t.status.SendRunning(ctx, message, description, encoded)
+	}
+	if err != nil {
+		t.factoryCfg.L.Error(
+			"failed to set the scope status of an Arc task",
+			zap.Stringer("key", t.task.Key),
+			zap.Error(err),
+		)
+	}
+}
+
+// writeBlocked shows a warning while writes are blocked, at each change of the blocked
+// channels, until ctx ends. It writes a failed warning again after StatusWindow.
+func (t *impl) writeBlocked(ctx context.Context, b *blocked) {
+	var retry <-chan stdtime.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-b.changed:
+		case <-retry:
+		}
+		// A run that failed writes no status, so a change that waited for this loop
+		// must not write.
+		if ctx.Err() != nil {
+			return
+		}
+		retry = nil
+		// A stop waits for the write in progress instead of canceling it.
+		if err := t.status.SetBackground(
+			context.WithoutCancel(ctx),
+			b.warning(),
+		); err != nil {
+			t.factoryCfg.L.Error("failed to set blocked writes warning", zap.Error(err))
+			retry = stdtime.After(t.factoryCfg.StatusWindow.Duration())
+		}
+	}
+}
+
+func (t *impl) setRuntimeError(ctx context.Context, nodeKey string, err error) {
 	nodeType := nodeKey
 	if n, ok := t.prog.Program.Nodes.Find(nodeKey); ok {
 		nodeType = n.Type
 	}
-	if setErr := t.status.Warn(ctx, driver.Warning{
-		Message:     "Node failed",
-		Description: fmt.Sprintf("The %s node failed: %s", nodeType, text),
-	}); setErr != nil {
-		t.factoryCfg.L.Error("failed to set error status", zap.Error(setErr))
+	var (
+		read  channels.ReadError
+		value telem.OutOfRangeError
+	)
+	if errors.As(err, &read) && errors.As(err, &value) {
+		channel := read.Name
+		if channel == "" {
+			channel = strconv.FormatUint(uint64(read.Key), 10)
+		}
+		t.warn(ctx, "Sample out of range", fmt.Sprintf(
+			"The %s node could not read channel %s: value %v (%s) does not fit "+
+				"%s. Change the channel's data type to one that holds the value, "+
+				"or delete that data.",
+			nodeType,
+			channel,
+			value.Value,
+			value.From,
+			value.To,
+		))
+		return
 	}
+	t.warn(ctx, "Node failed", fmt.Sprintf("The %s node failed: %s", nodeType, err))
 }
 
 type state struct {
@@ -707,6 +982,7 @@ type state struct {
 	series    *series.ProgramState
 	strings   *strings.ProgramState
 	authority *stlcontrol.ProgramState
+	exit      *program.ExitState
 }
 
 type dataRuntime struct {
@@ -722,7 +998,10 @@ type dataRuntime struct {
 	// code calls without a node Context, returns the same value as everything else.
 	timeMod   *time.Host
 	writeKeys channel.Keys
-	state     state
+	// blocked tracks the written channels that other writers control. It is nil when
+	// the program writes no channels.
+	blocked *blocked
+	state   state
 	// budget limits the loop iterations and function calls of each cycle.
 	budget runtime.Budget
 	// errorLogs limits the log lines of each node.
@@ -795,6 +1074,11 @@ func (d *dataRuntime) flushAuthorityChanges(ctx context.Context) error {
 			}
 		}
 	}
+	// A change that leaves the task out of control moves no control, so the tracker
+	// learns of it here.
+	if d.blocked != nil {
+		d.blocked.setAuthorities(cfg.Keys, cfg.Authorities)
+	}
 	req := framer.WriterRequest{Command: framer.WriterCommandSetAuthority, Config: cfg}
 	return signal.SendUnderContext(ctx, d.Out.Inlet(), req)
 }
@@ -814,6 +1098,9 @@ type tickerRuntime struct {
 	spin stdtime.Duration
 	// overrun reports a cycle that used its whole loop budget.
 	overrun func(context.Context, error)
+	// exit starts the stop that an exit call asks for. The runtime must not wait for
+	// the stop, since the stop waits for the runtime.
+	exit func(program.Exit)
 }
 
 func (r *tickerRuntime) Flow(sCtx signal.Context, opts ...confluence.Option) {
@@ -822,6 +1109,11 @@ func (r *tickerRuntime) Flow(sCtx signal.Context, opts ...confluence.Option) {
 		o.AttachClosables(r.Out)
 	}
 	sCtx.Go(func(ctx context.Context) (err error) {
+		// The outputs close after this returns, also on a panic, and the writer then
+		// releases control.
+		if r.blocked != nil {
+			defer r.blocked.stop()
+		}
 		t, err := timer.New(r.spin)
 		if err != nil {
 			return err
@@ -866,8 +1158,27 @@ func (r *tickerRuntime) run(ctx context.Context, t *timer.Timer) error {
 			}
 			return err
 		}
+		if e, ok := r.state.exit.Requested(); ok {
+			r.exit(e)
+			return r.drain(ctx)
+		}
 		if err := r.arm(t); err != nil {
 			return err
+		}
+	}
+}
+
+// drain reads the input until it closes, so that the input never blocks the stop of an
+// exit call.
+func (r *tickerRuntime) drain(ctx context.Context) error {
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case _, ok := <-r.In.Outlet():
+			if !ok {
+				return nil
+			}
 		}
 	}
 }

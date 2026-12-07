@@ -28,7 +28,6 @@ from freighter import (
     Middleware,
     Stream,
     UnaryClient,
-    Unreachable,
 )
 from synnax.channel.retrieve import Retriever
 from synnax.framer.adapter import ReadFrameAdapter
@@ -37,24 +36,35 @@ from synnax.framer.deleter import Deleter
 from synnax.framer.streamer import AsyncStreamer
 from tests.channel import assert_eventually_channels_are_found
 from tests.loop import ticks_while
-from tests.proxy import Proxy
 from x.codec import Codec
 from x.exceptions import Registry
 from x.fs import FilePath
 
 # Seconds to wait for a written sample to come back through the streamer.
 READ_TIMEOUT = 5
-# The Core's minimum accepted keep-alive interval.
-KEEP_ALIVE = 2 * sy.TimeSpan.SECOND
-# Three keep-alive intervals: how long a read may stay silent once armed.
-DEADLINE = 3 * KEEP_ALIVE
-# Seconds for one keep-alive interval plus slack, so the streamer has armed.
-ARMED = 2.5
 
 
 def write(client: sy.Synnax, ch: sy.Channel, data: list[float]) -> None:
     with client.open_writer(sy.TimeStamp.now(), ch.key) as w:
         w.write({ch.key: data})
+
+
+SAMPLES = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+
+
+def assert_streams(
+    s: sy.Streamer,
+    w: sy.Writer,
+    key: sy.channel.Key,
+    data: Any,
+    expected: Any = None,
+) -> None:
+    """Writes data and asserts the streamer reads expected, or data when expected is
+    None."""
+    w.write(pd.DataFrame({key: data}))
+    frame = s.read(timeout=1)
+    assert frame is not None
+    assert np.array_equal(frame[key], data if expected is None else expected)
 
 
 def read_while_writing(
@@ -166,10 +176,7 @@ class TestStreamer:
                 group=42,
             ) as w:
                 data = np.random.rand(10).astype(np.float64)
-                w.write(pd.DataFrame({virtual_channel.key: data}))
-                frame = s.read(timeout=1)
-                assert frame is not None
-                assert np.array_equal(frame[virtual_channel.key], data)
+                assert_streams(s, w, virtual_channel.key, data)
 
     def test_exclude_groups_zero_group_always_delivered(
         self, virtual_channel: sy.Channel, client: sy.Synnax
@@ -182,15 +189,12 @@ class TestStreamer:
                 virtual_channel.key,
             ) as w:
                 data = np.random.rand(10).astype(np.float64)
-                w.write(pd.DataFrame({virtual_channel.key: data}))
-                frame = s.read(timeout=1)
-                assert frame is not None
-                assert np.array_equal(frame[virtual_channel.key], data)
+                assert_streams(s, w, virtual_channel.key, data)
 
     def test_open_streamer_no_channels(self, client: sy.Synnax) -> None:
         """Should not throw an exception when a streamer is opened with no channels"""
-        with client.open_streamer([]):
-            pass
+        with client.open_streamer([]) as s:
+            assert s.read(timeout=0.1) is None
 
     def test_open_streamer_channel_not_found(self, client: sy.Synnax) -> None:
         """Should throw an exception when a streamer is opened with an unknown
@@ -213,10 +217,7 @@ class TestStreamer:
             s.update_channels([virtual_channel.key])
             with client.open_writer(sy.TimeStamp.now(), virtual_channel.key) as w:
                 data = np.random.rand(1).astype(np.float64)
-                w.write(pd.DataFrame({virtual_channel.key: data}))
-                frame = s.read(timeout=1)
-                assert frame is not None
-                assert np.array_equal(frame[virtual_channel.key], data)
+                assert_streams(s, w, virtual_channel.key, data)
 
     def test_update_same_channels(
         self, virtual_channel: sy.Channel, client: sy.Synnax
@@ -293,39 +294,28 @@ class TestStreamer:
             assert f is None
             assert 0.1 <= elapsed < 1
 
-    def test_downsample(self, virtual_channel: sy.Channel, client: sy.Synnax) -> None:
-        """Should correctly stream data for a channel"""
-        with client.open_streamer(virtual_channel.key, downsample_factor=1) as s:
+    @pytest.mark.parametrize(
+        ("downsample_factor", "expected"),
+        [
+            (1, SAMPLES),
+            (2, [1.0, 3.0, 5.0, 7.0, 9.0]),
+            (10, [1.0]),
+            (20, [1.0]),
+        ],
+    )
+    def test_downsample(
+        self,
+        downsample_factor: int,
+        expected: list[float],
+        virtual_channel: sy.Channel,
+        client: sy.Synnax,
+    ) -> None:
+        """Should keep every downsample_factor-th sample of a written frame"""
+        with client.open_streamer(
+            virtual_channel.key, downsample_factor=downsample_factor
+        ) as s:
             with client.open_writer(sy.TimeStamp.now(), virtual_channel.key) as w:
-                data = np.random.rand(10).astype(np.float64)
-                w.write(pd.DataFrame({virtual_channel.key: data}))
-                frame = s.read(timeout=1)
-                assert frame is not None
-                assert np.array_equal(frame[virtual_channel.key], data)
-        with client.open_streamer(virtual_channel.key, downsample_factor=2) as s:
-            with client.open_writer(sy.TimeStamp.now(), virtual_channel.key) as w:
-                samples = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
-                expect = [1.0, 3.0, 5.0, 7.0, 9.0]
-                w.write(pd.DataFrame({virtual_channel.key: samples}))
-                frame = s.read(timeout=1)
-                assert frame is not None
-                assert np.array_equal(frame[virtual_channel.key], expect)
-        with client.open_streamer(virtual_channel.key, downsample_factor=10) as s:
-            with client.open_writer(sy.TimeStamp.now(), virtual_channel.key) as w:
-                samples = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
-                expect = [1.0]
-                w.write(pd.DataFrame({virtual_channel.key: samples}))
-                frame = s.read(timeout=1)
-                assert frame is not None
-                assert np.array_equal(frame[virtual_channel.key], expect)
-        with client.open_streamer(virtual_channel.key, downsample_factor=20) as s:
-            with client.open_writer(sy.TimeStamp.now(), virtual_channel.key) as w:
-                samples = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
-                expect = [1.0]
-                w.write(pd.DataFrame({virtual_channel.key: samples}))
-                frame = s.read(timeout=1)
-                assert frame is not None
-                assert np.array_equal(frame[virtual_channel.key], expect)
+                assert_streams(s, w, virtual_channel.key, SAMPLES, expected)
 
     @staticmethod
     def _count_frames(
@@ -424,7 +414,7 @@ class TestAsyncStreamer:
     @pytest.mark.parametrize(
         ("downsample_factor", "expected"),
         [
-            (1, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]),
+            (1, SAMPLES),
             (2, [1.0, 3.0, 5.0, 7.0, 9.0]),
             (10, [1.0]),
             (20, [1.0]),
@@ -438,12 +428,11 @@ class TestAsyncStreamer:
         client: sy.Synnax,
     ) -> None:
         """Should downsample a streamed frame by the given factor."""
-        data = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
         with client.open_writer(sy.TimeStamp.now(), virtual_channel.key) as w:
             async with await client.open_async_streamer(
                 virtual_channel.key, downsample_factor=downsample_factor
             ) as s:
-                w.write(pd.DataFrame({virtual_channel.key: data}))
+                w.write(pd.DataFrame({virtual_channel.key: SAMPLES}))
                 async with asyncio.timeout(READ_TIMEOUT):
                     frame = await s.read()
                 assert np.array_equal(frame[virtual_channel.key], expected)
@@ -459,180 +448,6 @@ class TestAsyncStreamer:
 
 @pytest.mark.framer
 @pytest.mark.streamer
-class TestStreamerKeepAlive:
-    def test_keep_alives_not_surfaced(
-        self, virtual_channel: sy.Channel, client: sy.Synnax
-    ) -> None:
-        """Should skip queued keep-alives and return the next frame"""
-        with client.open_streamer(virtual_channel.key, keep_alive=KEEP_ALIVE) as s:
-            time.sleep(KEEP_ALIVE.seconds * 2.5)
-            write(client, virtual_channel, [1, 2, 3])
-            frame = s.read(timeout=READ_TIMEOUT)
-            assert frame is not None
-            assert np.array_equal(frame[virtual_channel.key], [1, 2, 3])
-
-    def test_idle_read_past_deadline(
-        self, virtual_channel: sy.Channel, client: sy.Synnax
-    ) -> None:
-        """Should return None from an idle read whose timeout exceeds the deadline"""
-        with client.open_streamer(virtual_channel.key, keep_alive=KEEP_ALIVE) as s:
-            assert s.read(timeout=DEADLINE + KEEP_ALIVE) is None
-
-    def test_interval_below_minimum(
-        self, virtual_channel: sy.Channel, client: sy.Synnax
-    ) -> None:
-        """Should reject an interval below the Core's minimum"""
-        with pytest.raises(
-            sy.ValidationError, match="must be greater than or equal to 2s"
-        ):
-            client.open_streamer(virtual_channel.key, keep_alive=1)
-
-    def test_silent_read_unreachable(
-        self, virtual_channel: sy.Channel, proxy: Proxy, proxied_client: sy.Synnax
-    ) -> None:
-        """Should raise Unreachable when a read stays silent past the deadline"""
-        s = proxied_client.open_streamer(virtual_channel.key, keep_alive=KEEP_ALIVE)
-        time.sleep(ARMED)
-        assert proxy.blackhole() > 0
-        start = sy.TimeStamp.now()
-        with pytest.raises(
-            Unreachable, match=f"streamer received no response for {DEADLINE}"
-        ):
-            s.read()
-        assert sy.TimeSpan.since(start) >= DEADLINE
-
-    def test_silent_read_user_timeout(
-        self, virtual_channel: sy.Channel, proxy: Proxy, proxied_client: sy.Synnax
-    ) -> None:
-        """Should return None when the read timeout elapses before the deadline"""
-        s = proxied_client.open_streamer(virtual_channel.key, keep_alive=KEEP_ALIVE)
-        time.sleep(ARMED)
-        assert proxy.blackhole() > 0
-        assert s.read(timeout=1) is None
-
-    def test_polled_read_unreachable(
-        self, virtual_channel: sy.Channel, proxy: Proxy, proxied_client: sy.Synnax
-    ) -> None:
-        """Should raise Unreachable to a caller polling with a short timeout"""
-        s = proxied_client.open_streamer(virtual_channel.key, keep_alive=KEEP_ALIVE)
-        time.sleep(ARMED)
-        assert proxy.blackhole() > 0
-        start = sy.TimeStamp.now()
-        with pytest.raises(Unreachable):
-            while sy.TimeSpan.since(start) < DEADLINE + KEEP_ALIVE:
-                assert s.read(timeout=1) is None
-
-    def test_early_keep_alive_arms(
-        self,
-        virtual_channel: sy.Channel,
-        early_proxy: Proxy,
-        early_proxied_client: sy.Synnax,
-    ) -> None:
-        """Should arm the deadline on a keep-alive that precedes the open ack"""
-        s = early_proxied_client.open_streamer(
-            virtual_channel.key, keep_alive=KEEP_ALIVE
-        )
-        assert early_proxy.blackhole() > 0
-        with pytest.raises(Unreachable):
-            s.read(timeout=DEADLINE + KEEP_ALIVE)
-
-    def test_disabled(
-        self, virtual_channel: sy.Channel, proxy: Proxy, proxied_client: sy.Synnax
-    ) -> None:
-        """Should never arm the deadline when keep-alive is disabled"""
-        s = proxied_client.open_streamer(virtual_channel.key, keep_alive=0)
-        time.sleep(0.25)
-        assert proxy.blackhole() > 0
-        assert s.read(timeout=1) is None
-
-
-@pytest.mark.framer
-class TestAsyncStreamerKeepAlive:
-    @pytest.mark.asyncio
-    async def test_keep_alives_not_surfaced(
-        self, virtual_channel: sy.Channel, client: sy.Synnax
-    ) -> None:
-        """Should skip queued keep-alives and return the next frame"""
-        async with await client.open_async_streamer(
-            virtual_channel.key, keep_alive=KEEP_ALIVE
-        ) as s:
-            await asyncio.sleep(KEEP_ALIVE.seconds * 2.5)
-            write(client, virtual_channel, [1, 2, 3])
-            async with asyncio.timeout(READ_TIMEOUT):
-                frame = await s.read()
-            assert np.array_equal(frame[virtual_channel.key], [1, 2, 3])
-
-    @pytest.mark.asyncio
-    async def test_blocked_loop_past_deadline(
-        self, virtual_channel: sy.Channel, client: sy.Synnax
-    ) -> None:
-        """Should read keep-alives that arrived while the loop was blocked"""
-        async with await client.open_async_streamer(
-            virtual_channel.key, keep_alive=KEEP_ALIVE
-        ) as s:
-            await asyncio.sleep(ARMED)
-            write(client, virtual_channel, [1, 2, 3])
-            async with asyncio.timeout(READ_TIMEOUT):
-                await s.read()
-            time.sleep((DEADLINE + KEEP_ALIVE).seconds)
-            write(client, virtual_channel, [4, 5, 6])
-            async with asyncio.timeout(READ_TIMEOUT):
-                frame = await s.read()
-            assert np.array_equal(frame[virtual_channel.key], [4, 5, 6])
-
-    @pytest.mark.asyncio
-    async def test_silent_read_unreachable(
-        self, virtual_channel: sy.Channel, proxy: Proxy, proxied_client: sy.Synnax
-    ) -> None:
-        """Should raise Unreachable when a read stays silent past the deadline"""
-        s = await proxied_client.open_async_streamer(
-            virtual_channel.key, keep_alive=KEEP_ALIVE
-        )
-        await asyncio.sleep(ARMED)
-        assert proxy.blackhole() > 0
-        start = sy.TimeStamp.now()
-        with pytest.raises(
-            Unreachable, match=f"streamer received no response for {DEADLINE}"
-        ):
-            await s.read()
-        assert sy.TimeSpan.since(start) >= DEADLINE
-
-    @pytest.mark.asyncio
-    async def test_polled_read_unreachable(
-        self, virtual_channel: sy.Channel, proxy: Proxy, proxied_client: sy.Synnax
-    ) -> None:
-        """Should raise Unreachable to a caller polling with a short timeout"""
-        s = await proxied_client.open_async_streamer(
-            virtual_channel.key, keep_alive=KEEP_ALIVE
-        )
-        await asyncio.sleep(ARMED)
-        assert proxy.blackhole() > 0
-        start = sy.TimeStamp.now()
-        with pytest.raises(Unreachable):
-            while sy.TimeSpan.since(start) < DEADLINE + KEEP_ALIVE:
-                with pytest.raises(TimeoutError):
-                    async with asyncio.timeout(1):
-                        await s.read()
-
-    @pytest.mark.asyncio
-    async def test_early_keep_alive_arms(
-        self,
-        virtual_channel: sy.Channel,
-        early_proxy: Proxy,
-        early_proxied_client: sy.Synnax,
-    ) -> None:
-        """Should arm the deadline on a keep-alive that precedes the open ack"""
-        s = await early_proxied_client.open_async_streamer(
-            virtual_channel.key, keep_alive=KEEP_ALIVE
-        )
-        assert early_proxy.blackhole() > 0
-        with pytest.raises(Unreachable):
-            async with asyncio.timeout((DEADLINE + KEEP_ALIVE).seconds):
-                await s.read()
-
-
-@pytest.mark.framer
-@pytest.mark.streamer
 class TestAsyncStreamerClose:
     @pytest.mark.asyncio
     async def test_close_with_unread_frames(
@@ -643,7 +458,8 @@ class TestAsyncStreamerClose:
         write(client, virtual_channel, [1])
         write(client, virtual_channel, [2])
         async with asyncio.timeout(READ_TIMEOUT):
-            await s.read()
+            frame = await s.read()
+        assert list(frame[virtual_channel.key]) == [1]
         await asyncio.sleep(0.1)
         await s.close()
 
@@ -675,6 +491,9 @@ class _FakeStream[S: BaseModel]:
     def close_send(self) -> None:
         pass
 
+    def close(self) -> None:
+        pass
+
 
 class _FakeAsyncStream[S: BaseModel]:
     """Replays responses as the Core sends them."""
@@ -693,6 +512,9 @@ class _FakeAsyncStream[S: BaseModel]:
         return False
 
     async def close_send(self) -> None:
+        pass
+
+    async def close(self) -> None:
         pass
 
 

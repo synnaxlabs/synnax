@@ -9,6 +9,7 @@
 
 import type { Synnax, task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { treatment } from "@synnaxlabs/lyra/styletest";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -266,6 +267,22 @@ describe("Read", () => {
     expect(deployed.config.sampleRate).toBe(500);
   });
 
+  it("should refuse a T7 task that maps a Mux80 port and an address line", async () => {
+    const dev = await createLabJackDevice(client, { model: LabJack.Device.T7_MODEL });
+    const draft = await createDraft(
+      client,
+      createConfig(dev.key, [
+        createAnalogReadChannel("AIN48"),
+        createDigitalReadChannel("DIO21"),
+      ]),
+    );
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    await clickDeploy(container);
+    expect(
+      await screen.findByText("DIO21 addresses the Mux80 that AIN48 uses"),
+    ).toBeTruthy();
+  });
+
   it("should show no extra detail fields for a DI channel", async () => {
     const dev = await createLabJackDevice(client);
     const draft = await createDraft(
@@ -413,6 +430,31 @@ describe("Read", () => {
     );
   });
 
+  it("should recreate a channel when the stored one no longer exists", async () => {
+    const dev = await createLabJackDevice(client, {
+      properties: { AI: { channels: { AIN0: 999999999 } } },
+    });
+    const draft = await createDraft(
+      client,
+      createConfig(dev.key, [createAnalogReadChannel("AIN0")]),
+    );
+    const { container } = await renderRead({ client, taskKey: draft.key });
+    const task = await deployAndAwaitTask(
+      client,
+      container,
+      draft.key,
+      LabJack.Task.READ_SCHEMAS,
+    );
+    const updated = await client.devices.retrieve({
+      key: dev.key,
+      schemas: LabJack.Device.SCHEMAS,
+    });
+    const key = updated.properties.AI.channels.AIN0;
+    expect(key).not.toBe(999999999);
+    expect(task.config.channels[0].channel).toBe(key);
+    expect((await client.channels.retrieve(key)).key).toBe(key);
+  });
+
   it("should recreate the index when the stored one no longer exists", async () => {
     const dev = await createLabJackDevice(client, {
       properties: { readIndex: 999999999 },
@@ -558,7 +600,7 @@ describe("Read ports", () => {
     expect(cell("AIN0", "Analog inputs").className).toContain(
       "console-port-grid__cell--conflict",
     );
-    expect(screen.getByText("1 of 12 ports used")).toBeTruthy();
+    expect(treatment(screen.getByText("1 of 12 ports used"))).toBe("numeric");
   });
 
   it("should open the channel's menu on a used port", async () => {
@@ -590,7 +632,7 @@ describe("Read ports", () => {
   });
 
   it.each([
-    ["an analog", createAnalogReadChannel("AIN4"), "Digital inputs", 19],
+    ["an analog", createAnalogReadChannel("AIN4"), "Digital inputs", 16],
     ["a digital", createDigitalReadChannel("DIO4"), "Analog inputs", 12],
   ])(
     "should mark the terminal %s channel holds as used in the other type",
@@ -663,15 +705,19 @@ describe("Read ports", () => {
       );
     });
 
-    it("should show a stored negative channel that is not the pair as its own option", async () => {
+    it.each([
+      ["the pair of its new port", 3, 5],
+      ["ground", undefined, undefined],
+    ])("should keep a moved channel on %s", async (_, negChan, expected) => {
       const { draft } = await renderWith(
-        [createAnalogReadChannel("AIN2", { negChan: 127 })],
+        [createAnalogReadChannel("AIN2", { negChan })],
         LabJack.Device.T7_MODEL,
       );
       fireEvent.click(await findChannelListItem("AIN2"));
-      fireEvent.click(await findDialogTriggerByText("AIN127"));
-      fireEvent.click(await screen.findByText("AIN3"));
-      await waitFor(async () => expect(await savedNegChans(draft.key)).toEqual([3]));
+      fireEvent.click(cell("AIN4", "AIN0 to AIN13"));
+      await waitFor(async () =>
+        expect(await savedNegChans(draft.key)).toEqual([expected]),
+      );
     });
 
     it.each([
@@ -721,7 +767,6 @@ describe("Read ports", () => {
       "FIO4 to FIO7",
       "EIO0 to EIO7",
       "CIO0 to CIO3",
-      "MIO0 to MIO2",
     ]);
   });
 

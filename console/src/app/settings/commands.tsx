@@ -7,30 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { label, license } from "@synnaxlabs/client";
+import { license } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access } from "@synnaxlabs/pluto";
 
-import { LABELS_SECTION, LICENSE_SECTION, useOpen } from "@/app/settings/tab";
+import { KEYBOARD_SECTION, LICENSE_SECTION, useOpen } from "@/app/settings/tab";
 import { Command } from "@/platform/command";
 
 const OpenCommand = Command.create({
-  key: "open_settings",
+  key: "settings_open",
   name: "Open settings",
   icon: <Icon.Settings />,
   useOnSelect: useOpen,
-});
-
-const useLabelsVisible = (): boolean => Access.useUpdateGranted(label.TYPE_RESOURCE_ID);
-
-const useOpenLabels = (): (() => void) => useOpen(LABELS_SECTION);
-
-const EditLabelsCommand = Command.create({
-  key: "edit_labels",
-  name: "Edit labels",
-  icon: <Icon.Label />,
-  useVisible: useLabelsVisible,
-  useOnSelect: useOpenLabels,
 });
 
 const useLicenseVisible = (): boolean => Access.useRetrieveGranted(license.RESOURCE_ID);
@@ -38,11 +26,23 @@ const useLicenseVisible = (): boolean => Access.useRetrieveGranted(license.RESOU
 const useOpenLicense = (): (() => void) => useOpen(LICENSE_SECTION);
 
 const ShowLicenseCommand = Command.create({
-  key: "open_license_info",
+  key: "license_info_show",
   name: "Show license info",
   icon: <Icon.License />,
   useVisible: useLicenseVisible,
   useOnSelect: useOpenLicense,
 });
 
-export const COMMANDS = [OpenCommand, EditLabelsCommand, ShowLicenseCommand];
+const useOpenKeyboard = (): (() => void) => useOpen(KEYBOARD_SECTION);
+
+/** Opens the keyboard settings, where a person changes the keys of each command. */
+export const OPEN_KEYBOARD_COMMAND = "keyboard_settings_open";
+
+const OpenKeyboardCommand = Command.create({
+  key: OPEN_KEYBOARD_COMMAND,
+  name: "Change keyboard shortcuts",
+  icon: <Icon.Keyboard.Command />,
+  useOnSelect: useOpenKeyboard,
+});
+
+export const COMMANDS = [OpenCommand, OpenKeyboardCommand, ShowLicenseCommand];

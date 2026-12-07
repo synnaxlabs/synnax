@@ -67,10 +67,10 @@ sudo synnax-driver install
 
 The `install` command creates a `synnax` system user, the empty environment file
 `/etc/synnax/driver.env`, and the `synnax-driver` service. It copies the binary to
-`/var/lib/synnax-driver/bin/`, which the `synnax` user owns, and makes
-`/usr/local/bin/synnax-driver` a link to it. It does not start the service. It gives the
-service real-time permission and writes the udev rule
-`/etc/udev/rules.d/99-synnax-driver-latency.rules`, so Arc automations can run with
+`/var/lib/synnax-driver/bin/`, which root owns, and makes `/usr/local/bin/synnax-driver`
+a link to it. It does not start the service. It gives the service real-time permission
+and writes the udev rule `/etc/udev/rules.d/99-synnax-driver-latency.rules`, so Arc
+automations can run with
 [precise timing](/reference/control/arc/timing?platform=Linux#get-the-best-timing-from-a-computer).
 For [EtherCAT](/reference/hardware/ethercat/configure-device#network-interface-access),
 it gives the service raw Ethernet access and writes the udev rule
@@ -167,9 +167,12 @@ Username: driver
 Password:
 ```
 
-The command then creates a rack for the Driver and an API key for that rack. It saves
-only the API key, never the password, and the Driver logs in as its rack with the key.
-When the output shows `API key saved successfully!`, the Driver is logged in.
+The command then creates an API key for the rack of the Driver. It uses the rack that
+the Driver saved for the same Core, if the rack still exists. It also uses the rack of
+the saved API key, but only at the same host and port, with TLS if the key was saved
+with TLS. Otherwise, it creates a new rack. It saves only the API key, never the
+password, and the Driver logs in as its rack with the key. When the output shows
+`enrolled rack <name> (<key>) and saved its API key`, the Driver is logged in.
 
 An upgraded Driver that saved a username and password does this at its first start, and
 keeps its rack. If that user cannot create racks, the Driver logs the warning
@@ -178,7 +181,7 @@ keeps its rack. If that user cannot create racks, the Driver logs the warning
 Console:
 
 1. In the devices toolbar, right-click the rack and select **Manage sign-in**.
-2. Enter a **Key name**, then click **Create key**.
+2. Click **Create key**, enter a key name, then click **Create**.
 3. Copy the key. The Core does not show it again.
 4. Set the key as `api_key` in the
    [configuration](/reference/enterprise/driver/configuration#parameters), then restart

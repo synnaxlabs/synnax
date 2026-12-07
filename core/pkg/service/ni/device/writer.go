@@ -14,19 +14,27 @@ import (
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/telem"
 )
 
 // Writer creates, updates, and deletes NI devices in the transaction given to
 // Service.NewWriter.
 type Writer struct {
-	tx       gorp.Tx
-	status   status.Writer
-	statuses *status.Service
-	table    *gorp.Table[Key, Device]
+	tx         gorp.Tx
+	status     status.Writer
+	statuses   *status.Service
+	table      *gorp.Table[Key, Device]
+	dispatcher actions.Dispatcher[Key, Action]
+}
+
+// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
+// broadcasts it emits, so the client that sent the write recognizes its own echo.
+func (w Writer) WithDispatchKey(dispatchKey string) Writer {
+	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
 }
 
 func (w Writer) setStatus(ctx context.Context, d Device) error {
@@ -36,13 +44,7 @@ func (w Writer) setStatus(ctx context.Context, d Device) error {
 		Entry(&s).
 		Exec(ctx, w.tx)
 	if errors.Is(err, query.ErrNotFound) {
-		s = Status{
-			Owner:   new(d.ResourceID()),
-			Time:    telem.Now(),
-			Variant: status.VariantWarning,
-			Message: "Status unknown",
-			Details: StatusDetails{Device: d.Key},
-		}
+		s = status.Pending(d.ResourceID(), StatusDetails{Device: d.Key})
 	} else if err != nil {
 		return err
 	}
@@ -51,9 +53,11 @@ func (w Writer) setStatus(ctx context.Context, d Device) error {
 	return w.status.Set(ctx, &s)
 }
 
-// Create stores d and writes an unknown status when it has none. An existing status
+// Create stores d and writes a pending status when it has none. An existing status
 // takes the name and rack of d. A device with a nil key gets a new one. It returns a
-// validation error when d is invalid or its rack does not exist.
+// validation error when d is invalid, its key exists, or its rack does not exist.
+// After the transaction commits, Create broadcasts a create action that carries the
+// stored device.
 func (w Writer) Create(ctx context.Context, d *Device) error {
 	if d.Key == uuid.Nil() {
 		d.Key = uuid.New()
@@ -61,18 +65,39 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 	if err := d.Validate(); err != nil {
 		return err
 	}
-	if err := w.table.NewCreate().Entry(d).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Exclusive().Entry(d).Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	return w.setStatus(ctx, *d)
+	if err := w.setStatus(ctx, *d); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, d.Key, NewCreateAction(CreatePayload{Device: *d}))
+	return nil
+}
+
+// Apply applies the actions to the device stored under key and attaches them to the
+// transaction of w, so its commit broadcasts them with the dispatch key of w. Each
+// action edits only its path, so concurrent edits to different fields both survive. The
+// scanner writes only the identity paths (rack, serial, resource_name, model, and
+// chassis), and users write the rest. Apply returns an error wrapping
+// validate.ErrValidation when an action is a create or the result is invalid, and an
+// error wrapping query.ErrNotFound when no device is stored under key.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	if err := w.Update(ctx, key, func(d Device) (Device, error) {
+		return Reduce(d, acts...)
+	}); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, acts...)
+	return nil
 }
 
 // Update applies change to the device stored under key and stores the result, so a
 // caller changes one field group and keeps the other as stored. A rename or rack move
 // updates the status, or writes it as unknown when it is missing. It returns an error
 // wrapping query.ErrNotFound when no device is stored under key and a validation error
-// when the result is invalid. A transaction that commits between the read and the
-// write of this one is overwritten.
+// when the result is invalid. Gorp runs one transaction at a time, so no other write
+// lands between the read and the write.
 func (w Writer) Update(
 	ctx context.Context,
 	key Key,

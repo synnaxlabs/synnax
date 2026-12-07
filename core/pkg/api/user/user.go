@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package user exposes users to clients of the Core API.
 package user
 
 import (
@@ -83,10 +84,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Users []user.User `json:"users" msgpack:"users"`
+		Users []user.User `json:"users"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Users []user.User `json:"users" msgpack:"users"`
+		Users []user.User `json:"users"`
 	}
 )
 
@@ -99,7 +103,7 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.internal.NewWriter(tx)
+	w := s.internal.NewWriter(tx).WithDispatchKey(req.DispatchKey)
 	created := make([]user.User, len(req.Users))
 	for i, u := range req.Users {
 		var err error
@@ -115,6 +119,10 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[user.Key, user.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[user.Action]
+
 // Dispatch applies the action sequence to the target user atomically. It returns
 // access.ErrDenied when the subject cannot update the user, checked before the write
 // reads the user, and the errors of user.Writer.Apply.
@@ -122,17 +130,19 @@ func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
+) (DispatchResponse, error) {
 	if err := s.enforceOnUsers(
 		ctx,
 		access.ActionUpdate,
 		[]user.Key{req.Key},
 	); err != nil {
-		return struct{}{}, err
+		return DispatchResponse{}, err
 	}
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+	return actions.NoneAdded[user.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -152,7 +162,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Users))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -164,7 +174,7 @@ func (s *Service) Retrieve(
 }
 
 type DeleteRequest struct {
-	Keys []user.Key `json:"keys" msgpack:"keys"`
+	Keys []user.Key `json:"keys"`
 }
 
 // Delete deletes the users with the provided keys, with their passwords, API keys, and

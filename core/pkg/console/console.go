@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package console serves the web Console UI from the Core. It also serves the update
+// manifest of the desktop Console.
 package console
 
 import (
@@ -103,7 +105,7 @@ const (
 // Directory Vite emits content-hashed files into, at the bundle root and under pluto/.
 const hashedAssetDir = "assets"
 
-// BindTo binds the console UI service to the provided Fiber app. It serves the desktop
+// BindTo binds the Console UI service to the provided Fiber app. It serves the desktop
 // Console update manifest at /console/update/latest.json and each file that the
 // manifest names at /console/update/<name>. Both answer 404 when the Core embeds no
 // update.

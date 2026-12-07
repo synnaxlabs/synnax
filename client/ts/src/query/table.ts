@@ -40,6 +40,14 @@ import type { Listener } from "@/query/streamer";
  */
 export type EntryStatus = "present" | "tombstoned" | "unknown";
 
+/**
+ * Where a set came from: "stream" for a change that the change stream delivered, from
+ * any writer, "fetch" for a record that a fetch read, and "local" for a write that this
+ * client made, such as an optimistic write or its rollback. A derived table keeps the
+ * origin of its source set, and a recompose that another table causes is "local".
+ */
+export type SetOrigin = "stream" | "fetch" | "local";
+
 /** A change to a single entry of a {@link Table}. */
 export type TableEvent<
   Key extends record.Key = record.Key,
@@ -49,11 +57,14 @@ export type TableEvent<
       variant: "set";
       key: Key;
       value: Value;
+      origin: SetOrigin;
       /**
        * Set when a fetch found a record that the table did not hold. The record is new
        * to the table, not changed on the Core.
        */
       discovered?: boolean;
+      /** Set when the table did not hold the key before the set. */
+      added?: boolean;
     }
   | { variant: "delete"; key: Key };
 
@@ -102,10 +113,16 @@ export interface Holder<Key extends record.Key> {
   /** Discards anything composed from the dropped records. */
   drop?: (keys: ReadonlySet<Key>) => void;
   /**
-   * Learns of a write to the key, even one that left its record as it was, such as the
-   * echo of a write that the Core committed.
+   * Learns of writes to the keys, even ones that left their records as they were, such
+   * as the echo of a write that the Core committed. A batch tells it of each key once,
+   * when the batch exits.
    */
-  written?: (key: Key) => void;
+  written?: (keys: readonly Key[]) => void;
+  /**
+   * Returns the keys whose create is in flight. A fetch that misses one of them does
+   * not tombstone it, since the Core may not hold it yet.
+   */
+  creating?: () => Iterable<Key>;
 }
 
 /** A point in a table's write history, handed to a fetch by {@link Table.track}. */
@@ -125,6 +142,11 @@ export interface IngestOptions {
    * announced. Each write is then a change, even for a record new to the table.
    */
   changed?: boolean;
+  /**
+   * The seq of the Core read that found the values. Each change stream frame with a seq
+   * at or below it is in the values. See {@link Table.seqOf}.
+   */
+  seq?: number;
 }
 
 /** A table value carrying its entry key, so batch writes and fetches can derive each
@@ -136,6 +158,20 @@ export type Keyed<
 
 /** Parses the key of a record and ignores its other fields. */
 export const keyedZ = z.object({ key: record.keyZ });
+
+/** The records that a fetch read, with the seq of the Core read. */
+export interface Answer<Value> {
+  records: Value[];
+  /**
+   * Each change stream frame with a seq at or below it is in the records. Undefined
+   * when the Core reports none.
+   */
+  seq?: number;
+}
+
+/** Returns what a fetch read, from records alone or from an {@link Answer}. */
+export const answerOf = <Value>(fetched: Value[] | Answer<Value>): Answer<Value> =>
+  Array.isArray(fetched) ? { records: fetched } : fetched;
 
 /** Construction arguments for a {@link Table}. */
 export interface TableParams<
@@ -152,7 +188,9 @@ export interface TableParams<
    * and reconciliation. Omit for tables with no server backing (they are skipped by all
    * three).
    */
-  fetch?: (keys: Key[]) => Promise<Array<Keyed<Key, Value>>>;
+  fetch?: (
+    keys: Key[],
+  ) => Promise<Array<Keyed<Key, Value>> | Answer<Keyed<Key, Value>>>;
   /**
    * Hydration mode, "set" by default. Dispatch-backed document tables use "if-absent"
    * so fetches never clobber locally replayed edits.
@@ -176,27 +214,41 @@ export interface TableParams<
 }
 
 /**
- * Retrieves by key are strict: a batch containing any vanished key rejects with
- * NotFound instead of returning the survivors. Splits a rejected batch in halves until
- * each vanished key stands alone, so a few vanished keys cost a few requests, not one
- * per cached key.
+ * Retrieves by key are strict: a batch that holds a vanished key rejects with NotFound,
+ * and one that holds a key the caller cannot retrieve rejects with AccessDenied,
+ * instead of returning the survivors. Splits a rejected batch in halves until each such
+ * key stands alone, so a few such keys cost a few requests, not one per cached key.
+ * @returns the survivors, the keys that the caller cannot retrieve, and the oldest seq
+ * of the Core reads.
  */
 export const fetchSurvivors = async <Key extends record.Key, Value extends state.State>(
   fetch: NonNullable<TableParams<Key, Value>["fetch"]>,
   keys: Key[],
-): Promise<Array<Keyed<Key, Value>>> => {
+): Promise<{ found: Array<Keyed<Key, Value>>; denied: Key[]; seq?: number }> => {
   try {
-    return await fetch(keys);
+    const { records, seq } = answerOf(await fetch(keys));
+    return { found: records, denied: [], seq };
   } catch (exc) {
-    if (!NotFoundError.matches(exc)) throw errors.fromUnknown(exc);
+    const denied = AccessDeniedError.matches(exc);
+    if (!denied && !NotFoundError.matches(exc)) throw errors.fromUnknown(exc);
+    if (keys.length === 1) return { found: [], denied: denied ? keys : [] };
   }
-  if (keys.length === 1) return [];
   const mid = Math.ceil(keys.length / 2);
   const halves = await Promise.all([
     fetchSurvivors(fetch, keys.slice(0, mid)),
     fetchSurvivors(fetch, keys.slice(mid)),
   ]);
-  return halves.flat();
+  // Each half read the Core at its own seq, and the oldest holds the frames that all
+  // of them hold.
+  const seqs = halves.filter(({ found }) => found.length > 0).map(({ seq }) => seq);
+  return {
+    found: halves.flatMap(({ found }) => found),
+    denied: halves.flatMap(({ denied }) => denied),
+    seq:
+      seqs.length === 0 || seqs.includes(undefined)
+        ? undefined
+        : Math.min(...(seqs as number[])),
+  };
 };
 
 const DEFAULT_FETCH_DEBOUNCE = TimeSpan.milliseconds(10);
@@ -217,6 +269,8 @@ interface Meta {
   touch: number;
   /** Set while the last write was a fetch that found a record new to the table. */
   discovered: boolean;
+  /** The origin of the last write. */
+  origin: SetOrigin;
 }
 
 /**
@@ -253,15 +307,16 @@ export class Table<
   private readonly batchSubscribers = new Set<BatchSubscriber<Key, Value>>();
   private readonly keyedSubscribers = new Map<Key, Set<TableSubscriber<Key, Value>>>();
   private batching: TableEvent<Key, Value>[] | null = null;
+  private writtenInBatch: Set<Key> | null = null;
   private readonly onError: (error: Error) => void;
   private readonly equal: (a: Value, b: Value, key: Key) => boolean;
-  private readonly fetchEntries?: (keys: Key[]) => Promise<Array<Keyed<Key, Value>>>;
+  private readonly fetchEntries?: (keys: Key[]) => Promise<Answer<Keyed<Key, Value>>>;
   private readonly hydrateMode: HydrateMode;
   private readonly revivable: boolean;
   private closed = false;
   private readonly fetchBatcher: scheduler.Batcher<
     Key[],
-    Array<Keyed<Key, Value>>
+    Answer<Keyed<Key, Value>>
   > | null;
   private readonly indexes: Array<LookupIndex<Key, Value>>;
   private interceptor: Interceptor<Key, Value> | null = null;
@@ -271,8 +326,13 @@ export class Table<
   // Holds a stamp for present and tombstoned entries, so a fetch from before a write
   // never restores the older record.
   private readonly writeStamps = new Map<Key, Stamp>();
-  // The write stamps of the keys that trim dropped. A trim forgets each one once no
-  // fetch in flight predates it.
+  // The seq of the Core read that each entry holds.
+  private readonly seqs = new Map<Key, number>();
+  // The write sequence when the change stream last opened. A fetch from before it can
+  // hold the seq of a Core that has since restarted and numbered its commits again.
+  private seqsClearedAt = 0;
+  // The write stamps of the dropped keys. Each is forgotten once no fetch in flight
+  // predates it.
   private readonly dropped = new Map<Key, Stamp>();
   // The stamps of the fetches in flight, oldest first, since the write sequence only
   // grows.
@@ -283,8 +343,9 @@ export class Table<
   // The touch sequence when the last trim ran. A trim keeps every entry touched since,
   // since a fetch in flight may not yet hold the records it just wrote.
   private trimmedAt = 0;
-  // Counts reconciles. A fetch in flight across one refetches its keys once it lands,
-  // since the reconcile could not see them.
+  // Counts reconciles. A fetch in flight across one refetches its keys once it lands.
+  // The reconcile cannot see a key that the table did not hold, and the older answer
+  // for a held key can land after the answer of the reconcile.
   private reconciles = 0;
 
   constructor({
@@ -298,7 +359,8 @@ export class Table<
   }: TableParams<Key, Value>) {
     this.onError = onError;
     this.equal = equal;
-    this.fetchEntries = fetch;
+    this.fetchEntries =
+      fetch == null ? undefined : async (keys) => answerOf(await fetch(keys));
     this.hydrateMode = hydrate;
     this.revivable = revivable;
     this.indexes = [...indexes];
@@ -310,9 +372,9 @@ export class Table<
             exec: async (requests) => {
               const keys = new Set<Key>();
               requests.forEach(({ req }) => req.forEach((key) => keys.add(key)));
-              let fetched: Array<Keyed<Key, Value>>;
+              let fetched: Answer<Keyed<Key, Value>>;
               try {
-                fetched = await fetch(Array.from(keys));
+                fetched = answerOf(await fetch(Array.from(keys)));
               } catch (exc) {
                 const strict =
                   NotFoundError.matches(exc) || AccessDeniedError.matches(exc);
@@ -325,7 +387,11 @@ export class Table<
                   requests.map(async ({ req, resolve, reject }) => {
                     try {
                       const mine = new Set(req);
-                      resolve((await fetch(req)).filter(({ key }) => mine.has(key)));
+                      const { records, seq } = answerOf(await fetch(req));
+                      resolve({
+                        records: records.filter(({ key }) => mine.has(key)),
+                        seq,
+                      });
                     } catch (exc) {
                       reject(exc);
                     }
@@ -337,19 +403,29 @@ export class Table<
               // hydrates only the entries it asked for.
               requests.forEach(({ req, resolve }) => {
                 const mine = new Set(req);
-                resolve(fetched.filter(({ key }) => mine.has(key)));
+                resolve({
+                  records: fetched.records.filter(({ key }) => mine.has(key)),
+                  seq: fetched.seq,
+                });
               });
             },
           });
   }
 
-  private applySet(key: Key, value: Value, discovered: boolean): void {
+  private applySet(
+    key: Key,
+    value: Value,
+    origin: SetOrigin,
+    discovered: boolean,
+  ): void {
     this.entries.set(key, value);
     const meta = this.meta.get(key);
-    if (meta == null) this.meta.set(key, { touch: ++this.touchSeq, discovered });
+    if (meta == null)
+      this.meta.set(key, { touch: ++this.touchSeq, discovered, origin });
     else {
       meta.touch = ++this.touchSeq;
       meta.discovered = discovered;
+      meta.origin = origin;
     }
     for (const index of this.indexes) index.set(key, value);
   }
@@ -357,6 +433,7 @@ export class Table<
   private applyDelete(key: Key): void {
     this.entries.delete(key);
     this.writeStamps.delete(key);
+    this.seqs.delete(key);
     this.meta.delete(key);
     for (const index of this.indexes) index.delete(key);
   }
@@ -396,10 +473,6 @@ export class Table<
     const over = this.entries.size - size;
     const since = this.trimmedAt;
     this.trimmedAt = this.touchSeq;
-    const oldest = this.inFlight.at(0) ?? Infinity;
-    this.dropped.forEach((stamp, key) => {
-      if (stamp <= oldest) this.dropped.delete(key);
-    });
     if (over <= 0) return [];
     const held = this.held();
     const touchOf = (key: Key): number => this.meta.get(key)?.touch ?? 0;
@@ -464,11 +537,12 @@ export class Table<
   /**
    * Notifies the subscribers of the key with its value, though the value is unchanged.
    * The value can come to answer differently at the Core, such as when the Core applies
-   * an edit that the table already shows, so lists place the key again.
+   * an edit that the table already shows, so lists place the key again. The set has
+   * the "local" origin, as the value is one that this client wrote.
    */
   renotify(key: Key): void {
     const value = this.entries.get(key);
-    if (value != null) this.notify({ variant: "set", key, value });
+    if (value != null) this.notify({ variant: "set", key, value, origin: "local" });
   }
 
   private base(key: Key): Value | undefined {
@@ -479,21 +553,31 @@ export class Table<
    * Writes the value as the base of the key and shows the result if it changed or if
    * forced.
    */
-  private show(key: Key, value: Value, discovered = false, forced = false): void {
+  private show(
+    key: Key,
+    value: Value,
+    origin: SetOrigin,
+    discovered = false,
+    forced = false,
+  ): void {
     const next = this.interceptor == null ? value : this.interceptor.apply(key, value);
     const shown = this.entries.get(key);
     if (shown != null && !forced && this.equal(next, shown, key)) return;
-    this.applySet(key, next, discovered);
-    this.notify(
-      discovered
-        ? { variant: "set", key, value: next, discovered }
-        : { variant: "set", key, value: next },
-    );
+    this.applySet(key, next, origin, discovered);
+    this.notify({
+      variant: "set",
+      key,
+      value: next,
+      origin,
+      ...(discovered && { discovered }),
+      ...(shown == null && { added: true }),
+    });
   }
 
   private setOne(
     key: Key,
     value: state.SetArg<Value | undefined>,
+    origin: SetOrigin,
     fetched = false,
   ): destructor.Destructor | undefined {
     const prev = this.base(key);
@@ -503,12 +587,16 @@ export class Table<
     const discovered = fetched && this.status(key) === "unknown";
     // Lists skip a discovery, so the first change after one shows even when equal: it
     // can be the stream set of a record that the Core just created.
-    const forced = !fetched && this.meta.get(key)?.discovered === true;
+    // A stream set equal to what a fetch read first still reports the stream write.
+    const meta = this.meta.get(key);
+    const forced =
+      (!fetched && meta?.discovered === true) ||
+      (origin === "stream" && meta?.origin === "fetch");
     if (prev != null && !forced && this.equal(next, prev, key)) return undefined;
     const prevTombstone = this.tombstones.get(key);
     const prevStamp = this.writeStamps.get(key);
     this.tombstones.delete(key);
-    this.show(key, next, discovered, forced);
+    this.show(key, next, origin, discovered, forced);
 
     return () => {
       if (prev === undefined) {
@@ -516,7 +604,7 @@ export class Table<
         if (prevTombstone != null) this.tombstones.set(key, prevTombstone);
         if (prevStamp != null) this.writeStamps.set(key, prevStamp);
         this.notify({ variant: "delete", key });
-      } else this.show(key, prev);
+      } else this.show(key, prev, "local");
     };
   }
 
@@ -535,25 +623,46 @@ export class Table<
     keyOrValues: Key | Keyed<Key, Value> | Array<Keyed<Key, Value>>,
     value?: state.SetArg<Value | undefined>,
   ): destructor.Destructor {
-    if (typeof keyOrValues !== "object") {
-      const rollback = this.setOne(keyOrValues as Key, value) ?? destructor.NOOP;
-      this.stampWrite(keyOrValues as Key);
-      return rollback;
-    }
-    const values = array.toArray(keyOrValues);
-    const rollback = this.setMany(values);
-    values.forEach(({ key }) => this.stampWrite(key));
+    if (typeof keyOrValues !== "object")
+      return this.setKey(keyOrValues as Key, value, "local");
+    return this.relay(keyOrValues, "local");
+  }
+
+  /**
+   * Sets every given keyed value as {@link set} does, with the given origin.
+   * Cache-internal surface: called by writers that relay records from elsewhere, such
+   * as derived tables.
+   * @returns A rollback that undoes the inserted values in reverse order.
+   */
+  relay(
+    values: Keyed<Key, Value> | Array<Keyed<Key, Value>>,
+    origin: SetOrigin,
+  ): destructor.Destructor {
+    const arr = array.toArray(values);
+    const rollback = this.setMany(arr, origin);
+    this.batch(() => arr.forEach(({ key }) => this.stampWrite(key)));
+    return rollback;
+  }
+
+  private setKey(
+    key: Key,
+    value: state.SetArg<Value | undefined>,
+    origin: SetOrigin,
+  ): destructor.Destructor {
+    const rollback = this.setOne(key, value, origin) ?? destructor.NOOP;
+    this.stampWrite(key);
     return rollback;
   }
 
   private setMany(
     values: Array<Keyed<Key, Value>>,
+    origin: SetOrigin,
     fetched = false,
   ): destructor.Destructor {
     const rollbacks: destructor.Destructor[] = [];
     this.batch(() =>
       values.forEach((val) => {
-        const rollback = this.setOne(val.key, val, fetched);
+        const rollback = this.setOne(val.key, val, origin, fetched);
         if (rollback != null) rollbacks.push(rollback);
       }),
     );
@@ -562,17 +671,31 @@ export class Table<
 
   /**
    * Counts a write that left the key's value as it was, so a fetch that started before
-   * this call cannot overwrite the key. Tells each holder of the write.
+   * this call cannot overwrite the key. Tells each holder of the write, when the batch
+   * exits if one runs.
    */
   stampWrite(key: Key): void {
     if (!this.entries.has(key)) return;
     this.writeStamps.set(key, ++this.writeSeq);
-    this.holders.forEach((holder) => holder.written?.(key));
+    if (this.writtenInBatch != null) this.writtenInBatch.add(key);
+    else this.holders.forEach((holder) => holder.written?.([key]));
   }
 
   private writtenSince(key: Key, since: Stamp): boolean {
     const stamp = this.writeStamps.get(key) ?? this.dropped.get(key) ?? 0;
     return this.resetSeq > since || stamp > since;
+  }
+
+  /**
+   * Returns the keys, which a fetch started at since missed, that are gone: neither
+   * written since nor in a create in flight.
+   */
+  private vanished(keys: Key[], since: Stamp): Key[] {
+    const creating = new Set<Key>();
+    this.holders.forEach((holder) => {
+      for (const key of holder.creating?.() ?? []) creating.add(key);
+    });
+    return keys.filter((key) => !creating.has(key) && !this.writtenSince(key, since));
   }
 
   /**
@@ -589,6 +712,10 @@ export class Table<
       return await fetch(since);
     } finally {
       this.inFlight.splice(this.inFlight.indexOf(since), 1);
+      const oldest = this.inFlight.at(0) ?? Infinity;
+      this.dropped.forEach((stamp, key) => {
+        if (stamp <= oldest) this.dropped.delete(key);
+      });
     }
   }
 
@@ -608,7 +735,7 @@ export class Table<
     this.batch(() =>
       values.forEach((val) => {
         if (this.entries.has(val.key)) return;
-        const rollback = this.setOne(val.key, val, fetched);
+        const rollback = this.setOne(val.key, val, "fetch", fetched);
         if (rollback != null) rollbacks.push(rollback);
       }),
     );
@@ -640,14 +767,18 @@ export class Table<
   ): destructor.Destructor {
     if (typeof keyOrValues !== "object") {
       const key = keyOrValues as Key;
-      const { mode = this.hydrateMode, since, changed = false } = options ?? {};
+      const { mode = this.hydrateMode, since, changed = false, seq } = options ?? {};
       let rollback = destructor.NOOP;
       if (
         this.ingestible(key, since) &&
         (mode !== "if-absent" || !this.entries.has(key))
-      )
+      ) {
+        // Before the write, so its subscribers read the seq of the read.
+        this.holdSeq(key, seq, since);
         rollback =
-          this.setOne(key, valueOrOptions as Value, !changed) ?? destructor.NOOP;
+          this.setOne(key, valueOrOptions as Value, "fetch", !changed) ??
+          destructor.NOOP;
+      }
       this.touch(key);
       return rollback;
     }
@@ -655,15 +786,35 @@ export class Table<
       mode = this.hydrateMode,
       since,
       changed = false,
+      seq,
     }: IngestOptions = (valueOrOptions as IngestOptions | undefined) ?? {};
     const values = array.toArray(keyOrValues);
     const arr = values.filter(({ key }) => this.ingestible(key, since));
+    const written =
+      mode === "if-absent" ? arr.filter(({ key }) => !this.entries.has(key)) : arr;
+    // Before the write, so its subscribers read the seq of the read.
+    written.forEach(({ key }) => this.holdSeq(key, seq, since));
     const rollback =
       mode === "if-absent"
         ? this.setIfAbsent(arr, !changed)
-        : this.setMany(arr, !changed);
+        : this.setMany(arr, "fetch", !changed);
     values.forEach(({ key }) => this.touch(key));
     return rollback;
+  }
+
+  // Records that the entry of the key holds the Core read at seq, even when the read
+  // left its value as it was.
+  private holdSeq(key: Key, seq?: number, since?: Stamp): void {
+    if (seq == null || (since != null && since < this.seqsClearedAt)) return;
+    this.seqs.set(key, seq);
+  }
+
+  /**
+   * Returns the seq of the Core read that the entry of the key holds, or 0 when it
+   * holds none. Each change stream frame with a seq at or below it is in the entry.
+   */
+  seqOf(key: Key): number {
+    return this.seqs.get(key) ?? 0;
   }
 
   // Orders the entries that trim drops. A fetch touches each record it ingests, so a
@@ -682,11 +833,13 @@ export class Table<
 
   /**
    * Tombstones the entries of the given keys, which a fetch that started at the given
-   * stamp found gone. Skips a key the table does not hold or wrote after the stamp.
+   * stamp found gone. Skips a key the table does not hold, wrote after the stamp, or
+   * holds in a create in flight.
    */
   ingestDeletes(keys: Key[], since: Stamp): void {
-    const vanished = keys.filter(
-      (key) => this.entries.has(key) && !this.writtenSince(key, since),
+    const vanished = this.vanished(
+      keys.filter((key) => this.entries.has(key)),
+      since,
     );
     if (vanished.length > 0) this.remove(vanished, "confirmed");
   }
@@ -759,23 +912,21 @@ export class Table<
         if (this.closed) throw closedError();
         const reconciles = this.reconciles;
         await this.track(async (since) => {
-          const fetched = await fetchBatcher.enqueue(misses);
+          const { records: fetched, seq } = await fetchBatcher.enqueue(misses);
           if (opts.refresh === true) {
             // A refresh is authoritative for its keys: cached entries the fetch omitted
             // vanished from the cluster and are tombstoned.
             const present = new Set<Key>(fetched.map(({ key }) => key));
-            const vanished = misses.filter(
-              (key) =>
-                !present.has(key) &&
-                this.entries.has(key) &&
-                !this.writtenSince(key, since),
+            const vanished = this.vanished(
+              misses.filter((key) => !present.has(key) && this.entries.has(key)),
+              since,
             );
             this.batch(() => {
               if (vanished.length > 0) this.remove(vanished, "confirmed");
               if (fetched.length > 0)
-                this.ingest(fetched, { mode: "set", since, changed: true });
+                this.ingest(fetched, { mode: "set", since, changed: true, seq });
             });
-          } else if (fetched.length > 0) this.ingest(fetched, { since });
+          } else if (fetched.length > 0) this.ingest(fetched, { since, seq });
         });
         if (this.reconciles !== reconciles) this.refetch(misses);
       }
@@ -818,11 +969,12 @@ export class Table<
   /**
    * Applies a set that the change stream delivered, as {@link set} does. Skips the key
    * while a local delete of it waits for its stream delete, since the Core committed
-   * the set before that delete. Cache-internal surface: called by mirror listeners.
+   * the set before that delete. Its event has the "stream" origin. Cache-internal
+   * surface: called by mirror listeners and action controllers.
    */
   mirrorSet(key: Key, value: state.SetArg<Value | undefined>): void {
     if (this.pendingDeletes.has(key)) return;
-    this.set(key, value);
+    this.setKey(key, value, "stream");
   }
 
   /**
@@ -835,12 +987,15 @@ export class Table<
   }
 
   /**
-   * Stops {@link mirrorSet} skipping keys whose local delete waits for its stream
-   * delete. Called when the change stream opens or reopens, since a stream never
-   * delivers what the Core sent before it opened. Cache-internal surface.
+   * Called when the change stream opens or reopens. Stops {@link mirrorSet} skipping
+   * keys whose local delete waits for its stream delete, since a stream never delivers
+   * what the Core sent before it opened. Forgets the seq of each entry, since a Core
+   * that restarted numbers its commits again. Cache-internal surface.
    */
-  clearPendingDeletes(): void {
+  streamOpened(): void {
     this.pendingDeletes.clear();
+    this.seqs.clear();
+    this.seqsClearedAt = ++this.writeSeq;
   }
 
   private remove(
@@ -879,7 +1034,7 @@ export class Table<
           if (value == null) return;
           this.tombstones.delete(k);
           this.pendingDeletes.delete(k);
-          this.show(k, value);
+          this.show(k, value, "local");
           this.stampWrite(k);
           restored.push(k);
         }),
@@ -899,24 +1054,33 @@ export class Table<
   }
 
   /**
-   * Fetches the keys again in the background and overwrites their entries. Reports a
-   * failure other than a lost connection or a vanished record to the table's error
-   * sink.
+   * Fetches the keys again in the background, as {@link reconcile} does for every key.
+   * Reports a failure other than a lost connection to the table's error sink.
    */
   refetch(keys: Key[]): void {
-    if (this.fetchBatcher == null || keys.length === 0) return;
-    this.retrieve(keys, { refresh: true }).catch((exc: unknown) => {
-      // The reconcile after the next reconnect fetches them, and a delete tombstones a
-      // vanished one.
-      if (isOffline(exc) || NotFoundError.matches(exc)) return;
-      this.onError(new InternalError("cacheRefresh", { cause: exc }));
-    });
+    const { fetchBatcher } = this;
+    if (fetchBatcher == null || keys.length === 0) return;
+    const fetch = async (keys: Key[]) => {
+      if (this.closed) throw closedError();
+      return await fetchBatcher.enqueue(keys);
+    };
+    const reconciles = this.reconciles;
+    this.refresh(keys, fetch, true)
+      .then(() => {
+        if (this.reconciles !== reconciles) this.refetch(keys);
+      })
+      .catch((exc: unknown) => {
+        // The reconcile after the next reconnect fetches them.
+        if (isOffline(exc)) return;
+        this.onError(new InternalError("cacheRefresh", { cause: exc }));
+      });
   }
 
   /**
    * Re-checks every cached entry against the cluster through the table's fetch:
-   * refreshes entries that still exist and tombstones entries that vanished. A no-op
-   * for empty tables and tables without a fetch.
+   * refreshes entries that still exist, tombstones entries that vanished, and evicts
+   * entries that the caller cannot retrieve. A no-op for empty tables and tables
+   * without a fetch.
    */
   async reconcile(): Promise<void> {
     const { fetchEntries } = this;
@@ -924,25 +1088,45 @@ export class Table<
     this.reconciles++;
     const keys = this.keys();
     if (keys.length === 0) return;
-    await this.track(async (since) => {
-      const values = await fetchSurvivors(async (keys: Key[]) => {
+    const fetch = async (keys: Key[]) => {
+      if (this.closed) throw closedError();
+      try {
+        const fetched = await fetchEntries(keys);
         if (this.closed) throw closedError();
-        try {
-          const fetched = await fetchEntries(keys);
-          if (this.closed) throw closedError();
-          return fetched;
-        } catch (exc) {
-          throw this.closed ? closedError(exc) : errors.fromUnknown(exc);
-        }
-      }, keys);
-      const present = new Set<Key>(values.map(({ key }) => key));
+        return fetched;
+      } catch (exc) {
+        throw this.closed ? closedError(exc) : errors.fromUnknown(exc);
+      }
+    };
+    await this.refresh(keys, fetch, false);
+  }
+
+  /**
+   * Fetches the keys with fetch, then refreshes the entries it finds, tombstones the
+   * entries that vanished, and evicts the entries that the caller cannot retrieve.
+   * @param changed - Whether the records changed on the Core, as in
+   * {@link IngestOptions}.
+   */
+  private async refresh(
+    keys: Key[],
+    fetch: NonNullable<TableParams<Key, Value>["fetch"]>,
+    changed: boolean,
+  ): Promise<void> {
+    await this.track(async (since) => {
+      const { found: values, denied, seq } = await fetchSurvivors(fetch, keys);
+      const present = new Set<Key>([...values.map(({ key }) => key), ...denied]);
       const missing = keys.filter((k) => !present.has(k));
       // A missing key deleted here during the fetch gets no delete from the Core.
       missing.forEach((k) => this.pendingDeletes.delete(k));
-      const vanished = missing.filter((k) => !this.writtenSince(k, since));
+      const vanished = this.vanished(missing, since);
+      // A denied key can still exist, so the table forgets it instead of marking it
+      // deleted, and a fetch after the caller regains access holds it again.
+      const forgotten = this.vanished(denied, since);
       this.batch(() => {
         if (vanished.length > 0) this.remove(vanished, "confirmed");
-        if (values.length > 0) this.ingest(values, { mode: "set", since });
+        if (forgotten.length > 0) this.remove(forgotten, "evict");
+        if (values.length > 0)
+          this.ingest(values, { mode: "set", since, changed, seq });
       });
     });
   }
@@ -960,6 +1144,7 @@ export class Table<
     this.tombstones.clear();
     this.pendingDeletes.clear();
     this.writeStamps.clear();
+    this.seqs.clear();
     this.dropped.clear();
     this.meta.clear();
     for (const index of this.indexes) index.reset();
@@ -1000,19 +1185,26 @@ export class Table<
   /**
    * Runs fn with event delivery deferred: writes apply to entries immediately, and
    * every event they produce is delivered as one batch when the outermost batch exits.
-   * Delivery stays synchronous, inside this call. Nested batches join the outermost
-   * one. Events flush even when fn throws, since the entries they describe were already
-   * applied.
+   * Each holder then learns of the written keys once. Delivery stays synchronous,
+   * inside this call. Nested batches join the outermost one. Events flush even when fn
+   * throws, since the entries they describe were already applied.
    */
   batch<T>(fn: () => T): T {
     if (this.batching != null) return fn();
     const events: TableEvent<Key, Value>[] = [];
+    const written = new Set<Key>();
     this.batching = events;
+    this.writtenInBatch = written;
     try {
       return fn();
     } finally {
       this.batching = null;
+      this.writtenInBatch = null;
       if (events.length > 0) this.flush(events);
+      if (written.size > 0) {
+        const keys = [...written];
+        this.holders.forEach((holder) => holder.written?.(keys));
+      }
     }
   }
 

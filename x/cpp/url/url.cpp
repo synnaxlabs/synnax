@@ -24,17 +24,14 @@ std::string join_paths(const std::string &a, const std::string &b) {
         result = (a[0] == '/') ? a : "/" + a;
     }
 
-    // If b is empty, just ensure trailing slash
     if (b.empty()) {
         if (result.back() != '/') result += '/';
         return result;
     }
 
-    // Add b to result (ensuring single slash between a and b)
     if (result.back() != '/') result += '/';
     result += (b[0] == '/') ? b.substr(1) : b;
 
-    // Ensure trailing slash
     if (result.back() != '/') result += '/';
     return result;
 }

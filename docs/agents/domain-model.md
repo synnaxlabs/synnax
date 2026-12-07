@@ -1,0 +1,101 @@
+# Domain model decisions
+
+Where each domain keeps its facts. Read this file before you design a stored shape,
+place a new fact, or review such a design. The principles behind it are in
+`stored-data.md`.
+
+<!-- R-7587bc ruled Q0601 Q1094 Q1603 Q1492 -->
+
+**A design SHOULD keep each fact where these decisions put it**
+
+- Default: a design that moves one of these facts is a deviation.
+  - Records and integrations:
+    - Commands and config stay apart. The owner stores a command's lasting result, and a
+      deploy always builds from config.
+    - The ICD defines how a message is parsed, and the task defines how the parsed data
+      moves. Transports move bytes, and the shared ICD engine parses JSON, text, or
+      binary. The ICD holds what a message is on the wire: its layout, how to find it in
+      a shared stream (CAN ID and FD flags, line prefix, JSON match), and what the
+      sender promises (cycle time, min and max). The task holds how the rig gets and
+      sends it: where the stream is (topic, path, port), the query that asks for a
+      reply, the poll rate, and the send period. The ICD holds no value that a rig
+      chooses and no channel facts, and a task never changes how a field is parsed.
+    - Device and integration health lives in statuses, never in a second model such as
+      health channels. A status belongs to the process tied to a channel (a calculation,
+      a task, a device), not to the channel.
+    - One generic mechanism serves every record type: one reference-change signal
+      carries the type and the key.
+    - No generic layer goes over the resource services. Enumerations and limits are
+      plain resource types with their own services.
+    - A copy of another system's data, such as an OPC UA node index, gets its own table.
+  - Channels:
+    - A channel has no sample rate, and every data channel has an index channel.
+    - Any type change is allowed, narrowing included. Reads return each segment in its
+      stored type, every reader handles mixed types, and the Core never casts to the
+      current type. A whole-array read of mixed types widens by NumPy's rule, text
+      against numbers is an error, and a read per series keeps exact types.
+  - Shared items:
+    - Scales, limits, single colors, enumerations, and ICDs are each their own data
+      structure, never fields on the channel. A named item binds to a channel or to a
+      symbol. Units, limits, and a link from a channel to an enumeration wait for a
+      design of their own.
+    - Enumerations and named colors are separate records. An enumeration is the state
+      map: each entry has an optional color, named or fixed, and with none the theme
+      picks. A palette is a group of named colors, not its own record. A symbol refers
+      only to its enumeration, and no link goes from a channel to an enumeration.
+    - A named color holds a required light value and an optional dark value, which the
+      theme derives when absent. Values are opaque: the region that uses one applies
+      alpha. A fixed color keeps one value, and a deleted named color becomes its light
+      value. A color field is optional, and no derived color is stored.
+    - One `color.Ref` union, named or fixed, is used everywhere. The record is
+      `color.Named`.
+    - Enumeration entry values are `float64` for now. An entry stays one exact value;
+      ranges wait for the `limit` type.
+    - Code, schemas, and tables say `enumeration`, never `enum`, a reserved word in
+      TypeScript and C++.
+  - Schematic symbols:
+    - Writes to several channels, interlocks, and pulses belong in Arc or the Driver,
+      never in a schematic.
+    - The drawing is the design: shapes, named parts, handles, inputs, looks, and
+      clicks. The placed copy is the wiring: the drawing reference, one binding per
+      input, label, color, size, and rotation. A copy stores no drawing data.
+    - Every equipment drawing, built-in or custom, uses one `symbol` node variant.
+      Built-in drawings stay Pluto files, not Core records. An image is its own Core
+      document with a size limit, referred to by key.
+    - Each state binding stores its match (a band or an exact value) and its number
+      format, beside its `bounds` override. The symbol keeps only default bounds.
+    - Part selectors are names only. The Core refuses positional selectors at save.
+    - A symbol stores no indicators; Pluto draws them. `spin` and `flow` take a `rate`,
+      and `blink` takes a `period`.
+  - Templates, agreed for a design not yet built:
+    - One shared engine holds the signature, bindings, keys, revisions, where-used, and
+      errors, with a small plug-in for each kind.
+    - The Core gives a stable key to every definition, input, option, and body part.
+      Names are labels only.
+    - An input is typed and binds to a typed field, never into text. Every field is
+      fixed, overridable, or required. Visual kinds start overridable, and hardware
+      kinds start fixed.
+    - The Core computes breaking signature changes from the diff, and renames are free.
+      A nested template passes its inputs explicitly, with a hard depth limit.
+  - Console documents and plots:
+    - A document has no parallel collections. References name keys, undo data included.
+      Order is a sortable position value. The Core makes structure edits. Views are
+      computed, and writes are actions. A type changes shape all at once.
+    - Logic stays in the reducer, so hooks stay simple.
+    - A stored schema belongs to the Console that stores it: the session slice defines
+      its own Zod schema, not a Pluto one.
+    - An optional panel `owner` marks a draft. No owner means shared.
+    - A custom T0 is an optional `t0` on the `key` variant of `ranger.Ref`, saved with
+      the plot. Add and remove match on the range and ignore `t0`.
+    - An iterator's reduction is one union: `stride` (a factor), or `limit` (an
+      aggregation of min and max, average, or decimate, and a point limit).
+  - You MAY follow these proposals, which have no ruling yet: cluster state that a user
+    could observe goes on a channel; live data never waits for history; display data
+    never changes parsing; every refusal is a path error that a spec pins; code is
+    generated or interpreted at run time, not half of each.
+- Why: each decision settled a fact's home after a long design pass. Moving it again
+  costs a migration and a review.
+- Deviate when: new evidence shows that a decision fails a real user need. Bring the
+  evidence to the founder.
+- Generalizes to: every new record type and integration.
+- Checked by: the plan review.

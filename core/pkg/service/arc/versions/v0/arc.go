@@ -7,12 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 format of a stored Arc. Migrations read it to
+// upgrade stored Arcs.
 package v0
 
-import "github.com/vmihailenco/msgpack/v5"
-
-// GorpKey implements gorp.Entry.
-func (a Arc) GorpKey() Key { return a.Key }
+import (
+	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/vmihailenco/msgpack/v5"
+)
 
 // DecodeMsgpack implements msgpack.CustomDecoder, supporting both legacy uppercase Go
 // field name "Running" and new lowercase msgpack tag "running" for backward
@@ -23,12 +25,12 @@ func (s *StatusDetails) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if err = msgpack.Unmarshal(raw, (*alias)(s)); err != nil {
+	if err = xmsgpack.Unmarshal(raw, (*alias)(s)); err != nil {
 		return err
 	}
 	if !s.Running {
 		var legacy struct{ Running bool }
-		if err = msgpack.Unmarshal(raw, &legacy); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &legacy); err != nil {
 			return err
 		}
 		s.Running = legacy.Running

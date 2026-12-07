@@ -501,13 +501,8 @@ describe("Status", () => {
         time: TimeStamp.now(),
       });
 
-      await expect
-        .poll(async () =>
-          (await client.statuses.retrieve({ searchTerm: uniqueName })).some(
-            (s) => s.name === uniqueName,
-          ),
-        )
-        .toBe(true);
+      const results = await client.statuses.retrieve({ searchTerm: uniqueName });
+      expect(results.some((s) => s.name === uniqueName)).toBe(true);
     });
 
     it("should page with a limit and a cursor", async () => {
@@ -604,19 +599,129 @@ describe("Status", () => {
         .poll(async () => (await client.statuses.retrieve({ key })).name)
         .toBe(name);
     });
-    it("should reject an empty name", async () => {
-      const key = `status-rename-empty-${id.create()}`;
+  });
+
+  describe("dispatch", () => {
+    it("should set the labels of a status", async () => {
+      const key = `status-dispatch-labels-${id.create()}`;
       await client.statuses.set({
-        name: "status-rename-empty",
+        name: "status-dispatch-labels",
         key,
         variant: "info",
         message: "",
         time: TimeStamp.now(),
       });
-      await expect(client.statuses.rename(key, "")).rejects.toThrow();
-      expect((await createTestClient().statuses.retrieve({ key })).name).toBe(
-        "status-rename-empty",
+      const l = await client.labels.create({
+        name: "dispatch",
+        color: { type: "fixed", value: "#FF0000" },
+      });
+      await client.statuses.dispatch(
+        key,
+        status.set({ path: ["labels"], value: [l.key] }),
       );
+      const retrieved = await createTestClient().statuses.retrieve({ key });
+      expect(retrieved.labels).toEqual([l.key]);
+    });
+    it("should reject a path the Core does not patch", async () => {
+      const key = `status-dispatch-message-${id.create()}`;
+      await client.statuses.set({
+        name: "status-dispatch-message",
+        key,
+        variant: "info",
+        message: "keep me",
+        time: TimeStamp.now(),
+      });
+      await expect(
+        client.statuses.dispatch(
+          key,
+          status.set({ path: ["message"], value: "changed" }),
+        ),
+      ).rejects.toThrow();
+      expect((await createTestClient().statuses.retrieve({ key })).message).toBe(
+        "keep me",
+      );
+    });
+  });
+
+  describe("editLabels", () => {
+    const createStatus = async (): Promise<status.Key> => {
+      const key = `status-edit-labels-${id.create()}`;
+      await client.statuses.set({
+        name: "status-edit-labels",
+        key,
+        variant: "info",
+        message: "",
+        time: TimeStamp.now(),
+      });
+      return key;
+    };
+    const createLabels = async () =>
+      await client.labels.create([
+        { name: "Label One", color: { type: "fixed", value: "#E774D0" } },
+        { name: "Label Two", color: { type: "fixed", value: "#E774D0" } },
+      ]);
+    const labelsOf = async (key: status.Key) =>
+      (await createTestClient().statuses.retrieve({ key })).labels.toSorted();
+
+    it("should add labels and keep the ones the status holds", async () => {
+      const [l1, l2] = await createLabels();
+      const key = await createStatus();
+      await client.statuses.editLabels(key, { added: [l1.key] });
+      await client.statuses.editLabels(key, { added: [l2.key] });
+      expect(await labelsOf(key)).toEqual([l1.key, l2.key].toSorted());
+    });
+    it("should remove labels and keep the others", async () => {
+      const [l1, l2] = await createLabels();
+      const key = await createStatus();
+      await client.statuses.editLabels(key, { added: [l1.key, l2.key] });
+      await client.statuses.editLabels(key, { removed: [l1.key] });
+      expect(await labelsOf(key)).toEqual([l2.key]);
+    });
+    it("should add and remove labels in one edit", async () => {
+      const [l1, l2] = await createLabels();
+      const key = await createStatus();
+      await client.statuses.editLabels(key, { added: [l1.key] });
+      await client.statuses.editLabels(key, { added: [l2.key], removed: [l1.key] });
+      expect(await labelsOf(key)).toEqual([l2.key]);
+      expect(expectLive(client.statuses.watch(key).getCached()).labels).toEqual([
+        l2.key,
+      ]);
+    });
+    it("should send nothing for an empty edit", async () => {
+      await expect(
+        client.statuses.editLabels(`status-missing-${id.create()}`, {}),
+      ).resolves.toBeUndefined();
+    });
+  });
+
+  describe("setLabelsRequest", () => {
+    it("should replace the labels in the same batch as a set", async () => {
+      const [l1, l2] = await client.labels.create([
+        { name: "Label One", color: { type: "fixed", value: "#E774D0" } },
+        { name: "Label Two", color: { type: "fixed", value: "#E774D0" } },
+      ]);
+      const key = uuid.create();
+      await client.statuses.set({
+        key,
+        name: "status-set-labels",
+        variant: "info",
+        message: "",
+        time: TimeStamp.now(),
+      });
+      await client.statuses.editLabels(key, { added: [l1.key] });
+      await client.batch.send([
+        client.statuses.setRequest({
+          key,
+          name: "status-set-labels",
+          variant: "success",
+          message: "",
+          time: TimeStamp.now(),
+        }),
+        client.statuses.setLabelsRequest(key, [l2.key]),
+      ]);
+      const retrieved = await createTestClient().statuses.retrieve({ key });
+      expect(retrieved.variant).toBe("success");
+      expect(retrieved.labels).toEqual([l2.key]);
     });
   });
 
@@ -688,9 +793,7 @@ describe("Status", () => {
         message: "Test",
         time: TimeStamp.now(),
       });
-      await client.labels.label(status.resourceID(stat.key), [label1.key, label2.key], {
-        replace: true,
-      });
+      await client.statuses.editLabels(stat.key, { added: [label1.key, label2.key] });
 
       const local = createTestClient();
       const retrievedStat = await local.statuses.retrieve({ key: stat.key });
@@ -723,17 +826,17 @@ describe("Status", () => {
           time: TimeStamp.now(),
         },
       ]);
-      await client.labels.label(status.resourceID(member), [lbl.key]);
+      await client.statuses.editLabels(member, { added: [lbl.key] });
       const list = client.statuses.watch({ where: { labels: [lbl.key] } });
       const off = list.onChange(() => {});
       try {
         const initial = await list.retrieve();
         expect(initial.records.map((s) => s.key)).toEqual([member]);
-        await client.labels.label(status.resourceID(joiner), [lbl.key]);
+        await client.statuses.editLabels(joiner, { added: [lbl.key] });
         await expect
           .poll(() => list.getCached()?.records.some((s) => s.key === joiner))
           .toBe(true);
-        await client.labels.remove(status.resourceID(member), [lbl.key]);
+        await client.statuses.editLabels(member, { removed: [lbl.key] });
         await expect
           .poll(() => list.getCached()?.records.every((s) => s.key !== member))
           .toBe(true);
@@ -1365,5 +1468,22 @@ describe("toString", () => {
     expect(status.toString(s)).toBe(
       "ERROR: failed to start\n\nDescription: channel is not writable",
     );
+  });
+
+  describe("cache", () => {
+    it("should report a status that another client deletes", async () => {
+      const created = await client.statuses.set({
+        variant: "info",
+        message: "on-delete",
+      });
+      const other = createTestClient();
+      await other.statuses.retrieve(created.key);
+      await waitForStreamLive(other.connection);
+      const deleted: string[] = [];
+      const stop = other.statuses.onDelete((key) => deleted.push(key));
+      await client.statuses.delete(created.key);
+      await expect.poll(() => deleted).toContain(created.key);
+      stop();
+    });
   });
 });

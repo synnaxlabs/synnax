@@ -16,6 +16,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/types"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // Writer handles low-level WASM instruction encoding.
@@ -58,19 +59,19 @@ func (e *Writer) WriteF64Const(val float64) {
 // WriteLocalGet writes a local.get instruction.
 func (e *Writer) WriteLocalGet(idx int) {
 	e.WriteOpcode(OpLocalGet)
-	e.WriteLEB128Unsigned(uint64(idx))
+	e.WriteLEB128Unsigned(xmath.MustNarrow[uint64](idx))
 }
 
 // WriteLocalSet writes a local.set instruction.
 func (e *Writer) WriteLocalSet(idx int) {
 	e.WriteOpcode(OpLocalSet)
-	e.WriteLEB128Unsigned(uint64(idx))
+	e.WriteLEB128Unsigned(xmath.MustNarrow[uint64](idx))
 }
 
 // WriteLocalTee writes a local.tee instruction (set but keep on stack).
 func (e *Writer) WriteLocalTee(idx int) {
 	e.WriteOpcode(OpLocalTee)
-	e.WriteLEB128Unsigned(uint64(idx))
+	e.WriteLEB128Unsigned(xmath.MustNarrow[uint64](idx))
 }
 
 // WriteReturn writes a return instruction.
@@ -162,6 +163,8 @@ func (e *Writer) WriteNarrow(t types.Type) {
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
 		types.KindStage, types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 }
 
@@ -287,10 +290,10 @@ func (e *Writer) WriteLoopBudget(budget uint32) {
 
 func (e *Writer) writeGlobalGet(idx uint32) {
 	e.WriteOpcode(OpGlobalGet)
-	e.WriteLEB128Unsigned(uint64(idx))
+	e.WriteLEB128Unsigned(xmath.MustNarrow[uint64](idx))
 }
 
 func (e *Writer) writeGlobalSet(idx uint32) {
 	e.WriteOpcode(OpGlobalSet)
-	e.WriteLEB128Unsigned(uint64(idx))
+	e.WriteLEB128Unsigned(xmath.MustNarrow[uint64](idx))
 }

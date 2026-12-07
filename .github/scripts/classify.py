@@ -117,7 +117,12 @@ def read_surfaces(root: Path) -> list[Surface]:
     than a surface has no job for it, which is not a failure. A run with no surface job
     at all never compared anything, so each of its reports is an error."""
     jobs = (root / "jobs").read_text().splitlines()
-    compared = {name for name in SURFACES if f"Compare {name}" in jobs}
+    # A run that finished before the jobs took their titles names each job by its key.
+    compared = {
+        name
+        for name, title in SURFACES.items()
+        if f"Compare {title}" in jobs or f"Compare {name}" in jobs
+    }
     out = []
     for name in SURFACES:
         d = root / f"surface-{name}"
@@ -240,7 +245,8 @@ def gh(*args: str, stdin: str | None = None) -> str:
 
 
 def gh_lines(*args: str) -> list[Any]:
-    return [json.loads(line) for line in gh(*args).splitlines() if line]
+    # str.splitlines also splits on U+2028 and U+2029, which jq leaves raw in strings.
+    return [json.loads(line) for line in gh(*args).split("\n") if line]
 
 
 def find_comment(repo: str, *, number: int, app: str) -> dict[str, Any] | None:

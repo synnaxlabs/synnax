@@ -57,7 +57,7 @@ type Loader struct {
 	cycle []string
 }
 
-var _ symbol.Resolver = (*Loader)(nil)
+var _ symbol.ModuleResolver = (*Loader)(nil)
 
 // NewLoader returns a Loader that reads modules through cfg.
 func NewLoader(cfg LoaderConfig) *Loader {
@@ -105,7 +105,12 @@ func (l *Loader) load(ctx context.Context, path string) (*unit, error) {
 	if l.cfg.Ambient != nil {
 		ambient = l.cfg.Ambient()
 	}
-	root := symbol.NewRoot(l.cfg.Channels, ambient, symbol.WithModules(l))
+	root := symbol.NewRoot(
+		l.cfg.Channels,
+		ambient,
+		symbol.WithModules(l),
+		symbol.WithParserConfig(l.cfg.Config),
+	)
 	root.Name, root.UserDefined = path, true
 	u, diag := analyzeUnit(ctx, parsed, root, true, []parser.Config{l.cfg.Config})
 	if diag != nil && !diag.Ok() {
@@ -129,8 +134,10 @@ func (l *Loader) loaded() []*unit {
 
 // loaderOf returns the Loader installed on root, nil when root resolves no modules.
 func loaderOf(root *symbol.Symbol) *Loader {
-	l, _ := root.ModuleResolver().(*Loader)
-	return l
+	if l, ok := root.ModuleResolver().(*Loader); ok {
+		return l
+	}
+	return nil
 }
 
 // LoadedPaths returns the import path of every module loaded through root, at any

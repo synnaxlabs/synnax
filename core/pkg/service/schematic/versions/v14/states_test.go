@@ -77,12 +77,12 @@ var _ = Describe("Select and state indicator states", func() {
 			_ context.Context,
 			name string,
 			entries []enumerationv0.Entry,
-		) (enumerationv0.Key, error) {
+		) (enumerationv0.Enumeration, error) {
 			if refusal != nil {
-				return enumerationv0.Key{}, refusal
+				return enumerationv0.Enumeration{}, refusal
 			}
 			calls = append(calls, interned{name: name, entries: entries})
-			return uuid.New(), nil
+			return enumerationv0.Enumeration{Key: uuid.New()}, nil
 		}
 		table, err := gorp.OpenTable(ctx, gorp.TableConfig[v14.Key, v14.Schematic]{
 			DB: db,
@@ -105,18 +105,6 @@ var _ = Describe("Select and state indicator states", func() {
 			Entry(&s).Exec(ctx, db)).To(Succeed())
 		return s, calls
 	}
-	options := func(n v14.Node) []v14.StateMapping {
-		GinkgoHelper()
-		switch cfg := n.Config.Variant.(type) {
-		case v14.SelectNodeConfig:
-			return cfg.Options
-		case v14.StateIndicatorNodeConfig:
-			return cfg.Options
-		}
-		Fail("not a select or a state indicator")
-		return nil
-	}
-
 	It("Should give each select and indicator with options a named enumeration",
 		func(ctx SpecContext) {
 			transparent := &xcolor.Color{R: 9}
@@ -140,9 +128,6 @@ var _ = Describe("Select and state indicator states", func() {
 			}))
 			Expect(calls[2].name).To(Equal("Select: Valve panel"))
 			Expect(calls[2].entries[0].Color).To(BeNil())
-			for _, n := range s.Nodes {
-				Expect(options(n)).To(BeEmpty())
-			}
 			empty, ok := s.Nodes[3].Config.Variant.(v14.SelectNodeConfig)
 			Expect(ok).To(BeTrue())
 			Expect(empty.Enumeration).To(BeNil())
@@ -327,8 +312,8 @@ var _ = Describe("InternStates", func() {
 					context.Context,
 					string,
 					[]enumerationv0.Entry,
-				) (enumerationv0.Key, error) {
-					return uuid.New(), nil
+				) (enumerationv0.Enumeration, error) {
+					return enumerationv0.Enumeration{Key: uuid.New()}, nil
 				},
 				alamos.Instrumentation{},
 			)).To(MatchError(ContainSubstring(

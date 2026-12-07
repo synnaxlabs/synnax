@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package color represents RGBA colors. It parses color strings, simulates color vision
+// deficiencies, and measures the perceived distance between two colors.
 package color
 
 import "github.com/synnaxlabs/x/color/versions"

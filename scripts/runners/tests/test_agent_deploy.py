@@ -24,6 +24,7 @@ from agent_deploy import (
     STOP_LINUX,
     STOP_WINDOWS,
     Invocations,
+    check_names,
     install_commands,
     public_address,
     run,
@@ -34,16 +35,24 @@ from scaler import SCALER_CMD
 COMMIT = "a" * 40
 UBUNTU = "i-0aaa"
 WINDOWS = "i-0bbb"
+CACHE = "i-0ddd"
 LINUX_COMMANDS = ["linux"]
 WINDOWS_COMMANDS = ["windows"]
 
 
 def instance(
-    name: str, *, windows: bool = False, state: str = "running", runner: bool = True
+    name: str,
+    *,
+    windows: bool = False,
+    state: str = "running",
+    runner: bool = True,
+    agent: str | None = None,
 ) -> dict:
     tags = {"Name": name}
     if runner:
         tags["RunnerOS"] = "windows" if windows else "ubuntu"
+    if agent is not None:
+        tags["RunnerAgent"] = agent
     return {
         "region": "us-east-2",
         "state": state,
@@ -104,12 +113,19 @@ class Fleet:
         return {"CommandInvocations": [{"Status": status, "CommandPlugins": plugins}]}
 
 
-def send(fleet: Fleet, *, start_stopped: bool = False) -> bool:
+def send(
+    fleet: Fleet, *, start_stopped: bool = False, usage_hosts: bool = False
+) -> bool:
     return run(
         fleet,
         commands=lambda _: (LINUX_COMMANDS, WINDOWS_COMMANDS),
         start_stopped=start_stopped,
+        usage_hosts=usage_hosts,
     )
+
+
+def cache(*, state: str = "running", agent: str = "bazel_cache") -> dict:
+    return instance("bazel-cache-grpc", state=state, runner=False, agent=agent)
 
 
 @pytest.fixture(autouse=True)
@@ -147,6 +163,18 @@ class TestRun:
         fleet = Fleet(i_0ccc=instance("Sandbox-Windows", windows=True, runner=False))
         assert send(fleet, start_stopped=True)
         assert fleet.sent == {}
+
+    def test_should_pass_over_a_host_with_no_runner(self, fleet: Fleet) -> None:
+        fleet.found[CACHE] = cache()
+        assert send(fleet)
+        assert CACHE not in fleet.sent
+
+    def test_should_send_a_host_with_no_runner_the_commands_when_asked(
+        self, fleet: Fleet
+    ) -> None:
+        fleet.found[CACHE] = cache()
+        assert send(fleet, usage_hosts=True)
+        assert fleet.sent[CACHE] == LINUX_COMMANDS
 
     def test_should_pass_over_a_runner_that_is_not_running(
         self,
@@ -234,6 +262,15 @@ class TestStart:
         assert send(fleet, start_stopped=True)
         assert fleet.started == [UBUNTU]
 
+    def test_should_never_start_a_host_with_no_runner(
+        self, fleet: Fleet, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        fleet.found[CACHE] = cache(state="stopped")
+        assert send(fleet, start_stopped=True, usage_hosts=True)
+        assert fleet.started == []
+        assert CACHE not in fleet.sent
+        assert "i-0ddd bazel-cache-grpc: stopped\n" in capsys.readouterr().out
+
     def test_should_skip_a_terminated_runner(
         self, fleet: Fleet, sleeps: list[sy.TimeSpan]
     ) -> None:
@@ -287,6 +324,16 @@ class TestInstallCommands:
         assert f"-Commit '{COMMIT}' -CoreHost '203.0.113.7' -Ca 'Y2E='" in windows[-1]
         assert windows[-1].endswith("catch { Write-Output $_; exit 1 }")
 
+    def test_should_install_the_agent_alone_on_a_host_with_no_runner(self) -> None:
+        linux, windows = install_commands(
+            commit=COMMIT, host="203.0.113.7", ca="Y2E=", info=cache()
+        )
+        assert linux[0].endswith(
+            f"bash /tmp/agent_install.sh {COMMIT} 203.0.113.7 Y2E= "
+            "--no-runner bazel_cache"
+        )
+        assert windows[-1].endswith("exit 1")
+
     def test_should_install_the_start_of_the_runner_pool(self) -> None:
         _, windows = install_commands(
             commit=COMMIT,
@@ -299,6 +346,15 @@ class TestInstallCommands:
             "-Labels 'self-hosted,Windows,X64,windows-test-bot'"
         ) in windows[-1]
 
+    def test_should_install_the_start_of_the_cpp_pool(self) -> None:
+        linux, _ = install_commands(
+            commit=COMMIT,
+            host="203.0.113.7",
+            ca="Y2E=",
+            info=instance("ubuntu-cpp-new"),
+        )
+        assert linux[0].endswith("ubuntu-cpp-bot self-hosted,linux,x64,ubuntu-cpp-bot")
+
     def test_should_search_every_known_runner_folder(self) -> None:
         _, windows = install_commands(
             commit=COMMIT,
@@ -310,6 +366,21 @@ class TestInstallCommands:
             "-Runners 'C:\\actions-runner', "
             "'C:\\Users\\Administrator\\Desktop\\actions-runner' }"
         ) in windows[-1]
+
+
+class TestCheckNames:
+    """Tests for checking the names of the hosts with no runner."""
+
+    def test_should_accept_a_name(self) -> None:
+        check_names({CACHE: cache()})
+
+    @pytest.mark.parametrize("name", ["", "bazel cache", "a;b"])
+    def test_should_refuse_a_tag_value_that_is_not_a_name(self, name: str) -> None:
+        with pytest.raises(ValueError, match="i-0ddd"):
+            check_names({CACHE: cache(agent=name)})
+
+    def test_should_pass_over_a_terminated_host(self) -> None:
+        check_names({CACHE: cache(state="terminated", agent="")})
 
 
 class TestPublicAddress:
@@ -421,6 +492,21 @@ class TestMain:
         assert fleet.sent == {UBUNTU: STOP_LINUX, WINDOWS: STOP_WINDOWS}
         assert controller.written(SCALER_CMD) == []
 
+    def test_should_leave_the_agent_running_on_a_host_with_no_runner(
+        self, fleet: Fleet, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fleet.found[CACHE] = cache()
+        assert start(monkeypatch, fleet, Controller(), "stop") == 0
+        assert CACHE not in fleet.sent
+
+    def test_should_change_no_runner_when_a_host_has_no_name(
+        self, fleet: Fleet, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        fleet.found[CACHE] = cache(agent="")
+        with pytest.raises(ValueError, match="i-0ddd"):
+            start(monkeypatch, fleet, Controller(), "stop")
+        assert fleet.sent == {}
+
     @pytest.mark.parametrize("action", ["stop", "install"])
     def test_should_change_no_runner_when_one_has_no_pool(
         self, fleet: Fleet, monkeypatch: pytest.MonkeyPatch, action: str
@@ -440,11 +526,13 @@ class TestMain:
         fleet.found[WINDOWS] = instance(
             "windows-build-new", windows=True, state="stopped"
         )
+        fleet.found[CACHE] = cache()
         controller = Controller()
         argv = ("install", "--commit", COMMIT, "--secure", "--ca-cert", str(cert))
         assert start(monkeypatch, fleet, controller, *argv) == 0
         ca = base64.b64encode(b"certificate").decode()
         assert f"{COMMIT} 203.0.113.7 {ca} ubuntu-build-bot " in fleet.sent[UBUNTU][0]
+        assert fleet.sent[CACHE][0].endswith(f"{ca} --no-runner bazel_cache")
         assert fleet.started == [WINDOWS]
         assert controller.written(SCALER_CMD) == [False, True]
         assert controller.closed

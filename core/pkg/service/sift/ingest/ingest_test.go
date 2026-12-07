@@ -22,6 +22,7 @@ import (
 	runsv2 "github.com/sift-stack/sift/go/gen/sift/runs/v2"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/sift/fake"
@@ -75,10 +76,10 @@ func (r *recorder) last() ingest.Checkpoint {
 	return r.checkpoints[len(r.checkpoints)-1]
 }
 
-func (r *recorder) samples() int64 {
+func (r *recorder) samples() uint64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	var n int64
+	var n uint64
 	for _, cp := range r.checkpoints {
 		n += cp.Samples
 	}
@@ -233,15 +234,11 @@ var _ = Describe("Engine", func() {
 
 		It("Should reject a calculated channel", func(ctx SpecContext) {
 			data := createData(ctx, createIndex(ctx), telem.Float64T)
-			ch := channel.Channel{
+			ch := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 				Name:       "calculated_" + uuid.New().String()[:8],
 				DataType:   telem.Float64T,
-				Virtual:    true,
 				Expression: "return " + data.Name + " * 2",
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &ch)
-			})).To(Succeed())
+			}))
 			Expect(ingest.New(ctx, ingest.Config{
 				DB:           db,
 				Framer:       framerSvc,
@@ -391,7 +388,7 @@ var _ = Describe("Engine", func() {
 				point(at(3), 3.0),
 			}))
 			Expect(rec.last().Positions).To(Equal(ingest.Positions{idx.Key(): at(4)}))
-			Expect(rec.samples()).To(Equal(int64(2)))
+			Expect(rec.samples()).To(Equal(uint64(2)))
 		})
 
 		DescribeTable("Should convert each data type",
@@ -1332,9 +1329,10 @@ var _ = Describe("Engine", func() {
 					}).Should(HaveLen(1))
 					keys := channel.Keys{idx.Key(), ch.Key()}
 					stored := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-						Keys:  keys,
-						Start: at(2),
-						Mode:  framer.WriterModePersistOnly,
+						Keys:           keys,
+						Start:          at(2),
+						Mode:           framer.WriterModePersistOnly,
+						ControlSubject: testSubject,
 					}))
 					Expect(MustSucceed(stored.Write(frame.NewMulti(keys, []telem.Series{
 						telem.NewSeries([]telem.TimeStamp{at(2)}),
@@ -1367,7 +1365,7 @@ var _ = Describe("Engine", func() {
 					openWriter(
 						ctx,
 						channel.Keys{idx.Key(), other.Key()},
-						framer.WriterConfig{Start: at(1)},
+						framer.WriterConfig{Start: at(1), ControlSubject: testSubject},
 					)(
 						telem.NewSeries([]telem.TimeStamp{at(1), at(2)}),
 						telem.NewSeriesV(10.0, 20.0),
@@ -1378,7 +1376,7 @@ var _ = Describe("Engine", func() {
 					openWriter(
 						ctx,
 						channel.Keys{ch.Key()},
-						framer.WriterConfig{Start: at(1)},
+						framer.WriterConfig{Start: at(1), ControlSubject: testSubject},
 					)(telem.NewSeriesV(1.0, 2.0))
 					Eventually(func() []fake.Point {
 						return server.Points("stand", ch.Name)
@@ -1419,8 +1417,9 @@ var _ = Describe("Engine", func() {
 					server.Fail(status.Error(codes.Unavailable, "sift is down"))
 					keys := channel.Keys{ch.Key()}
 					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-						Keys:  keys,
-						Start: at(1),
+						Keys:           keys,
+						Start:          at(1),
+						ControlSubject: testSubject,
 					}))
 					Expect(MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
 						telem.NewSeriesV(1.0, 2.0),
@@ -1466,8 +1465,9 @@ var _ = Describe("Engine", func() {
 					Eventually(points(other.Name)).Should(HaveLen(2))
 					keys := channel.Keys{ch.Key()}
 					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-						Keys:  keys,
-						Start: at(1),
+						Keys:           keys,
+						Start:          at(1),
+						ControlSubject: testSubject,
 					}))
 					Expect(MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
 						telem.NewSeriesV(1.0, 2.0),
@@ -1520,8 +1520,9 @@ var _ = Describe("Engine", func() {
 					Expect(rec.last().Behind).To(BeEmpty())
 					server.Fail(status.Error(codes.Unavailable, "sift is down"))
 					w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-						Keys:  channel.Keys{ch.Key()},
-						Start: at(1),
+						Keys:           channel.Keys{ch.Key()},
+						Start:          at(1),
+						ControlSubject: testSubject,
 					}))
 					Expect(MustSucceed(w.Write(frame.NewMulti(
 						channel.Keys{ch.Key()},
@@ -1598,8 +1599,13 @@ var _ = Describe("Engine", func() {
 						openWriter(
 							ctx,
 							channel.Keys{ch.Key()},
-							framer.WriterConfig{Start: at(1)},
-						)(telem.NewSeriesV(1.0, 2.0))
+							framer.WriterConfig{
+								Start:          at(1),
+								ControlSubject: testSubject,
+							},
+						)(
+							telem.NewSeriesV(1.0, 2.0),
+						)
 						Eventually(rec.retryErrors).Should(HaveExactElements(
 							MatchError("the store is down"),
 						))
@@ -1632,7 +1638,10 @@ var _ = Describe("Engine", func() {
 						openWriter(
 							ctx,
 							channel.Keys{ch.Key(), failing.Key(), data.Key()},
-							framer.WriterConfig{Start: at(1)},
+							framer.WriterConfig{
+								Start:          at(1),
+								ControlSubject: testSubject,
+							},
 						)(
 							telem.NewSeriesV(1.0, 2.0),
 							telem.NewSeries([]telem.TimeStamp{at(1)}),
@@ -1686,7 +1695,7 @@ var _ = Describe("Engine", func() {
 				openWriter(
 					ctx,
 					channel.Keys{ch.Key()},
-					framer.WriterConfig{Start: at(1)},
+					framer.WriterConfig{Start: at(1), ControlSubject: testSubject},
 				)(telem.NewSeriesV(1.0, 2.0))
 				server.Resume()
 				Eventually(points(ch.Name)).WithTimeout(10 * time.Second).Should(Equal(
@@ -1729,7 +1738,7 @@ var _ = Describe("Engine", func() {
 				openWriter(
 					ctx,
 					channel.Keys{ch.Key()},
-					framer.WriterConfig{Start: at(1)},
+					framer.WriterConfig{Start: at(1), ControlSubject: testSubject},
 				)(telem.NewSeriesV(1.0, 2.0))
 				want := []fake.Point{point(at(1), 1.0), point(at(2), 2.0)}
 				Eventually(points(ch.Name)).Should(Equal(want))
@@ -1770,7 +1779,7 @@ var _ = Describe("Engine", func() {
 				openWriter(
 					ctx,
 					channel.Keys{ch.Key()},
-					framer.WriterConfig{Start: at(1)},
+					framer.WriterConfig{Start: at(1), ControlSubject: testSubject},
 				)(telem.NewSeriesV(1.0, 2.0))
 				server.Resume()
 				Eventually(func() []fake.Point {
@@ -1795,9 +1804,10 @@ var _ = Describe("Engine", func() {
 						GinkgoHelper()
 						keys := channel.Keys{ch.Key()}
 						w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-							Keys:  keys,
-							Start: start,
-							Mode:  mode,
+							Keys:           keys,
+							Start:          start,
+							Mode:           mode,
+							ControlSubject: testSubject,
 						}))
 						Expect(MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
 							telem.NewSeriesV(1.0, 2.0),
@@ -1850,8 +1860,9 @@ var _ = Describe("Engine", func() {
 				DeferCleanup(server.Resume)
 				keys := channel.Keys{ch.Key()}
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:  keys,
-					Start: stamps[0],
+					Keys:           keys,
+					Start:          stamps[0],
+					ControlSubject: testSubject,
 				}))
 				Expect(MustSucceed(w.Write(frame.NewMulti(keys, []telem.Series{
 					telem.NewSeries(make([]float64, count)),

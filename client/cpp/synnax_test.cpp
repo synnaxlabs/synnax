@@ -9,7 +9,6 @@
 
 #include <sstream>
 #include <string>
-#include <thread>
 
 #include "google/protobuf/empty.pb.h"
 #include "gtest/gtest.h"
@@ -75,6 +74,7 @@ TEST(ConfigPersist, AllFields) {
     cfg.ca_cert = "/etc/synnax/ca.pem";
     cfg.max_retries = 9;
     cfg.api_key = "syk_key";
+    cfg.clock_skew_threshold = 250 * x::telem::MILLISECOND;
 
     const auto loaded = load(cfg.to_json().dump());
     EXPECT_EQ(loaded.host, "example.com");
@@ -85,6 +85,19 @@ TEST(ConfigPersist, AllFields) {
     EXPECT_EQ(loaded.ca_cert, "/etc/synnax/ca.pem");
     EXPECT_EQ(loaded.max_retries, 9);
     EXPECT_EQ(loaded.api_key, "syk_key");
+    EXPECT_EQ(loaded.clock_skew_threshold, 250 * x::telem::MILLISECOND);
+}
+
+/// @brief it should read the clock skew threshold as text or as nanoseconds.
+TEST(ConfigOverride, ClockSkewThresholdTextOrNanoseconds) {
+    EXPECT_EQ(
+        load(R"({"clock_skew_threshold":"2s"})").clock_skew_threshold,
+        2 * x::telem::SECOND
+    );
+    EXPECT_EQ(
+        load(R"({"clock_skew_threshold":500000000})").clock_skew_threshold,
+        500 * x::telem::MILLISECOND
+    );
 }
 
 /// @brief it should leave secure unset when the config has no secure flag.
@@ -272,36 +285,24 @@ const std::string CA_CERT_PATH = "freighter/cpp/grpc/testutil/test_ca_cert.pem";
 /// A leaf certificate signed by the CA at CA_CERT_PATH.
 const std::string LEAF_CERT_PATH = "freighter/cpp/grpc/testutil/test_leaf_cert.pem";
 const std::string LEAF_KEY_PATH = "freighter/cpp/grpc/testutil/test_leaf_key.pem";
-const std::string TLS_TARGET = "localhost:8086";
 
 /// @brief serves the Freighter test service over TLS with a certificate that the test
 /// CA signs.
 class ConfigTLS : public ::testing::Test {
 protected:
-    std::thread server;
+    const freighter::grpc::testutil::Server server{
+        freighter::grpc::testutil::tls_credentials(LEAF_CERT_PATH, LEAF_KEY_PATH)
+    };
 
-    void SetUp() override {
-        x::env::unset("SYNNAX_CA_CERT");
-        this->server = std::thread(
-            freighter::grpc::testutil::tls_server,
-            TLS_TARGET,
-            LEAF_CERT_PATH,
-            LEAF_KEY_PATH
-        );
-        freighter::grpc::testutil::wait_for_servers();
-    }
-
-    void TearDown() override {
-        freighter::grpc::testutil::stop_servers();
-        this->server.join();
-    }
+    void SetUp() override { x::env::unset("SYNNAX_CA_CERT"); }
 
     /// @brief sends one request to the TLS server through the pool for cfg.
-    static std::pair<test::Message, x::errors::Error> send(const synnax::Config &cfg) {
+    [[nodiscard]] std::pair<test::Message, x::errors::Error>
+    send(const synnax::Config &cfg) const {
         auto client = freighter::grpc::
             UnaryClient<test::Message, test::Message, test::UnaryMessageService>(
                 synnax::details::new_pool(cfg),
-                TLS_TARGET
+                this->server.target
             );
         test::Message req;
         req.set_payload("ping");

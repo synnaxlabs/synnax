@@ -21,7 +21,7 @@ set -uo pipefail
 ATTEMPTS=5
 TRANSIENT='unexpected end of JSON input|invalid character|HTTP 5[0-9]{2}([^0-9]|$)'
 TRANSIENT+='|dial tcp|connection reset|i/o timeout|TLS handshake timeout|unexpected EOF'
-TRANSIENT+='|stream error: stream ID'
+TRANSIENT+='|stream error: stream ID|error connecting to'
 
 delay=${GH_API_RETRY_DELAY:-2}
 out=$(mktemp)

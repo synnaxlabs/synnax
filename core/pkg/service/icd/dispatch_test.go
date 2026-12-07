@@ -24,7 +24,6 @@ import (
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/testutil/memkv"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -43,12 +42,8 @@ var _ = Describe("Apply", func() {
 		})
 	}
 	BeforeEach(func(ctx SpecContext) {
-		editDB = DeferClose(gorp.Wrap(memkv.New()))
-		StartRun(editDB.Run)
-		editSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
-			DB:   editDB,
-			ImEx: imex.NewService(),
-		}))
+		editDB = openDB()
+		editSvc, _ = openService(ctx, editDB, imex.NewService())
 		bus = icd.ICD{Name: "Bus", Messages: []icd.Message{
 			canMessage("Engine", 0x100, field("rpm", 0), field("temp", 8)),
 			canMessage("Brakes", 0x101, field("pressure", 0)),
@@ -64,12 +59,7 @@ var _ = Describe("Apply", func() {
 	}
 	retrieve := func(ctx context.Context) icd.ICD {
 		GinkgoHelper()
-		var res icd.ICD
-		Expect(editSvc.NewRetrieve().
-			Where(icd.MatchKeys(bus.Key)).
-			Entry(&res).
-			Exec(ctx, editDB)).To(Succeed())
-		return res
+		return retrieveICD(ctx, editSvc, editDB, bus.Key)
 	}
 	apply := func(
 		ctx context.Context,
@@ -140,6 +130,22 @@ var _ = Describe("Apply", func() {
 			doors,
 			bus.Messages[1],
 		}))
+	})
+
+	It("Should insert a field and keep the keys of the other fields", func(
+		ctx SpecContext,
+	) {
+		gear := field("gear", 16)
+		after := binaryFieldOf(bus.Messages[0], 1).Base().Key.String()
+		Expect(dispatch(ctx, icd.NewInsertAction(icd.InsertPayload{
+			Path:  messagePath(0, "payload", "fields"),
+			Value: gear,
+			After: &after,
+		}))).To(Succeed())
+		engine := updateBinary(bus.Messages[0], func(p *icd.BinaryPayload) {
+			p.Fields = append(p.Fields[:2:2], gear)
+		})
+		Expect(retrieve(ctx).Messages).To(Equal([]icd.Message{engine, bus.Messages[1]}))
 	})
 
 	It("Should set a value of a field in a binary payload", func(ctx SpecContext) {

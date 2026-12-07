@@ -60,7 +60,7 @@ export interface KeyedConfig extends z.infer<typeof keyedConfigZ> {}
 
 /** Order is a sort of tasks. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -189,6 +189,7 @@ export type Where = {
   rack?: filter.Set<typeof rack.keyZ>;
   internal?: filter.Bool;
   arcs?: string[];
+  icds?: string[];
 };
 export const whereZ: z.ZodType<Where> = z.strictObject({
   /** and matches when every child matches. */
@@ -215,6 +216,8 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
   internal: filter.boolZ.optional(),
   /** arcs matches the tasks that run any of the Arcs with the given keys. */
   arcs: zod.nullToUndefined(z.uuid().array()),
+  /** icds matches the tasks that use any of the ICDs with the given keys. */
+  icds: zod.nullToUndefined(z.uuid().array()),
 });
 
 /** Command is a command to execute on a task in the Driver system. */
@@ -272,7 +275,7 @@ export const payloadZ = <
   z.object({
     key: keyZ.default(uuid.create),
     rack: rack.keyZ.default(0),
-    name: z.string().min(1, "name is required"),
+    name: z.string().min(1, "Name is required"),
     type: type ?? z.string(),
     config: config ?? record.unknownZ().default(() => ({})),
     configHash: z.string().default(""),
@@ -301,7 +304,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the tasks that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the tasks. An absent order sorts them by key. */
+  /** order sorts the tasks. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the tasks strictly past this position in their order. */
   after: cursorZ.optional(),
@@ -324,6 +327,11 @@ export const retrieveResponseZ = z.object({
   tasks: payloadZ()
     .array()
     .default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

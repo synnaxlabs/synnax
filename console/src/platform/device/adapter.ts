@@ -9,14 +9,19 @@
 
 import { actions, device, type resource } from "@synnaxlabs/client";
 import { Device, Flux } from "@synnaxlabs/pluto";
-import { deep, type record, verbs } from "@synnaxlabs/x";
+import { type record, verbs } from "@synnaxlabs/x";
+
+import { configuredProperties } from "@/platform/device/types";
 
 /** The fields of a found device that the configure form and menu items read. */
 export interface Configurable {
   key: string;
   name: string;
-  identifier: string;
-  /** Where the device sits, such as a DAQmx alias. Empty when it has no location. */
+  /** The prefix of the device's channel names. Absent until the user sets it. */
+  identifier?: string;
+  /**
+   * Where the device sits, such as an NI-DAQmx alias. Empty when it has no location.
+   */
   location: string;
   /** Whether the user has named the device and set its identifier. */
   configured: boolean;
@@ -46,7 +51,7 @@ export interface Adapter {
   use: (key: string) => Configurable;
   /** Saves the name and identifier and marks the device configured. */
   useSave: Flux.UseUpdate<SaveParams>;
-  /** Writes only the identifier, so concurrent writes to other fields survive. */
+  /** Writes the identifier and keeps the other stored fields. */
   useChangeIdentifier: Flux.UseUpdate<ChangeIdentifierParams>;
 }
 
@@ -54,6 +59,7 @@ export interface CreateLegacyAdapterArgs {
   make: string;
   /** The properties a device starts with when the user configures it. */
   zeroProperties: record.Unknown;
+  schemas: Pick<device.DeviceSchemas, "properties">;
   /**
    * @returns the identifiers that the form suggests for the device, which holds the
    * name that the user entered.
@@ -65,6 +71,7 @@ export interface CreateLegacyAdapterArgs {
 export const createLegacyAdapter = ({
   make,
   zeroProperties,
+  schemas,
   suggestIdentifiers,
 }: CreateLegacyAdapterArgs): Adapter => {
   const useConfigurable = (key: string): Configurable => {
@@ -93,7 +100,12 @@ export const createLegacyAdapter = ({
           ...prev,
           configured: true,
           name,
-          properties: { ...deep.copy(zeroProperties), ...prev.properties, identifier },
+          properties: configuredProperties(
+            prev.properties,
+            zeroProperties,
+            schemas,
+            identifier,
+          ),
         };
         const edits = actions.diffFields(device.deviceZ(), prev, next, [
           "name",

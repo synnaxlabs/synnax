@@ -16,7 +16,8 @@ import {
   type CrudeSeries,
   type CrudeTimeRange,
   type CrudeTimeStamp,
-  type MultiSeries,
+  errors,
+  MultiSeries,
   TimeRange,
   TimeSpan,
 } from "@synnaxlabs/x";
@@ -48,8 +49,8 @@ export interface ClientConfig {
 }
 
 /**
- * Reads and writes telemetry on a Core. Reach it through `client.telem` rather than
- * building one: `read` and `write` cover one-shot access, and the `open*` methods hand
+ * Reads and writes telemetry on a Core. The `Synnax` client extends it, so do not
+ * build one: `read` and `write` cover one-shot access, and the `open*` methods hand
  * back a long-lived stream the caller must close.
  */
 export class Client {
@@ -157,26 +158,25 @@ export class Client {
     channels: channel.Params | Record<channel.Key | channel.Name, CrudeSeries>,
     data?: CrudeSeries | CrudeSeries[],
   ): Promise<void> {
-    if (data == null) {
-      const data_ = channels as Record<channel.Key | channel.Name, CrudeSeries>;
-      const w = await this.openWriter({
-        start,
-        channels: Object.keys(data_),
-        mode: WriterMode.Persist,
-        errOnUnauthorized: true,
-        autoIndexPersistInterval: TimeSpan.MAX,
-      });
-      await w.write(data_);
-      return await w.close();
-    }
+    const isRecord = data == null;
     const w = await this.openWriter({
       start,
-      channels: channels as channel.Params,
+      channels: isRecord
+        ? Object.keys(channels as Record<channel.Key | channel.Name, CrudeSeries>)
+        : (channels as channel.Params),
       mode: WriterMode.Persist,
       errOnUnauthorized: true,
       autoIndexPersistInterval: TimeSpan.MAX,
     });
-    await w.write(channels as channel.Params, data);
+    try {
+      if (isRecord)
+        await w.write(channels as Record<channel.Key | channel.Name, CrudeSeries>);
+      else await w.write(channels as channel.Params, data);
+    } catch (err) {
+      // The write error is the cause; a close error would only hide it.
+      await w.close().catch(() => {});
+      throw errors.fromUnknown(err);
+    }
     await w.close();
   }
 
@@ -210,9 +210,10 @@ export class Client {
     channels: channel.Params,
     opts?: ReadOptions,
   ): Promise<MultiSeries | Frame> {
-    const { single } = channel.analyzeParams(channels);
-    const fr = await this.reader.read(tr, channels, opts);
-    if (single) return fr.get(channels as channel.Key | channel.Name);
+    const single = typeof channels === "number" || typeof channels === "string";
+    const fr = await this.reader.read(tr, channels, opts, single);
+    // A read of one channel holds only its series, however the lookup keyed them.
+    if (single) return new MultiSeries(fr.series);
     return fr;
   }
 
@@ -278,9 +279,10 @@ export class Client {
     channels: channel.Params,
     n: number = 1,
   ): Promise<MultiSeries | Frame> {
-    const { single } = channel.analyzeParams(channels);
-    const fr = await this.readLatestNFrame(channels, n);
-    if (single) return fr.get(channels as channel.Key | channel.Name);
+    const single = typeof channels === "number" || typeof channels === "string";
+    const fr = await this.readLatestNFrame(channels, n, TimeRange.MAX, single);
+    // A read of one channel holds only its series, however the lookup keyed them.
+    if (single) return new MultiSeries(fr.series);
     return fr;
   }
 
@@ -288,9 +290,10 @@ export class Client {
     channels: channel.Params,
     n: number,
     tr: TimeRange = TimeRange.MAX,
+    untimed: boolean = false,
   ): Promise<Frame> {
     if (n <= 0) return new Frame();
-    return await this.reader.read(tr, channels, { latest: n });
+    return await this.reader.read(tr, channels, { latest: n }, untimed);
   }
 
   /**
@@ -298,10 +301,10 @@ export class Client {
    * permanent.
    */
   async delete(channels: channel.Params, timeRange: CrudeTimeRange): Promise<void> {
-    const { normalized, variant } = channel.analyzeParams(channels);
+    const lookups = channel.lookups(channels);
+    const keys = lookups.filter((l): l is channel.Key => typeof l === "number");
+    const names = lookups.filter((l): l is channel.Name => typeof l === "string");
     const bounds = new TimeRange(timeRange);
-    if (variant === "keys")
-      return await this.deleter.delete({ keys: normalized, bounds });
-    return await this.deleter.delete({ names: normalized, bounds });
+    return await this.deleter.delete({ keys, names, bounds });
   }
 }

@@ -54,9 +54,9 @@ func ProgressKey(key task.Key) status.Key { return streamKeyPrefix + key.String(
 
 func validateStreamConfig(c StreamConfig) error {
 	v := validate.New("sift.stream_config")
-	v.NotEmptyString("device", c.Device)
-	v.NotEmptyString("asset", c.Asset)
-	v.NotEmptySlice("channels", c.Channels)
+	v.Ternary("device", c.Device == "", "the task has no device")
+	v.Ternary("asset", c.Asset == "", "the task has no asset")
+	v.Ternary("channels", len(c.Channels) == 0, "the task sends no channels")
 	return v.Error()
 }
 
@@ -80,6 +80,7 @@ func newStreamTask(
 	st.Runner, err = driver.NewRunner(driver.RunnerConfig{
 		DB:              factoryCfg.DB,
 		Status:          factoryCfg.Status,
+		Channel:         factoryCfg.Channel,
 		Instrumentation: factoryCfg.Instrumentation,
 		Task:            t,
 		Open:            st.open,
@@ -250,7 +251,7 @@ type progress struct {
 	// sent is the time before which Sift has every sample of the task.
 	sent telem.TimeStamp
 	// samples counts the values Sift confirmed since the task started.
-	samples int64
+	samples uint64
 }
 
 // from returns the saved positions of the task, and the channels that are behind them.

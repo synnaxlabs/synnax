@@ -1,0 +1,84 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/x/spatial"
+
+@go output "x/go/scale"
+@ts output "x/ts/src/spatial/scale"
+
+Breakpoint struct {
+    pre_scaled float64 {
+        @doc value "is the raw value at the breakpoint."
+    }
+    scaled     float64 {
+        @doc value "is the engineering-unit value at the breakpoint."
+    }
+
+    @doc value  "is one point of a table scale."
+    @go marshal
+}
+
+Type enum {
+    linear     = "linear"
+    mapped     = "map"
+    table      = "table"
+    polynomial = "polynomial"
+
+    @doc value "selects the variant of a scale."
+}
+
+Scale union on type Type {
+    linear {
+        slope  float64 = 1 {
+            @doc value "is the multiplier applied to the raw value."
+        }
+        offset float64 = 0 {
+            @doc value "is the offset added after scaling."
+        }
+
+        @doc value "maps raw values to engineering units with a slope and offset."
+    }
+    map {
+        pre_scaled spatial.ClosedBounds = { lower = 0, upper = 1 } {
+            @doc value "is the raw input range. It must not be empty."
+        }
+        scaled     spatial.Endpoints = { lower = 0, upper = 1 } {
+            @doc value """
+                is the scaled output range. Its lower may be above its upper, which maps
+                the raw range onto the scaled range inverted.
+            """
+        }
+
+        @doc value "maps a raw range linearly onto a scaled range."
+    }
+    table {
+        breakpoints Breakpoint[] {
+            @doc value "are the breakpoints, in increasing order of raw value."
+        }
+
+        @doc value """
+            maps raw values to engineering units by linear interpolation between the
+            breakpoints, and clips raw values outside the table to its first or last
+            scaled value.
+        """
+    }
+    polynomial {
+        coeffs float64[] {
+            @doc value """
+                are the coefficients from the constant term up, so that index i holds
+                the coefficient of x^i.
+            """
+        }
+
+        @doc value "maps raw values to engineering units with a polynomial."
+    }
+
+    @doc value  "transforms raw hardware values to engineering units."
+    @go marshal
+}

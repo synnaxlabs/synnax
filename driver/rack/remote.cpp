@@ -125,7 +125,7 @@ x::errors::Error Config::enroll() {
 }
 
 std::pair<Config, x::errors::Error>
-Config::login(x::args::Parser &args, const synnax::Config &conn) {
+Config::log_in(x::args::Parser &args, const synnax::Config &conn) {
     Config cfg;
     if (auto err = cfg.load_persisted_state(args)) return {cfg, err};
     const auto &saved = cfg.connection;

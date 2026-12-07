@@ -68,7 +68,7 @@ export const TableScaleForm = ({ path }: TableScaleFormProps): ReactElement => {
     [],
     `${stateKey}.colOptions`,
   );
-  const [fileName, setFileName] = state.usePersisted<string>("", `${stateKey}.path`);
+  const [filename, setFilename] = state.usePersisted<string>("", `${stateKey}.path`);
   // The parsed table persists beside the form state, so a column change after a
   // remount recomputes the values without re-reading the file.
   const [table, setTable] = state.usePersisted<Record<string, unknown[]>>(
@@ -108,7 +108,7 @@ export const TableScaleForm = ({ path }: TableScaleFormProps): ReactElement => {
   };
 
   const handleFileChange = (value: z.infer<typeof tableSchema>, name: string) => {
-    setFileName(name);
+    setFilename(name);
     setTable(value);
     const keys = Object.keys(value).filter(
       (key) =>
@@ -154,7 +154,7 @@ export const TableScaleForm = ({ path }: TableScaleFormProps): ReactElement => {
         <>
           <Input.Item label="Table CSV" padHelpText>
             <FS.InputFile<typeof tableSchema>
-              value={fileName}
+              value={filename}
               onChange={handleFileChange}
               title="Select a table CSV"
               extension="csv"

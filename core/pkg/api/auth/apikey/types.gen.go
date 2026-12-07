@@ -28,12 +28,15 @@ type APIKey struct {
 	Name string `json:"name" msgpack:"name"`
 	// Created is when the key was created.
 	Created telem.TimeStamp `json:"created" msgpack:"created"`
+	// Expires is when the key stops logging in. TimeStamp max means never.
+	Expires telem.TimeStamp `json:"expires" msgpack:"expires"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (a APIKey) Validate() error {
 	v := validate.New("APIKey")
+	v.NotEmptyString("name", a.Name)
 	v.Exec(func() error { return validate.PathedError(a.Subject.Validate(), "subject") })
 	return v.Error()
 }

@@ -64,6 +64,16 @@ describe("Channel", () => {
       const result = Channel.createNextDI(channels, { copy: "1" });
       expect(result).toMatchObject({ port: 1, line: 1 });
     });
+
+    it("should give a DI channel the lowest free line of its own device", () => {
+      const channels: NI.Task.DIChannel[] = [
+        { ...NI.Task.createDIChannel(), key: "1", device: "a", port: 0, line: 0 },
+        { ...NI.Task.createDIChannel(), key: "2", device: "a", port: 0, line: 1 },
+        { ...NI.Task.createDIChannel(), key: "3", device: "b", port: 0, line: 0 },
+      ];
+      const result = Channel.createNextDI(channels, { device: "b" });
+      expect(result).toMatchObject({ device: "b", port: 0, line: 1 });
+    });
   });
 
   describe("Channel.createNextDO", () => {
@@ -92,6 +102,16 @@ describe("Channel", () => {
       expect(result.key).not.toBe("1");
       expect(result.key).not.toBe("2");
       expect(result.key.length).toBeGreaterThan(0);
+    });
+
+    it("should give a DO channel the lowest free line of its own device", () => {
+      const channels: NI.Task.DOChannel[] = [
+        { ...NI.Task.createDOChannel(), key: "1", device: "a", port: 0, line: 0 },
+        { ...NI.Task.createDOChannel(), key: "2", device: "b", port: 0, line: 0 },
+        { ...NI.Task.createDOChannel(), key: "3", device: "b", port: 0, line: 1 },
+      ];
+      const result = Channel.createNextDO(channels, { device: "a" });
+      expect(result).toMatchObject({ device: "a", port: 0, line: 1 });
     });
   });
 
@@ -126,14 +146,19 @@ describe("Channel", () => {
     });
 
     it("should give a new voltage channel a range of ±10 V", () => {
-      expect(Channel.createNextAI([])).toMatchObject({ minVal: -10, maxVal: 10 });
+      expect(Channel.createNextAI([])).toMatchObject({
+        range: { lower: -10, upper: 10 },
+      });
     });
 
     it("should give a copy on another device that device's range", () => {
-      const source = { ...aiChannel("1", 0), device: "a", minVal: -60, maxVal: 60 };
+      const source = {
+        ...aiChannel("1", 0),
+        device: "a",
+        range: { lower: -60, upper: 60 },
+      };
       expect(Channel.createNextAI([source], { device: "b" })).toMatchObject({
-        minVal: -10,
-        maxVal: 10,
+        range: { lower: -10, upper: 10 },
       });
     });
 
@@ -148,13 +173,11 @@ describe("Channel", () => {
       const source = {
         ...aiChannel("1", 0),
         device: "a",
-        minVal: 0,
-        maxVal: 30,
+        range: { lower: 0, upper: 30 },
         customScale,
       };
       expect(Channel.createNextAI([source], { device: "b" })).toMatchObject({
-        minVal: 0,
-        maxVal: 30,
+        range: { lower: 0, upper: 30 },
       });
     });
 
@@ -162,18 +185,18 @@ describe("Channel", () => {
       const source = {
         ...aiChannel("1", 0, "ai_current"),
         device: "a",
-        minVal: -0.02,
-        maxVal: 0.02,
+        range: { lower: -0.02, upper: 0.02 },
       };
       expect(Channel.createNextAI([source], { device: "b" })).toMatchObject({
-        minVal: -0.02,
-        maxVal: 0.02,
+        range: { lower: -0.02, upper: 0.02 },
       });
     });
 
     it("should keep the range of the copied channel", () => {
-      const source = { ...aiChannel("1", 0), minVal: -1, maxVal: 1 };
-      expect(Channel.createNextAI([source])).toMatchObject({ minVal: -1, maxVal: 1 });
+      const source = { ...aiChannel("1", 0), range: { lower: -1, upper: 1 } };
+      expect(Channel.createNextAI([source])).toMatchObject({
+        range: { lower: -1, upper: 1 },
+      });
     });
 
     it("should copy the last channel when no channel to copy is given", () => {
@@ -247,6 +270,16 @@ describe("Channel", () => {
       expect(result.port).toBe(2);
       expect(result.key).toBeDefined();
       expect(result).toMatchObject({ cmdChannel: 0, stateChannel: 0 });
+    });
+
+    it("should give a channel the lowest free port of its own device", () => {
+      const channels: NI.Task.AOChannel[] = [
+        { ...NI.Task.createAOChannel(), key: "1", device: "a", port: 0 },
+        { ...NI.Task.createAOChannel(), key: "2", device: "a", port: 1 },
+        { ...NI.Task.createAOChannel(), key: "3", device: "b", port: 0 },
+      ];
+      const result = Channel.createNextAO(channels, { device: "b" });
+      expect(result).toMatchObject({ device: "b", port: 1 });
     });
 
     it("should copy a commanded channel without its Synnax channels", () => {

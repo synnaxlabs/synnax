@@ -20,31 +20,31 @@ test("caseconv string conversion", async ({ bench }) => {
 
   await bench.compare(
     bench("snakeToCamel - no conversion needed", () => {
-      caseconv.snakeToCamel("alreadyCamelCase");
+      caseconv.snakeToCamelKey("alreadyCamelCase");
     }),
 
     bench("camelToSnake - no conversion needed", () => {
-      caseconv.camelToSnake("already_snake_case");
+      caseconv.camelToSnakeKey("already_snake_case");
     }),
 
     bench("snakeToCamel - short string", () => {
-      caseconv.snakeToCamel("channel_key_name");
+      caseconv.snakeToCamelKey("channel_key_name");
     }),
 
     bench("camelToSnake - short string", () => {
-      caseconv.camelToSnake("channelKeyName");
+      caseconv.camelToSnakeKey("channelKeyName");
     }),
 
     bench("snakeToCamel - long string (20 segments)", () => {
-      caseconv.snakeToCamel(longSnake);
+      caseconv.snakeToCamelKey(longSnake);
     }),
 
     bench("camelToSnake - long string (20 segments)", () => {
-      caseconv.camelToSnake(longCamel);
+      caseconv.camelToSnakeKey(longCamel);
     }),
 
     bench("snakeToCamel - OPC UA NodeId", () => {
-      caseconv.snakeToCamel("ns=2;s=Temperature.Sensor.Value");
+      caseconv.snakeToCamelKey("ns=2;s=Temperature.Sensor.Value");
     }),
 
     bench("toKebab - from camelCase", () => {

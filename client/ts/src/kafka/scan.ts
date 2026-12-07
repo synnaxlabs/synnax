@@ -62,6 +62,11 @@ export const sampleArgsZ = z.object({
   topics: z.array(z.string()),
   /** count is the most records to read from each topic. Defaults to 100. */
   count: z.number().optional(),
+  /**
+   * newest is true to read only the newest records of each partition, and to list the
+   * records of each topic newest first.
+   */
+  newest: z.boolean().optional(),
 });
 
 export interface SampleArgs extends z.input<typeof sampleArgsZ> {}
@@ -84,6 +89,8 @@ export const sampledRecordZ = z.object({
    * json or text, and hex digits otherwise.
    */
   payload: z.string(),
+  /** truncated is true when the Core cut the record value at the sample limit. */
+  truncated: z.boolean().default(false),
 });
 
 export interface SampledRecord extends z.infer<typeof sampledRecordZ> {}
@@ -91,6 +98,10 @@ export interface SampledRecord extends z.infer<typeof sampledRecordZ> {}
 /** The records that a sample read from one topic, and the shapes of their values. */
 export const sampledTopicZ = z.object({
   topic: z.string(),
+  /**
+   * records are the records read, sorted by partition and offset, or newest first when
+   * the sample reads the newest records.
+   */
   records: z.array(sampledRecordZ),
   /** shapes group the records read by the set of fields that their values hold. */
   shapes: z.array(json.shapeZ),
@@ -99,6 +110,8 @@ export const sampledTopicZ = z.object({
    * asked for. Empty when it read them.
    */
   error: z.string(),
+  /** missing is true when the topic does not exist. */
+  missing: z.boolean(),
 });
 
 export interface SampledTopic extends z.infer<typeof sampledTopicZ> {}
@@ -108,9 +121,10 @@ export const sampleResultZ = z.object({
   /** topics are the samples, in the order of the topics of the arguments. */
   topics: z.array(sampledTopicZ),
   /**
-   * truncated is true when the answer leaves out records that the sample read, or when
-   * the sample stopped at 16 MiB of record keys, values, and headers. The shapes come
-   * from every record that the sample holds.
+   * truncated is true when the answer leaves out records to fit in 1 MiB of JSON, or
+   * when the sample left out records past 16 MiB of record keys, values, and headers.
+   * A newest sample also sets it when a partition holds records older than the ones it
+   * reads. The shapes come from every record that the sample holds.
    */
   truncated: z.boolean(),
 });

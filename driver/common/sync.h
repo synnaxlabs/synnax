@@ -26,12 +26,27 @@
 #include "client/cpp/rack/key.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.h"
+#include "x/cpp/patch/types.gen.h"
 #include "x/cpp/telem/telem.h"
 
 namespace driver::common {
 /// @brief how long a resource's status must stay unchanged before a scan on another
 /// rack takes the resource over.
 const auto TAKEOVER_THRESHOLD = x::telem::SECOND * 30;
+
+/// @brief returns a set of each field that differs between the JSON objects stored and
+/// merged. A field that merged lacks gets a null value.
+inline std::vector<x::patch::Set>
+diff_sets(const x::json::json &stored, const x::json::json &merged) {
+    std::vector<x::patch::Set> sets;
+    for (const auto &field: merged.items())
+        if (!stored.contains(field.key()) || stored.at(field.key()) != field.value())
+            sets.push_back({.path = {field.key()}, .value = field.value()});
+    for (const auto &field: stored.items())
+        if (!merged.contains(field.key())) sets.push_back({.path = {field.key()}});
+    return sets;
+}
 
 /// @brief stores the resources of one type and tells them apart. One implementation
 /// exists per resource type, such as the NI device or the NI chassis.
@@ -59,9 +74,9 @@ struct Store {
     /// @brief creates the resources, and sets the key of each one.
     virtual x::errors::Error create(std::vector<D> &resources) = 0;
 
-    /// @brief writes the identity group of the resource, and keeps the configuration
-    /// group as stored.
-    virtual x::errors::Error update_identity(const D &resource) = 0;
+    /// @brief writes the identity fields of merged that differ from stored, and keeps
+    /// the configuration group as stored.
+    virtual x::errors::Error update_identity(const D &stored, const D &merged) = 0;
 
     /// @brief writes the status of each resource. It sets the owner and the details of
     /// each status from the resource and the status variant.
@@ -72,6 +87,8 @@ struct Store {
 /// finds on a rack. It creates new hardware with both field groups, writes only the
 /// identity group after that, takes hardware over from a rack that has gone silent,
 /// and marks hardware that a scan no longer finds as disconnected. It never deletes.
+/// When the status details of D have a `connected` field, Sync sets it: true for
+/// hardware that the latest scan found, false otherwise.
 /// Sync is safe for concurrent use. Calls to sync run one at a time, and signals do not
 /// wait for the store calls of a scan.
 template<typename D>
@@ -88,6 +105,9 @@ class Sync {
     /// @brief the epoch of the last set or delete signal for each match key, so that
     /// a scan keeps a change that a signal made while the scan called the store.
     std::unordered_map<std::string, std::uint64_t> versions;
+    /// @brief the epoch of the delete signal for each deleted key, as a scan can find
+    /// hardware under the key of a resource that Sync does not track.
+    std::unordered_map<decltype(D::key), std::uint64_t> deleted;
     /// @brief counts every set and delete signal.
     std::uint64_t epoch = 0;
     /// @brief the last status time that another rack reported for each match key, and
@@ -119,8 +139,15 @@ class Sync {
         return now - it->second.second >= this->takeover_threshold;
     }
 
+    static void set_connected(D &resource, const bool connected) {
+        if constexpr (requires { resource.status->details.connected; })
+            resource.status->details.connected = connected;
+    }
+
     /// @brief gives present the status that the scanner reported for found, or a
-    /// success when the scanner reported none.
+    /// success when the scanner reported none. It marks present connected even when
+    /// the scanner reported an error or not connected, as a scan that finds hardware
+    /// is the one source of `connected`.
     static void set_present(D &present, const D &found) {
         if (found.status.has_value())
             present.status = found.status;
@@ -132,18 +159,33 @@ class Sync {
         }
         present.status->name = present.name;
         present.status->time = x::telem::TimeStamp::now();
+        set_connected(present, true);
     }
 
-    /// @brief marks resource as disconnected, and keeps the time it was last seen.
+    /// @brief marks resource as disconnected, and keeps the time it was last seen. A
+    /// resource with no status gets the current time, as the Core refuses a zero time.
     static void set_missing(D &resource) {
-        if (!resource.status.has_value()) {
-            resource.status.emplace();
-            resource.status->time = x::telem::TimeStamp(0);
-        }
+        if (!resource.status.has_value()) resource.status.emplace();
         resource.status->name = resource.name;
         resource.status->variant = synnax::status::VARIANT_WARNING;
         resource.status->message = "Device disconnected";
         resource.status->description = "";
+        set_connected(resource, false);
+    }
+
+    /// @brief returns whether a signal after start dropped the resource with the match
+    /// key or the key, as a delete or a move to another rack does. Requires mu.
+    [[nodiscard]] bool dropped(
+        const std::string &match,
+        const decltype(D::key) &key,
+        const std::uint64_t start
+    ) {
+        if (const auto it = this->deleted.find(key);
+            it != this->deleted.end() && it->second > start)
+            return true;
+        const auto it = this->versions.find(match);
+        return it != this->versions.end() && it->second > start &&
+               !this->tracked.contains(match);
     }
 
     /// @brief stores the result of a scan. When a signal changed the resource while
@@ -159,6 +201,34 @@ class Sync {
         auto merged = this->store->merge_identity(it->second, res.resource);
         merged.status = std::move(res.resource.status);
         it->second = std::move(merged);
+    }
+
+    /// @brief tracks the resources that the Core holds on the rack, except those that a
+    /// signal changed while it read them. Requires scan_mu.
+    x::errors::Error track_held() {
+        std::uint64_t start = 0;
+        {
+            std::lock_guard lock(this->mu);
+            start = this->epoch;
+        }
+        auto [held, err] = this->store->retrieve(this->rack);
+        if (err) return err;
+        std::lock_guard lock(this->mu);
+        const auto signaled = [&](const std::string &match) {
+            const auto it = this->versions.find(match);
+            return it != this->versions.end() && it->second > start;
+        };
+        // The Core can lose or gain a row without a signal, such as on a restart.
+        std::unordered_set<std::string> stored;
+        for (auto &res: held) {
+            auto match = this->store->match_key(res);
+            stored.insert(match);
+            if (!signaled(match)) this->tracked[match] = std::move(res);
+        }
+        std::erase_if(this->tracked, [&](const auto &entry) {
+            return !stored.contains(entry.first) && !signaled(entry.first);
+        });
+        return x::errors::NIL;
     }
 
 public:
@@ -178,9 +248,14 @@ public:
     /// those that a signal changed while it read them.
     /// @param found the hardware that the scan found, with both field groups set to
     /// what a new resource holds, and the status the scanner reports, if any.
+    /// @param since the signals() of the scan before it read the Core. Sync skips a
+    /// resource that a signal dropped after it. Defaults to the start of the call.
     /// @returns the error of the rack retrieve, which ends the scan before it changes
     /// any resource. Otherwise, the first error, after it tries every resource.
-    x::errors::Error sync(std::vector<D> found) {
+    x::errors::Error sync(
+        std::vector<D> found,
+        const std::optional<std::uint64_t> since = std::nullopt
+    ) {
         std::lock_guard scan_lock(this->scan_mu);
         x::errors::Error first_err;
         const auto keep = [&](const x::errors::Error &err) {
@@ -189,34 +264,20 @@ public:
         std::uint64_t start = 0;
         {
             std::lock_guard lock(this->mu);
-            start = this->epoch;
+            start = since.value_or(this->epoch);
         }
-        auto [held, held_err] = this->store->retrieve(this->rack);
-        if (held_err) return held_err;
+        if (const auto err = this->track_held()) return err;
         std::vector<Result> results;
         std::vector<std::optional<D>> snapshot;
         {
             std::lock_guard lock(this->mu);
-            const auto signaled = [&](const std::string &match) {
-                const auto it = this->versions.find(match);
-                return it != this->versions.end() && it->second > start;
-            };
-            // The Core can lose or gain a row without a signal, such as on a restart.
-            std::unordered_set<std::string> stored;
-            for (auto &res: held) {
-                auto match = this->store->match_key(res);
-                stored.insert(match);
-                if (!signaled(match)) this->tracked[match] = std::move(res);
-            }
-            std::erase_if(this->tracked, [&](const auto &entry) {
-                return !stored.contains(entry.first) && !signaled(entry.first);
-            });
             // The last report wins, as hardware that moves can show up in two places
             // for one scan.
             std::unordered_set<std::string> seen;
             for (auto &res: std::views::reverse(found)) {
                 auto match = this->store->match_key(res);
-                if (!seen.insert(match).second) continue;
+                if (!seen.insert(match).second || this->dropped(match, res.key, start))
+                    continue;
                 const auto it = this->tracked.find(match);
                 snapshot.push_back(
                     it == this->tracked.end() ? std::nullopt : std::optional(it->second)
@@ -252,7 +313,11 @@ public:
             if (!this->can_take_over(res.match, *stored)) continue;
             auto merged = this->store->merge_identity(*stored, res.resource);
             if (merged.to_json() != stored->to_json()) {
-                if (const auto err = this->store->update_identity(merged)) {
+                if (const auto err = this->store->update_identity(*stored, merged)) {
+                    {
+                        std::lock_guard lock(this->mu);
+                        if (this->dropped(res.match, stored->key, start)) continue;
+                    }
                     LOG(WARNING) << this->log_prefix << "failed to update "
                                  << merged.name << ": " << err;
                     keep(err);
@@ -264,6 +329,12 @@ public:
             set_present(merged, res.resource);
             res.resource = std::move(merged);
             updated.push_back(std::move(res));
+        }
+        {
+            std::lock_guard lock(this->mu);
+            std::erase_if(to_create, [&](const Result &res) {
+                return this->dropped(res.match, res.resource.key, start);
+            });
         }
         if (!to_create.empty()) {
             std::vector<D> created;
@@ -283,14 +354,20 @@ public:
         {
             std::lock_guard lock(this->mu);
             std::unordered_set<std::string> present;
-            for (auto &res: updated) {
-                present.insert(res.match);
-                this->apply(res);
-            }
-            for (auto &res: to_create) {
-                present.insert(res.match);
-                this->apply(res);
-            }
+            std::vector<decltype(D::key)> present_keys;
+            for (auto *results: {&updated, &to_create})
+                for (auto &res: *results) {
+                    present.insert(res.match);
+                    present_keys.push_back(res.resource.key);
+                    this->apply(res);
+                }
+            // A scan can find a stored resource under a new match key. The entry under
+            // the old match key then holds the same resource, so it drops.
+            std::erase_if(this->tracked, [&](const auto &entry) {
+                return !present.contains(entry.first) &&
+                       std::ranges::find(present_keys, entry.second.key) !=
+                           present_keys.end();
+            });
             statuses.reserve(this->tracked.size());
             for (auto &[match, res]: this->tracked) {
                 if (!present.contains(match)) set_missing(res);
@@ -299,6 +376,20 @@ public:
         }
         if (!statuses.empty()) keep(this->store->set_statuses(statuses));
         return first_err;
+    }
+
+    /// @brief tracks the resources that the Core holds on the rack, so that get sees
+    /// them before the first sync.
+    /// @returns the error of the rack retrieve.
+    x::errors::Error load() {
+        std::lock_guard scan_lock(this->scan_mu);
+        return this->track_held();
+    }
+
+    /// @brief returns the count of set and delete signals so far.
+    [[nodiscard]] std::uint64_t signals() {
+        std::lock_guard lock(this->mu);
+        return this->epoch;
     }
 
     /// @brief returns the tracked resource with the match key.
@@ -330,9 +421,12 @@ public:
     template<typename Key>
     void on_delete(const Key &key) {
         std::lock_guard lock(this->mu);
+        this->deleted[key] = ++this->epoch;
         for (auto it = this->tracked.begin(); it != this->tracked.end(); ++it) {
             if (it->second.key != key) continue;
-            this->versions[it->first] = ++this->epoch;
+            this->versions[it->first] = this->epoch;
+            // A scan can find a created resource under a match key from its key.
+            this->versions[this->store->match_key(it->second)] = this->epoch;
             this->tracked.erase(it);
             return;
         }

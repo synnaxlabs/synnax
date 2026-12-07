@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v7 holds the frozen version 7 format of a schematic. Migrations read it to
+// upgrade stored and imported schematics.
 package v7
 
 import (
@@ -120,7 +122,7 @@ func migrateEdge(e legacy.Edge) (Edge, msgpack.EncodedJSON, error) {
 	return out, lifted, nil
 }
 
-// stumpLength mirrors STUMP_LENGTH in the pluto segmented connector: the fixed length
+// stumpLength mirrors STUMP_LENGTH in the Pluto segmented connector: the fixed length
 // of the auto-generated stub that leaves each handle.
 const stumpLength = 10.0
 

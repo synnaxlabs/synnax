@@ -20,6 +20,7 @@ import (
 	"math"
 	"sort"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/graph"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
@@ -361,7 +362,7 @@ func (s NodeSpec) Config(values ...any) node.Config {
 		binds = append(binds, func(state *node.ProgramState) { vb.bind(state, key) })
 	}
 	irNode := ir.Node{Key: "n", Type: s.Type, Inputs: params, Outputs: s.Outputs}
-	state := node.New(ir.IR{Nodes: append(nodes, irNode)})
+	state := lo.Must(node.New(ir.IR{Nodes: append(nodes, irNode)}))
 	for _, bind := range binds {
 		bind(state)
 	}
@@ -386,7 +387,7 @@ func GraphConfig(
 	if !diagnostics.Ok() {
 		panic("graph analysis failed: " + diagnostics.String())
 	}
-	state := node.New(analyzed)
+	state := lo.Must(node.New(analyzed))
 	return node.Config{Node: analyzed.Nodes.Get("n"), State: state.Node("n")}
 }
 

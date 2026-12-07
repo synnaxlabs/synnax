@@ -85,21 +85,3 @@ describe("buildQueryString", () => {
     expect(url.buildQueryString({})).toEqual("?");
   });
 });
-
-describe("base64", () => {
-  test("encodeBase64 - produces unpadded url-safe output", () => {
-    const encoded = url.encodeBase64(JSON.stringify({ is_block: true }));
-    expect(encoded).not.toMatch(/[+/=]/);
-  });
-
-  test("encodeBase64 / decodeBase64 - round trips", () => {
-    const value = JSON.stringify({ is_block: true, name: "valve ⚡" });
-    expect(url.decodeBase64(url.encodeBase64(value))).toEqual(value);
-  });
-
-  test("encodeBase64 - stable through URI canonicalization", () => {
-    const encoded = url.encodeBase64(JSON.stringify({ is_block: true }));
-    const uri = `arc://block/test#${encoded}`;
-    expect(new globalThis.URL(uri).toString()).toEqual(uri);
-  });
-});

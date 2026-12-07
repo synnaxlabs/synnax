@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { useSyncedRef, useUniqueKey } from "@synnaxlabs/lyra/hooks";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { xy } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useRef } from "react";
 
@@ -17,15 +17,10 @@ import { useViewport } from "@/lineplot/Frame";
 import { measure } from "@/lineplot/measure/aether";
 import type { Viewport } from "@/viewport";
 
-const MEASURE_TRIGGERS: Triggers.ModeConfig<measure.Mode> = {
-  defaultMode: "one",
-  modes: {
-    one: [["1"]],
-    two: [["2"]],
-  },
-};
-
-const REDUCED_MEASURE_TRIGGERS = Triggers.flattenConfig(MEASURE_TRIGGERS);
+/** Picks the first point of the measure. */
+export const FIRST_POINT_COMMAND = "lineplot_measure_first_point";
+/** Picks the second point of the measure. */
+export const SECOND_POINT_COMMAND = "lineplot_measure_second_point";
 
 export interface MeasureProps extends Aether.ComponentProps {
   mode?: measure.Mode;
@@ -33,9 +28,6 @@ export interface MeasureProps extends Aether.ComponentProps {
   /** True when x is a span from a zero, shown as T+ time. */
   relative?: boolean;
 }
-
-const determineMode = (triggers: Triggers.Trigger[]): measure.Mode =>
-  Triggers.determineMode<measure.Mode>(MEASURE_TRIGGERS, triggers, { loose: true });
 
 export const Measure = ({
   aetherKey,
@@ -55,15 +47,6 @@ export const Measure = ({
 
   const ref = useRef<HTMLSpanElement>(null);
 
-  Triggers.use({
-    triggers: REDUCED_MEASURE_TRIGGERS,
-    loose: true,
-    callback: (e: Triggers.UseEvent) => {
-      const measureMode = determineMode(e.triggers);
-      if (measureMode === "one" || measureMode === "two") onModeChange?.(measureMode);
-    },
-  });
-
   const measureModeRef = useSyncedRef(mode);
   const hasSecondRef = useSyncedRef(state.two != null);
   const hasFirstRef = useSyncedRef(state.one != null);
@@ -77,8 +60,7 @@ export const Measure = ({
       const moveToTwo = isOne && !hasSecondRef.current;
       const moveToOne = isTwo && !hasFirstRef.current;
       if (moveToTwo || moveToOne)
-        // Add a small delay to allow the aether state to propagate. This ensures
-        // that we don't accidentally clear the new point state we just set.
+        // Wait for the Aether state to propagate, or the change clears the new point.
         setTimeout(() => onModeChange?.(moveToTwo ? "two" : "one"), 10);
     }
   };
@@ -104,5 +86,21 @@ export const Measure = ({
     };
   }, [handleMove, handleLeave]);
 
-  return <span ref={ref} />;
+  return (
+    <>
+      <span ref={ref} />
+      {onModeChange != null && (
+        <>
+          <Shortcut.Handler
+            command={FIRST_POINT_COMMAND}
+            onRun={() => onModeChange("one")}
+          />
+          <Shortcut.Handler
+            command={SECOND_POINT_COMMAND}
+            onRun={() => onModeChange("two")}
+          />
+        </>
+      )}
+    </>
+  );
 };

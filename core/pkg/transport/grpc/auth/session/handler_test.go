@@ -18,10 +18,8 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
-	"github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/auth/session"
 	svcauth "github.com/synnaxlabs/synnax/pkg/service/auth"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	grpcauth "github.com/synnaxlabs/synnax/pkg/transport/grpc/auth"
 	grpcsession "github.com/synnaxlabs/synnax/pkg/transport/grpc/auth/session"
 	"github.com/synnaxlabs/x/telem"
@@ -31,29 +29,11 @@ import (
 )
 
 type (
-	loginServer = grpc.UnaryServer[
-		session.LoginRequest,
-		*grpcauth.LoginRequest,
-		session.LoginResponse,
-		*grpcauth.LoginResponse,
-	]
 	createServer = grpc.UnaryServer[
 		session.CreateRequest,
 		*grpcauth.SessionCreateRequest,
 		session.CreateResponse,
 		*grpcauth.SessionCreateResponse,
-	]
-	renewServer = grpc.UnaryServer[
-		struct{},
-		*emptypb.Empty,
-		session.RenewResponse,
-		*grpcauth.SessionRenewResponse,
-	]
-	retrieveServer = grpc.UnaryServer[
-		session.RetrieveRequest,
-		*grpcauth.SessionRetrieveRequest,
-		session.RetrieveResponse,
-		*grpcauth.SessionRetrieveResponse,
 	]
 	deleteServer = grpc.UnaryServer[
 		session.DeleteRequest,
@@ -94,13 +74,7 @@ var _ = Describe("Session", func() {
 		api.NewErrorCodec(),
 	).(grpc.CompoundBindableTransport)
 	Expect(ok).To(BeTrue())
-	login, ok := transport.AuthLogin.(*loginServer)
-	Expect(ok).To(BeTrue())
 	create, ok := transport.AuthSessionCreate.(*createServer)
-	Expect(ok).To(BeTrue())
-	renew, ok := transport.AuthSessionRenew.(*renewServer)
-	Expect(ok).To(BeTrue())
-	retrieve, ok := transport.AuthSessionRetrieve.(*retrieveServer)
 	Expect(ok).To(BeTrue())
 	del, ok := transport.AuthSessionDelete.(*deleteServer)
 	Expect(ok).To(BeTrue())
@@ -108,47 +82,9 @@ var _ = Describe("Session", func() {
 	Describe("New", func() {
 		It("Should bind every session server onto the API transport", func() {
 			Expect(bindable).To(HaveExactElements(
-				BeIdenticalTo(login),
 				BeIdenticalTo(create),
-				BeIdenticalTo(renew),
-				BeIdenticalTo(retrieve),
 				BeIdenticalTo(del),
 			))
-		})
-	})
-
-	Describe("LoginRequest", func() {
-		It("Should translate the credentials", func(ctx SpecContext) {
-			Expect(MustSucceed(login.RequestTranslator.Backward(
-				ctx,
-				&grpcauth.LoginRequest{Username: "bob", Password: "p"},
-			))).To(Equal(session.LoginRequest{Username: "bob", Password: "p"}))
-		})
-	})
-
-	Describe("LoginResponse", func() {
-		It("Should translate the token, user, and cluster info", func(
-			ctx SpecContext,
-		) {
-			pb := MustSucceed(login.ResponseTranslator.Forward(
-				ctx,
-				session.LoginResponse{
-					Token: "tk",
-					User:  bob,
-					ClusterInfo: auth.ClusterInfo{
-						ClusterKey:  "cluster",
-						NodeVersion: "0.1.0",
-						NodeKey:     1,
-						NodeTime:    telem.TimeStamp(7),
-					},
-				},
-			))
-			Expect(pb.Token).To(Equal("tk"))
-			Expect(pb.User.Key).To(Equal(bob.Key.String()))
-			Expect(pb.ClusterInfo.ClusterKey).To(Equal("cluster"))
-			Expect(pb.ClusterInfo.NodeVersion).To(Equal("0.1.0"))
-			Expect(pb.ClusterInfo.NodeKey).To(Equal(uint32(1)))
-			Expect(pb.ClusterInfo.NodeTime).To(Equal(int64(7)))
 		})
 	})
 
@@ -239,53 +175,6 @@ var _ = Describe("Session", func() {
 				session.CreateResponse{Token: "tk", Session: opened},
 			))
 			Expect(pb.User).To(BeNil())
-		})
-	})
-
-	Describe("SessionRenewResponse", func() {
-		It("Should translate the session and user", func(ctx SpecContext) {
-			pb := MustSucceed(renew.ResponseTranslator.Forward(
-				ctx,
-				session.RenewResponse{Session: opened, User: &bob},
-			))
-			Expect(pb.Session).To(matchSession(opened))
-			Expect(pb.User.Key).To(Equal(bob.Key.String()))
-		})
-		It("Should translate a subject that is not a user", func(ctx SpecContext) {
-			pb := MustSucceed(renew.ResponseTranslator.Forward(
-				ctx,
-				session.RenewResponse{Session: opened},
-			))
-			Expect(pb.User).To(BeNil())
-		})
-	})
-
-	Describe("SessionRetrieveRequest", func() {
-		It("Should translate the subjects", func(ctx SpecContext) {
-			id := bob.ResourceID()
-			Expect(MustSucceed(retrieve.RequestTranslator.Backward(
-				ctx,
-				&grpcauth.SessionRetrieveRequest{Subjects: []*grpcauth.Subject{
-					{Type: string(id.Type), Key: id.Key},
-				}},
-			)).Subjects).To(Equal([]resource.ID{id}))
-		})
-		It("Should read a missing subject as the zero ID", func(ctx SpecContext) {
-			res := MustSucceed(retrieve.RequestTranslator.Backward(
-				ctx,
-				&grpcauth.SessionRetrieveRequest{Subjects: []*grpcauth.Subject{nil}},
-			))
-			Expect(res.Subjects).To(Equal([]resource.ID{{}}))
-		})
-	})
-
-	Describe("SessionRetrieveResponse", func() {
-		It("Should translate the sessions", func(ctx SpecContext) {
-			pb := MustSucceed(retrieve.ResponseTranslator.Forward(
-				ctx,
-				session.RetrieveResponse{Sessions: []svcauth.Session{opened}},
-			))
-			Expect(pb.Sessions).To(ConsistOf(matchSession(opened)))
 		})
 	})
 

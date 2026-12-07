@@ -24,7 +24,7 @@ export interface ChangeIdentifierMenuItemProps extends Pick<
 interface InternalProps extends Pick<ChangeIdentifierMenuItemProps, "handleError"> {
   icon: string;
   deviceKey: string;
-  identifier: string;
+  identifier?: string;
   save: (params: ChangeIdentifierParams) => Promise<boolean>;
 }
 

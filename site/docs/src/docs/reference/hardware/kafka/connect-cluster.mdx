@@ -15,12 +15,11 @@ import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
 
-The Kafka integration moves JSON records between an
-[Apache Kafka](https://kafka.apache.org/) cluster and Synnax channels. In Synnax, a
-Kafka cluster is a list of brokers with their TLS and authentication settings. The
-[read task](/reference/hardware/kafka/read-task) records the values in the records of a
-topic, and the [write task](/reference/hardware/kafka/write-task) sends the samples of
-channels to a topic as records.
+The Kafka integration moves records between an [Apache Kafka](https://kafka.apache.org/)
+cluster and Synnax channels. In Synnax, a Kafka cluster is a list of brokers with their
+TLS and authentication settings. The [read task](/reference/hardware/kafka/read-task)
+records the values in the records of a topic, and the
+[write task](/reference/hardware/kafka/write-task) sends commands to a topic as records.
 
 Kafka tasks run inside the Synnax Core, not in a Driver. The Core uses the rack "Node
 1", and it runs Kafka tasks wherever the Core runs, Docker included.
@@ -31,7 +30,8 @@ Kafka tasks run inside the Synnax Core, not in a Driver. The Core uses the rack 
 
 <Platforms integration="kafka" />
 
-- A Kafka cluster with JSON records, or a topic that a write task can send records to.
+- A Kafka cluster with JSON, text, or binary records, or a topic that a write task can
+  send records to.
 - A Core that can reach every broker on the network. Synnax Desktop runs one for you.
 - The advertised listeners of each broker give an address that the Core can reach. The
   Core reads the broker addresses from the cluster after it connects to the first one.
@@ -92,20 +92,25 @@ status shows the result.
 
 ```typescript
 import { kafka } from "@synnaxlabs/client";
+import { z } from "zod";
 
-const rack = await client.racks.retrieve({ name: "Node 1" });
-const cluster = await client.devices.create({
-  key: crypto.randomUUID(),
-  name: "Plant cluster",
-  rack: rack.key,
-  location: "broker-1:9092",
-  make: "kafka",
-  model: "cluster",
-  configured: true,
-  properties: kafka.propertiesZ.parse({ brokers: ["broker-1:9092"] }),
-});
+const rack = await client.racks.retrieve({ name: "Node 1 Embedded Driver" });
+const cluster = await client.devices.create(
+  {
+    key: crypto.randomUUID(),
+    name: "Plant cluster",
+    rack: rack.key,
+    location: "broker-1:9092",
+    make: "kafka",
+    model: "cluster",
+    configured: true,
+    properties: kafka.propertiesZ.parse({ brokers: ["broker-1:9092"] }),
+  },
+  { properties: kafka.propertiesZ, make: z.string(), model: z.string() },
+);
 ```
 
+The schemas convert the keys of `properties` to the snake case that the Core stores.
 TypeScript does not test the connection. The Core checks it within 5 seconds, and the
 device status shows the result.
 
@@ -158,7 +163,8 @@ kafka.ScramSha512SASL(username="synnax", password="secret")
 | CA certificate <small>`ca_certificate`</small> | Empty   | PEM text. Shows when **TLS** is on. Empty uses system roots. |
 | Mechanism <small>`sasl`</small>                | None    | See [authentication](#authentication).                       |
 
-TypeScript uses the same fields in camel case, such as `caCertificate`.
+In TypeScript, `kafka.propertiesZ` has the same fields in camel case, such as
+`caCertificate`. Pass it as the properties schema of the create.
 
 <Divider.Divider x />
 

@@ -140,13 +140,13 @@ if response in ("", "y", "yes"):
         server_certificate = None
         client_certificate = None
         if encrypted:
-            server_certificate = client.certificates.set(
+            server_certificate = client.certificates.create(
                 certificate.NewStored(
                     name=f"{DEVICE_NAME} server certificate",
                     pem=read_pem("server-certificate.der"),
                 )
             ).key
-            client_certificate = client.certificates.set(
+            client_certificate = client.certificates.create(
                 certificate.NewStored(
                     name=f"{DEVICE_NAME} client certificate",
                     pem=read_pem("client-certificate.der"),
@@ -164,7 +164,7 @@ if response in ("", "y", "yes"):
             client_certificate=client_certificate,
             username=TLS_AUTH_USERNAME if args.tls_auth else "",
             password=(
-                client.secrets.set(
+                client.secrets.create(
                     name=f"{DEVICE_NAME} password", value=TLS_AUTH_PASSWORD
                 ).key
                 if args.tls_auth

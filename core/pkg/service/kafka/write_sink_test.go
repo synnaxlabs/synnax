@@ -11,6 +11,7 @@ package kafka_test
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 	"uuid"
@@ -24,6 +25,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/errors"
@@ -53,7 +55,8 @@ var _ = Describe("Write task with targets", func() {
 		GinkgoHelper()
 		t := newTask(ctx, kafka.WriteTaskType, cfg)
 		dt := MustSucceed(f.ConfigureTask(ctx, t, "cmd-1"))
-		DeferCleanup(func() { Expect(dt.Stop(false)).To(Succeed()) })
+		DeferCleanup(func() { Expect(dt.Stop()).To(Succeed()) })
+		StartRun(dt.Run)
 		Expect(dt.Exec(ctx, task.Command{Task: t.Key, Type: "start", Key: "cmd-2"})).
 			To(Succeed())
 		stat := taskStatus(ctx, t)
@@ -85,14 +88,15 @@ var _ = Describe("Write task with targets", func() {
 	) {
 		GinkgoHelper()
 		w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  channel.Keys{key},
-			Start: start,
+			Keys:           channel.Keys{key},
+			Start:          start,
+			ControlSubject: testSubject,
 		}))
 		Expect(MustSucceed(w.Write(frame.NewUnary(key, s)))).To(BeTrue())
 		Expect(w.Close()).To(Succeed())
 	}
 
-	It("Should produce the document of each command with the time of its index",
+	It("Should produce the payload of each command with the time of its index",
 		func(ctx SpecContext) {
 			index, data := createIndexed(ctx, telem.Float64T)
 			dev := createDevice(ctx, clusterProperties())
@@ -109,7 +113,6 @@ var _ = Describe("Write task with targets", func() {
 				telem.NewSeriesV(1.5, 2.5),
 			)
 			recs := consume(ctx, topic, 2)
-			Expect(recs).To(HaveLen(2))
 			Expect(decode(recs[0])).To(Equal(map[string]any{"value": 1.5}))
 			Expect(decode(recs[1])).To(Equal(map[string]any{"value": 2.5}))
 			Expect(string(recs[0].Key)).To(Equal("pump"))
@@ -159,22 +162,47 @@ var _ = Describe("Write task with targets", func() {
 			To(Equal(map[string]any{"value": 4.0}))
 	})
 
-	It("Should refuse a task with no enabled target", func(ctx SpecContext) {
-		ch := createVirtual(ctx)
-		dev := createDevice(ctx, clusterProperties())
-		wt := writeTarget(uniqueTopic(), ic, setpoint, command(setpoint, 0, ch))
-		wt.Disabled = true
-		t := newTask(ctx, kafka.WriteTaskType, kafka.WriteConfig{
-			Device:  dev.Key,
-			Targets: []kafka.WriteTarget{wt},
-		})
-		Expect(f.ConfigureTask(ctx, t, "cmd-1")).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError(ContainSubstring("targets: the task has no enabled targets")),
-		))
-	})
+	DescribeTable("Should refuse a task with no enabled target",
+		func(ctx SpecContext, cfg func(context.Context, device.Key) any) {
+			dev := createDevice(ctx, clusterProperties())
+			t := newTask(ctx, kafka.WriteTaskType, cfg(ctx, dev.Key))
+			Expect(f.ConfigureTask(ctx, t, "cmd-1")).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(
+					"targets: the task has no enabled targets",
+				),
+			))
+		},
+		Entry("a config from before ICDs, which has channels and no targets",
+			func(ctx context.Context, dev device.Key) any {
+				return map[string]any{
+					"device":     dev,
+					"topic":      uniqueTopic(),
+					"record_key": "channel_name",
+					"channels": []any{map[string]any{
+						"key":     "c1",
+						"channel": createVirtual(ctx).Key(),
+					}},
+				}
+			},
+		),
+		Entry("a disabled target", func(ctx context.Context, dev device.Key) any {
+			ch := createVirtual(ctx)
+			wt := writeTarget(uniqueTopic(), ic, setpoint, command(setpoint, 0, ch))
+			wt.Disabled = true
+			return kafka.WriteConfig{Device: dev, Targets: []kafka.WriteTarget{wt}}
+		}),
+		Entry("no targets", func(_ context.Context, dev device.Key) any {
+			return kafka.WriteConfig{Device: dev, Targets: []kafka.WriteTarget{}}
+		}),
+	)
 
-	const nameRule = "must be 1 to 249 letters, digits, periods, underscores, or hyphens"
+	// named returns the text of the error for topic, a topic name that Kafka does not
+	// accept.
+	named := func(topic string) string {
+		return "topic " + strconv.Quote(topic) +
+			" must be 1 to 249 letters, digits, periods, underscores, or hyphens"
+	}
 
 	DescribeTable(
 		"Should refuse an enabled target whose topic Kafka does not accept",
@@ -190,16 +218,45 @@ var _ = Describe("Write task with targets", func() {
 			})
 			Expect(f.ConfigureTask(ctx, t, "cmd-1")).Error().To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError(ContainSubstring("targets.1.topic: "+problem)),
+				MatchError("targets.1.topic: "+problem),
 			))
 		},
-		Entry("no topic", "", "required"),
-		Entry("a space", "plant pumps", nameRule),
-		Entry("a character that Kafka forbids", "plant/pumps", nameRule),
-		Entry("a letter that is not ASCII", "plänt", nameRule),
-		Entry("250 characters", strings.Repeat("a", 250), nameRule),
-		Entry("one period", ".", `cannot be "." or ".."`),
-		Entry("two periods", "..", `cannot be "." or ".."`),
+		Entry("no topic", "", "the topic is empty"),
+		Entry("a space", "plant pumps", named("plant pumps")),
+		Entry("a character that Kafka forbids", "plant/pumps", named("plant/pumps")),
+		Entry("a letter that is not ASCII", "plänt", named("plänt")),
+		Entry(
+			"250 characters",
+			strings.Repeat("a", 250),
+			named(strings.Repeat("a", 250)),
+		),
+		Entry("one period", ".", `the topic cannot be "." or ".."`),
+		Entry("two periods", "..", `the topic cannot be "." or ".."`),
+	)
+
+	It(
+		"Should refuse an enabled target whose ICD does not exist",
+		func(ctx SpecContext) {
+			ch := createVirtual(ctx)
+			dev := createDevice(ctx, clusterProperties())
+			missing := icd.ICD{Key: uuid.New()}
+			t := newTask(ctx, kafka.WriteTaskType, kafka.WriteConfig{
+				Device: dev.Key,
+				Targets: []kafka.WriteTarget{
+					writeTarget(uniqueTopic(), ic, setpoint, command(setpoint, 0, ch)),
+					writeTarget(
+						uniqueTopic(),
+						missing,
+						setpoint,
+						command(setpoint, 0, ch),
+					),
+				},
+			})
+			Expect(f.ConfigureTask(ctx, t, "cmd-1")).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("icd: ICD %s does not exist", missing.Key)),
+			))
+		},
 	)
 
 	It("Should send to a 249-character topic with each kind of allowed character",

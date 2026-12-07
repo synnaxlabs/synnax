@@ -14,16 +14,46 @@ import { Description } from "@synnaxlabs/lyra/description";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Telem } from "@synnaxlabs/lyra/telem";
+import type { Text } from "@synnaxlabs/lyra/text";
 import type { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip as Base } from "@synnaxlabs/lyra/tooltip";
-import { primitive, strings, TimeSpan } from "@synnaxlabs/x";
-import { type ReactElement, type ReactNode, useEffect, useState } from "react";
+import { type destructor, primitive, strings, TimeSpan } from "@synnaxlabs/x";
+import {
+  createContext,
+  type ReactElement,
+  type ReactNode,
+  use,
+  useEffect,
+  useState,
+} from "react";
 
 import { Channel } from "@/channel";
 import { CSS } from "@/css";
 import type { Node } from "@/schematic/node";
 import { Synnax } from "@/synnax";
 import { LatestSample } from "@/vis/latestSample";
+
+/**
+ * Hides the hover tooltip of a schematic. The schematic gives it, and it returns a
+ * destructor that shows the tooltip again.
+ */
+export type Hide = () => destructor.Destructor;
+
+/** Gives the nodes of a schematic the {@link Hide} of its hover tooltip. */
+export const HideProvider = createContext<Hide | null>(null);
+HideProvider.displayName = "Tooltip.HideProvider";
+
+/**
+ * Hides the hover tooltip of the schematic around the caller while hidden is true, such
+ * as while a node shows a menu where the tooltip would cover it.
+ */
+export const useHidden = (hidden: boolean): void => {
+  const hide = use(HideProvider);
+  useEffect(() => {
+    if (!hidden || hide == null) return;
+    return hide();
+  }, [hidden, hide]);
+};
 
 export interface PanelProps {
   anchor: HTMLElement;
@@ -47,8 +77,6 @@ const SAMPLE_AGE_ORDER: Field[] = ["stateChannel", "channel", "commandChannel"];
 
 const FIELD_ROWS: { field: Field; label?: string }[] = [
   { field: "mode" },
-  { field: "normallyOpen" },
-  { field: "clickable" },
   { field: "onClickDelay" },
   { field: "stalenessTimeout", label: "Stale timeout" },
 ];
@@ -67,12 +95,19 @@ interface RowProps {
   value: ReactNode;
   labelColor?: Theming.Shade;
   valueClassName?: string;
+  valueVariant?: Text.Variant;
 }
 
-const Row = ({ label, value, labelColor, valueClassName }: RowProps): ReactElement => (
+const Row = ({
+  label,
+  value,
+  labelColor,
+  valueClassName,
+  valueVariant,
+}: RowProps): ReactElement => (
   <Description.Item>
     <Description.Label color={labelColor}>{label}</Description.Label>
-    <Description.Value variant="code" className={valueClassName}>
+    <Description.Value variant={valueVariant} className={valueClassName}>
       {value}
     </Description.Value>
   </Description.Item>
@@ -94,6 +129,7 @@ const SampleAge = ({ channel }: SampleAgeProps): ReactElement => {
     <Description.List level="small" justify="between" className={LIST_CLASS}>
       <Row
         valueClassName={CSS.BE("schematic-tooltip", "sample-age")}
+        valueVariant="numeric"
         label={
           <>
             <Icon.TimeOutline />
@@ -124,14 +160,42 @@ export const Panel = ({ anchor, config }: PanelProps): ReactElement | null => {
     const key = values[field];
     return typeof key === "number" && !primitive.isZero(key) ? key : [];
   });
+  const keyOf = (field: Field): number => {
+    const key = values[field];
+    return typeof key === "number" ? key : 0;
+  };
+  // The symbol reads the same answers, so the tooltip and the symbol agree.
+  const deleted: Partial<Record<Field, boolean>> = {
+    stateChannel: Channel.useDeleted(keyOf("stateChannel")),
+    channel: Channel.useDeleted(keyOf("channel")),
+    commandChannel: Channel.useDeleted(keyOf("commandChannel")),
+  };
   // A null query holds the fetch until the delay passes, so mouse sweeps fire nothing.
   const { data } = Channel.useResultMultiple(
     visible && keys.length > 0 ? { where: { key: { in: keys } } } : null,
   );
   if (!visible || (keys.length > 0 && data == null)) return null;
   const channels = CHANNEL_ROWS.flatMap(({ field, icon: RoleIcon }) => {
-    const ch = data?.find((c) => c.key === values[field]);
-    if (ch == null) return [];
+    const key = values[field];
+    if (typeof key !== "number" || primitive.isZero(key)) return [];
+    const ch = data?.find((c) => c.key === key);
+    if (ch == null) {
+      // A retrieve also leaves out a channel the user cannot read.
+      if (deleted[field] !== true) return [];
+      return (
+        <Row
+          key={field}
+          labelColor={9}
+          label={
+            <>
+              <RoleIcon />
+              {Channel.DELETED_TEXT}
+            </>
+          }
+          value={undefined}
+        />
+      );
+    }
     const KindIcon = kindIcon(ch);
     return (
       <Row

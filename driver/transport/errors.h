@@ -25,19 +25,23 @@
 namespace driver::transport {
 /// @brief UNREACHABLE_ERROR is a device that cannot be opened or reached, or a
 /// connection that dropped. Reopening the device can fix it.
-const x::errors::Error UNREACHABLE_ERROR = driver::errors::TEMPORARY_HARDWARE_ERROR.sub(
-    "unreachable"
-);
+inline const x::errors::Error
+    UNREACHABLE_ERROR = driver::errors::TEMPORARY_HARDWARE_ERROR.sub("unreachable");
 /// @brief CONFIG_ERROR is device properties that are invalid or that the platform
 /// cannot apply.
-const x::errors::Error CONFIG_ERROR = driver::errors::CONFIGURATION_ERROR.sub(
+inline const x::errors::Error CONFIG_ERROR = driver::errors::CONFIGURATION_ERROR.sub(
     "transport"
 );
 /// @brief CRITICAL_ERROR is a failure that reopening the device cannot fix, such as
 /// running out of file descriptors.
-const x::errors::Error CRITICAL_ERROR = driver::errors::CRITICAL_HARDWARE_ERROR.sub(
-    "transport"
-);
+inline const x::errors::Error CRITICAL_ERROR = driver::errors::CRITICAL_HARDWARE_ERROR
+                                                   .sub("transport");
+
+/// @returns true when err is a failure of the transport, after which it must reopen.
+inline bool closes(const x::errors::Error &err) {
+    return err.matches(UNREACHABLE_ERROR) || err.matches(CONFIG_ERROR) ||
+           err.matches(CRITICAL_ERROR);
+}
 
 /// @brief HOST_DOWN is the native error of a host on the local network that stops
 /// answering, which no std::errc names.

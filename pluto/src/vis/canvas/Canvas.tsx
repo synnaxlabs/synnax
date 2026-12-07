@@ -145,8 +145,7 @@ export const Canvas = ({
   const combinedElRef = useCombinedRefs(elRef, resizeRef);
 
   useEffect(() => {
-    // Handle device pixel ratio change i.e. when the user moves the window to a
-    // different display.
+    // The device pixel ratio changes when the user moves the window to another display.
     const handleChange = (): void => {
       if (
         window.devicePixelRatio === dpr ||
@@ -154,9 +153,8 @@ export const Canvas = ({
         elRef.current == null
       )
         return;
-      // We need to explicitly construct the region here because this callback may
-      // race against the `useResize` callback and cause a stale region to be used in
-      // state.
+      // Construct the region here, as this callback can race the `useResize` callback
+      // and leave a stale region in state.
       setState((p) => withRegion(p, box.construct(elRef.current ?? box.ZERO)));
     };
     const query = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
@@ -164,14 +162,10 @@ export const Canvas = ({
     return () => query.removeEventListener("change", handleChange);
   }, [dpr]);
 
-  // We want to trigger a re-render when the window is focused or blurred to ensure
-  // that we wake up sleeping render contexts.
+  // A focus or blur re-renders to wake sleeping render contexts.
   useEffect(() => {
     const handler = () => {
       if (!canvases.current.bootstrapped || elRef.current == null) return;
-      // We need to explicitly construct the region here because this callback may
-      // race against the `useResize` callback and cause a stale region to be used in
-      // state.
       setState((p) => withRegion(p, box.construct(elRef.current ?? box.ZERO)));
     };
     window.addEventListener("focus", handler);

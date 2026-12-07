@@ -319,8 +319,15 @@ public:
     /// creation, or TimeSpan::max() if there is none.
     [[nodiscard]] x::telem::TimeSpan shortest_span() const { return this->shortest; }
 
+    [[nodiscard]] std::string module_name() const override { return "time"; }
+
     [[nodiscard]] bool handles(const std::string &node_type) const override {
         return node_type == "interval" || node_type == "wait" || node_type == "now";
+    }
+
+    /// @brief handles the deprecated bare interval, wait, and now.
+    [[nodiscard]] bool handles_bare(const std::string &node_type) const override {
+        return this->handles(node_type);
     }
 
     std::pair<std::unique_ptr<runtime::node::Node>, x::errors::Error>

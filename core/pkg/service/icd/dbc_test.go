@@ -21,7 +21,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/x/payload"
-	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -68,9 +67,9 @@ func messageNamed(messages []icd.Message, name string) icd.Message {
 	return icd.Message{}
 }
 
-func canIdentifier(m icd.Message) icd.CanIdentifier {
+func canIdentifier(m icd.Message) icd.CANIdentifier {
 	GinkgoHelper()
-	id, ok := binaryPayloadOf(m).Identifier.Variant.(icd.CanIdentifier)
+	id, ok := binaryPayloadOf(m).Identifier.Variant.(icd.CANIdentifier)
 	Expect(ok).To(BeTrue())
 	return id
 }
@@ -210,30 +209,8 @@ var _ = Describe("Import DBC", func() {
 	It("Should give every message and field a distinct key", func(ctx SpecContext) {
 		data, _ := readFixture("basic")
 		messages := MustSucceed(importFile(ctx, icd.ImportFormatDBC, data))
-		keys := make(set.Set[icd.MessageKey])
-		for _, m := range messages {
-			keys.Add(m.Key)
-			for _, f := range binaryFields(m) {
-				keys.Add(f.Base().Key)
-			}
-		}
 		Expect(messages).To(HaveLen(5))
-		Expect(keys).To(HaveLen(5 + 13))
-	})
-
-	It("Should read a VFrameFormat defined as an INT attribute", func(ctx SpecContext) {
-		data := []byte(dbcHeader + `BO_ 256 Fast: 64 Ecu
- SG_ A : 0|8@1+ (1,0) [0|255] "" Ecu
-
-BA_DEF_ BO_ "VFrameFormat" INT 0 15;
-BA_DEF_DEF_ "VFrameFormat" 0;
-BA_ "VFrameFormat" BO_ 256 14;
-`)
-		m := messageNamed(
-			MustSucceed(importFile(ctx, icd.ImportFormatDBC, data)),
-			"Fast",
-		)
-		Expect(canIdentifier(m).Fd).To(BeTrue())
+		Expect(messageKeys(messages)).To(HaveLen(5 + 13))
 	})
 
 	DescribeTable("Should choose between CAN and CAN FD frames",
@@ -255,6 +232,13 @@ BA_ "VFrameFormat" BO_ 256 14;
 
 BA_DEF_ BO_ "VFrameFormat" ENUM "StandardCAN","ExtendedCAN";
 BA_DEF_DEF_ "VFrameFormat" "StandardCAN";
+`, true),
+		Entry("FD for an INT VFrameFormat of CAN FD", `BO_ 256 M: 8 Ecu
+ SG_ A : 0|8@1+ (1,0) [0|255] "" Ecu
+
+BA_DEF_ BO_ "VFrameFormat" INT 0 15;
+BA_DEF_DEF_ "VFrameFormat" 0;
+BA_ "VFrameFormat" BO_ 256 14;
 `, true),
 		Entry("FD on a CAN FD bus with no VFrameFormat", `BO_ 256 M: 8 Ecu
  SG_ A : 0|8@1+ (1,0) [0|255] "" Ecu
@@ -321,7 +305,7 @@ BA_DEF_DEF_ "VFrameFormat" "J1939PG";
 				MustSucceed(importFile(ctx, icd.ImportFormatDBC, data)),
 				"M",
 			)
-			Expect(canIdentifier(m)).To(Equal(icd.CanIdentifier{
+			Expect(canIdentifier(m)).To(Equal(icd.CANIdentifier{
 				ID:       id,
 				Extended: true,
 				Mask:     new(mask),
@@ -364,7 +348,7 @@ BA_ "ProtocolType" "J1939";
 				MustSucceed(importFile(ctx, icd.ImportFormatDBC, data)),
 				"M",
 			)
-			Expect(canIdentifier(m)).To(Equal(icd.CanIdentifier{ID: 0x100}))
+			Expect(canIdentifier(m)).To(Equal(icd.CANIdentifier{ID: 0x100}))
 		},
 	)
 
@@ -382,7 +366,7 @@ BA_ "VFrameFormat" BO_ 2364539904 1;
 				MustSucceed(importFile(ctx, icd.ImportFormatDBC, data)),
 				"M",
 			)
-			Expect(canIdentifier(m)).To(Equal(icd.CanIdentifier{
+			Expect(canIdentifier(m)).To(Equal(icd.CANIdentifier{
 				ID:       0x0CF00400,
 				Extended: true,
 			}))
@@ -401,7 +385,7 @@ BO_ %d M2: 8 Ecu
 			messages := MustSucceed(importFile(ctx, icd.ImportFormatDBC, data))
 			for name, id := range map[string]uint32{"M1": first, "M2": second} {
 				Expect(canIdentifier(messageNamed(messages, name))).To(Equal(
-					icd.CanIdentifier{ID: id, Extended: true, Mask: new(mask)},
+					icd.CANIdentifier{ID: id, Extended: true, Mask: new(mask)},
 				))
 			}
 		},
@@ -559,7 +543,7 @@ BO_ 256 M: 8 Ecu
 		"Should reject an invalid file",
 		func(ctx SpecContext, body, message string) {
 			err := MatchError(SatisfyAll(
-				HavePrefix("data: "+message),
+				HavePrefix(message),
 				HaveSuffix(": validation error"),
 			))
 			Expect(

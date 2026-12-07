@@ -215,10 +215,11 @@ struct NodeSpec {
         consumer.inputs = std::move(params);
         consumer.outputs = this->outputs;
         prog.nodes.push_back(std::move(consumer));
-        auto state = std::make_shared<runtime::state::State>(
+        auto [state, err] = runtime::state::State::open(
             runtime::state::Config{.ir = prog, .channels = {}},
             runtime::errors::noop_handler
         );
+        if (err) throw std::runtime_error(err.message());
         for (const auto &[binding, key]: binds)
             binding->bind(*state, key);
         return Fixture(std::move(prog), std::move(state), "n");

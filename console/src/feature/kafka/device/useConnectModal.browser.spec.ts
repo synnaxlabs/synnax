@@ -16,7 +16,7 @@ import { Kafka } from "@/feature/kafka";
 import { createKafkaDevice } from "@/feature/kafka/testutil";
 import { createTestSink } from "@/platform/analytics/testutil";
 import { createRunningRack } from "@/platform/device/testutil";
-import { pressSaveTrigger, renderModalOpener } from "@/platform/modals/testutil";
+import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 import { answerNextCommand, selectFromDropdown } from "@/platform/task/testutil";
 import { getSwitchInput } from "@/testutil";
 
@@ -68,7 +68,7 @@ describe("Kafka.Device.useConnectModal", () => {
 
   it("should start with an empty, focused name", async () => {
     await renderModalOpener(Kafka.Device.useConnectModal, [{}], { client });
-    const name = await screen.findByPlaceholderText("Kafka cluster");
+    const name = await screen.findByPlaceholderText("Cluster name");
     expect(name).toHaveProperty("value", "");
     expect(document.activeElement).toBe(name);
   });
@@ -104,14 +104,14 @@ describe("Kafka.Device.useConnectModal", () => {
       client,
       analytics,
     });
-    fireEvent.change(screen.getByPlaceholderText("Kafka cluster"), {
+    fireEvent.change(screen.getByPlaceholderText("Cluster name"), {
       target: { value: uniqueName("kafka_cluster") },
     });
     fireEvent.change(screen.getByPlaceholderText("localhost:9092"), {
       target: { value: "localhost:9092" },
     });
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     await waitFor(() =>
       expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
@@ -132,14 +132,14 @@ describe("Kafka.Device.useConnectModal", () => {
       [{ rack: rack.key }],
       { client },
     );
-    fireEvent.change(screen.getByPlaceholderText("Kafka cluster"), {
+    fireEvent.change(screen.getByPlaceholderText("Cluster name"), {
       target: { value: uniqueName("kafka_cluster") },
     });
     fireEvent.change(screen.getByPlaceholderText("localhost:9092"), {
       target: { value: "localhost:9092" },
     });
     const { answered } = await answerNextCommand(client, scan);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -157,7 +157,7 @@ describe("Kafka.Device.useConnectModal", () => {
     await renderModalOpener(Kafka.Device.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    fireEvent.change(screen.getByPlaceholderText("Kafka cluster"), {
+    fireEvent.change(screen.getByPlaceholderText("Cluster name"), {
       target: { value: uniqueName("kafka_cluster") },
     });
     fireEvent.change(screen.getByPlaceholderText("localhost:9092"), {
@@ -168,22 +168,52 @@ describe("Kafka.Device.useConnectModal", () => {
       message: "Failed to connect",
       description: "dial tcp 127.0.0.1:9092: connection refused",
     });
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     expect(
       await screen.findByText(
-        "Failed to connect: dial tcp 127.0.0.1:9092: connection refused",
+        "Failed to connect. dial tcp 127.0.0.1:9092: connection refused",
       ),
     ).toBeTruthy();
   });
 
-  // A running rack keeps Connect enabled while none is chosen, so the save fails
-  // validation. That error proves the keys reached the Connect button's save path.
-  it("should submit on the shortcut its footer advertises", async () => {
+  it("should show the error of an empty broker at its input", async () => {
+    const rack = await createRunningRack(client, "kafka");
+    await renderModalOpener(Kafka.Device.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.change(screen.getByPlaceholderText("Cluster name"), {
+      target: { value: uniqueName("kafka_cluster") },
+    });
+    pressSubmit();
+    expect(await screen.findByText("Broker address is required")).toBeTruthy();
+  });
+
+  it("should mark Connect from as required only while it has no rack", async () => {
+    // Two running racks leave a new connection with no default rack.
+    await createRunningRack(client, "kafka");
+    const rack = await createRunningRack(client, "kafka");
+    const { unmount } = await renderModalOpener(Kafka.Device.useConnectModal, [{}], {
+      client,
+    });
+    expect((await screen.findByText(/^Connect from/)).textContent).toBe(
+      "Connect from *",
+    );
+    unmount();
+    await renderModalOpener(Kafka.Device.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    expect((await screen.findByText(/^Connect from/)).textContent?.trim()).toBe(
+      "Connect from",
+    );
+  });
+
+  // A running rack keeps Connect enabled while none is chosen.
+  it("should refuse to connect with no rack chosen", async () => {
     await createRunningRack(client, "kafka");
     await renderModalOpener(Kafka.Device.useConnectModal, [{}], { client });
     await screen.findByRole("dialog");
-    pressSaveTrigger();
+    pressSubmit();
     expect(await screen.findByText(/rack is required/i)).toBeTruthy();
   });
 });

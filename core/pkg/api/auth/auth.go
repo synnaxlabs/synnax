@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package auth authenticates requests to the Core API. It tells clients which login
+// methods the Core accepts, and its middleware puts the session of each request on the
+// request context.
 package auth
 
 import (
@@ -40,13 +43,13 @@ func HeldTables() []string {
 // sent to.
 type ClusterInfo struct {
 	// ClusterKey is the key of the cluster.
-	ClusterKey string `json:"cluster_key" msgpack:"cluster_key"`
+	ClusterKey string `json:"cluster_key"`
 	// NodeVersion is the current version of the Synnax Core being used.
-	NodeVersion string `json:"node_version" msgpack:"node_version"`
+	NodeVersion string `json:"node_version"`
 	// NodeKey is the key of the node in the cluster that the request was sent to.
-	NodeKey node.Key `json:"node_key" msgpack:"node_key"`
+	NodeKey node.Key `json:"node_key"`
 	// NodeTime is the time of the node that the request was sent to.
-	NodeTime telem.TimeStamp `json:"node_time" msgpack:"node_time"`
+	NodeTime telem.TimeStamp `json:"node_time"`
 }
 
 // ServiceConfig is the configuration for the auth API service.
@@ -96,22 +99,22 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 // OIDCLogin is where a client sends a person to log in through a provider.
 type OIDCLogin struct {
 	// Provider is the name of the provider.
-	Provider string `json:"provider" msgpack:"provider"`
+	Provider string `json:"provider"`
 	// Issuer is the provider's issuer URL, which the links of its accounts hold.
-	Issuer string `json:"issuer" msgpack:"issuer"`
+	Issuer string `json:"issuer"`
 	// AuthorizationEndpoint is the provider's login address.
-	AuthorizationEndpoint string `json:"authorization_endpoint" msgpack:"authorization_endpoint"`
+	AuthorizationEndpoint string `json:"authorization_endpoint"`
 	// ClientID is the Core's client ID at the provider.
-	ClientID string `json:"client_id" msgpack:"client_id"`
+	ClientID string `json:"client_id"`
 }
 
 // MethodsResponse lists the login methods the Core accepts.
 type MethodsResponse struct {
 	// Methods are the accepted login methods, sorted.
-	Methods []auth.Method `json:"methods" msgpack:"methods"`
+	Methods []auth.Method `json:"methods"`
 	// Providers are where to log in through each OpenID Connect provider that the Core
 	// has reached. It is empty when the Core does not accept the oidc method.
-	Providers []OIDCLogin `json:"providers" msgpack:"providers"`
+	Providers []OIDCLogin `json:"providers"`
 }
 
 // Methods returns the login methods the Core accepts. It needs no session.

@@ -14,12 +14,12 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { deep } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 import { Session } from "@/session";
 
 const path = deep.path<z.infer<typeof FORM_SCHEMA>>();
@@ -76,6 +76,7 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
           key: coreKey,
           username: existing.username,
           password: existing.password,
+          lastLogin: existing.lastLogin,
         }),
       );
     else dispatch(Session.Core.set({ ...data, username: "", password: "" }));
@@ -108,8 +109,8 @@ const Connect = ({ coreKey, close }: Modals.ContentProps<ConnectModalParams, voi
         <Nav.Bar.End>
           <Button.Button
             onClick={handleSubmit}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
             variant="filled"
           >
             {isEdit ? "Save" : "Connect"}

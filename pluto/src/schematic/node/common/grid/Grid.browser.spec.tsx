@@ -15,6 +15,7 @@ import {
   type PropsWithChildren,
   type ReactElement,
   type ReactNode,
+  useEffect,
   useState,
 } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -39,7 +40,7 @@ const lockedNode = (key: string): Node => ({
 
 // Wraps Grid in a ReactFlowProvider (the lock gate reads the node store) and a
 // Haul.Provider so drag-and-drop has a context, inside `data-id={nodeKey}` so
-// reflowPane's selectNode lookup can resolve.
+// the node lookup that lays a node out again can resolve.
 const GridHost = ({ children, initialNodes, ...rest }: GridHostProps): ReactElement => (
   <ReactFlowProvider initialNodes={initialNodes}>
     <Haul.Provider>
@@ -60,6 +61,31 @@ const rotateButton = (container: HTMLElement): HTMLElement | null =>
   container.querySelector(".pluto-grid__rotate");
 
 describe("Grid item tagging", () => {
+  it("should keep its body mounted while an item comes and goes", () => {
+    const Badge = Grid.createItem(({ shown }: { shown: boolean }) =>
+      shown ? (
+        <Grid.Item itemKey="badge" location="bottom">
+          <div />
+        </Grid.Item>
+      ) : null,
+    );
+    const mounted = vi.fn();
+    const Body = (): ReactElement => {
+      useEffect(mounted, []);
+      return <div />;
+    };
+    const grid = (shown: boolean): ReactElement => (
+      <GridHost editable={false} nodeKey={NODE_KEY}>
+        <Badge shown={shown} />
+        <Body />
+      </GridHost>
+    );
+    const { rerender } = render(grid(false));
+    rerender(grid(true));
+    rerender(grid(false));
+    expect(mounted).toHaveBeenCalledTimes(1);
+  });
+
   it("should let createItem produce components that splitChildren resolves as items", () => {
     const Tagged = Grid.createItem<{ itemKey: string; loc: location.Location }>(
       ({ itemKey, loc }) => (
@@ -156,6 +182,25 @@ describe("Grid slot layout", () => {
       slot(container, "bottom")?.querySelector('[data-testid="b"]'),
     ).not.toBeNull();
     expect(slot(container, "left")?.querySelector('[data-testid="l"]')).not.toBeNull();
+  });
+
+  it("should let an edit drag an item but not a fixed one", () => {
+    const { container } = render(
+      <GridHost editable nodeKey={NODE_KEY}>
+        <Grid.Item itemKey="moved" location="bottom">
+          <div data-testid="moved">M</div>
+        </Grid.Item>
+        <Grid.Item itemKey="fixed" location="bottom" fixed>
+          <div data-testid="fixed">F</div>
+        </Grid.Item>
+      </GridHost>,
+    );
+    const moved = container.querySelector<HTMLElement>('[data-testid="moved"]');
+    const fixed = container.querySelector<HTMLElement>('[data-testid="fixed"]');
+    expect(moved?.getAttribute("draggable")).toBe("true");
+    expect(moved?.style.cursor).toBe("grab");
+    expect(fixed?.getAttribute("draggable")).toBeNull();
+    expect(fixed?.style.cursor).toBe("default");
   });
 
   it("should not render the center slot by default", () => {
@@ -319,34 +364,25 @@ describe("Grid editable transitions", () => {
     expect(getByTestId("x").getAttribute("draggable")).toBeNull();
   });
 
-  it("should not throw when the parent pane is missing from the ancestry", () => {
-    // selectNode must succeed (so we wrap in data-id), but .react-flow__pane
-    // is intentionally absent: reflowPane should silently skip in that case.
-    const { getByTestId, rerender } = render(
-      <ReactFlowProvider>
-        <Haul.Provider>
-          <div data-id={NODE_KEY}>
-            <Grid.Grid editable={false} nodeKey={NODE_KEY}>
-              <span data-testid="body">body</span>
-            </Grid.Grid>
-          </div>
-        </Haul.Provider>
-      </ReactFlowProvider>,
+  it("should lay out only its own node again when it becomes editable", () => {
+    const { getByTestId, container } = render(
+      <Toggle>
+        <span data-testid="body">body</span>
+      </Toggle>,
     );
-    expect(getByTestId("body")).toBeTruthy();
-    expect(() =>
-      rerender(
-        <ReactFlowProvider>
-          <Haul.Provider>
-            <div data-id={NODE_KEY}>
-              <Grid.Grid editable nodeKey={NODE_KEY}>
-                <span data-testid="body">body</span>
-              </Grid.Grid>
-            </div>
-          </Haul.Provider>
-        </ReactFlowProvider>,
-      ),
-    ).not.toThrow();
+    const pane = container.querySelector(".react-flow__pane") as HTMLElement;
+    const node = container.querySelector(`[data-id="${NODE_KEY}"]`) as HTMLElement;
+    const observer = new MutationObserver(() => {});
+    observer.observe(pane, {
+      attributes: true,
+      subtree: true,
+      attributeFilter: ["style"],
+    });
+    fireEvent.click(getByTestId("toggle"));
+    const changed = observer.takeRecords().map((r) => r.target);
+    observer.disconnect();
+    expect(changed).toContain(node);
+    expect(changed).not.toContain(pane);
   });
 });
 

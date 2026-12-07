@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from freighter import EOF, URL, AsyncWebsocketClient, HTTPClient, WebsocketClient
+from freighter.proxy import resolve
 from x.codec import JSONCodec
 
 from .interface import Message, create_registry
@@ -266,3 +267,13 @@ class TestProxy:
                 base_url=url,
                 ssl_context=client_ctx,
             )
+
+
+class TestResolve:
+    def test_no_proxy_ipv6(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Should bypass the proxy for an IPv6 host that NO_PROXY names."""
+        for name in _PROXY_VARIABLES:
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setenv("HTTP_PROXY", "http://proxy.example.com:3128")
+        monkeypatch.setenv("NO_PROXY", "localhost,127.0.0.1,::1")
+        assert resolve(URL(host="::1", port=9090), secure=False) is None

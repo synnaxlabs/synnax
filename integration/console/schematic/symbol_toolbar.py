@@ -42,7 +42,6 @@ class SymbolToolbar:
         self.layout.show_visualization_toolbar()
 
     def _select_symbols_tab(self) -> None:
-        """Select the Symbols tab."""
         tab = self.page.get_by_text("Symbols", exact=True).first
         tab.wait_for(state="visible", timeout=5000)
         click_past(tab)
@@ -134,7 +133,8 @@ class SymbolToolbar:
 
     def create_symbol(self) -> SymbolEditor:
         """Open the symbol editor to create a new symbol."""
-        create_symbol_btn = self.toolbar.get_by_role(
+        # The empty symbol list shows an action of the same name.
+        create_symbol_btn = self.group_list.get_by_role(
             "button", name="Create symbol", exact=True
         ).first
         create_symbol_btn.click()
@@ -278,17 +278,28 @@ class SymbolToolbar:
         """
         # Creating the symbol clicks its Style tab through the hit test.
         self.notifications.close_all()
-        initial_count = len(self.page.locator("[data-testid^='rf__node-']").all())
+        before = self._node_ids()
 
         self._add_by_search(symbol_type)
 
         self.page.wait_for_function(
             "document.querySelectorAll('[data-testid^=\"rf__node-\"]').length > "
-            f"{initial_count}"
+            f"{len(before)}"
         )
 
-        all_symbols = self.page.locator("[data-testid^='rf__node-']").all()
-        return all_symbols[-1].get_attribute("data-testid") or "unknown"
+        added = [i for i in self._node_ids() if i not in before]
+        if len(added) != 1:
+            raise RuntimeError(f"Adding {symbol_type} added {len(added)} nodes")
+        return added[0]
+
+    def _node_ids(self) -> list[str]:
+        """The data-testid of each node on the schematic canvas."""
+        ids: list[str] = self.page.evaluate(
+            "() => Array.from("
+            "document.querySelectorAll('[data-testid^=\"rf__node-\"]'), "
+            "(e) => e.getAttribute('data-testid'))"
+        )
+        return ids
 
     def _add_by_search(self, symbol_type: str) -> None:
         """Add a symbol using the search UI."""

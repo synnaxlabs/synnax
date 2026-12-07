@@ -12,11 +12,12 @@ package framer_test
 import (
 	"context"
 	"io"
+	"slices"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/freighter"
-	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/framer"
 	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
@@ -30,16 +31,9 @@ import (
 	telempb "github.com/synnaxlabs/x/telem/pb"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 	"google.golang.org/grpc"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
-
-type deleteServer = fgrpc.UnaryServer[
-	framer.DeleteRequest,
-	*grpcframer.DeleteRequest,
-	struct{},
-	*emptypb.Empty,
-]
 
 func createVirtualChannel(ctx context.Context, dt telem.DataType) channel.Keys {
 	GinkgoHelper()
@@ -126,12 +120,10 @@ func exchange[RQ, RS any](
 var _ = Describe("gRPC Framer Transport", func() {
 	Describe("New", func() {
 		It("Should bind every framer server onto the API transport", func() {
-			Expect(bindable).To(HaveLen(4))
+			Expect(bindable).To(HaveLen(2))
 			Expect(bindable).To(ContainElements(
 				transport.FrameWriter,
-				transport.FrameIterator,
 				transport.FrameStreamer,
-				transport.FrameDelete,
 			))
 		})
 	})
@@ -210,7 +202,10 @@ var _ = Describe("gRPC Framer Transport", func() {
 					Buffer:  []byte{0x01, 0x02},
 				},
 			)
-			Eventually(errs).Should(Receive(MatchError(io.ErrUnexpectedEOF)))
+			Eventually(errs).Should(Receive(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("remote sent a frame that ends early")),
+			)))
 		})
 
 		It("Should fail to receive an open command for a missing channel", func(
@@ -284,6 +279,19 @@ var _ = Describe("gRPC Framer Transport", func() {
 			).To(MatchSeriesData(telem.NewSeriesV[int64](10, 20, 30)))
 		})
 
+		It("Should send an empty frame with no buffer", func(ctx SpecContext) {
+			keys := createVirtualChannel(ctx, telem.Int64T)
+			serve(transport.FrameStreamer, 1, framer.StreamerResponse{Ack: true})
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				1,
+				&grpcframer.StreamerRequest{Keys: keys.Uint32()},
+			)[0]
+			Expect(res.Ack).To(BeTrue())
+			Expect(res.Buffer).To(BeEmpty())
+			Expect(res.Frame).To(BeNil())
+		})
+
 		It("Should keep the codec when a later request names no keys", func(
 			ctx SpecContext,
 		) {
@@ -305,6 +313,163 @@ var _ = Describe("gRPC Framer Transport", func() {
 				fr.SeriesAt(0),
 			).To(MatchSeriesData(telem.NewSeriesV[int64](1, 2, 3)))
 		})
+
+		It(
+			"Should encode the frames after a later request's Applied under its keys",
+			func(
+				ctx SpecContext,
+			) {
+				a := createVirtualChannel(ctx, telem.Int64T)
+				b := createVirtualChannel(ctx, telem.Int64T)
+				both := append(slices.Clone(a), b...)
+				serve(
+					transport.FrameStreamer,
+					2,
+					framer.StreamerResponse{
+						Frame: frame.NewMulti(
+							a,
+							[]telem.Series{telem.NewSeriesV[int64](1)},
+						),
+					},
+					framer.StreamerResponse{
+						Frame: frame.NewMulti(
+							b,
+							[]telem.Series{telem.NewSeriesV[int64](2)},
+						),
+						Applied: 1,
+					},
+				)
+				res := exchange(
+					MustSucceed(client.Exec(ctx)),
+					2,
+					&grpcframer.StreamerRequest{Keys: a.Uint32()},
+					&grpcframer.StreamerRequest{Keys: both.Uint32()},
+				)
+				dec := newClientCodec(ctx, a)
+				Expect(dec.Update(ctx, both)).To(Succeed())
+				first := MustSucceed(dec.Decode(res[0].Buffer))
+				Expect(channel.Keys(first.KeysSlice())).To(Equal(a))
+				second := MustSucceed(dec.Decode(res[1].Buffer))
+				Expect(channel.Keys(second.KeysSlice())).To(Equal(b))
+				Expect(
+					second.SeriesAt(0),
+				).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
+			},
+		)
+
+		It("Should apply the keys of a request at an empty response's Applied", func(
+			ctx SpecContext,
+		) {
+			a := createVirtualChannel(ctx, telem.Int64T)
+			b := createVirtualChannel(ctx, telem.Int64T)
+			both := append(slices.Clone(a), b...)
+			serve(
+				transport.FrameStreamer,
+				2,
+				framer.StreamerResponse{Ack: true, Applied: 1},
+				framer.StreamerResponse{
+					Frame: frame.NewMulti(
+						b,
+						[]telem.Series{telem.NewSeriesV[int64](2)},
+					),
+					Applied: 1,
+				},
+			)
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				2,
+				&grpcframer.StreamerRequest{Keys: a.Uint32()},
+				&grpcframer.StreamerRequest{Keys: both.Uint32()},
+			)
+			Expect(res[0].Ack).To(BeTrue())
+			Expect(res[0].Buffer).To(BeEmpty())
+			dec := newClientCodec(ctx, a)
+			Expect(dec.Update(ctx, both)).To(Succeed())
+			fr := MustSucceed(dec.Decode(res[1].Buffer))
+			Expect(channel.Keys(fr.KeysSlice())).To(Equal(b))
+			Expect(fr.SeriesAt(0)).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
+		}, SpecTimeout(10*time.Second))
+
+		It(
+			"Should keep the keys of the frames at the Applied of an empty request",
+			func(
+				ctx SpecContext,
+			) {
+				a := createVirtualChannel(ctx, telem.Int64T)
+				b := createVirtualChannel(ctx, telem.Int64T)
+				serve(
+					transport.FrameStreamer,
+					3,
+					framer.StreamerResponse{
+						Frame: frame.NewMulti(
+							a,
+							[]telem.Series{telem.NewSeriesV[int64](1)},
+						),
+						Applied: 1,
+					},
+					framer.StreamerResponse{
+						Frame: frame.NewMulti(
+							b,
+							[]telem.Series{telem.NewSeriesV[int64](2)},
+						),
+						Applied: 2,
+					},
+				)
+				res := exchange(
+					MustSucceed(client.Exec(ctx)),
+					2,
+					&grpcframer.StreamerRequest{Keys: a.Uint32()},
+					&grpcframer.StreamerRequest{},
+					&grpcframer.StreamerRequest{Keys: b.Uint32()},
+				)
+				// A client advances its keys only on a request that names keys.
+				dec := newClientCodec(ctx, a)
+				Expect(dec.Update(ctx, b)).To(Succeed())
+				first := MustSucceed(dec.Decode(res[0].Buffer))
+				Expect(channel.Keys(first.KeysSlice())).To(Equal(a))
+				second := MustSucceed(dec.Decode(res[1].Buffer))
+				Expect(channel.Keys(second.KeysSlice())).To(Equal(b))
+				Expect(
+					second.SeriesAt(0),
+				).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
+			},
+			SpecTimeout(10*time.Second),
+		)
+
+		It("Should keep the keys at a keep-alive that carries no total", func(
+			ctx SpecContext,
+		) {
+			a := createVirtualChannel(ctx, telem.Int64T)
+			b := createVirtualChannel(ctx, telem.Int64T)
+			both := append(slices.Clone(a), b...)
+			ofB := func(v int64) framer.StreamerResponse {
+				return framer.StreamerResponse{
+					Frame:   frame.NewMulti(b, []telem.Series{telem.NewSeriesV(v)}),
+					Applied: 1,
+				}
+			}
+			serve(
+				transport.FrameStreamer,
+				2,
+				ofB(2),
+				framer.StreamerResponse{KeepAlive: true},
+				ofB(3),
+			)
+			res := exchange(
+				MustSucceed(client.Exec(ctx)),
+				3,
+				&grpcframer.StreamerRequest{Keys: a.Uint32()},
+				&grpcframer.StreamerRequest{Keys: both.Uint32()},
+			)
+			Expect(res[1].Buffer).To(BeEmpty())
+			dec := newClientCodec(ctx, a)
+			Expect(dec.Update(ctx, both)).To(Succeed())
+			first := MustSucceed(dec.Decode(res[0].Buffer))
+			Expect(channel.Keys(first.KeysSlice())).To(Equal(b))
+			third := MustSucceed(dec.Decode(res[2].Buffer))
+			Expect(channel.Keys(third.KeysSlice())).To(Equal(b))
+			Expect(third.SeriesAt(0)).To(MatchSeriesData(telem.NewSeriesV[int64](3)))
+		}, SpecTimeout(10*time.Second))
 
 		It("Should send a protobuf frame before a request names keys", func(
 			ctx SpecContext,
@@ -339,6 +504,23 @@ var _ = Describe("gRPC Framer Transport", func() {
 			var req framer.StreamerRequest
 			Eventually(requests).Should(Receive(&req))
 			Expect(req.AckRequested).To(BeTrue())
+		})
+
+		It("Should receive the untimed keys of a request", func(ctx SpecContext) {
+			timed := createVirtualChannel(ctx, telem.Int64T)
+			untimed := createVirtualChannel(ctx, telem.Int64T)
+			requests, _ := serve(transport.FrameStreamer, 1)
+			exchange(
+				MustSucceed(client.Exec(ctx)),
+				0,
+				&grpcframer.StreamerRequest{
+					Keys:        append(timed, untimed...).Uint32(),
+					UntimedKeys: untimed.Uint32(),
+				},
+			)
+			var req framer.StreamerRequest
+			Eventually(requests).Should(Receive(&req))
+			Expect(req.UntimedKeys).To(Equal(untimed))
 		})
 
 		It("Should receive a request for missed markers", func(ctx SpecContext) {
@@ -382,125 +564,5 @@ var _ = Describe("gRPC Framer Transport", func() {
 			Entry("through the protobuf frame", false),
 			Entry("through the codec", true),
 		)
-	})
-
-	Describe("Iterator", func() {
-		var client grpcframer.FrameIteratorServiceClient
-		BeforeEach(func() { client = grpcframer.NewFrameIteratorServiceClient(conn) })
-
-		openRequest := func(keys channel.Keys) *grpcframer.IteratorRequest {
-			GinkgoHelper()
-			return &grpcframer.IteratorRequest{
-				Command:   int32(framer.IteratorCommandSeekFirst),
-				Keys:      keys.Uint32(),
-				ChunkSize: 100,
-				Range:     MustSucceed(telempb.TimeRangeToPB(telem.TimeRangeMax)),
-			}
-		}
-
-		It("Should encode data with the codec after a request names keys", func(
-			ctx SpecContext,
-		) {
-			keys := createVirtualChannel(ctx, telem.Int32T)
-			requests, _ := serve(transport.FrameIterator, 1, framer.IteratorResponse{
-				Variant: framer.IteratorResponseVariantData,
-				Command: framer.IteratorCommandNext,
-				Frame: frame.NewMulti(
-					keys,
-					[]telem.Series{telem.NewSeriesV[int32](1, 2, 3)},
-				),
-			})
-			res := exchange(MustSucceed(client.Exec(ctx)), 1, openRequest(keys))[0]
-			var req framer.IteratorRequest
-			Eventually(requests).Should(Receive(&req))
-			Expect(req.Command).To(Equal(framer.IteratorCommandSeekFirst))
-			Expect(req.Keys).To(Equal(keys))
-			Expect(req.ChunkSize).To(Equal(int64(100)))
-			Expect(req.Bounds).To(Equal(telem.TimeRangeMax))
-			Expect(res.Variant).To(Equal(int32(framer.IteratorResponseVariantData)))
-			Expect(res.Frame).To(BeNil())
-			fr := MustSucceed(newClientCodec(ctx, keys).Decode(res.Buffer))
-			Expect(channel.Keys(fr.KeysSlice())).To(Equal(keys))
-			Expect(
-				fr.SeriesAt(0),
-			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
-		})
-
-		It("Should send an ack without a buffer", func(ctx SpecContext) {
-			keys := createVirtualChannel(ctx, telem.Int32T)
-			serve(transport.FrameIterator, 1, framer.IteratorResponse{
-				Variant: framer.IteratorResponseVariantAck,
-				Command: framer.IteratorCommandNext,
-				Ack:     true,
-				SeqNum:  7,
-			})
-			res := exchange(MustSucceed(client.Exec(ctx)), 1, openRequest(keys))[0]
-			Expect(res.Buffer).To(BeEmpty())
-			Expect(res.Variant).To(Equal(int32(framer.IteratorResponseVariantAck)))
-			Expect(res.Ack).To(BeTrue())
-			Expect(res.SeqNum).To(Equal(int32(7)))
-		})
-
-		It("Should send empty data without a buffer", func(ctx SpecContext) {
-			keys := createVirtualChannel(ctx, telem.Int32T)
-			serve(transport.FrameIterator, 1, framer.IteratorResponse{
-				Variant: framer.IteratorResponseVariantData,
-				Command: framer.IteratorCommandNext,
-			})
-			res := exchange(MustSucceed(client.Exec(ctx)), 1, openRequest(keys))[0]
-			Expect(res.Buffer).To(BeEmpty())
-			Expect(MustSucceed(telempb.FrameFromPB[channel.Key](res.Frame)).Empty()).
-				To(BeTrue())
-		})
-
-		It("Should send a protobuf frame when no request names keys", func(
-			ctx SpecContext,
-		) {
-			keys := createVirtualChannel(ctx, telem.Int32T)
-			requests, _ := serve(transport.FrameIterator, 1, framer.IteratorResponse{
-				Variant: framer.IteratorResponseVariantData,
-				Command: framer.IteratorCommandNext,
-				Frame: frame.NewMulti(
-					keys,
-					[]telem.Series{telem.NewSeriesV[int32](4, 5, 6)},
-				),
-			})
-			res := exchange(
-				MustSucceed(client.Exec(ctx)),
-				1,
-				&grpcframer.IteratorRequest{
-					Command: int32(framer.IteratorCommandNext),
-					Span:    int64(telem.Second),
-				},
-			)[0]
-			var req framer.IteratorRequest
-			Eventually(requests).Should(Receive(&req))
-			Expect(req.Command).To(Equal(framer.IteratorCommandNext))
-			Expect(req.Span).To(Equal(telem.Second))
-			Expect(res.Buffer).To(BeEmpty())
-			fr := MustSucceed(telempb.FrameFromPB[channel.Key](res.Frame))
-			Expect(fr.KeysSlice()).To(Equal([]channel.Key(keys)))
-			Expect(
-				fr.SeriesAt(0),
-			).To(MatchSeriesData(telem.NewSeriesV[int32](4, 5, 6)))
-		})
-	})
-
-	Describe("Delete", func() {
-		It("Should translate the keys, names, and bounds", func(ctx SpecContext) {
-			server, ok := transport.FrameDelete.(*deleteServer)
-			Expect(ok).To(BeTrue())
-			t := server.RequestTranslator
-			pb := &grpcframer.DeleteRequest{
-				Keys:   []uint32{1, 2},
-				Names:  []string{"a", "b"},
-				Bounds: &telempb.TimeRange{Start: 1, End: 5},
-			}
-			Expect(MustSucceed(t.Backward(ctx, pb))).To(Equal(framer.DeleteRequest{
-				Keys:   channel.Keys{1, 2},
-				Names:  []string{"a", "b"},
-				Bounds: telem.TimeRange{Start: 1, End: 5},
-			}))
-		})
 	})
 })

@@ -68,7 +68,7 @@ type UploadDetails struct {
 	// Positions holds, for each index, how far Sift has confirmed the upload.
 	Positions []Position `json:"positions" msgpack:"positions"`
 	// Samples is the number of values Sift has confirmed.
-	Samples int64 `json:"samples" msgpack:"samples"`
+	Samples uint64 `json:"samples" msgpack:"samples"`
 }
 
 // StreamDetails is the progress of a stream to Sift, held in the details of its status.

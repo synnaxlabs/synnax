@@ -12,7 +12,7 @@ import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { ClockProvider } from "@synnaxlabs/lyra/hooks";
 import { LinePlot as PLinePlot, Panel as PlutoPanel } from "@synnaxlabs/pluto";
-import type { aether } from "@synnaxlabs/pluto/ether";
+import { aether } from "@synnaxlabs/pluto/ether";
 import { id, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import {
@@ -22,7 +22,10 @@ import {
   type ReactElement,
   Suspense,
 } from "react";
+import { z } from "zod";
 
+import { COMMANDS } from "@/feature/lineplot/commands";
+import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
@@ -30,11 +33,43 @@ import { type ConsolePreloadedState, createConsoleWrapper } from "@/testutil";
 
 export const client = createTestClient();
 
+const BINDINGS = Command.createBindings(COMMANDS);
+
+const stubStateZ = z.looseObject({});
+
+const compositeStub = (type: string): aether.ComponentConstructor =>
+  class extends aether.Composite<typeof stubStateZ> {
+    static readonly TYPE = type;
+    override schema = stubStateZ;
+  };
+
+const leafStub = (type: string): aether.ComponentConstructor =>
+  class extends aether.Leaf<typeof stubStateZ> {
+    static readonly TYPE = type;
+    override schema = stubStateZ;
+  };
+
+/**
+ * Stubs the Aether workers of a plot, which draw on a canvas that a spec has no GPU
+ * for, so the whole plot renders.
+ */
+export const STUB_REGISTRY: aether.ComponentRegistry = {
+  LinePlot: compositeStub("LinePlot"),
+  XAxis: compositeStub("XAxis"),
+  YAxis: compositeStub("YAxis"),
+  line: leafStub("line"),
+  Rule: leafStub("Rule"),
+  tooltip: leafStub("tooltip"),
+  measure: leafStub("measure"),
+  "range-provider": leafStub("range-provider"),
+  "range-annotation": leafStub("range-annotation"),
+};
+
 let projectKey: string | undefined;
 export const project = async (): Promise<string> =>
   (projectKey ??= (await client.projects.create({ name: id.create() })).key);
 
-// loadLinePlot primes key's flux cache through the production retrieve path. The
+// loadLinePlot primes key's Flux cache through the production retrieve path. The
 // single-hook bootstrap keeps the suspending useEnsure from being followed by
 // other hooks, a shape that trips a React 19 concurrent-replay error.
 const loadLinePlot = async (
@@ -93,7 +128,7 @@ export const pickNamedColor = async (
 
 /**
  * Creates a line plot on the Core, and a Console wrapper with the plot loaded into the
- * flux cache.
+ * Flux cache.
  */
 export const createLinePlotWrapper = async ({
   linePlot: overrides,
@@ -110,6 +145,7 @@ export const createLinePlotWrapper = async ({
     client: as,
     preloadedState: preloadedState?.(created.key),
     additionalRegistry,
+    bindings: BINDINGS,
   });
   await loadLinePlot(wrapper, created.key);
   return { key: created.key, wrapper, store };
@@ -117,7 +153,7 @@ export const createLinePlotWrapper = async ({
 
 // renderLinePlot creates a line plot on the server, mounts Component inside the panel
 // and tab scopes of a seeded resource tab (the way the mosaic renders a tab) with the
-// plot loaded into the flux cache and a live Modals.Stack, and returns the render
+// plot loaded into the Flux cache and a live Modals.Stack, and returns the render
 // result plus the Redux store and plot key.
 export const renderLinePlot = async (
   Component: ComponentType,

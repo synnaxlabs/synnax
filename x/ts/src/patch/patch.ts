@@ -31,8 +31,9 @@ const identity = <T>(value: T): T => value;
 
 /**
  * Applies a path action to the document in place. A segment of a path into an object
- * names a field, and a segment into a list names the key of an entry. An action whose
- * guards fail, or whose path goes through a missing list entry, does nothing.
+ * names a field, and a segment into a list names the key of an entry: the string key of
+ * an object entry, or the string of a string entry. An action whose guards fail, or
+ * whose path goes through a missing list entry, does nothing.
  *
  * @returns the actions that undo this one, or an empty list when it did nothing.
  * @throws {Error} if the document cannot hold the action.
@@ -109,9 +110,7 @@ const applySet = (doc: record.Unknown, a: Set, snapshot: Snapshot): Action[] => 
     const i = entryIndex(node, last);
     if (i < 0) return [];
     if (keyOf(a.value) !== last)
-      throw new Error(
-        `${format(a.path)}: the entry must be an object with the key ${last}`,
-      );
+      throw new Error(`${format(a.path)}: the entry must have the key ${last}`);
     const prev = snapshot(node[i]);
     node[i] = structuredClone(a.value);
     return [set(a.path, prev, a.guards)];
@@ -156,8 +155,10 @@ const applyInsert = (doc: record.Unknown, a: Insert): Action[] => {
   const [parentPath, last] = split(a.path);
   if (!guardsHold(doc, a.guards)) return [];
   const key = keyOf(a.value);
-  if (key == null)
-    throw new Error(`${format(a.path)}: the entry must be an object with a string key`);
+  if (key == null || key === "")
+    throw new Error(
+      `${format(a.path)}: the entry must be a string or an object with a string key`,
+    );
   const found = descend(doc, parentPath, true);
   if (found == null) return [];
   const { node, created } = found;
@@ -279,7 +280,9 @@ const position = (list: unknown[], after: string | undefined): number => {
   return i < 0 ? list.length : i + 1;
 };
 
+/** @returns the string key of an object entry, the string of a string entry. */
 const keyOf = (entry: unknown): string | undefined => {
+  if (typeof entry === "string") return entry;
   if (!narrow.isObject(entry)) return undefined;
   return typeof entry.key === "string" ? entry.key : undefined;
 };

@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/io"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/telem"
 	xtime "github.com/synnaxlabs/x/time"
@@ -38,18 +37,21 @@ type WriterConfig struct {
 	// Start marks the starting bound of the domain. This starting bound must not
 	// overlap with any existing domains within the DB. When Start is zero, OpenWriter
 	// checks nothing, and the writer cannot write until SetStart gives it a start.
+	//
 	// [OPTIONAL]
 	Start telem.TimeStamp
 	// End is an optional parameter that marks the ending bound of the domain. Defining
 	// this parameter will allow the writer to write data to the domain without needing
 	// to validate each call to Commit. If this parameter is not defined, Commit must be
 	// called with a strictly increasing timestamp.
+	//
 	// [OPTIONAL]
 	End telem.TimeStamp
 	// AutoIndexPersistInterval is the frequency at which the changes to index are
 	// persisted to the disk. If AutoIndexPersistInterval <=0, then the writer persists
 	// changes to disk after every commit. Setting an AutoIndexPersistInterval is
 	// invalid if EnableAutoCommit is off.
+	//
 	// [OPTIONAL] Defaults to 1s
 	AutoIndexPersistInterval telem.TimeSpan
 	// OnRollover is invoked from inside Commit when the writer transitions from one
@@ -58,6 +60,7 @@ type WriterConfig struct {
 	// end, which is also the start timestamp of the new domain. Callers use this hook
 	// to flush per-domain state that accumulates across writes (e.g., per-domain
 	// offset tables, per-domain sample counters) and reset it for the new domain.
+	//
 	// [OPTIONAL]
 	OnRollover func(commitEnd telem.TimeStamp)
 }
@@ -104,10 +107,10 @@ func (w WriterConfig) Override(other WriterConfig) WriterConfig {
 	return w
 }
 
-// Writer is used to write a telemetry domain to the DB. A Writer is opened using
-// DB.OpenWriter and a provided WriterConfig, which defines the starting bound of the
-// domain. If no other domain overlaps with the starting bound, the caller can write
-// telemetry data the Writer using an io.TypedWriter interface.
+// Writer writes a telemetry domain to the DB. DB.OpenWriter opens a Writer with a
+// WriterConfig, which sets the starting bound of the domain. If no other domain
+// overlaps the starting bound, the caller writes telemetry to the Writer through
+// io.Writer.
 //
 // Once the caller is done writing telemetry data, they must call Commit and provide the
 // ending bound of the domain. If the ending bound of the domain overlaps with any other
@@ -120,18 +123,15 @@ func (w WriterConfig) Override(other WriterConfig) WriterConfig {
 // A Writer is not safe for concurrent use, but it is safe to have multiple writer and
 // iterators open concurrently over the same DB.
 type Writer struct {
-	// internal is a TrackedWriteCloser used to write telemetry to FS.
-	internal io.TrackedWriteCloser
-	// onClose is called when the writer is closed.
-	onClose func()
+	// internal writes telemetry to FS.
+	internal *controlledWriter
+	onClose  func()
 	// idx is the underlying index for the database that stores locations of domains in
 	// FS.
 	idx *index
-	// fc is the file controller for the writer's FS.
-	fc *fileController
+	fc  *fileController
 	alamos.Instrumentation
 	WriterConfig
-	// fileSize is the writer's file's size
 	fileSize telem.Size
 	// prevCommit is the timestamp for the previous Commit call made to the database.
 	prevCommit telem.TimeStamp
@@ -199,15 +199,17 @@ func (db *DB) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, error)
 		started:          started,
 		lastIndexPersist: db.cfg.Clock.Now(),
 		clock:            db.cfg.Clock,
-		onClose: func() {
-			db.resourceCount.Add(-1)
-		},
+		onClose:          db.unpin,
 	}
 	return w, nil
 }
 
 // Len returns the number of bytes written to the domain.
 func (w *Writer) Len() int64 { return w.len }
+
+// CommitEnd returns the end of the last commit to the domain, or zero when the domain
+// has no commit.
+func (w *Writer) CommitEnd() telem.TimeStamp { return w.prevCommit }
 
 // SetStart sets the start of the domain. It must be called before the first write,
 // and fails if stored data overlaps the domain that begins at start.
@@ -315,6 +317,11 @@ func (w *Writer) Commit(ctx context.Context, end telem.TimeStamp, g *Group) erro
 
 	return w.commit(ctx, end, shouldPersist, g)
 }
+
+// Persist writes the index of the DB to disk, so that a reopen of the DB sees every
+// commit made before the call. It is safe to call concurrently with the methods of any
+// writer of the DB.
+func (w *Writer) Persist() error { return w.idx.persist() }
 
 func (w *Writer) commit(
 	ctx context.Context,

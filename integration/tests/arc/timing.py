@@ -37,6 +37,14 @@ LIMITS: dict[str, dict[str, Limits]] = {
         # EVENT_DRIVEN does not spin on macOS. Its timer is rarely up to 1.2 ms late.
         "Darwin": Limits(min_wait_ms=1, max_error_percent=2.5, max_spread_ms=1.5),
         "Windows": Limits(min_wait_ms=5, max_error_percent=0.5, max_spread_ms=0.1),
+        # Server-2 of the HITL station, on its PREEMPT_RT kernel, at High: at worst
+        # 0.03% late, with a 0.003 ms spread.
+        "Linux RT": Limits(
+            min_wait_ms=1,
+            max_error_percent=2.0,
+            max_spread_ms=0.1,
+            spread_percentile=100.0,
+        ),
         # The cRIO-9041 of the HITL station: at worst 1.2% late, with a 0.032 ms spread.
         "NI Linux RT": Limits(
             min_wait_ms=1,

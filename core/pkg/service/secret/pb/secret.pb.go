@@ -38,19 +38,22 @@ const (
 type Source int32
 
 const (
-	Source_SOURCE_STORED Source = 0
-	Source_SOURCE_FILE   Source = 1
+	Source_SOURCE_UNSPECIFIED Source = 0
+	Source_SOURCE_STORED      Source = 1
+	Source_SOURCE_FILE        Source = 2
 )
 
 // Enum value maps for Source.
 var (
 	Source_name = map[int32]string{
-		0: "SOURCE_STORED",
-		1: "SOURCE_FILE",
+		0: "SOURCE_UNSPECIFIED",
+		1: "SOURCE_STORED",
+		2: "SOURCE_FILE",
 	}
 	Source_value = map[string]int32{
-		"SOURCE_STORED": 0,
-		"SOURCE_FILE":   1,
+		"SOURCE_UNSPECIFIED": 0,
+		"SOURCE_STORED":      1,
+		"SOURCE_FILE":        2,
 	}
 )
 
@@ -433,7 +436,7 @@ func (x *SourceSet) GetEq() Source {
 	if x != nil && x.Eq != nil {
 		return *x.Eq
 	}
-	return Source_SOURCE_STORED
+	return Source_SOURCE_UNSPECIFIED
 }
 
 func (x *SourceSet) GetIn() *SourceList {
@@ -625,8 +628,8 @@ func (*SecretStoredPayload) Descriptor() ([]byte, []int) {
 
 type SecretFilePayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// file_name is the name of the file in the secrets folder of the rack.
-	FileName string `protobuf:"bytes,1,opt,name=file_name,json=fileName,proto3" json:"file_name,omitempty"`
+	// filename is the name of the file in the secrets folder of the rack.
+	Filename string `protobuf:"bytes,1,opt,name=filename,proto3" json:"filename,omitempty"`
 	// rack is the rack that reads the file.
 	Rack          uint32 `protobuf:"varint,2,opt,name=rack,proto3" json:"rack,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -663,9 +666,9 @@ func (*SecretFilePayload) Descriptor() ([]byte, []int) {
 	return file_core_pkg_service_secret_pb_secret_proto_rawDescGZIP(), []int{10}
 }
 
-func (x *SecretFilePayload) GetFileName() string {
+func (x *SecretFilePayload) GetFilename() string {
 	if x != nil {
-		return x.FileName
+		return x.Filename
 	}
 	return ""
 }
@@ -810,18 +813,19 @@ const file_core_pkg_service_secret_pb_secret_proto_rawDesc = "" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\t\n" +
 	"\a_source\"\x1b\n" +
-	"\x13SecretStoredPayloadJ\x04\b\x01\x10\x02\"D\n" +
-	"\x11SecretFilePayload\x12\x1b\n" +
-	"\tfile_name\x18\x01 \x01(\tR\bfileName\x12\x12\n" +
+	"\x13SecretStoredPayloadJ\x04\b\x01\x10\x02\"C\n" +
+	"\x11SecretFilePayload\x12\x1a\n" +
+	"\bfilename\x18\x01 \x01(\tR\bfilename\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\"\xbe\x01\n" +
 	"\x06Secret\x12+\n" +
 	"\x04base\x18\x01 \x01(\v2\x17.service.secret.pb.BaseR\x04base\x12@\n" +
 	"\x06stored\x18\x02 \x01(\v2&.service.secret.pb.SecretStoredPayloadH\x00R\x06stored\x12:\n" +
 	"\x04file\x18\x03 \x01(\v2$.service.secret.pb.SecretFilePayloadH\x00R\x04fileB\t\n" +
-	"\avariant*,\n" +
-	"\x06Source\x12\x11\n" +
-	"\rSOURCE_STORED\x10\x00\x12\x0f\n" +
-	"\vSOURCE_FILE\x10\x01B\xbe\x01\n" +
+	"\avariant*D\n" +
+	"\x06Source\x12\x16\n" +
+	"\x12SOURCE_UNSPECIFIED\x10\x00\x12\x11\n" +
+	"\rSOURCE_STORED\x10\x01\x12\x0f\n" +
+	"\vSOURCE_FILE\x10\x02B\xbe\x01\n" +
 	"\x15com.service.secret.pbB\vSecretProtoP\x01Z2github.com/synnaxlabs/synnax/pkg/service/secret/pb\xa2\x02\x03SSP\xaa\x02\x11Service.Secret.Pb\xca\x02\x11Service\\Secret\\Pb\xe2\x02\x1dService\\Secret\\Pb\\GPBMetadata\xea\x02\x13Service::Secret::Pbb\x06proto3"
 
 var (

@@ -11,12 +11,13 @@ import {
   type Connector,
   type FileTransport,
   HTTPClient,
+  type KeepAlive,
   type Middleware,
   type UnaryClient,
   unaryWithBreaker,
   WebSocketClient,
 } from "@synnaxlabs/freighter";
-import { binary, type breaker, type url } from "@synnaxlabs/x";
+import { binary, type breaker, type CrudeTimeSpan, type url } from "@synnaxlabs/x";
 
 /** Configures a {@link Transport}. */
 export interface TransportConfig {
@@ -24,8 +25,8 @@ export interface TransportConfig {
   url: url.URL;
   /** How the unary client retries a request that fails. Defaults to the breaker's. */
   retry?: breaker.Config;
-  /** Whether to connect with TLS. Defaults to false. */
-  secure?: boolean;
+  /** Whether to connect with TLS. */
+  secure: boolean;
   /** Receives each failed attempt that the unary client retries. */
   onRetry?: (error: Error) => void;
   /**
@@ -33,6 +34,13 @@ export interface TransportConfig {
    * HTTP_PROXY or HTTPS_PROXY is set, defaults to a connector that uses that proxy.
    */
   connector?: Connector;
+  /**
+   * The longest a stream waits to open. Defaults to 10 seconds. Zero or infinity sets
+   * no limit.
+   */
+  streamOpenTimeout?: CrudeTimeSpan;
+  /** How an open stream detects a stalled connection. See {@link KeepAlive}. */
+  streamKeepAlive?: Partial<KeepAlive>;
 }
 
 export class Transport {
@@ -50,9 +58,11 @@ export class Transport {
   constructor({
     url,
     retry = {},
-    secure = false,
+    secure,
     onRetry,
     connector,
+    streamOpenTimeout,
+    streamKeepAlive,
   }: TransportConfig) {
     this.secure = secure;
     this.url = url.child("/api/v1/");
@@ -65,7 +75,14 @@ export class Transport {
     this.unary = unaryWithBreaker(http, retry, onRetry);
     this.unaryNoRetry = http;
     this.file = http;
-    this.stream = new WebSocketClient({ endpoint: this.url, codec, secure, connector });
+    this.stream = new WebSocketClient({
+      endpoint: this.url,
+      codec,
+      secure,
+      connector,
+      openTimeout: streamOpenTimeout,
+      keepAlive: streamKeepAlive,
+    });
   }
 
   use(...middleware: Middleware[]): void {

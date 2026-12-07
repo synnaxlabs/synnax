@@ -60,7 +60,7 @@ systemctl enable --now agent-idle-stop.timer
 
 apt-get update
 apt-get install -y build-essential git curl unzip jq docker.io python3 \
-    libsystemd-dev autoconf automake libtool
+    autoconf automake libtool
 curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
     -o /usr/share/keyrings/githubcli-archive-keyring.gpg
 echo "deb [signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg]" \

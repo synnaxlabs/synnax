@@ -20,7 +20,7 @@ export type OrderField = z.infer<typeof orderFieldZ>;
 
 /** Order is a sort of roles. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -39,7 +39,7 @@ export const roleZ = z.object({
   /** key is the unique identifier for this role. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the role (e.g., 'Administrator', 'Engineer'). */
-  name: z.string().min(1, "name is required"),
+  name: z.string().min(1, "Name is required"),
   /**
    * description is an optional description explaining what permissions the role
    * provides.
@@ -94,6 +94,11 @@ export interface New extends z.input<typeof roleZ> {}
 export const retrieveResponseZ = z.object({
   /** roles are the roles the request selects. */
   roles: roleZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
@@ -103,7 +108,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the roles that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the roles. An absent order sorts them by key. */
+  /** order sorts the roles. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the roles strictly past this position in their order. */
   after: cursorZ.optional(),

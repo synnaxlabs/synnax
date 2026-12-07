@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 color format, with an alpha from 0 to 1.
+// Version 1 reuses its types, and the version 2 migration reads them to upgrade stored
+// colors.
 package v0
 
 import (

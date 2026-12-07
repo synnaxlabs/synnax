@@ -13,18 +13,9 @@ import { id, spatial, telem, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { channel } from "@/channel";
-import { device } from "@/device";
+import { niDevice } from "@/ni/device";
+import { minMaxValZ } from "@/ni/range";
 import { task } from "@/task";
-
-export const TERMINAL_CONFIGS = [
-  "Cfg_Default",
-  "RSE",
-  "NRSE",
-  "Diff",
-  "PseudoDiff",
-] as const;
-export const terminalConfigZ = z.enum(TERMINAL_CONFIGS);
-export type TerminalConfig = z.infer<typeof terminalConfigZ>;
 
 export const EXCITATION_SOURCES = ["Internal", "External", "None"] as const;
 export const excitationSourceZ = z.enum(EXCITATION_SOURCES);
@@ -228,19 +219,10 @@ export const ACCEL_CHARGE_SENSITIVITY_UNITS = [
 export const accelChargeSensitivityUnitsZ = z.enum(ACCEL_CHARGE_SENSITIVITY_UNITS);
 export type AccelChargeSensitivityUnits = z.infer<typeof accelChargeSensitivityUnitsZ>;
 
-/** MinMaxVal bounds the expected signal range in scaled units. */
-export const minMaxValZ = z.object({
-  /** minVal is the minimum expected value, in scaled units. */
-  minVal: z.number().default(0),
-  /** maxVal is the maximum expected value, in scaled units. */
-  maxVal: z.number().default(1),
-});
-export interface MinMaxVal extends z.infer<typeof minMaxValZ> {}
-
 /** Terminal configures the terminal wiring of an analog input channel. */
 export const terminalZ = z.object({
   /** terminalConfig selects the terminal configuration (RSE, NRSE, Diff, ...). */
-  terminalConfig: terminalConfigZ.default("Cfg_Default"),
+  terminalConfig: niDevice.terminalConfigZ.default("Cfg_Default"),
 });
 export interface Terminal extends z.infer<typeof terminalZ> {}
 
@@ -355,8 +337,8 @@ export const baseAIChannelZ = z.object({
   channel: channel.keyZ.default(0),
   /** port is the physical port the channel reads from. */
   port: zod.uint16.default(0),
-  /** device is the key of the device the channel belongs to. */
-  device: device.keyZ.default(""),
+  /** device is the key of the device the channel belongs to, if any. */
+  device: niDevice.keyZ.optional(),
 });
 export interface BaseAIChannel extends z.infer<typeof baseAIChannelZ> {}
 
@@ -385,8 +367,8 @@ export const baseCIChannelZ = z.object({
   channel: channel.keyZ.default(0),
   /** port is the physical counter the channel uses. */
   port: zod.uint16.default(0),
-  /** device is the key of the device the counter belongs to. */
-  device: device.keyZ.default(""),
+  /** device is the key of the device the counter belongs to, if any. */
+  device: niDevice.keyZ.optional(),
 });
 export interface BaseCIChannel extends z.infer<typeof baseCIChannelZ> {}
 
@@ -398,6 +380,8 @@ export const baseAOChannelZ = z.object({
   disabled: z.boolean().default(false),
   /** port is the physical port the channel writes to. */
   port: zod.uint16.default(0),
+  /** device is the key of the device the channel belongs to, if any. */
+  device: niDevice.keyZ.optional(),
 });
 export interface BaseAOChannel extends z.infer<typeof baseAOChannelZ> {}
 
@@ -413,6 +397,8 @@ export const diChannelZ = z.object({
   channel: channel.keyZ.default(0),
   /** port is the physical port the channel reads from. */
   port: zod.uint16.default(0),
+  /** device is the key of the device the channel belongs to, if any. */
+  device: niDevice.keyZ.optional(),
   /** line is the digital line within the port the channel reads from. */
   line: zod.uint8.max(31).default(0),
 });
@@ -434,82 +420,20 @@ export const doChannelZ = z.object({
   stateChannelName: z.string().default(""),
   /** port is the physical port the channel writes to. */
   port: zod.uint16.default(0),
+  /** device is the key of the device the channel belongs to, if any. */
+  device: niDevice.keyZ.optional(),
   /** line is the digital line within the port the channel writes to. */
   line: zod.uint8.max(31).default(0),
 });
 export interface DOChannel extends z.infer<typeof doChannelZ> {}
 
-export const writeConfigZ = task.writeConfigZ.extend({
+export const writeConfigZ = task.persistConfigZ.extend({
   stateRate: z.number().gt(0).default(10),
 });
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
 export const scanConfigZ = task.scanConfigZ;
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
-
-/** AnalogInputPort is an analog input port of an NI device. */
-export const analogInputPortZ = z.object({
-  /** port is the number in the DAQmx name of the port, such as 3 for ai3. */
-  port: zod.uint16,
-  /** terminalConfigs are the terminal configurations that the port accepts. */
-  terminalConfigs: terminalConfigZ.array().default(() => []),
-  /**
-   * defaultTerminalConfig is the terminal configuration that Cfg_Default gives on the
-   * port. The value Cfg_Default means that the Driver did not read it. DAQmx always
-   * reads back a real configuration.
-   */
-  defaultTerminalConfig: terminalConfigZ.default("Cfg_Default"),
-  /** types are the channel types that the port accepts, such as ai_voltage. */
-  types: z
-    .string()
-    .array()
-    .default(() => []),
-  /**
-   * negative is the port that a differential channel on this port uses as its negative
-   * input. 0 means that the port has no pair. Port 0 is never a negative port.
-   */
-  negative: zod.uint16.default(0),
-});
-export interface AnalogInputPort extends z.infer<typeof analogInputPortZ> {}
-
-/** AnalogOutputPort is an analog output port of an NI device. */
-export const analogOutputPortZ = z.object({
-  /** port is the number in the DAQmx name of the port, such as 1 for ao1. */
-  port: zod.uint16,
-  /** terminalConfigs are the terminal configurations that the port accepts. */
-  terminalConfigs: terminalConfigZ.array().default(() => []),
-  /** types are the channel types that the port accepts, such as ao_voltage. */
-  types: z
-    .string()
-    .array()
-    .default(() => []),
-});
-export interface AnalogOutputPort extends z.infer<typeof analogOutputPortZ> {}
-
-/** CounterPort is a counter of an NI device. */
-export const counterPortZ = z.object({
-  /** port is the number in the DAQmx name of the counter, such as 0 for ctr0. */
-  port: zod.uint16,
-  /** types are the channel types that the counter accepts, such as ci_frequency. */
-  types: z
-    .string()
-    .array()
-    .default(() => []),
-});
-export interface CounterPort extends z.infer<typeof counterPortZ> {}
-
-/** DigitalPort is a digital port of an NI device. */
-export const digitalPortZ = z.object({
-  /** port is the number in the DAQmx name of the port, such as 0 for port0. */
-  port: zod.uint16,
-  /** lines is the number of lines in the port. */
-  lines: zod.uint8.max(32),
-  /** input is true when the port reads digital input. */
-  input: z.boolean().default(false),
-  /** output is true when the port writes digital output. */
-  output: z.boolean().default(false),
-});
-export interface DigitalPort extends z.infer<typeof digitalPortZ> {}
 
 /**
  * CommandedAOChannel carries the command and state channels of a commanded analog
@@ -675,7 +599,6 @@ export const SCALE_SCHEMAS: {
 };
 
 export const digitalReadConfigZ = task.readConfigZ.extend({
-  device: device.keyZ.default(""),
   channels: diChannelZ.array().default(() => []),
 });
 export interface DigitalReadConfig extends z.infer<typeof digitalReadConfigZ> {}
@@ -684,72 +607,6 @@ export const digitalWriteConfigZ = writeConfigZ.extend({
   channels: doChannelZ.array().default(() => []),
 });
 export interface DigitalWriteConfig extends z.infer<typeof digitalWriteConfigZ> {}
-
-/**
- * Hardware is what the Driver reads from DAQmx about the ports, rates, and ranges of an
- * NI device. The Driver stores it in the device properties under hardware.
- */
-export const hardwareZ = z.object({
-  /** analogInputs are the analog input ports of the device. */
-  analogInputs: analogInputPortZ.array().default(() => []),
-  /** analogOutputs are the analog output ports of the device. */
-  analogOutputs: analogOutputPortZ.array().default(() => []),
-  /** counterInputs are the counters of the device that read input. */
-  counterInputs: counterPortZ.array().default(() => []),
-  /** counterOutputs are the counters of the device that write output. */
-  counterOutputs: counterPortZ.array().default(() => []),
-  /** digitalPorts are the digital ports of the device. */
-  digitalPorts: digitalPortZ.array().default(() => []),
-  /**
-   * terminals are the terminals of the device, such as PFI0, without the device name.
-   */
-  terminals: z
-    .string()
-    .array()
-    .default(() => []),
-  /**
-   * aiMinRate is the lowest analog input sample rate, in Hz. 0 means that the device
-   * does not support the attribute.
-   */
-  aiMinRate: z.number().min(0).default(0),
-  /**
-   * aiMaxSingleChannelRate is the highest analog input sample rate of one channel, in
-   * Hz. 0 means that the device does not support the attribute.
-   */
-  aiMaxSingleChannelRate: z.number().min(0).default(0),
-  /**
-   * aiMaxMultiChannelRate is the highest analog input sample rate of the device, in Hz.
-   * A task with several channels divides it by the channel count. 0 means that the
-   * device does not support the attribute.
-   */
-  aiMaxMultiChannelRate: z.number().min(0).default(0),
-  /**
-   * aoMaxRate is the highest analog output sample rate, in Hz. 0 means that the device
-   * does not support the attribute.
-   */
-  aoMaxRate: z.number().min(0).default(0),
-  /** aiVoltageRanges are the analog input voltage ranges of the device. */
-  aiVoltageRanges: spatial
-    .closedBoundsZ()
-    .array()
-    .default(() => []),
-  /** aiCurrentRanges are the analog input current ranges of the device. */
-  aiCurrentRanges: spatial
-    .closedBoundsZ()
-    .array()
-    .default(() => []),
-  /** aoVoltageRanges are the analog output voltage ranges of the device. */
-  aoVoltageRanges: spatial
-    .closedBoundsZ()
-    .array()
-    .default(() => []),
-  /** aoCurrentRanges are the analog output current ranges of the device. */
-  aoCurrentRanges: spatial
-    .closedBoundsZ()
-    .array()
-    .default(() => []),
-});
-export interface Hardware extends z.infer<typeof hardwareZ> {}
 
 /** CustomScale applies a user-defined scale to the raw measurement. */
 export const customScaleZ = z.object({
@@ -1168,8 +1025,8 @@ export interface AIPressureBridgePolynomialChannel extends z.infer<
   typeof aiPressureBridgePolynomialChannelZ
 > {}
 
-/** AIThermistorIexChannel reads temperature from a current-excited thermistor. */
-export const aiThermistorIexChannelZ = baseAIChannelZ
+/** AIThermistorIExChannel reads temperature from a current-excited thermistor. */
+export const aiThermistorIExChannelZ = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(resistanceZ.shape)
   .extend(currentExcitationZ.shape)
@@ -1184,12 +1041,12 @@ export const aiThermistorIexChannelZ = baseAIChannelZ
     /** c is the third Steinhart-Hart coefficient. */
     c: z.number().default(0),
   });
-export interface AIThermistorIexChannel extends z.infer<
-  typeof aiThermistorIexChannelZ
+export interface AIThermistorIExChannel extends z.infer<
+  typeof aiThermistorIExChannelZ
 > {}
 
-/** AIThermistorVexChannel reads temperature from a voltage-excited thermistor. */
-export const aiThermistorVexChannelZ = baseAIChannelZ
+/** AIThermistorVExChannel reads temperature from a voltage-excited thermistor. */
+export const aiThermistorVExChannelZ = baseAIChannelZ
   .extend(minMaxValZ.shape)
   .extend(resistanceZ.shape)
   .extend(voltageExcitationZ.shape)
@@ -1206,8 +1063,8 @@ export const aiThermistorVexChannelZ = baseAIChannelZ
     /** r1 is the reference resistor value, in Ohms. */
     r1: z.number().default(0),
   });
-export interface AIThermistorVexChannel extends z.infer<
-  typeof aiThermistorVexChannelZ
+export interface AIThermistorVExChannel extends z.infer<
+  typeof aiThermistorVExChannelZ
 > {}
 
 /**
@@ -1261,41 +1118,6 @@ export interface AIVoltageWithExcitChannel extends z.infer<
   typeof aiVoltageWithExcitChannelZ
 > {}
 
-export const AI_CHANNEL_TYPES = [
-  "ai_voltage",
-  "ai_accel",
-  "ai_bridge",
-  "ai_current",
-  "ai_force_bridge_table",
-  "ai_force_bridge_two_point_lin",
-  "ai_force_iepe",
-  "ai_microphone",
-  "ai_pressure_bridge_table",
-  "ai_pressure_bridge_two_point_lin",
-  "ai_resistance",
-  "ai_rtd",
-  "ai_strain_gauge",
-  "ai_temp_builtin",
-  "ai_thermocouple",
-  "ai_torque_bridge_table",
-  "ai_torque_bridge_two_point_lin",
-  "ai_velocity_iepe",
-  "ai_accel_4_wire_dc_voltage",
-  "ai_accel_charge",
-  "ai_charge",
-  "ai_current_rms",
-  "ai_force_bridge_polynomial",
-  "ai_freq_voltage",
-  "ai_pressure_bridge_polynomial",
-  "ai_thermistor_iex",
-  "ai_thermistor_vex",
-  "ai_torque_bridge_polynomial",
-  "ai_voltage_rms",
-  "ai_voltage_with_excit",
-] as const;
-export const aiChannelTypeZ = z.enum(AI_CHANNEL_TYPES);
-export type AIChannelType = z.infer<typeof aiChannelTypeZ>;
-
 /**
  * AIChannel is a single NI analog input channel. The type field selects the measurement
  * mode and the fields that accompany it.
@@ -1326,8 +1148,8 @@ export const aiChannelZ = z.discriminatedUnion("type", [
   z.lazy(() => aiForceBridgePolynomialChannelZ),
   z.lazy(() => aiFreqVoltageChannelZ),
   z.lazy(() => aiPressureBridgePolynomialChannelZ),
-  z.lazy(() => aiThermistorIexChannelZ),
-  z.lazy(() => aiThermistorVexChannelZ),
+  z.lazy(() => aiThermistorIExChannelZ),
+  z.lazy(() => aiThermistorVExChannelZ),
   z.lazy(() => aiTorqueBridgePolynomialChannelZ),
   z.lazy(() => aiVoltageRMSChannelZ),
   z.lazy(() => aiVoltageWithExcitChannelZ),
@@ -1358,14 +1180,14 @@ export type AIChannel =
   | AIForceBridgePolynomialChannel
   | AIFreqVoltageChannel
   | AIPressureBridgePolynomialChannel
-  | AIThermistorIexChannel
-  | AIThermistorVexChannel
+  | AIThermistorIExChannel
+  | AIThermistorVExChannel
   | AITorqueBridgePolynomialChannel
   | AIVoltageRMSChannel
   | AIVoltageWithExcitChannel;
 
 export const AI_CHANNEL_SCHEMAS: {
-  [K in AIChannelType]: z.ZodType<Extract<AIChannel, { type: K }>>;
+  [K in niDevice.AIChannelType]: z.ZodType<Extract<AIChannel, { type: K }>>;
 } = {
   ai_voltage: aiVoltageChannelZ,
   ai_accel: aiAccelChannelZ,
@@ -1392,8 +1214,8 @@ export const AI_CHANNEL_SCHEMAS: {
   ai_force_bridge_polynomial: aiForceBridgePolynomialChannelZ,
   ai_freq_voltage: aiFreqVoltageChannelZ,
   ai_pressure_bridge_polynomial: aiPressureBridgePolynomialChannelZ,
-  ai_thermistor_iex: aiThermistorIexChannelZ,
-  ai_thermistor_vex: aiThermistorVexChannelZ,
+  ai_thermistor_iex: aiThermistorIExChannelZ,
+  ai_thermistor_vex: aiThermistorVExChannelZ,
   ai_torque_bridge_polynomial: aiTorqueBridgePolynomialChannelZ,
   ai_voltage_rms: aiVoltageRMSChannelZ,
   ai_voltage_with_excit: aiVoltageWithExcitChannelZ,
@@ -1405,10 +1227,6 @@ export const ciFrequencyChannelZ = baseCIChannelZ
   .extend(minMaxValZ.shape)
   .extend({
     type: z.literal("ci_frequency"),
-    /** minVal is the minimum expected frequency. */
-    minVal: z.number().default(2),
-    /** maxVal is the maximum expected frequency. */
-    maxVal: z.number().default(100),
     /** units are the units of the frequency measurement. */
     units: ciFreqUnitsZ.default("Hz"),
     /** edge selects the edge the counter responds to. */
@@ -1419,6 +1237,8 @@ export const ciFrequencyChannelZ = baseCIChannelZ
     measTime: telem.numericTimeSpanZ
       .check(z.gte(1), z.lte(9007199254740991))
       .default(6000),
+    /** range is the expected frequency range. */
+    range: spatial.closedBoundsZ().prefault({ lower: 2, upper: 100 }),
     /** divisor is the counter divisor for large-range measurement. */
     divisor: z.uint32().min(1).default(4),
     /** terminal is the terminal the counter signal is wired to. */
@@ -1446,10 +1266,6 @@ export const ciPeriodChannelZ = baseCIChannelZ
   .extend(minMaxValZ.shape)
   .extend({
     type: z.literal("ci_period"),
-    /** minVal is the minimum expected period, in the selected units. */
-    minVal: z.number().default(0.000001),
-    /** maxVal is the maximum expected period, in the selected units. */
-    maxVal: z.number().default(0.1),
     /** units are the units of the period measurement. */
     units: ciTimeUnitsZ.default("Seconds"),
     /** startingEdge selects the edge that starts a period measurement. */
@@ -1460,6 +1276,8 @@ export const ciPeriodChannelZ = baseCIChannelZ
     measTime: telem.numericTimeSpanZ
       .check(z.gte(1), z.lte(9007199254740991))
       .default(1000000),
+    /** range is the expected period range, in the selected units. */
+    range: spatial.closedBoundsZ().prefault({ lower: 0.000001, upper: 0.1 }),
     /** divisor is the counter divisor for large-range measurement. */
     divisor: z.uint32().min(1).default(4),
     /** terminal is the terminal the counter signal is wired to. */
@@ -1473,16 +1291,14 @@ export const ciPulseWidthChannelZ = baseCIChannelZ
   .extend(minMaxValZ.shape)
   .extend({
     type: z.literal("ci_pulse_width"),
-    /** minVal is the minimum expected pulse width, in the selected units. */
-    minVal: z.number().default(0.000001),
-    /** maxVal is the maximum expected pulse width, in the selected units. */
-    maxVal: z.number().default(0.1),
     /** units are the units of the pulse-width measurement. */
     units: ciTimeUnitsZ.default("Seconds"),
     /** startingEdge selects the edge that starts a pulse-width measurement. */
     startingEdge: ciEdgeZ.default("Rising"),
     /** terminal is the terminal the counter signal is wired to. */
     terminal: z.string().default(""),
+    /** range is the expected pulse width range, in the selected units. */
+    range: spatial.closedBoundsZ().prefault({ lower: 0.000001, upper: 0.1 }),
   });
 export interface CIPulseWidthChannel extends z.infer<typeof ciPulseWidthChannelZ> {}
 
@@ -1492,14 +1308,12 @@ export const ciSemiPeriodChannelZ = baseCIChannelZ
   .extend(minMaxValZ.shape)
   .extend({
     type: z.literal("ci_semi_period"),
-    /** minVal is the minimum expected semi-period, in the selected units. */
-    minVal: z.number().default(0.000001),
-    /** maxVal is the maximum expected semi-period, in the selected units. */
-    maxVal: z.number().default(0.1),
     /** units are the units of the semi-period measurement. */
     units: ciTimeUnitsZ.default("Seconds"),
     /** terminal is the terminal the counter signal is wired to. */
     terminal: z.string().default(""),
+    /** range is the expected semi-period range, in the selected units. */
+    range: spatial.closedBoundsZ().prefault({ lower: 0.000001, upper: 0.1 }),
   });
 export interface CISemiPeriodChannel extends z.infer<typeof ciSemiPeriodChannelZ> {}
 
@@ -1509,10 +1323,6 @@ export const ciTwoEdgeSepChannelZ = baseCIChannelZ
   .extend(minMaxValZ.shape)
   .extend({
     type: z.literal("ci_two_edge_sep"),
-    /** minVal is the minimum expected separation, in the selected units. */
-    minVal: z.number().default(0.000001),
-    /** maxVal is the maximum expected separation, in the selected units. */
-    maxVal: z.number().default(1),
     /** units are the units of the two-edge-separation measurement. */
     units: ciTimeUnitsZ.default("Seconds"),
     /** firstEdge selects the edge that starts the measurement. */
@@ -1523,6 +1333,8 @@ export const ciTwoEdgeSepChannelZ = baseCIChannelZ
     firstTerminal: z.string().default(""),
     /** secondTerminal is the terminal the second edge's signal is wired to. */
     secondTerminal: z.string().default(""),
+    /** range is the expected separation range, in the selected units. */
+    range: spatial.closedBoundsZ().prefault({ lower: 0.000001, upper: 1 }),
   });
 export interface CITwoEdgeSepChannel extends z.infer<typeof ciTwoEdgeSepChannelZ> {}
 
@@ -1532,10 +1344,6 @@ export const ciVelocityLinearChannelZ = baseCIChannelZ
   .extend(minMaxValZ.shape)
   .extend({
     type: z.literal("ci_velocity_linear"),
-    /** minVal is the minimum expected velocity. */
-    minVal: z.number().default(0),
-    /** maxVal is the maximum expected velocity. */
-    maxVal: z.number().default(1),
     /** units are the units of the velocity measurement. */
     units: ciLinearVelocityUnitsZ.default("m/s"),
     /** decodingType selects the encoder decoding type. */
@@ -1546,6 +1354,8 @@ export const ciVelocityLinearChannelZ = baseCIChannelZ
     terminalA: z.string().default(""),
     /** terminalB is the terminal for encoder channel B. */
     terminalB: z.string().default(""),
+    /** range is the expected velocity range. */
+    range: spatial.closedBoundsZ().prefault({ lower: 0, upper: 1 }),
   });
 export interface CIVelocityLinearChannel extends z.infer<
   typeof ciVelocityLinearChannelZ
@@ -1557,10 +1367,6 @@ export const ciVelocityAngularChannelZ = baseCIChannelZ
   .extend(minMaxValZ.shape)
   .extend({
     type: z.literal("ci_velocity_angular"),
-    /** minVal is the minimum expected velocity. */
-    minVal: z.number().default(0),
-    /** maxVal is the maximum expected velocity. */
-    maxVal: z.number().default(1),
     /** units are the units of the velocity measurement. */
     units: ciAngularVelocityUnitsZ.default("RPM"),
     /** decodingType selects the encoder decoding type. */
@@ -1571,6 +1377,8 @@ export const ciVelocityAngularChannelZ = baseCIChannelZ
     terminalA: z.string().default(""),
     /** terminalB is the terminal for encoder channel B. */
     terminalB: z.string().default(""),
+    /** range is the expected velocity range. */
+    range: spatial.closedBoundsZ().prefault({ lower: 0, upper: 1 }),
   });
 export interface CIVelocityAngularChannel extends z.infer<
   typeof ciVelocityAngularChannelZ
@@ -1628,32 +1436,14 @@ export const ciDutyCycleChannelZ = baseCIChannelZ
   .extend(minMaxValZ.shape)
   .extend({
     type: z.literal("ci_duty_cycle"),
-    /** minVal is the minimum expected duty-cycle frequency. */
-    minVal: z.number().default(2),
-    /** maxVal is the maximum expected duty-cycle frequency. */
-    maxVal: z.number().default(10000),
     /** activeEdge selects the edge the counter responds to. */
     activeEdge: ciEdgeZ.default("Rising"),
     /** terminal is the terminal the counter signal is wired to. */
     terminal: z.string().default(""),
+    /** range is the expected duty-cycle frequency range. */
+    range: spatial.closedBoundsZ().prefault({ lower: 2, upper: 10000 }),
   });
 export interface CIDutyCycleChannel extends z.infer<typeof ciDutyCycleChannelZ> {}
-
-export const CI_CHANNEL_TYPES = [
-  "ci_frequency",
-  "ci_edge_count",
-  "ci_period",
-  "ci_pulse_width",
-  "ci_semi_period",
-  "ci_two_edge_sep",
-  "ci_velocity_linear",
-  "ci_velocity_angular",
-  "ci_position_linear",
-  "ci_position_angular",
-  "ci_duty_cycle",
-] as const;
-export const ciChannelTypeZ = z.enum(CI_CHANNEL_TYPES);
-export type CIChannelType = z.infer<typeof ciChannelTypeZ>;
 
 /**
  * CIChannel is a single NI counter input channel. The type field selects the
@@ -1686,7 +1476,7 @@ export type CIChannel =
   | CIDutyCycleChannel;
 
 export const CI_CHANNEL_SCHEMAS: {
-  [K in CIChannelType]: z.ZodType<Extract<CIChannel, { type: K }>>;
+  [K in niDevice.CIChannelType]: z.ZodType<Extract<CIChannel, { type: K }>>;
 } = {
   ci_frequency: ciFrequencyChannelZ,
   ci_edge_count: ciEdgeCountChannelZ,
@@ -1737,10 +1527,6 @@ export const aoVoltageChannelZ = baseAOChannelZ
   });
 export interface AOVoltageChannel extends z.infer<typeof aoVoltageChannelZ> {}
 
-export const AO_CHANNEL_TYPES = ["ao_current", "ao_func_gen", "ao_voltage"] as const;
-export const aoChannelTypeZ = z.enum(AO_CHANNEL_TYPES);
-export type AOChannelType = z.infer<typeof aoChannelTypeZ>;
-
 /**
  * AOChannel is a single NI analog output channel. The type field selects the output
  * mode and the fields that accompany it.
@@ -1753,7 +1539,7 @@ export const aoChannelZ = z.discriminatedUnion("type", [
 export type AOChannel = AOCurrentChannel | AOFuncGenChannel | AOVoltageChannel;
 
 export const AO_CHANNEL_SCHEMAS: {
-  [K in AOChannelType]: z.ZodType<Extract<AOChannel, { type: K }>>;
+  [K in niDevice.AOChannelType]: z.ZodType<Extract<AOChannel, { type: K }>>;
 } = {
   ao_current: aoCurrentChannelZ,
   ao_func_gen: aoFuncGenChannelZ,
