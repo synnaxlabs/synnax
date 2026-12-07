@@ -112,10 +112,9 @@ func (h *Handle) openFile() (xfs.File, error) {
 			b.open--
 		}
 		if h.flag == openFlag && errors.Is(err, os.ErrNotExist) {
-			return nil, errors.Wrapf(
+			return nil, errors.Mark(
+				errors.Wrapf(err, "segment file %s is missing", h.name),
 				place.ErrCorrupt,
-				"segment file %s is missing",
-				h.name,
 			)
 		}
 		return nil, err

@@ -222,7 +222,8 @@ var _ = Describe("Reads on the pointer log of a segment whose file is missing", 
 			name := segmentFile(fs, data)
 			Expect(fs.Remove(name)).To(Succeed())
 			Expect(db.Read(ctx, telem.TimeRangeMax, data)).Error().To(SatisfyAll(
-				MatchError(place.ErrCorrupt),
+				beMarked(place.ErrCorrupt),
+				MatchError(os.ErrNotExist),
 				MatchError(ContainSubstring("segment file "+name+" is missing")),
 			))
 			Expect(MustSucceed(db.Read(ctx, telem.TimeRangeMax, idx)).Get(idx).Series).

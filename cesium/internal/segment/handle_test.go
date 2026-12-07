@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/testutil/opfs"
@@ -24,6 +25,11 @@ import (
 )
 
 var errInjected = errors.New("injected")
+
+// beMarked matches an error that ref marks.
+func beMarked(ref error) types.GomegaMatcher {
+	return Satisfy(func(err error) bool { return errors.Is(err, ref) })
+}
 
 var _ = Describe("Handle", func() {
 	for fsName, makeFS := range fstestutil.FileSystems {
@@ -441,10 +447,12 @@ var _ = Describe("Handle", func() {
 				Expect(h.Close()).To(Succeed())
 			})
 
-			It("Should refuse a handle of a file that is missing as corrupt", func() {
+			It("Should refuse a handle of a file that is missing as corrupt, and keep "+
+				"the error of the file system", func() {
 				h := newBudget(1).Open(fs, "1.seg")
 				missing := SatisfyAll(
-					MatchError(place.ErrCorrupt),
+					beMarked(place.ErrCorrupt),
+					MatchError(os.ErrNotExist),
 					MatchError(ContainSubstring("segment file 1.seg is missing")),
 				)
 				Expect(h.Hold()).Error().To(missing)
@@ -456,7 +464,7 @@ var _ = Describe("Handle", func() {
 				"directory", func() {
 				Expect(newBudget(1).Create(fs, "13/1.seg")).Error().To(SatisfyAll(
 					MatchError(os.ErrNotExist),
-					Not(MatchError(place.ErrCorrupt)),
+					Not(beMarked(place.ErrCorrupt)),
 				))
 			})
 		})
