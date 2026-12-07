@@ -15,6 +15,7 @@ import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, type Flux, Status } from "@synnaxlabs/pluto";
+import type { record } from "@synnaxlabs/x";
 
 import { ContextMenu } from "@/platform/context-menu";
 import type { TaskContextMenuItem } from "@/platform/device/TaskContextMenuItems";
@@ -31,6 +32,8 @@ export interface CreateStatusTreeItemParams {
     data?: { status?: Status.IndicatorProps["status"] };
   };
   useDelete: Flux.UseUpdate<string | string[]>;
+  /** Renames the resource. Without it, the item has no rename. */
+  useRename?: Flux.UseUpdate<record.KeyedNamed<string>>;
   /** Opens the connect form from an edit connection item. Without it, no item. */
   useConnectModal?: Modals.PromptHook<ConnectParams, string>;
   /** Items that create a task for the resource when one resource is selected. */
@@ -40,7 +43,7 @@ export interface CreateStatusTreeItemParams {
 
 /**
  * Returns the tree item of a resource that owns a status. It shows the logo, the name,
- * and the status, and has a menu to copy and delete the resource.
+ * and the status, and has a menu to copy, delete, and optionally rename the resource.
  */
 export const createStatusTreeItem = ({
   typeName,
@@ -48,6 +51,7 @@ export const createStatusTreeItem = ({
   resourceID,
   useRetrieve,
   useDelete,
+  useRename,
   useConnectModal,
   taskItems = [],
   linkable,
@@ -60,6 +64,13 @@ export const createStatusTreeItem = ({
 
   const useConnect = useConnectModal ?? (() => null);
 
+  const useRenameResource =
+    useRename == null
+      ? undefined
+      : Tree.createUseRename({ useUpdate: useRename, resourceID, convertKey: String });
+  const useRenameOrNull = useRenameResource ?? (() => null);
+  const renamable = useRenameResource != null;
+
   const TreeContextMenu: Tree.ContextMenu = (props) => {
     const {
       selection: { ids },
@@ -71,9 +82,16 @@ export const createStatusTreeItem = ({
     const handleDelete = useDeleteResource(props);
     const resources = Tree.useResources(props.state, ids);
     const connect = useConnect();
+    const rename = useRenameOrNull();
     if (ids.length === 0) return null;
     return (
       <ContextMenu.Menu>
+        {rename != null && ids.length === 1 && hasUpdatePermission && (
+          <ContextMenu.RenameItem
+            onClick={() => rename(resources[0])}
+            shortcut={ContextMenu.RENAME_COMMAND}
+          />
+        )}
         {connect != null && ids.length === 1 && hasUpdatePermission && (
           <Menu.Item
             itemKey="editConnection"
@@ -113,14 +131,15 @@ export const createStatusTreeItem = ({
       <PTree.Item {...rest}>
         <Flex.Box x grow align="center">
           {icon}
-          <Text.Text
+          <Text.MaybeEditable
             id={List.itemNameID(itemKey)}
+            allowDoubleClick={false}
+            value={resource.name}
+            onChange={renamable}
             overflow="fade"
             status={status.keepVariants(data?.status?.variant, "disabled")}
             highlight={highlight}
-          >
-            {resource.name}
-          </Text.Text>
+          />
           <Tree.MatchGroup id={resource.id} />
         </Flex.Box>
         <Status.Indicator status={data?.status} />
@@ -132,6 +151,7 @@ export const createStatusTreeItem = ({
     icon,
     typeName,
     linkable,
+    useRename: useRenameResource,
     Content,
     ContextMenu: TreeContextMenu,
   });
