@@ -58,8 +58,9 @@ runs:
 
     - name: Set up Python
       uses: actions/setup-python@v7
+      # The newest Python has no wheels for some packages that this branch locks.
       with:
-        python-version-file: ${{ inputs.directory }}/pyproject.toml
+        python-version: "3.14"
 
     - name: Lint
       if: inputs.format_check == 'true'

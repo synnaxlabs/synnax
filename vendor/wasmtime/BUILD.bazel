@@ -458,6 +458,8 @@ cc_library(
             "shell32.lib",
             "ole32.lib",
             "bcrypt.lib",
+            # The Rust standard library uses WaitOnAddress and WakeByAddress*.
+            "synchronization.lib",
         ],
         "@platforms//os:macos": [
             "-ldl",
