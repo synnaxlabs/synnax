@@ -18,7 +18,7 @@ import { pressSubmit, renderModalOpener } from "@/platform/modals/testutil";
 
 vi.mock("@/flags", async (importOriginal) => {
   const { FLAGS } = await importOriginal<{ FLAGS: object }>();
-  return { FLAGS: { ...FLAGS, typedModbusServers: true, typedSerialPorts: true } };
+  return { FLAGS: { ...FLAGS, typedModbusServers: true } };
 });
 
 const client = createTestClient();

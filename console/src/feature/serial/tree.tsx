@@ -10,8 +10,8 @@
 import { serial } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { useConnectModal } from "@/feature/serial/port/Connect";
-import { useDelete, useRetrieve } from "@/feature/serial/port/queries";
+import { Port } from "@/feature/serial/port";
+import { TASK_ITEMS } from "@/feature/serial/task/integration";
 import { Device } from "@/platform/device";
 import type { Tree } from "@/platform/tree";
 
@@ -19,9 +19,11 @@ const TreeItem = Device.createStatusTreeItem({
   typeName: "Serial port",
   icon: <Icon.Serial />,
   resourceID: serial.port.resourceID,
-  useRetrieve,
-  useDelete,
-  useConnectModal,
+  useRetrieve: Port.useRetrieve,
+  useDelete: Port.useDelete,
+  useConnectModal: Port.useConnectModal,
+  taskItems: TASK_ITEMS,
+  linkable: true,
 });
 
 export const TREE_ITEMS = { serial_port: TreeItem } satisfies Tree.Items;

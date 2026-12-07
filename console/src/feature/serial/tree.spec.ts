@@ -42,7 +42,7 @@ describe("Serial port tree item", async () => {
             Tree.toResource("serial_port"),
           ),
         ]),
-        ...Serial.Port.TREE_ITEMS,
+        ...Serial.TREE_ITEMS,
       },
     });
     return port;
@@ -66,7 +66,7 @@ describe("Serial port tree item", async () => {
 
   it("should preview a dragged port with its type name", () => {
     render(
-      Serial.Port.TREE_ITEMS.serial_port.haulPreview({
+      Serial.TREE_ITEMS.serial_port.haulPreview({
         resource: createResource(serial.port.resourceID(uuid.create()), "Port A"),
         client,
         count: 1,
