@@ -2411,6 +2411,19 @@ Node union on variant {
 				}
 			`, "number "+hugeFloat+" does not fit in a float64"),
 		)
+
+		DescribeTable("Should reject a negative fixed array size",
+			func(source string) {
+				_, diag := Analyze(source, "test", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.String()).To(ContainSubstring(
+					"array size -1 is negative",
+				))
+			},
+			Entry("a field", "Item struct {\n\tcoords float64[-1]\n}"),
+			Entry("an alias", "Pair = uint8[-1]"),
+			Entry("a type argument", "Item struct {\n\tm map<string, uint8[-1]>\n}"),
+		)
 	})
 
 	Describe("Imports", func() {

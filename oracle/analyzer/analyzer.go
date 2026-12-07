@@ -1374,6 +1374,9 @@ func collectTypeShape(
 	array := resolution.TypeRef{Name: "Array", TypeArgs: []resolution.TypeRef{ref}}
 	if intLit := arrMod.INT_LIT(); intLit != nil {
 		size := parseInt(c, arrMod, intLit.GetText())
+		if size < 0 {
+			c.report(diagnostics.Errorf(arrMod, "array size %d is negative", size))
+		}
 		array.ArraySize = &size
 	}
 	return array
