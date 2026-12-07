@@ -114,6 +114,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      # Before the build, so a bot whose last job ended before its clean has room.
+      - name: Free disk space (Ubuntu)
+        if: runner.os == 'Linux'
+        run: integration/scripts/clean_build_caches.sh 25
+
       - name: Start Core
         if: runner.os == 'Linux' && inputs.core_image != ''
         uses: ./.github/actions/start-service
@@ -287,6 +292,9 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Free disk space
+        run: integration/scripts/clean_build_caches.sh 25
 
       - name: Install packages
         timeout-minutes: 10
