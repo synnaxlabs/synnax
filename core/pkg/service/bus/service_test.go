@@ -26,6 +26,7 @@ import (
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
 	tcpversions "github.com/synnaxlabs/synnax/pkg/service/tcp/versions"
@@ -987,6 +988,7 @@ var _ = Describe("Hooks", func() {
 				_ context.Context,
 				_ gorp.Snapshot,
 				cfg *tcp.ReadConfig,
+				_ config.Keep,
 			) error {
 				checked = cfg
 				return refused
@@ -1007,6 +1009,7 @@ var _ = Describe("Hooks", func() {
 				_ context.Context,
 				_ gorp.Snapshot,
 				cfg *tcp.WriteConfig,
+				_ config.Keep,
 			) error {
 				checked = cfg
 				return refused
@@ -1025,7 +1028,12 @@ var _ = Describe("Hooks", func() {
 	) {
 		calls := 0
 		svc, _ := open(ctx, func(c *testConfig) {
-			c.CheckRead = func(context.Context, gorp.Snapshot, *tcp.ReadConfig) error {
+			c.CheckRead = func(
+				context.Context,
+				gorp.Snapshot,
+				*tcp.ReadConfig,
+				config.Keep,
+			) error {
 				calls++
 				return nil
 			}
@@ -1038,41 +1046,56 @@ var _ = Describe("Hooks", func() {
 		Expect(calls).To(BeZero())
 	})
 
-	It("Should report on the task status a config that CheckRead refuses after an "+
-		"ICD edit", func(ctx SpecContext) {
-		svc, tasks := open(ctx, func(c *testConfig) {
-			c.CheckRead = func(
-				ctx context.Context,
-				snap gorp.Snapshot,
-				_ *tcp.ReadConfig,
-			) error {
-				var got icd.ICD
-				if err := icdSvc.NewRetrieve().
-					Where(icd.MatchKeys(ic.Key)).
-					Entry(&got).
-					Exec(ctx, snap); err != nil {
-					return err
-				}
-				if got.Messages[0].Name == "Stale" {
+	Describe("A read config that CheckRead refuses after an ICD edit", func() {
+		var (
+			svc   *bus.Service[tcp.ReadConfig, tcp.WriteConfig]
+			tasks *tasktestutil.Tasks
+			key   task.Key
+		)
+		BeforeEach(func(ctx SpecContext) {
+			svc, tasks = open(ctx, func(c *testConfig) {
+				c.CheckRead = func(
+					ctx context.Context,
+					snap gorp.Snapshot,
+					_ *tcp.ReadConfig,
+					keep config.Keep,
+				) error {
+					var got icd.ICD
+					if err := icdSvc.NewRetrieve().
+						Where(icd.MatchKeys(ic.Key)).
+						Entry(&got).
+						Exec(ctx, snap); err != nil {
+						return err
+					}
+					if got.Messages[0].Name != "Stale" ||
+						(keep != nil && keep(refused)) {
+						return nil
+					}
 					return refused
 				}
-				return nil
-			}
+			})
+			key = MustSucceed(tasks.Create(ctx, svc.Read, readConfig(nil)))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, icd.NewSetAction(
+					icd.SetPayload{
+						Path:  []string{"messages", reading.Key.String(), "name"},
+						Value: "Stale",
+					},
+				))
+			})).To(Succeed())
 		})
-		key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(nil)))
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return icdSvc.NewWriter(tx).Apply(ctx, ic.Key, icd.NewSetAction(
-				icd.SetPayload{
-					Path:  []string{"messages", reading.Key.String(), "name"},
-					Value: "Stale",
-				},
+
+		It("Should report it on the task status", func(ctx SpecContext) {
+			st := taskStatus(ctx, statusSvc, key)
+			Expect(st.Variant).To(Equal(status.VariantError))
+			Expect(st.Description).To(ContainSubstring(
+				"The make refuses it. Change the config, then deploy the task.",
 			))
-		})).To(Succeed())
-		st := taskStatus(ctx, statusSvc, key)
-		Expect(st.Variant).To(Equal(status.VariantError))
-		Expect(st.Description).To(ContainSubstring(
-			"The make refuses it. Change the config, then deploy the task.",
-		))
+		})
+
+		It("Should accept a save that keeps the refused path", func(ctx SpecContext) {
+			MustSucceed2(svc.Read.Edit(ctx, db, key, "", nil))
+		})
 	})
 
 	It("Should save a read config that CheckReadStart refuses and report it on the "+

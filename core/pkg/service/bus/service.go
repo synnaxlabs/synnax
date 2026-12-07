@@ -88,14 +88,25 @@ type ServiceConfig[R, W gorp.Entry[uuid.UUID]] struct {
 	Targets func(cfg *W) []WriteTarget
 	// CheckRead checks a read task config, read through snap, against the rules of the
 	// make, after the ICD check passes. It runs on each save and on each ICD edit that
-	// reaches the config, and returns a validation error at the path of the problem.
+	// reaches the config, and returns a validation error at the path of the problem. It
+	// goes on past each error that keep, when not nil, keeps.
 	//
 	// [OPTIONAL]
-	CheckRead func(ctx context.Context, snap gorp.Snapshot, cfg *R) error
+	CheckRead func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		cfg *R,
+		keep config.Keep,
+	) error
 	// CheckWrite is CheckRead for write task configs.
 	//
 	// [OPTIONAL]
-	CheckWrite func(ctx context.Context, snap gorp.Snapshot, cfg *W) error
+	CheckWrite func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		cfg *W,
+		keep config.Keep,
+	) error
 	// CheckReadStart checks a read task config, read through snap, before the task
 	// starts, after every other check passes. It refuses what a save accepts but the
 	// task cannot start with, and returns a validation error at the path of the
@@ -171,10 +182,10 @@ type Service[R, W gorp.Entry[uuid.UUID]] struct {
 	writes     write.Resolver
 	entries    func(cfg *R) []ReadEntry
 	targets    func(cfg *W) []WriteTarget
-	readCheck  func(ctx context.Context, snap gorp.Snapshot, cfg *R) error
-	writeCheck func(ctx context.Context, snap gorp.Snapshot, cfg *W) error
-	readStart  func(ctx context.Context, snap gorp.Snapshot, cfg *R) error
-	writeStart func(ctx context.Context, snap gorp.Snapshot, cfg *W) error
+	readCheck  func(context.Context, gorp.Snapshot, *R, config.Keep) error
+	writeCheck func(context.Context, gorp.Snapshot, *W, config.Keep) error
+	readStart  func(context.Context, gorp.Snapshot, *R) error
+	writeStart func(context.Context, gorp.Snapshot, *W) error
 	framed     bool
 	closer     xio.MultiCloser
 }
@@ -281,7 +292,7 @@ func (s *Service[R, W]) checkRead(
 	if s.readCheck == nil {
 		return nil
 	}
-	return s.readCheck(ctx, snap, cfg)
+	return s.readCheck(ctx, snap, cfg, keep)
 }
 
 // checkReadStart checks cfg as checkRead does, that each message of an entry binds a
@@ -351,7 +362,7 @@ func (s *Service[R, W]) checkWrite(
 	if s.writeCheck == nil {
 		return nil
 	}
-	return s.writeCheck(ctx, snap, cfg)
+	return s.writeCheck(ctx, snap, cfg, keep)
 }
 
 // checkWriteStart checks cfg as checkWrite does, refuses a target of a message with no

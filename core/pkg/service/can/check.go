@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -44,22 +45,29 @@ type bound struct {
 
 // read checks cfg. A CAN device sends frames on its own, so an entry cannot poll it.
 // A CAN FD message needs a device with CAN FD, and no two messages can match the same
-// frame. A message with no CAN identifier passes, and readStart refuses it.
-func (c checker) read(ctx context.Context, snap gorp.Snapshot, cfg *ReadConfig) error {
+// frame. A message with no CAN identifier passes, and readStart refuses it. read goes
+// on past each error that keep, when not nil, keeps.
+func (c checker) read(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	cfg *ReadConfig,
+	keep config.Keep,
+) error {
 	for i, e := range cfg.Entries {
-		if !e.Disabled && e.Poll != nil {
-			return validate.PathedError(
-				validate.Errorf(
-					"a CAN device sends frames on its own, so remove the poll",
-				),
-				"entries",
-				strconv.Itoa(i),
-				"poll",
-			)
+		if e.Disabled || e.Poll == nil {
+			continue
+		}
+		if err := pass(keep, validate.PathedError(
+			validate.Errorf("a CAN device sends frames on its own, so remove the poll"),
+			"entries",
+			strconv.Itoa(i),
+			"poll",
+		)); err != nil {
+			return err
 		}
 	}
 	dev, props, err := c.device(ctx, snap, cfg.Device)
-	if err != nil {
+	if err = pass(keep, err); err != nil {
 		return err
 	}
 	msgs, err := c.messages(ctx, snap, readRefs(cfg))
@@ -72,16 +80,20 @@ func (c checker) read(ctx context.Context, snap gorp.Snapshot, cfg *ReadConfig) 
 		if !ok {
 			continue
 		}
-		if err = checkFD(id, b, dev, props); err != nil {
+		if err = pass(keep, checkFD(id, b, dev, props)); err != nil {
 			return err
 		}
-		if taken, shared, ok := claims.Claim(id, i); ok {
-			return validate.PathedError(validate.Errorf(
-				"message %s of ICD %s matches the same CAN ID 0x%X as message %s of "+
-					"ICD %s, so the task cannot tell their frames apart",
-				b.message.Name, b.icd.Name, shared,
-				msgs[taken].message.Name, msgs[taken].icd.Name,
-			), b.path...)
+		taken, shared, ok := claims.Claim(id, i)
+		if !ok {
+			continue
+		}
+		if err = pass(keep, validate.PathedError(validate.Errorf(
+			"message %s of ICD %s matches the same CAN ID 0x%X as message %s of "+
+				"ICD %s, so the task cannot tell their frames apart",
+			b.message.Name, b.icd.Name, shared,
+			msgs[taken].message.Name, msgs[taken].icd.Name,
+		), b.path...)); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -89,20 +101,23 @@ func (c checker) read(ctx context.Context, snap gorp.Snapshot, cfg *ReadConfig) 
 
 // write checks cfg. A listen-only device sends no frames, and a CAN FD message needs a
 // device with CAN FD. A message with no CAN identifier passes, and writeStart refuses
-// it.
+// it. write goes on past each error that keep, when not nil, keeps.
 func (c checker) write(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	cfg *WriteConfig,
+	keep config.Keep,
 ) error {
 	dev, props, err := c.device(ctx, snap, cfg.Device)
-	if err != nil {
+	if err = pass(keep, err); err != nil {
 		return err
 	}
 	if dev != nil && props.ListenOnly {
-		return validate.PathedError(validate.Errorf(
+		if err = pass(keep, validate.PathedError(validate.Errorf(
 			"device %s is listen-only, so a write task cannot send on it", dev.Name,
-		), "device")
+		), "device")); err != nil {
+			return err
+		}
 	}
 	msgs, err := c.messages(ctx, snap, writeRefs(cfg))
 	if err != nil {
@@ -113,7 +128,7 @@ func (c checker) write(
 		if !ok {
 			continue
 		}
-		if err = checkFD(id, b, dev, props); err != nil {
+		if err = pass(keep, checkFD(id, b, dev, props)); err != nil {
 			return err
 		}
 	}
@@ -269,6 +284,14 @@ func identified(msgs []bound) error {
 		}
 	}
 	return nil
+}
+
+// pass returns nil when keep, when not nil, goes on past err, and else err.
+func pass(keep config.Keep, err error) error {
+	if err == nil || (keep != nil && keep(err)) {
+		return nil
+	}
+	return err
 }
 
 // checkFD returns a validation error when id is a CAN FD frame and dev, with props,

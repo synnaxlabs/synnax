@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -204,6 +205,30 @@ var _ = Describe("Service", func() {
 		return st
 	}
 
+	// setList returns the cursors of a save that sets the list at path of a config to
+	// value.
+	setList := func(path string, value ...any) []patch.Cursor {
+		GinkgoHelper()
+		return []patch.Cursor{MustSucceed(patch.Begin(patch.Set{
+			Path: []string{"config", path}, Value: value,
+		})).Next()}
+	}
+
+	// makeSpeedFD edits the ICD Engine so that Speed is a CAN FD frame.
+	makeSpeedFD := func(ctx context.Context) {
+		GinkgoHelper()
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return icdSvc.NewWriter(tx).Apply(ctx, engine.Key, icd.NewSetAction(
+				icd.SetPayload{
+					Path: []string{
+						"messages", speed.Key.String(), "payload", "identifier",
+					},
+					Value: map[string]any{"type": "can", "id": 0x100, "fd": true},
+				},
+			))
+		})).To(Succeed())
+	}
+
 	It("Should store the configs of CAN read and write tasks", func() {
 		Expect(svc.Read.Type()).To(Equal("can_read"))
 		Expect(svc.Write.Type()).To(Equal("can_write"))
@@ -306,28 +331,62 @@ var _ = Describe("Service", func() {
 			))
 		})
 
-		It("Should report on the task status an ICD edit that makes a message a CAN "+
-			"FD frame on a device with no CAN FD", func(ctx SpecContext) {
-			key := MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
-				classic, entry(engine, speed),
-			)))
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return icdSvc.NewWriter(tx).Apply(ctx, engine.Key, icd.NewSetAction(
-					icd.SetPayload{
-						Path: []string{
-							"messages", speed.Key.String(), "payload", "identifier",
-						},
-						Value: map[string]any{"type": "can", "id": 0x100, "fd": true},
+		Describe(
+			"After an ICD edit makes a message a CAN FD frame on a device with no "+
+				"CAN FD",
+			func() {
+				var key task.Key
+				// engineEntry returns the entry of the messages msgs of Engine, under
+				// one
+				// key, so that a save meets the same entry.
+				engineEntry := func(msgs ...icd.Message) map[string]any {
+					e := entry(engine, msgs...)
+					e["key"] = "engine"
+					return e
+				}
+				BeforeEach(func(ctx SpecContext) {
+					key = MustSucceed(tasks.Create(ctx, svc.Read, readConfig(
+						classic, engineEntry(speed),
+					)))
+					makeSpeedFD(ctx)
+				})
+
+				It(
+					"Should report the problem on the task status",
+					func(ctx SpecContext) {
+						st := taskStatus(ctx, key)
+						Expect(st.Variant).To(Equal(status.VariantError))
+						Expect(st.Description).To(ContainSubstring(
+							"Message Speed of ICD Engine is a CAN FD frame, but device Bus has " +
+								"no CAN FD",
+						))
 					},
-				))
-			})).To(Succeed())
-			st := taskStatus(ctx, key)
-			Expect(st.Variant).To(Equal(status.VariantError))
-			Expect(st.Description).To(ContainSubstring(
-				"Message Speed of ICD Engine is a CAN FD frame, but device Bus has " +
-					"no CAN FD",
-			))
-		})
+				)
+
+				It(
+					"Should accept a save that keeps the problem",
+					func(ctx SpecContext) {
+						MustSucceed2(svc.Read.Edit(ctx, db, key, "", setList(
+							"entries", engineEntry(speed), entry(body, window),
+						)))
+					},
+				)
+
+				It("Should refuse a save that reads another CAN FD message", func(
+					ctx SpecContext,
+				) {
+					Expect(svc.Read.Edit(ctx, db, key, "", setList(
+						"entries", engineEntry(speed, torque),
+					))).Error().To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(
+							"entries.0.messages.1.message: message Torque of ICD Engine is "+
+								"a CAN FD frame, but device Bus has no CAN FD",
+						)),
+					))
+				})
+			},
+		)
 
 		It("Should keep the hash when the framing of the ICD changes", func(
 			ctx SpecContext,
@@ -372,6 +431,52 @@ var _ = Describe("Service", func() {
 					"then deploy the task.",
 			))
 		})
+
+		Describe(
+			"After an ICD edit makes a message a CAN FD frame on a device with no "+
+				"CAN FD",
+			func() {
+				var key task.Key
+				// targets returns the targets of a write config of msgs of Engine on
+				// Bus.
+				targets := func(msgs ...icd.Message) []any {
+					GinkgoHelper()
+					t, ok := writeConfig(classic, engine, msgs...)["targets"].([]any)
+					return MustBeOk(t, ok)
+				}
+				BeforeEach(func(ctx SpecContext) {
+					key = MustSucceed(tasks.Create(
+						ctx, svc.Write, writeConfig(classic, engine, speed),
+					))
+					makeSpeedFD(ctx)
+				})
+
+				It(
+					"Should accept a save that keeps the problem",
+					func(ctx SpecContext) {
+						t, ok := targets(speed)[0].(map[string]any)
+						MustBeOk(t, ok)["period"] = 100 * telem.Millisecond
+						MustSucceed2(
+							svc.Write.Edit(ctx, db, key, "", setList("targets", t)),
+						)
+					},
+				)
+
+				It("Should refuse a save that sends another CAN FD message", func(
+					ctx SpecContext,
+				) {
+					Expect(svc.Write.Edit(ctx, db, key, "", setList(
+						"targets", targets(speed, torque)...,
+					))).Error().To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(ContainSubstring(
+							"targets.1.message.message: message Torque of ICD Engine is a "+
+								"CAN FD frame, but device Bus has no CAN FD",
+						)),
+					))
+				})
+			},
+		)
 
 		DescribeTable("Should refuse a config", func(
 			ctx SpecContext,
