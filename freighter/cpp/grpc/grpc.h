@@ -297,6 +297,8 @@ class Stream final
     x::errors::Error close_err = x::errors::NIL;
     /// @brief set to true on the first call to close_send.
     bool writes_done_called = false;
+    /// @brief set to true once Read returns false.
+    bool read_done = false;
 
     [[nodiscard]] bool cancelled() const {
         return this->canceler != nullptr && this->canceler->is_cancelled();
@@ -341,11 +343,17 @@ public:
     /// @brief implements Stream::receive.
     std::pair<RS, x::errors::Error> receive() override {
         RS res;
-        if (this->stream->Read(&res)) return {std::move(res), x::errors::NIL};
+        if (this->read(res)) return {std::move(res), x::errors::NIL};
         const auto ctx = Context(priv::PROTOCOL, x::url::URL(), STREAM);
         auto v = nullptr;
         const auto err = this->mw.exec(ctx, this, v).second;
         return {std::move(res), err};
+    }
+
+    /// @brief implements Stream::read.
+    bool read(RS &res) override {
+        if (!this->read_done) this->read_done = !this->stream->Read(&res);
+        return !this->read_done;
     }
 
     /// @brief implements Stream::close_send.
