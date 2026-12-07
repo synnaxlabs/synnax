@@ -88,7 +88,7 @@ var _ = Describe("OPC UA cut", func() {
 			Exists(ctx, node.DB)).To(BeTrue())
 		sign, ok := s.Connection.Security.Variant.(server.SignSecurity)
 		Expect(ok).To(BeTrue())
-		pinned, ok := sign.ServerTrust.Variant.(server.PinnedServerTrust)
+		pinned, ok := sign.ServerTrust.Variant.(server.PinnedTrust)
 		Expect(ok).To(BeTrue())
 		var c certificate.Certificate
 		Expect(layer.Certificate.NewRetrieve().

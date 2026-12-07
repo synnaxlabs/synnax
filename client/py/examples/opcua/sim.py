@@ -111,7 +111,7 @@ def secured(client: sy.Synnax) -> opcua.server.SignAndEncryptSecurity:
     return opcua.server.SignAndEncryptSecurity(
         policy=opcua.server.SECURITY_POLICY_BASIC256_SHA256,
         client_certificate=client_certificate,
-        server_trust=opcua.server.PinnedServerTrust(certificate=server_certificate),
+        server_trust=opcua.server.PinnedTrust(certificate=server_certificate),
     )
 
 

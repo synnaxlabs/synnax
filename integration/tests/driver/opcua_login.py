@@ -59,7 +59,7 @@ class OPCUAGrantLogin(SimulatorCase):
         security = server.connection.security
         assert isinstance(auth, sy.opcua.server.UsernameAuth)
         assert isinstance(security, sy.opcua.server.SignAndEncryptSecurity)
-        assert isinstance(security.server_trust, sy.opcua.server.PinnedServerTrust)
+        assert isinstance(security.server_trust, sy.opcua.server.PinnedTrust)
         assert security.client_certificate is not None
         # The scan task takes the connection of a test command in the legacy form.
         self.connection: dict[str, object] = {

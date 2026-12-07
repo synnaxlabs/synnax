@@ -155,7 +155,7 @@ if response in ("", "y", "yes"):
             connection.security = sy.opcua.server.SignAndEncryptSecurity(
                 policy=sy.opcua.server.SECURITY_POLICY_BASIC256_SHA256,
                 client_certificate=client_certificate,
-                server_trust=sy.opcua.server.PinnedServerTrust(
+                server_trust=sy.opcua.server.PinnedTrust(
                     certificate=server_certificate
                 ),
             )

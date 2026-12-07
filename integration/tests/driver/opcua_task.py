@@ -99,7 +99,7 @@ def pinned_certificate(
     """Return the DER bytes of the server certificate that the server trusts, if any."""
     security = server.connection.security
     if isinstance(security, sy.opcua.server.NoneSecurity) or not isinstance(
-        security.server_trust, sy.opcua.server.PinnedServerTrust
+        security.server_trust, sy.opcua.server.PinnedTrust
     ):
         return None
     trusted = client.certificates.retrieve(key=security.server_trust.certificate)

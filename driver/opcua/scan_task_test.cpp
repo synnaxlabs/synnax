@@ -164,7 +164,7 @@ protected:
 
     /// @returns the connection to the secured server with the given trust.
     [[nodiscard]] srv::Connection
-    secured_connection(srv::ServerTrust trust = srv::FirstUseServerTrust{}) const {
+    secured_connection(srv::Trust trust = srv::FirstUseTrust{}) const {
         srv::SignAndEncryptSecurity security;
         security.policy = srv::SECURITY_POLICY_BASIC_256_SHA_256;
         security.server_trust = std::move(trust);
@@ -174,7 +174,7 @@ protected:
     /// @returns the connection to the secured server that pins its certificate.
     [[nodiscard]] srv::Connection pinned_connection() const {
         return secured_connection(
-            srv::PinnedServerTrust{
+            srv::PinnedTrust{
                 .certificate = secret::testutil::create_certificate(
                     *this->client,
                     server_id.certificate.pem()
@@ -755,7 +755,7 @@ TEST_F(TestScanTask, testHealthCheckTrustsFirstCertificate) {
     const auto &channel = std::get<srv::SignAndEncryptSecurity>(
         stored.connection.security
     );
-    const auto &trust = std::get<srv::PinnedServerTrust>(channel.server_trust);
+    const auto &trust = std::get<srv::PinnedTrust>(channel.server_trust);
     const auto pinned = std::get<synnax::certificate::StoredCertificate>(
         ASSERT_NIL_P(this->client->certificates.retrieve(trust.certificate))
     );
@@ -788,7 +788,7 @@ TEST_F(TestScanTask, testHealthCheckMissingCertificate) {
     const auto status = scan(
         scanner,
         create_server(
-            secured_connection(srv::PinnedServerTrust{.certificate = file.key})
+            secured_connection(srv::PinnedTrust{.certificate = file.key})
         )
     );
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
@@ -962,7 +962,7 @@ TEST_F(TestScanTask, testHealthCheckReadsClientCertificate) {
         other_id.private_key
     );
     auto conn = secured_connection(
-        srv::PinnedServerTrust{
+        srv::PinnedTrust{
             .certificate = secret::testutil::create_certificate(
                 *client,
                 server_id.certificate.pem()
@@ -1014,7 +1014,7 @@ TEST_F(TestScanTask, testHealthCheckCertificateMismatch) {
         other_id.certificate.pem()
     );
     const auto server = create_server(
-        secured_connection(srv::PinnedServerTrust{.certificate = pinned})
+        secured_connection(srv::PinnedTrust{.certificate = pinned})
     );
     const auto status = scan(scanner, server);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
@@ -1028,7 +1028,7 @@ TEST_F(TestScanTask, testHealthCheckCertificateMismatch) {
             "device's connection settings."
     );
     const auto stored = ASSERT_NIL_P(client->opcua.servers.retrieve(server.key));
-    const auto &trust = std::get<srv::PinnedServerTrust>(
+    const auto &trust = std::get<srv::PinnedTrust>(
         std::get<srv::SignAndEncryptSecurity>(stored.connection.security).server_trust
     );
     EXPECT_EQ(trust.certificate, pinned);
@@ -1039,7 +1039,7 @@ TEST_F(TestScanTask, testHealthCheckValidationDisabled) {
     start_secured_server(server_id);
     Scanner scanner(ctx, task, conn_pool, store, reader);
     const auto server = create_server(
-        secured_connection(srv::ValidationDisabledServerTrust{})
+        secured_connection(srv::ValidationDisabledTrust{})
     );
     const auto status = scan(scanner, server);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
@@ -1047,7 +1047,7 @@ TEST_F(TestScanTask, testHealthCheckValidationDisabled) {
     EXPECT_TRUE(status.details.connected);
     const auto stored = ASSERT_NIL_P(client->opcua.servers.retrieve(server.key));
     EXPECT_TRUE(
-        std::holds_alternative<srv::ValidationDisabledServerTrust>(
+        std::holds_alternative<srv::ValidationDisabledTrust>(
             std::get<srv::SignAndEncryptSecurity>(stored.connection.security)
                 .server_trust
         )
