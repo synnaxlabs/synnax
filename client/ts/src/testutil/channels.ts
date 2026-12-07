@@ -14,8 +14,10 @@ import type Synnax from "@/client";
 import { group } from "@/group";
 import type { RequestCount, spyOnSend } from "@/testutil/client";
 
+/** @returns a new index channel and a data channel of dataType that it indexes. */
 export const newIndexedPair = async (
   client: Synnax,
+  dataType: DataType = DataType.FLOAT64,
 ): Promise<[channel.Channel, channel.Channel]> => {
   const index = await client.channels.create({
     leaseholder: 1,
@@ -26,25 +28,7 @@ export const newIndexedPair = async (
   const data = await client.channels.create({
     leaseholder: 1,
     name: id.create(),
-    dataType: DataType.FLOAT64,
-    index: index.key,
-  });
-  return [index, data];
-};
-
-export const newIndexedBoolPair = async (
-  client: Synnax,
-): Promise<[channel.Channel, channel.Channel]> => {
-  const index = await client.channels.create({
-    leaseholder: 1,
-    name: id.create(),
-    dataType: DataType.TIMESTAMP,
-    isIndex: true,
-  });
-  const data = await client.channels.create({
-    leaseholder: 1,
-    name: id.create(),
-    dataType: DataType.BOOLEAN,
+    dataType,
     index: index.key,
   });
   return [index, data];
