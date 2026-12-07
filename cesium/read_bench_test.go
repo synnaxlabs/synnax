@@ -323,21 +323,30 @@ func createIndexedChannels(
 }
 
 // BenchmarkPointReadsPointerLog reads one sample of a data channel at a random stamp,
-// which looks the stamp up in its clock. The block cache holds a clock of 1M stamps,
-// and a clock of 10M stamps (80 MB) passes its budget. With goroutines=16, the reads
-// run in parallel.
-func BenchmarkPointReadsPointerLog(b *testing.B) {
+// which looks the stamp up in its clock, on the pointer log with read checks off. With
+// goroutines=16, the reads run in parallel.
+func BenchmarkPointReadsPointerLog(b *testing.B) { pointReadCases(b) }
+
+// BenchmarkPointReadsPointerLogChecked is BenchmarkPointReadsPointerLog with read
+// checks on. The block cache holds a clock of 1M stamps. A clock of 10M stamps passes
+// its budget, since it holds 80 MB.
+func BenchmarkPointReadsPointerLogChecked(b *testing.B) {
+	pointReadCases(b, cesium.WithReadsChecked())
+}
+
+// pointReadCases runs pointReads for each clock size and reader count.
+func pointReadCases(b *testing.B, opts ...cesium.Option) {
 	for _, n := range []int{1_000_000, 10_000_000} {
 		for _, goroutines := range []int{1, 16} {
 			name := fmt.Sprintf("stamps=%d/goroutines=%d", n, goroutines)
-			b.Run(name, func(b *testing.B) { pointReads(b, n, goroutines) })
+			b.Run(name, func(b *testing.B) { pointReads(b, n, goroutines, opts...) })
 		}
 	}
 }
 
-func pointReads(b *testing.B, n, goroutines int) {
+func pointReads(b *testing.B, n, goroutines int, opts ...cesium.Option) {
 	b.Helper()
-	db := openBenchDB(b, true, layout(true)...)
+	db := openBenchDB(b, true, layout(true, opts...)...)
 	keys := []cesium.ChannelKey{1, 2}
 	createBenchChannels(b, db, keys)
 	stamps := writeBenchData(b, db, keys, n, 0, true)

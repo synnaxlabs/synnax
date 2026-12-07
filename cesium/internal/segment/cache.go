@@ -55,13 +55,15 @@ type blockKey struct {
 type block struct {
 	data  []byte
 	shard *shard
-	refs  int
+	// refs is guarded by the lock of shard.
+	refs int
 }
 
 func held(b *block) bool { return b.refs > 0 }
 
-// NewCache returns an empty cache that holds at most budget bytes of blocks. It splits
-// the budget into as many shards, up to maxShards, as hold shardBlocks blocks each.
+// NewCache returns an empty cache with a budget of budget bytes, which the blocks that
+// readers hold can pass. It splits the budget into as many shards, up to maxShards, as
+// hold shardBlocks blocks each.
 func NewCache(budget int) *Cache {
 	n := 1
 	for n < maxShards && budget/(2*n) >= shardBlocks*(BlockSize+VariableTrailer) {

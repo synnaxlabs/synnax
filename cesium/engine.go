@@ -62,11 +62,12 @@ type engine struct {
 	// value holds nothing of its key, and no value that a cursor or a reader returned
 	// holds pooled memory.
 	cursors, readers sync.Pool
-	// segmentReaders pools the checked segment readers, which share the blocks of
-	// blocks.
+	// segmentReaders pools the checked segment readers.
 	segmentReaders sync.Pool
-	blocks         *segment.Cache
-	readsChecked   bool
+	// blocks is the cache of checked blocks that the segment readers share, or nil when
+	// reads are not checked.
+	blocks       *segment.Cache
+	readsChecked bool
 	// handles holds the read handles of each segment file that reads opened, by key and
 	// segment ID, until the file is removed or the engine closes.
 	handles struct {

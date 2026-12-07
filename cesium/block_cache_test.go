@@ -24,7 +24,8 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// countFS counts the reads of the segment files of the directory dir names.
+// countFS counts the reads of the segment files in the directory counted. dir is the
+// path of the FS from the root.
 type countFS struct {
 	xfs.FS
 	dir, counted string
