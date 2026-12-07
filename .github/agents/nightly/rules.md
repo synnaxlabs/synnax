@@ -55,10 +55,11 @@ Each PR is one batch: the fixes of your theme in one package, or in one top-leve
 directory (such as `console/` or `site/`) when its packages are small. Each PR costs a
 CI run, a review, and a merge queue slot, so a PR of a few lines wastes them.
 
-- Add each fix to the open batch, commit it there, and push the branch, so a stop loses
-  nothing. Open the PR when the batch passes about 200 changed lines
-  (`git diff --shortstat main`), when the next fix is outside its package or directory,
-  or when no candidate is left. Then start the next batch from `main`.
+- Keep one batch open at a time. Add each fix to the open batch, commit it there, and
+  push the branch, so a stop loses nothing. Open the PR when the batch passes about 200
+  changed lines (`git diff --shortstat main`), when the next fix is outside its package
+  or directory, or when no candidate is left. Then start the next batch from `main`.
+  Never start a batch while another has no PR.
 - Work the candidates of one package or directory together, so that each batch fills
   before you move on.
 - Mechanical fixes of one kind, such as comment cuts or docs updates, never go in a PR
@@ -68,9 +69,15 @@ CI run, a review, and a merge queue slot, so a PR of a few lines wastes them.
   run included. Before each PR, count the PRs you opened and the PRs whose body has the
   `Nightly run` line of this run and theme
   (`gh pr list --state all --search "<line> in:body"`), and take the larger count. The
-  search lags new PRs, so it can miss your own. After the last PR the cap allows, stop:
-  put each candidate and each "Start here" entry you did not finish in `not_reached`, so
-  the next night continues, and write the report.
+  search lags new PRs, so it can miss your own.
+- The last batch the cap allows takes the rest of its kind. When it holds only
+  mechanical fixes of one kind, such as comment cuts, add each later fix of that kind to
+  it, from any package, until it passes about 200 changed lines. Name each package in
+  its title and body.
+- Never push a branch that you will not open as a PR. When a fix does not fit the last
+  batch, do not commit it: revert it and put its entry in `not_reached`. After the last
+  PR, stop: put each candidate and each "Start here" entry you did not finish in
+  `not_reached`, so the next night starts with them, and write the report.
 
 ## Progress
 
