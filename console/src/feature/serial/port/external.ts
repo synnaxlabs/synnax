@@ -9,5 +9,6 @@
 
 export * from "@/feature/serial/port/commands";
 export * from "@/feature/serial/port/Connect";
+export * from "@/feature/serial/port/link";
 export * from "@/feature/serial/port/queries";
 export * from "@/feature/serial/port/tree";
