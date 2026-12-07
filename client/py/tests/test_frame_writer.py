@@ -811,14 +811,17 @@ class TestWriter:
         self, client: sy.Synnax, how: str
     ) -> None:
         """Should write back a DataFrame read from JSON channels whose samples are
-        arrays, numbers, or a mix of objects and strings, as a DataFrame, a Frame of
-        it, or a Frame of NumPy arrays"""
+        arrays, numbers, nulls, or a mix of objects and strings, as a DataFrame, a
+        Frame of it, or a Frame of NumPy arrays. A Frame has no channel types, so it
+        cannot tell a null among scalars from a missing value."""
         samples: list[list[Any]] = [
-            [[1, 2], [3]],
-            [1, 2],
-            [{"a": 1}, "b"],
-            [{"a": 1}, None],
+            [[1, 2], [3], []],
+            [1, 2, 3],
+            [{"a": 1}, "b", 2],
+            [{"a": 1}, None, [3]],
         ]
+        if how == "data_frame":
+            samples += [[1, None, 2.5], ["a", None, "b"]]
 
         def create() -> tuple[sy.Channel, list[sy.Channel]]:
             idx = client.channels.create(
@@ -834,7 +837,7 @@ class TestWriter:
         src_idx, src = create()
         dst_idx, dst = create()
         data: dict[sy.channel.Key, CrudeSeries] = {
-            src_idx.key: seconds_linspace(1, count=2)
+            src_idx.key: seconds_linspace(1, count=3)
         }
         data.update({ch.key: s for ch, s in zip(src, samples, strict=True)})
         client.write(1 * sy.TimeSpan.SECOND, data)

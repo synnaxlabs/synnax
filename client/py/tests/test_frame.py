@@ -169,6 +169,34 @@ class TestFrameToDF:
         assert list(df.columns) == ["big", "dog"]
         assert list(df["big"]) == [1, 2]
 
+    @pytest.mark.parametrize(
+        "values", [[1, None, 2.5], ["a", None, "b"], [{"a": 1}, None, [2]]]
+    )
+    @pytest.mark.parametrize("timed", [False, True])
+    def test_json_column_keeps_samples(self, values: list[Any], timed: bool) -> None:
+        """Should keep each JSON sample as is in an object column, with None as
+        null, so the column writes back."""
+        data = sy.Series(values, data_type=sy.DataType.JSON)
+        f = sy.Frame({2: data})
+        if timed:
+            stamps = sy.Series([1, 2, 3], data_type=sy.DataType.TIMESTAMP)
+            f = sy.Frame({1: stamps, 2: data})
+            f.indexes = {1: 1, 2: 1}
+        f.names = {1: "time", 2: "dog"}
+        col = f.to_df()["dog"]
+        assert col.dtype == object
+        assert col.tolist() == values
+        assert list(sy.Series(col, data_type=sy.DataType.JSON)) == values
+
+    @pytest.mark.parametrize("values", [[1, None, 2.5], ["a", None, "b"]])
+    def test_frame_of_json_scalars_and_nulls_refused(self, values: list[Any]) -> None:
+        """Should refuse a Frame of a to_df JSON column of scalars and nulls, since
+        with no channel a null among scalars is a missing value."""
+        f = sy.Frame({2: sy.Series(values, data_type=sy.DataType.JSON)})
+        f.names = {2: "dog"}
+        with pytest.raises(ValueError, match="'dog' has missing values"):
+            sy.Frame(f.to_df())
+
     def test_join_on_alignment(self) -> None:
         """Should place a channel with fewer samples than its index by alignment."""
         stamps = sy.Series(
