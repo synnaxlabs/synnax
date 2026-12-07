@@ -148,11 +148,13 @@ The output ends with the version:
 
 ## <Step step="2" level="h2">Log in to the Core</Step>
 
-To log in without a password, register the Driver in the Console before you install it.
-In the devices toolbar, click **Create Driver**, enter a name, and click **Create**.
-Copy the API key, because the Console shows it only once. Set the key as `api_key` in
-the [configuration](/reference/enterprise/driver/configuration#parameters), and do not
-run `login`.
+To log in without a password, register the Driver in the Console instead of running
+`login`. In the devices toolbar, click **Create Driver**, enter a name, and click
+**Create**. Copy the API key, because the Console shows it only once. On Linux, macOS,
+and NI Linux Real-Time, set `SYNNAX_DRIVER_HOST`, `SYNNAX_DRIVER_PORT`,
+`SYNNAX_DRIVER_SECURE`, and `SYNNAX_DRIVER_API_KEY` in the
+[environment file](/reference/enterprise/driver/configuration#environment-file), and do
+not run `login`. On Windows, run `login`.
 
 You need the username and password of a user who can create Drivers. Run `login` with
 admin rights, so that the service reads the login: with `sudo` on Linux and macOS, in an
@@ -189,9 +191,9 @@ Console:
 1. In the devices toolbar, right-click the Driver and select **Manage sign-in**.
 2. Click **Create key**, enter a key name, then click **Create**.
 3. Copy the key. The Core does not show it again.
-4. Set the key as `api_key` in the
-   [configuration](/reference/enterprise/driver/configuration#parameters), then restart
-   the Driver.
+4. On Linux, macOS, and NI Linux Real-Time, set the key as `SYNNAX_DRIVER_API_KEY` in
+   the [environment file](/reference/enterprise/driver/configuration#environment-file),
+   then restart the Driver. On Windows, run `login` as a user that can create Drivers.
 
 <Video
   id="console/racks/create-key"
