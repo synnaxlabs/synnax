@@ -6339,7 +6339,7 @@ TEST_F(ScriptedControlTest, UnreachableCoreHandsOffLocally) {
     this->scripted.control->reply({}, freighter::UNREACHABLE);
     miss();
     thread.join();
-    ASSERT_TRUE(synnax::errors::is_unreachable(manager->run()));
+    ASSERT_OCCURRED_AS(manager->run(), freighter::UNREACHABLE);
     ASSERT_TRUE(st->is_authorized(BUS_KEY, low));
     ASSERT_FALSE(st->is_authorized(BUS_KEY, high));
     pipe->resume();
