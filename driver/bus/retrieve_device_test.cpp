@@ -11,9 +11,9 @@
 
 #include "gtest/gtest.h"
 
-#include "client/cpp/serial/json.gen.h"
-#include "client/cpp/serial/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
+#include "client/cpp/udp/json.gen.h"
+#include "client/cpp/udp/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/testutil/testutil.h"
@@ -22,21 +22,21 @@
 
 namespace driver::bus {
 namespace {
-/// @brief RetrieveDevice retrieves devices with serial properties from a live Core.
+/// @brief RetrieveDevice retrieves devices with UDP properties from a live Core.
 class RetrieveDevice : public ::testing::Test {
 protected:
     synnax::Synnax client = new_test_client();
 
     /// @returns a device named boiler of make with properties that it creates.
     [[nodiscard]] synnax::device::Device
-    create(const x::json::json &properties, const std::string &make = "serial") const {
-        const auto rack = ASSERT_NIL_P(this->client.racks.create("serial_retrieve"));
+    create(const x::json::json &properties, const std::string &make = "udp") const {
+        const auto rack = ASSERT_NIL_P(this->client.racks.create("udp_retrieve"));
         synnax::device::Device dev{
-            .key = make_unique_channel_name("serial_device"),
+            .key = make_unique_channel_name("udp_device"),
             .rack = rack.key,
-            .location = "port",
+            .location = "socket",
             .make = make,
-            .model = "serial",
+            .model = "udp",
             .name = "boiler",
         };
         dev.properties = properties;
@@ -48,25 +48,25 @@ protected:
 
 /// @brief it should return the key, the name, and the properties of a device.
 TEST_F(RetrieveDevice, ReturnsKeyNameAndProperties) {
-    synnax::serial::Properties props;
-    props.port = "/dev/ttyUSB0";
-    props.baud_rate = 115200;
+    synnax::udp::Properties props;
+    props.local_address = "127.0.0.1";
+    props.local_port = 5032;
     const auto dev = this->create(props.to_json());
     const auto got = ASSERT_NIL_P(
-        retrieve_device<synnax::serial::Properties>(this->client.devices, dev.key)
+        retrieve_device<synnax::udp::Properties>(this->client.devices, dev.key)
     );
     EXPECT_EQ(got.key, dev.key);
     EXPECT_EQ(got.name, "boiler");
-    EXPECT_EQ(got.props.port, "/dev/ttyUSB0");
-    EXPECT_EQ(got.props.baud_rate, 115200);
+    EXPECT_EQ(got.props.local_address, "127.0.0.1");
+    EXPECT_EQ(got.props.local_port, 5032);
 }
 
-/// @brief it should fail on a device of another make whose properties are not serial
+/// @brief it should fail on a device of another make whose properties are not UDP
 /// properties.
 TEST_F(RetrieveDevice, FailsOnInvalidProperties) {
-    const auto dev = this->create(x::json::json{{"port", 12}}, "labjack");
+    const auto dev = this->create(x::json::json{{"local_port", "twelve"}}, "labjack");
     ASSERT_OCCURRED_AS_P(
-        retrieve_device<synnax::serial::Properties>(this->client.devices, dev.key),
+        retrieve_device<synnax::udp::Properties>(this->client.devices, dev.key),
         x::errors::VALIDATION
     );
 }
