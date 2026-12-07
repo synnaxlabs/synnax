@@ -182,7 +182,7 @@ func compileIndexedAssignment(
 	elemType := scope.Type.Unwrap()
 
 	// Step 1: Push series handle onto stack
-	ctx.Writer.WriteLocalGet(scope.ID)
+	emitSetElementTarget(ctx, scope)
 
 	// Step 2: Compile and push index expression
 	indexExpressions := indexOrSlice.AllExpression()
@@ -205,24 +205,36 @@ func compileIndexedAssignment(
 
 	// Stack is now: [series_handle, index, value]
 	// Step 4: Call series_set_element_<type>(handle, index, value) -> handle
-	ctx.Resolver.EmitSeriesSetElement(ctx.Writer, ctx.WriterID, elemType)
-	emitSetElementStore(ctx, scope)
+	emitSetElement(ctx, scope, elemType)
 	return nil
 }
 
-// emitSetElementStore drops the handle that series_set_element leaves on the stack.
-// A stateful series then goes back to its state, as a load gives a copy.
-func emitSetElementStore(
+// emitSetElementTarget pushes the series handle of an indexed write, after the state
+// ID when the series is stateful.
+func emitSetElementTarget(
 	ctx context.Context[parser.IAssignmentContext],
 	scope *symbol.Symbol,
 ) {
-	ctx.Writer.WriteOpcode(wasm.OpDrop)
-	if scope.Kind != symbol.KindStatefulVariable {
-		return
+	if scope.Kind == symbol.KindStatefulVariable {
+		ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](scope.ID))
 	}
-	ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](scope.ID))
 	ctx.Writer.WriteLocalGet(scope.ID)
-	ctx.Resolver.EmitStateStoreSeries(ctx.Writer, ctx.WriterID, scope.Type.Unwrap())
+}
+
+// emitSetElement sets the element of an indexed write and drops the handle it returns.
+// A load of a stateful series can give a copy, so a stateful write also goes to the
+// state.
+func emitSetElement(
+	ctx context.Context[parser.IAssignmentContext],
+	scope *symbol.Symbol,
+	elemType types.Type,
+) {
+	if scope.Kind == symbol.KindStatefulVariable {
+		ctx.Resolver.EmitStateSetSeriesElement(ctx.Writer, ctx.WriterID, elemType)
+	} else {
+		ctx.Resolver.EmitSeriesSetElement(ctx.Writer, ctx.WriterID, elemType)
+	}
+	ctx.Writer.WriteOpcode(wasm.OpDrop)
 }
 
 // compileCompoundValue compiles the value that op joins to the target on the stack.
@@ -267,7 +279,7 @@ func compileIndexedCompoundAssignment(
 	op := compoundOpToString(compoundOp)
 
 	// Step 1: Push handle and index for eventual set_element call
-	ctx.Writer.WriteLocalGet(scope.ID)
+	emitSetElementTarget(ctx, scope)
 	if err := expression.CompileIndex(ctx, indexExprs[0]); err != nil {
 		return errors.Wrap(err, "failed to compile index expression")
 	}
@@ -299,8 +311,7 @@ func compileIndexedCompoundAssignment(
 	}
 	// Stack: [handle, index, new_value]
 
-	ctx.Resolver.EmitSeriesSetElement(ctx.Writer, ctx.WriterID, elemType)
-	emitSetElementStore(ctx, scope)
+	emitSetElement(ctx, scope, elemType)
 	// Stack: []
 
 	return nil

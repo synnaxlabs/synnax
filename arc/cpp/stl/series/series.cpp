@@ -20,9 +20,6 @@
 
 namespace arc::stl::series {
 
-namespace {
-/// @brief returns a trap when index is outside a series of size samples. A negative
-/// index counts from the end.
 std::optional<wasmtime::Trap> check_index(const uint32_t index, const size_t size) {
     const auto i = static_cast<int32_t>(index);
     const auto n = static_cast<int64_t>(size);
@@ -33,6 +30,7 @@ std::optional<wasmtime::Trap> check_index(const uint32_t index, const size_t siz
     );
 }
 
+namespace {
 /// @brief returns bound as an offset into a series of size samples. A negative bound
 /// counts from the end, and a bound outside the series stops at the nearer end.
 size_t slice_bound(const uint32_t bound, const size_t size) {
