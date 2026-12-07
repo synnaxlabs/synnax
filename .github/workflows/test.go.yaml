@@ -177,8 +177,8 @@ jobs:
             ${{ hashFiles(format('{0}/go.sum', inputs.directory),
             '.github/workflows/test.go.yaml') }}
         run: |
-          echo "module=go-lint-$GOOS-$SHARD$DIRECTORY-" >> "$GITHUB_OUTPUT"
-          echo "sum=go-lint-$GOOS-$SHARD$DIRECTORY-$SUM-" >> "$GITHUB_OUTPUT"
+          echo "module=go-lintexp-$GOOS-$SHARD$DIRECTORY-" >> "$GITHUB_OUTPUT"
+          echo "sum=go-lintexp-$GOOS-$SHARD$DIRECTORY-$SUM-" >> "$GITHUB_OUTPUT"
 
       # A run reads the caches of its own branch and of main, never those of another
       # pull request, so only main saves them. A changed go.sum falls back to an older
@@ -263,6 +263,45 @@ jobs:
           # the paths resolve, which the action adds only to a lint it runs itself.
           problem-matchers: true
 
+      - name: Profile the export build
+        shell: bash
+        working-directory: ${{ inputs.directory }}
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ inputs.shards }}
+        run: |
+          nproc; free -g
+          packages=$(go list -f '.{{slice .ImportPath (len .Module.Path)}}' ./... |
+            awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
+          read -ra packages <<< "${packages//$'\n'/ }"
+          start=$(date +%s)
+          go list -debug-trace="$RUNNER_TEMP/trace.json" -e -export -compiled -test \
+            -deps -json=ImportPath "${packages[@]}" > /dev/null
+          echo "export build seconds: $(( $(date +%s) - start ))"
+          cat > "$RUNNER_TEMP/summary.py" <<'PY'
+          import json, sys, collections
+          d = json.load(open(sys.argv[1]))
+          open_ = {}
+          durs = collections.Counter()
+          for e in d:
+              if not e["name"].startswith("Executing action"):
+                  continue
+              k = (e["name"], e.get("tid"))
+              if e["ph"] == "B":
+                  open_[k] = e["ts"]
+              elif e["ph"] == "E" and k in open_:
+                  durs[e["name"][len("Executing action "):]] += e["ts"] - open_.pop(k)
+          total = sum(durs.values()) / 1e6
+          print(f"actions={len(durs)} cpu_seconds={total:.0f}")
+          syn = sum(v for k, v in durs.items() if "synnaxlabs" in k) / 1e6
+          print(f"synnaxlabs_seconds={syn:.0f}")
+          for k, v in durs.most_common(40):
+              print(f"{v/1e6:8.1f}s {k}")
+          PY
+          python3 "$RUNNER_TEMP/summary.py" "$RUNNER_TEMP/trace.json"
+
       # The config reports only lines changed since the merge base, which the
       # complexity linters need until their old findings are split (SY-6110). Every
       # other linter reports the whole module, so the merge queue and main still catch
@@ -283,7 +322,7 @@ jobs:
           lint() {
             local log status=0
             log=$(mktemp)
-            ./custom-gcl run --path-mode=abs "$@" 2>&1 | tee "$log" || status=$?
+            ./custom-gcl run -v --path-mode=abs "$@" 2>&1 | tee "$log" || status=$?
             if ((status != 0)) && grep -q 'nil pointer dereference' "$log" &&
               grep -q 'golang.org/x/tools[^ ]*/go/ssa/' "$log"; then
               echo "::warning::golangci-lint panicked in go/ssa. Linting again."
