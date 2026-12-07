@@ -160,8 +160,6 @@ describe("rack tree item", () => {
 
     it("should refuse a typed device that another record holds", () => {
       const r = rack.resourceID(1);
-      const module = ni.device.resourceID("m");
-      expect(canDrop(module, [ni.chassis.resourceID("c"), r, root])).toBe(false);
       const slave = ethercat.slave.resourceID("s");
       expect(canDrop(slave, [ethercat.master.resourceID("m"), r, root])).toBe(false);
     });

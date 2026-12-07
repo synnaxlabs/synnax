@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { labjack } from "@synnaxlabs/client";
+import { device, labjack } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -23,6 +23,7 @@ import {
   HOST_ID,
   openTreeRowContextMenu,
   renderLiveTree,
+  renderTreeContextMenu,
 } from "@/platform/tree/testutil";
 
 const client = createTestClient();
@@ -110,5 +111,26 @@ describe("LabJack device tree item", async () => {
     );
     expect(screen.getByText("Device A")).toBeTruthy();
     expect(screen.getByText("LabJack device")).toBeTruthy();
+  });
+
+  it("should offer to group a device", async () => {
+    const created = await client.labjack.devices.create({
+      rack: rack.key,
+      name: uniqueName("labjack_dev"),
+      serial: (serial += 1),
+      connection: "LJM_ctUSB",
+      model: "t7",
+      ports: { model: "t7" },
+      identifier: "",
+    });
+    const { ContextMenu } = LabJack.Device.TREE_ITEMS.labjack_device;
+    if (ContextMenu == null) throw new Error("no device menu");
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(labjack.device.resourceID(created.key), created.name)],
+      rootID: device.TYPE_RESOURCE_ID,
+      parentID: { type: "rack", key: String(rack.key) },
+    });
+    expect(await screen.findByText("Group selection")).toBeTruthy();
   });
 });

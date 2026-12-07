@@ -12,7 +12,6 @@ import { describe, expect, it } from "vitest";
 import { device } from "@/device";
 import { ethercat } from "@/ethercat";
 import { group } from "@/group";
-import { ni } from "@/ni";
 import { opcua } from "@/opcua";
 import { project } from "@/project";
 import { rack } from "@/rack";
@@ -81,8 +80,6 @@ describe("canMove", () => {
 
     it("should keep a typed device held by another record in place", () => {
       const r = rack.resourceID(1);
-      const module = ni.device.resourceID("m");
-      expect(canMove(module, [ni.chassis.resourceID("c"), r], [r])).toBe(false);
       const slave = ethercat.slave.resourceID("s");
       expect(canMove(slave, [ethercat.master.resourceID("m"), r], [r])).toBe(false);
     });

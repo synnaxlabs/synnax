@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ethercat } from "@synnaxlabs/client";
+import { device, ethercat } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -24,6 +24,7 @@ import {
   findTreeRow,
   HOST_ID,
   renderLiveTree,
+  renderTreeContextMenu,
 } from "@/platform/tree/testutil";
 
 const client = createTestClient();
@@ -93,5 +94,18 @@ describe("EtherCAT master tree item", async () => {
       ethercat.slave.set({ path: ["name"], value: renamed }),
     );
     await waitFor(async () => expect(await findTreeRow(renamed)).not.toBeNull());
+  });
+
+  it("should offer to group a master", async () => {
+    const master = await createMaster(client, rack.key);
+    const { ContextMenu } = EtherCAT.Master.TREE_ITEMS.ethercat_master;
+    if (ContextMenu == null) throw new Error("no master menu");
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(ethercat.master.resourceID(master.key), master.name)],
+      rootID: device.TYPE_RESOURCE_ID,
+      parentID: { type: "rack", key: String(rack.key) },
+    });
+    expect(await screen.findByText("Group selection")).toBeTruthy();
   });
 });
