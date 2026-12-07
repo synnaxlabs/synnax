@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -357,7 +358,9 @@ func (w Writer) compileAnalyzed(
 // rewrite compiles c, which a heal of a channel path rewrote in the transaction of w,
 // as a save does, stores it with the reads that the compile finds, and sends it as a
 // create. When the expression of c does not analyze, c keeps the reads that the heal
-// wrote, and only the cycle check runs. Any other failure refuses the heal.
+// wrote, and only the cycle check runs. Any other failure refuses the heal with an
+// error that names no channel, since the subject of the request that heals may not see
+// the channels of c.
 func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 	var output channel.Channel
 	if err := w.channels.NewRetrieve().
@@ -366,6 +369,23 @@ func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	if err := w.recompile(ctx, output, &c); err != nil {
+		return unnamed(err)
+	}
+	if err := w.table.NewCreate().Entry(&c).Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	w.attach(c, NewCreateAction(CreatePayload{Calculation: c}))
+	w.svc.announceFields(w.tx, w.channelWriter(), c, true)
+	return nil
+}
+
+// recompile compiles c, which writes output, for rewrite.
+func (w Writer) recompile(
+	ctx context.Context,
+	output channel.Channel,
+	c *Calculation,
+) error {
 	analyzer := w.newAnalyzer()
 	result, err := analyzer.AnalyzeExpression(
 		ctx,
@@ -377,21 +397,42 @@ func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 	switch {
 	case unanalyzed:
 		reads := slices.Concat(c.Reads, resets(c.Operations))
-		err = w.checkCycle(ctx, analyzer, output, reads)
+		return w.checkCycle(ctx, analyzer, output, reads)
 	case err != nil:
-		err = validate.PathedError(err, "expression")
-	default:
-		err = w.compileAnalyzed(ctx, analyzer, output, &c, result)
+		return validate.PathedError(err, "expression")
 	}
-	if err != nil {
-		return err
+	return w.compileAnalyzed(ctx, analyzer, output, c, result)
+}
+
+var (
+	// errCycle marks the error of calculations that read each other.
+	errCycle = errors.New("calculations read each other")
+	// errRewriteCycle is the error of a heal after which calculations read each other.
+	errRewriteCycle = errors.Wrap(
+		validate.ErrValidation,
+		"calculations that read the new channel path would read each other",
+	)
+	// errRewriteCompile is the error of a heal after which a calculation does not
+	// compile.
+	errRewriteCompile = errors.Wrap(
+		validate.ErrValidation,
+		"a calculation that reads the new channel path would not compile",
+	)
+)
+
+// unnamed returns err, an error of recompile, as an error that names no channel. An
+// error of storage or of the context passes unchanged, since it names none.
+func unnamed(err error) error {
+	_, diagnosed := errors.AsType[*diagnostics.Diagnostics](err)
+	switch {
+	case errors.Is(err, errCycle):
+		return errRewriteCycle
+	case diagnosed,
+		errors.Is(err, validate.ErrValidation),
+		errors.Is(err, query.ErrNotFound):
+		return errRewriteCompile
 	}
-	if err = w.table.NewCreate().Entry(&c).Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	w.attach(c, NewCreateAction(CreatePayload{Calculation: c}))
-	w.svc.announceFields(w.tx, w.channelWriter(), c, true)
-	return nil
+	return err
 }
 
 // checkCycle returns the error of cycleError when a calculation among the channels with
@@ -470,11 +511,11 @@ func (w Writer) cycleError(ctx context.Context, path channel.Keys) error {
 	for i, k := range path {
 		steps[i] = names[k]
 	}
-	return validate.PathedError(errors.Wrapf(
+	return errors.Mark(validate.PathedError(errors.Wrapf(
 		validate.ErrValidation,
 		"the calculations of %s read each other",
 		strings.Join(steps, " -> "),
-	), "expression")
+	), "expression"), errCycle)
 }
 
 // newAnalyzer returns an analyzer that resolves every channel. When the writer has
