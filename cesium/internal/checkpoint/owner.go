@@ -159,9 +159,9 @@ type head struct {
 	snapshot   *state.Snapshot
 }
 
-// Head queues the head of the log of generation and then the removal of the heads and
-// logs that the switch no longer needs. The head holds s, the durable state at the
-// switch. A failed head leaves the older head and its logs in place, and goes to
+// Head queues the head of the log of generation and then the removal of the heads,
+// logs, and parts that the switch no longer needs. The head holds s, the durable state
+// at the switch. A failed head leaves the older head and its logs in place, and goes to
 // OnFailed.
 func (o *Owner) Head(generation uint64, s *state.Snapshot) {
 	o.mu.Lock()

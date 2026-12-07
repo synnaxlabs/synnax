@@ -88,10 +88,9 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			DataType: telem.TimestampT,
 		})).To(Succeed())
 	})
-	// write opens a writer of idx, writes one stamp, commits it when committed is
-	// true, then syncs and closes the writer. It returns the errors of the Sync and
-	// the Close.
-	write := func(ctx context.Context, committed bool) error {
+	// write opens a writer of idx, writes and commits one stamp, then syncs and closes
+	// the writer. It returns the errors of the Sync and the Close.
+	write := func(ctx context.Context) error {
 		GinkgoHelper()
 		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
 			Clock:    idx,
@@ -103,9 +102,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			telem.NewSeries([]telem.TimeStamp{next}),
 		), nil))
 		next += telem.SecondTS
-		if committed {
-			MustSucceed2(w.Commit(ctx, nil))
-		}
+		MustSucceed2(w.Commit(ctx, nil))
 		return xerrors.Join(w.Sync(), w.Close())
 	}
 	// commitUntil commits one stamp of idx at a time until the error handler gets an
@@ -136,9 +133,9 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 
 	syncFails := func(ctx context.Context) {
 		GinkgoHelper()
-		Expect(write(ctx, true)).To(Succeed())
+		Expect(write(ctx)).To(Succeed())
 		faults.logSyncs.Store(true)
-		Expect(write(ctx, true)).To(MatchError(errSyncFault))
+		Expect(write(ctx)).To(MatchError(errSyncFault))
 		faults.logSyncs.Store(false)
 	}
 	headFails := func(ctx context.Context) {
@@ -153,19 +150,20 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 		commitUntil(ctx, MatchError(errRemoveFault))
 		faults.logRemoves.Store(false)
 	}
-	// unlinkFails leaves an open segment with no commit, which the next writer of idx
-	// seals and the state buries, and fails the unlink of its file once the log covers
-	// the seal.
+	// unlinkFails makes a failed directory sync discard the new segment of a writer of
+	// idx, and fails the unlink of its file once the log covers the discard.
 	unlinkFails := func(ctx context.Context) {
 		GinkgoHelper()
-		Expect(write(ctx, false)).To(Succeed())
 		faults.segmentRemoves.Store(true)
+		faults.dirs.Store(true)
+		Expect(write(ctx)).To(MatchError(errSyncFault))
+		faults.dirs.Store(false)
 		commitUntil(ctx, MatchError(ContainSubstring("dead segment")))
 		faults.segmentRemoves.Store(false)
 	}
 	orphanFails := func(ctx context.Context) {
 		GinkgoHelper()
-		Expect(write(ctx, true)).To(Succeed())
+		Expect(write(ctx)).To(Succeed())
 		Expect(shut()).To(Succeed())
 		orphan := MustSucceed(mem.Open(
 			strconv.Itoa(int(idx))+"/00000000000000ff.seg",
@@ -219,7 +217,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 				beMarked(cesium.ErrCleanFailed),
 				MatchError(errRemoveFault),
 				MatchError(ContainSubstring(
-					"failed to remove the heads and logs that log 3 no longer needs",
+					"remove the heads, logs, and parts that log 3 no longer needs",
 				)),
 				Not(MatchError(ContainSubstring("failed to write the head"))),
 			),
