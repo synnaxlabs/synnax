@@ -1181,4 +1181,23 @@ TEST(StatesTest, CloseAfterCloseGateStartsNoOtherGate) {
     states.closed_on_core(ARC);
     ASSERT_EQ(calls, (std::vector<std::string>{"arc", "operator"}));
 }
+
+/// @brief it should ask a writer that the set saw as open on the Core to reopen once
+/// its old stream turns out lost.
+TEST(StatesTest, AWriterWhoseStreamWasLostRejoinsAfterTheSet) {
+    States states;
+    std::vector<std::string> calls;
+    states.open_gate(ARC, {1}, {100}, [&calls] {
+        calls.emplace_back("arc");
+        return true;
+    });
+    states.opened_on_core(ARC);
+    states.disconnect();
+    states.set({});
+    ASSERT_TRUE(calls.empty());
+    states.closed_on_core(ARC);
+    ASSERT_EQ(calls, std::vector<std::string>{"arc"});
+    states.closed_on_core(ARC);
+    ASSERT_EQ(calls.size(), 1);
+}
 }
