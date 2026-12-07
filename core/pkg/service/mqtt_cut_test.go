@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt/broker"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	rackversions "github.com/synnaxlabs/synnax/pkg/service/rack/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/net"
@@ -30,19 +31,20 @@ import (
 )
 
 var _ = Describe("MQTT cut", func() {
-	It("Should move a legacy MQTT device on the Core rack into a broker", func(
-		ctx SpecContext,
-	) {
+	var (
+		node     testutil.Node
+		coreRack rack.Rack
+	)
+	BeforeEach(func(ctx SpecContext) {
 		probe := testutil.NewNode(ctx)
 		probeLayer := MustOpenContext(svctestutil.OpenLayer(ctx, probe))
 		coreName := fmt.Sprintf("Node %d", probe.Identity.HostKey)
-		var coreRack rack.Rack
 		Expect(probeLayer.Rack.NewRetrieve().
 			Where(rack.MatchNames(coreName)).
 			Entry(&coreRack).
 			Exec(ctx, probe.DB)).To(Succeed())
 
-		node := testutil.NewNode(ctx)
+		node = testutil.NewNode(ctx)
 		markApplied(ctx, node.DB, types.Name[rack.Rack](), lo.Map(
 			rackversions.NewMigrations(rackversions.MigrationsConfig{}),
 			func(m gorp.Migration, _ int) string { return m.Key() },
@@ -70,7 +72,11 @@ var _ = Describe("MQTT cut", func() {
 				Properties: map[string]any{},
 			},
 		)).To(Succeed())
+	})
 
+	It("Should move a legacy MQTT device on the Core rack into a broker", func(
+		ctx SpecContext,
+	) {
 		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 
 		var b broker.Broker
@@ -82,5 +88,24 @@ var _ = Describe("MQTT cut", func() {
 		Expect(b.Rack).To(Equal(coreRack.Key))
 		Expect(b.Address).To(Equal(net.Address{Host: "broker.local"}))
 		Expect(b.Transport.Variant).To(Equal(tls.PlaintextTransport{}))
+	})
+
+	It("Should point the policies on a legacy MQTT device at its broker", func(
+		ctx SpecContext,
+	) {
+		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("plant-mqtt"))
+		every := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			resource.ID{Type: resource.TypeDevice},
+		)
+		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		Expect(policyObjects(ctx, layer, node.DB, one)).To(Equal([]resource.ID{
+			broker.ResourceID(device.TypedKey("plant-mqtt")),
+		}))
+		Expect(policyObjects(ctx, layer, node.DB, every)).To(ContainElements(
+			resource.ID{Type: resource.TypeDevice},
+			resource.ID{Type: resource.TypeMqttBroker},
+		))
 	})
 })

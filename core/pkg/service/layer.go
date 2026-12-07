@@ -1591,6 +1591,7 @@ var movedDevices = []resource.Type{
 	resource.TypeLabjackDevice,
 	resource.TypeKafkaCluster,
 	resource.TypeHTTPServer,
+	resource.TypeMqttBroker,
 }
 
 // typedDevices are the resource types of the devices whose tables hold their own
