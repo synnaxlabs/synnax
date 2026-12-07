@@ -151,7 +151,8 @@ hand-written request types at startup. gRPC is out of scope.
 - **Problem details**: A `/api/v2` error body is `application/problem+json` (RFC 9457).
   `type` is `https://docs.synnaxlabs.com/errors/<freighter type>`. It resolves from the
   start, because RFC 9457 §3.1.1 encourages resolvable type URIs, and a later switch
-  would change each problem's identity. `status` equals the response status (RFC 9457
+  would change each problem's identity. Each URI serves a page that tells what the error
+  means and what to do (RFC 9457 §3.1.1). `status` equals the response status (RFC 9457
   §3.1.2). The Freighter `data` is an extension member. Clients strip the prefix to find
   the Freighter error. `/api/v1` keeps its `400` and `{type, data}` body.
 - **Error decoding**: A client decodes a non-2xx body as a problem only when its
@@ -223,7 +224,7 @@ Phases 1 to 4 add machinery that nothing uses yet. Phase 5 binds `/api/v2` besid
 | 3     | Add methods and path params to the Py client | `freighter/py/freighter`                                       | -          |
 | 4     | Add the Oracle routes declaration            | `oracle`                                                       | -          |
 | 5     | Declare and bind the v2 routes on the Core   | `schemas/synnax`, `core/pkg/transport/http`, `core/pkg/server` | 1, 4       |
-| 6     | Send problem details and status codes on v2  | `freighter/go/http`, `core/pkg/transport/http`                 | 5          |
+| 6     | Send problem details and status codes on v2  | `freighter/go/http`, `core/pkg/transport/http`, `site/docs`    | 5          |
 | 7     | Accept JSON Merge Patch on v2 records        | `core/pkg/api`, `oracle`                                       | 5          |
 | 8     | Send Deprecation and Sunset on v1 routes     | `core/pkg/transport/http`                                      | 5          |
 | 9     | Move the TS client and Console to v2 routes  | `client/ts/src`, `freighter/ts/src`, `console/src`             | 2, 6       |
@@ -236,8 +237,11 @@ adds `QUERY` and `PATCH` to each `cmux.HTTP1Fast` matcher
 omits them, so a connection that opens with one reaches gRPC. A test opens a fresh
 connection with each method. Phase 5 splits by service when it passes a few hundred
 lines. Phase 9 checks a `QUERY` with a body in each Tauri webview (WebView2, WKWebView,
-WebKitGTK). Phases 9 and 10 test that a non-2xx response with an HTML or empty body
-becomes a transport error with its status.
+WebKitGTK). Phase 6 adds the error pages: an `errors` content collection with one
+Markdown page per Freighter type, served by `site/docs/src/pages/errors/[type].astro`.
+No registry lists the types, so the pages are hand-written, and a Phase 6 test fails
+when the Core can send a type with no page. Phases 9 and 10 test that a non-2xx response
+with an HTML or empty body becomes a transport error with its status.
 
 ## 6 Appendix: route map
 
