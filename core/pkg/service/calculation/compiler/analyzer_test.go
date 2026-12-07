@@ -20,10 +20,14 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
@@ -89,6 +93,75 @@ var _ = Describe("Modules", func() {
 		})
 		Expect(err).To(MatchError(ContainSubstring("math.inf does not exist")))
 		Expect(res.Unresolved).To(ConsistOf("math.inf"))
+	})
+})
+
+var _ = Describe("Kept channels", func() {
+	// create stores a channel named name in the folder named place, or at the top
+	// level when place is empty, and returns its key.
+	create := func(ctx context.Context, place, name string) channel.Key {
+		GinkgoHelper()
+		ch := channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+		if place != "" {
+			g := MustSucceed(groups.CreateOrRetrieve(ctx, place, resource.TypeChannel))
+			ch.Group = &g.Key
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return channelSvc.NewWriter(tx).Create(ctx, &ch)
+		})).To(Succeed())
+		return ch.Key()
+	}
+	// newAnalyzer returns an analyzer that reads the channels of the suite.
+	newAnalyzer := func() *compiler.Analyzer {
+		return compiler.NewAnalyzer(
+			resolver.NewConsistent(resolver.New(channelSvc, db)),
+			db,
+		)
+	}
+	// keep analyzes the expression of a calculation of a with the kept channels.
+	keep := func(
+		ctx context.Context,
+		a *compiler.Analyzer,
+		expression string,
+		kept ...channel.Key,
+	) (compiler.AnalysisResult, error) {
+		out := formula{Name: "doubled", Leaseholder: 1, LocalKey: 9}
+		return a.AnalyzeExpression(ctx, out.output(), expression, false, kept...)
+	}
+
+	DescribeTable("Should refuse a bare name of a kept channel in a folder",
+		func(ctx SpecContext, place string, expected func(name string) string) {
+			name := channeltestutil.UniqueChannelName()
+			create(ctx, "", name)
+			kept := create(ctx, place, name)
+			a := newAnalyzer().WithChannels(channelSvc, nil)
+			res, err := keep(ctx, a, "return "+name+" * 2", kept)
+			Expect(err).To(MatchError(ContainSubstring(expected(name))))
+			Expect(res.Deps).To(BeEmpty())
+		},
+		Entry("whose path Arc cannot read", "Stand A", func(name string) string {
+			return `"` + name + `" reads channel "Stand A.` + name + `"`
+		}),
+		Entry("that the name read before it moved", "plant", func(name string) string {
+			return `"` + name + `" now reads a channel that is not in a folder, but ` +
+				`it read channel "plant.` + name + `" before`
+		}),
+	)
+
+	It("Should read a kept channel by its path", func(ctx SpecContext) {
+		name := channeltestutil.UniqueChannelName()
+		create(ctx, "", name)
+		kept := create(ctx, "plant", name)
+		a := newAnalyzer().WithChannels(channelSvc, nil)
+		res := MustSucceed(keep(ctx, a, "return plant."+name+" * 2", kept))
+		Expect(res.Deps).To(ConsistOf(kept))
+	})
+
+	It("Should refuse kept channels with no channel service", func(ctx SpecContext) {
+		kept := create(ctx, "plant", channeltestutil.UniqueChannelName())
+		Expect(keep(ctx, newAnalyzer(), "return 2", kept)).Error().To(MatchError(
+			ContainSubstring("keeps channels with no channel service"),
+		))
 	})
 })
 

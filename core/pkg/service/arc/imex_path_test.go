@@ -136,6 +136,24 @@ var _ = Describe("ImEx paths", func() {
 		Entry("with no top-level channel of the name", false),
 	)
 
+	It("Should list a kept channel of an imported Arc that imports a module, and "+
+		"refuse its compile", func(ctx SpecContext) {
+		name, place := channeltestutil.UniqueChannelName(), "Stand "+rand.Text()
+		createIn(ctx, "", name)
+		kept := createIn(ctx, place, name)
+		module := "m_" + strings.ToLower(rand.Text())
+		importText(ctx, 4, "arc-module", module, "export func f() f32 { return 1.0 }")
+		text := "import " + module + "\nfunc g() f32 { return " + name + " + " +
+			module + ".f() }"
+		b := importText(ctx, 4, "arc", "paths", text)
+		Expect(rawOf(b)).To(Equal(text))
+		Expect(b.Reads).To(Equal([]channel.Key{kept.Key()}))
+		Expect(b.Writes).To(BeEmpty())
+		Expect(svc.CompileProgram(ctx, b.Key)).Error().To(MatchError(
+			ContainSubstring(`"` + name + `" reads channel "` + place + "." + name),
+		))
+	})
+
 	It("Should refuse to build an automation that imports a module that reads by a "+
 		"bare name a listed channel in a folder that Arc cannot read", func(
 		ctx SpecContext,
