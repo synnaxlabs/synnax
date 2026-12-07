@@ -20,6 +20,7 @@ import (
 	dnode "github.com/synnaxlabs/synnax/pkg/distribution/node"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	acttestutil "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -139,6 +140,25 @@ var _ = Describe("Writer", func() {
 		}
 		return announced
 	}
+	// fieldsOf returns the channel actions that set the calculation fields of the
+	// output
+	// of c to those of c.
+	fieldsOf := func(c calculation.Calculation) []channel.Action {
+		return []channel.Action{
+			channel.NewSetAction(channel.SetPayload{
+				Path:  []string{"expression"},
+				Value: c.Expression,
+			}),
+			channel.NewSetAction(channel.SetPayload{
+				Path:  []string{"operations"},
+				Value: calculation.ToChannelOperations(c.Operations),
+			}),
+			channel.NewSetAction(channel.SetPayload{
+				Path:  []string{"calculation"},
+				Value: &c.Key,
+			}),
+		}
+	}
 	retrieve := func(ctx SpecContext, output channel.Key) []calculation.Calculation {
 		GinkgoHelper()
 		var out []calculation.Calculation
@@ -225,9 +245,8 @@ var _ = Describe("Writer", func() {
 	})
 
 	Describe("Apply", func() {
-		It("Should put no edit on the channel stream of the output", func(
-			ctx SpecContext,
-		) {
+		It("Should send the calculation fields of the output on its channel stream "+
+			"with the dispatch key of the edit", func(ctx SpecContext) {
 			out := createVirtual(ctx, "doubled")
 			c := calculation.Calculation{Output: out.Key(), Expression: "return 2"}
 			Expect(create(ctx, &c)).To(Succeed())
@@ -251,8 +270,13 @@ var _ = Describe("Writer", func() {
 				)
 				return err
 			})).To(Succeed())
-			Expect(retrieve(ctx, out.Key())[0].Expression).To(Equal("return 4"))
-			Expect(rec.Snapshot()).To(BeEmpty())
+			next := retrieve(ctx, out.Key())[0]
+			Expect(next.Expression).To(Equal("return 4"))
+			Expect(rec.Snapshot()).To(ConsistOf(SatisfyAll(
+				HaveField("Key", out.Key()),
+				HaveField("DispatchKey", "calculation-api"),
+				HaveField("Actions", Equal(fieldsOf(next))),
+			)))
 		})
 
 		It("Should set the expression of a calculation", func(ctx SpecContext) {
@@ -397,9 +421,13 @@ var _ = Describe("Writer", func() {
 			}))
 		})
 
-		It("Should announce nothing for an edit that keeps the output", func(
+		// edit creates a calculation of wide that writes doubled, records the channel
+		// actions of applying act to it, and returns them with the stored calculation.
+		edit := func(
 			ctx SpecContext,
-		) {
+			act calculation.Action,
+		) ([]actions.Scoped[channel.Key, channel.Action], calculation.Calculation) {
+			GinkgoHelper()
 			createVirtual(ctx, "wide")
 			output := createVirtual(ctx, "doubled")
 			c := calculation.Calculation{
@@ -410,15 +438,42 @@ var _ = Describe("Writer", func() {
 			rec := &acttestutil.Recorder[channel.Key, channel.Action]{}
 			DeferCleanup(channels.Actions().OnChange(rec.Record))
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				_, err := svc.NewWriter(tx).Apply(ctx, c.Key, calculation.NewSetAction(
-					calculation.SetPayload{
-						Path:  []string{"expression"},
-						Value: "return wide * 3",
-					},
-				))
+				_, err := svc.NewWriter(tx).Apply(ctx, c.Key, act)
 				return err
 			})).To(Succeed())
-			Expect(announcedOf(rec)).To(BeEmpty())
+			return rec.Snapshot(), retrieve(ctx, output.Key())[0]
+		}
+
+		DescribeTable("Should announce the calculation fields of an edit that changes "+
+			"them",
+			func(ctx SpecContext, act calculation.Action) {
+				batches, next := edit(ctx, act)
+				Expect(batches).To(ConsistOf(SatisfyAll(
+					HaveField("Key", next.Output),
+					HaveField("Actions", Equal(fieldsOf(next))),
+				)))
+			},
+			Entry("of the expression", calculation.NewSetAction(calculation.SetPayload{
+				Path:  []string{"expression"},
+				Value: "return wide * 3",
+			})),
+			Entry("of the operations alone", calculation.NewSetAction(
+				calculation.SetPayload{
+					Path: []string{"operations"},
+					Value: []calculation.Operation{{Variant: calculation.AvgOperation{
+						Window: calculation.Window{Duration: telem.Second},
+					}}},
+				},
+			)),
+		)
+
+		It("Should announce nothing for an edit that keeps the expression and the "+
+			"operations", func(ctx SpecContext) {
+			batches, _ := edit(ctx, calculation.NewSetAction(calculation.SetPayload{
+				Path:  []string{"expression"},
+				Value: "return wide * 2",
+			}))
+			Expect(batches).To(BeEmpty())
 		})
 
 		It("Should announce nothing for a channel that no calculation writes", func(
