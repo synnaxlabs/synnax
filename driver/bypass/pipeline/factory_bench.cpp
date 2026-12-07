@@ -35,8 +35,10 @@ public:
     }
 };
 
-std::pair<std::vector<synnax::channel::Channel>, x::errors::Error>
-retrieve(const std::vector<synnax::channel::Key> &keys) {
+std::pair<std::vector<synnax::channel::Channel>, x::errors::Error> retrieve(
+    const std::vector<synnax::channel::Key> &keys,
+    const std::shared_ptr<freighter::Canceler> &
+) {
     std::vector<synnax::channel::Channel> channels(keys.size());
     for (size_t i = 0; i < keys.size(); i++)
         channels[i].key = keys[i];
