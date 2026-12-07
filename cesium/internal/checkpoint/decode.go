@@ -42,7 +42,7 @@ type Header struct {
 	table    uint64
 	chunks   uint64
 	crc      uint32
-	// parts are the parts that a head names.
+	// parts are the parts that a head names, from its body.
 	parts []part
 }
 

@@ -52,8 +52,7 @@ func NewReader() *Reader {
 // and reads a block that fails its check once more before it decides. A block that
 // fails twice returns an error that wraps place.ErrCorrupt and names the key, the
 // segment, and the stream offset of the block. The bytes must lie in s. A read of a
-// file
-// that is shorter than s.Length returns an error that wraps place.ErrCorrupt.
+// file that is shorter than s.Length returns an error that wraps place.ErrCorrupt.
 func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
 	for len(p) > 0 {
 		start := off - off%BlockSize

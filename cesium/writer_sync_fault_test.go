@@ -184,8 +184,6 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 		Expect(shut()).To(MatchError(errSyncFault))
 		open(ctx)
 		Expect(stored(ctx)).To(Equal(want))
-		// A takeover may append a session to the segment of the one before it, so the
-		// files of the key follow no count per session.
 		Expect(write(ctx, 40, 41)).To(Succeed())
 		Expect(stored(ctx)).To(Equal(append(want, 40, 41)))
 	},

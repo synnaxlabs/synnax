@@ -225,6 +225,40 @@ var _ = Describe("Parts", func() {
 			MatchError(ContainSubstring("not the part that its head names")),
 		))
 	})
+
+	DescribeTable(
+		"Should refuse a head whose part records or dead bitmaps break the format",
+		func(later *state.Snapshot, mutate func(b []byte), msg string) {
+			switchTo(
+				2,
+				withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30)),
+				partFile,
+			)
+			c.Head(3, later)
+			Eventually(func() error { return readErr(fs, 3) }).Should(Succeed())
+			b := fileBytes(fs, checkpoint.Name(3))
+			mutate(b)
+			f := MustSucceed(fs.Open(checkpoint.Name(3), os.O_RDWR))
+			MustSucceed(f.WriteAt(reseal(b), 0))
+			Expect(f.Close()).To(Succeed())
+			Expect(checkpoint.Read(fs, 3)).Error().To(And(
+				MatchError(place.ErrCorrupt),
+				MatchError(ContainSubstring(msg)),
+			))
+		},
+		Entry(
+			"parts out of order",
+			withSealed(sealed(1, 10), sealed(2, 20), sealed(3, 30), sealed(4, 40)),
+			func(b []byte) { put64(b, at(b, sectionParts, 1, 0), 1) },
+			"part 1 is not above part 1",
+		),
+		Entry(
+			"a dead bitmap that does not start at 0",
+			withSealed(sealed(1, 10), sealed(2, 20)),
+			func(b []byte) { put32(b, at(b, sectionParts, 0, 40), 1) },
+			"part 1 has its dead bitmap at 1",
+		),
+	)
 })
 
 var _ = Describe("Part determinism", func() {

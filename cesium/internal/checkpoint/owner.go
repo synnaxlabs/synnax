@@ -51,10 +51,9 @@ type Config struct {
 	// OnFailed gets the generation of each head that fails, and an error that names the
 	// failed step: the write of the head and its parts, or the removal of the heads,
 	// logs, and parts that the head no longer needs, which ErrCleanFailed marks. After
-	// a
-	// failed removal the head stands, and the next switch tries the removal again. The
-	// clean against Live reports here too. It runs on the step of the owner or as Run
-	// returns, and must return at once.
+	// a failed removal the head stands, and the next switch tries the removal again.
+	// The clean against Live reports here too. It runs on the step of the owner or as
+	// Run returns, and must return at once.
 	//
 	// [REQUIRED]
 	OnFailed func(generation uint64, err error)

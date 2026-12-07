@@ -255,8 +255,7 @@ var _ = Describe("Repair of damaged segment tails on the pointer log", func() {
 			}
 			// The clock holds 14,000 stamps with one full block of 8,192, and b holds
 			// 9,000 samples from alignment 5,000, whose own cut is at alignment 13,192,
-			// past the
-			// cut of the clock.
+			// past the cut of the clock.
 			session(0, 5000, idx, a)
 			session(5000, 9000, idx, a, b)
 			cp := xfs.NewMem()

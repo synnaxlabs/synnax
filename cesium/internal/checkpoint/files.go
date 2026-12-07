@@ -101,7 +101,11 @@ func RewriteSector(fs xfs.FS, generation uint64) (err error) {
 // header sector, an error for a format this binary does not know, and an error that
 // wraps place.ErrCorrupt for any other check that fails.
 func Read(fs xfs.FS, generation uint64) (Header, *state.Snapshot, error) {
-	h, bd, err := headFormat.read(fs, Name(generation), generation, true)
+	h, b, err := headFormat.load(fs, Name(generation), generation)
+	if err != nil {
+		return Header{}, nil, err
+	}
+	bd, err := headFormat.parse(b, h)
 	if err != nil {
 		return Header{}, nil, err
 	}
@@ -118,7 +122,11 @@ func Read(fs xfs.FS, generation uint64) (Header, *state.Snapshot, error) {
 // as Read does a head. It returns the channels of the part, and an error that wraps
 // place.ErrCorrupt when the part is not the one that the head names.
 func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
-	h, bd, err := partFormat.read(fs, partName(p.ID), p.ID, true)
+	h, b, err := partFormat.load(fs, partName(p.ID), p.ID)
+	var bd body
+	if err == nil {
+		bd, err = partFormat.parse(b, h)
+	}
 	if errors.Is(err, ErrIncomplete) {
 		err = errors.Wrap(place.ErrCorrupt, err.Error())
 	}
@@ -135,29 +143,27 @@ func readPart(fs xfs.FS, db uint64, p part) ([]channel, error) {
 	return bd.channels, nil
 }
 
-// read reads and checks the file name of the head of generation file, or of the part of
-// identity file, as Read does a head. It parses every record when whole is true, and
-// else only the sections and the part records.
-func (f *format) read(
+// load reads and checks the file name of the head of generation file, or of the part of
+// identity file, as Read does a head, and returns its header and its bytes.
+func (f *format) load(
 	fs xfs.FS,
 	name string,
 	file uint64,
-	whole bool,
-) (h Header, bd body, err error) {
+) (h Header, b []byte, err error) {
 	handle, err := fs.Open(name, os.O_RDONLY)
 	if err != nil {
-		return Header{}, body{}, err
+		return Header{}, nil, err
 	}
 	defer func() {
 		if err = errors.Join(err, handle.Close()); err != nil {
-			h, bd = Header{}, body{}
+			h, b = Header{}, nil
 		}
 	}()
 	info, err := handle.Stat()
 	if err != nil {
-		return h, bd, err
+		return h, b, err
 	}
-	b := make([]byte, info.Size())
+	b = make([]byte, info.Size())
 	readRange := func(lo, hi uint64) error {
 		if lo == hi {
 			return nil
@@ -169,30 +175,19 @@ func (f *format) read(
 		return err
 	}
 	if err = readRange(0, uint64(len(b))); err != nil {
-		return h, bd, err
+		return h, b, err
 	}
 	h, err = f.decodeSector(b, file)
 	if errors.Is(err, place.ErrCorrupt) || errors.Is(err, ErrIncomplete) {
 		if err = readRange(0, min(sectorSize, uint64(len(b)))); err != nil {
-			return h, bd, err
+			return h, b, err
 		}
 		h, err = f.decodeSector(b, file)
 	}
 	if err != nil {
-		return h, bd, err
+		return h, b, err
 	}
-	if err = f.checkChunks(b, h, readRange); err != nil {
-		return h, bd, err
-	}
-	if whole {
-		bd, err = f.parse(b, h)
-		return h, bd, err
-	}
-	secs, err := f.sectionsOf(b, h)
-	if err == nil {
-		bd.parts, err = f.parseParts(b, secs)
-	}
-	return h, bd, err
+	return h, b, f.checkChunks(b, h, readRange)
 }
 
 // checkChunks checks the chunk table and each chunk of b, the file of h. It reads a
@@ -223,12 +218,20 @@ func (f *format) checkChunks(
 // readParts reads and checks the head of generation in the root fs, as Read does, and
 // returns the parts that it names. It parses no channel record.
 func readParts(fs xfs.FS, generation uint64) (set.Set[uint64], error) {
-	_, bd, err := headFormat.read(fs, Name(generation), generation, false)
+	h, b, err := headFormat.load(fs, Name(generation), generation)
+	if err != nil {
+		return nil, err
+	}
+	secs, err := headFormat.sectionsOf(b, h)
+	if err != nil {
+		return nil, err
+	}
+	parts, err := headFormat.parseParts(b, secs)
 	if err != nil {
 		return nil, err
 	}
 	ids := set.New[uint64]()
-	for _, p := range bd.parts {
+	for _, p := range parts {
 		ids.Add(p.ID)
 	}
 	return ids, nil

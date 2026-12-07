@@ -240,6 +240,19 @@ var _ = Describe("Replay", func() {
 		Expect(segments(s.Channel(9))[0].Pointers).To(HaveLen(1))
 	})
 
+	It("Should return the replayed state from Replayed while readers see none of it",
+		func() {
+			Expect(s.Replay(10, []log.Record{
+				create(7, 9, 5),
+				commit(2, 3, 0, 60, 70, slot(7, 8)),
+			})).To(Succeed())
+			var ch *state.Channel
+			Expect(s.Replayed().Channels).
+				To(ContainElement(HaveField("Key", uint32(9)), &ch))
+			Expect(segments(ch)).To(HaveLen(1))
+			Expect(s.Channel(9)).To(BeNil())
+		})
+
 	It("Should seal every open segment at a restart", func() {
 		Expect(replay(&log.Restart{})).To(Succeed())
 		run(s)

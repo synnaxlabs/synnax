@@ -279,8 +279,7 @@ var _ = Describe("Files", func() {
 				head, lg := checkpoint.Name, log.Name
 				// clean runs the first step of an owner whose recovery opened the head
 				// of live, which cleans the root against it, and returns the error that
-				// the
-				// owner sent to OnFailed, or nil.
+				// the owner sent to OnFailed, or nil.
 				clean := func(live uint64) error {
 					GinkgoHelper()
 					var failure error

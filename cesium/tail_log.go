@@ -90,8 +90,8 @@ func (e *engine) repairRecords() ([]log.Record, error) {
 	return records, nil
 }
 
-// dropDamaged logs, one at a time, the Tombstones that drop the samples each of
-// damages can reach. A writer that takes over a damaged segment calls it.
+// dropDamaged logs, one at a time, the Tombstones that drop the samples each of damages
+// can reach. A writer that takes over a damaged segment calls it.
 func (e *engine) dropDamaged(damages []damage) error {
 	count := e.state.Drops()
 	snapshot, err := e.state.Snapshot()
@@ -110,8 +110,8 @@ func (e *engine) dropDamaged(damages []damage) error {
 	return nil
 }
 
-// logDrop logs a durable Tombstone of d under a delete claim of the state. count is
-// the count of Drops when the caller read the state.
+// logDrop logs a durable Tombstone of d under a delete claim of the state. count is the
+// count of Drops when the caller read the state.
 func (e *engine) logDrop(d drop, count uint64) error {
 	del, err := e.state.BeginDelete([]uint32{d.key}, count, d.start, d.end)
 	if err != nil {
@@ -144,11 +144,11 @@ type point struct {
 }
 
 // drops returns the drops of damages. Each damaged pointer gives one time range, from
-// the stamp of its first sample with a byte in the damage to its last stamp, and
-// ranges that overlap merge. Every key that the clock of the pointer times drops each
-// range of the clock, then the clock does, so each commit stays whole across its keys
-// and data keys go before their clocks, as the state requires. A key's drop runs on to
-// the end of its pointer that holds the end of a range.
+// the stamp of its first sample with a byte in the damage to its last stamp, and ranges
+// that overlap merge. Every key that the clock of the pointer times drops each range of
+// the clock, then the clock does, so each commit stays whole across its keys and data
+// keys go before their clocks, as the state requires. A key's drop ends at the end of
+// its pointer that holds the end of a range.
 func (e *engine) drops(snapshot *state.Snapshot, damages []damage) ([]drop, error) {
 	groups := make(map[ChannelKey][]point, len(damages))
 	for _, d := range damages {
@@ -175,7 +175,7 @@ func (e *engine) drops(snapshot *state.Snapshot, damages []damage) ([]drop, erro
 		for _, key := range append(timed[clock], clock) {
 			for _, r := range ranges {
 				r.key = key
-				r.end = runOn(snapshot, r)
+				r.end = keyEnd(snapshot, r)
 				out = append(out, r)
 			}
 		}
@@ -253,9 +253,9 @@ func (e *engine) clockRanges(
 	return out, nil
 }
 
-// runOn returns the end of d for its key: the end of d, or the end of the pointer of
+// keyEnd returns the end of d for its key: the end of d, or the end of the pointer of
 // the key that holds the end of d inside it.
-func runOn(snapshot *state.Snapshot, d drop) telem.TimeStamp {
+func keyEnd(snapshot *state.Snapshot, d drop) telem.TimeStamp {
 	end := d.end
 	for _, ch := range snapshot.Channels {
 		if ch.Key != d.key {

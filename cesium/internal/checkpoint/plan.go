@@ -156,8 +156,8 @@ func (f *flat) channelsAt(at []int, keys []uint32) []channel {
 }
 
 // keep returns the segments that no part holds, the sealed ones alone when sealed is
-// true, as channels. A channel that keeps every segment shares the segments of the
-// flat state, and the rest come from one slab of segments.
+// true, as channels. A channel that keeps every segment shares the segments of the flat
+// state, and the rest come from one slab of segments.
 func (f *flat) keep(sealed bool) []channel {
 	want := func(j int, seg state.Segment) bool {
 		return !f.parted[j] && (seg.Sealed || !sealed)
