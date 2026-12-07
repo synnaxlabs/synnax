@@ -218,10 +218,18 @@ class Task final : public task::Task {
     /// has no control state.
     std::unique_ptr<blocked::Tracker> blocked;
     std::unique_ptr<pipeline::Control> control;
+    /// @brief the keys of the channels that carry the changes that can change the
+    /// calculations.
+    struct Signals {
+        synnax::channel::Key channel_set = 0;
+        synnax::channel::Key channel_delete = 0;
+        synnax::channel::Key calculation_set = 0;
+    };
     class Reloader;
     /// @brief loads the calculations again when they change.
     std::unique_ptr<Reloader> reloader;
-    /// @brief streams the channel changes that ask the reloader for a reload.
+    /// @brief streams the channel and calculation changes that ask the reloader for a
+    /// reload.
     std::unique_ptr<pipeline::Control> watch;
     /// @brief guards state, opening, and pending_starts, which the command, pipeline,
     /// and runtime threads all touch.
@@ -668,24 +676,30 @@ class Task final : public task::Task {
             this->cv.notify_all();
         }
 
-        /// @brief returns true if frame, from the channel set or delete channel,
-        /// changes a watched channel.
-        [[nodiscard]] bool changes(
-            const x::telem::Frame &frame,
-            const synnax::channel::Key set_key,
-            const synnax::channel::Key delete_key
-        ) const {
+        /// @brief returns true if frame, from the channels of signals, changes a
+        /// watched channel, or the calculation of one.
+        [[nodiscard]] bool
+        changes(const x::telem::Frame &frame, const Signals &signals) const {
             std::lock_guard lock(this->mu);
+            const auto sets_watched = [this](
+                                          const x::telem::Series &series,
+                                          const std::string &field
+                                      ) {
+                for (const auto &v: series.json_values())
+                    if (this->watched.contains(v.at(field).get<synnax::channel::Key>()))
+                        return true;
+                return false;
+            };
             for (const auto [key, series]: frame)
-                if (key == delete_key) {
+                if (key == signals.channel_delete) {
                     for (const auto k: series.values<synnax::channel::Key>())
                         if (this->watched.contains(k)) return true;
-                } else if (key == set_key)
-                    for (const auto &ch: series.json_values())
-                        if (this->watched.contains(
-                                ch.at("key").get<synnax::channel::Key>()
-                            ))
-                            return true;
+                } else if (key == signals.channel_set) {
+                    if (sets_watched(series, "key")) return true;
+                } else if (
+                    key == signals.calculation_set && sets_watched(series, "output")
+                )
+                    return true;
             return false;
         }
     };
@@ -695,19 +709,13 @@ class Task final : public task::Task {
     /// apply.
     class Watch final : public pipeline::Sink {
         Task &task;
-        synnax::channel::Key set_key;
-        synnax::channel::Key delete_key;
+        Signals signals;
 
     public:
-        Watch(
-            Task &task,
-            const synnax::channel::Key set_key,
-            const synnax::channel::Key delete_key
-        ):
-            task(task), set_key(set_key), delete_key(delete_key) {}
+        Watch(Task &task, const Signals &signals): task(task), signals(signals) {}
 
         x::errors::Error write(x::telem::Frame &frame) override {
-            if (this->task.reloader->changes(frame, this->set_key, this->delete_key))
+            if (this->task.reloader->changes(frame, this->signals))
                 this->task.reloader->request();
             return x::errors::NIL;
         }
@@ -1021,16 +1029,18 @@ public:
                 std::vector{
                     synnax::channel::SET_CHANNEL,
                     synnax::channel::DELETE_CHANNEL,
+                    synnax::arc::CALCULATION_SET_CHANNEL,
                 }
             );
             if (signals_err) return {nullptr, signals_err};
-            synnax::channel::Key set_key = 0;
-            synnax::channel::Key delete_key = 0;
+            Signals keys;
             for (const auto &ch: signals)
                 if (ch.name == synnax::channel::SET_CHANNEL)
-                    set_key = ch.key;
+                    keys.channel_set = ch.key;
                 else if (ch.name == synnax::channel::DELETE_CHANNEL)
-                    delete_key = ch.key;
+                    keys.channel_delete = ch.key;
+                else if (ch.name == synnax::arc::CALCULATION_SET_CHANNEL)
+                    keys.calculation_set = ch.key;
             if (!watch_factory)
                 watch_factory = std::make_shared<pipeline::SynnaxStreamerFactory>(
                     ctx->client
@@ -1048,8 +1058,15 @@ public:
             );
             task->watch = std::make_unique<pipeline::Control>(
                 std::move(watch_factory),
-                synnax::framer::StreamerConfig{.channels = {set_key, delete_key}},
-                std::make_unique<Watch>(*task, set_key, delete_key),
+                synnax::framer::StreamerConfig{
+                    .channels =
+                        {
+                            keys.channel_set,
+                            keys.channel_delete,
+                            keys.calculation_set,
+                        }
+                },
+                std::make_unique<Watch>(*task, keys),
                 x::breaker::default_config("arc_watch"),
                 "arc_watch"
             );
