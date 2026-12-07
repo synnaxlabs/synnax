@@ -2124,6 +2124,9 @@ func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
 		}
 		for _, v := range vals {
 			member := v.IDENT().GetText()
+			if !form.Narrows() {
+				checkEnumValueKind(c, name, vals[0], v)
+			}
 			if bare := v.EQUALS() == nil; bare != form.Narrows() {
 				format := "enum %s: member %s needs a value"
 				if !bare {
@@ -2160,6 +2163,34 @@ func collectEnum(c *analysisCtx, def parser.IEnumDefContext) {
 		Domains:       domains,
 		AST:           def,
 	}))
+}
+
+// checkEnumValueKind reports member v of enum name when its value is not of the same
+// kind, integer or string, as the value of first, the enum's first member.
+func checkEnumValueKind(
+	c *analysisCtx,
+	name string,
+	first, v parser.IEnumValueContext,
+) {
+	if v.EQUALS() == nil || first.EQUALS() == nil ||
+		(v.INT_LIT() == nil) == (first.INT_LIT() == nil) {
+		return
+	}
+	kind := func(m parser.IEnumValueContext) string {
+		if m.INT_LIT() != nil {
+			return "an integer"
+		}
+		return "a string"
+	}
+	c.report(diagnostics.Errorf(
+		v,
+		"enum %s: member %s is %s, but member %s is %s",
+		name,
+		v.IDENT().GetText(),
+		kind(v),
+		first.IDENT().GetText(),
+		kind(first),
+	))
 }
 
 func collectEnumValue(c *analysisCtx, v parser.IEnumValueContext) resolution.EnumValue {

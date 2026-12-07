@@ -2582,6 +2582,33 @@ Node union on variant {
 			Expect(form.Values[0].StringValue()).To(Equal("float32"))
 		})
 
+		DescribeTable("Should reject an enum that mixes integer and string members",
+			func(source, msg string) {
+				_, diag := Analyze(source, "e", loader)
+				Expect(diag.Ok()).To(BeFalse())
+				Expect(diag.Error()).To(ContainSubstring(msg))
+			},
+			Entry("a string member after an integer one", `
+				Mode enum {
+					a = 1
+					b = "b"
+				}
+			`, `enum Mode: member b is a string, but member a is an integer`),
+			Entry("an integer member after a string one", `
+				Mode enum {
+					a = "a"
+					b = 1
+				}
+			`, `enum Mode: member b is an integer, but member a is a string`),
+			Entry("a mixed member in an extending enum", `
+				Base enum { a = "a" }
+				More enum extends Base {
+					b = "b"
+					c = 2
+				}
+			`, `enum More: member c is an integer, but member b is a string`),
+		)
+
 		It("Should collect enum value domains", func() {
 			source := `
 				TaskState enum {
