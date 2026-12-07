@@ -13,24 +13,12 @@ sample count newer than a time. Each wait fails at its timeout, so a test sleeps
 hold an outage open. A wait retries an error from the Core or its transport until the
 timeout, as the Core can be down while a test waits."""
 
-import time
 from collections.abc import Callable
 
 import synnax as sy
-from x.timing import Clock
+from x.timing import SYSTEM_CLOCK, Clock
 
 _INTERVAL = 100 * sy.TimeSpan.MILLISECOND
-
-
-class _SystemClock:
-    def now(self) -> int:
-        return time.perf_counter_ns()
-
-    def sleep(self, span: int) -> None:
-        time.sleep(span / 1e9)
-
-
-_SYSTEM_CLOCK = _SystemClock()
 
 # x.exceptions.Error is the base of every error that the Core or Freighter raises.
 _CORE_ERRORS = (sy.Error, ConnectionError)
@@ -68,7 +56,7 @@ def rack(
     since: sy.TimeStamp,
     timeout: sy.CrudeTimeSpan,
     key: sy.rack.Key | None = None,
-    clock: Clock = _SYSTEM_CLOCK,
+    clock: Clock = SYSTEM_CLOCK,
 ) -> sy.Rack:
     """Returns a rack with a status written after since that accept passes.
 
@@ -108,7 +96,7 @@ def task(
     *,
     since: sy.TimeStamp,
     timeout: sy.CrudeTimeSpan,
-    clock: Clock = _SYSTEM_CLOCK,
+    clock: Clock = SYSTEM_CLOCK,
 ) -> sy.task.Status:
     """Returns the status of the task once one written after since passes accept.
 
@@ -141,7 +129,7 @@ def samples(
     *,
     since: sy.TimeStamp,
     timeout: sy.CrudeTimeSpan,
-    clock: Clock = _SYSTEM_CLOCK,
+    clock: Clock = SYSTEM_CLOCK,
 ) -> int:
     """Returns the number of samples of channel after since, once it is at least
     count.
