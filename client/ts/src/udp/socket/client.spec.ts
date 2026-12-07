@@ -61,6 +61,26 @@ describe("UDP socket", async () => {
       expect(retrieved.writes).toEqual({ "target#cmd": { channel: cmd.key } });
     });
 
+    it("should set the reads and writes of a socket", async () => {
+      const [index, lat, cmd] = await client.channels.create([
+        { name: `udp_time_${id.create()}`, dataType: "timestamp", isIndex: true },
+        { name: `udp_lat_${id.create()}`, dataType: "float64", virtual: true },
+        { name: `udp_cmd_${id.create()}`, dataType: "float64", virtual: true },
+      ]);
+      const s = await create();
+      const reads = {
+        "entry#message": { index: index.key, channels: { "/lat": lat.key } },
+      };
+      const writes = { "target#cmd": { channel: cmd.key } };
+      await client.udp.sockets.dispatch(s.key, [
+        udp.socket.set({ path: ["reads"], value: reads }),
+        udp.socket.set({ path: ["writes"], value: writes }),
+      ]);
+      const retrieved = await client.udp.sockets.retrieve({ key: s.key });
+      expect(retrieved.reads).toEqual(reads);
+      expect(retrieved.writes).toEqual(writes);
+    });
+
     it("should create several sockets", async () => {
       const sockets = await client.udp.sockets.create([createNew("A"), createNew("B")]);
       expect(sockets.map((s) => s.name)).toEqual(["A", "B"]);
