@@ -636,8 +636,8 @@ jobs:
         working-directory: ${{ inputs.directory }}
 
       # Each shard takes every nth suite in path order, which spreads the versions of
-      # one service across the shards. On Windows, one link per CPU of a --race --cover
-      # Core suite runs the runner out of memory.
+      # one service across the shards. On Linux and Windows, one link per CPU of a --race
+      # --cover Core suite runs the runner out of memory.
       - name: Test
         if: ${{ !inputs.cached }}
         timeout-minutes: 150
@@ -645,7 +645,7 @@ jobs:
         env:
           FLAGS:
             ${{ runner.os == 'macOS' && '--procs=2 --compilers=1' || '-p --cover
-            --coverprofile=cover.out --race' }} ${{ runner.os == 'Windows' &&
+            --coverprofile=cover.out --race' }} ${{ runner.os != 'macOS' &&
             '--compilers=2' || '' }} ${{ inputs.ginkgo_flags }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shards }}
