@@ -53,6 +53,23 @@ func newFactory(queueSize int) driver.Factory {
 	}))
 }
 
+// shortSkipHold is the warning hold of a factory from newShortHoldFactory.
+const shortSkipHold = time.Second
+
+// newShortHoldFactory returns a factory whose tasks warn for shortSkipHold after they
+// last skip a message or drop a command.
+func newShortHoldFactory() driver.Factory {
+	GinkgoHelper()
+	return MustOpen(mqtt.OpenFactory(mqtt.FactoryConfig{
+		Device:  deviceSvc,
+		Channel: channelSvc,
+		Framer:  framerSvc,
+		DB:      db, Status: statusSvc, ICD: icdSvc,
+		QueueSize: 64,
+		SkipHold:  shortSkipHold,
+	}))
+}
+
 // publishWatchers returns the count of goroutines that watch a publish of a session.
 func publishWatchers() int {
 	stacks := make([]byte, 1<<22)
