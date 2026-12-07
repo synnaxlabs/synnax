@@ -51,7 +51,7 @@ export const useSymbolName = (
   const symbol = Schematic.Node.symbolKey(shared);
   if (specKey != null) return { symbol, custom: specKey, name: custom?.name ?? "" };
   if (ref != null) {
-    const name = ref.type === "builtin" ? Schematic.Node.builtInLabel(ref.name) : null;
+    const name = ref.type === "builtin" ? Schematic.Node.builtinLabel(ref.name) : null;
     return { symbol, name: name ?? "Missing symbol" };
   }
   const spec = Schematic.Node.resolveSpec(symbol);
