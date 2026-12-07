@@ -14,7 +14,10 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"path"
 	"slices"
+	"strconv"
+	"strings"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -34,6 +37,7 @@ import (
 	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/control"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
@@ -901,14 +905,16 @@ var _ = Describe("Writer", func() {
 				keys      channel.Keys
 			)
 			// openNode opens a node on the old layout or the pointer log, with an index
-			// and one data channel that it indexes.
+			// and one data channel that it indexes. A nil tsFS gives the time-series
+			// engine a new memory file system.
 			openNode := func(
 				ctx SpecContext,
 				pointerLog bool,
 				ins alamos.Instrumentation,
+				tsFS xfs.FS,
 			) {
 				GinkgoHelper()
-				host = openLayerNode(ctx, pointerLog, ins, nil)
+				host = openLayerNode(ctx, pointerLog, ins, tsFS)
 				idx = MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 					Name:     "shared_time",
 					IsIndex:  true,
@@ -949,7 +955,7 @@ var _ = Describe("Writer", func() {
 				func(ctx SpecContext) {
 					// On the old layout, as on main, racing moves can leave the index
 					// one sample ahead of the data.
-					openNode(ctx, true, alamos.Instrumentation{})
+					openNode(ctx, true, alamos.Instrumentation{}, nil)
 					low, high := open(ctx, "low", 1), open(ctx, "high", 2)
 					var (
 						mu    sync.Mutex
@@ -1019,7 +1025,12 @@ var _ = Describe("Writer", func() {
 					logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
 						ZapLogger: zap.New(core),
 					}))
-					openNode(ctx, true, alamos.New("test", alamos.WithLogger(logger)))
+					openNode(
+						ctx,
+						true,
+						alamos.New("test", alamos.WithLogger(logger)),
+						nil,
+					)
 					holder := open(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
@@ -1124,7 +1135,7 @@ var _ = Describe("Writer", func() {
 				"Should store each write of the last holder of a clock before the "+
 					"transfer and none after it, while it races the next holder",
 				func(ctx SpecContext) {
-					openNode(ctx, true, alamos.Instrumentation{})
+					openNode(ctx, true, alamos.Instrumentation{}, nil)
 					holder := open(ctx, "holder", 100)
 					write(holder, 10)
 					var (
@@ -1189,11 +1200,67 @@ var _ = Describe("Writer", func() {
 					Expect(fr.Get(data.Key()).Len()).To(Equal(int64(len(want))))
 				},
 			)
+			It(
+				"Should take back the samples of both holders of a clock when the "+
+					"first sync after a handoff fails, and report their range",
+				func(ctx SpecContext) {
+					tsFS := WrapFaultyFS(xfs.NewMem())
+					openNode(ctx, true, alamos.Instrumentation{}, tsFS)
+					var (
+						mu      sync.Mutex
+						changes []framer.HistoryChange
+					)
+					DeferCleanup(host.Framer.OnHistoryChange(
+						func(_ context.Context, c framer.HistoryChange) {
+							mu.Lock()
+							defer mu.Unlock()
+							changes = append(changes, c)
+						},
+					))
+					holder := open(ctx, "holder", 100)
+					write(holder, 10, 11, 12, 13)
+					taker := open(ctx, "taker", 200)
+					write(taker, 14)
+					// The segment syncs fail and the log syncs do not, so the engine
+					// takes the samples back and keeps running.
+					var segments []string
+					for _, key := range keys {
+						dir := strconv.Itoa(int(key))
+						infos := MustSucceed(tsFS.List(path.Join("cesium", dir)))
+						for _, info := range infos {
+							if strings.HasSuffix(info.Name(), ".seg") {
+								segments = append(segments, path.Join(dir, info.Name()))
+							}
+						}
+					}
+					Expect(segments).ToNot(BeEmpty())
+					tsFS.SetOptions(WithFailSync(segments...))
+					Expect(taker.Commit()).Error().To(MatchError(ErrFault))
+					tsFS.SetOptions()
+					tr := (10 * telem.SecondTS).Range(14*telem.SecondTS + 1)
+					Eventually(func() []framer.HistoryChange {
+						mu.Lock()
+						defer mu.Unlock()
+						return slices.Clone(changes)
+					}).Should(ConsistOf(
+						framer.HistoryChange{Key: idx.Key(), TimeRange: tr},
+						framer.HistoryChange{Key: data.Key(), TimeRange: tr},
+					))
+					Expect(taker.Close()).To(MatchError(ErrFault))
+					Expect(holder.Close()).To(Succeed())
+					iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
+						Keys:   keys,
+						Bounds: telem.TimeRangeMax,
+					}))
+					Expect(iter.SeekFirst()).To(BeFalse())
+					Expect(iter.Close()).To(Succeed())
+				},
+			)
 			DescribeTable(
 				"Should refuse the end of domain of a session that does not control "+
 					"the clock",
 				func(ctx SpecContext, pointerLog bool) {
-					openNode(ctx, pointerLog, alamos.Instrumentation{})
+					openNode(ctx, pointerLog, alamos.Instrumentation{}, nil)
 					low, high := open(ctx, "low", 1), open(ctx, "high", 2)
 					write(high, 10, 11)
 					Expect(low.EndDomain(channel.Keys{idx.Key()})).To(BeFalse())
@@ -1208,7 +1275,7 @@ var _ = Describe("Writer", func() {
 				"Should start the next holder of a clock after the samples that an end "+
 					"of domain committed, and leave the old holder nothing to commit",
 				func(ctx SpecContext) {
-					openNode(ctx, true, alamos.Instrumentation{})
+					openNode(ctx, true, alamos.Instrumentation{}, nil)
 					holder := open(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					Expect(holder.EndDomain(channel.Keys{idx.Key()})).To(BeTrue())
@@ -1225,7 +1292,7 @@ var _ = Describe("Writer", func() {
 				"Should keep the samples of a holder of a clock that another session "+
 					"took and gave back before it wrote",
 				func(ctx SpecContext) {
-					openNode(ctx, true, alamos.Instrumentation{})
+					openNode(ctx, true, alamos.Instrumentation{}, nil)
 					holder := open(ctx, "holder", 100)
 					write(holder, 10, 11, 12, 13)
 					taker := open(ctx, "taker", 200)
@@ -1248,7 +1315,7 @@ var _ = Describe("Writer", func() {
 				"Should start the next holder after the commits of the old one, across "+
 					"a stretch in which a stream-only session leads",
 				func(ctx SpecContext, oldCloses bool) {
-					openNode(ctx, true, alamos.Instrumentation{})
+					openNode(ctx, true, alamos.Instrumentation{}, nil)
 					old := open(ctx, "old", 100)
 					write(old, 10, 11, 12, 13)
 					Expect(MustCommit(old)).To(Equal(13*telem.SecondTS + 1))

@@ -177,18 +177,16 @@ func (e *clockEntry) warn(err error, msg string) {
 	}
 }
 
-// leave removes m from e. When m holds the clock or owns its writer, leave makes the
-// commits of the writer durable and keeps the writer for the first write of the next
-// holder. The caller holds e.mu.
+// leave removes m from e. When m owns the writer of e, leave makes the commits of the
+// writer durable and keeps the writer for the first write of the next holder. The
+// caller holds e.mu.
 func (e *clockEntry) leave(m *clockMember) error {
 	delete(e.members, m.subject.Key)
 	if e.holder == m {
 		e.end = max(e.end, m.last)
 		e.holder = nil
-	} else if e.owner != m {
-		return nil
 	}
-	if e.w == nil {
+	if e.owner != m || e.w == nil {
 		return nil
 	}
 	return e.w.Sync()

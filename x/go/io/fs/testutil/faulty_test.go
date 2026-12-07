@@ -34,6 +34,7 @@ var _ = Describe("FaultyFS", func() {
 		buf := make([]byte, 5)
 		Expect(f.ReadAt(buf, 0)).To(Equal(5))
 		Expect(string(buf)).To(Equal("hello"))
+		Expect(f.Sync()).To(Succeed())
 		Expect(f.Close()).To(Succeed())
 		Expect(fs.Rename("a.bin", "b.bin")).To(Succeed())
 		Expect(MustSucceed(fs.Stat("b.bin")).Size()).To(Equal(int64(5)))
@@ -81,6 +82,11 @@ var _ = Describe("FaultyFS", func() {
 				_, err := f.WriteAt([]byte("more"), 0)
 				return err
 			},
+		),
+		Entry(
+			"sync",
+			WithFailSync("a.bin"),
+			func(_ *FaultyFS, f xfs.File) error { return f.Sync() },
 		),
 		Entry(
 			"rename",
