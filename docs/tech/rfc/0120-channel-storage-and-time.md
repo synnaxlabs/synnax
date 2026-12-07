@@ -1238,18 +1238,20 @@ against `main` and reports to the founder session.
 
 ## 5 Implementation phases
 
-Before Phase 2, the box fixes its compare script, adds the benchmarks of §4.13, and
-records baselines on `main`; none of it merges. The phases then follow one order: the
-shared storage fixes (Phases 2 to 4), the additive parts while index channels exist
-(Phases 5 to 17), the read prototype (Phase 18), the export (Phase 19), the join (Phases
-20 to 23), hidden clocks (Phases 24 to 28), the producers and readers (Phases 29 to 45),
-and the removals (Phases 46 to 50). Phases 51 to 54 follow, and Phase 55, the C++ join
-of rack calculations, may land any time after Phase 41. Each phase is one PR of up to
-about 2,000 hand-written lines, specs and generated code not counted. Phase 8 is an
-exception: its codec piece is about 3,390 lines and ships alone. Phases 41 and 50 are
-the others: each is one PR, past the target if it must be, since each phase is one PR
-and a split would leave a release between the parts. At the upgrade, Phase 50 runs: the
-detach of each data channel's index on channel v2, whose `index` reference is `Restrict`
+Before Phase 2, the box fixes its compare script. Before the first phase that changes
+the path of a §4.13 benchmark merges, the box adds that benchmark and records its
+baseline at a fixed `main` commit; none of it merges. Each later run shows current
+`main` and that baseline. The phases then follow one order: the shared storage fixes
+(Phases 2 to 4), the additive parts while index channels exist (Phases 5 to 17), the
+read prototype (Phase 18), the export (Phase 19), the join (Phases 20 to 23), hidden
+clocks (Phases 24 to 28), the producers and readers (Phases 29 to 45), and the removals
+(Phases 46 to 50). Phases 51 to 54 follow, and Phase 55, the C++ join of rack
+calculations, may land any time after Phase 41. Each phase is one PR of up to about
+2,000 hand-written lines, specs and generated code not counted. Phase 8 is an exception:
+its codec piece is about 3,390 lines and ships alone. Phases 41 and 50 are the others:
+each is one PR, past the target if it must be, since each phase is one PR and a split
+would leave a release between the parts. At the upgrade, Phase 50 runs: the detach of
+each data channel's index on channel v2, whose `index` reference is `Restrict`
 (`core/pkg/service/channel/index.go:16-29`); the channel step, with its entries and
 channel v3; the holder steps; and the retire (§4.10). Phases 46 to 49 remove every
 client use of `is_index` and `index`, and Phase 50 removes the fields from the generated
