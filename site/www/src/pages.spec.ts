@@ -231,15 +231,27 @@ describe("pages", () => {
       expect(new Set(names).size).toBe(names.length);
     });
 
-    it("should serve SVG logos as they are and PNG logos through the CDN", () => {
+    it("should serve SVG logos as they are and every PNG logo as an optimized picture", () => {
       const svg = doc.querySelector<HTMLImageElement>(
         'img[alt="University of Central Florida"]',
       )!;
       expect(svg.closest("picture")).toBeNull();
       expect(svg.getAttribute("src")).toMatch(/ucf\.svg/);
-      const png = doc.querySelector<HTMLImageElement>('img[alt="Florida Rocket Lab"]')!;
-      expect(png.closest("picture")).not.toBeNull();
-      expect(decodeURIComponent(png.src)).toContain(`${CDN}landing/images/frl.png`);
+      const pictures = all<HTMLImageElement>(doc, ".sponsorships img").filter(
+        (img) => img !== svg,
+      );
+      expect(pictures.length).toBeGreaterThan(0);
+      for (const img of pictures) {
+        const picture = img.closest("picture");
+        expect(picture, img.alt).not.toBeNull();
+        expect(img.getAttribute("loading"), img.alt).toBe("lazy");
+        expect(
+          picture!.querySelector('source[type="image/avif"]'),
+          img.alt,
+        ).not.toBeNull();
+      }
+      const cdn = doc.querySelector<HTMLImageElement>('img[alt="Florida Rocket Lab"]')!;
+      expect(decodeURIComponent(cdn.src)).toContain(`${CDN}landing/images/frl.png`);
     });
 
     it("should scale a logo by its own factor and leave the rest at 1", () => {

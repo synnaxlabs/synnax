@@ -31,42 +31,43 @@ import logoLRI from "@/components/sponsorships/liquid-rocketry-illinois.png";
 import logoBluebird from "@/components/sponsorships/bluebird.png";
 import logoLaunchCanada from "@/components/sponsorships/launch-canada.png";
 import CdnPicture from "@synnaxlabs/site-common/CdnPicture.astro";
+import { Picture } from "astro:assets";
 import { cdn } from "@/cdn";
 
-const universities = [
-    { name: "Rocket Project at UCLA", logo: logoUCLA.src },
+const teams = [
+    { name: "Rocket Project at UCLA", image: logoUCLA },
     {
         name: "Michigan Aeronautical Science Association",
-        logo: logoMASA.src,
+        image: logoMASA,
         scale: 1.5,
     },
-    { name: "SDSU Rocket Project", logo: logoSDSU.src, scale: 1.5 },
-    { name: "Purdue Undergraduate Rocket Propulsion Lab", logo: logoPURPL.src },
-    { name: "Purdue Space Program Liquids", logo: logoPSPLiquids.src },
-    { name: "ARES Rocketry", logo: logoARES.src, scale: 1.4 },
-    { name: "Yale Project Liquid", logo: logoYUAA.src, scale: 1.2 },
+    { name: "SDSU Rocket Project", image: logoSDSU, scale: 1.5 },
+    { name: "Purdue Undergraduate Rocket Propulsion Lab", image: logoPURPL },
+    { name: "Purdue Space Program Liquids", image: logoPSPLiquids },
+    { name: "ARES Rocketry", image: logoARES, scale: 1.4 },
+    { name: "Yale Project Liquid", image: logoYUAA, scale: 1.2 },
     { name: "University of Central Florida", logo: logoUCF.src, scale: 1.2 },
-    { name: "Sun Devil Rocketry", logo: logoSunDevil.src, scale: 0.85 },
-    { name: "Drexel Rocket Team", logo: logoDrexel.src, scale: 1.5 },
-    { name: "Beach Launch Team", logo: logoBeachLaunch.src, scale: 1.5 },
-    { name: "Rocket Propulsion Laboratory", logo: logoRPL.src, scale: 1.5 },
-    { name: "Space Concordia", logo: logoConcordia.src, scale: 1.5 },
+    { name: "Sun Devil Rocketry", image: logoSunDevil, scale: 0.85 },
+    { name: "Drexel Rocket Team", image: logoDrexel, scale: 1.5 },
+    { name: "Beach Launch Team", image: logoBeachLaunch, scale: 1.5 },
+    { name: "Rocket Propulsion Laboratory", image: logoRPL, scale: 1.5 },
+    { name: "Space Concordia", image: logoConcordia, scale: 1.5 },
     { name: "Florida Rocket Lab", path: "images/frl.png" },
     {
         name: "Cincinnati Aerospace Society",
         path: "images/cincinnati-aerospace.png",
         scale: 1.5,
     },
-    { name: "Aerospace Propulsion Lab", logo: logoAPL.src, scale: 1.3 },
+    { name: "Aerospace Propulsion Lab", image: logoAPL, scale: 1.3 },
     {
         name: "New Jersey Institute of Technology Rocketry",
-        logo: logoNJIT.src,
+        image: logoNJIT,
         scale: 1.5,
     },
-    { name: "Icarus Sounding Rocket Program", logo: logoEmbryRiddle.src, scale: 0.75 },
-    { name: "Liquid Rocketry at Illinois", logo: logoLRI.src, scale: 1.5 },
-    { name: "Bluebird Aerospace", logo: logoBluebird.src, scale: 1.4 },
-    { name: "Launch Canada", logo: logoLaunchCanada.src, scale: 1.5 },
+    { name: "Icarus Sounding Rocket Program", image: logoEmbryRiddle, scale: 0.75 },
+    { name: "Liquid Rocketry at Illinois", image: logoLRI, scale: 1.5 },
+    { name: "Bluebird Aerospace", image: logoBluebird, scale: 1.4 },
+    { name: "Launch Canada", image: logoLaunchCanada, scale: 1.5 },
 ];
 ---
 
@@ -79,9 +80,9 @@ const universities = [
         gap={4}
     >
         <Text.Text level="h3" el="h1">
-            Synnax sponsors student engineering teams at universities around the world,
-            providing free software licenses and support to help them build the hardware
-            that pushes boundaries.
+            Synnax sponsors student engineering teams around the world, providing free
+            software licenses and support to help them build the hardware that pushes
+            boundaries.
         </Text.Text>
         <Button.Button href="/#contact" level="p" size="large" variant="filled">
             Become a Sponsored Team -&gt;
@@ -92,9 +93,17 @@ const universities = [
             Sponsored teams
         </Text.Text>
         <div class="sponsorships-grid">
-            {universities.map(({ name, logo, path, scale = 1 }) => (
+            {teams.map(({ name, logo, image, path, scale = 1 }) => (
                 <div class="sponsorships-cell" style={`--logo-scale: ${scale};`}>
-                    {path == null ? (
+                    {image != null ? (
+                        <Picture
+                            src={image}
+                            alt={name}
+                            formats={["avif", "webp"]}
+                            widths={[300, 600]}
+                            sizes="300px"
+                        />
+                    ) : path == null ? (
                         <img src={logo} alt={name} />
                     ) : (
                         <CdnPicture src={cdn(path)} alt={name} sizes="300px" />
