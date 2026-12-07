@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions holds the stored formats of a view and the ordered migrations that
+// upgrade stored views to the latest format.
 package versions
 
 import (
@@ -14,6 +16,7 @@ import (
 	v0 "github.com/synnaxlabs/synnax/pkg/service/view/versions/v0"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/view/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/view/versions/v2"
+	v3 "github.com/synnaxlabs/synnax/pkg/service/view/versions/v3"
 )
 
 // Migrations is the ordered migration chain for stored views.
@@ -23,4 +26,5 @@ var Migrations = []gorp.Migration{
 	v0.NameMigration,
 	v1.Migration,
 	v2.Migration,
+	v3.Migration,
 }

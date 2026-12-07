@@ -20,9 +20,25 @@ option go_package = "github.com/synnaxlabs/x/telem/pb";
 // average keeps the mean of each group, and decimate keeps the first sample of each
 // group.
 enum Aggregation {
-  AGGREGATION_MIN_MAX = 0;
-  AGGREGATION_AVERAGE = 1;
-  AGGREGATION_DECIMATE = 2;
+  AGGREGATION_UNSPECIFIED = 0;
+  AGGREGATION_MIN_MAX = 1;
+  AGGREGATION_AVERAGE = 2;
+  AGGREGATION_DECIMATE = 3;
+}
+
+// NumericDataType is a fixed-width integer or float data type.
+enum NumericDataType {
+  NUMERIC_DATA_TYPE_UNSPECIFIED = 0;
+  NUMERIC_DATA_TYPE_FLOAT_64 = 1;
+  NUMERIC_DATA_TYPE_FLOAT_32 = 2;
+  NUMERIC_DATA_TYPE_INT_64 = 3;
+  NUMERIC_DATA_TYPE_INT_32 = 4;
+  NUMERIC_DATA_TYPE_INT_16 = 5;
+  NUMERIC_DATA_TYPE_INT_8 = 6;
+  NUMERIC_DATA_TYPE_UINT_64 = 7;
+  NUMERIC_DATA_TYPE_UINT_32 = 8;
+  NUMERIC_DATA_TYPE_UINT_16 = 9;
+  NUMERIC_DATA_TYPE_UINT_8 = 10;
 }
 
 // TimeRange is a time interval defined by a start and end timestamp. The range is

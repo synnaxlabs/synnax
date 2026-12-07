@@ -26,7 +26,7 @@ from synnax.rack.types_gen import (
     WhereInput,
 )
 from synnax.transport import send_batch
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -39,23 +39,13 @@ class _CreateResponse(BaseModel):
     racks: list[Rack]
 
 
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[actions_gen.Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
 class _RetrieveResponse(BaseModel):
     racks: list[Rack] = Field(default_factory=list)
 
 
 class Client:
     _client: UnaryClient
-    _embedded_rack: Rack | None = None
+    _embedded_racks: dict[str | None, Rack]
     instrumentation: Instrumentation
 
     def __init__(
@@ -65,6 +55,7 @@ class Client:
         instrumentation: Instrumentation = NOOP,
     ) -> None:
         self._client = client
+        self._embedded_racks = {}
         self.instrumentation = instrumentation
 
     @overload
@@ -100,7 +91,7 @@ class Client:
         return res.racks
 
     def delete(self, keys: list[Key]) -> None:
-        req = _DeleteRequest(keys=keys)
+        req = DeleteRequest[Key](keys=keys)
         self._client.send("/rack/delete", req, Empty)
 
     def rename(self, key: Key, name: str) -> None:
@@ -111,10 +102,11 @@ class Client:
         :raises NotFoundError: If no rack has the given key.
         """
         action = actions_gen.set(actions_gen.SetPayload(path=["name"], value=name))
-        req = _DispatchRequest(key=key, actions=[action])
+        req = DispatchRequest[Key, actions_gen.Action](key=key, actions=[action])
         self._client.send("/rack/dispatch", req, Empty)
-        if self._embedded_rack is not None and self._embedded_rack.key == key:
-            self._embedded_rack = None
+        self._embedded_racks = {
+            k: r for k, r in self._embedded_racks.items() if r.key != key
+        }
 
     def set_group(self, keys: Key | list[Key], group: group_.Key | None = None) -> None:
         """Moves racks into a group, or out of their group when group is None.
@@ -127,7 +119,10 @@ class Client:
         send_batch(
             self._client,
             "/rack/dispatch",
-            [_DispatchRequest(key=k, actions=[action]) for k in normalize(keys)],
+            [
+                DispatchRequest[Key, actions_gen.Action](key=k, actions=[action])
+                for k in normalize(keys)
+            ],
         )
 
     @overload
@@ -257,7 +252,7 @@ class Client:
         :param integration: Keeps racks that support this integration.
         :param search_term: A fuzzy search term matched against rack names.
         :param limit: The maximum number of racks to retrieve.
-        :param order: The order of the racks. Defaults to key order.
+        :param order: The order of the racks. Defaults to no set order.
         :param after: Retrieves the racks past this position in the order: the key of
             the last rack of the page before, and its value of the order field.
         :param include_status: Whether to populate each rack's status.
@@ -290,10 +285,20 @@ class Client:
         res = self._client.send("/rack/retrieve", req, _RetrieveResponse)
         return sole("rack", req, res.racks) if single else res.racks
 
-    def retrieve_embedded_rack(self) -> Rack:
-        if self._embedded_rack is None:
-            racks = self.retrieve(embedded=True, limit=1)
+    def retrieve_embedded_rack(self, integration: str | None = None) -> Rack:
+        """Retrieves a rack embedded in the Core.
+
+        :param integration: Keeps only an embedded rack that runs this integration.
+        :returns: The embedded rack with the lowest key that matches.
+        :raises NotFoundError: If no embedded rack matches.
+        """
+        if integration not in self._embedded_racks:
+            racks = self.retrieve(embedded=True, integration=integration, limit=1)
             if len(racks) == 0:
-                raise NotFoundError("Embedded rack not found")
-            self._embedded_rack = racks[0]
-        return self._embedded_rack
+                if integration is None:
+                    raise NotFoundError("Embedded rack not found")
+                raise NotFoundError(
+                    f"No embedded rack runs the {integration} integration"
+                )
+            self._embedded_racks[integration] = racks[0]
+        return self._embedded_racks[integration]

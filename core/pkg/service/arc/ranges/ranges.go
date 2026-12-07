@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package ranges provides the Arc ranges module, which lets Arc programs create ranges
+// and end them.
 package ranges
 
 import (
@@ -14,6 +16,7 @@ import (
 	"fmt"
 	"uuid"
 
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/literal"
 	"github.com/synnaxlabs/arc/parser"
@@ -23,6 +26,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/internal/taskreporter"
+	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/color"
@@ -189,6 +193,8 @@ func NewModule(ctx context.Context, cfg ModuleConfig) (node.Factory, error) {
 	return m, nil
 }
 
+func (*module) ModuleName() string { return moduleName }
+
 func (m *module) Create(cfg node.Config) (node.Node, error) {
 	switch cfg.Node.Type {
 	case createMemberName:
@@ -248,9 +254,9 @@ func dispatchCreate(
 	report taskreporter.Reporter,
 	name, parent, colorHex string,
 ) string {
-	var c *color.Color
+	var c *servicecolor.Ref
 	if colorHex != "" {
-		parsed, err := color.FromCSS(colorHex)
+		parsed, err := color.Parse(colorHex)
 		if err != nil {
 			report(
 				ctx,
@@ -260,7 +266,7 @@ func dispatchCreate(
 			)
 			return ""
 		}
-		c = &parsed
+		c = &servicecolor.Ref{Variant: servicecolor.FixedRef{Value: parsed}}
 	}
 	r := ranger.Range{
 		Name:      name,
@@ -373,7 +379,7 @@ func checkColorLiteral(diags *diagnostics.Diagnostics, expr parser.IExpressionCo
 	if value == "" {
 		return
 	}
-	if _, err := color.FromCSS(value); err != nil {
-		diags.Add(diagnostics.Errorf(expr, "%v", err))
+	if _, err := color.Parse(value); err != nil {
+		diags.Add(codes.FuncArgValue.Atf(expr, "%v", err))
 	}
 }

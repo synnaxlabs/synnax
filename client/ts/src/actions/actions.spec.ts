@@ -7,7 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { caseconv, type patch, record, zod } from "@synnaxlabs/x";
+import {
+  caseconv,
+  color,
+  type patch,
+  record,
+  TimeSpan,
+  TimeStamp,
+  zod,
+} from "@synnaxlabs/x";
 import { type Draft, freeze, produce } from "immer";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
@@ -125,6 +133,168 @@ describe("applyPath", () => {
     expect(result).toEqual({
       inverse: [{ type: "set", set: { path: ["max_size"], value: 1, guards: [] } }],
       targets: ["max_size"],
+    });
+  });
+
+  it("should store a color edit as a tuple and invert it to hex", () => {
+    const colorDocZ = z.object({ fillColor: color.colorZ });
+    let inverse: patch.Action[] = [];
+    const next = produce({ fillColor: color.construct("#000000ff") }, (draft) => {
+      inverse = actions.applyPath(
+        draft,
+        { type: "set", set: { path: ["fill_color"], value: "#ff000080", guards: [] } },
+        colorDocZ,
+      ).inverse;
+    });
+    expect(next.fillColor).toEqual([255, 0, 0, 128]);
+    expect(inverse).toEqual([
+      { type: "set", set: { path: ["fill_color"], value: "#000000", guards: [] } },
+    ]);
+  });
+
+  it("should store the colors of a value that an undo sets as tuples", () => {
+    const bandZ = z.object({ fillColor: color.colorZ });
+    const docZ = z.object({ bands: z.array(bandZ) });
+    let inverse: patch.Action[] = [];
+    const red = color.construct("#ff000080");
+    const removed = produce({ bands: [{ fillColor: red }] }, (draft) => {
+      inverse = actions.applyPath(
+        draft,
+        { type: "set", set: { path: ["bands"], value: [], guards: [] } },
+        docZ,
+      ).inverse;
+    });
+    expect(inverse).toEqual([
+      {
+        type: "set",
+        set: { path: ["bands"], value: [{ fill_color: "#ff000080" }], guards: [] },
+      },
+    ]);
+    const restored = produce(removed, (draft) => {
+      actions.applyPath(draft, inverse[0], docZ);
+    });
+    expect(restored.bands[0].fillColor).toEqual(red);
+  });
+
+  it("should reject a bad wire color instead of storing it", () => {
+    const colorDocZ = z.object({ fillColor: color.colorZ });
+    expect(() =>
+      produce({ fillColor: color.construct("#000000ff") }, (draft) => {
+        actions.applyPath(
+          draft,
+          { type: "set", set: { path: ["fill_color"], value: "#zz", guards: [] } },
+          colorDocZ,
+        );
+      }),
+    ).toThrow(zod.ParseError);
+  });
+
+  describe("decoding", () => {
+    const fieldZ = z.discriminatedUnion("type", [
+      z.object({
+        key: z.string(),
+        name: z.string().min(1),
+        type: z.literal("number"),
+        default: z.number(),
+      }),
+      z.object({
+        key: z.string(),
+        name: z.string().min(1),
+        type: z.literal("timestamp"),
+        default: TimeStamp.z,
+      }),
+    ]);
+    const decodedZ = z.object({
+      name: z.string().min(1),
+      fields: fieldZ.array(),
+      timing: z.object({ timeout: TimeSpan.z }),
+    });
+    type Decoded = z.infer<typeof decodedZ>;
+    const DOC: Decoded = {
+      name: "icd",
+      fields: [
+        { key: "f1", name: "start", type: "timestamp", default: TimeStamp.seconds(1) },
+      ],
+      timing: { timeout: TimeSpan.seconds(1) },
+    };
+    const applyTo = (doc: Decoded, action: patch.Action) => {
+      let inverse: patch.Action[] = [];
+      const next = produce(doc, (draft) => {
+        inverse = actions.applyPath(draft, action, decodedZ).inverse;
+      });
+      return { next, inverse };
+    };
+    const setAt = (path: string[], value: unknown): patch.Action => ({
+      type: "set",
+      set: { path, value, guards: [] },
+    });
+
+    it("should decode a nested timestamp that a set places", () => {
+      const { next } = applyTo(
+        DOC,
+        setAt(["fields", "f1", "default"], TimeStamp.seconds(5).valueOf()),
+      );
+      expect(next.fields[0].default).toBeInstanceOf(TimeStamp);
+      expect(next.fields[0].default).toEqual(TimeStamp.seconds(5));
+    });
+
+    it("should decode a timestamp inside an entry that an insert places", () => {
+      const { next } = applyTo(DOC, {
+        type: "insert",
+        insert: {
+          path: ["fields"],
+          value: { key: "f2", name: "end", type: "timestamp", default: "2000000000" },
+          after: "f1",
+          guards: [],
+        },
+      });
+      expect(next.fields[1].default).toBeInstanceOf(TimeStamp);
+      expect(next.fields[1].default).toEqual(TimeStamp.seconds(2));
+    });
+
+    it("should decode a nested time span that a set places", () => {
+      const { next } = applyTo(
+        DOC,
+        setAt(["timing", "timeout"], TimeSpan.seconds(3).valueOf()),
+      );
+      expect(next.timing.timeout).toBeInstanceOf(TimeSpan);
+      expect(next.timing.timeout).toEqual(TimeSpan.seconds(3));
+    });
+
+    it("should restore the decoded timestamp when the inverse applies", () => {
+      const { next, inverse } = applyTo(
+        DOC,
+        setAt(["fields", "f1", "default"], TimeStamp.seconds(5).valueOf()),
+      );
+      expect(inverse).toEqual([
+        setAt(["fields", "f1", "default"], TimeStamp.seconds(1).valueOf()),
+      ]);
+      const restored = applyTo(next, inverse[0]).next;
+      expect(restored.fields[0].default).toBeInstanceOf(TimeStamp);
+      expect(restored).toEqual(DOC);
+    });
+
+    it("should decode the fields that pass next to a field that fails", () => {
+      const { next } = applyTo(
+        DOC,
+        setAt(
+          ["fields"],
+          [
+            { key: "f1", name: "", type: "timestamp", default: "5000000000" },
+            { key: "f2", name: "end", type: "timestamp", default: "6000000000" },
+          ],
+        ),
+      );
+      expect(next.fields[0].name).toBe("");
+      expect(next.fields[0].default).toBeInstanceOf(TimeStamp);
+      expect(next.fields[0].default).toEqual(TimeStamp.seconds(5));
+      expect(next.fields[1].default).toBeInstanceOf(TimeStamp);
+      expect(next.fields[1].default).toEqual(TimeStamp.seconds(6));
+    });
+
+    it("should place a value that fails its schema as it is", () => {
+      const { next } = applyTo(DOC, setAt(["name"], ""));
+      expect(next.name).toBe("");
     });
   });
 
@@ -474,6 +644,15 @@ describe("createReduceAll", () => {
   it("Should drop NO_OP_RESULT entries from the inverse list", () => {
     const { inverse } = reduceAll(initial, [removeItemAction("missing")]);
     expect(inverse).toHaveLength(0);
+  });
+
+  it("Should edit an item that an earlier action with a frozen payload added", () => {
+    const add = freeze(setItemAction("b", 7), true);
+    const { next } = reduceAll(initial, [add, setItemAction("b", 8)]);
+    expect(next.items).toEqual([
+      { key: "a", value: 1 },
+      { key: "b", value: 8 },
+    ]);
   });
 
   it("Should leave the source state untouched after produce", () => {

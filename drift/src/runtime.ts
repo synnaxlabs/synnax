@@ -7,15 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Action, type UnknownAction } from "@reduxjs/toolkit";
-import { type dimensions, type xy } from "@synnaxlabs/x";
+import type { Action, UnknownAction } from "@reduxjs/toolkit";
+import type { dimensions, xy } from "@synnaxlabs/x";
 
-import { type StoreState } from "@/state";
-import { type WindowProps } from "@/window";
+import type { StoreState } from "@/state";
+import type { WindowProps } from "@/window";
 
-/** An event emitted by drift to communicate state changes. */
+/** An event emitted by Drift to communicate state changes. */
 export interface Event<S extends StoreState, A extends Action = UnknownAction> {
-  /** The key of the window that emitted the event */
+  /** The label of the window that emitted the event */
   emitter: string;
   /** A redux state action */
   action?: A;
@@ -30,7 +30,7 @@ export interface Sender<S extends StoreState, A extends Action = UnknownAction> 
    * Emits an event to all windows in the application.
    * @param event - The event to emit.
    * @param to - If set, the event will only be emitted to the window with the given
-   * key.
+   * label.
    */
   emit: (event: Omit<Event<S, A>, "emitter">, to?: string) => Promise<void>;
 }
@@ -57,7 +57,7 @@ export interface Communicator<S extends StoreState, A extends Action = UnknownAc
 
 /** Properties represents the runtime properties of a window. */
 export interface Properties {
-  /** @returns the key of the window. */
+  /** @returns the label of the window. */
   label: () => string;
   /** Calls the provided function with the current window is closing. */
   onCloseRequested: (cb: () => void) => void;
@@ -68,13 +68,15 @@ export interface Properties {
 /** Manager is used to manage the windows in the application. */
 export interface Manager {
   /**
-   * Creates a new window with the given properties. The window should not be shown
-   * until the ready() method is called.
+   * Creates a new window with the given label and properties. props.visible sets
+   * whether the window shows.
+   *
+   * @throws If the runtime fails to create the window.
    */
   create: (label: string, props: Omit<WindowProps, "key">) => Promise<void>;
-  /** Closes the window with the given key. */
+  /** Closes the window with the given label. */
   close: (label: string) => Promise<void>;
-  /** Focuses the window with the given key. */
+  /** Focuses this window. */
   focus: () => Promise<void>;
   setMinimized: (value: boolean) => Promise<void>;
   setMaximized: (value: boolean) => Promise<void>;

@@ -21,46 +21,40 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_scan(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task
 ) {
-    common::ConfigureResult result;
-    x::json::Parser parser(task.config);
-    ScanTaskConfig cfg(parser);
-    if (parser.error()) return {std::move(result), parser.error()};
-    result.task = std::make_unique<common::ScanTask>(
-        std::make_unique<Scanner>(ctx, task, processor),
-        ctx,
-        task,
-        x::breaker::default_config(task.name),
-        cfg.rate
-    );
-    result.auto_start = !cfg.disabled;
-    return {std::move(result), x::errors::NIL};
+    return common::configure_scan<ScanTaskConfig>(ctx, task, [&](const auto &) {
+        return std::make_unique<Scanner>(ctx, task, processor);
+    });
 }
 
 std::pair<std::unique_ptr<task::Task>, bool> Factory::configure_task(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
-    const std::string &cmd_key
+    const std::string &cmd_key,
+    x::breaker::Breaker &cancel
 ) {
     if (task.type == SCAN_TASK_TYPE)
         return common::handle_config_err(
             ctx,
             task,
             configure_scan(processor, ctx, task),
-            cmd_key
+            cmd_key,
+            cancel
         );
     if (task.type == READ_TASK_TYPE)
         return common::handle_config_err(
             ctx,
             task,
             configure_read(ctx, task, this->processor),
-            cmd_key
+            cmd_key,
+            cancel
         );
     if (task.type == WRITE_TASK_TYPE)
         return common::handle_config_err(
             ctx,
             task,
             configure_write(ctx, task, this->processor),
-            cmd_key
+            cmd_key,
+            cancel
         );
     return {nullptr, false};
 }
@@ -68,7 +62,8 @@ std::pair<std::unique_ptr<task::Task>, bool> Factory::configure_task(
 std::vector<std::pair<synnax::task::Task, std::unique_ptr<task::Task>>>
 Factory::configure_initial_tasks(
     const std::shared_ptr<task::Context> &ctx,
-    const synnax::rack::Rack &rack
+    const synnax::rack::Rack &rack,
+    x::breaker::Breaker &cancel
 ) {
     return common::configure_initial_factory_tasks(
         this,
@@ -76,7 +71,8 @@ Factory::configure_initial_tasks(
         rack,
         "HTTP Scanner",
         SCAN_TASK_TYPE,
-        INTEGRATION_NAME
+        INTEGRATION_NAME,
+        cancel
     );
 }
 }

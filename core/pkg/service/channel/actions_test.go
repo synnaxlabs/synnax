@@ -119,16 +119,12 @@ var _ = Describe("Actions", Ordered, func() {
 		},
 	)
 
-	It("Should rename the channel and its storage channel", func(ctx SpecContext) {
+	It("Should rename the channel and attach the rename", func(ctx SpecContext) {
 		ch := create(ctx, index)
 		name := UniqueChannelName()
 		rename := channel.NewRenameAction(channel.RenamePayload{Name: name})
 		Expect(apply(ctx, ch.Key(), rename)).To(BeEmpty())
 		Expect(retrieve(ctx, ch.Key()).Name).To(Equal(name))
-		stored := MustSucceed(
-			dist.Storage.TS.RetrieveChannel(ctx, ch.Key().StorageKey()),
-		)
-		Expect(stored.Name).To(Equal(name))
 		frames := rec.Snapshot()
 		Expect(frames[len(frames)-1].DispatchKey).To(Equal("dk"))
 		Expect(frames[len(frames)-1].Actions).To(Equal([]channel.Action{rename}))

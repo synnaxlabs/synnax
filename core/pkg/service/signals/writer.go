@@ -11,8 +11,8 @@ package signals
 
 import (
 	"context"
-	"io"
 	"maps"
+	"runtime/pprof"
 	"sync"
 
 	"github.com/synnaxlabs/alamos"
@@ -23,8 +23,6 @@ import (
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
-	xio "github.com/synnaxlabs/x/io"
-	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
@@ -32,41 +30,47 @@ import (
 
 // feed adds the samples that one commit gives its change channels to a frame.
 type feed interface {
-	append(ctx context.Context, c gorp.Commit, fr framer.Frame) framer.Frame
+	append(c gorp.Commit, fr framer.Frame) framer.Frame
 	// records returns the Record of each channel of the feed. It runs once the channels
 	// have keys.
 	records() map[channel.Key]Record
 }
 
-// add creates channels as free, virtual, internal channels, stores their keys in them,
-// and adds f to the feeds that Start writes and its records to Records.
+// declare declares each of channels as a built-in channel and fills it with the stored
+// channel.
+func (p *Provider) declare(ctx context.Context, channels []channel.Channel) error {
+	return p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		w := p.cfg.Channel.NewWriter(tx)
+		for i := range channels {
+			if err := w.Declare(ctx, &channels[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// add declares channels as free, virtual, built-in channels, stores their keys in them,
+// and adds f to the feeds that Run writes and its records to Records.
 func (p *Provider) add(
 	ctx context.Context,
 	f feed,
 	channels ...*channel.Channel,
 ) error {
-	if p.started {
-		return errors.New("[signals] - cannot publish a change channel after Start")
+	if p.started.Load() {
+		return errors.New("[signals] - cannot publish a change channel after Run")
 	}
-	created := make([]channel.Channel, len(channels))
+	declared := make([]channel.Channel, len(channels))
 	for i, ch := range channels {
-		created[i] = *ch
-		created[i].Virtual = true
-		created[i].Internal = true
-		created[i].Leaseholder = node.KeyFree
+		declared[i] = *ch
+		declared[i].Virtual = true
+		declared[i].Leaseholder = node.KeyFree
 	}
-	if err := p.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return p.cfg.Channel.NewWriter(tx).CreateMany(
-			ctx,
-			&created,
-			channel.RetrieveIfNameExists(),
-			channel.OverwriteIfNameExistsAndDifferentProperties(),
-		)
-	}); err != nil {
+	if err := p.declare(ctx, declared); err != nil {
 		return err
 	}
 	for i, ch := range channels {
-		*ch = created[i]
+		*ch = declared[i]
 		p.keys = append(p.keys, ch.Key())
 	}
 	p.feeds = append(p.feeds, f)
@@ -74,31 +78,70 @@ func (p *Provider) add(
 	return nil
 }
 
-// Start opens one writer for every channel that PublishTable and PublishActions
-// created, and writes each later commit of the DB to them as one frame. A commit before
-// Start writes nothing. The committing goroutine writes the frame, and waits while the
-// writer is full. Close the returned io.Closer to stop writing.
-func (p *Provider) Start(ctx context.Context) (io.Closer, error) {
-	if p.started {
-		return nil, errors.New("[signals] - Start already ran")
+// Ready returns a channel that closes once Run has opened its writer, or has
+// returned. Run opens its writer on its own goroutine, so a caller that needs the
+// goroutines of the writer to exist waits on Ready.
+func (p *Provider) Ready() <-chan struct{} { return p.ready }
+
+func (p *Provider) markReady() { p.readyOnce.Do(func() { close(p.ready) }) }
+
+// Run writes each commit of the DB to the channels that PublishTable and PublishActions
+// created, as one frame, until Close or until ctx ends. The committing goroutine writes
+// the frame, and waits while the writer is full. A commit before Run starts, or after
+// Run returns, writes nothing. On Close, Run writes the frames it holds before it
+// returns. When ctx ends first, Run drops them. Run returns the error of a failed
+// writer. A second Run, or a Run after Close, returns an error.
+func (p *Provider) Run(ctx context.Context) (err error) {
+	runCtx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	defer p.markReady()
+	p.mu.Lock()
+	if p.mu.closed {
+		p.mu.Unlock()
+		return errors.New("run called after close")
 	}
-	p.started = true
+	if err = p.guard.Begin(); err != nil {
+		p.mu.Unlock()
+		return err
+	}
+	p.mu.stop = stop
+	p.mu.running.Add(1)
+	p.mu.Unlock()
+	defer p.mu.running.Done()
+	defer p.guard.End()
+	p.started.Store(true)
+	pprof.Do(ctx, pprof.Labels("routine", "signals"), func(ctx context.Context) {
+		err = p.run(ctx, runCtx)
+	})
+	return err
+}
+
+// run writes commits until runCtx ends. The writer runs on ctx, so that it writes the
+// frames it holds while ctx is live.
+func (p *Provider) run(ctx, runCtx context.Context) error {
 	if len(p.feeds) == 0 {
-		return xio.NopCloser, nil
+		p.markReady()
+		<-runCtx.Done()
+		return nil
 	}
-	sw, err := p.cfg.Framer.NewStreamWriter(ctx, framer.WriterConfig{
-		Keys:        p.keys,
-		Start:       telem.Now(),
-		Authorities: []control.Authority{control.AuthorityAbsolute},
+	sCtx, cancel := signal.WithCancel(
+		ctx,
+		signal.WithInstrumentation(p.cfg.Instrumentation),
+	)
+	defer cancel()
+	sw, err := p.cfg.Framer.NewStreamWriter(sCtx, framer.WriterConfig{
+		ControlSubject: control.Subject{Name: "Signals"},
+		Keys:           p.keys,
+		Start:          telem.Now(),
+		Authorities:    []control.Authority{control.AuthorityAbsolute},
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	requests := confluence.NewStream[framer.WriterRequest](requestBufferSize)
 	responses := confluence.NewStream[framer.WriterResponse]()
 	sw.InFrom(requests)
 	sw.OutTo(responses)
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(p.cfg.Instrumentation))
 	sw.Flow(
 		sCtx,
 		confluence.CloseOutputInletsOnExit(),
@@ -120,30 +163,52 @@ func (p *Provider) Start(ctx context.Context) (io.Closer, error) {
 		L:        p.cfg.L,
 		requests: requests,
 		stopped:  sCtx.Stopped(),
-		shutdown: signal.NewGracefulShutdown(sCtx, cancel),
 	}
-	w.disconnect = p.cfg.DB.Observe().OnChange(w.write)
-	return w, nil
+	disconnect := p.cfg.DB.Observe().OnChange(w.write)
+	p.markReady()
+	select {
+	case <-runCtx.Done():
+	case <-sCtx.Done():
+	}
+	disconnect()
+	w.close()
+	err = sCtx.Wait()
+	if ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		return nil
+	}
+	return err
+}
+
+// Close makes a running Run write the frames it holds and return, and waits for it.
+// Close is safe to call concurrently with Run.
+func (p *Provider) Close() error {
+	p.mu.Lock()
+	p.mu.closed = true
+	if p.mu.stop != nil {
+		p.mu.stop(errors.New("signals provider closed"))
+	}
+	p.mu.Unlock()
+	p.mu.running.Wait()
+	_, err := p.guard.Close()
+	return err
 }
 
 // changeWriter writes each commit of a DB to the change channels as one frame.
 type changeWriter struct {
-	feeds      []feed
-	L          *alamos.Logger
-	disconnect observe.Disconnect
+	feeds []feed
+	L     *alamos.Logger
 	// mu guards closed and requests, so a frame never goes to a closed writer.
 	mu       sync.Mutex
 	closed   bool
 	requests confluence.Inlet[framer.WriterRequest]
 	// stopped closes when the writer stops.
-	stopped  <-chan struct{}
-	shutdown io.Closer
+	stopped <-chan struct{}
 }
 
 func (w *changeWriter) write(ctx context.Context, c gorp.Commit) {
 	var fr framer.Frame
 	for _, f := range w.feeds {
-		fr = f.append(ctx, c, fr)
+		fr = f.append(c, fr)
 	}
 	if fr.Empty() {
 		return
@@ -163,12 +228,11 @@ func (w *changeWriter) write(ctx context.Context, c gorp.Commit) {
 	}
 }
 
-// Close stops writing commits and closes the writer once it writes the frames it holds.
-func (w *changeWriter) Close() error {
-	w.disconnect()
+// close stops writing commits, so that the writer closes once it writes the frames it
+// holds.
+func (w *changeWriter) close() {
 	w.mu.Lock()
+	defer w.mu.Unlock()
 	w.closed = true
 	w.requests.Close()
-	w.mu.Unlock()
-	return w.shutdown.Close()
 }

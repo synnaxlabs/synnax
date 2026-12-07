@@ -7,13 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package license verifies the license that a Core runs under. It checks the signature,
+// machine binding, expiry, and version of a license when the Core opens and when a user
+// activates one.
 package license
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"fmt"
 	"io"
+	"runtime/pprof"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,10 +30,10 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/kv"
+	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/query"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/types"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
@@ -118,15 +123,16 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	return c
 }
 
-// DefaultServiceConfig is the default configuration for the license service.
-var DefaultServiceConfig = ServiceConfig{
-	Anchors:       anchors,
-	Now:           time.Now,
-	CheckInterval: time.Hour,
-	WarningTime:   7 * 24 * time.Hour,
-	Grace:         14 * 24 * time.Hour,
-	Rollback:      24 * time.Hour,
-	Loopback:      new(false),
+func defaultServiceConfig() ServiceConfig {
+	return ServiceConfig{
+		Anchors:       anchors,
+		Now:           time.Now,
+		CheckInterval: time.Hour,
+		WarningTime:   7 * 24 * time.Hour,
+		Grace:         14 * 24 * time.Hour,
+		Rollback:      24 * time.Hour,
+		Loopback:      new(false),
+	}
 }
 
 const (
@@ -141,6 +147,8 @@ const (
 var (
 	// prefix keys the accepted license keys. The stored value is the license key.
 	prefix = []byte("license/")
+	// legacyKey is where Cores before signed license keys stored a numeric key.
+	legacyKey = []byte("bGljZW5zZUtleQ==")
 	// markKey holds the latest clock reading the service has recorded.
 	markKey = []byte("highWater")
 )
@@ -154,8 +162,9 @@ func entryKey(jti uuid.UUID) []byte {
 type Service struct {
 	cfg         ServiceConfig
 	fingerprint Fingerprint
-	shutdown    io.Closer
 	changes     observe.Observer[string]
+	// guard orders Run against Close.
+	guard lifetime.Guard
 	// clockBehind is set while the clock is more than Rollback behind the recorded
 	// mark.
 	clockBehind atomic.Bool
@@ -172,8 +181,9 @@ var _ io.Closer = &Service{}
 // OpenService opens the service and activates cfg.Key when set. It returns an error
 // when the machine fingerprint cannot be read. A refused cfg.Key is logged, and the
 // service opens under the stored keys. A Core with no license opens in StateMissing.
+// OpenService deletes the stored numeric license keys, which no Core accepts.
 func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(defaultServiceConfig(), cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -183,6 +193,9 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	}
 	s.mu.info = Info{State: StateMissing, Fingerprint: s.fingerprint}
 	if err = s.syncClock(ctx); err != nil {
+		return nil, err
+	}
+	if err = s.removeNumeric(ctx); err != nil {
 		return nil, err
 	}
 	if err = s.load(ctx); err != nil {
@@ -196,20 +209,27 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (*Service, error) {
 	} else if err != nil {
 		return nil, err
 	}
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(cfg.Instrumentation))
-	s.shutdown = signal.NewHardShutdown(sCtx, cancel)
-	sCtx.Go(
-		s.monitor,
-		signal.WithRetryOnPanic(),
-		signal.WithBaseRetryInterval(2*time.Second),
-		signal.WithRetryScale(1.1),
-		signal.WithKey("license"),
-	)
 	return s, nil
 }
 
-// Close should be called when the service is no longer needed.
-func (s *Service) Close() error { return s.shutdown.Close() }
+// Run checks the clock and the license on each CheckInterval until ctx ends, then
+// returns nil. A clock that was behind and catches up reloads the license only while
+// Run runs. A second Run, or a Run after Close, returns an error.
+func (s *Service) Run(ctx context.Context) error {
+	if err := s.guard.Begin(); err != nil {
+		return err
+	}
+	defer s.guard.End()
+	pprof.Do(ctx, pprof.Labels("routine", "license"), s.monitor)
+	return nil
+}
+
+// Close marks the Service closed. Call it after Run returns: while Run runs, Close
+// returns an error.
+func (s *Service) Close() error {
+	_, err := s.guard.Close()
+	return err
+}
 
 // OnChange calls handler with ResourceKey each time the value Retrieve returns may have
 // changed.
@@ -241,8 +261,11 @@ func (i Info) err() error {
 			return errors.Wrap(ErrExpired, i.Warning)
 		}
 		return ErrExpired
+	case StateOk:
+		return nil
+	default:
+		return errors.Newf("unknown license state %q", i.State)
 	}
-	return nil
 }
 
 // checkFit returns ErrFingerprint when lic is bound to other machines, and ErrEdition
@@ -316,7 +339,7 @@ func (s *Service) CheckChannelLimit(inUse types.Uint20) error {
 // up.
 func (s *Service) syncClock(ctx context.Context) error {
 	now := s.cfg.Now()
-	raw, closer, err := s.cfg.Get(ctx, markKey)
+	raw, closer, err := s.cfg.Get(markKey)
 	if errors.Is(err, query.ErrNotFound) {
 		return s.recordClock(ctx, now)
 	}
@@ -360,6 +383,44 @@ func (s *Service) recordClock(ctx context.Context, now time.Time) error {
 	raw := make([]byte, 8)
 	binary.LittleEndian.PutUint64(raw, uint64(now.UnixNano()))
 	return s.cfg.Set(ctx, markKey, raw)
+}
+
+// removeNumeric deletes the numeric license keys that Cores before 0.60 stored.
+func (s *Service) removeNumeric(ctx context.Context) error {
+	var keys [][]byte
+	_, closer, err := s.cfg.Get(legacyKey)
+	if err == nil {
+		if err = closer.Close(); err != nil {
+			return err
+		}
+		keys = append(keys, legacyKey)
+	} else if !errors.Is(err, query.ErrNotFound) {
+		return err
+	}
+	iter, err := s.cfg.OpenIterator(kv.IterPrefix(prefix))
+	if err != nil {
+		return err
+	}
+	for iter.First(); iter.Valid(); iter.Next() {
+		if numericFormat.Match(iter.Value()) {
+			keys = append(keys, bytes.Clone(iter.Key()))
+		}
+	}
+	if err = iter.Close(); err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if err = s.cfg.Delete(ctx, key); err != nil {
+			return err
+		}
+	}
+	if len(keys) > 0 {
+		s.cfg.L.Info(
+			"removed stored numeric license keys, which this Core does not accept",
+			zap.Int("count", len(keys)),
+		)
+	}
+	return nil
 }
 
 // load applies the stored key that fits this machine. A key that still applies wins
@@ -501,7 +562,7 @@ func (s *Service) evaluate(lic License, version string) Info {
 // versionCovered reports whether version's major and minor are at most ceiling's. An
 // unparseable version, such as an empty one, passes every ceiling.
 func versionCovered(version, ceiling string) bool {
-	maj, min, ok := parseMinor(version)
+	maj, minor, ok := parseMinor(version)
 	if !ok {
 		return true
 	}
@@ -509,7 +570,7 @@ func versionCovered(version, ceiling string) bool {
 	if !ok {
 		return false
 	}
-	return maj < cMaj || (maj == cMaj && min <= cMin)
+	return maj < cMaj || (maj == cMaj && minor <= cMin)
 }
 
 // parseMinor reads the leading "major.minor" of a version string.
@@ -545,13 +606,14 @@ func (s *Service) logState() {
 		}
 	case StateExpired:
 		s.cfg.L.Error(info.err().Error())
+	case StateMissing:
 	}
 }
 
 // monitor checks the clock and repeats the warning on every check interval. The state
 // changes here only when a clock that was behind catches up: a Core that opened covered
 // stays covered until it restarts.
-func (s *Service) monitor(ctx context.Context) error {
+func (s *Service) monitor(ctx context.Context) {
 	for {
 		interval := s.cfg.CheckInterval
 		if s.clockBehind.Load() {
@@ -559,12 +621,15 @@ func (s *Service) monitor(ctx context.Context) error {
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return
 		case <-time.After(interval):
 		}
 		wasBehind := s.clockBehind.Load()
+		// An error from a stop in the middle of a check is not a failure.
 		if err := s.syncClock(ctx); err != nil {
-			s.cfg.L.Warn("failed to check the clock", zap.Error(err))
+			if ctx.Err() == nil {
+				s.cfg.L.Warn("failed to check the clock", zap.Error(err))
+			}
 			continue
 		}
 		if s.clockBehind.Load() {
@@ -572,7 +637,9 @@ func (s *Service) monitor(ctx context.Context) error {
 		}
 		if wasBehind {
 			if err := s.load(ctx); err != nil {
-				s.cfg.L.Warn("failed to reload the license", zap.Error(err))
+				if ctx.Err() == nil {
+					s.cfg.L.Warn("failed to reload the license", zap.Error(err))
+				}
 				continue
 			}
 			s.logState()

@@ -31,7 +31,6 @@ type FieldProcessor struct {
 	// Imports receives any TS imports required by the produced field data.
 	Imports *imports.Manager
 	// Namespace is the schema namespace the consumer is generating into.
-	// Used to detect same-namespace zod imports.
 	Namespace string
 	// OutputPath is the consumer's TS output directory. Used to compute
 	// relative import paths for same-namespace types.
@@ -64,7 +63,7 @@ func (fp *FieldProcessor) CollectTypeImports(ref *resolution.TypeRef) {
 	if !ok {
 		return
 	}
-	if resolved.Namespace == fp.Namespace {
+	if outputOf(resolved, fp.Request.Resolutions) == fp.OutputPath {
 		zodName := casing.CamelAcronym(domain.GetName(resolved, "ts")) + "Z"
 		importPath := paths.CalculateImport(fp.OutputPath, fp.OutputPath) + "/types.gen"
 		fp.Imports.AddImport(importPath, zodName)

@@ -11,14 +11,14 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypeAlias, TypedDict, override as _override
-from uuid import UUID
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
+from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from synnax.access import role as role_
 from synnax.resource import ID
-from x import filter
+from x import filter, validate
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -33,7 +33,7 @@ class Order(BaseModel):
     """Is a sort of users.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -53,10 +53,10 @@ class User(BaseModel):
         role: Is the role that grants the user its permissions.
     """
 
-    key: Key
+    key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
     root_user: bool = False
-    role: role_.Key
+    role: Annotated[role_.Key, AfterValidator(validate.non_nil_uuid)]
 
     @_override
     def __hash__(self) -> int:
@@ -71,7 +71,6 @@ class Where(BaseModel):
         or_: Matches when any child matches.
         not_: Matches when the child does not match.
         key: Selects by key.
-        usernames: Matches the users whose password has any of the given usernames.
         roles: Matches the users that hold any of the given roles.
     """
 
@@ -81,10 +80,9 @@ class Where(BaseModel):
     or_: list[Where] | None = Field(default=None, alias="or")
     not_: Where | None = Field(default=None, alias="not")
     key: filter.Set[Key] | None = None
-    usernames: list[str] | None = None
     roles: list[role_.Key] | None = None
 
-    @field_validator("usernames", "roles", mode="before")
+    @field_validator("roles", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -99,7 +97,6 @@ WhereInput = TypedDict(
         "or": list["WhereInput"],
         "not": "WhereInput",
         "key": filter.SetInput[Key],
-        "usernames": str | list[str],
         "roles": role_.Key | list[role_.Key],
     },
     total=False,
@@ -123,9 +120,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         users: Are the users the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     users: list[User] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 class RetrieveRequest(BaseModel):
@@ -134,7 +134,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the users to retrieve. An absent where selects all of them.
         search_term: Keeps the users that match the term, closest match first.
-        order: Sorts the users. An absent order sorts them by key.
+        order: Sorts the users. An absent order returns them in no set order.
         after: Starts the users strictly past this position in their order.
         limit: Is the most users to return.
     """

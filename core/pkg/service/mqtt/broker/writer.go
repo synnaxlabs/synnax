@@ -1,0 +1,153 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package broker
+
+import (
+	"context"
+	"uuid"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
+)
+
+// Writer creates, updates, and deletes MQTT brokers in the transaction given to
+// Service.NewWriter.
+type Writer struct {
+	tx         gorp.Tx
+	status     status.Writer
+	statuses   *status.Service
+	certs      *certificate.Service
+	racks      *rack.Service
+	table      *gorp.Table[Key, Broker]
+	dispatcher actions.Dispatcher[Key, Action]
+}
+
+// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
+// broadcasts it emits, so the client that sent the write recognizes its own echo.
+func (w Writer) WithDispatchKey(dispatchKey string) Writer {
+	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+// prepare validates b and refuses a rack that does not run MQTT and a client
+// certificate with no private key.
+func (w Writer) prepare(ctx context.Context, b Broker) error {
+	if err := b.ValidateWrite(); err != nil {
+		return err
+	}
+	if err := w.checkRack(ctx, b); err != nil {
+		return err
+	}
+	return w.checkClientCertificate(ctx, b)
+}
+
+func (w Writer) setStatus(ctx context.Context, b Broker) error {
+	var st Status
+	err := w.statuses.NewRetrieve[StatusDetails]().
+		Where(status.MatchOwners[StatusDetails](b.ResourceID())).
+		Entry(&st).
+		Exec(ctx, w.tx)
+	if errors.Is(err, query.ErrNotFound) {
+		st = status.Pending(b.ResourceID(), StatusDetails{Broker: b.Key})
+	} else if err != nil {
+		return err
+	}
+	st.Name = b.Name
+	st.Details.Rack = b.Rack
+	return w.status.Set(ctx, &st)
+}
+
+// Create stores b and writes its pending status. A broker with a nil key gets a new
+// one. It returns a validation error when a broker is stored under the key of b, when b
+// fails ValidateWrite, or when b names a rack that does not run MQTT, a missing client
+// certificate or one with no private key, or a file certificate or secret of another
+// rack. After the transaction commits, Create broadcasts a create action that carries
+// the stored broker.
+func (w Writer) Create(ctx context.Context, b *Broker) error {
+	if b.Key == uuid.Nil() {
+		b.Key = uuid.New()
+	}
+	if err := w.prepare(ctx, *b); err != nil {
+		return err
+	}
+	if err := w.table.NewCreate().Exclusive().Entry(b).Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if err := w.setStatus(ctx, *b); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, b.Key, NewCreateAction(CreatePayload{Broker: *b}))
+	return nil
+}
+
+// Apply applies the actions to the broker stored under key and attaches them to the
+// transaction of w, so its commit broadcasts them with the dispatch key of w. Each
+// action edits only its path of the broker that the transaction reads, so edits to
+// other paths that committed before it survive. An empty action list does nothing.
+// Apply returns an error wrapping validate.ErrValidation when an action is a create or
+// the result is invalid, and an error wrapping query.ErrNotFound when no broker is
+// stored under key.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	if len(acts) == 0 {
+		return nil
+	}
+	if err := w.update(ctx, key, func(b Broker) (Broker, error) {
+		return Reduce(b, acts...)
+	}); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, acts...)
+	return nil
+}
+
+// update applies change to the broker stored under key. A rename or rack move updates
+// the status, or writes it as unknown when it is missing.
+func (w Writer) update(
+	ctx context.Context,
+	key Key,
+	change func(Broker) (Broker, error),
+) error {
+	var prev, next Broker
+	if err := w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, Broker](key)).
+		ChangeErr(func(_ gorp.Context, b Broker) (Broker, error) {
+			prev = b
+			updated, err := change(b)
+			if err != nil {
+				return Broker{}, err
+			}
+			updated.Key = key
+			if err = w.prepare(ctx, updated); err != nil {
+				return Broker{}, err
+			}
+			next = updated
+			return updated, nil
+		}).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if next.Name != prev.Name || next.Rack != prev.Rack {
+		return w.setStatus(ctx, next)
+	}
+	return nil
+}
+
+// Delete removes the brokers stored under keys with their statuses. Delete is
+// idempotent.
+func (w Writer) Delete(ctx context.Context, keys ...Key) error {
+	return w.table.NewDelete().
+		Where(gorp.MatchKeys[Key, Broker](keys...)).
+		Exec(ctx, w.tx)
+}

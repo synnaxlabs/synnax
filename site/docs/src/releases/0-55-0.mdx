@@ -1,10 +1,11 @@
 ---
-title: "Version 0.55 release notes"
+title: "Flexible Arc sequences and persisted variable-length channels"
+version: "0.55.0"
+date: "Apr 18, 2026"
 ---
 
 import { Fragment } from "react";
-import { Image } from "@/components/media/Media";
-import Release from "@/components/releases/Release.astro";
+import Image from "@/components/media/Image.astro";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { mdxOverrides } from "@/components/mdxOverrides";
 import { Client } from "@/components/client";
@@ -13,19 +14,13 @@ import ArcSequence from "@/components/releases/ArcSequence.astro";
 
 export const components = mdxOverrides;
 
-<Release
-    version="0.55.0"
-    date="Apr 18, 2026"
-    title="Flexible Arc sequences and persisted variable-length channels"
->
-
 <ArcSequence />
 
 Synnax v0.55 ships a redesigned sequence and stage model for Arc, support for persisting
 string, JSON, and binary data channels to disk, for loop support in the Arc language,
 clock skew detection in the Python and TypeScript clients, multi-channel support in the
-Log visualization, and a collection of smaller improvements across the Console and
-drivers.
+Log visualization, and a collection of smaller improvements across the Console and the
+Driver.
 
 <Divider.Divider x />
 
@@ -268,7 +263,7 @@ immediately obvious when someone else is driving.
 
 - EtherCAT PDO discovery, cycle-overrun, SDO-read, and virtual-interface-skip log
   messages have been moved to more appropriate verbosity levels, significantly reducing
-  noise in standard driver logs during EtherCAT scans and steady-state operation.
+  noise in standard Driver logs during EtherCAT scans and steady-state operation.
 
 #### Core
 
@@ -280,5 +275,3 @@ immediately obvious when someone else is driving.
 
 - The sidebar now preserves its scroll position across page navigations, so clicking a
   link no longer resets the navigation tree to the top.
-
-</Release>

@@ -8,22 +8,43 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { act, cleanup, render, renderHook, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { type PropsWithChildren, type ReactElement, Suspense } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { type Language } from "@/code/language";
+import type { Code } from "@/code";
 
-const { initialize } = vi.hoisted(() => ({ initialize: vi.fn() }));
+const { initialize, registerLinkOpener } = vi.hoisted(() => ({
+  initialize: vi.fn(),
+  registerLinkOpener: vi.fn(),
+}));
 
 // The real runtime does not load in jsdom, so each module the bootstrap imports is a
-// stub, and initialize records the start.
-vi.mock("@codingame/monaco-vscode-api", () => ({ initialize }));
+// stub, and initialize records the start. The package root resolves to `services.js`,
+// so this stub also serves the `/services` import of the page keys.
+vi.mock("@codingame/monaco-vscode-api", () => ({
+  initialize,
+  LogLevel: { Warning: 4 },
+  IKeybindingService: {},
+  getService: async () => ({ getKeybindings: () => [] }),
+}));
 vi.mock("@codingame/monaco-vscode-api/extensions", () => ({
   ExtensionHostKind: { LocalProcess: 1 },
-  registerExtension: () => ({ registerFileUrl: () => {} }),
+  registerExtension: () => ({ registerFileUrl: () => {}, whenReady: async () => {} }),
 }));
-vi.mock("@codingame/monaco-vscode-editor-api", () => ({}));
+vi.mock("@codingame/monaco-vscode-editor-api", () => ({
+  editor: {
+    registerLinkOpener,
+    addKeybindingRules: () => ({ dispose: () => {} }),
+  },
+}));
 vi.mock("@codingame/monaco-vscode-extension-api/localExtensionHost", () => ({}));
 vi.mock("@codingame/monaco-vscode-languages-service-override", () => ({
   default: () => ({}),
@@ -37,7 +58,7 @@ vi.mock("@codingame/monaco-vscode-theme-service-override", () => ({
 }));
 
 // The runtime starts once per module instance, so each spec loads a fresh one.
-const loadProvider = async () => await import("@/code/Provider");
+const loadProvider = async () => (await import("@/code")).Code;
 
 // Returns a function that makes the page go idle.
 const stubIdleCallbacks = (): (() => void) => {
@@ -57,6 +78,7 @@ describe("Code", () => {
   beforeEach(() => {
     vi.resetModules();
     initialize.mockClear();
+    registerLinkOpener.mockClear();
   });
 
   afterEach(() => {
@@ -108,14 +130,14 @@ describe("Code", () => {
     it("should connect a language server only once an editor opens", async () => {
       const goIdle = stubIdleCallbacks();
       const languageServer = vi.fn(() => new Promise<never>(() => {}));
-      const language: Language = {
+      const language: Code.Language = {
         name: "test",
         configuration: "{}",
         grammar: { scopeName: "source.test", raw: "{}" },
         languageServer,
       };
       // Loaded after the reset, so the provider reads the same Synnax context.
-      const { createSynnaxWrapper } = await import("@/testutil/Synnax");
+      const { createSynnaxWrapper } = await import("@/testutil");
       const { Provider, useMonaco, usePreload } = await loadProvider();
       const SynnaxWrapper = createSynnaxWrapper({ client: createTestClient() });
       const Preload = (): null => {
@@ -146,6 +168,91 @@ describe("Code", () => {
         ),
       );
       await waitFor(() => expect(languageServer).toHaveBeenCalledOnce());
+    });
+
+    describe("openLink", () => {
+      interface Link {
+        scheme: string;
+        toString: () => string;
+      }
+
+      // A link as Monaco hands it to an opener.
+      const link = (url: string): Link => ({
+        scheme: url.split(":")[0],
+        toString: () => url,
+      });
+
+      /** Opens an editor under a provider that shows each status message. */
+      const renderEditor = async (
+        openLink?: (url: string) => Promise<void>,
+      ): Promise<void> => {
+        // Loaded after the reset, so the provider reads the same status context.
+        const { Status } = await import("@synnaxlabs/lyra/status");
+        const { Provider, useMonaco } = await loadProvider();
+        const Editor = (): null => {
+          useMonaco();
+          return null;
+        };
+        const Notifications = (): ReactElement => (
+          <>
+            {Status.useNotifications().statuses.map(({ key, message }) => (
+              <p key={key}>{message}</p>
+            ))}
+          </>
+        );
+        await act(async () =>
+          render(
+            <Status.Aggregator log={() => {}}>
+              <Provider openLink={openLink}>
+                <Notifications />
+                <Suspense fallback={null}>
+                  <Editor />
+                </Suspense>
+              </Provider>
+            </Status.Aggregator>,
+          ),
+        );
+        await waitFor(() => expect(initialize).toHaveBeenCalledOnce());
+      };
+
+      /** @returns the opener that the provider gives Monaco for openLink. */
+      const renderOpener = async (
+        openLink: (url: string) => Promise<void>,
+      ): Promise<{ open: (resource: Link) => boolean }> => {
+        await renderEditor(openLink);
+        await waitFor(() => expect(registerLinkOpener).toHaveBeenCalledOnce());
+        return registerLinkOpener.mock.calls[0][0];
+      };
+
+      it("should open a web link with openLink", async () => {
+        const openLink = vi.fn(async () => {});
+        const opener = await renderOpener(openLink);
+        expect(opener.open(link("https://example.com/w2000#top"))).toBe(true);
+        expect(openLink).toHaveBeenCalledExactlyOnceWith(
+          "https://example.com/w2000#top",
+        );
+      });
+
+      it("should leave a link that is not a web link to Monaco", async () => {
+        const openLink = vi.fn(async () => {});
+        const opener = await renderOpener(openLink);
+        expect(opener.open(link("command:editor.action.selectAll"))).toBe(false);
+        expect(openLink).not.toHaveBeenCalled();
+      });
+
+      it("should show a status when openLink fails", async () => {
+        const openLink = vi.fn(async () => {
+          throw new Error("no browser");
+        });
+        const opener = await renderOpener(openLink);
+        act(() => void opener.open(link("https://example.com/w2000")));
+        expect(await screen.findByText("Failed to open link")).toBeDefined();
+      });
+
+      it("should leave every link to Monaco when there is no openLink", async () => {
+        await renderEditor();
+        expect(registerLinkOpener).not.toHaveBeenCalled();
+      });
     });
   });
 });

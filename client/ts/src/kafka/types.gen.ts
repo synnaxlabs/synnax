@@ -12,18 +12,13 @@
 import { id } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { channel } from "@/channel";
 import { device } from "@/device";
-import { http } from "@/http";
+import { icd } from "@/icd";
 import { task } from "@/task";
 
 export const START_OFFSETS = ["latest", "earliest", "none"] as const;
 export const startOffsetZ = z.enum(START_OFFSETS);
 export type StartOffset = z.infer<typeof startOffsetZ>;
-
-export const RECORD_KEYS = ["none", "channel_name"] as const;
-export const recordKeyZ = z.enum(RECORD_KEYS);
-export type RecordKey = z.infer<typeof recordKeyZ>;
 
 /** Credentials carries the username and password of a SASL mechanism. */
 export const credentialsZ = z.object({
@@ -37,75 +32,49 @@ export interface Credentials extends z.infer<typeof credentialsZ> {}
 export const scanConfigZ = task.scanConfigZ;
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
 
-/** ReadField is a single value extracted from a record's JSON value. */
-export const readFieldZ = z.object({
-  /** key uniquely identifies the field within the task. */
+/** ReadRecord reads the records with one Kafka key as the messages of an ICD. */
+export const readRecordZ = z.object({
+  /** key uniquely identifies the record within the task. */
   key: z.string().default(id.create),
-  /** disabled is true when the field is excluded from the task. */
+  /** disabled is true when the record is excluded from the task. */
   disabled: z.boolean().default(false),
-  /** name is the name given to the channel when the task creates it. */
-  name: z.string().default(""),
-  /** channel is the Synnax channel the extracted value is written to. */
-  channel: channel.keyZ.default(0),
-  /** pointer is the JSON Pointer to the value within the record value. */
-  pointer: z.string().default(""),
-  /** dataType is the data type of the extracted value. */
-  dataType: z.string().default("float64"),
   /**
-   * timeFormat is the encoding of the JSON value when the target channel holds
-   * timestamps. Required for timestamp channels.
+   * recordKey is the Kafka key of the records read here. Empty reads every record of
+   * the topic that no other record of the topic claims, keyless ones included.
    */
-  timeFormat: http.timeFormatZ.optional(),
+  recordKey: z.string().default(""),
+  /** icd is the key of the ICD that holds the messages of the records. */
+  icd: icd.keyZ,
   /**
-   * enumValues maps string labels in the record to numeric or boolean channel values.
+   * messages are the messages the records carry. Each record value is read as the
+   * message whose match rule it meets.
    */
-  enumValues: http.enumEntryZ.array().default(() => []),
+  messages: icd.readMessageZ.array().default(() => []),
 });
-export interface ReadField extends z.infer<typeof readFieldZ> {}
+export interface ReadRecord extends z.infer<typeof readRecordZ> {}
 
-/** WriteChannel is a channel whose samples a write task produces as records. */
-export const writeChannelZ = z.object({
-  /** key uniquely identifies the channel within the task. */
+/**
+ * WriteTarget produces the JSON, text, or binary payloads of one ICD message as records
+ * of a topic.
+ */
+export const writeTargetZ = z.object({
+  /** key uniquely identifies the target within the task. */
   key: z.string().default(id.create),
-  /** disabled is true when the channel is excluded from the task. */
+  /** disabled is true when the target is excluded from the task. */
   disabled: z.boolean().default(false),
-  /** channel is the Synnax channel whose samples are produced. */
-  channel: channel.keyZ.default(0),
-  /** jsonType is the JSON type the sample value is serialized as. */
-  jsonType: http.jsonTypeZ.default("number"),
+  /** topic is the topic to produce to. */
+  topic: z.string().default(""),
+  /** recordKey is the key of each record. Empty sends records with no key. */
+  recordKey: z.string().default(""),
+  /** icd is the key of the ICD that holds the message. */
+  icd: icd.keyZ,
   /**
-   * timeFormat is the output encoding when the channel holds timestamps. Required for
-   * timestamp channels.
+   * message is the message the target produces. A command on any bound channel produces
+   * one record.
    */
-  timeFormat: http.timeFormatZ.optional(),
-  /**
-   * enumValues maps numeric or boolean channel values to string labels. Only valid when
-   * json_type is 'string'.
-   */
-  enumValues: http.enumEntryZ.array().default(() => []),
+  message: icd.writeMessageZ,
 });
-export interface WriteChannel extends z.infer<typeof writeChannelZ> {}
-
-/** Record is the shape of every record a write task produces. */
-export const recordZ = z.object({
-  /** valuePointer is the JSON Pointer where the sample value is placed. */
-  valuePointer: z.string().default("/value"),
-  /**
-   * channelPointer is the JSON Pointer where the channel name is placed. Absent omits
-   * the name.
-   */
-  channelPointer: z.string().optional(),
-  /**
-   * timestampPointer is the JSON Pointer where the sample timestamp is placed. Absent
-   * omits the timestamp.
-   */
-  timestampPointer: z.string().optional(),
-  /** timeFormat is the encoding of the sample timestamp. */
-  timeFormat: http.timeFormatZ.default("unix_ns"),
-  /** fields contains additional static or generated record fields. */
-  fields: http.writeFieldZ.array().default(() => []),
-});
-export interface Record extends z.infer<typeof recordZ> {}
+export interface WriteTarget extends z.infer<typeof writeTargetZ> {}
 
 /** NoneSASL authenticates with no credentials. */
 export const noneSASLZ = z.object({
@@ -153,31 +122,20 @@ export const SASL_SCHEMAS: {
   scram_sha_512: scramSha512SASLZ,
 };
 
-/** ReadRecord is a set of fields read from the records with one Kafka key. */
-export const readRecordZ = z.object({
-  /** key uniquely identifies the record within the task. */
+/** ReadTopic reads the records of one topic. */
+export const readTopicZ = z.object({
+  /** key uniquely identifies the topic within the task. */
   key: z.string().default(id.create),
-  /**
-   * recordKey is the Kafka key of the records read here. Empty reads every record that
-   * no other record of the task claims, keyless ones included.
-   */
-  recordKey: z.string().default(""),
-  /**
-   * index is the key of the field whose channel indexes the others. Empty when the task
-   * stamps samples on arrival.
-   */
-  index: z.string().default(""),
-  /** fields contains the values to extract from the record. */
-  fields: readFieldZ.array().default(() => []),
+  /** name is the name of the topic. */
+  name: z.string().default(""),
+  /** records contains the records the task reads from the topic, one per record key. */
+  records: readRecordZ.array().default(() => []),
 });
-export interface ReadRecord extends z.infer<typeof readRecordZ> {}
+export interface ReadTopic extends z.infer<typeof readTopicZ> {}
 
 export const writeConfigZ = task.startConfigZ.extend({
   device: device.keyZ.default(""),
-  topic: z.string().default(""),
-  recordKey: recordKeyZ.default("channel_name"),
-  record: recordZ.prefault({}),
-  channels: writeChannelZ.array().default(() => []),
+  targets: writeTargetZ.array().default(() => []),
 });
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}
 
@@ -188,8 +146,8 @@ export const propertiesZ = z.object({
     .string()
     .array()
     .default(() => []),
-  /** tls is true when every broker connection uses TLS. */
-  tls: z.boolean().default(false),
+  /** secure is true when every broker connection uses TLS. */
+  secure: z.boolean().default(false),
   /**
    * caCertificate is the PEM-encoded certificate authority that signs the brokers'
    * certificates. Empty trusts the system roots.
@@ -202,9 +160,8 @@ export interface Properties extends z.infer<typeof propertiesZ> {}
 
 export const readConfigZ = task.persistConfigZ.extend({
   device: device.keyZ.default(""),
-  topic: z.string().default(""),
   group: z.string().default(""),
   startOffset: startOffsetZ.default("latest"),
-  records: readRecordZ.array().default(() => []),
+  topics: readTopicZ.array().default(() => []),
 });
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}

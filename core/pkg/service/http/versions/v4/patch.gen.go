@@ -17,89 +17,48 @@ import (
 )
 
 // Patch applies the path action at c, which is not done, to the value.
-func (rc *ReadConfig) Patch(c patch.Cursor) error {
+func (cf *ChannelField) Patch(c patch.Cursor) error {
 	switch c.Segment() {
-	case "key":
-		return patch.Value(&rc.PersistConfig.StartConfig.KeyedConfig.Key, c.Next())
-	case "auto_start":
-		return patch.Value(&rc.PersistConfig.StartConfig.AutoStart, c.Next())
-	case "data_saving_disabled":
-		return patch.Value(&rc.PersistConfig.DataSavingDisabled, c.Next())
-	case "device":
-		return patch.Value(&rc.Device, c.Next())
-	case "rate":
-		return patch.Defaulted(&rc.Rate, c.Next(), func(def *ReadConfig) {
-			rc.Rate = def.Rate
+	case "pointer":
+		return patch.Value(&cf.Pointer, c.Next())
+	case "json_type":
+		return patch.Defaulted(&cf.JSONType, c.Next(), func(def *ChannelField) {
+			cf.JSONType = def.JSONType
 		})
-	case "endpoints":
-		return patch.List(&rc.Endpoints, c.Next())
-	case "nan_fill_enabled":
-		return patch.Value(&rc.NanFillEnabled, c.Next())
+	case "channel":
+		return patch.Value(&cf.Channel, c.Next())
+	case "name":
+		return patch.Value(&cf.Name, c.Next())
+	case "data_type":
+		return patch.Defaulted(&cf.DataType, c.Next(), func(def *ChannelField) {
+			cf.DataType = def.DataType
+		})
+	case "time_format":
+		return patch.OptionalValue(&cf.TimeFormat, c.Next())
+	case "enum_values":
+		return patch.Value(&cf.EnumValues, c.Next())
 	default:
 		return c.UnknownField()
 	}
 }
 
 // HashContent writes the content of the value to h, without its keys.
-func (rc *ReadConfig) HashContent(h *content.Hash) {
-	h.Bool(rc.PersistConfig.StartConfig.AutoStart)
-	h.Bool(rc.PersistConfig.DataSavingDisabled)
-	h.String(rc.Device)
-	h.Float(float64(rc.Rate))
-	h.Len(len(rc.Endpoints))
-	for i0 := range rc.Endpoints {
-		rc.Endpoints[i0].HashContent(h)
+func (cf *ChannelField) HashContent(h *content.Hash) {
+	h.String(cf.Pointer)
+	h.String(string(cf.JSONType))
+	h.Uint(uint64(cf.Channel))
+	h.String(cf.Name)
+	h.String(string(cf.DataType))
+	if cf.TimeFormat == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.String(string(*cf.TimeFormat))
 	}
-	h.Bool(rc.NanFillEnabled)
-}
-
-// Patch applies the path action at c, which is not done, to the value.
-func (re *ReadEndpoint) Patch(c patch.Cursor) error {
-	switch c.Segment() {
-	case "key":
-		return patch.Value(&re.Key, c.Next())
-	case "method":
-		return patch.Defaulted(&re.Method, c.Next(), func(def *ReadEndpoint) {
-			re.Method = def.Method
-		})
-	case "path":
-		return patch.Value(&re.Path, c.Next())
-	case "headers":
-		return patch.Value(&re.Headers, c.Next())
-	case "query_params":
-		return patch.Value(&re.QueryParams, c.Next())
-	case "body":
-		return patch.Value(&re.Body, c.Next())
-	case "fields":
-		return patch.List(&re.Fields, c.Next())
-	case "index":
-		return patch.Value(&re.Index, c.Next())
-	default:
-		return c.UnknownField()
+	h.Len(len(cf.EnumValues))
+	for i0 := range cf.EnumValues {
+		cf.EnumValues[i0].HashContent(h)
 	}
-}
-
-// PatchKey returns the key that paths name the value by in a list.
-func (re *ReadEndpoint) PatchKey() string { return re.Key }
-
-// HashContent writes the content of the value to h, without its keys.
-func (re *ReadEndpoint) HashContent(h *content.Hash) {
-	h.String(string(re.Method))
-	h.String(re.Path)
-	h.Len(len(re.Headers))
-	for i0 := range re.Headers {
-		re.Headers[i0].HashContent(h)
-	}
-	h.Len(len(re.QueryParams))
-	for i0 := range re.QueryParams {
-		re.QueryParams[i0].HashContent(h)
-	}
-	h.String(re.Body)
-	h.Len(len(re.Fields))
-	for i0 := range re.Fields {
-		re.Fields[i0].HashContent(h)
-	}
-	h.String(re.Index)
 }
 
 // Patch applies the path action at c, which is not done, to the value.
@@ -158,5 +117,119 @@ func (rf *ReadField) HashContent(h *content.Hash) {
 	h.Len(len(rf.EnumValues))
 	for i0 := range rf.EnumValues {
 		rf.EnumValues[i0].HashContent(h)
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (wf *WriteField) Patch(c patch.Cursor) error {
+	switch v := wf.Variant.(type) {
+	case StaticWriteField:
+		c, ok := c.Guard("type", "static")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(wf, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		wf.Variant = v
+		return nil
+	case GeneratedWriteField:
+		c, ok := c.Guard("type", "generated")
+		if !ok {
+			return nil
+		}
+		if c.Segment() == "type" {
+			return patch.Discriminator(wf, c)
+		}
+		if err := v.Patch(c); err != nil {
+			return err
+		}
+		wf.Variant = v
+		return nil
+	default:
+		return patch.Absent(wf, c, "type")
+	}
+}
+
+// PatchKey returns the key that paths name the value by in a list.
+func (wf *WriteField) PatchKey() string {
+	switch v := wf.Variant.(type) {
+	case StaticWriteField:
+		return v.BaseWriteField.Key
+	case GeneratedWriteField:
+		return v.BaseWriteField.Key
+	}
+	return ""
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (wf *WriteField) HashContent(h *content.Hash) {
+	switch v := wf.Variant.(type) {
+	case StaticWriteField:
+		h.String("static")
+		v.HashContent(h)
+	case GeneratedWriteField:
+		h.String("generated")
+		v.HashContent(h)
+	default:
+		h.String("")
+	}
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (swf *StaticWriteField) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&swf.BaseWriteField.Key, c.Next())
+	case "pointer":
+		return patch.Value(&swf.BaseWriteField.Pointer, c.Next())
+	case "json_type":
+		return patch.Defaulted(&swf.JSONType, c.Next(), func(def *StaticWriteField) {
+			swf.JSONType = def.JSONType
+		})
+	case "value":
+		return patch.Any(&swf.Value, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (swf *StaticWriteField) HashContent(h *content.Hash) {
+	h.String(swf.BaseWriteField.Pointer)
+	h.String(string(swf.JSONType))
+	h.Any(swf.Value)
+}
+
+// Patch applies the path action at c, which is not done, to the value.
+func (gwf *GeneratedWriteField) Patch(c patch.Cursor) error {
+	switch c.Segment() {
+	case "key":
+		return patch.Value(&gwf.BaseWriteField.Key, c.Next())
+	case "pointer":
+		return patch.Value(&gwf.BaseWriteField.Pointer, c.Next())
+	case "generator":
+		return patch.Defaulted(&gwf.Generator, c.Next(), func(def *GeneratedWriteField) {
+			gwf.Generator = def.Generator
+		})
+	case "time_format":
+		return patch.OptionalValue(&gwf.TimeFormat, c.Next())
+	default:
+		return c.UnknownField()
+	}
+}
+
+// HashContent writes the content of the value to h, without its keys.
+func (gwf *GeneratedWriteField) HashContent(h *content.Hash) {
+	h.String(gwf.BaseWriteField.Pointer)
+	h.String(string(gwf.Generator))
+	if gwf.TimeFormat == nil {
+		h.Bool(false)
+	} else {
+		h.Bool(true)
+		h.String(string(*gwf.TimeFormat))
 	}
 }

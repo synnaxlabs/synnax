@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package errmatch is a golangci-lint plugin that rejects Gomega assertions that only
+// check that an error occurred. Such an assertion passes when code fails for the wrong
+// reason.
 package errmatch
 
 import (
@@ -37,8 +40,16 @@ var (
 		"EventuallyWithOffset",
 		"ConsistentlyWithOffset",
 	)
-	errorType = types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
+	errorType = errorInterface()
 )
+
+func errorInterface() *types.Interface {
+	i, ok := types.Universe.Lookup("error").Type().Underlying().(*types.Interface)
+	if !ok {
+		panic("the universe error type is not an interface")
+	}
+	return i
+}
 
 // actualIndex maps each assertion function to the position of its actual value.
 var actualIndex = map[string]int{

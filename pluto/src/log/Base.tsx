@@ -10,35 +10,37 @@
 import "@/log/Log.css";
 
 import { clipboard } from "@synnaxlabs/lyra/clipboard";
-import { type Flex } from "@synnaxlabs/lyra/flex";
-import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
+import { context } from "@synnaxlabs/lyra/context";
+import type { Flex } from "@synnaxlabs/lyra/flex";
+import { useCombinedRefs, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { box, strings } from "@synnaxlabs/x";
-import { type ReactElement, type ReactNode, useRef } from "react";
+import { type ReactElement, type ReactNode, useEffect, useRef } from "react";
 
 import { CSS } from "@/css";
 import { log } from "@/log/aether";
 import { use, type UseProps } from "@/log/use";
 import { Canvas } from "@/vis/canvas";
 
-export const PAUSE_TRIGGER: Triggers.Trigger = ["H"];
+/** Selects every line of the log. */
+export const SELECT_ALL_COMMAND = "log_select_all";
+/** Clears the selection of the log. */
+export const CLEAR_SELECTION_COMMAND = "log_clear_selection";
+/** Pauses or resumes the scrolling of the log. */
+export const HOLD_COMMAND = "log_toggle_hold";
 
-type Mode = "selectAll" | "clearSelection" | "togglePause" | "default";
+// Pixels the log scrolls per frame for each pixel a selection drag is past its edge.
+const EDGE_SCROLL_RATE = 0.2;
 
-const TRIGGER_CONFIG: Triggers.ModeConfig<Mode> = {
-  defaultMode: "default",
-  modes: {
-    selectAll: [["Control", "A"]],
-    clearSelection: [Triggers.ESCAPE],
-    togglePause: [PAUSE_TRIGGER],
-    default: [],
-  },
-};
-
-const FLATTENED_TRIGGERS = Triggers.flattenConfig(TRIGGER_CONFIG);
+// Holds the count of lines that streamed in since the enclosing log paused.
+const [NewLinesContext, useNewLines] = context.create({
+  defaultValue: 0,
+  displayName: "Log.NewLines",
+});
+export { useNewLines };
 
 const toText = (lines: log.Line[]): string => lines.map((l) => l.text).join("\n");
 
@@ -68,9 +70,11 @@ const EMPTY_CONTENT = (
 export interface BaseProps extends UseProps, Omit<Flex.BoxProps, "color"> {
   emptyContent?: ReactElement;
   extraContextMenuItems?: ReactNode;
-  /** When set, the context menu offers undo and redo for the host document. */
+  /**
+   * When set, the context menu offers undo and redo for the host document, and the
+   * undo and redo keys run them.
+   */
   undoRedo?: Menu.UndoRedoItemsProps;
-  enableTriggers?: Triggers.Condition;
 }
 
 export const Base = ({
@@ -88,7 +92,6 @@ export const Base = ({
   telem,
   extraContextMenuItems,
   undoRedo,
-  enableTriggers,
   hold,
   onHold,
   position,
@@ -120,10 +123,8 @@ export const Base = ({
     blank,
     selectionStart,
     selectionEnd,
-    region,
-    visibleStart,
-    computedLineHeight,
     rowEntries,
+    newLines,
   } = state;
 
   const setHold = (hold: boolean) => {
@@ -135,20 +136,81 @@ export const Base = ({
   const containerRef = useRef<HTMLDivElement>(null);
   const combinedRef = useCombinedRefs(resizeRef, containerRef);
 
-  const draggingRef = useRef(false);
+  const stateRef = useSyncedRef(state);
+  const pointerYRef = useRef(0);
+  const frameRef = useRef<number | null>(null);
+  const detachDragRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => detachDragRef.current?.(), []);
+
+  // The row of the view at the pointer, counted from the top.
+  const rowAt = (clientY: number): number => {
+    const { computedLineHeight, region } = stateRef.current;
+    if (computedLineHeight <= 0) return 0;
+    return Math.max(
+      0,
+      Math.floor((clientY - box.top(region) - 6) / computedLineHeight),
+    );
+  };
 
   const mouseYToEntryIndex = (clientY: number): number => {
-    if (computedLineHeight <= 0) return 0;
-    const localY = clientY - box.top(region);
-    const lineIndex = Math.floor((localY - 6) / computedLineHeight);
-    if (rowEntries.length === 0) return Math.max(0, visibleStart + lineIndex);
-    return rowEntries[Math.min(Math.max(0, lineIndex), rowEntries.length - 1)];
+    const { rowEntries, visibleStart } = stateRef.current;
+    const row = rowAt(clientY);
+    if (rowEntries.length === 0) return visibleStart + row;
+    return rowEntries[Math.min(row, rowEntries.length - 1)];
+  };
+
+  const scrollPastEdge = () => {
+    frameRef.current = null;
+    const y = pointerYRef.current;
+    const { region, scrolling } = stateRef.current;
+    const past = Math.min(0, y - box.top(region)) + Math.max(0, y - box.bottom(region));
+    if (past === 0) return;
+    if (past < 0 && !scrolling) setHold(true);
+    setState((s) => ({
+      ...s,
+      wheelPos: s.wheelPos - past * EDGE_SCROLL_RATE,
+      selectionEnd: log.selectRow(rowAt(y)),
+    }));
+    frameRef.current = requestAnimationFrame(scrollPastEdge);
+  };
+
+  const startDrag = (clientY: number) => {
+    pointerYRef.current = clientY;
+    const handleMove = (e: MouseEvent) => {
+      // A release outside the window sends no mouseup.
+      if ((e.buttons & 1) === 0) {
+        stop();
+        return;
+      }
+      pointerYRef.current = e.clientY;
+      setState((s) => ({ ...s, selectionEnd: log.selectRow(rowAt(e.clientY)) }));
+      if (frameRef.current == null)
+        frameRef.current = requestAnimationFrame(scrollPastEdge);
+    };
+    const detach = () => {
+      window.removeEventListener("mousemove", handleMove);
+      window.removeEventListener("mouseup", stop);
+      window.removeEventListener("blur", stop);
+      if (frameRef.current != null) cancelAnimationFrame(frameRef.current);
+      frameRef.current = null;
+      detachDragRef.current = null;
+    };
+    const stop = () => {
+      detach();
+      setState((s) => ({ ...s, selecting: false }));
+    };
+    detachDragRef.current?.();
+    detachDragRef.current = detach;
+    setState((s) => ({ ...s, selecting: true }));
+    window.addEventListener("mousemove", handleMove);
+    window.addEventListener("mouseup", stop);
+    window.addEventListener("blur", stop);
   };
 
   const handleMouseDown = (e: React.MouseEvent) => {
     if (e.button !== 0) return;
     const idx = mouseYToEntryIndex(e.clientY);
-    draggingRef.current = true;
+    startDrag(e.clientY);
     if (e.shiftKey) setState((s) => ({ ...s, selectionEnd: idx }));
     else
       setState((s) => {
@@ -156,16 +218,6 @@ export const Base = ({
           return { ...s, selectionStart: -1, selectionEnd: -1 };
         return { ...s, selectionStart: idx, selectionEnd: idx };
       });
-  };
-
-  const handleMouseMove = (e: React.MouseEvent) => {
-    if (!draggingRef.current) return;
-    const idx = mouseYToEntryIndex(e.clientY);
-    setState((s) => ({ ...s, selectionEnd: idx }));
-  };
-
-  const handleMouseUp = () => {
-    draggingRef.current = false;
   };
 
   const addStatus = Status.useAdder();
@@ -189,41 +241,28 @@ export const Base = ({
           }),
         ]);
       const { length } = await lines;
-      const message = `Copied ${length} ${length === 1 ? "line" : "lines"} to clipboard`;
+      const message = `Copied ${strings.count(length, "line")} to clipboard`;
       if ((await selection).partial)
         addStatus({ variant: "warning", message, description: PARTIAL_DESCRIPTION });
       else addStatus({ variant: "success", message });
     }, "Failed to copy to clipboard");
   };
 
-  Triggers.use({
-    triggers: FLATTENED_TRIGGERS,
-    enabled: enableTriggers,
-    callback: ({ triggers, stage }: Triggers.UseEvent) => {
-      if (stage !== "start") return;
-      const mode = Triggers.determineMode(TRIGGER_CONFIG, triggers);
-      if (mode === "selectAll")
-        setState((s) => ({
-          ...s,
-          selectionStart: 0,
-          selectionEnd: log.SELECT_ALL_END,
-        }));
-      else if (mode === "clearSelection")
-        setState((s) => ({ ...s, selectionStart: -1, selectionEnd: -1 }));
-      else if (mode === "togglePause") setHold(!scrolling);
-    },
-  });
+  const selectAll = (): void =>
+    setState((s) => ({ ...s, selectionStart: 0, selectionEnd: log.SELECT_ALL_END }));
+  const clearSelection = (): void =>
+    setState((s) => ({ ...s, selectionStart: -1, selectionEnd: -1 }));
 
   const { className: menuClassName, ...menuProps } = Menu.useContextMenu();
-  const hasSelection =
-    selectionStart >= 0 && selectionEnd >= 0 && rowEntries.length > 0;
+  const selected = selectionStart >= 0 && selectionEnd >= 0;
+  const hasSelection = selected && rowEntries.length > 0;
 
   const handleMenuSelect = (key: string) => {
     if (key === "copy") copyToClipboard();
   };
 
   const menuContent = () => (
-    <Menu.Menu level="small" onChange={handleMenuSelect}>
+    <Menu.Menu onChange={handleMenuSelect}>
       {undoRedo != null && (
         <>
           <Menu.UndoRedoItems {...undoRedo} />
@@ -232,8 +271,7 @@ export const Base = ({
       )}
       <Menu.Item
         itemKey="copy"
-        trigger={Triggers.COPY}
-        triggerIndicator
+        shortcut={Shortcut.COPY_COMMAND}
         disabled={!hasSelection}
       >
         <Icon.Copy />
@@ -260,8 +298,6 @@ export const Base = ({
           setState((s) => ({ ...s, wheelPos: s.wheelPos - e.deltaY }));
         }}
         onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
         onCopy={(e) => {
           if (!hasSelection) return;
           e.preventDefault();
@@ -270,6 +306,17 @@ export const Base = ({
         onContextMenu={menuProps.open}
         {...rest}
       >
+        <Shortcut.Handler command={SELECT_ALL_COMMAND} onRun={selectAll} />
+        {selected && (
+          <Shortcut.Handler command={CLEAR_SELECTION_COMMAND} onRun={clearSelection} />
+        )}
+        <Shortcut.Handler command={HOLD_COMMAND} onRun={() => setHold(!scrolling)} />
+        {undoRedo != null && (
+          <>
+            <Shortcut.Handler command={Shortcut.UNDO_COMMAND} onRun={undoRedo.undo} />
+            <Shortcut.Handler command={Shortcut.REDO_COMMAND} onRun={undoRedo.redo} />
+          </>
+        )}
         {blank && (
           <Status.Loading
             aria-label="Loading entries"
@@ -281,7 +328,9 @@ export const Base = ({
         {loading && !blank && (
           <Icon.Loading aria-label="Loading" className={CSS.BE("log", "loading")} />
         )}
-        {empty ? emptyContent : children}
+        <NewLinesContext value={newLines}>
+          {empty ? emptyContent : children}
+        </NewLinesContext>
       </div>
     </Menu.ContextMenu>
   );

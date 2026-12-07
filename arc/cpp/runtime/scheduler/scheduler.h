@@ -15,6 +15,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -37,12 +38,25 @@ namespace arc::runtime::scheduler {
 /// does not distinguish them — tests cover the mixups.
 static constexpr size_t NO_INDEX = ~size_t{0};
 
+/// @brief the least time between two log lines for one error of one node.
+inline const x::telem::TimeSpan ERROR_LOG_INTERVAL = 5 * x::telem::SECOND;
+
+/// @brief the most different errors that one node logs in each ERROR_LOG_INTERVAL.
+static constexpr size_t MAX_LOGGED_ERRORS = 10;
+
 /// @brief receives an error raised by a node, along with that node.
 using ErrorHandler = std::function<void(const ir::Node &, const x::errors::Error &)>;
 
 /// @brief an ErrorHandler that ignores every error.
 inline const ErrorHandler noop_handler = [](const ir::Node &,
                                             const x::errors::Error &) {};
+
+/// @brief the path of an active top-level scope: its key, then the key of each active
+/// step below it, down to a step that is not a sequence.
+using Path = std::vector<std::string>;
+
+/// @brief receives the active paths of a program, as active_paths returns them.
+using ScopeHandler = std::function<void(const std::vector<Path> &)>;
 
 namespace detail {
 class Builder;
@@ -86,6 +100,12 @@ class Scheduler {
         std::vector<Activation> activates;
     };
 
+    /// @brief an error that a node logged, and the elapsed time of its line.
+    struct LoggedError {
+        x::errors::Error error;
+        x::telem::TimeSpan at;
+    };
+
     /// @brief pairs a runtime node with its pre-resolved per-output
     /// propagation table.
     struct Node {
@@ -106,6 +126,10 @@ class Scheduler {
         size_t done = NO_INDEX;
         /// @brief propagation table indexed by output ordinal.
         std::vector<OutputResolved> outputs;
+        /// @brief the errors the node logged in the last ERROR_LOG_INTERVAL.
+        std::vector<LoggedError> logged;
+        /// @brief the count of errors not logged since the last line of the node.
+        size_t not_logged = 0;
     };
 
     /// @brief mirrors an ir::Member: exactly one of node or scope is set.
@@ -222,12 +246,29 @@ class Scheduler {
     /// @brief owns the IR by value so the ir::Scope * pointers held by
     /// every ScopeState remain valid for the Scheduler's lifetime.
     ir::IR prog;
+    /// @brief receives the active paths after a cycle that changed them; null drops
+    /// them.
+    ScopeHandler scope_handler;
+    /// @brief set when a scope starts, changes step, or stops, and cleared at the end
+    /// of the cycle.
+    bool scopes_changed = false;
+    /// @brief the active paths that scope_handler last received.
+    std::vector<Path> paths;
+    /// @brief true once scope_handler has received paths since construction or reset.
+    bool paths_reported = false;
+    /// @brief true when the program has a top-level scope.
+    bool scoped = false;
 
 public:
+    /// @param scope_handler receives the active paths at the end of the first cycle,
+    /// and at the end of each cycle that changes them. A cycle that changes no path
+    /// does not call it, and a program with no top-level scope never calls it. It runs
+    /// on the thread that calls next.
     Scheduler(
         ir::IR prog,
         std::unordered_map<std::string, std::unique_ptr<node::Node>> &node_impls,
-        ErrorHandler error_handler = noop_handler
+        ErrorHandler error_handler = noop_handler,
+        ScopeHandler scope_handler = nullptr
     );
 
     Scheduler(Scheduler &&) = delete;
@@ -245,12 +286,16 @@ public:
         std::ranges::fill(this->fired_flags, 0);
         std::ranges::fill(this->marked_flags, 0);
         this->curr_node = NO_INDEX;
+        this->paths_reported = false;
         for (auto &sc: this->scopes) {
             sc.active = false;
             sc.active_step = NO_INDEX;
         }
-        for (auto &n: this->nodes)
+        for (auto &n: this->nodes) {
             n.node->reset(this->ctx);
+            n.logged.clear();
+            n.not_logged = 0;
+        }
         this->activate_scope(this->scopes[0]);
     }
 
@@ -277,6 +322,7 @@ public:
 
         std::ranges::fill(this->changed_flags, 0);
         std::ranges::fill(this->marked_flags, 0);
+        this->report_scopes();
         if (this->next_stamp == this->cycle_now) return x::telem::TimeStamp(0);
         return this->next_stamp - int64_t{1};
     }
@@ -285,7 +331,39 @@ public:
     /// equal deadlines, it holds the shortest span.
     [[nodiscard]] node::Deadline next_deadline() const { return this->min_deadline; }
 
+    /// @brief returns the path of each active top-level scope, in program order.
+    [[nodiscard]] std::vector<Path> active_paths() const {
+        std::vector<Path> out;
+        for (const auto &m: this->scopes[0].members) {
+            if (m.scope == NO_INDEX || !this->scopes[m.scope].active) continue;
+            const ScopeState *sc = &this->scopes[m.scope];
+            Path path{sc->ir.key};
+            while (sc->ir.mode == ir::ScopeMode::Sequential &&
+                   sc->active_step != NO_INDEX) {
+                const auto &step = sc->members[sc->active_step];
+                if (step.scope == NO_INDEX) break;
+                path.push_back(step.key);
+                sc = &this->scopes[step.scope];
+            }
+            out.push_back(std::move(path));
+        }
+        return out;
+    }
+
 private:
+    /// @brief passes the active paths to scope_handler when a scope changed this cycle
+    /// and the paths differ from the last ones it received.
+    void report_scopes() {
+        if (!this->scopes_changed || this->scope_handler == nullptr || !this->scoped)
+            return;
+        this->scopes_changed = false;
+        auto next = this->active_paths();
+        if (this->paths_reported && next == this->paths) return;
+        this->paths = std::move(next);
+        this->paths_reported = true;
+        this->scope_handler(this->paths);
+    }
+
     /// @brief executes one pass over a scope; no-op if inactive.
     void walk(ScopeState &state) {
         if (!state.active) return;
@@ -437,6 +515,7 @@ private:
     /// (used for named top-level scopes awaiting an external trigger).
     void activate_scope(ScopeState &state) {
         state.active = true;
+        this->scopes_changed = true;
         if (state.ir.mode == ir::ScopeMode::Sequential) {
             for (size_t i = state.ir.steps.size(); i < state.members.size(); ++i)
                 this->reset_leaf_node(state.members[i]);
@@ -458,6 +537,7 @@ private:
     /// cascade-activates) that step.
     void activate_sequential_step(ScopeState &state, const size_t idx) {
         state.active_step = idx;
+        this->scopes_changed = true;
         auto &m = state.members[idx];
         if (m.is_node()) {
             this->reset_leaf_node(m);
@@ -493,6 +573,7 @@ private:
         for (auto &m: state.members)
             this->deactivate_member(m);
         state.active = false;
+        this->scopes_changed = true;
     }
 
     x::telem::TimeStamp reserve_stamps(const size_t n) {
@@ -501,17 +582,41 @@ private:
         return first;
     }
 
+    /// @brief reports whether node can log e now. A node logs each different error one
+    /// time in each ERROR_LOG_INTERVAL, and at most MAX_LOGGED_ERRORS different errors.
+    bool take_log_line(Node &node, const x::errors::Error &e) const {
+        const auto now = this->ctx.cycle.elapsed;
+        std::erase_if(node.logged, [&](const LoggedError &l) {
+            return now - l.at >= ERROR_LOG_INTERVAL;
+        });
+        const bool logged = std::ranges::any_of(node.logged, [&](const LoggedError &l) {
+            return l.error.type() == e.type() && l.error.data() == e.data();
+        });
+        if (logged || node.logged.size() >= MAX_LOGGED_ERRORS) {
+            node.not_logged++;
+            return false;
+        }
+        node.logged.push_back({e, now});
+        return true;
+    }
+
     /// @brief sends e to the error handler along with the node that raised it. Only
     /// callable from inside a node's next().
-    void report_error(const x::errors::Error &e) const {
+    void report_error(const x::errors::Error &e) {
         DCHECK(this->curr_node != NO_INDEX);
         const auto &node = this->prog.nodes[this->curr_node];
-        if (e.matches(errors::WARNING))
-            LOG(WARNING) << "[arc.scheduler] node " << node.key
-                         << " reported a warning: " << e;
-        else
-            LOG(ERROR) << "[arc.scheduler] node " << node.key
-                       << " encountered error: " << e;
+        if (auto &state = this->nodes[this->curr_node]; this->take_log_line(state, e)) {
+            const auto skipped = std::exchange(state.not_logged, 0);
+            const auto suffix = skipped == 0
+                                  ? std::string()
+                                  : " (" + std::to_string(skipped) + " not logged)";
+            if (e.matches(errors::WARNING))
+                LOG(WARNING) << "[arc.scheduler] node " << node.key
+                             << " reported a warning: " << e << suffix;
+            else
+                LOG(ERROR) << "[arc.scheduler] node " << node.key
+                           << " encountered error: " << e << suffix;
+        }
         this->error_handler(node, e);
     }
 
@@ -924,9 +1029,17 @@ inline x::errors::Error validate(const ir::Scope &root) {
 inline Scheduler::Scheduler(
     ir::IR prog,
     std::unordered_map<std::string, std::unique_ptr<node::Node>> &node_impls,
-    ErrorHandler error_handler
+    ErrorHandler error_handler,
+    ScopeHandler scope_handler
 ):
-    error_handler(std::move(error_handler)), prog(std::move(prog)) {
+    error_handler(std::move(error_handler)),
+    prog(std::move(prog)),
+    scope_handler(std::move(scope_handler)),
+    scoped(std::ranges::any_of(this->prog.root.strata, [](const ir::Members &stratum) {
+        return std::ranges::any_of(stratum, [](const ir::Member &m) {
+            return static_cast<bool>(m.scope);
+        });
+    })) {
     this->ctx.mark_changed = std::bind_front(&Scheduler::mark_changed, this);
     this->ctx.mark_self_changed = std::bind_front(&Scheduler::mark_self_changed, this);
     this->ctx.mark_done = std::bind_front(&Scheduler::mark_done, this);

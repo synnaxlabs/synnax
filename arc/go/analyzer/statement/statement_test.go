@@ -10,6 +10,7 @@
 package statement_test
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -26,6 +27,8 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 )
@@ -272,6 +275,22 @@ var _ = Describe("Statement", func() {
 					))
 				},
 			)
+
+			DescribeTable(
+				"gives a fix that changes a top-level '$=' to ':='",
+				func(bCtx SpecContext, source, fixed string) {
+					stmt := MustSucceed(parser.ParseStatement(source))
+					ctx := context.NewRoot(bCtx, stmt, NewRoot(nil))
+					statement.Analyze(ctx)
+					Expect(*ctx.Diagnostics).To(HaveLen(1))
+					fixes := (*ctx.Diagnostics)[0].Fixes
+					Expect(fixes).To(HaveLen(1))
+					Expect(fixes[0].Title).To(Equal("Change to `:=`"))
+					Expect(testutil.ApplyFix(source, fixes[0])).To(Equal(fixed))
+				},
+				Entry("with no type", "counter $= 0", "counter := 0"),
+				Entry("with a type", "counter i64 $= 0", "counter i64 := 0"),
+			)
 		})
 
 		Context("scoped declarations", func() {
@@ -359,6 +378,47 @@ var _ = Describe("Statement", func() {
 				},
 				Entry("bare channel", "bad $= sensor"),
 				Entry("channel-read expression", "bad $= sensor + 1"),
+			)
+
+			DescribeTable(
+				"give a fix that changes a stateful channel initializer to ':='",
+				func(bCtx SpecContext, format string) {
+					analyze := func(source string) diagnostics.Diagnostics {
+						GinkgoHelper()
+						ctx := context.NewRoot(
+							bCtx,
+							MustSucceed(parser.Parse(source)),
+							NewRoot(nil, sensorChan...),
+						)
+						analyzer.AnalyzeProgram(ctx)
+						return *ctx.Diagnostics
+					}
+					source := fmt.Sprintf(format, "$=")
+					diag := analyze(source)
+					Expect(diag).To(HaveLen(1))
+					Expect(diag[0].Code).To(Equal(codes.StatefulVariable.Code))
+					Expect(diag[0].Fixes).To(HaveLen(1))
+					Expect(diag[0].Fixes[0].Title).To(Equal("Change to `:=`"))
+					fixed := testutil.ApplyFix(source, diag[0].Fixes[0])
+					Expect(fixed).To(Equal(fmt.Sprintf(format, ":=")))
+					Expect(analyze(fixed)).To(BeEmpty())
+				},
+				Entry(
+					"bare channel in a sequence",
+					"sequence main {\n    bad %s sensor\n    stage s {\n    }\n}\n",
+				),
+				Entry(
+					"channel-read expression in a sequence",
+					"sequence main {\n    bad %s sensor + 1\n    stage s {\n    }\n}\n",
+				),
+				Entry(
+					"bare channel in a stage",
+					"sequence main {\n    stage s {\n        bad %s sensor\n    }\n}\n",
+				),
+				Entry(
+					"declaration with a type",
+					"sequence main {\n    bad f64 %s sensor\n    stage s {\n    }\n}\n",
+				),
 			)
 
 			It("keeps a bare alias to a literal a literal", func(bCtx SpecContext) {
@@ -712,6 +772,11 @@ var _ = Describe("Statement", func() {
 			Entry(
 				"a series of literals added to a series",
 				"y := [1.5, 2.5]\ny += [1, 2]\nw series f64 := y",
+				"",
+			),
+			Entry(
+				"a series of literals added to a typed series",
+				"y series f32 := [1.5, 2.5]\ny += [1.5, 2]",
 				"",
 			),
 			Entry("a typed write after an integer", "x := 0\nx = 1\nx = v", ""),
@@ -1184,7 +1249,7 @@ var _ = Describe("Statement", func() {
 				Expect(warnings).To(HaveLen(len(fixes)))
 				for i, w := range warnings {
 					Expect(w.Message).To(Equal(
-						"non-boolean conditions are deprecated, use an explicit " +
+						"non-boolean condition: deprecated, use an explicit " +
 							"comparison like x != 0",
 					))
 					Expect(w.Code).To(Equal(codes.TruthyCondition.Code))
@@ -2207,6 +2272,10 @@ var _ = Describe("Statement", func() {
 					a := 12.0
 					x := [a, 5]
 				}`),
+				Entry("inferred int variable and float literal", `{
+					a := 5
+					x := [a, 12.0]
+				}`),
 			)
 		})
 
@@ -2667,596 +2736,6 @@ var _ = Describe("Statement", func() {
 		})
 	})
 
-	Describe("Series Literals", func() {
-		Context("valid series literals with literals only", func() {
-			DescribeTable("should accept",
-				func(bCtx SpecContext, code string) {
-					block := MustSucceed(parser.ParseBlock(code))
-					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
-					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-				},
-				Entry("integer literals", `{ x := [1, 2, 3] }`),
-				Entry("float literals", `{ x := [1.0, 2.0, 3.0] }`),
-				Entry("mixed int and float literals", `{ x := [1, 2.0, 3] }`),
-				Entry("int then float literal", `{ x := [1, 2.0] }`),
-				Entry("float then int literal", `{ x := [1.0, 2] }`),
-				Entry("empty series", `{ x := [] }`),
-				Entry("single element", `{ x := [42] }`),
-				Entry("unary negation", `{ x := [-1, -2, -3] }`),
-			)
-		})
-
-		Context("valid series literals with expressions", func() {
-			DescribeTable("should accept",
-				func(bCtx SpecContext, code string) {
-					block := MustSucceed(parser.ParseBlock(code))
-					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
-					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-				},
-				Entry("additive expressions", `{ x := [1 + 2, 3 + 4] }`),
-				Entry("multiplicative expressions", `{ x := [2 * 3, 4 * 5] }`),
-				Entry("mixed operators", `{ x := [1 + 2, 3 * 4, 10 - 5] }`),
-				Entry("nested parentheses", `{ x := [(1 + 2) * 3, 4 ^ 2] }`),
-				Entry("division", `{ x := [10 / 2, 20 / 4] }`),
-				Entry("modulo", `{ x := [10 % 3, 20 % 7] }`),
-			)
-		})
-
-		Context("valid series literals with variables", func() {
-			DescribeTable("should accept",
-				func(bCtx SpecContext, code string) {
-					block := MustSucceed(parser.ParseBlock(code))
-					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
-					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-				},
-				Entry("inferred type variables", `{
-					a := 1
-					b := 2
-					x := [a, b]
-				}`),
-				Entry("typed i32 variables", `{
-					a i32 := 1
-					b i32 := 2
-					x := [a, b]
-				}`),
-				Entry("typed i64 variables", `{
-					a i64 := 1
-					b i64 := 2
-					x := [a, b]
-				}`),
-				Entry("typed f32 variables", `{
-					a f32 := 1.0
-					b f32 := 2.0
-					x := [a, b]
-				}`),
-				Entry("typed f64 variables", `{
-					a f64 := 1.0
-					b f64 := 2.0
-					x := [a, b]
-				}`),
-				Entry("three variables", `{
-					a := 1
-					b := 2
-					c := 3
-					x := [a, b, c]
-				}`),
-				Entry("variable expressions", `{
-					a := 1
-					b := 2
-					x := [a + b, a - b, a * b]
-				}`),
-			)
-		})
-
-		Context("valid series literals mixing variables and literals", func() {
-			DescribeTable("should accept",
-				func(bCtx SpecContext, code string) {
-					block := MustSucceed(parser.ParseBlock(code))
-					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
-					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-				},
-				Entry("literal first then variable", `{
-					a := 1
-					x := [1, a]
-				}`),
-				Entry("variable first then literal", `{
-					a := 1
-					x := [a, 1]
-				}`),
-				Entry("typed variable then literal", `{
-					a i32 := 1
-					x := [a, 2]
-				}`),
-				Entry("literal then typed variable", `{
-					a i32 := 1
-					x := [2, a]
-				}`),
-				Entry("variable sandwiched by literals", `{
-					a := 10
-					x := [1, a, 100]
-				}`),
-				Entry("literal sandwiched by variables", `{
-					a := 1
-					b := 3
-					x := [a, 2, b]
-				}`),
-				Entry("variable expression with literal", `{
-					a := 10
-					x := [a + 5, 20]
-				}`),
-				Entry("literal with variable expression", `{
-					a := 10
-					x := [5, a * 2]
-				}`),
-				// Inferred type variables with literals - int/float literals can coerce
-				Entry("inferred int variable and float literal", `{
-					a := 5
-					x := [a, 12.0]
-				}`),
-				Entry("inferred float variable and int literal", `{
-					a := 12.0
-					x := [a, 5]
-				}`),
-			)
-		})
-
-		Context("series literals with function calls", func() {
-			fn := func(name string, t types.Type) symbol.Symbol {
-				return symbol.Symbol{
-					Name: name,
-					Kind: symbol.KindFunction,
-					Exec: symbol.ExecBoth,
-					Type: types.Function(types.FunctionProperties{
-						Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: t}},
-					}),
-				}
-			}
-			var funcs []symbol.Symbol
-
-			BeforeEach(func() {
-				funcs = []symbol.Symbol{
-					fn("getI32", types.I32()),
-					fn("anotherI32", types.I32()),
-					fn("getI64", types.I64()),
-					fn("getF32", types.F32()),
-					fn("getF64", types.F64()),
-					fn("getStr", types.String()),
-				}
-			})
-
-			DescribeTable(
-				"valid function call combinations",
-				func(bCtx SpecContext, code string) {
-					block := MustSucceed(parser.ParseBlock(code))
-					ctx := context.NewRoot(bCtx, block, NewRoot(nil, funcs...))
-					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-				},
-				Entry("two same-type function calls", `{ x := [getI32(), getI32()] }`),
-				Entry(
-					"two different functions same return type",
-					`{ x := [getI32(), anotherI32()] }`,
-				),
-				Entry("function call then literal", `{ x := [getI32(), 42] }`),
-				Entry("literal then function call", `{ x := [42, getI32()] }`),
-				Entry("function call then expression", `{ x := [getI32(), 1 + 2] }`),
-				Entry("expression then function call", `{ x := [1 + 2, getI32()] }`),
-				Entry(
-					"function call in expression then literal",
-					`{ x := [getI32() + 1, 42] }`,
-				),
-				Entry(
-					"literal then function call in expression",
-					`{ x := [42, getI32() + 1] }`,
-				),
-				Entry(
-					"function call plus literal in expression",
-					`{ x := [1 + getI32(), 42] }`,
-				),
-				Entry(
-					"three function calls",
-					`{ x := [getI32(), getI32(), getI32()] }`,
-				),
-				Entry(
-					"function call sandwiched by literals",
-					`{ x := [1, getI32(), 2] }`,
-				),
-				Entry(
-					"literal sandwiched by function calls",
-					`{ x := [getI32(), 1, getI32()] }`,
-				),
-			)
-
-			DescribeTable("valid function call with variable combinations",
-				func(bCtx SpecContext, code string) {
-					block := MustSucceed(parser.ParseBlock(code))
-					ctx := context.NewRoot(bCtx, block, NewRoot(nil, funcs...))
-					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
-				},
-				Entry("function call then compatible variable", `{
-					v i32 := 10
-					x := [getI32(), v]
-				}`),
-				Entry("compatible variable then function call", `{
-					v i32 := 10
-					x := [v, getI32()]
-				}`),
-				Entry("function call then variable expression", `{
-					v i32 := 10
-					x := [getI32(), v + 1]
-				}`),
-				Entry("variable expression then function call", `{
-					v i32 := 10
-					x := [v + 1, getI32()]
-				}`),
-				Entry("function call in expression with variable", `{
-					v i32 := 10
-					x := [getI32() + v, 42]
-				}`),
-				Entry("variable in expression with function call", `{
-					v i32 := 10
-					x := [v + getI32(), 42]
-				}`),
-				Entry("three elements func var literal", `{
-					v i32 := 10
-					x := [getI32(), v, 42]
-				}`),
-				Entry("three elements var func literal", `{
-					v i32 := 10
-					x := [v, getI32(), 42]
-				}`),
-				Entry("three elements literal func var", `{
-					v i32 := 10
-					x := [42, getI32(), v]
-				}`),
-			)
-
-			DescribeTable(
-				"invalid function call combinations",
-				func(bCtx SpecContext, code string) {
-					block := MustSucceed(parser.ParseBlock(code))
-					ctx := context.NewRoot(bCtx, block, NewRoot(nil, funcs...))
-					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeFalse())
-					Expect(
-						(*ctx.Diagnostics)[0].Message,
-					).To(ContainSubstring("incompatible type"))
-				},
-				Entry("i32 then f64 function calls", `{ x := [getI32(), getF64()] }`),
-				Entry("f64 then i32 function calls", `{ x := [getF64(), getI32()] }`),
-				Entry("i32 then i64 function calls", `{ x := [getI32(), getI64()] }`),
-				Entry(
-					"i32 then string function calls",
-					`{ x := [getI32(), getStr()] }`,
-				),
-				Entry(
-					"string then i32 function calls",
-					`{ x := [getStr(), getI32()] }`,
-				),
-				Entry(
-					"f32 then string function calls",
-					`{ x := [getF32(), getStr()] }`,
-				),
-				Entry(
-					"f64 then string function calls",
-					`{ x := [getF64(), getStr()] }`,
-				),
-				Entry(
-					"i32 function then string literal",
-					`{ x := [getI32(), "hello"] }`,
-				),
-				Entry(
-					"string literal then i32 function",
-					`{ x := ["hello", getI32()] }`,
-				),
-				Entry("string function then int literal", `{ x := [getStr(), 42] }`),
-				Entry("int literal then string function", `{ x := [42, getStr()] }`),
-				Entry(
-					"f64 function then string literal",
-					`{ x := [getF64(), "hello"] }`,
-				),
-				Entry(
-					"three functions last mismatched",
-					`{ x := [getI32(), getI32(), getStr()] }`,
-				),
-				Entry(
-					"three functions first mismatched",
-					`{ x := [getStr(), getI32(), getI32()] }`,
-				),
-				Entry(
-					"three functions middle mismatched",
-					`{ x := [getI32(), getStr(), getI32()] }`,
-				),
-			)
-
-			DescribeTable("invalid function call with variable combinations",
-				func(bCtx SpecContext, code string) {
-					block := MustSucceed(parser.ParseBlock(code))
-					ctx := context.NewRoot(bCtx, block, NewRoot(nil, funcs...))
-					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeFalse())
-					Expect(
-						(*ctx.Diagnostics)[0].Message,
-					).To(ContainSubstring("incompatible type"))
-				},
-				Entry("i32 function then string variable", `{
-					s str := "hello"
-					x := [getI32(), s]
-				}`),
-				Entry("string variable then i32 function", `{
-					s str := "hello"
-					x := [s, getI32()]
-				}`),
-				Entry("f64 function then string variable", `{
-					s str := "hello"
-					x := [getF64(), s]
-				}`),
-				Entry("string function then i32 variable", `{
-					v i32 := 10
-					x := [getStr(), v]
-				}`),
-				Entry("i32 variable then string function", `{
-					v i32 := 10
-					x := [v, getStr()]
-				}`),
-				Entry("i32 function then f64 variable", `{
-					v f64 := 10.0
-					x := [getI32(), v]
-				}`),
-				Entry("f64 variable then i32 function", `{
-					v f64 := 10.0
-					x := [v, getI32()]
-				}`),
-				Entry("three elements func var mismatch", `{
-					s str := "hello"
-					x := [getI32(), 42, s]
-				}`),
-				Entry("three elements var func mismatch", `{
-					s str := "hello"
-					x := [s, getI32(), 42]
-				}`),
-				Entry("function expression then string", `{
-					x := [getI32() + 1, "hello"]
-				}`),
-				Entry("string then function expression", `{
-					x := ["hello", getI32() + 1]
-				}`),
-			)
-		})
-
-		Context("invalid series literals - type mismatches with literals", func() {
-			DescribeTable("should reject",
-				func(bCtx SpecContext, code string) {
-					block := MustSucceed(parser.ParseBlock(code))
-					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
-					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeFalse())
-					Expect(
-						(*ctx.Diagnostics)[0].Message,
-					).To(ContainSubstring("incompatible type"))
-				},
-				Entry("int then string", `{ x := [1, "hello"] }`),
-				Entry("string then int", `{ x := ["hello", 1] }`),
-				Entry("float then string", `{ x := [1.0, "hello"] }`),
-				Entry("string then float", `{ x := ["hello", 1.0] }`),
-				Entry("int int string", `{ x := [1, 2, "hello"] }`),
-				Entry("string int int", `{ x := ["hello", 1, 2] }`),
-				Entry("int string int", `{ x := [1, "hello", 2] }`),
-			)
-		})
-
-		Context("invalid series literals - type mismatches with variables", func() {
-			DescribeTable("should reject two mismatched variables",
-				func(bCtx SpecContext, code string) {
-					block := MustSucceed(parser.ParseBlock(code))
-					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
-					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeFalse())
-					Expect(
-						(*ctx.Diagnostics)[0].Message,
-					).To(ContainSubstring("incompatible type"))
-				},
-				Entry("i32 and str variables", `{
-					a i32 := 1
-					b str := "hello"
-					x := [a, b]
-				}`),
-				Entry("str and i32 variables", `{
-					a str := "hello"
-					b i32 := 1
-					x := [a, b]
-				}`),
-				Entry("f64 and str variables", `{
-					a f64 := 1.0
-					b str := "hello"
-					x := [a, b]
-				}`),
-				Entry("i32 and f64 variables", `{
-					a i32 := 1
-					b f64 := 2.0
-					x := [a, b]
-				}`),
-				Entry("f64 and i32 variables", `{
-					a f64 := 1.0
-					b i32 := 2
-					x := [a, b]
-				}`),
-				Entry("i32 and f32 variables", `{
-					a i32 := 1
-					b f32 := 2.0
-					x := [a, b]
-				}`),
-				Entry("i64 and f64 variables", `{
-					a i64 := 1
-					b f64 := 2.0
-					x := [a, b]
-				}`),
-				// Inferred type variables - these should also be rejected for
-				// consistency with explicit type annotations above
-				Entry("inferred int and inferred float variables", `{
-					a := 5
-					b := 12.0
-					x := [a, b]
-				}`),
-				Entry("inferred float and inferred int variables", `{
-					a := 12.0
-					b := 5
-					x := [a, b]
-				}`),
-			)
-		})
-
-		Context("invalid series literals - variable and literal mismatches", func() {
-			DescribeTable("should reject",
-				func(bCtx SpecContext, code string) {
-					block := MustSucceed(parser.ParseBlock(code))
-					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
-					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeFalse())
-					Expect(
-						(*ctx.Diagnostics)[0].Message,
-					).To(ContainSubstring("incompatible type"))
-				},
-				Entry("i32 variable then string literal", `{
-					a i32 := 1
-					x := [a, "hello"]
-				}`),
-				Entry("string literal then i32 variable", `{
-					a i32 := 1
-					x := ["hello", a]
-				}`),
-				Entry("str variable then int literal", `{
-					a str := "hello"
-					x := [a, 1]
-				}`),
-				Entry("int literal then str variable", `{
-					a str := "hello"
-					x := [1, a]
-				}`),
-				Entry("f64 variable then string literal", `{
-					a f64 := 1.0
-					x := [a, "hello"]
-				}`),
-				Entry("string literal then f64 variable", `{
-					a f64 := 1.0
-					x := ["hello", a]
-				}`),
-			)
-		})
-
-		Context(
-			"invalid series literals - three or more elements with mismatch",
-			func() {
-				DescribeTable("should reject",
-					func(bCtx SpecContext, code string) {
-						block := MustSucceed(parser.ParseBlock(code))
-						ctx := context.NewRoot(bCtx, block, NewRoot(nil))
-						statement.AnalyzeBlock(ctx)
-						Expect(ctx.Diagnostics.Ok()).To(BeFalse())
-						Expect(
-							(*ctx.Diagnostics)[0].Message,
-						).To(ContainSubstring("incompatible type"))
-					},
-					Entry("two ints then string variable", `{
-					s str := "hello"
-					x := [1, 2, s]
-				}`),
-					Entry("string variable then two ints", `{
-					s str := "hello"
-					x := [s, 1, 2]
-				}`),
-					Entry("int variable string int", `{
-					a i32 := 1
-					x := [a, "hello", 2]
-				}`),
-					Entry("three variables last mismatched", `{
-					a i32 := 1
-					b i32 := 2
-					c str := "hello"
-					x := [a, b, c]
-				}`),
-					Entry("three variables first mismatched", `{
-					a str := "hello"
-					b i32 := 1
-					c i32 := 2
-					x := [a, b, c]
-				}`),
-					Entry("three variables middle mismatched", `{
-					a i32 := 1
-					b str := "hello"
-					c i32 := 2
-					x := [a, b, c]
-				}`),
-				)
-			},
-		)
-
-		Context("invalid series literals - expression mismatches", func() {
-			DescribeTable("should reject",
-				func(bCtx SpecContext, code string) {
-					block := MustSucceed(parser.ParseBlock(code))
-					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
-					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeFalse())
-					Expect(
-						(*ctx.Diagnostics)[0].Message,
-					).To(ContainSubstring("incompatible type"))
-				},
-				Entry("int expression then string", `{ x := [1 + 2, "hello"] }`),
-				Entry("string then int expression", `{ x := ["hello", 1 + 2] }`),
-				Entry("variable expression then string", `{
-					a i32 := 1
-					x := [a + 1, "hello"]
-				}`),
-				Entry("string then variable expression", `{
-					a i32 := 1
-					x := ["hello", a + 1]
-				}`),
-			)
-		})
-
-		Context("series assignment compatibility", func() {
-			DescribeTable("should reject structural mismatches",
-				func(bCtx SpecContext, code, errorSubstring string) {
-					block := MustSucceed(parser.ParseBlock(code))
-					ctx := context.NewRoot(bCtx, block, NewRoot(nil))
-					setupFunctionContext(ctx)
-					statement.AnalyzeBlock(ctx)
-					Expect(ctx.Diagnostics.Ok()).To(BeFalse())
-					Expect(
-						(*ctx.Diagnostics)[0].Message,
-					).To(ContainSubstring(errorSubstring))
-				},
-				Entry("series to scalar variable", `{
-					x := 1
-					x = [1, 2, 3]
-				}`, "type mismatch"),
-				Entry("scalar to series variable", `{
-					x := [1, 2, 3]
-					x = 42
-				}`, "type mismatch"),
-				Entry("series literal to typed scalar", `{
-					x i32 := [1, 2, 3]
-				}`, "type mismatch"),
-				Entry("series variable to scalar variable", `{
-					a := [1, 2, 3]
-					b := 1
-					b = a
-				}`, "type mismatch"),
-				Entry("scalar variable to series variable", `{
-					a := 1
-					b := [1, 2, 3]
-					b = a
-				}`, "type mismatch"),
-			)
-		})
-	})
-
 	Describe("Indexed Assignment", func() {
 		It("should allow indexed assignment to series", func(bCtx SpecContext) {
 			block := MustSucceed(parser.ParseBlock(`{
@@ -3423,6 +2902,7 @@ var _ = Describe("Statement", func() {
 				statement.Analyze(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("range()"))
+				Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.FuncArgMissing.Code))
 			})
 
 			It("should reject range with 4 arguments", func(bCtx SpecContext) {
@@ -3433,6 +2913,7 @@ var _ = Describe("Statement", func() {
 				statement.Analyze(ctx)
 				Expect(ctx.Diagnostics.Ok()).To(BeFalse())
 				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("range()"))
+				Expect((*ctx.Diagnostics)[0].Code).To(Equal(codes.FuncArgExtra.Code))
 			})
 
 			It("should reject an index after range", func(bCtx SpecContext) {
@@ -3626,6 +3107,90 @@ var _ = Describe("Statement", func() {
 				).To(ContainSubstring("continue can only be used inside a for loop"))
 			})
 
+			DescribeTable(
+				"should give a fix that removes the statement outside a for loop",
+				func(bCtx SpecContext, title, source, fixed string) {
+					ctx := context.NewRoot(
+						bCtx,
+						MustSucceed(parser.Parse(source)),
+						NewRoot(nil),
+					)
+					analyzer.AnalyzeProgram(ctx)
+					Expect(*ctx.Diagnostics).To(HaveLen(1))
+					fixes := (*ctx.Diagnostics)[0].Fixes
+					Expect(fixes).To(HaveLen(1))
+					Expect(fixes[0].Title).To(Equal(title))
+					Expect(testutil.ApplyFix(source, fixes[0])).To(Equal(fixed))
+				},
+				Entry(
+					"break",
+					"Remove break",
+					"func check() i64 {\n    break\n    return 0\n}\n",
+					"func check() i64 {\n    return 0\n}\n",
+				),
+				Entry(
+					"continue",
+					"Remove continue",
+					"func check() i64 {\n    continue\n    return 0\n}\n",
+					"func check() i64 {\n    return 0\n}\n",
+				),
+				Entry(
+					"break in a block of one line",
+					"Remove break",
+					"func check(a i64) {\n    if a > 0 { break }\n}\n",
+					"func check(a i64) {\n    if a > 0 {  }\n}\n",
+				),
+			)
+
+			DescribeTable(
+				"should give a fix that puts an integer of a for loop in range()",
+				func(bCtx SpecContext, value string) {
+					const format = "func count(n i64) i64 {\n    total i64 := 0\n" +
+						"    for i := %s {\n        total = total + i\n    }\n" +
+						"    return total\n}\n"
+					source := fmt.Sprintf(format, value)
+					ctx := context.NewRoot(
+						bCtx,
+						MustSucceed(parser.Parse(source)),
+						NewRoot(nil),
+					)
+					analyzer.AnalyzeProgram(ctx)
+					Expect(*ctx.Diagnostics).ToNot(BeEmpty())
+					d := (*ctx.Diagnostics)[0]
+					Expect(d.Code).To(Equal(codes.InvalidOperand.Code))
+					Expect(d.Fixes).To(HaveLen(1))
+					Expect(
+						d.Fixes[0].Title,
+					).To(Equal("Change to `range(" + value + ")`"))
+					fixed := testutil.ApplyFix(source, d.Fixes[0])
+					Expect(fixed).To(Equal(fmt.Sprintf(format, "range("+value+")")))
+					ctx = context.NewRoot(
+						bCtx,
+						MustSucceed(parser.Parse(fixed)),
+						NewRoot(nil),
+					)
+					analyzer.AnalyzeProgram(ctx)
+					Expect(ctx.Diagnostics.Ok()).To(BeTrue(), ctx.Diagnostics.String())
+				},
+				Entry("a literal", "5"),
+				Entry("a variable", "n"),
+				Entry("a calculation", "n + 1"),
+			)
+
+			It(
+				"should give no range() fix for a value that is not an integer",
+				func(bCtx SpecContext) {
+					ctx := context.NewRoot(bCtx, MustSucceed(parser.Parse(
+						"func count() {\n    for c := \"abc\" {\n    }\n}\n",
+					)), NewRoot(nil))
+					analyzer.AnalyzeProgram(ctx)
+					Expect(*ctx.Diagnostics).ToNot(BeEmpty())
+					d := (*ctx.Diagnostics)[0]
+					Expect(d.Code).To(Equal(codes.InvalidOperand.Code))
+					Expect(d.Fixes).To(BeEmpty())
+				},
+			)
+
 			It("should accept break in nested if inside loop", func(bCtx SpecContext) {
 				stmt := MustSucceed(parser.ParseStatement(`for i := range(10) {
 					if i > 5 { break }
@@ -3649,6 +3214,84 @@ var _ = Describe("Statement", func() {
 				).To(ContainSubstring("cannot assign to loop variable"))
 			})
 		})
+	})
+
+	Describe("Return Statement", func() {
+		analyze := func(
+			bCtx SpecContext,
+			source string,
+		) context.Context[parser.IProgramContext] {
+			GinkgoHelper()
+			ctx := context.NewRoot(
+				bCtx,
+				MustSucceed(parser.Parse(source)),
+				NewRoot(nil),
+			)
+			analyzer.AnalyzeProgram(ctx)
+			return ctx
+		}
+		fixesOf := func(bCtx SpecContext, source string) []diagnostics.Fix {
+			GinkgoHelper()
+			var fixes []diagnostics.Fix
+			for _, d := range *analyze(bCtx, source).Diagnostics {
+				if d.Code == codes.ReturnValue.Code {
+					fixes = append(fixes, d.Fixes...)
+				}
+			}
+			return fixes
+		}
+
+		DescribeTable(
+			"should give fixes for a value in a function with no return type",
+			func(bCtx SpecContext, params, value, returnType string) {
+				source := fmt.Sprintf("func f(%s) {\n    return %s\n}\n", params, value)
+				fixes := fixesOf(bCtx, source)
+				Expect(fixes).To(HaveLen(2))
+				Expect(fixes[0].Title).To(Equal("Remove value"))
+				removed := testutil.ApplyFix(source, fixes[0])
+				Expect(removed).To(Equal(
+					fmt.Sprintf("func f(%s) {\n    return\n}\n", params),
+				))
+				Expect(*analyze(bCtx, removed).Diagnostics).To(BeEmpty())
+				Expect(fixes[1].Title).To(Equal("Add return type `" + returnType + "`"))
+				added := testutil.ApplyFix(source, fixes[1])
+				Expect(added).To(Equal(fmt.Sprintf(
+					"func f(%s) %s {\n    return %s\n}\n", params, returnType, value,
+				)))
+				Expect(*analyze(bCtx, added).Diagnostics).To(BeEmpty())
+			},
+			Entry("integer literal", "", "1", "i64"),
+			Entry("float literal", "", "1.5", "f64"),
+			Entry("float literal of a whole number", "", "1.0", "f64"),
+			Entry("string literal", "", `"a"`, "str"),
+			Entry("variable", "x f32", "x", "f32"),
+			Entry("variable with a unit", "x f64 psi", "x", "f64 psi"),
+			Entry("expression", "x i32", "x + 1", "i32"),
+			Entry("comparison", "x i32", "x > 1", "bool"),
+			Entry("series variable", "x series f32", "x", "series f32"),
+			Entry("series literal", "", "[1, 2]", "series i64"),
+			Entry("literal with a unit", "", "5psi", "i64 psi"),
+		)
+
+		DescribeTable(
+			"should give only the fix that removes the value",
+			func(bCtx SpecContext, source, fixed string) {
+				fixes := fixesOf(bCtx, source)
+				Expect(fixes).To(HaveLen(1))
+				Expect(fixes[0].Title).To(Equal("Remove value"))
+				Expect(testutil.ApplyFix(source, fixes[0])).To(Equal(fixed))
+			},
+			Entry(
+				"function with named outputs",
+				"func f() (a f64, b f64) {\n    a = 1.0\n    return 1\n}\n",
+				"func f() (a f64, b f64) {\n    a = 1.0\n    return\n}\n",
+			),
+			Entry(
+				"function with one named output",
+				"func f() a f64 {\n    a = 1.0\n    return 1\n}\n",
+				"func f() a f64 {\n    a = 1.0\n    return\n}\n",
+			),
+		)
 	})
 })
 
@@ -3768,4 +3411,61 @@ var _ = Describe("Computed initializers", func() {
 		}
 		Expect(outputs).To(ConsistOf(types.U8(), types.F32()))
 	})
+})
+
+var _ = Describe("Unit checks", func() {
+	DescribeTable("Should reject a statement whose value does not convert",
+		func(bCtx SpecContext, signature, body, message string) {
+			ast := MustSucceed(parser.Parse(
+				"func f(" + signature + " {\n" + body + "\n}",
+			))
+			ctx := context.NewRoot(bCtx, ast, symbol.NewRoot(nil, stl.NewSymbols()))
+			analyzer.AnalyzeProgram(ctx)
+			Expect(ctx.Diagnostics.Errors()).To(HaveLen(1), ctx.Diagnostics.String())
+			Expect(ctx.Diagnostics.Errors()[0].Message).To(Equal(message))
+		},
+		Entry("a declaration", ")", "d i64 psi := 5s",
+			"incompatible dimensions: cannot write s to 'd' (psi)"),
+		Entry("a result", "x i64 s) i64 psi", "return x",
+			"incompatible dimensions: cannot write s to the result of 'f' (psi)"),
+		Entry("an assignment", "x i64 s)", "d i64 psi := 1psi\nd = x",
+			"incompatible dimensions: cannot write s to 'd' (psi)"),
+		Entry("a compound assignment", "x i64 s)", "d i64 psi := 1psi\nd += x",
+			"incompatible dimensions: cannot write s to 'd' (psi)"),
+		Entry("an element", "x i64 s)", "ys := [1psi]\nys[0] = x",
+			"incompatible dimensions: cannot write s to 'ys' (psi)"),
+		Entry("a compound assignment of an element",
+			"x i64 s)", "ys := [1psi]\nys[0] += x",
+			"incompatible dimensions: cannot write s to 'ys' (psi)"),
+		Entry("a compound assignment of a series", "x i64 s)", "ys := [1psi]\nys += x",
+			"incompatible dimensions: cannot write s to 'ys' (psi)"),
+		Entry("a time span for a rate", "x i64 s)", "r i64 hz := 1hz\nr = x",
+			"incompatible dimensions: cannot write s to 'r' (hz)"),
+		Entry("a compound product of an integer series by a factor that is not whole",
+			")", "xs := [5psi]\nxs *= 1Pa",
+			"invalid operand: a series of i64 in psi does not convert to Pa, use a "+
+				"float series or the same unit"),
+	)
+
+	DescribeTable(
+		"Should fold a cast of a literal to its value in the unit of the target",
+		func(bCtx SpecContext, source string, t types.Type, expected any) {
+			expr := MustSucceed(parser.ParseExpression(source))
+			ctx := context.NewRoot(bCtx, expr, symbol.NewRoot(nil, stl.NewSymbols()))
+			value := statement.CastConstValue(ctx, expr, t)
+			if expected == nil {
+				Expect(value).To(BeNil())
+				return
+			}
+			Expect(value).To(Equal(expected))
+		},
+		Entry("a cast with a larger unit", "i64 s(5)",
+			types.WithUnit(types.I64(), types.TimeSpan().Unit), telem.TimeSpan(5e9)),
+		Entry("a cast of a float with a larger unit", "f64 bar(2.5)",
+			types.WithUnit(types.F64(), &types.Unit{
+				Dimensions: types.DimPressure, Scale: 1e3, Name: "kPa",
+			}), float64(250)),
+		Entry("a cast with no unit", "i64(5)", types.I64(), int64(5)),
+		Entry("a cast of a value that is not a literal", "i64(x)", types.I64(), nil),
+	)
 })

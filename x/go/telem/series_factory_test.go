@@ -13,6 +13,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"math"
+	"slices"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -57,6 +58,8 @@ func newVariableSeriesRoundtripTest[T telem.VariableSample](
 		ExpectWithOffset(1, telem.NewSeriesV(data...)).To(Equal(s))
 	}
 }
+
+var anyUUID = uuid.New()
 
 var _ = Describe("SeriesFactory", func() {
 	Describe("NewSeries,NewSeriesV,UnmarshalSeries", func() {
@@ -112,6 +115,13 @@ var _ = Describe("SeriesFactory", func() {
 					telem.UUIDT,
 				),
 			)
+			Specify("uuid as its 16 bytes in order", func() {
+				id := uuid.MustParse("01020304-0506-0708-090a-0b0c0d0e0f10")
+				Expect(telem.NewSeriesV(id).Data).To(Equal([]byte{
+					0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b,
+					0x0c, 0x0d, 0x0e, 0x0f, 0x10,
+				}))
+			})
 			Specify(
 				"bool",
 				newFixedSeriesRoundtripTest([]bool{true, false, true}, telem.BooleanT),
@@ -347,11 +357,11 @@ var _ = Describe("SeriesFactory", func() {
 		})
 
 		It("Should produce output readable by Series.At", func() {
-			samples := [][]byte{[]byte("foo"), []byte("barbaz"), []byte("")}
-			var data []byte
-			for _, s := range samples {
-				data = append(data, telem.MarshalVariableSample(s)...)
-			}
+			data := slices.Concat(
+				telem.MarshalVariableSample([]byte("foo")),
+				telem.MarshalVariableSample([]byte("barbaz")),
+				telem.MarshalVariableSample([]byte("")),
+			)
 			series := telem.Series{DataType: telem.StringT, Data: data}
 			Expect(series.Len()).To(Equal(int64(3)))
 			Expect(series.At(0)).To(Equal([]byte("foo")))
@@ -361,9 +371,10 @@ var _ = Describe("SeriesFactory", func() {
 
 		It("Should produce the same encoding as NewSeriesV", func() {
 			fromFactory := telem.NewSeriesV([]byte{1, 2}, []byte{3, 4, 5})
-			var manual []byte
-			manual = append(manual, telem.MarshalVariableSample([]byte{1, 2})...)
-			manual = append(manual, telem.MarshalVariableSample([]byte{3, 4, 5})...)
+			manual := slices.Concat(
+				telem.MarshalVariableSample([]byte{1, 2}),
+				telem.MarshalVariableSample([]byte{3, 4, 5}),
+			)
 			Expect(manual).To(Equal(fromFactory.Data))
 		})
 	})
@@ -449,8 +460,6 @@ var _ = Describe("SeriesFactory", func() {
 	})
 
 	Describe("NewSeriesFromAny", func() {
-		id := uuid.New()
-
 		DescribeTable(
 			"happy path",
 			func(input any, dt telem.DataType, expected telem.Series) {
@@ -604,11 +613,39 @@ var _ = Describe("SeriesFactory", func() {
 			),
 			Entry("int → StringT", 42, telem.StringT, telem.NewSeriesV("42")),
 			Entry("float → StringT", 3.14, telem.StringT, telem.NewSeriesV("3.14")),
-			Entry("uuid → StringT", id, telem.StringT, telem.NewSeriesV(id.String())),
+			Entry(
+				"float32 → StringT",
+				float32(0.1),
+				telem.StringT,
+				telem.NewSeriesV("0.1"),
+			),
+			Entry(
+				"small float → StringT",
+				1e-7,
+				telem.StringT,
+				telem.NewSeriesV("1e-7"),
+			),
+			Entry(
+				"infinite float → StringT",
+				math.Inf(1),
+				telem.StringT,
+				telem.NewSeriesV("Infinity"),
+			),
+			Entry(
+				"uuid → StringT",
+				anyUUID,
+				telem.StringT,
+				telem.NewSeriesV(anyUUID.String()),
+			),
 			// uuid
-			Entry("uuid → UUIDT", id, telem.UUIDT, telem.NewSeriesV(id)),
-			Entry("string → UUIDT", id.String(), telem.UUIDT, telem.NewSeriesV(id)),
-			Entry("[]byte → UUIDT", id[:], telem.UUIDT, telem.NewSeriesV(id)),
+			Entry("uuid → UUIDT", anyUUID, telem.UUIDT, telem.NewSeriesV(anyUUID)),
+			Entry(
+				"string → UUIDT",
+				anyUUID.String(),
+				telem.UUIDT,
+				telem.NewSeriesV(anyUUID),
+			),
+			Entry("[]byte → UUIDT", anyUUID[:], telem.UUIDT, telem.NewSeriesV(anyUUID)),
 			// bytes
 			Entry(
 				"[]byte → BytesT",
@@ -694,7 +731,12 @@ var _ = Describe("SeriesFactory", func() {
 					telem.ByteOrder.AppendUint64(nil, math.Float64bits(2.5)),
 				),
 			),
-			Entry("uuid -> BytesT", id, telem.BytesT, telem.NewSeriesV(id[:])),
+			Entry(
+				"uuid -> BytesT",
+				anyUUID,
+				telem.BytesT,
+				telem.NewSeriesV(anyUUID[:]),
+			),
 			// json
 			Entry(
 				"int → JSONT",
@@ -778,7 +820,12 @@ var _ = Describe("SeriesFactory", func() {
 				"cannot cast 3 bytes to uuid.UUID",
 			),
 			Entry("nil → Int64T", nil, telem.Int64T, "cannot cast <nil> to int64"),
-			Entry("int → unsupported", 42, telem.UnknownT, "unsupported data type"),
+			Entry(
+				"int → unsupported",
+				42,
+				telem.DataType("custom"),
+				"unsupported data type",
+			),
 			Entry(
 				"chan int → BytesT",
 				make(chan int),

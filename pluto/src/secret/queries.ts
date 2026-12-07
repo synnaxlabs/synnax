@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type secret } from "@synnaxlabs/client";
+import type { secret } from "@synnaxlabs/client";
 import { verbs } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
@@ -49,7 +49,7 @@ export const { use, useResult } = Flux.createRetrieve<RetrieveQuery, secret.Secr
 
 export type RetrieveMultipleQuery = secret.RetrieveMultipleParams;
 
-export const { use: useMultiple } = Flux.createRetrieve<
+export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
   RetrieveMultipleQuery,
   secret.Secret[]
 >({
@@ -57,11 +57,25 @@ export const { use: useMultiple } = Flux.createRetrieve<
   ...flux.listReads(({ client, query }) => client.secrets.watch(query)),
 });
 
-/** Creates a secret, or replaces the secret whose key exists. */
+/** Creates a secret. */
 export const { useUpdate: useCreate } = Flux.createUpdate<secret.New, secret.Secret>({
   name: RESOURCE_NAME,
   verbs: verbs.CREATE,
-  update: async ({ client, data }) => await client.secrets.set(data),
+  update: async ({ client, data }) => await client.secrets.create(data),
+});
+
+export interface ReplaceValueParams extends Pick<secret.Secret, "key"> {
+  value: string;
+}
+
+/** Replaces the value of a stored secret. */
+export const { useUpdate: useReplaceValue } = Flux.createUpdate<ReplaceValueParams>({
+  name: RESOURCE_NAME,
+  verbs: verbs.REPLACE,
+  update: async ({ client, data }) => {
+    await client.secrets.replaceValue(data.key, data.value);
+    return data;
+  },
 });
 
 export interface RenameParams extends Pick<secret.Secret, "key" | "name"> {}

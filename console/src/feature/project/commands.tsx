@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { DisconnectedError, imex, project } from "@synnaxlabs/client";
-import { type UploadBody } from "@synnaxlabs/freighter";
+import type { UploadBody } from "@synnaxlabs/freighter";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Access, Project as PProject, Synnax } from "@synnaxlabs/pluto";
 
@@ -32,9 +32,9 @@ const CreateCommand = Command.create({
 const useOnImport = () => {
   const client = Synnax.use();
   const store = Session.useStore();
-  return async (bundle: UploadBody, fileName: string) => {
+  return async (bundle: UploadBody, filename: string) => {
     if (client == null) throw new DisconnectedError();
-    const imported = await client.projects.import(bundle, { fileName });
+    const imported = await client.projects.import(bundle, { filename });
     store.dispatch(Session.Project.select(imported.key));
     return imported.name;
   };

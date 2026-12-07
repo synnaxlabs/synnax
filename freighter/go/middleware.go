@@ -11,6 +11,7 @@ package freighter
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/synnaxlabs/x/middleware"
 )
@@ -23,8 +24,15 @@ type (
 	Next = func(Context) (Context, error)
 )
 
-// MDFromContext returns the freighter metadata from the given context.
-func MDFromContext(ctx context.Context) Context { return ctx.(Context) }
+// MDFromContext returns the Freighter metadata from the given context. It panics if ctx
+// is not a Context.
+func MDFromContext(ctx context.Context) Context {
+	md, ok := ctx.(Context)
+	if !ok {
+		panic(fmt.Sprintf("%T is not a freighter.Context", ctx))
+	}
+	return md
+}
 
 // MiddlewareCollector is a chain of middleware that can be executed sequentially.
 // It extends the middleware.Chain type to embed request metadata as a context value.
@@ -59,10 +67,10 @@ func (m MiddlewareFunc) Exec(fCtx Context, next Next) (Context, error) {
 	return m(fCtx, next)
 }
 
-// FinalizerFunc is a utility type so that functions can implement Finalizer.
+// FinalizerFunc is a utility type so that functions can implement middleware.Finalizer.
 type FinalizerFunc func(Context) (Context, error)
 
-// Finalize implements Finalizer.
+// Finalize implements middleware.Finalizer.
 func (f FinalizerFunc) Finalize(req Context) (Context, error) {
 	return f(req)
 }

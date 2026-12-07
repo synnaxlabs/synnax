@@ -18,10 +18,17 @@
     z-index: 10;
 }
 
+.pluto-schematic__node {
+    display: contents;
+}
+
 .pluto-schematic {
     --xy-resize-background-color: var(--pluto-primary-z);
 
-    .react-flow__node.selected .pluto-symbol-primitive {
+    /* A member of a selected group leaves its fill, its ring, and its grips to the
+       group box. */
+    .react-flow__node.selected:not(:has(> .pluto-schematic__node--covered))
+        .pluto-symbol-primitive {
         /* make an inset box shadow to simulate a background */
         box-shadow: 0 0 0 1000px var(--pluto-primary-z-20) inset !important;
     }
@@ -70,18 +77,84 @@
         border: var(--pluto-border-width) solid transparent !important;
     }
 
-    .react-flow__edge {
-        & .react-flow__edge-path {
-            stroke-width: 2px !important;
+    /* A junction is only its tee grip, over the lines. The lines around it stay
+       pressable, and its own handles take no press. */
+    .react-flow__node:has(.pluto-tee) {
+        z-index: 7 !important;
+        pointer-events: none !important;
+        outline: none !important;
 
-            &.lyra--thin {
-                stroke-width: 1px !important;
-            }
+        /* No border, so the box is exactly the junction's size. */
+        border-width: 0 !important;
+
+        .react-flow__handle,
+        .react-flow__handle::before {
+            pointer-events: none !important;
+        }
+
+        .react-flow__handle::after {
+            display: none;
+        }
+
+        .pluto-symbol-primitive {
+            box-shadow: none !important;
         }
     }
 
-    .react-flow__edges {
-        z-index: 6 !important;
+    .pluto-tee {
+        position: absolute;
+        width: 18px;
+        height: 18px;
+        translate: -50% -50%;
+        scale: var(
+            --pluto-diagram-handle-scale,
+            calc(1 / var(--pluto-diagram-zoom, 1))
+        );
+        pointer-events: none;
+
+        &::after {
+            content: "";
+            position: absolute;
+            inset: 5px;
+            border-radius: 50%;
+        }
+    }
+
+    &.lyra--editable .pluto-tee {
+        pointer-events: all;
+        cursor: move;
+
+        &:hover::after {
+            background: var(--pluto-gray-l0);
+            border: 1px solid var(--pluto-primary-z);
+        }
+    }
+
+    &.lyra--editable
+        .react-flow__node.selected:not(:has(> .pluto-schematic__node--covered))
+        .pluto-tee::after {
+        background: var(--pluto-primary-z);
+        border: 1px solid var(--pluto-primary-z);
+    }
+
+    /* While a person draws or pulls a line, every tee shows. The tee the line ends on,
+       or that forms on release, fills, and a tee that goes away on release hides. */
+    &.lyra--editable .pluto-tee.pluto-tee--shown::after {
+        background: var(--pluto-gray-l0);
+        border: 1px solid var(--pluto-primary-z);
+    }
+
+    &.lyra--editable .pluto-tee.pluto-tee--forming {
+        pointer-events: none;
+
+        &::after {
+            background: var(--pluto-primary-z);
+            border: 1px solid var(--pluto-primary-z);
+        }
+    }
+
+    &.lyra--editable .pluto-tee.pluto-tee--heals {
+        visibility: hidden;
     }
 
     &.lyra--editable {
@@ -90,6 +163,7 @@
         }
 
         & .pluto-symbol-primitive,
+        & .pluto-symbol__part--clickable,
         .pluto-control-chip {
             pointer-events: none;
         }
@@ -98,17 +172,28 @@
             display: block !important;
             z-index: 1;
 
-            &::before {
+            &::before,
+            &::after {
                 content: "";
                 position: absolute;
                 top: 50%;
                 left: 50%;
+                translate: -50% -50%;
+                border-radius: 50%;
+            }
+
+            /* The hit target. The dot inside it stays small. */
+            &::before {
                 width: 1.5rem;
                 height: 1.5rem;
-                translate: -50% -50%;
                 border: 2px solid transparent;
-                border-radius: 50%;
                 pointer-events: all;
+            }
+
+            &::after {
+                width: 1rem;
+                height: 1rem;
+                border: var(--pluto-border-thick-width) solid transparent;
             }
         }
 
@@ -122,31 +207,99 @@
             outline: none;
         }
 
-        /* After the focus rule, so a focused node keeps its ring. */
-        .react-flow__node.selected {
+        /* After the focus rule, so a focused node keeps its ring. A highlighted node
+           takes the hover outline instead. */
+        .react-flow__node.selected:not(
+                :has(
+                    > .pluto-schematic__node--covered,
+                    > .pluto-schematic__node--highlighted
+                )
+            ) {
             border-radius: var(--pluto-border-radius);
             outline: 1px solid var(--pluto-primary-z-60);
             outline-offset: 2px;
         }
 
-        & .react-flow__node.draggable:hover {
-            .react-flow__handle::before {
-                border-color: var(--pluto-primary-z);
-                background: var(--pluto-text-color);
-            }
+        /* The group a person is inside after a double-click. */
+        .react-flow__node:has(> .pluto-schematic__node--focused):not(
+                :has(> .pluto-schematic__node--highlighted)
+            ) {
+            border-radius: var(--pluto-border-radius);
+            outline: 1px dashed var(--pluto-primary-z-60);
+            outline-offset: 2px;
+        }
 
-            .react-flow__handle:hover::before {
-                background: var(--pluto-primary-z);
+        /* A symbol or group whose layer is under the pointer. The selection and focus
+           rings leave the outline to it. */
+        .react-flow__node:has(> .pluto-schematic__node--highlighted) {
+            border-radius: var(--pluto-border-radius);
+            outline: 1px solid var(--pluto-primary-z);
+            outline-offset: 2px;
+        }
+
+        /* A lock makes a node or line act as the canvas: a press passes through it, so
+           a box selection can start on it. The ports of a node stay live, and a locked
+           group keeps its lock chip. */
+        .react-flow__node:not(.selectable),
+        .react-flow__node:not(.selectable) *,
+        .react-flow__edge:not(.selectable),
+        .react-flow__edge:not(.selectable) * {
+            pointer-events: none !important;
+        }
+
+        .react-flow__node:not(.selectable) .pluto-group-box__lock {
+            pointer-events: all !important;
+        }
+
+        /* A box around one item would cover its edit controls, so a press passes
+           through the box to the item. */
+        &:not(.pluto-schematic--multi) .react-flow__nodesselection-rect {
+            pointer-events: none;
+        }
+
+        /* With several items selected, no item shows its edit controls. A click keeps
+           one item, which shows them again. */
+        &.pluto-schematic--multi {
+            .pluto-diagram-edge-handle__background,
+            .pluto-diagram-edge-handle__dragger,
+            .pluto-diagram-edge__end,
+            .react-flow__node.selected .react-flow__resize-control,
+            .react-flow__node.selected .pluto-grid__rotate,
+            .react-flow__node.selected .pluto-group-box__lock {
+                display: none;
             }
         }
 
-        & .react-flow__container:has(.react-flow__connectionline) {
-            & .react-flow__handle::before {
+        & .react-flow__node.draggable:hover,
+        & .react-flow__node:not(.selectable):hover {
+            .react-flow__handle::after {
                 border-color: var(--pluto-primary-z);
                 background: var(--pluto-text-color);
             }
 
-            & .react-flow__handle:hover::before {
+            .react-flow__handle:hover::after {
+                background: var(--pluto-primary-z);
+            }
+
+            /* A press on a port that holds a pipe moves that pipe's end, so it looks
+               like the end grip of a selected pipe. */
+            .react-flow__handle.pluto-handle--occupied:hover::after {
+                background: var(--pluto-gray-l0);
+            }
+        }
+
+        & .react-flow__handle.pluto-handle--occupied {
+            cursor: move;
+        }
+
+        /* A port holds one pipe, so only free ports light up as targets. */
+        &.pluto-lines--connecting {
+            & .react-flow__handle:not(.pluto-handle--occupied)::after {
+                border-color: var(--pluto-primary-z);
+                background: var(--pluto-text-color);
+            }
+
+            & .react-flow__handle:not(.pluto-handle--occupied):hover::after {
                 background: var(--pluto-primary-z);
             }
         }

@@ -14,7 +14,7 @@
 #include "driver/task/task.h"
 
 namespace driver::modbus {
-/// @brief implements the driver::task::Factory to configure and operate modbus tasks.
+/// @brief implements the driver::task::Factory to configure and operate Modbus tasks.
 class Factory final : public task::Factory {
     /// @brief central device manager that connects and controls access to devices.
     const std::shared_ptr<device::Manager> devices;
@@ -28,13 +28,15 @@ public:
     std::pair<std::unique_ptr<task::Task>, bool> configure_task(
         const std::shared_ptr<task::Context> &ctx,
         const synnax::task::Task &task,
-        const std::string &cmd_key
+        const std::string &cmd_key,
+        x::breaker::Breaker &cancel
     ) override;
 
     std::vector<std::pair<synnax::task::Task, std::unique_ptr<task::Task>>>
     configure_initial_tasks(
         const std::shared_ptr<task::Context> &ctx,
-        const synnax::rack::Rack &rack
+        const synnax::rack::Rack &rack,
+        x::breaker::Breaker &cancel
     ) override;
 };
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/arc/analyzer"
 	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/analyzer/context"
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/diagnostics"
 	. "github.com/synnaxlabs/x/testutil"
 	"go.lsp.dev/protocol"
 )
@@ -81,7 +83,7 @@ var _ = Describe("Analyzer Integration", func() {
 				diagnostic := (*ctx.Diagnostics)[0]
 				Expect(
 					diagnostic.Message,
-				).To(Equal("name dog conflicts with existing function at line 2, col 4"))
+				).To(Equal("name conflict: name dog conflicts with existing function at line 2, col 4"))
 			},
 		)
 
@@ -881,6 +883,201 @@ var _ = Describe("Analyzer Integration", func() {
 			},
 		)
 
+		It("Should allow self-recursion in a for loop body", func(bCtx SpecContext) {
+			analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) i64 {
+					total i64 := 0
+					for i := range(n) {
+						total = total + a(n - 1)
+					}
+					return total
+				}
+			`, chResolver)
+		})
+
+		It(
+			"Should allow self-recursion in the right operand of and",
+			func(bCtx SpecContext) {
+				analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) bool {
+					x := n > 0 and a(n - 1)
+					return x
+				}
+			`, chResolver)
+			},
+		)
+
+		It("Should error on self-recursion in an if condition", func(bCtx SpecContext) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) i64 {
+					if a(n) > 0 {
+						return 1
+					}
+					return 0
+				}
+			`, chResolver)
+			Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+		})
+
+		It("Should error on self-recursion in a return value", func(bCtx SpecContext) {
+			ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) i64 {
+					return a(n - 1) + 1
+				}
+			`, chResolver)
+			Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+		})
+
+		It(
+			"Should error on self-recursion in the left operand of or",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) bool {
+					x := a(n) or n > 0
+					return x
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should error on self-recursion in a for loop clause",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) i64 {
+					total i64 := 0
+					for i := range(a(n)) {
+						total = total + i
+					}
+					return total
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should error on self-recursion at the start of a loop with no clause",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) {
+					for {
+						a(n)
+					}
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should allow self-recursion after a break in a loop with no clause",
+			func(bCtx SpecContext) {
+				analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) {
+					for {
+						if n > 0 {
+							break
+						}
+						a(n)
+					}
+				}
+			`, chResolver)
+			},
+		)
+
+		It(
+			"Should allow self-recursion after a loop that can return",
+			func(bCtx SpecContext) {
+				analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) i64 {
+					for i := range(n) {
+						if i > 2 {
+							return i
+						}
+					}
+					return a(n + 1)
+				}
+			`, chResolver)
+			},
+		)
+
+		It(
+			"Should allow self-recursion after a nested if that can return",
+			func(bCtx SpecContext) {
+				analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) i64 {
+					if n > 0 {
+						if n > 1 {
+							return 0
+						}
+					}
+					return a(n - 1)
+				}
+			`, chResolver)
+			},
+		)
+
+		It(
+			"Should error on self-recursion in the right operand of a series and",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(s series f64) f64 {
+					x := s > 0 and a(s) > 0
+					return 1.0
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should error on self-recursion in an else-if condition",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) i64 {
+					if n > 0 {
+						a(n)
+					} else if a(n) > 0 {
+						return 1
+					}
+					return 0
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should error on self-recursion in the right operand of a series or",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(s series f64) f64 {
+					x := s > 0 or a(s) > 0
+					return 1.0
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should allow self-recursion after a continue in a loop with no clause",
+			func(bCtx SpecContext) {
+				analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) {
+					for {
+						if n > 0 {
+							continue
+						}
+						a(n)
+					}
+				}
+			`, chResolver)
+			},
+		)
+
 		It("Should allow self-recursion in else-if block", func(bCtx SpecContext) {
 			analyzeAndExpectWithResolver(bCtx, `
 				func a() {
@@ -1646,6 +1843,64 @@ var _ = Describe("Declaration order", func() {
 	})
 })
 
+var _ = DescribeTable("Name conflicts with an earlier nested declaration",
+	func(bCtx SpecContext, source, expected string) {
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, source, nil)
+		Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring(expected))
+	},
+	Entry("a top-level variable after a function variable", `
+		func scale(v f64) f64 {
+			limit := 1.0
+			return v * limit
+		}
+		limit := 5.0
+	`, "name limit conflicts with existing variable"),
+	Entry("a top-level variable after a function parameter", `
+		func scale(limit f64) f64 {
+			return limit * 2.0
+		}
+		limit := 5.0
+	`, "name limit conflicts with existing variable"),
+)
+
+var _ = It("Should report each declaration that shadows an outer variable",
+	func(bCtx SpecContext) {
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, `foo := 1.0
+sequence main {
+    limit := 1.0
+    foo := 2.0
+}
+stage other {
+    limit := 1.0
+    foo := 2.0
+}
+func f() {
+    limit := 1.0
+    foo := 2.0
+}
+limit := 5.0
+`, nil)
+		lines := lo.Map(*ctx.Diagnostics, func(d diagnostics.Diagnostic, _ int) int {
+			return int(d.Range.Start.Line) + 1
+		})
+		Expect(lines).To(ConsistOf(3, 4, 7, 8, 11, 12))
+	},
+)
+
+var _ = It("Should accept a function variable after a nested block variable",
+	func(bCtx SpecContext) {
+		analyzeAndExpect(bCtx, `
+			func scale(v f64) f64 {
+				if v > 0 {
+					limit := 1.0
+				}
+				limit := 5.0
+				return v * limit
+			}
+		`)
+	},
+)
+
 var _ = Describe("Channel reads through later declarations", func() {
 	rawResolver := []symbol.Symbol{
 		{Name: "raw", Kind: symbol.KindChannel, Type: types.Chan(types.F64()), ID: 10},
@@ -1660,6 +1915,20 @@ var _ = Describe("Channel reads through later declarations", func() {
 			    return raw * 2.0
 			}`, rawResolver)
 			Expect(MustSucceed(ctx.Scope.Resolve(ctx, "x")).IsReactive()).To(BeTrue())
+		},
+	)
+
+	It(
+		"Should let a func read a local that a later callee makes reactive",
+		func(bCtx SpecContext) {
+			analyzeAndExpectWithResolver(bCtx, `
+			x := rd() + 1.0
+			func f() f64 {
+			    return x
+			}
+			func rd() f64 {
+			    return raw * 2.0
+			}`, rawResolver)
 		},
 	)
 
@@ -1684,3 +1953,25 @@ var _ = Describe("Channel reads through later declarations", func() {
 		)
 	})
 })
+
+var _ = DescribeTable("Reads of a top-level variable that is not a constant",
+	func(bCtx SpecContext, source, message string) {
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, source, nil)
+		Expect(*ctx.Diagnostics).To(HaveLen(1), ctx.Diagnostics.String())
+		Expect(ctx.Diagnostics.String()).To(ContainSubstring(message))
+	},
+	Entry(
+		"a computed initializer",
+		"k := 1 + 2\nfunc f() i64 {\n    return k\n}",
+		"3:11 error [E2006]: not a constant: cannot read 'k': its initializer is not a compile-time "+
+			"constant",
+	),
+	Entry("an initializer with an undefined name",
+		"k := undefined_name\nfunc f() i64 {\n    return k\n}",
+		"1:5 error [E4004]: undefined symbol: undefined_name",
+	),
+	Entry("an initializer that overflows its type",
+		"k i8 := 300\nfunc f() i64 {\n    return i64(k)\n}",
+		"1:8 error [E2007]: constant overflow: 300 overflows i8",
+	),
+)

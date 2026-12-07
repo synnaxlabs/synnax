@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/freighter"
 	fgrpc "github.com/synnaxlabs/freighter/grpc"
 	. "github.com/synnaxlabs/freighter/grpc/testutil"
-	v1 "github.com/synnaxlabs/freighter/grpc/v1"
 	"github.com/synnaxlabs/freighter/recovery"
 	"github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/x/address"
@@ -41,15 +40,7 @@ var _ = Describe("Recovery (wire)", Ordered, Serial, func() {
 		ShouldNotLeakGoroutines()
 		ins := alamos.Instrumentation{}
 		addr = StartServer(func(reg grpc.ServiceRegistrar, pool *fgrpc.Pool) {
-			uServer := &fgrpc.UnaryServer[
-				testutil.Request, *v1.Request,
-				testutil.Response, *v1.Response,
-			]{
-				RequestTranslator:  requestBackwardTranslator{},
-				ResponseTranslator: responseForwardTranslator{},
-				ServiceDesc:        &v1.TestUnaryService_ServiceDesc,
-				Internal:           true,
-			}
+			uServer := newUnaryServer()
 			uServer.BindHandler(
 				func(_ context.Context, req testutil.Request) (testutil.Response, error) {
 					if req.ID == panicID {
@@ -60,12 +51,7 @@ var _ = Describe("Recovery (wire)", Ordered, Serial, func() {
 			)
 			uServer.BindTo(reg)
 
-			sServer := &streamServer{
-				RequestTranslator:  requestBackwardTranslator{},
-				ResponseTranslator: responseForwardTranslator{},
-				ServiceDesc:        &v1.TestStreamService_ServiceDesc,
-				Internal:           true,
-			}
+			sServer := newStreamServer()
 			sServer.BindHandler(func(
 				_ context.Context,
 				server freighter.ServerStream[testutil.Request, testutil.Response],
@@ -83,37 +69,8 @@ var _ = Describe("Recovery (wire)", Ordered, Serial, func() {
 			})
 			sServer.BindTo(reg)
 
-			unaryClient = &fgrpc.UnaryClient[
-				testutil.Request, *v1.Request,
-				testutil.Response, *v1.Response,
-			]{
-				RequestTranslator:  requestTranslator{},
-				ResponseTranslator: responseTranslator{},
-				Pool:               pool,
-				ServiceDesc:        &v1.TestUnaryService_ServiceDesc,
-				Exec: func(
-					ctx context.Context,
-					conn grpc.ClientConnInterface,
-					req *v1.Request,
-				) (*v1.Response, error) {
-					return v1.NewTestUnaryServiceClient(conn).Exec(ctx, req)
-				},
-			}
-			streamClient = &fgrpc.StreamClient[
-				testutil.Request, *v1.Request,
-				testutil.Response, *v1.Response,
-			]{
-				RequestTranslator:  requestTranslator{},
-				ResponseTranslator: responseTranslator{},
-				Pool:               pool,
-				ServiceDesc:        &v1.TestStreamService_ServiceDesc,
-				ClientFunc: func(
-					ctx context.Context,
-					conn grpc.ClientConnInterface,
-				) (fgrpc.GRPCClientStream[*v1.Request, *v1.Response], error) {
-					return v1.NewTestStreamServiceClient(conn).Exec(ctx)
-				},
-			}
+			unaryClient = newUnaryClient(pool)
+			streamClient = newStreamClient(pool)
 		},
 			grpc.ChainUnaryInterceptor(fgrpc.RecoveryUnaryServerInterceptor(ins)),
 			grpc.ChainStreamInterceptor(fgrpc.RecoveryStreamServerInterceptor(ins)),

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Locator } from "playwright";
+import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
 
@@ -51,7 +51,7 @@ export const configureScript =
     const driver = await fixtures.simulatedDriver({ devices: [SLAVE] });
     try {
       const { page } = session;
-      await capture.login(session);
+      await capture.logIn(session);
       await capture.clearPanel(session);
       await capture.openToolbar(session, "device");
       await capture.resizeToolbar(session, 400);

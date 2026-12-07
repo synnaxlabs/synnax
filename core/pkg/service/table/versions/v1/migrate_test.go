@@ -13,6 +13,7 @@ import (
 	"embed"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,10 +47,11 @@ func jsonMap(raw string) msgpack.EncodedJSON {
 	return m
 }
 
-// seedV1 stores a v1 wire-format table in a fresh gorp DB and returns the DB.
+// seedV1 stores a v1 wire-format table in a fresh Gorp DB and returns the DB.
 func seedV1(ctx SpecContext, seed *v0.Table) *gorp.DB {
 	GinkgoHelper()
 	db := DeferClose(gorp.Wrap(memkv.New()))
+	StartRun(db.Run)
 	MustSucceed(gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v0.Table]{DB: db}))
 	Expect(gorp.NewCreate[uuid.UUID, v0.Table]().Entry(seed).Exec(ctx, db)).
 		To(Succeed())
@@ -83,12 +85,13 @@ func assertMigrated(fixture string, got v1.Table) {
 	)
 	pretty = append(pretty, '\n')
 	stem := strings.TrimSuffix(fixture, ".json")
-	p := filepath.Join("testdata", stem+".migrated.json")
+	name := stem + ".migrated.json"
+	p := filepath.Join("testdata", name)
 	if os.Getenv("UPDATE_MIGRATED") == "1" {
 		Expect(os.WriteFile(p, pretty, 0o644)).To(Succeed())
 		return
 	}
-	expected := MustSucceed(os.ReadFile(p))
+	expected := MustSucceed(fs.ReadFile(os.DirFS("testdata"), name))
 	Expect(pretty).To(MatchJSON(expected),
 		"%s drifted from its canonical migrated form — review the diff and rerun with UPDATE_MIGRATED=1 if intentional", fixture)
 }

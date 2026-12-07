@@ -16,6 +16,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// Pointer is a JSON Pointer to a value within a JSON document. The empty pointer is the
+// whole document.
+type Pointer = string
+
 // Kind is the kind of value a payload field holds.
 type Kind string
 
@@ -72,6 +76,29 @@ const (
 func (t TimeFormat) IsValid() bool {
 	switch t {
 	case TimeFormatISO8601, TimeFormatUnixSec, TimeFormatUnixMs, TimeFormatUnixUs, TimeFormatUnixNs:
+		return true
+	default:
+		return false
+	}
+}
+
+// Format is the encoding of a whole payload.
+type Format string
+
+const (
+	// FormatJSON is one JSON value.
+	FormatJSON Format = "json"
+	// FormatText is UTF-8 text.
+	FormatText Format = "text"
+	// FormatBinary is raw bytes.
+	FormatBinary Format = "binary"
+)
+
+// IsValid reports whether f is one of the defined Format
+// values.
+func (f Format) IsValid() bool {
+	switch f {
+	case FormatJSON, FormatText, FormatBinary:
 		return true
 	default:
 		return false
@@ -201,11 +228,11 @@ type EnumEntry struct {
 type JSONType string
 
 const (
-	// JSONTypeNumber writes the value as a JSON number.
+	// JSONTypeNumber is a JSON number.
 	JSONTypeNumber JSONType = "number"
-	// JSONTypeString writes the value as a JSON string.
+	// JSONTypeString is a JSON string.
 	JSONTypeString JSONType = "string"
-	// JSONTypeBoolean writes the value as a JSON boolean.
+	// JSONTypeBoolean is a JSON boolean.
 	JSONTypeBoolean JSONType = "boolean"
 )
 

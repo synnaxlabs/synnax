@@ -1,0 +1,565 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/channel/v0"
+import "schemas/synnax/versions/color/v0"
+import "schemas/synnax/versions/enumeration/v0"
+import "schemas/synnax/versions/group/v1"
+import "schemas/synnax/versions/project/v3"
+import "schemas/synnax/versions/ranger/v1"
+import "schemas/synnax/versions/symbol/v5"
+import "schemas/x/versions/border/v0"
+import "schemas/x/versions/color/v2"
+import "schemas/x/versions/notation/v0"
+import "schemas/x/versions/spatial/v0"
+import "schemas/x/versions/telem/v0"
+import "schemas/x/versions/text/v0"
+
+Key = v0.Key
+
+Node struct extends v13.Node {
+    key     string {
+        @doc value """
+            is the key of the node, unique among the nodes and edges of the schematic.
+        """
+    }
+    z_index int16 = 0 {
+        @doc value """
+            is the level the node draws at. Nodes at 0 and above draw over the edges,
+            group boxes draw at -1, and nodes at -2 and below draw under the edges.
+            Higher values draw above lower values.
+        """
+    }
+    parent
+    locked  bool = false {
+        @doc value """
+            is true when the node stays in place. A locked group box also holds its
+            members in place.
+        """
+    }
+}
+
+Handle = v7.Handle
+
+Edge struct extends v13.Edge {
+    key     string {
+        @doc value """
+            is the key of the edge, unique among the nodes and edges of the schematic.
+        """
+    }
+    target
+    z_index int16 = 0 {
+        @doc value """
+            is the stacking rank of the edge among the other edges. Where two edges
+            cross, the edge of higher rank passes over. Between edges of equal rank, the
+            wider edge passes over, then the flatter one.
+        """
+    }
+}
+
+Segment = v9.Segment
+
+SegmentedEdgeConfig struct extends v13.SegmentedEdgeConfig {
+    stroke_color color.Ref?   {
+        @doc value "is the stroke color of the edge, a named color or a fixed color."
+    }
+    segments     Segment[]    {
+        @doc value """
+            is a path dragged before bends existed, as orthogonal runs from the source
+            handle to the target handle. It draws only when bends is empty.
+        """
+    }
+    stroke_width
+    bends        spatial.XY[] {
+        @doc value """
+            are the corners of a path a person drew, in order, in schematic space. The
+            legs from each handle to its nearest corner are routed. Empty means the edge
+            follows segments, or the router draws the whole edge when segments is empty
+            too.
+        """
+    }
+    label        EdgeLabel = {} {
+        @doc value "is the text written along the edge."
+    }
+}
+
+EdgeLabel struct {
+    text      string = "" {
+        @doc value "is the text of the label. Empty shows no label."
+    }
+    level     text.Level = text.LevelSmall {
+        @doc value "is the typography level, and so the size, of the label text."
+    }
+    positions EdgeLabelPosition[] = [] {
+        @doc value """
+            are the copies of the label that a person placed. Empty places one copy
+            automatically.
+        """
+    }
+
+    @doc value  "is the text written along an edge."
+    @go marshal
+}
+
+EdgeLabelPosition struct {
+    along float64 {
+        @doc value    """
+            is where the copy sits along the edge, from 0 at the source to 1 at the
+            target.
+        """
+        @validate max 1
+        @validate min 0
+    }
+    below bool = false {
+        @doc value """
+            is true when the copy sits below the edge as its text reads, which is the
+            right side of a vertical edge.
+        """
+    }
+
+    @doc value  "is where one copy of an edge's label sits."
+    @go marshal
+}
+
+EdgeConfig union on variant extends v13.EdgeConfig {
+    -secondary
+    connection SegmentedEdgeConfig {
+        @doc value """
+            is the configuration for connection edges, the thin plain lines that join an
+            instrument to the process it measures.
+        """
+    }
+    hose       SegmentedEdgeConfig {
+        @doc value """
+            is the configuration for hose edges, flexible lines that carry fluid.
+        """
+    }
+    capillary  SegmentedEdgeConfig {
+        @doc value """
+            is the configuration for capillary edges, the filled tubes that join a
+            remote seal or thermal bulb to its instrument.
+        """
+    }
+}
+
+FlexAlignment = v9.FlexAlignment
+
+ComponentSize = v9.ComponentSize
+
+ButtonMode = v9.ButtonMode
+
+LabelConfig = v13.LabelConfig
+
+LabeledConfig = v13.LabeledConfig
+
+ScaledConfig = v9.ScaledConfig
+
+StalenessConfig struct extends v13.StalenessConfig {
+    -staleness_color
+}
+
+NumericTelemConfig = v13.NumericTelemConfig
+
+ControlStateConfig = v9.ControlStateConfig
+
+ScaleIndicatorConfig struct extends v13.ScaleIndicatorConfig {
+    bounds      spatial.Endpoints = { lower = 0, upper = 100 } {
+        @doc value "is the numeric range the indicator maps onto its extent."
+    }
+    level_color color.Ref?        {
+        @doc value """
+            is the color of the filled portion, the caret, and the value readout border,
+            a named color or a fixed color.
+        """
+    }
+    axis_color  color.Ref?        {
+        @doc value """
+            is the color of the axis and its ticks, a named color or a fixed color.
+        """
+    }
+    text_color  color.Ref?        {
+        @doc value "is the color of the tick labels, a named color or a fixed color."
+    }
+}
+
+PageType = v9.PageType
+
+Page = v9.Page
+
+FormatConfig struct {
+    units     string?            {
+        @doc value "is the unit suffix shown after the value. Absent shows none."
+    }
+    precision uint8?             {
+        @doc value    """
+            is the number of decimal places shown, from 0 to 17. Absent shows 2.
+        """
+        @validate max 17
+    }
+    notation  notation.Notation? {
+        @doc value "is the notation of the value. Absent shows standard notation."
+    }
+
+    @doc value  "is how a node shows a number."
+    @go marshal
+}
+
+StateBinding struct extends FormatConfig {
+    key         string                {
+        @doc value "is the key of the state of the symbol that the binding sets."
+    }
+    source      Source?               {
+        @doc value "is where the state reads its value, or nowhere."
+    }
+    enumeration enumeration.Key?      {
+        @doc value "replaces the enumeration of the state."
+    }
+    match       symbol.Matcher?       {
+        @doc value "replaces the match of the state."
+    }
+    bounds      spatial.ClosedBounds? {
+        @doc value "replaces the bounds of a number state."
+    }
+    default     float64?              {
+        @doc value "replaces the default of the state."
+    }
+
+    @doc value  "is how one node reads one state of its symbol."
+    @go marshal
+}
+
+Source union on type {
+    channel {
+        key     channel.Key? {
+            @doc value "is the channel that the state reads."
+        }
+        command channel.Key? {
+            @doc value "is the channel that the commands of the state write to."
+        }
+
+        @doc value "reads a channel."
+    }
+    local {
+        value float64 {
+            @doc value "is the value that the state reads and its commands write."
+        }
+
+        @doc value "holds a value in the node."
+    }
+
+    @doc value  "is where a state reads its value."
+    @go marshal
+}
+
+CommandBinding struct {
+    key     string      {
+        @doc value "is the key of the command of the symbol."
+    }
+    channel channel.Key {
+        @doc value "is the channel that the command writes to."
+    }
+
+    @doc value  "is the channel of a command that has no state."
+    @go marshal
+}
+
+NodeConfig union on variant extends v13.NodeConfig {
+    -agitator
+    -angled_relief_valve
+    -angled_spring_loaded_relief_valve
+    -angled_valve
+    -ball_valve
+    -breather_valve
+    -burst_disc
+    -butterfly_valve_one
+    -butterfly_valve_two
+    -cap
+    -cavity_pump
+    -centrifugal_compressor
+    -check_valve
+    -check_valve_with_arrow
+    -compressor
+    -cross_beam_agitator
+    -cross_junction
+    -custom_actuator
+    -custom_static
+    -diaphragm_pump
+    -ejection_pump
+    -ejector_compressor
+    -electric_regulator
+    -electric_regulator_motorized
+    -filter
+    -flame_arrestor
+    -flame_arrestor_detonation
+    -flame_arrestor_explosion
+    -flame_arrestor_fire_res
+    -flame_arrestor_fire_res_detonation
+    -flat_blade_agitator
+    -flow_straightener
+    -flowmeter_coriolis
+    -flowmeter_electromagnetic
+    -flowmeter_float_sensor
+    -flowmeter_general
+    -flowmeter_nozzle
+    -flowmeter_orifice
+    -flowmeter_positive_displacement
+    -flowmeter_pulse
+    -flowmeter_ring_piston
+    -flowmeter_turbine
+    -flowmeter_variable_area
+    -flowmeter_venturi
+    -four_way_valve
+    -gate_valve
+    -heat_exchanger_general
+    -heat_exchanger_m
+    -heat_exchanger_straight_tube
+    -heater_element
+    -helical_agitator
+    -iso_burst_disc
+    -iso_cap
+    -iso_check_valve
+    -iso_filter
+    -light
+    -liquid_ring_compressor
+    -manual_valve
+    -needle_valve
+    -nozzle
+    -orifice
+    -orifice_plate
+    -paddle_agitator
+    -piston_pump
+    -propeller_agitator
+    -pump
+    -regulator
+    -regulator_manual
+    -relief_valve
+    -roller_vane_compressor
+    -rotary_mixer
+    -screw_pump
+    -solenoid_valve
+    -spring_loaded_relief_valve
+    -static_mixer
+    -strainer
+    -strainer_cone
+    -switch
+    -t_junction
+    -three_way_ball_valve
+    -three_way_valve
+    -thruster
+    -turbo_compressor
+    -vacuum_pump
+    -valve
+    -vent
+    symbol extends LabeledConfig, ScaledConfig, StalenessConfig {
+        spec            symbol.Ref          {
+            @doc value "is the symbol that the node draws."
+        }
+        color           color.Ref?          {
+            @doc value "is the color that node paint reads."
+        }
+        disabled        bool = false {
+            @doc value "is true when the node takes no clicks."
+        }
+        motion_disabled bool = false {
+            @doc value "is true when the node draws no motion."
+        }
+        on_click_delay  telem.TimeSpan = 0s {
+            @doc value    "is the debounce delay applied to clicks."
+            @validate max 2147483647ms
+            @validate min 0s
+        }
+        states          StateBinding[] = [] {
+            @doc value "are how the node reads the states of its symbol."
+        }
+        commands        CommandBinding[] = [] {
+            @doc value "are the channels of the commands that have no state."
+        }
+        control         ControlStateConfig? {
+            @doc value "is the control state display configuration."
+        }
+        mirrored        bool = false {
+            @doc value """
+                is true when the symbol draws flipped across its vertical axis, before
+                its orientation turns it.
+            """
+        }
+
+        @doc value "is the configuration for a node that draws a symbol."
+    }
+    group_box {
+        -locked
+        name string = "" {
+            @doc value "is the name of the group. Empty shows the default name."
+        }
+    }
+    box {
+        stroke_color color.Ref? {
+            @doc value "is the border color of the box, a named color or a fixed color."
+        }
+        fill_color   color.Ref? {
+            @doc value "is the fill color of the box, a named color or a fixed color."
+        }
+    }
+    button {
+        fill_color color.Ref? {
+            @doc value """
+                is the fill color of the button, which its border follows, a named color
+                or a fixed color.
+            """
+        }
+    }
+    circle {
+        stroke_color color.Ref? {
+            @doc value """
+                is the border color of the circle, a named color or a fixed color.
+            """
+        }
+        fill_color   color.Ref? {
+            @doc value """
+                is the fill color of the circle, a named color or a fixed color.
+            """
+        }
+    }
+    gauge {
+        stroke_color color.Ref?        {
+            @doc value "is the color of the gauge arc, a named color or a fixed color."
+        }
+        bounds       spatial.Endpoints = { lower = 0, upper = 100 } {
+            @doc value "is the numeric range displayed by the gauge."
+        }
+    }
+    line {
+        stroke_color color.Ref? {
+            @doc value """
+                is the stroke color of the line, a named color or a fixed color.
+            """
+        }
+    }
+    off_page_reference {
+        fill_color color.Ref? {
+            @doc value """
+                is the fill color of a linked reference, a named color or a fixed color.
+                An unlinked reference draws its outline in this color.
+            """
+        }
+    }
+    polygon {
+        stroke_color color.Ref? {
+            @doc value """
+                is the border color of the polygon, a named color or a fixed color.
+            """
+        }
+        fill_color   color.Ref? {
+            @doc value """
+                is the fill color of the polygon, a named color or a fixed color.
+            """
+        }
+    }
+    input {
+        fill_color color.Ref? {
+            @doc value """
+                is the fill color of the Set button, which the input border follows, a
+                named color or a fixed color.
+            """
+        }
+    }
+    select {
+        -options
+        fill_color  color.Ref?       {
+            @doc value """
+                is the fill color of the Set button, which the select border follows, a
+                named color or a fixed color.
+            """
+        }
+        enumeration enumeration.Key? {
+            @doc value "is the enumeration whose entries the select offers."
+        }
+    }
+    setpoint {
+        fill_color color.Ref? {
+            @doc value """
+                is the fill color of the Set button, which the setpoint border follows,
+                a named color or a fixed color.
+            """
+        }
+    }
+    state_indicator {
+        -options
+        stroke_color color.Ref?       {
+            @doc value """
+                is the border color of the indicator, a named color or a fixed color.
+            """
+        }
+        enumeration  enumeration.Key? {
+            @doc value "is the enumeration whose entries the indicator shows."
+        }
+    }
+    string_display {
+        stroke_color color.Ref? {
+            @doc value """
+                is the border color of the display, a named color or a fixed color.
+            """
+        }
+        text_color   color.Ref? {
+            @doc value """
+                is the color of the displayed text, a named color or a fixed color.
+            """
+        }
+    }
+    text_box {
+        text_color color.Ref? {
+            @doc value "is the text color, a named color or a fixed color."
+        }
+    }
+    value {
+        stroke_color color.Ref? {
+            @doc value """
+                is the color of the value's border and units divider, a named color or a
+                fixed color.
+            """
+        }
+        text_color   color.Ref? {
+            @doc value """
+                is the color of the displayed value, a named color or a fixed color.
+            """
+        }
+        fill_color   color.Ref? {
+            @doc value """
+                is the fill behind the value where no redline band paints, a named color
+                or a fixed color. When absent the value paints no fill.
+            """
+        }
+    }
+    tank {
+        stroke_color color.Ref? {
+            @doc value """
+                is the color of the tank's wall, a named color or a fixed color.
+            """
+        }
+        fill_color   color.Ref? {
+            @doc value """
+                is the fill color of the tank body, a named color or a fixed color.
+            """
+        }
+    }
+    cylinder {
+        stroke_color color.Ref? {
+            @doc value """
+                is the border color of the cylinder, a named color or a fixed color.
+            """
+        }
+        fill_color   color.Ref? {
+            @doc value """
+                is the fill color of the cylinder, a named color or a fixed color.
+            """
+        }
+    }
+}
+
+Schematic struct extends v13.Schematic {}

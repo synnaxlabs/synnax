@@ -56,13 +56,9 @@ std::pair<Rack, x::errors::Error> Client::retrieve(
     x::filter::One,
     const RetrieveOptions &options
 ) const {
-    if (options.limit.has_value() || options.after.has_value())
-        return {Rack{}, errors::paged_one_error()};
-    auto [racks, err] = this->retrieve(where, options);
-    if (err) return {Rack{}, err};
-    if (const auto one_err = errors::check_one("rack", where.to_json(), racks.size()))
-        return {Rack{}, one_err};
-    return {std::move(racks[0]), x::errors::NIL};
+    return errors::retrieve_one("rack", where, options, [&] {
+        return this->retrieve(where, options);
+    });
 }
 
 x::errors::Error Client::create(Rack &rack) const {

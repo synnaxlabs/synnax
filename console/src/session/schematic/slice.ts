@@ -8,16 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import { type schematic } from "@synnaxlabs/client";
-import { type Drift } from "@synnaxlabs/drift";
+import { schematic } from "@synnaxlabs/client";
+import type { Drift } from "@synnaxlabs/drift";
 import {
   type Control,
   control,
-  type Diagram,
+  Diagram,
   Properties,
   Viewport,
 } from "@synnaxlabs/pluto";
-import { color, control as xcontrol, sticky, xy } from "@synnaxlabs/x";
+import { color, control as xcontrol, narrow, sticky, xy } from "@synnaxlabs/x";
 import z from "zod";
 
 import { Window } from "@/session/window";
@@ -58,6 +58,12 @@ const controlStateZ = z.object({
   status: control.statusZ.default("released"),
 });
 
+const layersStateZ = z.object({
+  hidden: z.boolean().default(false),
+  width: z.number().default(240),
+});
+export interface LayersState extends z.infer<typeof layersStateZ> {}
+
 const stateZ = z.object({
   control: controlStateZ.prefault({}),
   selected: z.array(z.string()).default([]),
@@ -67,6 +73,8 @@ const stateZ = z.object({
   fitViewOnResize: z.boolean().default(false),
   tooltipsDisabled: z.boolean().default(false),
   viewport: viewportZ.prefault({}),
+  snap: Diagram.snap.stateZ.prefault({}),
+  layers: layersStateZ.prefault({}),
 });
 export interface State extends z.infer<typeof stateZ> {}
 export interface NewState extends z.input<typeof stateZ> {}
@@ -75,11 +83,54 @@ export const ZERO_STATE = stateZ.parse({});
 
 const windowStateZ = z.record(z.string(), stateZ).default({});
 
-export const sliceStateZ = z.object({
-  version: z.literal(0).default(0),
-  /** A window is a viewport, so each holds its own view of every document. */
-  windows: z.record(z.string(), windowStateZ).default({}),
-});
+// liftV0Alpha converts a version 0 legend color alpha, stored on the 0-1 scale, to a
+// byte. A non-zero alpha stays non-zero, as the Core's color migration does.
+const liftV0Alpha = (a: number): number =>
+  a > 0 ? Math.max(1, Math.round(Math.min(a, 1) * 255)) : 0;
+
+// migrateV0 lifts a version 0 slice to version 1, which stores each legend color alpha
+// as a 0-255 byte. Any other value passes through for the schema to judge.
+const migrateV0 = (raw: unknown): unknown => {
+  if (!narrow.isObject(raw) || (raw.version ?? 0) !== 0) return raw;
+  if (!narrow.isObject(raw.windows)) return { ...raw, version: 1 };
+  const windows = Object.fromEntries(
+    Object.entries(raw.windows).map(([windowKey, docs]) => {
+      if (!narrow.isObject(docs)) return [windowKey, docs];
+      return [
+        windowKey,
+        Object.fromEntries(
+          Object.entries(docs).map(([docKey, doc]) => {
+            if (!narrow.isObject(doc) || !narrow.isObject(doc.legend))
+              return [docKey, doc];
+            const colors = doc.legend.colors;
+            if (!narrow.isObject(colors)) return [docKey, doc];
+            const lifted = Object.fromEntries(
+              Object.entries(colors).map(([k, c]) => [
+                k,
+                Array.isArray(c) && c.length === 4 && typeof c[3] === "number"
+                  ? [c[0], c[1], c[2], liftV0Alpha(c[3])]
+                  : c,
+              ]),
+            );
+            return [docKey, { ...doc, legend: { ...doc.legend, colors: lifted } }];
+          }),
+        ),
+      ];
+    }),
+  );
+  return { ...raw, version: 1, windows };
+};
+
+export const sliceStateZ = z.preprocess(
+  migrateV0,
+  z.object({
+    version: z.literal(1).default(1),
+    /** A window is a viewport, so each holds its own view of every document. */
+    windows: z.record(z.string(), windowStateZ).default({}),
+    /** The config of the element whose properties were copied last, for a paste. */
+    copied: schematic.elementConfigZ.nullable().default(null),
+  }),
+);
 
 export interface SliceState extends z.infer<typeof sliceStateZ> {}
 
@@ -99,6 +150,9 @@ export interface CreatePayload extends KeyedPayload, NewState {}
 
 export interface SetSelectedPayload extends KeyedPayload {
   selected: string[];
+  /** Whether the selection is a symbol that a click in the symbol list placed. The
+   * toolbar keeps its tab, so the list stays open for the next click. */
+  placed?: boolean;
 }
 
 export interface SetControlStatusPayload extends KeyedPayload {
@@ -149,6 +203,14 @@ export interface SetTooltipsDisabledPayload extends KeyedPayload {
   tooltipsDisabled: boolean;
 }
 
+export interface SetSnapPayload extends KeyedPayload {
+  snap: Diagram.snap.State;
+}
+
+export interface SetLayersPayload extends KeyedPayload {
+  layers: LayersState;
+}
+
 export interface SetViewportPayload extends KeyedPayload {
   viewport: Diagram.Viewport;
 }
@@ -159,6 +221,10 @@ export interface SetViewportModePayload extends KeyedPayload {
 
 export interface RemovePayload {
   keys: string[];
+}
+
+export interface CopyPropertiesPayload {
+  config: schematic.ElementConfig;
 }
 
 const withSelectedState = Window.createWithDocumentHandler(stateZ);
@@ -180,6 +246,7 @@ export const { actions, reducer } = createSlice({
       (state, { payload }) => {
         state.selected = payload.selected;
         state.toolbar.changing = false;
+        if (payload.placed === true) return;
         state.toolbar.selectedTab =
           payload.selected.length > 0 ? "properties" : "symbols";
       },
@@ -251,6 +318,16 @@ export const { actions, reducer } = createSlice({
         state.tooltipsDisabled = tooltipsDisabled;
       },
     ),
+    setSnap: withSelectedState<SetSnapPayload, SliceState>(
+      (state, { payload: { snap } }) => {
+        state.snap = snap;
+      },
+    ),
+    setLayers: withSelectedState<SetLayersPayload, SliceState>(
+      (state, { payload: { layers } }) => {
+        state.layers = layers;
+      },
+    ),
     setViewport: withSelectedState<SetViewportPayload, SliceState>(
       (state, { payload: { viewport } }) => {
         state.viewport = { ...state.viewport, ...viewport };
@@ -263,6 +340,9 @@ export const { actions, reducer } = createSlice({
     ),
     remove: (state, { payload }: PayloadAction<RemovePayload>) => {
       Window.removeDocuments(state, payload.keys);
+    },
+    copyProperties: (state, { payload }: PayloadAction<CopyPropertiesPayload>) => {
+      state.copied = payload.config;
     },
   },
   extraReducers: Window.handleRemoved,
@@ -283,9 +363,12 @@ export const {
   setEditable,
   setFitViewOnResize,
   setTooltipsDisabled,
+  setSnap,
+  setLayers,
   setViewport,
   setViewportMode,
   remove,
+  copyProperties,
 } = actions;
 
 export type Action = ReturnType<(typeof actions)[keyof typeof actions]>;
@@ -296,8 +379,10 @@ const purgeState = (state: State): State => {
   return state;
 };
 
+// Copied properties wait for a paste in this session only.
 const purgeSliceState = <S extends StoreState>(state: S): S => {
   Window.purgeDocuments(state[SLICE_NAME], purgeState);
+  state[SLICE_NAME].copied = null;
   return state;
 };
 
@@ -319,6 +404,8 @@ export const MIDDLEWARE = [
     setEditable,
     setFitViewOnResize,
     setTooltipsDisabled,
+    setSnap,
+    setLayers,
     setViewport,
     setViewportMode,
   ]),

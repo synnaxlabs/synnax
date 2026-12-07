@@ -22,6 +22,13 @@ SUMMARY_END = "<!-- /sedosaur_comment -->"
 OUTSIDE = "<!-- sedosaur_outside_diff -->"
 LISTING_START = "<!-- sedosaur_findings "
 LISTING_END = " -->"
+RULES = "<!-- sedosaur_rules:2 -->"
+"""Marks a check run whose review counts every finding against the score."""
+# Comments on pull requests reviewed before every finding blocked mark some titles
+# " (follow-up)".
+_OUTSIDE_ITEM = re.compile(
+    r"(?m)^- .*?\*\*(.+?)\*\*(?: \(follow-up\))? \[`(.+):\d+`\]\("
+)
 VOTE = "<sub>React 👍 if this is a real problem or 👎 if it is noise.</sub>"
 SUBJECT_CHARS = 48
 
@@ -67,12 +74,15 @@ def title(body: str) -> str | None:
     return m[1] if m else None
 
 
-def comment(f: Finding, *, blob: str) -> str:
-    """Renders a finding as an inline review comment.
+def comment(f: Finding, *, blob: str, located: bool = False) -> str:
+    """Renders a finding as a review comment.
 
     :param blob: The URL that a repository path appends to, at the reviewed commit.
+    :param located: The comment links the finding's line, for a thread on a whole file.
     """
     parts = [heading(f), f.body]
+    if located:
+        parts.insert(1, link(blob, f.path, f.line))
     if f.suggestion is not None:
         parts.append(fence(f.suggestion, "suggestion"))
     if f.rule is not None:
@@ -82,16 +92,27 @@ def comment(f: Finding, *, blob: str) -> str:
 
 
 def outside(findings: list[Finding], *, blob: str) -> str:
-    """Renders the comment that lists findings on lines outside the diff."""
+    """Renders the comment that lists findings on files outside the diff."""
     lines = [OUTSIDE, "", "<h3>Comments Outside Diff</h3>", ""]
     if not findings:
         return "\n".join([*lines, "No findings outside the diff remain."]) + "\n"
-    lines += ["These findings could not be posted inline.", ""]
+    lines += [
+        "These findings could not be posted inline. To dismiss one, someone with write "
+        "access runs `gh workflow run dismiss.sedosaur.yaml -f pr=<number> "
+        "-f finding='<title>' -f reason='<why>'`.",
+        "",
+    ]
     for f in findings:
         where = link(blob, f.path, f.line)
         body = f.body.replace("\n", "\n  ")
         lines += [f"- {heading(f)} {where}", "", f"  {body}", ""]
     return "\n".join(lines)
+
+
+def outside_listed(body: str) -> set[tuple[str, str]]:
+    """Returns the path and title of each finding in a comment that `outside`
+    rendered."""
+    return {(m[2], m[1]) for m in _OUTSIDE_ITEM.finditer(body)}
 
 
 def subject(message: str) -> str:
@@ -104,7 +125,7 @@ def subject(message: str) -> str:
 
 def reviews(body: str) -> int:
     """Returns how many reviews the summary in a pull request body counts."""
-    m = re.search(rf"{re.escape(SUMMARY_START)}.*?Reviews \((\d+)\)", body, re.S)
+    m = re.search(rf"{re.escape(SUMMARY_START)}.*?Reviews \((\d+)\)", body, re.DOTALL)
     return int(m[1]) if m else 0
 
 
@@ -162,14 +183,15 @@ def splice(body: str, block: str) -> str:
 
 
 def check(review: Review) -> dict[str, str]:
-    """Renders the output of the review's check run. Its text lists the findings, so
-    a dismissal can tell when none is left."""
+    """Renders the output of the review's check run. Its text carries RULES and lists
+    the findings so a dismissal can tell when none is left.
+    """
     counts = Counter(f.severity for f in review.findings)
-    found = ", ".join(f"{counts[s]} {s}" for s in SEVERITIES if counts[s])
+    found = [f"{counts[s]} {s}" for s in SEVERITIES if counts[s]]
     return {
         "title": scored(review.score),
-        "summary": f"{review.verdict}\n\nFindings: {found or 'none'}.",
-        "text": listing(review.findings),
+        "summary": f"{review.verdict}\n\nFindings: {', '.join(found) or 'none'}.",
+        "text": f"{RULES}\n{listing(review.findings)}",
     }
 
 

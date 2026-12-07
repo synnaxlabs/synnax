@@ -13,7 +13,7 @@ const mocks = vi.hoisted((): { engine: "web" | "tauri" } => ({
   engine: "web",
 }));
 
-vi.mock("@/session/runtime/runtime", async (importOriginal) => {
+vi.mock("@/session/runtime", async (importOriginal) => {
   const { mockRuntimeEngine } = await import("@/testutil/runtime");
   return await mockRuntimeEngine(importOriginal, mocks);
 });
@@ -33,7 +33,6 @@ import {
   fakeSaveFileHandle,
   installSaveFilePicker,
   MOCK_OBJECT_URL,
-  removeSaveFilePicker,
   renderHookWithConsole,
 } from "@/testutil";
 
@@ -67,7 +66,6 @@ describe("Runtime.useDownload", () => {
     saveMock.mockReset();
     writeFileMock.mockReset();
     writeFileMock.mockResolvedValue(undefined);
-    removeSaveFilePicker();
     downloads = captureBrowserDownloads();
   });
   afterEach(() => {
@@ -217,7 +215,7 @@ describe("Runtime.useDownload", () => {
       );
     });
 
-    it("should title the dialog with the raw name and sanitize the file name", async () => {
+    it("should title the dialog with the raw name and sanitize the filename", async () => {
       const { result } = await renderDownload();
       mocks.engine = "tauri";
       saveMock.mockResolvedValue("/home/user/new_ group_.zip");

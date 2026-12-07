@@ -33,7 +33,7 @@ func checkImportOrder(ctx acontext.Context[parser.IProgramContext]) {
 			continue
 		}
 		if sawNonImport {
-			ctx.Diagnostics.Add(diagnostics.Errorf(
+			ctx.Diagnostics.Add(codes.ImportOrder.Atf(
 				stmt,
 				"import statements must appear before any other top-level declarations",
 			))
@@ -52,6 +52,7 @@ func checkImportOrder(ctx acontext.Context[parser.IProgramContext]) {
 func collectImports(ctx acontext.Context[parser.IProgramContext]) {
 	root := ctx.Scope.Root()
 	ambient := ambientOf(root)
+	paths := make(map[string]string)
 	for _, entry := range parser.Imports(ctx.AST) {
 		module, err := lookupModule(ctx, root, ambient, entry.Path)
 		if err != nil {
@@ -64,12 +65,21 @@ func collectImports(ctx acontext.Context[parser.IProgramContext]) {
 			Target: module,
 		}
 		if _, err := root.Add(ctx, alias); err != nil {
-			ctx.Diagnostics.Add(diagnostics.Errorf(
+			d := codes.DuplicateImport.Atf(
 				entry.AST,
 				"duplicate import: %q is already imported",
 				entry.Alias,
-			))
+			)
+			// An alias taken by a different module needs a new name instead.
+			if paths[entry.Alias] == entry.Path {
+				d = d.WithEdits(
+					"Remove duplicate import", formatter.RemoveImport(entry.AST),
+				)
+			}
+			ctx.Diagnostics.Add(d)
+			continue
 		}
+		paths[entry.Alias] = entry.Path
 	}
 }
 
@@ -84,7 +94,7 @@ func reportUnusedImports(ctx acontext.Context[parser.IProgramContext]) {
 		if child.Used || child.Target == nil {
 			continue
 		}
-		d := codes.UnusedImport.At(child.AST, child.Name)
+		d := codes.UnusedImport.Atf(child.AST, "%q", child.Name)
 		if item, ok := child.AST.(parser.IImportItemContext); ok {
 			d = d.WithEdits("Remove unused import", formatter.RemoveImport(item))
 		}
@@ -116,7 +126,10 @@ func lookupModule(
 	}
 	module, err := root.ResolveModule(ctx, path)
 	if errors.Is(err, symbol.ErrModuleNotFound) {
-		return nil, errors.Newf("unknown module %q", path)
+		return nil, codes.ImportFailed.Errorf("unknown module %q", path)
 	}
-	return module, err
+	if err != nil {
+		return nil, codes.ImportFailed.Mark(err)
+	}
+	return module, nil
 }

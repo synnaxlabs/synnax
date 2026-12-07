@@ -11,8 +11,10 @@ package channels
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/unsafe"
 )
@@ -20,8 +22,10 @@ import (
 // Digest provides metadata about a channel for state initialization.
 type Digest struct {
 	DataType telem.DataType
-	Key      uint32
-	Index    uint32
+	// Name is the name of the channel, which errors name it by.
+	Name  string
+	Key   uint32
+	Index uint32
 }
 
 // ProgramState manages channel I/O buffers and index mapping.
@@ -35,10 +39,16 @@ type ProgramState struct {
 	positions       map[uint32][]position
 	activeWriteKeys []uint32
 	indexes         map[uint32]uint32
+	// names holds the name of each channel that a digest names.
+	names map[uint32]string
+	// dataTypes holds the data type of each channel that a digest names.
+	dataTypes map[uint32]telem.DataType
 	// lastStamps holds the last timestamp flushed to each index.
 	lastStamps map[uint32]telem.TimeStamp
 	// writers counts the channels that wrote to each index this cycle. Flush reuses it.
 	writers map[uint32]int
+	// writeErr is the first body write error since the last TakeWriteError.
+	writeErr error
 }
 
 // NewProgramState creates a new ProgramState from channel digests.
@@ -49,11 +59,14 @@ func NewProgramState(digests []Digest) *ProgramState {
 		unstamped:  make(map[uint32]telem.Series),
 		positions:  make(map[uint32][]position),
 		indexes:    make(map[uint32]uint32),
+		names:      make(map[uint32]string),
+		dataTypes:  make(map[uint32]telem.DataType),
 		lastStamps: make(map[uint32]telem.TimeStamp),
 		writers:    make(map[uint32]int),
 	}
 	for _, d := range digests {
-		ps.indexes[d.Key] = d.Index
+		ps.indexes[d.Key], ps.names[d.Key] = d.Index, d.Name
+		ps.dataTypes[d.Key] = d.DataType
 	}
 	return ps
 }
@@ -203,7 +216,7 @@ func (ps *ProgramState) appendBody(data telem.Series, key uint32) telem.Series {
 	if len(body.Data) == 0 {
 		return data
 	}
-	if data.DataType == telem.UnknownT {
+	if len(data.Data) == 0 {
 		data.DataType = body.DataType
 		data.Alignment = body.Alignment
 		data.TimeRange = body.TimeRange
@@ -327,9 +340,26 @@ func (ps *ProgramState) ReadValue(key uint32) (telem.Series, bool) {
 	return ms.Series[len(ms.Series)-1], ok
 }
 
-// writeValue writes a single value to a channel (for WASM runtime bindings).
+// writeValue buffers a value that a function body writes to key, converted to the data
+// type of the channel. It drops a value that does not convert, and TakeWriteError
+// returns the error of the first one.
 func (ps *ProgramState) writeValue(key uint32, value telem.Series) {
+	value, err := ps.convert(key, value)
+	if err != nil {
+		if ps.writeErr == nil {
+			ps.writeErr = err
+		}
+		return
+	}
 	ps.appendWriteSeries(ps.bodyWrites(key), key, value)
+}
+
+// TakeWriteError returns and clears the error of the first function body write that
+// did not convert to its channel's data type. It returns nil if every write converted.
+func (ps *ProgramState) TakeWriteError() error {
+	err := ps.writeErr
+	ps.writeErr = nil
+	return err
 }
 
 // bodyWrites returns the buffer that body writes to key go into. Writes to an indexed
@@ -355,14 +385,9 @@ func appendFixedWriteSample[T telem.FixedSample](
 ) {
 	dt := telem.InferDataType[T]()
 	buf := ps.bodyWrites(key)
-	acc, exists := buf[key]
+	acc := buf[key]
 	if len(acc.Data) == 0 {
 		ps.activate(key)
-	}
-	if !exists {
-		acc = telem.Series{DataType: dt}
-	}
-	if acc.DataType == telem.UnknownT {
 		acc.DataType = dt
 	}
 	if acc.DataType != dt && len(acc.Data) > 0 {
@@ -396,7 +421,13 @@ func (ps *ProgramState) readSeries(
 	return data, time, len(time.Series) > 0 && len(data.Series) > 0
 }
 
-func (ps *ProgramState) writeChannel(key uint32, data, time telem.Series) {
+// writeChannel buffers data and time for key, with data converted to the data type of
+// the channel. It fails, and buffers nothing, when data does not convert.
+func (ps *ProgramState) writeChannel(key uint32, data, time telem.Series) error {
+	data, err := ps.convert(key, data)
+	if err != nil {
+		return err
+	}
 	idx := ps.indexes[key]
 	if idx != 0 {
 		ps.markPosition(key, idx)
@@ -405,6 +436,24 @@ func (ps *ProgramState) writeChannel(key uint32, data, time telem.Series) {
 	if idx != 0 {
 		ps.appendWriteSeries(ps.writes, idx, time)
 	}
+	return nil
+}
+
+// convert returns data in the data type of the channel of key.
+func (ps *ProgramState) convert(key uint32, data telem.Series) (telem.Series, error) {
+	converted, err := telem.Convert(data, ps.dataTypes[key])
+	if err != nil {
+		return telem.Series{}, errors.Wrapf(err, "write to %s", ps.channelText(key))
+	}
+	return converted, nil
+}
+
+// channelText returns the channel of key as errors name it.
+func (ps *ProgramState) channelText(key uint32) string {
+	if name := ps.names[key]; name != "" {
+		return fmt.Sprintf("channel %s (%d)", name, key)
+	}
+	return fmt.Sprintf("channel %d", key)
 }
 
 // markPosition records how many body writes to key came before a timestamped write.
@@ -428,14 +477,9 @@ func (ps *ProgramState) appendWriteSeries(
 	key uint32,
 	source telem.Series,
 ) {
-	acc, exists := buf[key]
+	acc := buf[key]
 	if len(acc.Data) == 0 {
 		ps.activate(key)
-	}
-	if !exists {
-		acc = telem.Series{DataType: source.DataType}
-	}
-	if acc.DataType == telem.UnknownT {
 		acc.DataType = source.DataType
 	}
 	if len(source.Data) == 0 {

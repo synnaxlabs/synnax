@@ -9,11 +9,12 @@
 
 import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { type ReactElement, useEffect } from "react";
 
 import { ADMIN_ROLE } from "@/server/directory";
-import { type Invited } from "@/server/invitation";
+import type { Invited } from "@/server/invitation";
 import { invitationPath, scoped } from "@/shell";
 import { navigate, post } from "@/ui/api";
 import { Auth } from "@/ui/auth";
@@ -166,7 +167,8 @@ const Join = ({
         justify="center"
         onClick={join.run}
         status={join.loading ? "loading" : undefined}
-        trigger={["Enter"]}
+        command={Shortcut.SUBMIT_COMMAND}
+        shortcut
       >
         Join {team.name}
         <Icon.Arrow.Right />

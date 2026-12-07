@@ -7,9 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { IKeybindingService } from "@codingame/monaco-vscode-api/services";
 import type * as monacoT from "@codingame/monaco-vscode-editor-api";
-import { type status } from "@synnaxlabs/client";
+import type { status } from "@synnaxlabs/client";
 import { context } from "@synnaxlabs/lyra/context";
+import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import { errors, TimeSpan } from "@synnaxlabs/x";
 import {
@@ -23,6 +25,8 @@ import {
 
 import { type Language, registerLanguage } from "@/code/language";
 import { useLanguageServer } from "@/code/lsp";
+import { resolveKeybindings, usePageKeys } from "@/code/pageKeys";
+import { useTheme } from "@/code/theme";
 import { Synnax } from "@/synnax";
 
 export type * as Monaco from "@codingame/monaco-vscode-editor-api";
@@ -59,8 +63,11 @@ let initPromise: Promise<Monaco> | null = null;
 /** initializeMonaco performs the one-time, ordered bootstrap of the monaco-vscode-api
  * runtime and registers the given languages. It is memoized: monaco-vscode-api can only
  * be initialized once per page, so every caller shares a single promise. */
-const initializeMonaco = async (languages: Language[]): Promise<Monaco> => {
-  initPromise ??= doInitialize(languages);
+const initializeMonaco = async (
+  languages: Language[],
+  openLink?: (url: string) => void,
+): Promise<Monaco> => {
+  initPromise ??= doInitialize(languages, openLink);
   try {
     return await initPromise;
   } catch (e) {
@@ -69,7 +76,10 @@ const initializeMonaco = async (languages: Language[]): Promise<Monaco> => {
   }
 };
 
-const doInitialize = async (languages: Language[]): Promise<Monaco> => {
+const doInitialize = async (
+  languages: Language[],
+  openLink?: (url: string) => void,
+): Promise<Monaco> => {
   self.MonacoEnvironment = { getWorker };
   // Everything in this batch must load BEFORE initialize(). In particular importing
   // vscode/localExtensionHost registers the participant that publishes the default
@@ -77,7 +87,7 @@ const doInitialize = async (languages: Language[]): Promise<Monaco> => {
   // permanently unavailable (the LSP client and token theming both depend on it).
   const [
     ,
-    { initialize },
+    { initialize, LogLevel },
     { default: getTextMateServiceOverride },
     { default: getThemeServiceOverride },
     { default: getLanguagesServiceOverride },
@@ -89,13 +99,31 @@ const doInitialize = async (languages: Language[]): Promise<Monaco> => {
     import("@codingame/monaco-vscode-languages-service-override"),
     import("@codingame/monaco-vscode-extension-api/localExtensionHost"),
   ]);
-  await initialize({
-    ...getTextMateServiceOverride(),
-    ...getThemeServiceOverride(),
-    ...getLanguagesServiceOverride(),
-  });
+  await initialize(
+    {
+      ...getTextMateServiceOverride(),
+      ...getThemeServiceOverride(),
+      ...getLanguagesServiceOverride(),
+    },
+    undefined,
+    {
+      // Monaco shows its own prompt before it opens a link to a domain it does not
+      // trust.
+      additionalTrustedDomains: ["*"],
+      developmentOptions: { logLevel: LogLevel.Warning },
+    },
+  );
   const monaco = await import("@codingame/monaco-vscode-editor-api");
   for (const language of languages) await registerLanguage(language);
+  // Monaco asks a registered opener first for every link, so only web links stop here.
+  if (openLink != null)
+    monaco.editor.registerLinkOpener({
+      open: (resource) => {
+        if (resource.scheme !== "http" && resource.scheme !== "https") return false;
+        openLink(resource.toString(true));
+        return true;
+      },
+    });
   return monaco;
 };
 
@@ -129,6 +157,10 @@ const EMPTY_LANGUAGES: Language[] = [];
 
 export interface ProviderProps extends PropsWithChildren {
   languages?: Language[];
+  /** openLink opens a web link that the user selects in an editor. A rejection shows as
+   * a status. Without it, Monaco opens the link with window.open. Read when Monaco
+   * initializes. */
+  openLink?: (url: string) => Promise<void>;
 }
 
 /** Provider makes the Monaco runtime available to descendant editors. It performs no
@@ -138,15 +170,27 @@ export interface ProviderProps extends PropsWithChildren {
 export const Provider = ({
   children,
   languages = EMPTY_LANGUAGES,
+  openLink,
 }: ProviderProps): ReactElement => {
   const [monaco, setMonaco] = useState<Monaco | null>(null);
+  const [keybindings, setKeybindings] = useState<IKeybindingService | null>(null);
   const initRef = useRef<Promise<Monaco> | null>(null);
   const addStatus = Status.useAdder();
+  const handleError = Status.useErrorHandler();
+
+  const handleLink =
+    openLink == null
+      ? undefined
+      : (url: string) =>
+          handleError(async () => await openLink(url), "Failed to open link");
 
   const ensure = (): Promise<Monaco> => {
     if (initRef.current == null)
       initRef.current = (async () => {
-        const m = await initializeMonaco(languages);
+        const m = await initializeMonaco(languages, handleLink);
+        // Set before an editor can exist, so the page keys reach the page from its
+        // first key press.
+        setKeybindings(await resolveKeybindings());
         setMonaco(m);
         return m;
       })();
@@ -154,12 +198,14 @@ export const Provider = ({
   };
 
   // Leaves monaco unset, so the language servers wait for the first editor.
-  const preload = (): Promise<Monaco> => initializeMonaco(languages);
+  const preload = (): Promise<Monaco> => initializeMonaco(languages, handleLink);
 
   const languageMap = new Map(languages.map((l) => [l.name, l]));
   const getLanguage = (name: string) => languageMap.get(name);
 
   const value: ContextValue = { ensure, preload, getLanguage };
+
+  usePageKeys(monaco, keybindings);
 
   const handleStatus = (stat: status.Status) => {
     if (stat.variant === "error" || stat.variant === "warning") addStatus(stat);
@@ -236,3 +282,26 @@ export const usePreload = (): void => {
  * undefined if none is registered. */
 export const useLanguage = (name: string): Language | undefined =>
   useContext().getLanguage(name);
+
+/**
+ * Colors code the way an editor of its language colors it. It loads Monaco when needed,
+ * but starts no language server.
+ * @returns the colored code as HTML, or undefined until Monaco colors it.
+ */
+export const useColorized = (code: string, language: string): string | undefined => {
+  const { preload } = useContext();
+  const languageDef = useLanguage(language);
+  const theme = useTheme(languageDef?.theme != null);
+  const [html, setHTML] = useState<string>();
+  useAsyncEffect(
+    async (signal) => {
+      const monaco = await preload();
+      // Monaco keeps one theme for every editor and colored block.
+      monaco.editor.setTheme(theme);
+      const colored = await monaco.editor.colorize(code, language, {});
+      if (!signal.aborted) setHTML(colored);
+    },
+    [preload, code, language, theme],
+  );
+  return html;
+};

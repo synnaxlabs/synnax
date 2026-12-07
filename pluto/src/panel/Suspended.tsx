@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type panel } from "@synnaxlabs/client";
-import { type PropsWithChildren, type ReactElement } from "react";
+import type { panel } from "@synnaxlabs/client";
+import type { PropsWithChildren, ReactElement } from "react";
 
 import { useEnsure } from "@/panel/queries";
 import { Scope, TabScope } from "@/panel/scope";
@@ -26,7 +26,7 @@ export interface SuspendedProps extends PropsWithChildren {
 }
 
 /**
- * Suspended retrieves the panel into the flux cache and publishes its key to
+ * Suspended retrieves the panel into the Flux cache and publishes its key to
  * descendants so panel-scoped hooks resolve it without an explicit argument.
  */
 export const Suspended = ({ panelKey, children }: SuspendedProps): ReactElement => {

@@ -13,11 +13,19 @@ syntax = "proto3";
 
 package service.ranger.pb;
 
-import "x/go/color/pb/color.proto";
+import "core/pkg/service/color/pb/color.proto";
 import "x/go/filter/pb/filter.proto";
 import "x/go/telem/pb/telem.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/service/ranger/pb";
+
+// Stage is where a range stands against the current time.
+enum Stage {
+  STAGE_UNSPECIFIED = 0;
+  STAGE_TO_DO = 1;
+  STAGE_IN_PROGRESS = 2;
+  STAGE_COMPLETED = 3;
+}
 
 // Range is a user-defined region of time in the Synnax cluster. Ranges act as a method
 // for labeling and categorizing telemetry data within specific time periods.
@@ -26,17 +34,20 @@ message Range {
   string key = 1;
   // name is a human-readable name for the range.
   string name = 2;
+  // has_children is true when a range is nested in the range, derived on read and not
+  // persisted.
+  bool has_children = 3;
   // time_range is the temporal extent of the range, defining its start and end
   // timestamps.
-  .x.telem.pb.TimeRange time_range = 3;
+  .x.telem.pb.TimeRange time_range = 4;
   // color is an optional display color for visual identification of the range in user
-  // interfaces.
-  optional .x.color.pb.Color color = 4;
+  // interfaces, a named color or a fixed color.
+  optional .service.color.pb.Ref color = 5;
   // labels are the keys of the labels attached to the range.
-  repeated string labels = 5;
+  repeated string labels = 6;
   // parent is the key of the range this range is nested in. Empty for a top-level
   // range.
-  optional string parent = 6;
+  optional string parent = 7;
 }
 message WhereList {
   repeated Where values = 1;
@@ -59,6 +70,9 @@ message LabelKeyList {
 message KeyList {
   repeated string values = 1;
 }
+message StageList {
+  repeated Stage values = 1;
+}
 
 // Where is a filter that selects ranges.
 message Where {
@@ -78,4 +92,15 @@ message Where {
   LabelKeyList labels = 7;
   // parents matches the ranges nested in any of the given ranges.
   KeyList parents = 8;
+  // ancestors matches the ranges nested at any depth in any of the given ranges.
+  KeyList ancestors = 9;
+  // nested matches the ranges nested in a range, or top-level ranges when false.
+  optional bool nested = 10;
+  // labeled matches ranges that have a label, or ranges with none when false.
+  optional bool labeled = 11;
+  // stages matches ranges in any of the given stages at the Core's clock.
+  StageList stages = 12;
+  // recent matches ranges that overlap the span ending now, or starting now if
+  // negative.
+  optional int64 recent = 13;
 }

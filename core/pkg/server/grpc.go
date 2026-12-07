@@ -23,8 +23,14 @@ import (
 
 const (
 	defaultMaxConcurrentStreams = 1000
-	defaultKeepaliveTime        = time.Minute
-	defaultKeepaliveTimeout     = 20 * time.Second
+	// A silent connection closes 35 s after its last frame. Until then, the Core holds
+	// the control subjects of its writers, so a Driver that lost its network waits that
+	// long to write again.
+	defaultKeepaliveTime    = 15 * time.Second
+	defaultKeepaliveTimeout = 20 * time.Second
+	// keepaliveMinTime is the shortest ping interval a client may use. A Driver pings
+	// every 10 s to find a silent network loss in seconds, not minutes.
+	keepaliveMinTime = 5 * time.Second
 )
 
 // GRPCBranch is a Branch that serves gRPC traffic.
@@ -40,7 +46,7 @@ type GRPCBranch struct {
 	// KeepaliveTime is how long a connection can stay idle before the Core pings the
 	// client.
 	//
-	// [OPTIONAL] - Defaults to 1 minute.
+	// [OPTIONAL] - Defaults to 15 seconds.
 	KeepaliveTime time.Duration
 	// KeepaliveTimeout is how long the Core waits for a ping answer before it closes
 	// the connection.
@@ -72,6 +78,9 @@ func (g *GRPCBranch) Init(ctx BranchContext) {
 		grpc.KeepaliveParams(keepalive.ServerParameters{
 			Time:    cmp.Or(g.KeepaliveTime, defaultKeepaliveTime),
 			Timeout: cmp.Or(g.KeepaliveTimeout, defaultKeepaliveTimeout),
+		}),
+		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
+			MinTime: keepaliveMinTime,
 		}),
 		grpc.ChainUnaryInterceptor(
 			fgrpc.RecoveryUnaryServerInterceptor(ctx.Instrumentation),

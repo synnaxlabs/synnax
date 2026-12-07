@@ -10,27 +10,22 @@
 import { channel } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access, Channel } from "@synnaxlabs/pluto";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { listTreeRoot } from "@/feature/channel/tree";
 import { Channel as PlatformChannel } from "@/platform/channel";
 import { Empty } from "@/platform/empty";
 import { Group } from "@/platform/group";
-import { type Nav } from "@/platform/nav";
-import { Range } from "@/platform/range";
+import type { Nav } from "@/platform/nav";
 import { Toolbar } from "@/platform/toolbar";
 import { Tree } from "@/platform/tree";
 
 const toHit = (ch: channel.Channel) => Group.toHit("channel")(ch.payload);
 
-// Channels match by alias under the active range, as the tree shows them.
 const useChannelMatches: Tree.UseMatches = (query) => {
   const folders = Group.useMatches(query);
-  const activeRange = Range.useResolve();
   const channels = Channel.useResultList(
-    query == null
-      ? null
-      : { searchTerm: query.term, rangeKey: activeRange?.key, limit: query.limit },
+    query == null ? null : { searchTerm: query.term, limit: query.limit },
   );
   return [...folders, Tree.toMatches(channels, toHit)];
 };
@@ -121,7 +116,8 @@ export const TOOLBAR: Nav.Toolbar = {
   icon: <Icon.Channel />,
   content: <Content />,
   tooltip: "Channels",
-  trigger: ["C"],
+  name: "channels",
+  keys: ["C"],
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 400 },
   useVisible: () => Access.useRetrieveGranted(channel.TYPE_RESOURCE_ID),

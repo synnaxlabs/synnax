@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package variable creates the runtime nodes that hold the values of Arc variables and
+// stateful variables.
 package variable
 
 import (
@@ -48,8 +50,18 @@ func (*Host) Create(cfg node.Config) (node.Node, error) {
 
 // stampNow overwrites ts with a single sample of now, reusing its buffer.
 func stampNow(ts *telem.Series, now telem.TimeStamp) {
-	ts.Resize(1)
+	*ts = ts.Resized(1)
 	ts.SetValueAt(0, now)
+}
+
+// stampEach overwrites ts with a distinct stamp for each of n samples, reserved
+// from the cycle, reusing its buffer.
+func stampEach(ts *telem.Series, n int, ctx node.Context) {
+	first := ctx.ReserveStamps(n)
+	*ts = ts.Resized(int64(n))
+	for i := range n {
+		ts.SetValueAt(i, first+telem.TimeStamp(i))
+	}
 }
 
 // register holds what its variable is mapped to: a value, a channel key, or a
@@ -69,7 +81,8 @@ func (v *register) Reset(ctx node.Context) {
 		return
 	}
 	v.AbsorbInputs()
-	v.Output(0).CopyFrom(v.Input(0))
+	out := v.Output(0)
+	*out = out.CopiedFrom(v.Input(0))
 	stampNow(v.OutputTime(0), ctx.Now)
 	v.MarkFresh(0)
 }
@@ -81,8 +94,9 @@ func (v *register) Next(ctx node.Context) {
 	}
 	// Feeders reuse their output buffers in place; the register value must not alias
 	// them.
-	v.Output(0).CopyFrom(data)
-	stampNow(v.OutputTime(0), ctx.Now)
+	out := v.Output(0)
+	*out = out.CopiedFrom(data)
+	stampEach(v.OutputTime(0), int(out.Len()), ctx)
 	v.Emit(ctx, 0)
 }
 
@@ -111,7 +125,8 @@ func (v *exprRead) Next(ctx node.Context) {
 	if !ok || repointed {
 		return
 	}
-	v.Output(0).CopyFrom(data)
-	stampNow(v.OutputTime(0), ctx.Now)
+	out := v.Output(0)
+	*out = out.CopiedFrom(data)
+	stampEach(v.OutputTime(0), int(out.Len()), ctx)
 	v.Emit(ctx, 0)
 }

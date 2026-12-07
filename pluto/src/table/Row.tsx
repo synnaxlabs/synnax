@@ -14,12 +14,12 @@ import { memo, type ReactElement } from "react";
 
 import { CSS } from "@/css";
 import { Cell } from "@/table/cells";
-import { Indicator, type IndicatorProps } from "@/table/Indicator";
+import { Indicator } from "@/table/indicator";
 import { useCell, useDispatch } from "@/table/queries";
 import { Selection } from "@/table/selection";
 import { Shift } from "@/table/shift";
 
-export interface RowProps extends Pick<IndicatorProps, "itemKey" | "onMovePress"> {
+export interface RowProps extends Pick<Indicator.ItemProps, "itemKey" | "onMovePress"> {
   index: number;
   size: number;
   /** Canvas x coordinate of the row's first cell. */
@@ -94,7 +94,7 @@ export const Row = memo(
     return (
       <tr className={CSS.cls(CSS.BE("table", "row"))}>
         {showIndicator && (
-          <Indicator
+          <Indicator.Item
             direction="y"
             index={index}
             itemKey={itemKey}
@@ -110,6 +110,7 @@ export const Row = memo(
           <VariantCell
             key={cellKey}
             resourceKey={resourceKey}
+            row={itemKey}
             cellKey={cellKey}
             x={cellXs[i]}
             y={y}
@@ -130,6 +131,7 @@ Row.displayName = "Row";
 
 interface VariantCellProps {
   resourceKey: table.Key;
+  row: string;
   cellKey: string;
   x: number;
   y: number;
@@ -144,7 +146,7 @@ interface VariantCellProps {
 
 // VariantCell is the bridge between the connected Table and the per-variant
 // cell components in @/table/cells. The variant component renders its own
-// <td> (via the Cell primitive); VariantCell wires it to flux state and a
+// <td> (via the Cell primitive); VariantCell wires it to Flux state and a
 // dispatch-backed onChange handler. It takes x/y/width/height as primitives
 // (not a Box) so the memo barrier compares stable scalars; the Box is
 // constructed once per geometry change inside. Selection is read via
@@ -153,6 +155,7 @@ interface VariantCellProps {
 const VariantCell = memo(
   ({
     resourceKey,
+    row,
     cellKey,
     x,
     y,
@@ -164,7 +167,7 @@ const VariantCell = memo(
     shiftX,
     shiftY,
   }: VariantCellProps): ReactElement | null => {
-    const cell = useCell({ key: resourceKey, cellKey });
+    const cell = useCell({ key: resourceKey, row, cellKey });
     const selected = Selection.useIsMember(cellKey);
     const { dispatch } = useDispatch();
     const b = box.construct(
@@ -176,7 +179,7 @@ const VariantCell = memo(
     const handleChange = (next: table.CellConfig) => {
       dispatch({
         key: resourceKey,
-        actions: table.setChanged({ key: cellKey, base: cell, next }),
+        actions: table.setChanged({ row, key: cellKey, base: cell, next }),
       });
     };
     const Spec = Cell.resolveSpec(cell.variant);

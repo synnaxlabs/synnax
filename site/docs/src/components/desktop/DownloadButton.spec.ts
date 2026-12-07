@@ -11,31 +11,29 @@
 
 import reactRenderer from "@astrojs/react/server.js";
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
-import { type Element, type Properties, type Root } from "hast";
+import type { Element, Properties, Root } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { describe, expect, it } from "vitest";
 
 import DownloadButton from "@/components/desktop/DownloadButton.astro";
+import { elements, text } from "@/testutil/hast";
 import { type Release, Releases } from "@/util/releases";
 
-const elements = (node: Root | Element): Element[] =>
-  node.children.flatMap((child) =>
-    child.type === "element" ? [child, ...elements(child)] : [],
-  );
-
-const text = (node: Element): string =>
-  node.children
-    .map((child) =>
-      child.type === "text" ? child.value : child.type === "element" ? text(child) : "",
-    )
-    .join("")
-    .trim();
-
 const RELEASES: Release[] = [
-  { tag_name: "desktop/v1.1.0-rc.1", prerelease: true, draft: false },
-  { tag_name: "desktop/v1.0.0", prerelease: false, draft: false },
-  { tag_name: "desktop/v1.0.0-rc.2", prerelease: true, draft: false },
-  { tag_name: "console/v0.60.0", prerelease: false, draft: false },
+  {
+    tag_name: "desktop/v1.1.0-rc.1",
+    prerelease: true,
+    draft: false,
+    published_at: null,
+  },
+  { tag_name: "desktop/v1.0.0", prerelease: false, draft: false, published_at: null },
+  {
+    tag_name: "desktop/v1.0.0-rc.2",
+    prerelease: true,
+    draft: false,
+    published_at: null,
+  },
+  { tag_name: "console/v0.60.0", prerelease: false, draft: false, published_at: null },
 ];
 
 const DOWNLOAD = "https://github.com/synnaxlabs/synnax/releases/download/desktop";

@@ -10,6 +10,7 @@
 package driver_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -18,18 +19,26 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
+	"io"
+	"log"
 	"math/big"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/json"
+	"github.com/synnaxlabs/x/payload"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// displayLimit is the most bytes of a document that a sample shows.
+const displayLimit = 16 << 10
 
 var _ = Describe("Discover", func() {
 	Describe("Handshake", func() {
@@ -91,8 +100,7 @@ var _ = Describe("Discover", func() {
 		// description that gives advice.
 		expectFailure := func(err error, message, advice string) {
 			GinkgoHelper()
-			var f driver.Failure
-			Expect(errors.As(err, &f)).To(BeTrue())
+			f := MustBeOk(errors.AsType[driver.Failure](err))
 			Expect(f.Message).To(Equal(message))
 			Expect(f.Description).To(ContainSubstring(advice))
 		}
@@ -149,6 +157,22 @@ var _ = Describe("Discover", func() {
 			},
 		)
 
+		It("Should offer a hybrid post-quantum key exchange with no config",
+			func(ctx SpecContext) {
+				server := httptest.NewUnstartedServer(noop)
+				server.Config.ErrorLog = log.New(io.Discard, "", 0)
+				server.TLS = &tls.Config{}
+				curves := RecordCurves(server.TLS)
+				server.StartTLS()
+				DeferCleanup(server.Close)
+				f := MustBeOk(
+					errors.AsType[driver.Failure](handshake(ctx, server, nil)),
+				)
+				Expect(f.Message).To(Equal("Certificate not trusted"))
+				Eventually(curves).Should(Equal([]tls.CurveID{tls.X25519MLKEM768}))
+			},
+		)
+
 		It("Should report a server that does not use TLS", func(ctx SpecContext) {
 			plain := httptest.NewServer(noop)
 			DeferCleanup(plain.Close)
@@ -160,36 +184,18 @@ var _ = Describe("Discover", func() {
 		})
 	})
 
-	DescribeTable("FormatOf",
-		func(payload []byte, format driver.Format) {
-			Expect(driver.FormatOf(payload)).To(Equal(format))
-		},
-		Entry("a JSON object", []byte(`{"v":1}`), driver.FormatJSON),
-		Entry("a JSON number", []byte("12.5"), driver.FormatJSON),
-		Entry("text that is not JSON", []byte("ON"), driver.FormatText),
-		Entry("bytes that are not text", []byte{0xff, 0xfe, 0x01}, driver.FormatBinary),
-	)
-
 	DescribeTable(
-		"Display",
-		func(payload []byte, format driver.Format, limit int, shown string) {
-			Expect(driver.Display(payload, format, limit)).To(Equal(shown))
+		"FormatOf",
+		func(data []byte, format payload.Format) {
+			Expect(driver.FormatOf(data)).To(Equal(format))
 		},
-		Entry("JSON as text", []byte(`{"v":1}`), driver.FormatJSON, 16, `{"v":1}`),
-		Entry("the start of text", []byte("abcdef"), driver.FormatText, 4, "abcd"),
+		Entry("a JSON object", []byte(`{"v":1}`), payload.FormatJSON),
+		Entry("a JSON number", []byte("12.5"), payload.FormatJSON),
+		Entry("text that is not JSON", []byte("ON"), payload.FormatText),
 		Entry(
-			"binary as hex",
+			"bytes that are not text",
 			[]byte{0xff, 0xfe, 0x01},
-			driver.FormatBinary,
-			16,
-			"fffe01",
-		),
-		Entry(
-			"the start of binary",
-			[]byte{0xff, 0xfe, 0x01},
-			driver.FormatBinary,
-			2,
-			"fffe",
+			payload.FormatBinary,
 		),
 	)
 
@@ -202,4 +208,71 @@ var _ = Describe("Discover", func() {
 		Entry("text cut at a rune boundary", "ééé", 5, "éé"),
 		Entry("a rune longer than the limit", "é", 1, ""),
 	)
+
+	Describe("Infer", func() {
+		It("Should return the shapes of the JSON documents and each document", func() {
+			shapes, samples := driver.Infer([]json.Document{
+				{Data: []byte(`{"pressure":12.5}`)},
+				{Data: []byte("ON")},
+			}, driver.FormatOf)
+			Expect(shapes).To(HaveLen(1))
+			Expect(shapes[0].Fields).To(HaveLen(1))
+			Expect(shapes[0].Fields[0].Pointer).To(Equal("/pressure"))
+			Expect(samples).To(Equal([]driver.Sample{
+				{Format: payload.FormatJSON, Payload: `{"pressure":12.5}`},
+				{Format: payload.FormatText, Payload: "ON"},
+			}))
+		})
+
+		It("Should give a document that is not JSON the format of formatOf", func() {
+			_, samples := driver.Infer(
+				[]json.Document{{Data: []byte("ON")}, {Data: []byte(`{"v":1}`)}},
+				func([]byte) payload.Format { return payload.FormatBinary },
+			)
+			Expect(samples).To(Equal([]driver.Sample{
+				{Format: payload.FormatBinary, Payload: "4f4e"},
+				{Format: payload.FormatJSON, Payload: `{"v":1}`},
+			}))
+		})
+
+		DescribeTable(
+			"Should show the start of a document longer than 16 KiB",
+			func(data []byte, shown string) {
+				_, samples := driver.Infer(
+					[]json.Document{{Data: data}},
+					driver.FormatOf,
+				)
+				Expect(samples).To(Equal([]driver.Sample{{
+					Format:    driver.FormatOf(data),
+					Payload:   shown,
+					Truncated: true,
+				}}))
+			},
+			Entry(
+				"text",
+				[]byte(strings.Repeat("a", displayLimit+1)),
+				strings.Repeat("a", displayLimit),
+			),
+			Entry(
+				"text, cut at a rune boundary",
+				[]byte(strings.Repeat("a", displayLimit-1)+"é"),
+				strings.Repeat("a", displayLimit-1),
+			),
+			Entry(
+				"bytes that are not text, as hex digits",
+				bytes.Repeat([]byte{0xff}, displayLimit+1),
+				strings.Repeat("ff", displayLimit),
+			),
+		)
+
+		It("Should show bytes that are not text as hex digits", func() {
+			_, samples := driver.Infer(
+				[]json.Document{{Data: []byte{0xff, 0xfe, 0x01}}},
+				driver.FormatOf,
+			)
+			Expect(samples).To(Equal([]driver.Sample{
+				{Format: payload.FormatBinary, Payload: "fffe01"},
+			}))
+		})
+	})
 })

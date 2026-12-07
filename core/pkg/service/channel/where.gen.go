@@ -116,16 +116,27 @@ func MatchWhere(w Where) (Filter, error) {
 			fs = append(fs, MatchIsIndex(*l.Eq))
 		}
 	}
-	if l := w.Internal; l != nil {
+	if l := w.Builtin; l != nil {
 		if l.Eq == nil {
-			return nil, validate.PathedError(filter.ErrNoOperator, "internal")
+			return nil, validate.PathedError(filter.ErrNoOperator, "builtin")
 		}
 		if l.Eq != nil {
-			fs = append(fs, MatchInternal(*l.Eq))
+			fs = append(fs, MatchBuiltin(*l.Eq))
 		}
 	}
 	if l := w.Virtual; l != nil {
 		fs = append(fs, MatchVirtual(*l))
+	}
+	if l := w.Path; l != nil {
+		if l.Eq == nil && l.In == nil {
+			return nil, validate.PathedError(filter.ErrNoOperator, "path")
+		}
+		if l.Eq != nil {
+			fs = append(fs, MatchPaths(*l.Eq))
+		}
+		if l.In != nil {
+			fs = append(fs, MatchPaths(l.In...))
+		}
 	}
 	if l := w.Groups; l != nil {
 		fs = append(fs, MatchGroups(l...))

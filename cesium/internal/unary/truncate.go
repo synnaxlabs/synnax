@@ -24,10 +24,10 @@ import (
 
 // TruncateToIndex truncates each domain to the samples that its index has timestamps
 // for, and logs each truncation. A crash between the saves of a channel and its index
-// leaves such domains. Before each truncation, it copies the cut bytes to a .truncated
-// file in the channel directory that the log names. It reuses a file that already holds
-// those bytes, and never overwrites any other file. When the copy fails, it returns the
-// error and does not truncate.
+// leaves such domains. Before each truncation, it makes a durable copy of the cut bytes
+// in a .truncated file in the channel directory that the log names. It reuses a file
+// that already holds those bytes, and never overwrites any other file. When the copy
+// fails, it returns the error and does not truncate.
 // TruncateToIndex must run before any writer or iterator opens on the DB. It does
 // nothing for an index channel.
 func (db *DB) TruncateToIndex(ctx context.Context) error {
@@ -57,7 +57,12 @@ func (db *DB) TruncateToIndex(ctx context.Context) error {
 		}
 		var file string
 		if file, err = db.quarantine(ctx, c); err == nil {
-			err = db.domain.Delete(ctx, c.start.Range(c.domain.End), cutStart, keepEnd)
+			_, err = db.domain.Delete(
+				ctx,
+				c.start.Range(c.domain.End),
+				cutStart,
+				keepEnd,
+			)
 		}
 		if err != nil {
 			return db.wrapError(errors.Wrapf(err, "domain %v", c.domain))
@@ -76,7 +81,9 @@ func (db *DB) TruncateToIndex(ctx context.Context) error {
 
 // quarantine copies the bytes of c to the first free name of <start>-<end>.truncated,
 // <start>-<end>.1.truncated, and so on, and returns the name. It reuses a file that
-// already holds those bytes, so a retried truncation does not add a copy.
+// already holds those bytes, so a retried truncation does not add a copy. It syncs the
+// directory after a reuse too: a crash right after the rename of an earlier copy leaves
+// a file that a power loss can still remove.
 func (db *DB) quarantine(ctx context.Context, c cut) (string, error) {
 	base := fmt.Sprintf("%d-%d", c.start, c.domain.End)
 	name := base + ".truncated"
@@ -86,7 +93,7 @@ func (db *DB) quarantine(ctx context.Context, c cut) (string, error) {
 			if err = db.copyCut(ctx, c, name); err != nil {
 				return "", err
 			}
-			return name, nil
+			break
 		}
 		if err != nil {
 			return "", err
@@ -97,11 +104,15 @@ func (db *DB) quarantine(ctx context.Context, c cut) (string, error) {
 				return "", err
 			}
 			if held {
-				return name, nil
+				break
 			}
 		}
 		name = fmt.Sprintf("%s.%d.truncated", base, n)
 	}
+	if err := db.cfg.FS.SyncDir(""); err != nil {
+		return "", err
+	}
+	return name, nil
 }
 
 func (db *DB) readCut(ctx context.Context, c cut, f func(io.Reader) error) (err error) {
@@ -189,14 +200,14 @@ type cut struct {
 }
 
 func (db *DB) findCuts(ctx context.Context) (cuts []cut, err error) {
-	iter := db.domain.OpenIterator(domain.IterRange(telem.TimeRangeMax))
+	iter := db.domain.OpenCursor(domain.IterRange(telem.TimeRangeMax))
 	defer func() { err = errors.Combine(err, iter.Close()) }()
 	for ok := iter.SeekFirst(ctx); ok; ok = iter.Next() {
 		var (
 			c     cut
 			found bool
 		)
-		if c, found, err = db.findCut(ctx, iter); err != nil {
+		if c, found, err = db.findCut(ctx, &iter); err != nil {
 			return nil, errors.Wrapf(err, "domain %v", iter.TimeRange())
 		}
 		if found {
@@ -206,7 +217,7 @@ func (db *DB) findCuts(ctx context.Context) (cuts []cut, err error) {
 	return cuts, nil
 }
 
-func (db *DB) findCut(ctx context.Context, iter *domain.Iterator) (cut, bool, error) {
+func (db *DB) findCut(ctx context.Context, iter *domain.Cursor) (cut, bool, error) {
 	tr := iter.TimeRange()
 	end, covered, err := db.index().Coverage(ctx, tr)
 	if err != nil {

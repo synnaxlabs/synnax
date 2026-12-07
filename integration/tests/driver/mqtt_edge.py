@@ -11,9 +11,15 @@
 from examples.mqtt_sim import MQTTSim
 
 import synnax as sy
+from framework.utils import create_indexed_channel
 from synnax import mqtt
-from tests.driver.mqtt_task import CORE_RACK_NAME, run_reader, write_until
-from tests.driver.simulator_case import SimulatorCase
+from tests.driver.mqtt_task import (
+    create_plain_entry,
+    create_plain_target,
+    run_reader,
+    write_until,
+)
+from tests.driver.simulator_case import CORE_RACK_NAME, SimulatorCase
 from tests.driver.task import WriteTaskCase, create_channel, create_index
 
 GROUP = "Plant"
@@ -102,13 +108,13 @@ class MQTTEdgeNode(SimulatorCase, WriteTaskCase[mqtt.EdgeTask]):
                 name=f"{self.task_name} temperature Mirror",
                 channel="mqtt_edge_node_temperature_mirror",
                 data_type=sy.DataType.FLOAT64,
-                entry=lambda mirror: mqtt.PlainReadEntry(
+                entry=lambda mirror: create_plain_entry(
+                    self.client,
                     topic=f"{MIRROR}/temperature",
-                    fields=[
-                        mqtt.ReadField(
-                            pointer="/value",
-                            channel=mirror.key,
-                            data_type=sy.DataType.FLOAT64,
+                    bindings=[
+                        (
+                            sy.icd.FloatJSONField(name="value", pointer="/value"),
+                            mirror.key,
                         )
                     ],
                 ),
@@ -122,21 +128,22 @@ class MQTTEdgeNode(SimulatorCase, WriteTaskCase[mqtt.EdgeTask]):
         self.log("Testing: Command reaches the command channel")
         device = self.client.devices.retrieve(name=self.device_name)
         set_idx = create_index(self.client, "mqtt_edge_node_setpoint_set_time")
-        set_ch = self.client.channels.create(
-            name="mqtt_edge_node_setpoint_set",
+        set_ch = create_indexed_channel(
+            self.client,
+            "mqtt_edge_node_setpoint_set",
             data_type=sy.DataType.FLOAT64,
-            index=set_idx.key,
-            retrieve_if_name_exists=True,
+            index_key=set_idx.key,
         )
         writer_task = mqtt.WriteTask(
             name=f"{self.task_name} Command Sender",
             device=device.key,
             targets=[
-                mqtt.PlainWriteTarget(
+                create_plain_target(
+                    self.client,
                     topic=f"{MIRROR}/setpoint/set",
-                    channel=mqtt.ChannelField(
-                        pointer="", json_type="number", channel=set_ch.key
-                    ),
+                    bindings=[
+                        (sy.icd.FloatJSONField(name="setpoint", pointer=""), set_ch.key)
+                    ],
                 )
             ],
         )

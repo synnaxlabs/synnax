@@ -9,7 +9,9 @@
 
 #pragma once
 
+#include <chrono>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -56,7 +58,7 @@ struct SetByKeyOrNameResult {
     bool multiple_matches = false;
 };
 
-/// @brief StatusClient for creating, retrieving, and deleting statuses in a Synnax
+/// @brief Client for creating, retrieving, and deleting statuses in a Synnax
 /// cluster.
 class Client {
 public:
@@ -78,7 +80,7 @@ public:
     /// @param status The status to create or update.
     /// @modifies status May update the key if auto-generated.
     /// @returns An error where ok() is false if the status could not be created.
-    /// Use err.message() to get the error message or err.type to get the error type.
+    /// Use err.message() to get the error message or err.type() to get the error type.
     template<typename Details = x::json::json>
     [[nodiscard]] x::errors::Error set(synnax::status::Status<Details> &status) const {
         grpc::status::SetRequest req;
@@ -102,7 +104,7 @@ public:
     /// @param statuses The statuses to create or update.
     /// @modifies statuses May update keys if auto-generated.
     /// @returns An error where ok() is false if the statuses could not be created. Use
-    /// err.message() to get the error message or err.type to get the error type. A
+    /// err.message() to get the error message or err.type() to get the error type. A
     /// status that does not convert to protobuf sends none of the batch and names the
     /// offending status key in the error.
     template<typename Details = x::json::json>
@@ -112,7 +114,7 @@ public:
         req.mutable_statuses()->Reserve(static_cast<int>(statuses.size()));
         for (const auto &s: statuses) {
             auto [pb, pb_err] = s.to_proto();
-            if (pb_err) return {pb_err, "status " + s.key + ": " + pb_err.data};
+            if (pb_err) return {pb_err, "status " + s.key + ": " + pb_err.data()};
             *req.add_statuses() = pb;
         }
         auto [res, err] = this->set_client->send("/status/set", req);
@@ -210,14 +212,9 @@ public:
         x::filter::One,
         const RetrieveOptions &options = {}
     ) const {
-        if (options.limit.has_value() || options.after.has_value())
-            return {synnax::status::Status<Details>{}, errors::paged_one_error()};
-        auto [statuses, err] = this->retrieve<Details>(where, options);
-        if (err) return {synnax::status::Status<Details>{}, err};
-        if (const auto
-                one_err = errors::check_one("status", where.to_json(), statuses.size()))
-            return {synnax::status::Status<Details>{}, one_err};
-        return {std::move(statuses[0]), x::errors::NIL};
+        return errors::retrieve_one("status", where, options, [&] {
+            return this->retrieve<Details>(where, options);
+        });
     }
 
     /// @brief Deletes a status with the given key.
@@ -225,7 +222,7 @@ public:
     /// not raise an error.
     /// @param key The key of the status to delete.
     /// @returns An error where ok() is false if the status could not be deleted.
-    /// Use err.message() to get the error message or err.type to get the error type.
+    /// Use err.message() to get the error message or err.type() to get the error type.
     [[nodiscard]] x::errors::Error del(const std::string &key) const {
         return this->del(std::vector{key});
     }
@@ -235,7 +232,7 @@ public:
     /// not raise an error.
     /// @param keys The keys of the statuses to delete.
     /// @returns An error where ok() is false if the statuses could not be deleted.
-    /// Use err.message() to get the error message or err.type to get the error type.
+    /// Use err.message() to get the error message or err.type() to get the error type.
     [[nodiscard]] x::errors::Error del(const std::vector<std::string> &keys) const {
         grpc::status::DeleteRequest req;
         req.mutable_keys()->Add(keys.begin(), keys.end());
@@ -248,21 +245,36 @@ public:
     /// @param key_or_name UUID-form key or name.
     /// @param message Message to set on the status.
     /// @param variant Variant to set on the status.
+    /// @param time When the status was set. A zero time or a time later than the
+    /// Core's clock means now. A set older than the stored status does not replace it.
+    /// @param timeout how long the call waits for the Core, or std::nullopt for the
+    /// default of the transport.
     /// @returns A pair of the result (resolved key and multi-match flag) and an
     /// error where ok() is false if the status could not be set.
     [[nodiscard]] std::pair<SetByKeyOrNameResult, x::errors::Error> set_by_key_or_name(
         const std::string &key_or_name,
         const std::string &message,
-        const std::string &variant
+        const std::string &variant,
+        const x::telem::TimeStamp time,
+        const std::optional<x::telem::TimeSpan> timeout = std::nullopt
     ) const {
         grpc::status::SetByKeyOrNameRequest req;
         req.set_key_or_name(key_or_name);
         req.set_message(message);
         req.set_variant(variant);
-        auto [res, err] = this->set_by_key_or_name_client->send(
-            "/status/set_by_key_or_name",
-            req
-        );
+        req.set_time(time.nanoseconds());
+        const std::string target = "/status/set_by_key_or_name";
+        auto [res, err] = timeout.has_value()
+                            ? this->set_by_key_or_name_client->send_until(
+                                  target,
+                                  req,
+                                  std::chrono::time_point_cast<
+                                      std::chrono::system_clock::duration>(
+                                      std::chrono::system_clock::now() +
+                                      timeout->chrono()
+                                  )
+                              )
+                            : this->set_by_key_or_name_client->send(target, req);
         if (err) return {SetByKeyOrNameResult{}, err};
         return {
             SetByKeyOrNameResult{res.key(), res.multiple_matches()},

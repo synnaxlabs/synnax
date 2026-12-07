@@ -14,34 +14,18 @@ import (
 	"github.com/synnaxlabs/cesium/internal/index"
 	"github.com/synnaxlabs/cesium/internal/unary"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 )
 
-func (db *DB) OpenIterator(cfg IteratorConfig) (*Iterator, error) {
+// OpenIterator opens an iterator over the channels of cfg. It returns an error for a
+// channel that db does not hold.
+func (db *DB) OpenIterator(cfg IteratorConfig) (iter *Iterator, err error) {
+	db.guard.check()
 	if db.closed.Load() {
 		return nil, ErrDBClosed
 	}
 	db.mu.RLock()
 	defer db.mu.RUnlock()
-	internal, err := db.newStreamIterator(cfg)
-	if err != nil {
-		// return early to prevent panic in wrapStreamIterator
-		return nil, err
-	}
-	return wrapStreamIterator(internal), nil
-}
-
-func (db *DB) NewStreamIterator(cfg IteratorConfig) (StreamIterator, error) {
-	if db.closed.Load() {
-		return nil, ErrDBClosed
-	}
-	db.mu.RLock()
-	defer db.mu.RUnlock()
-	return db.newStreamIterator(cfg)
-}
-
-func (db *DB) newStreamIterator(cfg IteratorConfig) (si *streamIterator, err error) {
 	var (
 		internal []*unary.Iterator
 		cache    = index.NewCache()
@@ -50,40 +34,90 @@ func (db *DB) newStreamIterator(cfg IteratorConfig) (si *streamIterator, err err
 		if err == nil {
 			return
 		}
-		for _, iter := range internal {
-			if iter != nil {
-				err = errors.Combine(err, iter.Close())
-			}
+		for _, u := range internal {
+			err = errors.Combine(err, u.Close())
 		}
 	}()
 	for _, key := range cfg.Channels {
-		if uDB, ok := db.mu.dbs.unary[key]; ok {
-			iter, iterErr := uDB.OpenIterator(unary.IteratorConfig{
-				Bounds:        cfg.Bounds,
-				AutoChunkSize: cfg.AutoChunkSize,
-				Reduction:     cfg.Reduction,
-				Cache:         cache,
-			})
+		ucfg := unary.IteratorConfig{
+			Bounds:        cfg.Bounds,
+			AutoChunkSize: cfg.AutoChunkSize,
+			Reduction:     cfg.Reduction,
+			Cache:         cache,
+		}
+		if db.engine != nil {
+			iter, iterErr := db.openLogIterator(key, ucfg)
 			if iterErr != nil {
 				return nil, iterErr
 			}
 			internal = append(internal, iter)
 			continue
 		}
-		if vdb, ok := db.mu.dbs.virtual[key]; ok {
-			return nil, errors.Wrapf(
-				query.ErrUnsupported,
-				"cannot open iterator on virtual channel %v",
-				vdb.Channel,
-			)
+		uDB, ok := db.mu.dbs.unary[key]
+		if !ok {
+			return nil, channel.Wrap(key, channel.ErrNotFound)
 		}
-		return nil, channel.NewNotFoundError(key)
+		u, err := uDB.OpenIterator(ucfg)
+		if err != nil {
+			return nil, err
+		}
+		internal = append(internal, u)
 	}
 	_, limited := cfg.Reduction.Variant.(telem.LimitReduction)
-	return &streamIterator{
+	return &Iterator{
 		internal:  internal,
 		cache:     cache,
 		limited:   limited,
 		chunkSize: db.chunkSize,
+		ins:       db.Instrumentation,
+		guard:     &db.guard,
 	}, nil
+}
+
+// openLogIterator opens the iterator of key on the pointer log layout, which takes the
+// stamps of a data channel from its clock. The caller holds db.mu.
+func (db *DB) openLogIterator(
+	key ChannelKey,
+	cfg unary.IteratorConfig,
+) (*unary.Iterator, error) {
+	ch, ok := db.mu.channels[key]
+	if !ok {
+		return nil, channel.Wrap(key, channel.ErrNotFound)
+	}
+	clock := ch.Clock()
+	idx := db.mu.channels[clock].idx
+	if idx == nil {
+		// Open skipped the channel file of the clock, which keeps its segments.
+		idx = &index.Domain{
+			Instrumentation: db.Instrumentation,
+			DB:              &logSource{e: db.engine, key: clock},
+		}
+	}
+	return ch.reads.OpenIterator(idx, cfg)
+}
+
+// logChannel is a channel of the pointer log layout, with the reads of its key, which
+// live as long as the channel.
+type logChannel struct {
+	Channel
+	reads *unary.Reads
+	// idx reads the stamps of an index channel, and is nil for a data channel.
+	idx *index.Domain
+}
+
+// newLogChannel returns the logChannel of ch.
+func (db *DB) newLogChannel(ch Channel) logChannel {
+	src := &logSource{e: db.engine, key: ch.Key}
+	lc := logChannel{
+		Channel: ch,
+		reads:   unary.NewReads(db.Instrumentation, ch, src),
+	}
+	if ch.IsIndex {
+		lc.idx = &index.Domain{
+			Instrumentation: db.Instrumentation,
+			DB:              src,
+			Channel:         ch,
+		}
+	}
+	return lc
 }

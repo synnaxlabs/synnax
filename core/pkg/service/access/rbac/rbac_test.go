@@ -124,7 +124,7 @@ var _ = Describe("Service", func() {
 
 	Describe("OpenRoles", func() {
 		It("Should open roles with a valid configuration", func(ctx SpecContext) {
-			r := MustSucceed(rbac.OpenRoles(ctx, newRolesConfig(ctx)))
+			r := MustSucceed(rbac.OpenRoles(ctx, newRolesConfig()))
 			Expect(r.Policy).ToNot(BeNil())
 			Expect(r.Role).ToNot(BeNil())
 			Expect(r.Close()).To(Succeed())
@@ -132,7 +132,7 @@ var _ = Describe("Service", func() {
 		DescribeTable(
 			"Should return an error when a required field is missing",
 			func(ctx SpecContext, mutate func(*rbac.RolesConfig), errorMsg string) {
-				cfg := newRolesConfig(ctx)
+				cfg := newRolesConfig()
 				mutate(&cfg)
 				Expect(rbac.OpenRoles(ctx, cfg)).Error().
 					To(MatchError(ContainSubstring(errorMsg)))
@@ -464,6 +464,74 @@ var _ = Describe("Service", func() {
 					To(BeFalse())
 				Expect(allows(access.ActionUpdate, obj1)).To(BeFalse())
 			})
+		})
+
+		Describe("SameAccess", func() {
+			labels := resource.ID{Type: "label"}
+			base := policy.Policy{
+				Key:     uuid.New(),
+				Name:    "base",
+				Role:    uuid.New(),
+				Objects: []resource.ID{{Type: "channel", Key: "1"}, labels},
+				Actions: []access.Action{access.ActionRetrieve},
+			}
+			DescribeTable("Should report whether two lists grant the same access",
+				func(change func(policy.Policy) []policy.Policy, same bool) {
+					Expect(rbac.SameAccess([]policy.Policy{base}, change(base))).
+						To(Equal(same))
+				},
+				Entry("the same policies", func(p policy.Policy) []policy.Policy {
+					return []policy.Policy{p}
+				}, true),
+				Entry("a new name", func(p policy.Policy) []policy.Policy {
+					p.Name = "renamed"
+					return []policy.Policy{p}
+				}, true),
+				Entry("another role", func(p policy.Policy) []policy.Policy {
+					p.Role = uuid.New()
+					return []policy.Policy{p}
+				}, true),
+				Entry("an internal policy", func(p policy.Policy) []policy.Policy {
+					p.Internal = true
+					return []policy.Policy{p}
+				}, true),
+				Entry("another key", func(p policy.Policy) []policy.Policy {
+					p.Key = uuid.New()
+					return []policy.Policy{p}
+				}, false),
+				Entry("another action", func(p policy.Policy) []policy.Policy {
+					p.Actions = []access.Action{access.ActionUpdate}
+					return []policy.Policy{p}
+				}, false),
+				Entry("one object fewer", func(p policy.Policy) []policy.Policy {
+					p.Objects = p.Objects[:1]
+					return []policy.Policy{p}
+				}, false),
+				Entry("another object type", func(p policy.Policy) []policy.Policy {
+					p.Objects = []resource.ID{{Type: "range", Key: "1"}, labels}
+					return []policy.Policy{p}
+				}, false),
+				Entry("another object key", func(p policy.Policy) []policy.Policy {
+					p.Objects = []resource.ID{{Type: "channel", Key: "2"}, labels}
+					return []policy.Policy{p}
+				}, false),
+				Entry("a type-only object", func(p policy.Policy) []policy.Policy {
+					p.Objects = []resource.ID{{Type: "channel"}, labels}
+					return []policy.Policy{p}
+				}, false),
+				Entry("reordered objects", func(p policy.Policy) []policy.Policy {
+					p.Objects = []resource.ID{p.Objects[1], p.Objects[0]}
+					return []policy.Policy{p}
+				}, false),
+				Entry("one more policy", func(p policy.Policy) []policy.Policy {
+					other := p
+					other.Key = uuid.New()
+					return []policy.Policy{p, other}
+				}, false),
+				Entry("no policies", func(policy.Policy) []policy.Policy {
+					return nil
+				}, false),
+			)
 		})
 
 		Describe("Policies of the subject's roles", func() {

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package fs defines a file system interface with an OS implementation and an in-memory
+// implementation. Storage code such as Cesium takes an FS, so tests can run in memory.
 package fs
 
 import (
@@ -25,16 +27,14 @@ type File interface {
 	io.Writer
 	io.WriterAt
 
-	// Truncate resizes the file to the given size in bytes. It is important to note
-	// that the file offset is NOT changed: i.e. if the file handle was used to write 10
-	// bytes and the file is then truncated to 5 bytes, the file offset will still be at
-	// 10 bytes, rendering the next read to EOF and write to leave null bytes between.
-	// This is the default behavior of the os.File implementation, and the memFS
-	// implementation has been adapted to match this behavior.
+	// Truncate resizes the file to the given size in bytes. The write offset does not
+	// change: if the file handle wrote 10 bytes and the file is then truncated to 5
+	// bytes, the next write leaves null bytes between. With os.File, which has one
+	// offset, the next read also returns EOF. memFS keeps a separate read offset.
 	//
 	// In addition, the Windows implementation of FS allows a file without write
 	// permissions to be truncated whereas Unix and our memFS implementation do not.
-	Truncate(int64) error
+	Truncate(size int64) error
 	Stat() (FileInfo, error)
 	Sync() error
 }
@@ -49,19 +49,25 @@ type FS interface {
 	Open(name string, flag int) (File, error)
 	// Sub returns a new FS rooted at the given directory. It creates the directory and
 	// its parents when they do not exist.
-	Sub(string) (FS, error)
-	// List returns a list of files in the directory SORTED by file name.
-	List(string) ([]FileInfo, error)
+	Sub(name string) (FS, error)
+	// List returns a list of files in the directory SORTED by filename.
+	List(name string) ([]FileInfo, error)
 	// Exists returns true if the file exists, false otherwise.
-	Exists(string) (bool, error)
+	Exists(name string) (bool, error)
 	// Remove removes a file or directory recursively. It returns nil if the name does
 	// not exist.
-	Remove(string) error
+	Remove(name string) error
 	// Rename renames a file or directory. It returns an error if the target does not
 	// exist.
 	Rename(oldPath, newPath string) error
 	// Stat returns a FileInfo interface.
-	Stat(string) (FileInfo, error)
+	Stat(name string) (FileInfo, error)
+	// SyncDir makes the entries of the directory name durable, so a file created in,
+	// renamed in, or removed from name stays that way after a power loss. An empty name
+	// is the root of the FS. Windows has no directory sync, so there SyncDir only
+	// checks name. The error matches os.ErrNotExist when name does not exist and
+	// syscall.ENOTDIR when name is not a directory.
+	SyncDir(name string) error
 }
 
 type subFS struct {
@@ -93,6 +99,10 @@ func (s *subFS) Stat(name string) (FileInfo, error) {
 	return s.FS.Stat(path.Join(s.dir, name))
 }
 
+func (s *subFS) SyncDir(name string) error {
+	return s.FS.SyncDir(path.Join(s.dir, name))
+}
+
 // CopyFile copies the file name in src to the same name in dst, replaces any file
 // there, and syncs the copy. The directory of name must exist in dst.
 func CopyFile(src, dst FS, name string) (err error) {
@@ -113,7 +123,8 @@ func CopyFile(src, dst FS, name string) (err error) {
 }
 
 // CopyDir copies the directory name in src, with everything in it, to the same name in
-// dst. An empty name copies all of src.
+// dst, and syncs the copy: each file and the entries of each directory. An empty name
+// copies all of src.
 func CopyDir(src, dst FS, name string) error {
 	if _, err := dst.Sub(name); err != nil {
 		return err
@@ -133,7 +144,7 @@ func CopyDir(src, dst FS, name string) error {
 			return err
 		}
 	}
-	return nil
+	return dst.SyncDir(name)
 }
 
 // ReadFile returns the contents of the file name in fsys. The error matches
@@ -151,21 +162,28 @@ func ReadFile(fsys FS, name string) (data []byte, err error) {
 	return io.ReadAll(f)
 }
 
+// TempName returns the name of the temporary file that WriteFile writes before it
+// renames it to name. A crash between the two can leave it.
+func TempName(name string) string { return name + ".tmp" }
+
 // WriteFile replaces the file name in fsys with data through a temporary file and a
-// rename, so a crash of the process never leaves part of the file. It does not sync,
-// so a power loss can lose the write.
+// rename. It syncs the temporary file before the rename and the directory of name after
+// it, so a power loss leaves the old file or the whole new one, and keeps the new one
+// once WriteFile returns.
 func WriteFile(fsys FS, name string, data []byte) error {
-	tmp := name + ".tmp"
+	tmp := TempName(name)
 	f, err := fsys.Open(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC)
 	if err != nil {
 		return err
 	}
-	_, err = f.Write(data)
+	if _, err = f.Write(data); err == nil {
+		err = f.Sync()
+	}
 	if err = errors.Combine(err, f.Close()); err == nil {
 		err = fsys.Rename(tmp, name)
 	}
 	if err != nil {
 		return errors.Combine(err, fsys.Remove(tmp))
 	}
-	return nil
+	return fsys.SyncDir(path.Dir(name))
 }

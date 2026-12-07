@@ -8,8 +8,9 @@
 // included in the file licenses/APL.txt.
 
 import { log, type status } from "@synnaxlabs/client";
-import { type theme } from "@synnaxlabs/lyra/theme";
+import { theme } from "@synnaxlabs/lyra/theme";
 import {
+  array,
   bounds,
   box,
   color,
@@ -17,6 +18,7 @@ import {
   type destructor,
   notation,
   text,
+  TimeSpan,
   TimeStamp,
   type TimeZone,
   xy,
@@ -32,7 +34,7 @@ import {
 } from "@/log/aether/telem/types";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
-import { Draw2D } from "@/vis/draw2d";
+import { Draw2D, type SugaredOffscreenCanvasRenderingContext2D } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 
 export const logStateZ = log.logZ
@@ -48,6 +50,8 @@ export const logStateZ = log.logZ
     wheelPos: z.number(),
     scrolling: z.boolean(),
     resumedAt: z.number().default(0),
+    // The count of lines that streamed in since the log paused.
+    newLines: z.number().default(0),
     empty: z.boolean(),
     loading: z.boolean().default(false),
     blank: z.boolean().default(false),
@@ -56,15 +60,21 @@ export const logStateZ = log.logZ
     // channelDataTypes: server-side data types (fetched fresh, never persisted)
     channelNames: z.record(z.string(), z.string()).default({}),
     channelDataTypes: z.record(z.string(), z.string()).default({}),
+    // channelColors: each channel's color reference resolved for the theme (never
+    // persisted)
+    channelColors: z.record(z.string(), color.colorZ).default({}),
     telem: logSourceSpecZ.default(noopLogSourceSpec),
     font: text.levelZ.default("p"),
-    color: color.colorZ.default(color.ZERO),
+    color: color.colorZ.optional(),
     overshoot: xy.xyZ.default({ x: 0, y: 0 }),
     // position is the time of the entry at the bottom of a paused view: a decimal count
     // of nanoseconds, since a number cannot hold it exactly. Empty while live.
     position: z.string().default(""),
     selectionStart: z.number().default(-1),
     selectionEnd: z.number().default(-1),
+    // While a drag selects, a selection end at a row of the view keeps following the
+    // view. It turns into an entry once the drag ends.
+    selecting: z.boolean().default(false),
     visibleStart: z.number().default(0),
     computedLineHeight: z.number().default(0),
     // The entry index of each row on screen, top to bottom.
@@ -94,6 +104,17 @@ export const methodsZ = {
  * from the worker.
  */
 export const SELECT_ALL_END = Number.MAX_SAFE_INTEGER;
+
+const MAX_ROWS = 1_000_000;
+const SELECT_ROW = SELECT_ALL_END - MAX_ROWS;
+
+/**
+ * Returns a selection end at a row of the view, counted from the top. While the state
+ * is selecting, the end follows the view. The first render after that turns it into
+ * the entry the row shows. A row past the last row is the last row.
+ */
+export const selectRow = (row: number): number =>
+  SELECT_ROW + Math.min(Math.max(0, row), MAX_ROWS - 1);
 
 const SCROLLBAR_RENDER_THRESHOLD = 0.98;
 const SCROLLBAR_WIDTH = 6;
@@ -129,10 +150,8 @@ interface InternalState {
   namePadding: Record<string, string>;
   charWidth: number;
   lineHeight: number;
-  // Downward nudge aligning the selection band with glyph ink (see
-  // Draw2D.measureInkOffsetY).
+  // Downward nudge aligning the selection band with glyph ink (see measureInkOffsetY).
   selectionOffsetY: number;
-  tsLen: number;
   selectionColor: color.Color;
   stopListeningTelem?: destructor.Destructor;
   stopListeningRestore?: destructor.Destructor;
@@ -189,8 +208,32 @@ const ZERO_SCROLLBACK: ScrollbackState = {
   awayFromEnd: false,
 };
 
+const measureCharWidth = (
+  canvas: SugaredOffscreenCanvasRenderingContext2D,
+  t: theme.Theme,
+  level: text.Level,
+): number => {
+  canvas.font = theme.fontString(t, { level, variant: "code" });
+  return canvas.measureText("M").width;
+};
+
+// Returns the offset that centers code-font ink in a row drawn from its top. Canvas
+// positions the em box, not the ink, which sits a few pixels lower.
+const measureInkOffsetY = (
+  canvas: SugaredOffscreenCanvasRenderingContext2D,
+  t: theme.Theme,
+  level: text.Level,
+  rowHeight: number,
+): number => {
+  canvas.font = theme.fontString(t, { level, variant: "code" });
+  const m = canvas.measureText("0M[]g_");
+  const inkTop = m.fontBoundingBoxAscent - m.actualBoundingBoxAscent;
+  const inkHeight = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+  return inkTop - (rowHeight - inkHeight) / 2;
+};
+
 const muteColor = (c: color.Crude, theme: theme.Theme): color.Color => {
-  const p = theme.key === "synnaxDark" ? DARK_PREFIX : LIGHT_PREFIX;
+  const p = theme.dark ? DARK_PREFIX : LIGHT_PREFIX;
   const [h, s, l, a] = color.hsla(c);
   return color.fromHSLA([
     Math.min(360, Math.round(h * p.hue)),
@@ -198,6 +241,15 @@ const muteColor = (c: color.Crude, theme: theme.Theme): color.Color => {
     Math.min(100, Math.round(l * p.lightness)),
     Math.min(1, a * p.alpha),
   ]);
+};
+
+const SECOND_NANOS = TimeSpan.SECOND.valueOf();
+
+const lineTime = (stamp: TimeStamp, precision: number, timeZone: TimeZone): string => {
+  const nanos = ((stamp.valueOf() % SECOND_NANOS) + SECOND_NANOS) % SECOND_NANOS;
+  const time = new TimeStamp(stamp.valueOf() - nanos).toString("time", timeZone);
+  if (precision === 0) return time;
+  return `${time}.${String(nanos).padStart(9, "0").slice(0, precision)}`;
 };
 
 const dayText = ({ timestamp }: LogEntry, timeZone: TimeZone): string =>
@@ -253,9 +305,6 @@ const formatNumber = (
   return notation.stringifyNumber(number, precision, valueNotation);
 };
 
-const sameEntries = (a: number[], b: number[]): boolean =>
-  a.length === b.length && a.every((entry, i) => entry === b[i]);
-
 // Moves a wrap point off the second half of a surrogate pair, so a row never splits an
 // emoji.
 const wrapPoint = (value: string, at: number): number => {
@@ -269,8 +318,8 @@ export class Log
 {
   static readonly TYPE = "log";
   static readonly z = logStateZ;
-  schema = Log.z;
-  methods = methodsZ;
+  override schema = Log.z;
+  override methods = methodsZ;
   entries: LogEntry[] = [];
   // Copied, not shared: the scrollback branch mutates this in place.
   scrollState: ScrollbackState = { ...ZERO_SCROLLBACK };
@@ -281,6 +330,8 @@ export class Log
   private anchors: Anchors = {};
   // The position to return to, until the entries reach it.
   private seeking: bigint | null = null;
+  // The source and its streamed line count when the log paused. Null while live.
+  private pause: { source: LogSource; streamed: number } | null = null;
   private readonly wideRows = new WeakMap<
     LogEntry,
     { columns: number; starts: number[] }
@@ -298,7 +349,7 @@ export class Log
     return this.calcVisibleLineCount(this.internal.lineHeight);
   }
 
-  afterUpdate(ctx: aether.Context): void {
+  override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
     // Read before any setState below, which overwrites prevState.
     const wasVisible = this.prevState.visible;
@@ -315,14 +366,17 @@ export class Log
         this.seeking = BigInt(this.state.position);
     }
 
-    if (color.isZero(this.state.color)) i.textColor = i.theme.colors.gray.l11;
-    else i.textColor = this.state.color;
+    i.textColor = this.state.color ?? i.theme.colors.gray.l11;
 
     i.lineHeight = i.theme.typography[this.state.font].size * i.theme.sizes.base;
-    i.charWidth = i.draw2d.measureCharWidth(this.state.font);
-    i.selectionOffsetY = i.draw2d.measureInkOffsetY(this.state.font, i.lineHeight);
-    i.tsLen =
-      this.state.timestampPrecision === 0 ? 8 : 9 + this.state.timestampPrecision;
+    const canvas = i.render[CANVAS];
+    i.charWidth = measureCharWidth(canvas, i.theme, this.state.font);
+    i.selectionOffsetY = measureInkOffsetY(
+      canvas,
+      i.theme,
+      this.state.font,
+      i.lineHeight,
+    );
 
     const channelEntries = this.state.channels;
     const prevEntries = this.prevState.channels;
@@ -331,31 +385,30 @@ export class Log
     const configs: Record<string, log.ChannelEntry> = {};
     for (const entry of channelEntries) configs[entry.channel] = entry;
 
-    // Rebuild color caches only when configs or base color changed.
-    const colorChanged = !color.equals(this.state.color, this.prevState.color);
-    if (channelsChanged || colorChanged || i.prefixColors == null) {
+    const colorChanged =
+      !color.equals(this.state.color, this.prevState.color) ||
+      this.state.channelColors !== this.prevState.channelColors;
+    if (colorChanged || i.prefixColors == null) {
       i.defaultPrefixColor = muteColor(i.textColor, i.theme);
       i.prefixColors = {};
       i.valueColors = {};
-      for (const [key, cfg] of Object.entries(configs))
-        if (!color.isZero(cfg.color)) {
-          i.prefixColors[key] = muteColor(cfg.color, i.theme);
-          i.valueColors[key] = color.construct(cfg.color);
-        }
+      for (const [key, c] of Object.entries(this.state.channelColors)) {
+        i.prefixColors[key] = muteColor(c, i.theme);
+        i.valueColors[key] = c;
+      }
     }
     i.configs = configs;
 
-    i.selectionColor = color.setAlpha(i.theme.colors.primary.z, 0.25);
+    i.selectionColor = color.setOpacity(i.theme.colors.primary.z, 0.25);
 
     i.telem = telem.useSource(ctx, this.state.telem, i.telem);
 
-    // Always call setChannels — the source short-circuits if unchanged. This handles
-    // both initial setup (where prevState === state) and subsequent changes.
+    // The source skips an unchanged set, so each update calls setChannels, the first
+    // included.
     i.telem.wrapped.setChannels?.(channelKeys);
     const { data } = i.telem.value();
     this.entries = data;
 
-    // Compute display names (alias takes priority over server name) and padding.
     const namesChanged =
       channelsChanged ||
       this.state.channelNames !== this.prevState.channelNames ||
@@ -373,7 +426,6 @@ export class Log
     const { scrolling, wheelPos } = this.state;
     const lh = i.lineHeight;
 
-    // Scrollback: snapshot the current position when the user first pauses scrolling.
     const justEnteredScrollback = this.state.scrolling && !this.prevState.scrolling;
     if (justEnteredScrollback) {
       this.seeking = null;
@@ -386,22 +438,28 @@ export class Log
         awayFromEnd: false,
       };
     } else if (scrolling) {
-      // Adjust viewport offset based on wheel delta from the snapshot reference.
       const { scrollState } = this;
       const dist = Math.ceil((wheelPos - scrollState.scrollRef) / lh);
       if (dist !== scrollState.moved) this.seeking = null;
       this.moveView(dist - scrollState.moved, lh);
       scrollState.moved = dist;
-      // Clamp: if scrolled to top, lock wheel position to prevent over-scroll.
+      // At the top, lock the wheel position to prevent over-scroll.
       if (this.atTop(this.calcTop(lh))) {
         const { wheelPos: locked } = this.prevState;
         scrollState.moved = Math.ceil((locked - scrollState.scrollRef) / lh);
         this.setState((s) => ({ ...s, wheelPos: locked }));
       }
       // Auto-resume live mode when the viewport is back on the newest entry. A pause
-      // taken at the bottom starts there, so it takes a return or a downward scroll.
+      // taken at the bottom starts there, so it takes a return or a downward scroll. A
+      // drag selection that reaches the bottom counts as a pause taken there.
       if (scrollState.offset < this.entries.length || scrollState.tail > 0)
         scrollState.awayFromEnd = true;
+      else if (this.state.selecting)
+        Object.assign(scrollState, {
+          scrollRef: wheelPos,
+          moved: 0,
+          awayFromEnd: false,
+        });
       else if (
         i.telem.wrapped.live !== false &&
         (scrollState.awayFromEnd || dist < 0)
@@ -423,10 +481,12 @@ export class Log
       this.entries = data;
       this.reanchor();
       this.syncStatus(status);
+      this.syncNewLines();
       this.loadNearEdges();
       if (this.state.visible) this.requestRender();
     });
     if (!scrolling && this.prevState.scrolling) i.telem.wrapped.resume?.();
+    this.syncNewLines();
     this.loadNearEdges();
     if (!this.state.visible && !wasVisible) return;
     this.requestRender();
@@ -438,6 +498,16 @@ export class Log
     const { offset } = this.scrollState;
     if (offset - this.visibleLineCount <= LOAD_MARGIN) wrapped.loadOlder?.();
     if (this.entries.length - offset <= LOAD_MARGIN) wrapped.loadNewer?.();
+  }
+
+  private syncNewLines(): void {
+    const source = this.internal.telem.wrapped;
+    const streamed = source.streamedLines ?? 0;
+    if (!this.state.scrolling) this.pause = null;
+    // A new source counts from zero, so the count restarts from it.
+    else if (this.pause?.source !== source) this.pause = { source, streamed };
+    const newLines = this.pause == null ? 0 : streamed - this.pause.streamed;
+    if (newLines !== this.state.newLines) this.setState((s) => ({ ...s, newLines }));
   }
 
   // A loading log is not empty, since its stored entries have not arrived yet.
@@ -454,7 +524,7 @@ export class Log
     this.setState((p) => ({ ...p, empty, loading, blank }));
   }
 
-  afterDelete(): void {
+  override afterDelete(): void {
     const { telem, stopListeningRestore } = this.internal;
     stopListeningRestore?.();
     telem.cleanup?.();
@@ -644,6 +714,8 @@ export class Log
     const rows = this.layoutRows(end, tail, lh);
     const sliceStart = rows.length > 0 ? rows[0].entry : end;
     const rowEntries = rows.map((row) => row.entry);
+    const selectionEnd = this.resolveRow(rowEntries);
+    const resolved = !this.state.selecting && selectionEnd !== this.state.selectionEnd;
     const shown = this.seeking ?? this.entries[end - 1]?.timestamp.valueOf() ?? "";
     const position = this.state.scrolling ? shown.toString() : "";
 
@@ -651,7 +723,8 @@ export class Log
       this.state.position !== position ||
       this.state.visibleStart !== sliceStart ||
       this.state.computedLineHeight !== lh ||
-      !sameEntries(this.state.rowEntries, rowEntries)
+      resolved ||
+      !array.equal(this.state.rowEntries, rowEntries)
     )
       this.setState((s) => ({
         ...s,
@@ -659,7 +732,9 @@ export class Log
         visibleStart: sliceStart,
         computedLineHeight: lh,
         rowEntries,
+        selectionEnd: resolved ? selectionEnd : s.selectionEnd,
       }));
+    if (resolved) this.setAnchors(this.state.selectionStart, selectionEnd);
 
     const reg = this.state.region;
     const clearScissor = renderCtx.scissor(reg, xy.ZERO, [CANVAS]);
@@ -670,6 +745,15 @@ export class Log
     const eraseRegion = box.copy(this.state.region);
     return ({ canvases }) =>
       renderCtx.erase(eraseRegion, this.state.overshoot, ...canvases);
+  }
+
+  // Returns the selection end, with a row of the view turned into its entry.
+  private resolveRow(rowEntries: number[] = this.state.rowEntries): number {
+    const { selectionEnd } = this.state;
+    if (selectionEnd < SELECT_ROW || selectionEnd === SELECT_ALL_END)
+      return selectionEnd;
+    const row = Math.min(selectionEnd - SELECT_ROW, rowEntries.length - 1);
+    return rowEntries.at(row) ?? -1;
   }
 
   // Returns where the rows sit in the times the source stores, from 0 to 1, or null
@@ -711,7 +795,7 @@ export class Log
     const upper = regHeight * SCROLLBAR_RENDER_THRESHOLD;
     if (proportionalHeight >= upper && top.tail === 0) return;
     const height = bounds.clamp(
-      { lower: SCROLLBAR_MIN_HEIGHT, upper },
+      { lower: Math.min(SCROLLBAR_MIN_HEIGHT, upper), upper },
       proportionalHeight,
     );
     // The thumb travels the track less its own height, over the entries that sit
@@ -743,12 +827,12 @@ export class Log
   }
 
   // A selection endpoint past the last entry anchors to the last entry, unless it is
-  // SELECT_ALL_END, which stays open. A select-all leaves its start open too, so it
-  // covers the entries that older pages add.
+  // SELECT_ALL_END or a row of the view, which stay open. A select-all leaves its
+  // start open too, so it covers the entries that older pages add.
   private setAnchors(selectionStart: number, selectionEnd: number): void {
     const last = this.entries.length - 1;
     const anchor = (i: number): LogEntry | undefined =>
-      i === SELECT_ALL_END ? undefined : this.entries[Math.min(i, last)];
+      i >= SELECT_ROW ? undefined : this.entries[Math.min(i, last)];
     const all = selectionStart === 0 && selectionEnd === SELECT_ALL_END;
     this.anchors = {
       start: all ? undefined : anchor(selectionStart),
@@ -762,12 +846,10 @@ export class Log
   // Returns the position of the entry, or -1 when it was evicted.
   private locate(entry: LogEntry): number {
     const time = entry.timestamp.valueOf();
-    let [lo, hi] = [0, this.entries.length];
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (this.entries[mid].timestamp.valueOf() < time) lo = mid + 1;
-      else hi = mid;
-    }
+    const lo = array.partitionPoint(
+      this.entries.length,
+      (i) => this.entries[i].timestamp.valueOf() >= time,
+    );
     for (let i = lo; i < this.entries.length; i++) {
       if (this.entries[i] === entry) return i;
       if (this.entries[i].timestamp.valueOf() !== time) break;
@@ -816,12 +898,10 @@ export class Log
     const reached = time >= this.entries[0].timestamp.valueOf();
     if (!reached && telem.wrapped.exhausted === false) return;
     if (reached) {
-      let [lo, hi] = [0, this.entries.length];
-      while (lo < hi) {
-        const mid = (lo + hi) >>> 1;
-        if (this.entries[mid].timestamp.valueOf() <= time) lo = mid + 1;
-        else hi = mid;
-      }
+      const lo = array.partitionPoint(
+        this.entries.length,
+        (i) => this.entries[i].timestamp.valueOf() > time,
+      );
       this.scrollState.offset = Math.max(this.calcMinOffset(lineHeight), lo);
       this.scrollState.tail = 0;
     }
@@ -830,7 +910,8 @@ export class Log
   }
 
   private renderSelection(draw2d: Draw2D, rowEntries: number[], lh: number): void {
-    const { selectionStart, selectionEnd } = this.state;
+    const { selectionStart } = this.state;
+    const selectionEnd = this.resolveRow(rowEntries);
     if (selectionStart < 0 || selectionEnd < 0) return;
     const selMin = Math.min(selectionStart, selectionEnd);
     const selMax = Math.max(selectionStart, selectionEnd);
@@ -854,10 +935,8 @@ export class Log
     });
   }
 
-  // channelNamesHidden is read from state (O(1)) rather than derived by scanning all
-  // entries (O(n)). The render loop below is already O(n) over visible entries — adding
-  // a second O(n) scan here just to answer a yes/no question would double the per-frame
-  // work at up to 60fps.
+  // channelNamesHidden comes from state, since a scan of every entry would double the
+  // work of each frame.
   private formatEntry(
     entry: LogEntry,
     dated = false,
@@ -869,11 +948,15 @@ export class Log
   } {
     const { channelNamesHidden, timestampsHidden, channelDataTypes, timeZone } =
       this.state;
-    const { tsLen, configs } = this.internal;
+    const { configs } = this.internal;
     const chKeyStr = String(entry.channelKey);
     const cfg = configs[chKeyStr];
     const ts = !timestampsHidden
-      ? new TimeStamp(entry.timestamp).toString("preciseTime", timeZone).slice(0, tsLen)
+      ? lineTime(
+          new TimeStamp(entry.timestamp),
+          this.state.timestampPrecision,
+          timeZone,
+        )
       : "";
     let value = entry.value;
     const isTimestampChannel = channelDataTypes[chKeyStr] === "timestamp";
@@ -907,7 +990,8 @@ export class Log
   }
 
   selection(): Selection {
-    const { selectionStart, selectionEnd } = this.state;
+    const { selectionStart } = this.state;
+    const selectionEnd = this.resolveRow();
     if (selectionStart < 0 || selectionEnd < 0) return { lines: [], partial: false };
     const selMin = Math.min(selectionStart, selectionEnd);
     const selMax = Math.max(selectionStart, selectionEnd);
@@ -943,7 +1027,7 @@ export class Log
         level: font,
         color: prefixColor,
         position: { x: posX, y: posY },
-        code: true,
+        variant: "code",
       });
       const valueX = posX + prefix.length * charWidth;
       const isNegative = first && value[0] === "-";
@@ -954,14 +1038,14 @@ export class Log
           level: font,
           color: entryColor,
           position: { x: valueX - charWidth, y: posY },
-          code: true,
+          variant: "code",
         });
       draw2D.text({
         text: displayValue,
         level: font,
         color: entryColor,
         position: { x: valueX, y: posY },
-        code: true,
+        variant: "code",
       });
     }
   }

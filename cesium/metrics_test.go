@@ -54,14 +54,12 @@ var _ = Describe("Metrics", Ordered, func() {
 
 						Expect(subDB.CreateChannel(ctx, cesium.Channel{
 							Key:      indexKey,
-							Name:     "index",
 							IsIndex:  true,
 							DataType: telem.TimestampT,
 						})).To(Succeed())
 
 						Expect(subDB.CreateChannel(ctx, cesium.Channel{
 							Key:      dataKey,
-							Name:     "data",
 							Index:    indexKey,
 							DataType: telem.Int64T,
 						})).To(Succeed())
@@ -69,7 +67,7 @@ var _ = Describe("Metrics", Ordered, func() {
 						m := subDB.Metrics()
 						Expect(m.DiskSize).To(Equal(telem.Size(0)))
 
-						Expect(subDB.Write(ctx, 1*telem.SecondTS, telem.MultiFrame(
+						Expect(write(ctx, subDB, 1*telem.SecondTS, telem.MultiFrame(
 							[]cesium.ChannelKey{indexKey, dataKey},
 							[]telem.Series{
 								telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
@@ -86,4 +84,25 @@ var _ = Describe("Metrics", Ordered, func() {
 			})
 		})
 	}
+})
+
+var _ = Describe("Metrics on the pointer log", func() {
+	It("Should return the size of the committed samples", func(ctx SpecContext) {
+		db := mustOpenDBOnFS(ctx, fs.NewMem(), cesium.WithPointerLog())
+		Expect(db.Metrics().DiskSize).To(Equal(telem.Size(0)))
+		indexKey, dataKey := GenerateChannelKey(), GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: indexKey, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: dataKey, Index: indexKey, DataType: telem.Int64T},
+		)).To(Succeed())
+		Expect(write(ctx, db, 1*telem.SecondTS, telem.MultiFrame(
+			[]cesium.ChannelKey{indexKey, dataKey},
+			[]telem.Series{
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
+				telem.NewSeriesV[int64](10, 20, 30, 40, 50),
+			},
+		))).To(Succeed())
+		Expect(db.Metrics().DiskSize).To(Equal(telem.Size(80)))
+	})
 })

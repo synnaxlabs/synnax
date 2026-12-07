@@ -9,8 +9,12 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <cstdlib>
+#include <memory>
+#include <optional>
+#include <utility>
 
 #include "grpc/grpc.h"
 #include "grpcpp/channel.h"
@@ -27,41 +31,105 @@ const std::string ERROR_KEY = "error";
 /// @brief the gRPC environment variable naming a PEM file of trust anchors.
 const std::string ROOTS_FILE_ENV = "GRPC_DEFAULT_SSL_ROOTS_FILE_PATH";
 
-/// @brief builds TLS credentials that verify the server against the PEM file named by
-/// GRPC_DEFAULT_SSL_ROOTS_FILE_PATH, or the system trust store when it is unset. The
-/// file is passed as explicit roots because gRPC allows a leaf certificate as the
-/// anchor only on that path, not in the default store it builds from the same variable.
-inline std::shared_ptr<::grpc::ChannelCredentials> ssl_credentials() {
-    ::grpc::SslCredentialsOptions opts;
-    if (const char *path = std::getenv(ROOTS_FILE_ENV.c_str()); path != nullptr)
-        if (auto [roots, err] = x::fs::read_file(path); !err)
-            opts.pem_root_certs = std::move(roots);
-    return ::grpc::SslCredentials(opts);
-}
-
-/// @brief converts a ::grpc::Status to a x::errors::Error.
+/// @brief converts a ::grpc::Status to a x::errors::Error. A type---data message from
+/// the Core keeps its type. Any other message becomes the data of the Freighter error
+/// for the status code.
 inline x::errors::Error err_from_status(const ::grpc::Status &status) {
     if (status.ok()) return x::errors::NIL;
-    if (status.error_code() == ::grpc::StatusCode::UNAVAILABLE)
-        return {UNREACHABLE.type, status.error_message()};
-    return x::errors::Error(status.error_message());
+    const auto &msg = status.error_message();
+    if (msg.contains("---")) return x::errors::Error(msg);
+    switch (status.error_code()) {
+        case ::grpc::StatusCode::UNAVAILABLE:
+            return {UNREACHABLE, msg};
+        case ::grpc::StatusCode::DEADLINE_EXCEEDED:
+            return {TIMEOUT, msg};
+        case ::grpc::StatusCode::CANCELLED:
+            return {CANCELLED, msg};
+        case ::grpc::StatusCode::INTERNAL:
+            return {TRANSPORT, msg};
+        case ::grpc::StatusCode::RESOURCE_EXHAUSTED:
+            return {RESOURCE_EXHAUSTED, msg};
+        default:
+            return {UNKNOWN, msg};
+    }
 }
 }
+
+/// @brief builds TLS credentials that verify the server against the trust anchors in a
+/// PEM file. A leaf certificate can be its own anchor.
+/// @param ca_cert the path to the PEM file. When empty, the credentials use the file
+/// named by GRPC_DEFAULT_SSL_ROOTS_FILE_PATH, or the system trust store when that is
+/// unset.
+/// @returns the credentials, or an error when the file at ca_cert cannot be read or
+/// holds no certificates.
+inline std::pair<std::shared_ptr<::grpc::ChannelCredentials>, x::errors::Error>
+ssl_credentials(const std::string &ca_cert) {
+    // Both files go in as explicit roots, because gRPC allows a leaf certificate as
+    // the anchor only there, not in the store it builds from the variable.
+    ::grpc::SslCredentialsOptions opts;
+    if (!ca_cert.empty()) {
+        auto [roots, err] = x::fs::read_file(ca_cert);
+        if (err) return {nullptr, err};
+        // gRPC reads empty roots as the system trust store.
+        if (roots.find_first_not_of(" \t\r\n") == std::string::npos)
+            return {
+                nullptr,
+                x::errors::Error(
+                    x::errors::VALIDATION,
+                    "the CA certificate file " + ca_cert + " is empty"
+                )
+            };
+        opts.pem_root_certs = std::move(roots);
+    } else if (
+        const char *path = std::getenv(priv::ROOTS_FILE_ENV.c_str()); path != nullptr
+    )
+        if (auto [roots, err] = x::fs::read_file(path); !err)
+            opts.pem_root_certs = std::move(roots);
+    return {::grpc::SslCredentials(opts), x::errors::NIL};
+}
+
+/// @brief how a channel finds a server that stops answering while calls run.
+struct Keepalive {
+    /// @brief how long the channel gets no bytes from the server before it pings. A
+    /// Core closes a connection that pings more often than every five seconds.
+    std::chrono::milliseconds time = std::chrono::seconds(10);
+    /// @brief how long the channel waits for the answer to any ping, a keepalive ping
+    /// or a flow control ping, before it closes the connection, which fails its calls
+    /// with UNREACHABLE. With time, it finds a silent network loss in about 30 s. A
+    /// ping waits behind queued data, so a slow uplink needs this margin.
+    std::chrono::milliseconds timeout = std::chrono::seconds(20);
+};
+
+/// @brief the default Pool::unary_timeout.
+const std::chrono::milliseconds UNARY_TIMEOUT = std::chrono::seconds(60);
 
 class Pool {
     std::mutex mu;
     /// @brief A map of channels to targets.
     std::unordered_map<std::string, std::shared_ptr<::grpc::Channel>> channels;
-    /// @brief GRPC credentials to provide when connecting to a target.
+    /// @brief gRPC credentials to provide when connecting to a target.
     std::shared_ptr<::grpc::ChannelCredentials> credentials;
+    /// @brief the error that every call fails with, when the pool has no credentials.
+    x::errors::Error err;
+    Keepalive keepalive;
 
 public:
-    /// @brief instantiates a gRPC pool. When secure, channels use TLS and verify the
-    /// server against the trust anchors described by priv::ssl_credentials.
-    explicit Pool(const bool secure = false):
-        credentials(
-            secure ? priv::ssl_credentials() : ::grpc::InsecureChannelCredentials()
-        ) {}
+    /// @brief how long a unary call waits for its response when its context sets no
+    /// deadline. Each attempt of a retried call gets the full time.
+    const std::chrono::milliseconds unary_timeout = UNARY_TIMEOUT;
+
+    /// @brief instantiates a gRPC pool that connects with the provided credentials.
+    explicit Pool(
+        const std::shared_ptr<::grpc::ChannelCredentials> &credentials =
+            ::grpc::InsecureChannelCredentials(),
+        const Keepalive keepalive = {},
+        const std::chrono::milliseconds unary_timeout = UNARY_TIMEOUT
+    ):
+        credentials(credentials), keepalive(keepalive), unary_timeout(unary_timeout) {}
+
+    /// @brief instantiates a gRPC pool that fails every call with err. Use it when
+    /// building the credentials fails.
+    explicit Pool(const x::errors::Error &err): err(err) {}
 
     /// @brief returns the number of channels in the pool.
     size_t size() {
@@ -69,14 +137,12 @@ public:
         return this->channels.size();
     }
 
-    /// @brief instantiates a gRPC pool with the provided credentials.
-    explicit Pool(const std::shared_ptr<::grpc::ChannelCredentials> &credentials):
-        credentials(credentials) {}
-
     /// @brief Get a channel for a given target.
     /// @param target The target to connect to.
-    /// @returns A channel to the target.
-    std::shared_ptr<::grpc::Channel> get_channel(const x::url::URL &target) {
+    /// @returns A channel to the target, or the error the pool was built with.
+    std::pair<std::shared_ptr<::grpc::Channel>, x::errors::Error>
+    get_channel(const x::url::URL &target) {
+        if (this->err) return {nullptr, this->err};
         std::lock_guard lock(this->mu);
         const auto host_addr = target.host_address();
         const auto it = this->channels.find(host_addr);
@@ -85,12 +151,29 @@ public:
             if (channel->GetState(true) == GRPC_CHANNEL_TRANSIENT_FAILURE)
                 this->channels.erase(host_addr);
             else
-                return channel;
+                return {channel, x::errors::NIL};
         }
-        const ::grpc::ChannelArguments args;
+        ::grpc::ChannelArguments args;
+        args.SetInt(
+            GRPC_ARG_KEEPALIVE_TIME_MS,
+            static_cast<int>(this->keepalive.time.count())
+        );
+        args.SetInt(
+            GRPC_ARG_KEEPALIVE_TIMEOUT_MS,
+            static_cast<int>(this->keepalive.timeout.count())
+        );
+        // gRPC times out a keepalive ping with its ping timeout, which has no public
+        // name.
+        args.SetInt(
+            "grpc.http2.ping_timeout_ms",
+            static_cast<int>(this->keepalive.timeout.count())
+        );
+        // A stream that only receives sends no data, so its keepalive pings must not
+        // wait for a budget of pings without data.
+        args.SetInt(GRPC_ARG_HTTP2_MAX_PINGS_WITHOUT_DATA, 0);
         auto channel = CreateCustomChannel(host_addr, this->credentials, args);
         this->channels[host_addr] = channel;
-        return channel;
+        return {channel, x::errors::NIL};
     }
 };
 
@@ -125,7 +208,27 @@ public:
     /// @returns Should be of a generated proto message type.
     std::pair<RS, x::errors::Error>
     send(const std::string &target, RQ &request) override {
+        return this->send_cancellable(target, request, nullptr);
+    }
+
+    std::pair<RS, x::errors::Error> send_cancellable(
+        const std::string &target,
+        RQ &request,
+        const std::shared_ptr<Canceler> &canceler
+    ) override {
         Context ctx(priv::PROTOCOL, this->base_target.child(target), UNARY);
+        ctx.canceler = canceler;
+        return mw.exec(ctx, this, request);
+    }
+
+    /// @implements UnaryClient::send_until
+    std::pair<RS, x::errors::Error> send_until(
+        const std::string &target,
+        RQ &request,
+        const std::chrono::system_clock::time_point deadline
+    ) override {
+        Context ctx(priv::PROTOCOL, this->base_target.child(target), UNARY);
+        ctx.deadline = deadline;
         return mw.exec(ctx, this, request);
     }
 
@@ -135,21 +238,36 @@ public:
         ::grpc::ClientContext grpc_ctx;
         for (const auto &[k, v]: req_ctx.params)
             grpc_ctx.AddMetadata(k, v);
-        if (req_ctx.deadline) grpc_ctx.set_deadline(*req_ctx.deadline);
+        grpc_ctx.set_deadline(req_ctx.deadline.value_or(
+            std::chrono::system_clock::now() + this->pool->unary_timeout
+        ));
 
-        // Execute request.
-        auto channel = this->pool->get_channel(req_ctx.target);
-        auto stub = RPC::NewStub(channel);
         auto res = RS();
-
-        const auto stat = stub->Exec(&grpc_ctx, req, &res);
         auto res_ctx = Context(req_ctx.protocol, req_ctx.target, UNARY);
+        auto [channel, ch_err] = this->pool->get_channel(req_ctx.target);
+        if (ch_err) return {res_ctx, ch_err, res};
+        auto stub = RPC::NewStub(channel);
+
+        const auto &canceler = req_ctx.canceler;
+        std::optional<Canceler::Hold> held;
+        if (canceler != nullptr) {
+            held = canceler->hold([&grpc_ctx] { grpc_ctx.TryCancel(); });
+            if (!held.has_value()) return {res_ctx, x::errors::CANCELLED, res};
+        }
+        const auto stat = stub->Exec(&grpc_ctx, req, &res);
+        held.reset();
+        if (stat.error_code() == ::grpc::StatusCode::CANCELLED && canceler != nullptr &&
+            canceler->is_cancelled())
+            return {res_ctx, x::errors::CANCELLED, res};
         if (!stat.ok()) return {res_ctx, priv::err_from_status(stat), res};
 
         // Set inbound metadata.
         for (const auto &[k, v]: grpc_ctx.GetServerInitialMetadata())
-            res_ctx.set(k.data(), v.data());
-        return {res_ctx, x::errors::NIL, res};
+            res_ctx.set(
+                std::string(k.data(), k.size()),
+                std::string(v.data(), v.size())
+            );
+        return {res_ctx, x::errors::NIL, std::move(res)};
     }
 };
 
@@ -169,13 +287,20 @@ class Stream final
     const std::unique_ptr<typename RPC::Stub> stub;
     /// @brief stored to check connection state.
     std::shared_ptr<::grpc::Channel> channel;
+    std::shared_ptr<Canceler> canceler;
+    /// @brief declared after grpc_ctx, so it releases before grpc_ctx is destroyed.
+    std::optional<Canceler::Hold> held;
 
     /// @brief set to true when the stream is closed.
     bool closed = false;
     /// @brief the error that the stream closed with.
     x::errors::Error close_err = x::errors::NIL;
-    /// @brief set to true when writes_done is called.
+    /// @brief set to true on the first call to close_send.
     bool writes_done_called = false;
+
+    [[nodiscard]] bool cancelled() const {
+        return this->canceler != nullptr && this->canceler->is_cancelled();
+    }
 
 public:
     Stream(
@@ -183,16 +308,28 @@ public:
         const MiddlewareCollector<
             std::nullptr_t,
             std::unique_ptr<freighter::Stream<RQ, RS>>> &mw,
-        Context &req_ctx,
-        Context &res_ctx
+        const std::shared_ptr<Canceler> &canceler
     ):
-        mw(mw), stub(RPC::NewStub(ch)), channel(ch) {
+        mw(mw), stub(RPC::NewStub(ch)), channel(std::move(ch)), canceler(canceler) {}
+
+    /// @brief starts the call and waits for the server's initial metadata.
+    /// @returns x::errors::CANCELLED if the canceler cancels before the server answers.
+    x::errors::Error open(const Context &req_ctx, Context &res_ctx) {
+        if (this->canceler != nullptr) {
+            this->held = this->canceler->hold([this] { this->grpc_ctx.TryCancel(); });
+            if (!this->held.has_value()) return x::errors::CANCELLED;
+        }
         for (const auto &[k, v]: req_ctx.params)
             this->grpc_ctx.AddMetadata(k, v);
         this->stream = this->stub->Exec(&this->grpc_ctx);
         this->stream->WaitForInitialMetadata();
+        if (this->cancelled()) return x::errors::CANCELLED;
         for (const auto &[k, v]: this->grpc_ctx.GetServerInitialMetadata())
-            res_ctx.set(k.data(), v.data());
+            res_ctx.set(
+                std::string(k.data(), k.size()),
+                std::string(v.data(), v.size())
+            );
+        return x::errors::NIL;
     }
 
     /// @brief implements Stream::send.
@@ -204,11 +341,11 @@ public:
     /// @brief implements Stream::receive.
     std::pair<RS, x::errors::Error> receive() override {
         RS res;
-        if (this->stream->Read(&res)) return {res, x::errors::NIL};
+        if (this->stream->Read(&res)) return {std::move(res), x::errors::NIL};
         const auto ctx = Context(priv::PROTOCOL, x::url::URL(), STREAM);
         auto v = nullptr;
         const auto err = this->mw.exec(ctx, this, v).second;
-        return {res, err};
+        return {std::move(res), err};
     }
 
     /// @brief implements Stream::close_send.
@@ -226,7 +363,14 @@ public:
         if (this->closed) return {outbound, this->close_err};
         const ::grpc::Status status = this->stream->Finish();
         this->closed = true;
-        this->close_err = status.ok() ? ERR_EOF : priv::err_from_status(status);
+        if (status.ok())
+            this->close_err = ERR_EOF;
+        else if (
+            status.error_code() == ::grpc::StatusCode::CANCELLED && this->cancelled()
+        )
+            this->close_err = x::errors::CANCELLED;
+        else
+            this->close_err = priv::err_from_status(status);
         return {outbound, this->close_err, nullptr};
     }
 };
@@ -266,7 +410,17 @@ public:
     /// one StreamClient and create a stream per thread.
     std::pair<std::unique_ptr<freighter::Stream<RQ, RS>>, x::errors::Error>
     stream(const std::string &target) override {
+        return this->stream_cancellable(target, nullptr);
+    }
+
+    /// @implements StreamClient::stream_cancellable
+    std::pair<std::unique_ptr<freighter::Stream<RQ, RS>>, x::errors::Error>
+    stream_cancellable(
+        const std::string &target,
+        const std::shared_ptr<Canceler> &canceler
+    ) override {
         auto ctx = Context(priv::PROTOCOL, this->base_target.child(target), STREAM);
+        ctx.canceler = canceler;
         auto v = nullptr;
         auto [stream, err] = this->mw.exec(ctx, this, v);
         return {std::move(stream), err};
@@ -275,14 +429,15 @@ public:
     /// @brief the finalizer that opens the stream.
     FinalizerReturn<std::unique_ptr<freighter::Stream<RQ, RS>>>
     operator()(Context req_ctx, std::nullptr_t &_) override {
-        auto channel = this->pool->get_channel(req_ctx.target);
         auto res_ctx = Context(req_ctx.protocol, req_ctx.target, STREAM);
+        auto [channel, ch_err] = this->pool->get_channel(req_ctx.target);
+        if (ch_err) return {res_ctx, ch_err};
         auto stream = std::make_unique<Stream<RQ, RS, RPC>>(
             channel,
             this->mw,
-            req_ctx,
-            res_ctx
+            req_ctx.canceler
         );
+        if (const auto err = stream->open(req_ctx, res_ctx)) return {res_ctx, err};
         if (res_ctx.has(priv::ERROR_KEY))
             return {res_ctx, x::errors::Error(res_ctx.get(priv::ERROR_KEY))};
         return {res_ctx, x::errors::NIL, std::move(stream)};

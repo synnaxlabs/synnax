@@ -10,6 +10,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -61,12 +62,32 @@ class Tare final : public Transform {
     std::unordered_map<synnax::channel::Key, double> tare_values;
     std::unordered_map<synnax::channel::Key, synnax::channel::Channel> tare_channels;
     std::unordered_set<synnax::channel::Key> channels_to_tare;
-    bool tare_all{false};
     std::mutex mutex;
 
+    /// @brief whether a series of type dt supports the average a tare takes.
+    static bool numeric(const x::telem::DataType &dt) {
+        static const std::array types = {
+            x::telem::FLOAT64_T,
+            x::telem::FLOAT32_T,
+            x::telem::INT64_T,
+            x::telem::INT32_T,
+            x::telem::INT16_T,
+            x::telem::INT8_T,
+            x::telem::UINT64_T,
+            x::telem::UINT32_T,
+            x::telem::UINT16_T,
+            x::telem::UINT8_T,
+        };
+        return std::ranges::find(types, dt) != types.end();
+    }
+
 public:
-    explicit Tare(const std::vector<synnax::channel::Channel> &channels):
-        tare_channels(synnax::channel::map_channel_keys(channels)) {}
+    /// @brief creates a tare over the numeric channels in channels. A tare request
+    /// that names any other channel fails validation.
+    explicit Tare(const std::vector<synnax::channel::Channel> &channels) {
+        for (const auto &ch: channels)
+            if (numeric(ch.data_type)) this->tare_channels.emplace(ch.key, ch);
+    }
 
     x::errors::Error tare(x::json::json::object_t &arg) {
         x::json::Parser parser(arg);
@@ -78,8 +99,8 @@ public:
 
         std::lock_guard lock(mutex);
         if (channels.empty()) {
-            tare_all = true;
-            channels_to_tare.clear();
+            for (const auto &[key, _]: tare_channels)
+                channels_to_tare.insert(key);
             return x::errors::NIL;
         }
 
@@ -94,19 +115,17 @@ public:
             }
             channels_to_tare.insert(key);
         }
-        tare_all = false;
         return x::errors::NIL;
     }
 
     x::errors::Error transform(x::telem::Frame &frame) override {
         std::lock_guard lock(mutex);
-        if (tare_all || !channels_to_tare.empty()) {
-            for (const auto &[ch_key, series]: frame)
-                if (tare_all || channels_to_tare.contains(ch_key))
-                    tare_values[ch_key] = series.avg<double>();
-            tare_all = false;
-            channels_to_tare.clear();
-        }
+        if (!channels_to_tare.empty())
+            for (const auto &[ch_key, series]: frame) {
+                if (series.empty()) continue;
+                if (channels_to_tare.erase(ch_key) == 0) continue;
+                tare_values[ch_key] = series.avg<double>();
+            }
 
         for (const auto &[ch_key, series]: frame) {
             auto tare_it = tare_values.find(ch_key);

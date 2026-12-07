@@ -11,14 +11,13 @@ import { Component } from "@synnaxlabs/lyra/component";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List as Base } from "@synnaxlabs/lyra/list";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type compare } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import { compare } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
-import { type Command } from "@/platform/command";
+import type { Command } from "@/platform/command";
 import { Palette } from "@/platform/palette";
 
-const sort: compare.Comparator<Command.Command> = (a, b) =>
-  a.commandName.localeCompare(b.commandName);
+const sort = compare.by((c: Command.Command) => c.commandName);
 
 const ListItem = (props: Base.ItemProps<string>): ReactElement | null => {
   const Cmd = Base.useItem<string, Command.Command>(props.itemKey);
@@ -43,7 +42,7 @@ export interface ListProps extends Palette.ListProps<Command.Command> {
 
 const useVisibleCommands = (commands: Command.Command[]): Command.Command[] => {
   "use no memo"; // Calls a hook per command; commands is a fixed module-level list.
-  const visibilities = commands.map((cmd) => cmd.useVisible?.() ?? true);
+  const visibilities = commands.map((cmd) => cmd.useVisible());
   return commands.filter((_, i) => visibilities[i]);
 };
 
@@ -61,3 +60,27 @@ export const List = ({ commands, ...rest }: ListProps): ReactElement => {
   );
 };
 List.displayName = "Command.List";
+
+export interface HandlersProps {
+  commands: Command.Command[];
+  /**
+   * The keys of the commands that a menu or a button runs, which the window provides
+   * with no keys.
+   */
+  menu?: string[];
+}
+
+const NO_MENU: string[] = [];
+
+/**
+ * Provides the commands that the window runs, so their keys and menu items work. Mount
+ * one in each window, inside the area that an open modal turns off.
+ */
+export const Handlers = ({ commands, menu = NO_MENU }: HandlersProps): ReactElement => (
+  <>
+    {commands.map(
+      ({ key, Handler }) =>
+        Handler != null && <Handler key={key} inMenu={menu.includes(key)} />,
+    )}
+  </>
+);

@@ -137,6 +137,7 @@ var _ = Describe("SearchIndex", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		StartRun(db.Run)
 		p = openFixture[channelEntry](ctx, db, resource.TypeChannel)
 		p.create(
 			ctx,
@@ -197,6 +198,7 @@ var _ = Describe("TableProvider", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
+		StartRun(db.Run)
 		channels = openFixture[channelEntry](ctx, db, resource.TypeChannel)
 		channels.create(
 			ctx,
@@ -321,6 +323,7 @@ var _ = Describe("TableProvider", func() {
 					}},
 					gorp.WithCodec(msgpack.Codec),
 				))
+				StartRun(lagging.Run)
 				f := openFixture[channelEntry](ctx, lagging, resource.TypeChannel)
 				cfg := f.config(resource.TypeChannel)
 				cfg.Hidden = func(*channelEntry) bool { return false }
@@ -332,6 +335,61 @@ var _ = Describe("TableProvider", func() {
 					Exec(ctx, lagging)).To(Succeed())
 				Expect(armed).To(BeFalse())
 				Expect(searchErr).ToNot(HaveOccurred())
+			},
+		)
+
+		It("Should fill a list with the records that are not hidden",
+			func(ctx SpecContext) {
+				Expect(provider.List(ctx, db, 3, nil)).To(Equal([]resource.Resource{
+					{ID: channels.id("1"), Name: "pump pressure"},
+					{ID: channels.id("3"), Name: "valve"},
+					{ID: channels.id("6"), Name: "pump station"},
+				}))
+			},
+		)
+	})
+
+	Describe("HiddenKey", func() {
+		var provider *resource.TableProvider[string, channelEntry]
+		BeforeEach(func(ctx SpecContext) {
+			channels.create(
+				ctx,
+				db,
+				channelEntry{Key: "4", Name: "pump"},
+				channelEntry{Key: "5", Name: "pump"},
+				channelEntry{Key: "6", Name: "pump station"},
+			)
+			cfg := channels.config(resource.TypeChannel)
+			cfg.HiddenKey = func(key string) bool {
+				return key == "2" || key == "4" || key == "5"
+			}
+			provider = resource.NewTableProvider(cfg)
+		})
+
+		It("Should fill a search with the matches that are not hidden",
+			func(ctx SpecContext) {
+				Expect(MustSucceed(provider.Search(
+					ctx,
+					db,
+					search.Query[resource.ID]{Term: "pump", Limit: 2},
+				)).Keys).To(ConsistOf(channels.id("1"), channels.id("6")))
+			},
+		)
+
+		It("Should leave out a hidden key before it checks for a full match",
+			func(ctx SpecContext) {
+				cfg := channels.config(resource.TypeChannel)
+				cfg.HiddenKey = func(key string) bool { return key == "6" }
+				Expect(MustSucceed(resource.NewTableProvider(cfg).Search(
+					ctx,
+					db,
+					search.Query[resource.ID]{Term: "pump station"},
+				)).Keys).To(ConsistOf(
+					channels.id("1"),
+					channels.id("2"),
+					channels.id("4"),
+					channels.id("5"),
+				))
 			},
 		)
 

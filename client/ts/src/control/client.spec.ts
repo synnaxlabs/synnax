@@ -10,11 +10,11 @@
 import { DataType, id, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
-import { type channel } from "@/channel";
-import { type control } from "@/control";
+import type { channel } from "@/channel";
+import type { control } from "@/control";
 import { NotFoundError } from "@/index";
 import { query } from "@/query";
-import { createTestClient } from "@/testutil";
+import { createTestClient, TEST_CREDENTIALS } from "@/testutil";
 
 const client = createTestClient();
 
@@ -44,6 +44,46 @@ describe("control client", () => {
         expect(state.key).toEqual(ch.key);
         expect(state.resource).toEqual(ch.key);
         expect(state.subject.name).toEqual("philadelphia");
+      } finally {
+        await w.close();
+      }
+    });
+
+    it("should name a writer whose subject has a key and no name", async () => {
+      const ch = await createVirtual();
+      const w = await client.openWriter({
+        start: TimeStamp.now(),
+        channels: [ch.key],
+        controlSubject: { key: "reno" },
+      });
+      try {
+        const state = await client.control.retrieve(ch.key);
+        expect(state.subject.key).toEqual("reno");
+        const u = await client.users.current.retrieve();
+        expect(state.subject.name).toEqual(`${u.name} (${TEST_CREDENTIALS.username})`);
+      } finally {
+        await w.close();
+      }
+    });
+
+    it("should refuse a writer whose subject has an empty name", async () => {
+      const ch = await createVirtual();
+      await expect(
+        client.openWriter({
+          start: TimeStamp.now(),
+          channels: [ch.key],
+          controlSubject: { key: "reno", name: "" },
+        }),
+      ).rejects.toThrow();
+    });
+
+    it("should name an unnamed writer after the user and username", async () => {
+      const ch = await createVirtual();
+      const w = await client.openWriter({ start: TimeStamp.now(), channels: [ch.key] });
+      try {
+        const state = await client.control.retrieve(ch.key);
+        const u = await client.users.current.retrieve();
+        expect(state.subject.name).toEqual(`${u.name} (${TEST_CREDENTIALS.username})`);
       } finally {
         await w.close();
       }

@@ -237,6 +237,22 @@ inline ir::IR program_of(
     return ir;
 }
 
+/// @brief builds an IR program whose root runs the node trigger and the scope main, and
+/// in which the output of trigger activates main. nodes holds each node but trigger.
+inline ir::IR triggered_program(std::initializer_list<ir::Node> nodes, ir::Scope main) {
+    main.activations = {
+        {.on = ir::Handle{"trigger", "output"}, .kind = ir::EdgeKind::Conditional}
+    };
+    ir::IR ir;
+    ir.nodes.push_back(ir_node("trigger", {"output"}));
+    for (const auto &n: nodes)
+        ir.nodes.push_back(n);
+    ir.root = root_scope(
+        {ir::node_member("trigger"), ir::scope_member(std::move(main))}
+    );
+    return ir;
+}
+
 class SchedulerTest : public ::testing::Test {
 public:
     std::unordered_map<std::string, std::unique_ptr<node::Node>> nodes;

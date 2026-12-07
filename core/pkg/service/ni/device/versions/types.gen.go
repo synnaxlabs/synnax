@@ -11,25 +11,125 @@
 
 package versions
 
-import "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v0"
+import "github.com/synnaxlabs/synnax/pkg/service/ni/device/versions/v2"
 
 // Device is an NI module in a chassis, or a standalone USB or PCIe device.
-type Device = v0.Device
+type Device = v2.Device
 
 // Key uniquely identifies an NI device.
-type Key = v0.Key
+type Key = v2.Key
 
-// InputPorts holds the channels that a device reads into.
-type InputPorts = v0.InputPorts
+// AnalogInputPorts holds the channels that a device reads analog input into.
+type AnalogInputPorts = v2.AnalogInputPorts
 
-// CommandStatePair is the pair of channels that writes to one port.
-type CommandStatePair = v0.CommandStatePair
+// AnalogOutputChannels holds the channels of one analog output port.
+type AnalogOutputChannels = v2.AnalogOutputChannels
 
-// OutputPorts holds the channels that a device writes through.
-type OutputPorts = v0.OutputPorts
+// CounterInputChannels holds the channels of one counter input.
+type CounterInputChannels = v2.CounterInputChannels
+
+// DigitalInputChannels holds the channels of one digital input port.
+type DigitalInputChannels = v2.DigitalInputChannels
+
+// DigitalOutputChannels holds the channels of one digital output port.
+type DigitalOutputChannels = v2.DigitalOutputChannels
 
 // StatusDetails identifies the device and rack that a status pertains to.
-type StatusDetails = v0.StatusDetails
+type StatusDetails = v2.StatusDetails
 
 // Status is the operational status of a device.
-type Status = v0.Status
+type Status = v2.Status
+
+// TerminalConfig selects the terminal configuration for an analog input channel.
+type TerminalConfig = v2.TerminalConfig
+
+const (
+	// TerminalConfigCfgDefault uses the default terminal configuration of the port.
+	TerminalConfigCfgDefault TerminalConfig = v2.TerminalConfigCfgDefault
+	// TerminalConfigRse is referenced single ended.
+	TerminalConfigRse TerminalConfig = v2.TerminalConfigRse
+	// TerminalConfigNrse is non-referenced single ended.
+	TerminalConfigNrse TerminalConfig = v2.TerminalConfigNrse
+	// TerminalConfigDiff is differential.
+	TerminalConfigDiff TerminalConfig = v2.TerminalConfigDiff
+	// TerminalConfigPseudoDiff is pseudo-differential.
+	TerminalConfigPseudoDiff TerminalConfig = v2.TerminalConfigPseudoDiff
+)
+
+// AIChannelType is the type of an analog input channel.
+type AIChannelType = v2.AIChannelType
+
+const (
+	AIChannelTypeAIVoltage                   AIChannelType = v2.AIChannelTypeAIVoltage
+	AIChannelTypeAIAccel                     AIChannelType = v2.AIChannelTypeAIAccel
+	AIChannelTypeAIBridge                    AIChannelType = v2.AIChannelTypeAIBridge
+	AIChannelTypeAICurrent                   AIChannelType = v2.AIChannelTypeAICurrent
+	AIChannelTypeAIForceBridgeTable          AIChannelType = v2.AIChannelTypeAIForceBridgeTable
+	AIChannelTypeAIForceBridgeTwoPointLin    AIChannelType = v2.AIChannelTypeAIForceBridgeTwoPointLin
+	AIChannelTypeAIForceIEPE                 AIChannelType = v2.AIChannelTypeAIForceIEPE
+	AIChannelTypeAIMicrophone                AIChannelType = v2.AIChannelTypeAIMicrophone
+	AIChannelTypeAIPressureBridgeTable       AIChannelType = v2.AIChannelTypeAIPressureBridgeTable
+	AIChannelTypeAIPressureBridgeTwoPointLin AIChannelType = v2.AIChannelTypeAIPressureBridgeTwoPointLin
+	AIChannelTypeAIResistance                AIChannelType = v2.AIChannelTypeAIResistance
+	AIChannelTypeAIRTD                       AIChannelType = v2.AIChannelTypeAIRTD
+	AIChannelTypeAIStrainGauge               AIChannelType = v2.AIChannelTypeAIStrainGauge
+	AIChannelTypeAITempBuiltin               AIChannelType = v2.AIChannelTypeAITempBuiltin
+	AIChannelTypeAIThermocouple              AIChannelType = v2.AIChannelTypeAIThermocouple
+	AIChannelTypeAITorqueBridgeTable         AIChannelType = v2.AIChannelTypeAITorqueBridgeTable
+	AIChannelTypeAITorqueBridgeTwoPointLin   AIChannelType = v2.AIChannelTypeAITorqueBridgeTwoPointLin
+	AIChannelTypeAIVelocityIEPE              AIChannelType = v2.AIChannelTypeAIVelocityIEPE
+	AIChannelTypeAIAccel4WireDCVoltage       AIChannelType = v2.AIChannelTypeAIAccel4WireDCVoltage
+	AIChannelTypeAIAccelCharge               AIChannelType = v2.AIChannelTypeAIAccelCharge
+	AIChannelTypeAICharge                    AIChannelType = v2.AIChannelTypeAICharge
+	AIChannelTypeAICurrentRMS                AIChannelType = v2.AIChannelTypeAICurrentRMS
+	AIChannelTypeAIForceBridgePolynomial     AIChannelType = v2.AIChannelTypeAIForceBridgePolynomial
+	AIChannelTypeAIFreqVoltage               AIChannelType = v2.AIChannelTypeAIFreqVoltage
+	AIChannelTypeAIPressureBridgePolynomial  AIChannelType = v2.AIChannelTypeAIPressureBridgePolynomial
+	AIChannelTypeAIThermistorIEx             AIChannelType = v2.AIChannelTypeAIThermistorIEx
+	AIChannelTypeAIThermistorVEx             AIChannelType = v2.AIChannelTypeAIThermistorVEx
+	AIChannelTypeAITorqueBridgePolynomial    AIChannelType = v2.AIChannelTypeAITorqueBridgePolynomial
+	AIChannelTypeAIVoltageRMS                AIChannelType = v2.AIChannelTypeAIVoltageRMS
+	AIChannelTypeAIVoltageWithExcit          AIChannelType = v2.AIChannelTypeAIVoltageWithExcit
+)
+
+// AOChannelType is the type of an analog output channel.
+type AOChannelType = v2.AOChannelType
+
+const (
+	AOChannelTypeAOCurrent AOChannelType = v2.AOChannelTypeAOCurrent
+	AOChannelTypeAOFuncGen AOChannelType = v2.AOChannelTypeAOFuncGen
+	AOChannelTypeAOVoltage AOChannelType = v2.AOChannelTypeAOVoltage
+)
+
+// CIChannelType is the type of a counter input channel.
+type CIChannelType = v2.CIChannelType
+
+const (
+	CIChannelTypeCIFrequency       CIChannelType = v2.CIChannelTypeCIFrequency
+	CIChannelTypeCIEdgeCount       CIChannelType = v2.CIChannelTypeCIEdgeCount
+	CIChannelTypeCIPeriod          CIChannelType = v2.CIChannelTypeCIPeriod
+	CIChannelTypeCIPulseWidth      CIChannelType = v2.CIChannelTypeCIPulseWidth
+	CIChannelTypeCISemiPeriod      CIChannelType = v2.CIChannelTypeCISemiPeriod
+	CIChannelTypeCITwoEdgeSep      CIChannelType = v2.CIChannelTypeCITwoEdgeSep
+	CIChannelTypeCIVelocityLinear  CIChannelType = v2.CIChannelTypeCIVelocityLinear
+	CIChannelTypeCIVelocityAngular CIChannelType = v2.CIChannelTypeCIVelocityAngular
+	CIChannelTypeCIPositionLinear  CIChannelType = v2.CIChannelTypeCIPositionLinear
+	CIChannelTypeCIPositionAngular CIChannelType = v2.CIChannelTypeCIPositionAngular
+	CIChannelTypeCIDutyCycle       CIChannelType = v2.CIChannelTypeCIDutyCycle
+)
+
+// AnalogInputPort is an analog input port of an NI device.
+type AnalogInputPort = v2.AnalogInputPort
+
+// AnalogOutputPort is an analog output port of an NI device.
+type AnalogOutputPort = v2.AnalogOutputPort
+
+// CounterPort is a counter of an NI device.
+type CounterPort = v2.CounterPort
+
+// DigitalPort is a digital port of an NI device.
+type DigitalPort = v2.DigitalPort
+
+// Hardware is what the Driver reads from DAQmx about the ports, rates, and ranges of an
+// NI device.
+type Hardware = v2.Hardware

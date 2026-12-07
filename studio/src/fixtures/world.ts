@@ -20,7 +20,7 @@ import {
   TimeSpan,
   TimeStamp,
 } from "@synnaxlabs/client";
-import { zip } from "@synnaxlabs/x";
+import { record, sleep, zip } from "@synnaxlabs/x";
 
 import { startArc } from "@/fixtures/arc";
 import { connect, type ConnectionOptions } from "@/fixtures/client";
@@ -73,7 +73,7 @@ const VALVES = {
 
 type Valve = keyof typeof VALVES;
 
-const VALVE_NAMES = Object.keys(VALVES) as Valve[];
+const VALVE_NAMES = record.keys(VALVES);
 
 /** Vents that pass flow when de-energized, so state 1 closes them. */
 const NORMALLY_OPEN = new Set<Valve>(["ox_vent", "fuel_vent"]);
@@ -120,7 +120,9 @@ const PAST_RUNS = [
 export interface WorldOptions extends ConnectionOptions {
   /**
    * The clock the stand samples on. A capture passes its virtual clock, so data arrives
-   * at the same rate per video frame however slowly frames are captured.
+   * at the same rate per video frame. When the clock falls behind wall time, the stand
+   * samples on wall time, since the Core's Arc ignores samples stamped before its stage
+   * began.
    */
   now?: () => TimeStamp;
 }
@@ -132,6 +134,8 @@ export interface World {
   logged: readonly string[];
   /** read returns a sensor's latest written value. Throws on an unknown sensor. */
   read: (sensor: string) => number;
+  /** now returns the time the stand stamps its samples with. */
+  now: () => TimeStamp;
   /** Stops the sequence and the simulation, closing every writer and the client. */
   stop: () => Promise<void>;
 }
@@ -320,19 +324,19 @@ const hardware = async (
       is_simulated: false,
       resource_name: "PXI1Slot2",
       identifier: "daq",
-      analogInput: {
-        portCount: 32,
+      analog_input: {
+        port_count: 32,
         index: daq,
         channels: Object.fromEntries(SENSORS.map((s, port) => [String(port), key(s)])),
       },
-      analogOutput: { portCount: 4, stateIndex: 0, channels: {} },
-      counterInput: { portCount: 4, index: 0, channels: {} },
-      digitalInputOutput: { portCount: 3, lineCounts: [32, 8, 8] },
-      digitalInput: { portCount: 3, lineCounts: [32, 8, 8], index: 0, channels: {} },
-      digitalOutput: {
-        portCount: 3,
-        lineCounts: [32, 8, 8],
-        stateIndex: 0,
+      analog_output: { port_count: 4, state_index: 0, channels: {} },
+      counter_input: { port_count: 4, index: 0, channels: {} },
+      digital_input_output: { port_count: 3, line_counts: [32, 8, 8] },
+      digital_input: { port_count: 3, line_counts: [32, 8, 8], index: 0, channels: {} },
+      digital_output: {
+        port_count: 3,
+        line_counts: [32, 8, 8],
+        state_index: 0,
         channels: {},
       },
     },
@@ -350,8 +354,7 @@ const hardware = async (
         ...base,
         type: "ai_voltage" as const,
         terminalConfig: "RSE" as const,
-        minVal: 0,
-        maxVal: 100,
+        range: { lower: 0, upper: 100 },
         // A 0 to 10 V level probe over the tank's capacity.
         customScale: {
           type: "linear" as const,
@@ -366,8 +369,7 @@ const hardware = async (
         ...base,
         type: "ai_voltage" as const,
         terminalConfig: "RSE" as const,
-        minVal: 0,
-        maxVal: 1000,
+        range: { lower: 0, upper: 1000 },
         // A 0.5 to 4.5 V transducer over 0 to 1000 psi.
         customScale: {
           type: "linear" as const,
@@ -383,8 +385,7 @@ const hardware = async (
       type: "ai_thermocouple" as const,
       units: "DegC" as const,
       thermocoupleType: cryogenic ? ("T" as const) : ("K" as const),
-      minVal: cryogenic ? -200 : -50,
-      maxVal: cryogenic ? 50 : 150,
+      range: { lower: cryogenic ? -200 : -50, upper: cryogenic ? 50 : 150 },
       cjc: { source: "const_val" as const, val: 25 },
     };
   });
@@ -430,9 +431,10 @@ const report = async (
  * card's rack and task report that they run.
  */
 export const testStand = async ({
-  now = () => TimeStamp.now(),
+  now: clock = () => TimeStamp.now(),
   ...opts
 }: WorldOptions = {}): Promise<World> => {
+  const now = (): TimeStamp => TimeStamp.max(clock(), TimeStamp.now());
   const client = connect(opts);
   const keys = new Map<string, channel.Key>();
   const key = (name: string): channel.Key => {
@@ -507,7 +509,7 @@ export const testStand = async ({
     }),
   );
   const bundle = new Uint8Array(await new Response(zip.create(files)).arrayBuffer());
-  const imported = await client.projects.import(bundle, { fileName: "TPC.zip" });
+  const imported = await client.projects.import(bundle, { filename: "TPC.zip" });
   const daqHardware = await hardware(client, imported.key, daq, key);
 
   const task = await startArc(
@@ -543,12 +545,12 @@ export const testStand = async ({
   const heartbeat = (async () => {
     while (running) {
       await report(client, daqHardware);
-      await new Promise((resolve) => setTimeout(resolve, HEARTBEAT_MS));
+      await sleep.sleep(TimeSpan.milliseconds(HEARTBEAT_MS));
     }
   })();
   const sim = (async () => {
     while (running) {
-      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+      await sleep.sleep(TimeSpan.milliseconds(POLL_MS));
       const target = now();
       const stamps: TimeStamp[] = [];
       const values = new Map<channel.Key, number[]>();
@@ -591,6 +593,7 @@ export const testStand = async ({
   return {
     project: imported.name,
     logged,
+    now,
     read: (sensor) => {
       const value = latest.get(sensor);
       if (value == null) throw new Error(`the stand has no sensor "${sensor}"`);

@@ -14,7 +14,6 @@ import { z } from "zod";
 
 import { device } from "@/device";
 import { rack } from "@/rack";
-import { ranger } from "@/ranger";
 import { resource } from "@/resource";
 import { status } from "@/status";
 
@@ -61,7 +60,7 @@ export interface KeyedConfig extends z.infer<typeof keyedConfigZ> {}
 
 /** Order is a sort of tasks. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -174,7 +173,7 @@ export const startConfigZ = keyedConfigZ.extend({
 export interface StartConfig extends z.infer<typeof startConfigZ> {}
 
 export const scanConfigZ = keyedConfigZ.extend({
-  rate: z.number().default(0.2),
+  rate: z.number().gt(0).default(0.2),
   disabled: z.boolean().default(false),
 });
 export interface ScanConfig extends z.infer<typeof scanConfigZ> {}
@@ -189,9 +188,8 @@ export type Where = {
   type?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
   internal?: filter.Bool;
-  snapshot?: filter.Bool;
-  ranges?: ranger.Key[];
   arcs?: string[];
+  icds?: string[];
 };
 export const whereZ: z.ZodType<Where> = z.strictObject({
   /** and matches when every child matches. */
@@ -216,12 +214,10 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
   rack: filter.setZ(rack.keyZ).optional(),
   /** internal selects by internal. */
   internal: filter.boolZ.optional(),
-  /** snapshot selects by snapshot. */
-  snapshot: filter.boolZ.optional(),
-  /** ranges matches the tasks that are snapshots in any of the given ranges. */
-  ranges: zod.nullToUndefined(ranger.keyZ.array()),
   /** arcs matches the tasks that run any of the Arcs with the given keys. */
   arcs: zod.nullToUndefined(z.uuid().array()),
+  /** icds matches the tasks that use any of the ICDs with the given keys. */
+  icds: zod.nullToUndefined(z.uuid().array()),
 });
 
 /** Command is a command to execute on a task in the Driver system. */
@@ -279,14 +275,12 @@ export const payloadZ = <
   z.object({
     key: keyZ.default(uuid.create),
     rack: rack.keyZ.default(0),
-    name: z.string().min(1, "name is required"),
+    name: z.string().min(1, "Name is required"),
     type: type ?? z.string(),
     config: config ?? record.unknownZ().default(() => ({})),
     configHash: z.string().default(""),
     internal: z.boolean().default(false),
-    snapshot: z.boolean().default(false),
     status: status.statusZ({ details: statusDetailsZ(statusData) }).optional(),
-    range: ranger.keyZ.optional(),
   });
 export interface Payload<S extends PayloadSchemas = PayloadSchemas> {
   key: Key;
@@ -296,9 +290,7 @@ export interface Payload<S extends PayloadSchemas = PayloadSchemas> {
   config: z.infer<S["config"]>;
   configHash: string;
   internal: boolean;
-  snapshot: boolean;
   status?: Status<S["statusData"]>;
-  range?: ranger.Key;
 }
 
 export const persistConfigZ = startConfigZ.extend({
@@ -312,7 +304,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the tasks that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the tasks. An absent order sorts them by key. */
+  /** order sorts the tasks. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the tasks strictly past this position in their order. */
   after: cursorZ.optional(),
@@ -324,7 +316,7 @@ export const retrieveRequestZ = z.strictObject({
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 export type New<S extends PayloadSchemas = PayloadSchemas> = optional.Optional<
   Omit<Payload<S>, "status">,
-  "key" | "rack" | "configHash" | "internal" | "snapshot"
+  "key" | "rack" | "configHash" | "internal"
 > & {
   status?: status.New<ReturnType<typeof statusDetailsZ>>;
 };
@@ -335,12 +327,17 @@ export const retrieveResponseZ = z.object({
   tasks: payloadZ()
     .array()
     .default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
 export const readConfigZ = persistConfigZ.extend({
-  sampleRate: z.number().default(10),
-  streamRate: z.number().default(5),
+  sampleRate: z.number().gt(0).default(10),
+  streamRate: z.number().min(0).default(5),
 });
 export interface ReadConfig extends z.infer<typeof readConfigZ> {}
 

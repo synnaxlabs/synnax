@@ -91,6 +91,12 @@ func (w Writer) Create(ctx context.Context, a *Arc) error {
 	if b.Source.Variant == nil {
 		return errors.Wrap(validate.ErrValidation, "source: required")
 	}
+	if len(b.Reads) > 0 || len(b.Writes) > 0 {
+		return errors.Wrap(
+			validate.ErrValidation,
+			"reads and writes: set by the Core at each compile",
+		)
+	}
 	if src, ok := b.Source.Variant.(TextSource); ok &&
 		len(src.Text.Doc.Inserts) == 0 && src.Text.Raw != "" {
 		src.Text.Doc = text.Create(src.Text.Raw)
@@ -111,8 +117,8 @@ func (w Writer) Create(ctx context.Context, a *Arc) error {
 	}
 	if module {
 		w.pathChanges.Add(w.tx, struct{}{})
-		w.resyncs.Add(w.tx, b.Key)
 	}
+	w.resyncs.Add(w.tx, b.Key)
 	w.dispatcher.Attach(
 		w.tx,
 		b.Key,
@@ -176,11 +182,6 @@ func (w Writer) deleteChildTasks(ctx context.Context, key Key) error {
 	return nil
 }
 
-// liveTasks matches the tasks of the arc with key that are not snapshots.
-func liveTasks(matchTasks func(arcs ...Key) task.Filter, key Key) task.Filter {
-	return task.And(matchTasks(key), task.MatchSnapshot(false))
-}
-
 func retrieveTaskKeys(
 	ctx context.Context,
 	tasks *task.Service,
@@ -208,6 +209,8 @@ type TaskUpdate struct {
 	Rack *rack.Key
 	// Performance sets how closely the task's runtime holds timer deadlines.
 	Performance *taskversions.Performance
+	// AutoStart sets whether the task starts when its Driver starts.
+	AutoStart *bool
 	// Build is the arc's compile from Service.Build. UpdateTask compiles the arc in its
 	// transaction instead when Build is zero. When a write changed what Build read,
 	// UpdateTask still uses Build and schedules a resync that compiles it again.
@@ -216,59 +219,33 @@ type TaskUpdate struct {
 
 // UpdateTask changes the task of the arc with the given key. It returns the task, or
 // nil after an unbind. It returns an error wrapping validate.ErrValidation when
-// unbinding a running task, when unbinding and setting the performance in one update,
-// or when setting the performance of an arc with no task.
+// unbinding a running task, when unbinding and setting a task setting in one update, or
+// when setting a task setting of an arc with no task.
 func (w Writer) UpdateTask(
 	ctx context.Context,
 	key Key,
 	update TaskUpdate,
 ) (*task.Task, error) {
-	existing, err := retrieveTaskKeys(ctx, w.tasks, w.tx, liveTasks(w.matchTasks, key))
+	existing, err := retrieveTaskKeys(ctx, w.tasks, w.tx, w.matchTasks(key))
 	if err != nil {
 		return nil, err
 	}
 	if update.Rack != nil && *update.Rack == 0 {
-		if update.Performance != nil {
+		if update.Performance != nil || update.AutoStart != nil {
 			return nil, errors.Wrap(
 				validate.ErrValidation,
-				"cannot set the performance of an arc while unbinding it",
+				"cannot set the task settings of an arc while unbinding it",
 			)
 		}
 		return nil, w.clearRack(ctx, existing)
 	}
-	var (
-		a   Arc
-		cfg taskversions.Config
-		tsk task.Task
-	)
-	if err = w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Arc](key)).
-		Entry(&a).
-		Exec(ctx, w.tx); err != nil {
+	a, err := w.retrieveBindable(ctx, key)
+	if err != nil {
 		return nil, err
 	}
-	if a.Type() == TypeModule {
-		return nil, errors.Wrap(
-			validate.ErrValidation, "a module cannot be bound to a rack",
-		)
-	}
-	if len(existing) > 0 {
-		if tsk, cfg, err = w.retrieveTask(ctx, existing[0]); err != nil {
-			return nil, err
-		}
-	} else if update.Rack == nil {
-		return nil, errors.Wrap(
-			validate.ErrValidation,
-			"cannot set the performance of an arc with no rack",
-		)
-	} else {
-		cfg.SetDefaults()
-	}
-	if update.Rack != nil {
-		tsk.Rack = *update.Rack
-	}
-	if update.Performance != nil {
-		cfg.Performance = *update.Performance
+	tsk, cfg, err := w.updatedTask(ctx, existing, update)
+	if err != nil {
+		return nil, err
 	}
 	rec, err := w.record(ctx, tsk.Key)
 	if err != nil {
@@ -286,11 +263,63 @@ func (w Writer) UpdateTask(
 	if err != nil {
 		return nil, err
 	}
+	if err = w.syncKeys(ctx, a.Base(), b); err != nil {
+		return nil, err
+	}
 	rec.Task = written.Key
 	if err = w.writeRecord(ctx, tsk, rec, hashes); err != nil {
 		return nil, err
 	}
 	return written, nil
+}
+
+// retrieveBindable returns the Arc with key, or an error when it is a module.
+func (w Writer) retrieveBindable(ctx context.Context, key Key) (Arc, error) {
+	var a Arc
+	if err := w.table.NewRetrieve().
+		Where(gorp.MatchKeys[Key, Arc](key)).
+		Entry(&a).
+		Exec(ctx, w.tx); err != nil {
+		return Arc{}, err
+	}
+	if a.Type() == TypeModule {
+		return Arc{}, errors.Wrap(
+			validate.ErrValidation, "a module cannot be bound to a rack",
+		)
+	}
+	return a, nil
+}
+
+// updatedTask returns the task and config of an Arc with the existing tasks after
+// applying update to them.
+func (w Writer) updatedTask(
+	ctx context.Context,
+	existing []task.Key,
+	update TaskUpdate,
+) (tsk task.Task, cfg taskversions.Config, err error) {
+	switch {
+	case len(existing) > 0:
+		if tsk, cfg, err = w.retrieveTask(ctx, existing[0]); err != nil {
+			return task.Task{}, taskversions.Config{}, err
+		}
+	case update.Rack == nil:
+		return task.Task{}, taskversions.Config{}, errors.Wrap(
+			validate.ErrValidation,
+			"cannot set the task settings of an arc with no rack",
+		)
+	default:
+		cfg.SetDefaults()
+	}
+	if update.Rack != nil {
+		tsk.Rack = *update.Rack
+	}
+	if update.Performance != nil {
+		cfg.Performance = *update.Performance
+	}
+	if update.AutoStart != nil {
+		cfg.AutoStart = *update.AutoStart
+	}
+	return tsk, cfg, nil
 }
 
 // current returns b, or builds the Arc with key in w.tx when b is zero. When a lookup
@@ -348,13 +377,35 @@ func (w Writer) hash(
 	return hash, hashes, nil
 }
 
-// sync rewrites an automation's task config or a module's compile status from b, a
-// build of its content.
+// sync stores the channel lists of b, a build of a's content, then rewrites an
+// automation's task config or a module's compile status from b.
 func (w Writer) sync(ctx context.Context, a Arc, b Build) error {
+	if err := w.syncKeys(ctx, a.Base(), b); err != nil {
+		return err
+	}
 	if module, ok := a.Variant.(ModuleArc); ok {
 		return w.syncStatus(ctx, module, b)
 	}
 	return w.syncTask(ctx, a, b)
+}
+
+// syncKeys stores the channels that b found as the lists of the Arc with base. A build
+// that failed keeps the lists, and equal lists write nothing.
+func (w Writer) syncKeys(ctx context.Context, base Base, b Build) error {
+	changed := !slices.Equal(base.Reads, b.reads) ||
+		!slices.Equal(base.Writes, b.writes)
+	if b.err == nil && changed {
+		return w.table.NewUpdate().
+			Where(gorp.MatchKeys[Key, Arc](base.Key)).
+			Change(func(_ gorp.Context, a Arc) Arc {
+				next := a.Base()
+				next.Reads, next.Writes = b.reads, b.writes
+				a.SetBase(next)
+				return a
+			}).
+			Exec(ctx, w.tx)
+	}
+	return nil
 }
 
 // syncStatus stores the result of b, the module's analysis, as its status.
@@ -442,7 +493,7 @@ func (w Writer) retrieveTask(
 func (w Writer) syncTask(ctx context.Context, a Arc, built Build) error {
 	b := a.Base()
 	existing, err := retrieveTaskKeys(
-		ctx, w.tasks, w.tx, liveTasks(w.matchTasks, b.Key),
+		ctx, w.tasks, w.tx, w.matchTasks(b.Key),
 	)
 	if err != nil || len(existing) == 0 {
 		return err

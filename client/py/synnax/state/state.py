@@ -7,35 +7,72 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from collections.abc import MutableMapping
+
 from synnax import channel
+from synnax.exceptions import NotFoundError
 from synnax.framer import Frame
 from synnax.telem import MultiSeries, SampleValue
 
 
 class State:
     value: dict[channel.Key, MultiSeries]
-    _keys: dict[str, channel.Key]
+    _keys: MutableMapping[str, channel.Key]
+    _missing: set[str]
+    _retriever: channel.Retriever | None
 
-    def __init__(self, channels: list[channel.Payload]):
+    def __init__(
+        self,
+        keys: MutableMapping[str, channel.Key],
+        retriever: channel.Retriever | None = None,
+        missing: set[str] | None = None,
+    ):
         """
-        :param channels: The channels whose values the state holds.
+        :param keys: The key of each channel that the state reads, keyed by the path
+            that a handler gave for it. The state also reads each of these channels by
+            its key as text, and adds each path that it looks up, so a caller that
+            keeps keys keeps the answers.
+        :param retriever: Looks up any other path in the Core the first time the state
+            reads it. With none, the state reads only the paths of keys.
+        :param missing: The paths that the Core found no channel at. The state adds
+            each miss, so a caller that keeps missing asks the Core once for each.
         """
-        self._keys = {ch.name: ch.key for ch in channels}
+        keys.update({str(k): k for k in list(keys.values())})
+        self._keys = keys
+        self._missing = set() if missing is None else missing
+        self._retriever = retriever
         self.value = {}
 
     def update(self, frame: Frame) -> None:
         for ch in frame.channels:
-            self.value[self._keys[ch] if isinstance(ch, str) else ch] = frame[ch]
+            self.value[self._key(ch) if isinstance(ch, str) else ch] = frame[ch]
 
     def __getitem__(self, ch: channel.Key | str) -> MultiSeries:
-        param = channel.normalize_params(ch).channels[0]
-        return self.value[self._keys[param] if isinstance(param, str) else param]
+        return self.value[self._key(ch) if isinstance(ch, str) else ch]
 
     def __getattr__(self, name: str) -> MultiSeries:
+        # A missing private or special attribute is not a channel. Index the state to
+        # read a channel whose name starts with an underscore.
+        if name.startswith("_"):
+            raise AttributeError(name)
         try:
             return self[name]
         except KeyError as e:
             raise AttributeError(name) from e
+
+    def _key(self, path: str) -> channel.Key:
+        key = self._keys.get(path)
+        if key is not None:
+            return key
+        if self._retriever is None or path in self._missing:
+            raise KeyError(path)
+        try:
+            key = self._retriever.look_up(path)[0].key
+        except NotFoundError as e:
+            self._missing.add(path)
+            raise KeyError(path) from e
+        self._keys[path] = key
+        return key
 
 
 class Latest:
@@ -48,6 +85,8 @@ class Latest:
         return self._state[ch][-1]
 
     def __getattr__(self, name: str) -> SampleValue:
+        if name.startswith("_"):
+            raise AttributeError(name)
         try:
             return self[name]
         except KeyError as e:

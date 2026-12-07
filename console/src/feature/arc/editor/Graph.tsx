@@ -9,9 +9,9 @@
 
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Arc as Base, Diagram, Viewport } from "@synnaxlabs/pluto";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
-import { TaskControls } from "@/feature/arc/editor/TaskControls";
+import { TaskControls } from "@/feature/arc/editor/controls";
 import { ContextMenu } from "@/platform/context-menu";
 import { Vis } from "@/platform/vis";
 import { Session } from "@/session";
@@ -26,7 +26,7 @@ export const Graph = (): ReactElement => {
   const viewportMode = Session.Arc.useSelectViewportMode();
   const visible = Session.Panel.useSelectIsTabVisible();
 
-  const triggers = Viewport.DEFAULT_TRIGGERS[viewportMode];
+  const gestures = Viewport.DEFAULT_GESTURES[viewportMode];
 
   const handleSelectionChange = (selected: string[]) =>
     dispatch(Session.Arc.setSelected({ key, selected }));
@@ -50,30 +50,31 @@ export const Graph = (): ReactElement => {
 
   return (
     <>
-      <Base.Graph.Editor
-        enableTriggers={isCurrentlyEditable}
-        extraMenuItems={renderExtraMenuItems}
-        viewport={viewport}
-        viewportMode={viewportMode}
-        onViewportModeChange={handleViewportModeChange}
-        onViewportChange={handleViewportChange}
-        selected={selected}
-        onSelectionChange={handleSelectionChange}
-        onEditableChange={handleEditableChange}
-        editable={isCurrentlyEditable}
-        triggers={triggers}
-        onDoubleClick={handleDoubleClick}
-        fitViewOnResize={fitViewOnResize}
-        setFitViewOnResize={handleSetFitViewOnResize}
-        visible={visible}
-      >
-        <Diagram.Background />
-        <Vis.Controls x>
-          <Diagram.Controls.FitView />
-          {canEdit && <Diagram.Controls.ToggleEdit />}
-        </Vis.Controls>
-      </Base.Graph.Editor>
-      <TaskControls />
+      <Vis.GPUBoundary name="Arcs">
+        <Base.Graph.Editor
+          extraMenuItems={renderExtraMenuItems}
+          viewport={viewport}
+          viewportMode={viewportMode}
+          onViewportModeChange={handleViewportModeChange}
+          onViewportChange={handleViewportChange}
+          selected={selected}
+          onSelectionChange={handleSelectionChange}
+          onEditableChange={handleEditableChange}
+          editable={isCurrentlyEditable}
+          gestures={gestures}
+          onDoubleClick={handleDoubleClick}
+          fitViewOnResize={fitViewOnResize}
+          setFitViewOnResize={handleSetFitViewOnResize}
+          visible={visible}
+        >
+          <Diagram.Background />
+          <Vis.Controls x>
+            <Diagram.Controls.FitView />
+            {canEdit && <Diagram.Controls.ToggleEdit />}
+          </Vis.Controls>
+        </Base.Graph.Editor>
+      </Vis.GPUBoundary>
+      <TaskControls.TaskControls />
     </>
   );
 };

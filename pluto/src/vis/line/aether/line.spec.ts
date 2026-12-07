@@ -17,6 +17,7 @@ import {
   DataType,
   dynamicWindow,
   id,
+  math,
   MultiSeries,
   scale,
   Series,
@@ -25,18 +26,14 @@ import {
   TimeSpan,
   TimeStamp,
   type Window,
+  xy,
 } from "@synnaxlabs/x";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { telem } from "@/telem/aether";
 import { telemTest } from "@/telem/aether/testutil";
-import { renderAether } from "@/testutil/renderAether";
-import {
-  bridgeVertices,
-  buildDrawOperations,
-  DEFAULT_OVERLAP_THRESHOLD,
-} from "@/vis/line/aether/draw";
-import { Line, type LineProps, type State } from "@/vis/line/aether/line";
+import { renderAether } from "@/testutil/internal";
+import { line } from "@/vis/line/aether";
 import { lineTest } from "@/vis/line/aether/testutil";
 import { canvasTest } from "@/vis/render/testutil";
 
@@ -56,7 +53,7 @@ describe("line", () => {
 
     const createSource = (data: Series[]) =>
       telemTest.source<[bounds.Bounds, MultiSeries]>([
-        bounds.max(data.map((s) => s.bounds)),
+        bounds.union(data.map((s) => s.bounds)),
         new MultiSeries(data),
       ]);
 
@@ -69,13 +66,18 @@ describe("line", () => {
       valueType: "series",
     });
 
-    const PROPS: LineProps = {
+    const PROPS: line.LineProps = {
       region: box.construct(0, 0, 800, 600),
       dataToDecimalScale: scale.XY.IDENTITY,
     };
 
-    const mount = (x: Series[], y: Series[], state: Partial<State> = {}) => {
-      const { gl, calls } = canvasTest.createGL();
+    const mount = (
+      x: Series[],
+      y: Series[],
+      state: Partial<line.State> = {},
+      glReturns: Record<string, () => unknown> = {},
+    ) => {
+      const { gl, calls } = canvasTest.createGL(glReturns);
       const xSource = createSource(x);
       const ySource = createSource(y);
       const recorder = canvasTest.record();
@@ -84,10 +86,10 @@ describe("line", () => {
       const h = renderAether(lineTest.Host, {
         state: {},
         render: recorder,
-        registry: { [Line.TYPE]: Line },
+        registry: { [line.Line.TYPE]: line.Line },
         children: {
           line: {
-            type: Line.TYPE,
+            type: line.Line.TYPE,
             state: {
               x: sourceSpec(xSource),
               y: sourceSpec(ySource),
@@ -110,12 +112,12 @@ describe("line", () => {
           )
           .map((c) => [Number(c.args[1]), Number(c.args[2])]);
       const remove = () => h.deleteChild("line");
-      const line = h.child<Line>("line");
-      const update = (next: Partial<State>) =>
-        h.setChildState("line", Line.TYPE, { ...line.state, ...next });
+      const component = h.child<line.Line>("line");
+      const update = (next: Partial<line.State>) =>
+        h.setChildState("line", line.Line.TYPE, { ...component.state, ...next });
       const hide = () => update({ visible: false });
       return {
-        line,
+        line: component,
         recorder,
         calls,
         draws,
@@ -133,15 +135,111 @@ describe("line", () => {
     const X2 = series([5, 6], 10n, { start: 100, end: 200 });
     const Y2 = series([40, 50], 10n, { start: 100, end: 200 });
 
+    it("should keep a source that takes the props of a new spec in place", () => {
+      const m = mount([X1], [Y1]);
+      m.line.render(PROPS);
+      const cleanup = vi.spyOn(m.xSource, "cleanup");
+      const x = sourceSpec(m.xSource);
+      m.update({ x: { ...x, props: { ...x.props, window: 1 } } });
+      m.line.render(PROPS);
+      expect(cleanup).not.toHaveBeenCalled();
+    });
+
     it("should pass the x range the region shows to its sources", () => {
       const m = mount([X1], [Y1]);
       const values = [vi.spyOn(m.xSource, "value"), vi.spyOn(m.ySource, "value")];
-      const x = scale.Scale.scale<number>(100, 300).scale(0, 1);
-      const props: LineProps = { ...PROPS, dataToDecimalScale: new scale.XY(x) };
+      const x = scale.Transform.scale<number>(100, 300).scale(0, 1);
+      const props: line.LineProps = { ...PROPS, dataToDecimalScale: new scale.XY(x) };
       m.line.render(props);
       m.line.findByXValue(props, 1);
-      const read = { bounds: { lower: 100, upper: 300 } };
+      const read = { bounds: { lower: 100, upper: 300 }, span: bounds.INFINITE };
       values.forEach((value) => expect(value.mock.calls).toEqual([[read], [read]]));
+    });
+
+    describe("span", () => {
+      // The x values 0 to 2 fill the region from left to right.
+      const x = scale.Transform.scale<number>(0, 2).scale(0, 1);
+      const spanned = (span: bounds.Bounds): line.LineProps => ({
+        ...PROPS,
+        dataToDecimalScale: new scale.XY(x),
+        span,
+      });
+
+      it("should pass its span to its sources", () => {
+        const m = mount([X1], [Y1]);
+        const value = vi.spyOn(m.xSource, "value");
+        const span = { lower: -Infinity, upper: 1 };
+        m.line.render(spanned(span));
+        expect(value.mock.calls[0][0]?.span).toEqual(span);
+      });
+
+      it("should clip its draw to its span", () => {
+        const m = mount([X1], [Y1]);
+        m.line.render(spanned({ lower: -Infinity, upper: 1 }));
+        expect(m.recorder.scissorCalls).toEqual([
+          {
+            region: box.construct({ x: 0, y: 0 }, { x: 400, y: 600 }),
+            overScan: xy.ZERO,
+            canvases: ["gl"],
+          },
+        ]);
+        expect(m.draws().length).toBeGreaterThan(0);
+      });
+
+      it("should clear its clip when a draw throws", () => {
+        const m = mount(
+          [X1],
+          [Y1],
+          {},
+          {
+            drawArraysInstanced: () => {
+              throw new Error("draw failed");
+            },
+          },
+        );
+        const clear = vi.fn();
+        vi.spyOn(m.recorder, "scissor").mockReturnValue(clear);
+        expect(() => m.line.render(spanned({ lower: -Infinity, upper: 1 }))).toThrow(
+          "draw failed",
+        );
+        expect(clear).toHaveBeenCalledOnce();
+      });
+
+      it("should not clip a line that spans every value", () => {
+        const m = mount([X1], [Y1]);
+        m.line.render(spanned(bounds.INFINITE));
+        expect(m.recorder.scissorCalls).toEqual([]);
+      });
+
+      it("should draw nothing but read its span when its span holds no time", () => {
+        const m = mount([X1], [Y1]);
+        const value = vi.spyOn(m.xSource, "value");
+        const span = { lower: 1, upper: 1 };
+        m.line.render(spanned(span));
+        expect(m.draws()).toEqual([]);
+        expect(value.mock.calls[0][0]?.span).toEqual(span);
+        expect(m.line.loading).toBe(false);
+      });
+
+      it("should find no drawn point for a target outside its span", () => {
+        const m = mount([X1], [Y1]);
+        const props = spanned({ lower: -Infinity, upper: 1.5 });
+        m.line.render(props);
+        expect(m.line.findDrawnByXValue(props, 1.6).value.x).toBeNaN();
+      });
+
+      it("should find the nearest drawn point inside its span", () => {
+        const m = mount([X1], [Y1]);
+        const props = spanned({ lower: -Infinity, upper: 1.5 });
+        m.line.render(props);
+        expect(m.line.findDrawnByXValue(props, 1.4).value.x).toBe(1);
+      });
+
+      it("should find no point for a target outside its span", () => {
+        const m = mount([X1], [Y1]);
+        const props = spanned({ lower: 0.5, upper: Infinity });
+        expect(m.line.findByXValue(props, 0.2).value.x).toBeNaN();
+      });
     });
 
     describe("zoom settle", () => {
@@ -153,14 +251,14 @@ describe("line", () => {
         vi.useRealTimers();
       });
 
-      const showing = (lower: number, upper: number): LineProps => ({
+      const showing = (lower: number, upper: number): line.LineProps => ({
         ...PROPS,
         dataToDecimalScale: new scale.XY(
-          scale.Scale.scale<number>(lower, upper).scale(0, 1),
+          scale.Transform.scale<number>(lower, upper).scale(0, 1),
         ),
       });
 
-      const mountSpied = (state: Partial<State> = {}) => {
+      const mountSpied = (state: Partial<line.State> = {}) => {
         const m = mount([X1], [Y1], state);
         const value = vi.spyOn(m.ySource, "value");
         const lastPoints = (): number | undefined =>
@@ -168,7 +266,7 @@ describe("line", () => {
         return { ...m, lastPoints };
       };
 
-      const settled = (state: Partial<State> = {}) => {
+      const settled = (state: Partial<line.State> = {}) => {
         const m = mountSpied(state);
         m.line.render(showing(100, 300));
         vi.advanceTimersByTime(150);
@@ -223,15 +321,16 @@ describe("line", () => {
       });
     });
 
-    it("should read its bounds with the extremes of every sample kept", () => {
+    it("should read its bounds across the x window with every extreme kept", () => {
       const m = mount([X1], [Y1]);
       const values = [vi.spyOn(m.xSource, "value"), vi.spyOn(m.ySource, "value")];
-      expect(m.line.yBounds({ lower: 0, upper: 2 })).toEqual({
+      const xWindow = { lower: 0, upper: 2 };
+      expect(m.line.yBounds(xWindow)).toEqual({
         bounds: { lower: 10, upper: 30 },
         loading: false,
       });
       values.forEach((value) =>
-        expect(value.mock.calls).toEqual([[{ extremesKept: true }]]),
+        expect(value.mock.calls).toEqual([[{ extremesKept: true, bounds: xWindow }]]),
       );
     });
 
@@ -283,6 +382,16 @@ describe("line", () => {
         expect([m.line.loading, m.line.fetching]).toEqual([true, false]);
       });
 
+      it("should report loading for the first load of a spec a source takes in place", () => {
+        const m = mount([X1], []);
+        m.line.render(PROPS);
+        const y = sourceSpec(m.ySource);
+        m.ySource.status = telem.LOADING_STATUS;
+        m.update({ y: { ...y, props: { ...y.props, window: 1 } } });
+        m.line.render(PROPS);
+        expect([m.line.loading, m.line.fetching]).toEqual([true, false]);
+      });
+
       it("should report neither once its sources leave loading", () => {
         const m = mount([X1], []);
         m.ySource.status = status.create({ variant: "error", message: "failed" });
@@ -329,6 +438,25 @@ describe("line", () => {
         expect(Array.from(upload?.args[1] as Float32Array)).toEqual([2, 30, 5, 40]);
       });
 
+      it("should draw each strip with the program of its y data type", () => {
+        const u8 = new Series({
+          data: new Uint8Array([40, 50]),
+          dataType: DataType.UINT8,
+          alignment: 10n,
+          timeRange: new TimeRange(100, 200),
+        });
+        const m = mount([X1, X2], [Y1, u8]);
+        m.line.render(PROPS);
+        const programs = m.calls.flatMap((c, i) =>
+          c.op === "drawArraysInstanced" && c.args[0] === canvasTest.GL_ENUMS.LINE_STRIP
+            ? [m.calls.slice(0, i).findLast((p) => p.op === "useProgram")?.args[0]]
+            : [],
+        );
+        expect(programs).toHaveLength(2);
+        expect(programs[0]).not.toBe(programs[1]);
+        expect(m.draws().at(-1)).toEqual([canvasTest.GL_ENUMS.LINES, 2]);
+      });
+
       it("should draw no bridge between two domains with time between them", () => {
         const late = { start: 200, end: 300 };
         const m = mount(
@@ -340,6 +468,15 @@ describe("line", () => {
           [canvasTest.GL_ENUMS.LINE_STRIP, 3],
           [canvasTest.GL_ENUMS.LINE_STRIP, 2],
         ]);
+      });
+
+      it("should draw a fractional stroke width as the next whole width", () => {
+        const m = mount([X1], [Y1], { strokeWidth: 1.5 });
+        m.line.render(PROPS);
+        const instances = m.calls
+          .filter((c) => c.op === "drawArraysInstanced")
+          .map((c) => c.args[3]);
+        expect(instances).toEqual([10]);
       });
 
       describe("non-finite samples", () => {
@@ -432,10 +569,10 @@ describe("line", () => {
           RANGE,
         );
       // The region shows x from lower to upper across 800 pixels.
-      const showing = (lower: number, upper: number): LineProps => ({
+      const showing = (lower: number, upper: number): line.LineProps => ({
         ...PROPS,
         dataToDecimalScale: new scale.XY(
-          scale.Scale.scale<number>(lower, upper).scale(0, 1),
+          scale.Transform.scale<number>(lower, upper).scale(0, 1),
         ),
       });
       // Series upload as static draws or sub data, and the stroke and bridge buffers as
@@ -455,8 +592,8 @@ describe("line", () => {
       it("should draw a dense window at the group size of its pixel density", () => {
         const m = mount([ramp(N)], [waves(N)]);
         m.line.render(showing(0, N - 1));
-        // 10 samples per pixel at 2 pixels per group rounds up to groups of 32.
-        expect(m.strips()).toEqual([[0, 2 * (N / 32)]]);
+        // 10 samples per pixel at 2 pixels per group rounds down to groups of 16.
+        expect(m.strips()).toEqual([[0, 2 * (N / 16)]]);
         expect(uploads(m).every((u) => u.length < N)).toBe(true);
       });
 
@@ -468,7 +605,7 @@ describe("line", () => {
         expect(deletes(m)).toBe(2);
       });
 
-      it("should draw ops of reduced series unchanged", () => {
+      it("should draw ops of reduced series unchanged, and reduce the rest at their group size", () => {
         const reduced = (data: number[]) =>
           new Series({
             data: new Float32Array(data),
@@ -492,7 +629,7 @@ describe("line", () => {
         m.line.render(showing(-N, N - 1));
         expect(m.strips()).toEqual([
           [0, N / 2],
-          [0, 2 * (N / 64)],
+          [0, 2 * (N / 4)],
         ]);
       });
 
@@ -513,7 +650,7 @@ describe("line", () => {
         write(y, indexes(0, N / 2).map(wave));
         const m = mount([x], [y]);
         m.line.render(showing(0, N - 1));
-        expect(m.strips()).toEqual([[0, N / 32]]);
+        expect(m.strips()).toEqual([[0, N / 16]]);
         const before = uploads(m).length;
         // A complete group reduced again would upload the change.
         (y.data as Float32Array)[0] = 1000;
@@ -522,7 +659,7 @@ describe("line", () => {
         write(y, [...tail, -5]);
         m.line.render(showing(0, N - 1));
         expect(m.strips().slice(-2)).toEqual([
-          [0, N / 32],
+          [0, N / 16],
           [0, 3],
         ]);
         const top = N / 2 + tail.indexOf(Math.max(...tail));
@@ -530,8 +667,8 @@ describe("line", () => {
         // The tail starts at the last complete point.
         expect(xs).toEqual([Math.max(...uploads(m)[before - 2]), top, N / 2 + 9]);
         expect(ys.slice(1)).toEqual([Math.fround(Math.max(...tail)), -5]);
-        write(x, indexes(N / 2 + 10, N / 2 + 32));
-        write(y, indexes(N / 2 + 10, N / 2 + 32).map(wave));
+        write(x, indexes(N / 2 + 10, N / 2 + 16));
+        write(y, indexes(N / 2 + 10, N / 2 + 16).map(wave));
         const grown = uploads(m).length;
         m.line.render(showing(0, N - 1));
         expect(
@@ -553,10 +690,10 @@ describe("line", () => {
         const decimated = mount([ramp(N)], [waves(N)]);
         decimated.ySource.aggregation = "decimate";
         decimated.line.render(showing(0, N - 1));
-        expect(decimated.strips()).toEqual([[0, N / 32]]);
+        expect(decimated.strips()).toEqual([[0, N / 16]]);
         const fine = mount([ramp(N)], [waves(N)], { groupsPerColumn: 1 });
         fine.line.render(showing(0, N - 1));
-        expect(fine.strips()).toEqual([[0, 2 * (N / 16)]]);
+        expect(fine.strips()).toEqual([[0, 2 * (N / 8)]]);
       });
 
       it("should round down the averages of integer series", () => {
@@ -574,7 +711,7 @@ describe("line", () => {
         m.ySource.aggregation = "average";
         m.line.render(showing(0, N - 1));
         const [xs, ys] = uploads(m).slice(-2);
-        expect(xs.slice(0, 2)).toEqual([15, 47]);
+        expect(xs.slice(0, 2)).toEqual([7, 23]);
         expect(new Set(ys)).toEqual(new Set([0]));
       });
     });
@@ -588,10 +725,10 @@ describe("line", () => {
           0n,
           RANGE,
         );
-      const showing = (lower: number, upper: number): LineProps => ({
+      const showing = (lower: number, upper: number): line.LineProps => ({
         ...PROPS,
         dataToDecimalScale: new scale.XY(
-          scale.Scale.scale<number>(lower, upper).scale(0, 1),
+          scale.Transform.scale<number>(lower, upper).scale(0, 1),
         ),
       });
       const mountSorted = (sorted: boolean) => {
@@ -635,6 +772,86 @@ describe("line", () => {
       });
     });
 
+    describe("zero", () => {
+      // X1 holds x 0, 1, and 2, so a zero of 1 draws them at -1, 0, and 1.
+      const zero = new TimeStamp(1);
+
+      it("should shift its x bounds by its zero", () => {
+        const { bounds: plain } = mount([X1], [Y1]).line.xBounds();
+        expect(mount([X1], [Y1], { zero }).line.xBounds().bounds).toEqual({
+          lower: plain.lower - 1,
+          upper: plain.upper - 1,
+        });
+      });
+
+      it("should read the y bounds of a window measured from its zero", () => {
+        const plain = mount([X1], [Y1]).line.yBounds({ lower: 0, upper: 1 });
+        const shifted = mount([X1], [Y1], { zero });
+        expect(shifted.line.yBounds({ lower: -1, upper: 0 })).toEqual(plain);
+      });
+
+      it("should find a sample by its x from its zero", () => {
+        const m = mount([X1], [Y1], { zero });
+        expect(m.line.findByXValue(PROPS, 0).value).toEqual({ x: 0, y: 20 });
+      });
+
+      it("should find a drawn point by its x from its zero", () => {
+        const m = mount([X1], [Y1], { zero });
+        m.line.render(PROPS);
+        expect(m.line.findDrawnByXValue(PROPS, 1).value).toEqual({ x: 1, y: 30 });
+      });
+
+      describe("span", () => {
+        // The axis values -1 to 1 fill the region, and the span ends at axis value 0.
+        const props: line.LineProps = {
+          ...PROPS,
+          dataToDecimalScale: new scale.XY(
+            scale.Transform.scale<number>(-1, 1).scale(0, 1),
+          ),
+          span: { lower: -Infinity, upper: 0 },
+        };
+
+        it("should read and clip its span measured from its zero", () => {
+          const m = mount([X1], [Y1], { zero });
+          const value = vi.spyOn(m.xSource, "value");
+          m.line.render(props);
+          expect(value.mock.calls[0][0]?.span).toEqual({ lower: -Infinity, upper: 1 });
+          expect(m.recorder.scissorCalls).toEqual([
+            {
+              region: box.construct({ x: 0, y: 0 }, { x: 400, y: 600 }),
+              overScan: xy.ZERO,
+              canvases: ["gl"],
+            },
+          ]);
+        });
+
+        it("should find points only inside its span measured from its zero", () => {
+          const m = mount([X1], [Y1], { zero });
+          m.line.render(props);
+          expect(m.line.findByXValue(props, -1).value).toEqual({ x: -1, y: 10 });
+          expect(m.line.findByXValue(props, 0.6).value.x).toBeNaN();
+          expect(m.line.findDrawnByXValue(props, -0.6).value).toEqual({ x: -1, y: 10 });
+          expect(m.line.findDrawnByXValue(props, 0.6).value.x).toBeNaN();
+        });
+      });
+    });
+
+    describe("opacity", () => {
+      const lineColor = (opacity: number): number[] => {
+        const m = mount([X1], [Y1], { opacity });
+        m.line.render(PROPS);
+        const set = m.calls.find((c) => c.op === "uniform4fv");
+        if (set == null) throw new Error("the line set no color");
+        return [...(set.args[1] as Iterable<number>)];
+      };
+
+      it("should draw a faded line in an opaque color unlike its own", () => {
+        const faded = lineColor(0.25);
+        expect(faded).not.toEqual(lineColor(1));
+        expect(faded[3]).toBeCloseTo(1);
+      });
+    });
+
     describe("findByXValue", () => {
       const X = series(
         Array.from({ length: 30 }, (_, i) => i),
@@ -650,6 +867,21 @@ describe("line", () => {
       it("should return the sample under the target", () => {
         const m = mount([X], [Y]);
         expect(m.line.findByXValue(PROPS, 3).value).toEqual({ x: 3, y: 30 });
+      });
+
+      it("should return no value past either end of the line's data", () => {
+        const m = mount([X], [Y]);
+        expect(m.line.findByXValue(PROPS, -1).value.x).toBeNaN();
+        expect(m.line.findByXValue(PROPS, 30).value.x).toBeNaN();
+      });
+
+      it("should return a sample within 12 pixels of either end of the data", () => {
+        // PROPS draws one unit of x across 800 pixels.
+        const m = mount([X1], [Y1]);
+        expect(m.line.findByXValue(PROPS, -6 / 800).value).toEqual({ x: 0, y: 10 });
+        expect(m.line.findByXValue(PROPS, -13 / 800).value.x).toBeNaN();
+        expect(m.line.findByXValue(PROPS, 2 + 6 / 800).value).toEqual({ x: 2, y: 30 });
+        expect(m.line.findByXValue(PROPS, 2 + 13 / 800).value.x).toBeNaN();
       });
 
       it("should return the exact value of a float64 sample", () => {
@@ -716,10 +948,10 @@ describe("line", () => {
         });
         return mount([x], [y]);
       };
-      const BURSTY_PROPS: LineProps = {
+      const BURSTY_PROPS: line.LineProps = {
         ...PROPS,
         dataToDecimalScale: new scale.XY(
-          scale.Scale.scale<number>(0, 1000).scale(0, 1),
+          scale.Transform.scale<number>(0, 1000).scale(0, 1),
         ),
       };
 
@@ -734,12 +966,23 @@ describe("line", () => {
         expect(find(m, 3.6)).toEqual({ x: 4, y: 40 });
       });
 
-      it("should return the nearest sample across domains and past either end", () => {
+      it("should return the nearest sample across a gap between domains", () => {
         const m = mount([X1, X2], [Y1, Y2]);
         expect(find(m, 3)).toEqual({ x: 2, y: 30 });
         expect(find(m, 4)).toEqual({ x: 5, y: 40 });
-        expect(find(m, -1)).toEqual({ x: 0, y: 10 });
-        expect(find(m, 10)).toEqual({ x: 6, y: 50 });
+      });
+
+      it("should return no point past either end of the line's data", () => {
+        const m = mount([X1, X2], [Y1, Y2]);
+        expect(find(m, -1).x).toBeNaN();
+        expect(find(m, 10).x).toBeNaN();
+      });
+
+      it("should return a point past the data within 12 pixels of the target", () => {
+        // PROPS draws one unit of x across 800 pixels.
+        const m = mount([X1], [Y1]);
+        expect(find(m, 2 + 6 / 800)).toEqual({ x: 2, y: 30 });
+        expect(find(m, 2 + 13 / 800).x).toBeNaN();
       });
 
       it("should skip an x sample that is NaN", () => {
@@ -773,10 +1016,10 @@ describe("line", () => {
         );
         const m = mount([x], [y]);
         m.xSource.sorted = true;
-        const props: LineProps = {
+        const props: line.LineProps = {
           ...PROPS,
           dataToDecimalScale: new scale.XY(
-            scale.Scale.scale<number>(0, 100).scale(0, 1),
+            scale.Transform.scale<number>(0, 100).scale(0, 1),
           ),
         };
         m.line.render(props);
@@ -836,19 +1079,35 @@ describe("line", () => {
       from: telem.Client = client,
     ) => createWindowed(dataKey, staticWindow(home), from);
 
+    // Resolves when done holds, checking it at each change of the sources. Core reads
+    // set the wait, so the test timeout bounds it, not a poll timeout.
+    const until = async (
+      sources: telem.ChannelData[],
+      done: () => boolean,
+    ): Promise<void> => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const check = () => {
+        if (done()) resolve();
+      };
+      const stops = sources.map((s) => s.onChange(check));
+      check();
+      await promise;
+      stops.forEach((stop) => stop());
+    };
+
     const settle = async (...sources: telem.ChannelData[]): Promise<void> =>
-      await expect
-        .poll(() => sources.every((s) => s.value().status.variant !== "loading"))
-        .toBe(true);
+      await until(sources, () =>
+        sources.every((s) => s.value().status.variant !== "loading"),
+      );
 
     const drawn = (x: MultiSeries, y: MultiSeries) =>
-      buildDrawOperations(x, y, DEFAULT_OVERLAP_THRESHOLD);
+      line.buildDrawOperations(x, y, line.DEFAULT_OVERLAP_THRESHOLD);
 
     // Returns the separate lines the sources draw: their ops less the bridges that join
     // them.
     const linesOf = (x: telem.ChannelData, y: telem.ChannelData): number => {
       const ops = drawn(x.value().data[1], y.value().data[1]);
-      return ops.length - bridgeVertices(ops, scale.XY.IDENTITY).length / 4;
+      return ops.length - line.bridgeVertices(ops, scale.XY.IDENTITY).length / 4;
     };
 
     // Writes count samples spaced by step from start in one writer session.
@@ -901,7 +1160,7 @@ describe("line", () => {
       );
       expect(ys.series.every((s) => s.alignmentMultiple > 1n)).toBe(true);
       const ops = drawn(xs, ys);
-      expect(ops.reduce((n, op) => n + op.count, 0)).toBe(ys.length);
+      expect(math.sum(ops.map((op) => op.count))).toBe(ys.length);
       expect(y.value().data[0].upper).toBeCloseTo(1, 3);
       expect(y.value().data[0].lower).toBeCloseTo(-1, 3);
       x.cleanup();
@@ -917,9 +1176,7 @@ describe("line", () => {
       });
       await settle(y);
       expect(y.value().data[0].upper).toBeLessThan(SPIKE / 2);
-      await expect
-        .poll(() => y.value({ extremesKept: true }).data[0].upper)
-        .toBe(SPIKE);
+      await until([y], () => y.value({ extremesKept: true }).data[0].upper === SPIKE);
       y.cleanup();
     });
 
@@ -938,22 +1195,20 @@ describe("line", () => {
       };
       x.value(v);
       y.value(v);
-      await expect
-        .poll(() => {
-          const [xr, yr] = [x.value(v), y.value(v)];
-          return (
-            xr.status.variant !== "loading" &&
-            yr.status.variant !== "loading" &&
-            yr.data[1].length > 0
-          );
-        })
-        .toBe(true);
+      await until([x, y], () => {
+        const [xr, yr] = [x.value(v), y.value(v)];
+        return (
+          xr.status.variant !== "loading" &&
+          yr.status.variant !== "loading" &&
+          yr.data[1].length > 0
+        );
+      });
       const xs = x.value(v).data[1];
       const ys = y.value(v).data[1];
       expect(ys.series.every((s) => s.alignmentMultiple === 1n)).toBe(true);
       expect(ys.length).toBeGreaterThanOrEqual(500);
       expect(ys.length).toBeLessThan(homePoints + 1024);
-      expect(drawn(xs, ys).reduce((n, op) => n + op.count, 0)).toBe(ys.length);
+      expect(math.sum(drawn(xs, ys).map((op) => op.count))).toBe(ys.length);
       x.cleanup();
       y.cleanup();
     });
@@ -961,13 +1216,14 @@ describe("line", () => {
     it("should break a line where a writer restarted, live and read back", async () => {
       const keys = await createChannels();
       const count = 200;
-      const step = TimeSpan.milliseconds(1);
+      // Samples sparser than the read back's detail, so no tile of it reduces them.
+      const step = TimeSpan.milliseconds(4);
       const start = TimeStamp.now().sub(TimeSpan.seconds(10));
       const live = createWindowed(keys.data, dynamicWindow(TimeSpan.seconds(60)));
       await settle(live.x, live.y);
       await writeRun(keys, start, count, step);
       await writeRun(keys, start.add(TimeSpan.seconds(1)), count, step);
-      await expect.poll(() => live.y.value().data[1].length).toBe(2 * count);
+      await until([live.y], () => live.y.value().data[1].length === 2 * count);
       expect(linesOf(live.x, live.y)).toBe(2);
       live.x.cleanup();
       live.y.cleanup();
@@ -978,7 +1234,7 @@ describe("line", () => {
         feed: reloaded,
       });
       await settle(read.x, read.y);
-      await expect.poll(() => read.y.value().data[1].length).toBe(2 * count);
+      await until([read.y], () => read.y.value().data[1].length === 2 * count);
       expect(linesOf(read.x, read.y)).toBe(2);
       read.x.cleanup();
       read.y.cleanup();
@@ -991,7 +1247,7 @@ describe("line", () => {
       const live = createWindowed(keys.data, dynamicWindow(TimeSpan.seconds(100)));
       await settle(live.x, live.y);
       await writeRun(keys, TimeStamp.now(), count, TimeSpan.milliseconds(10));
-      await expect.poll(() => live.y.value().data[1].length).toBe(count);
+      await until([live.y], () => live.y.value().data[1].length === count);
       expect(live.y.value().data[1].series.length).toBeGreaterThan(1);
       expect(linesOf(live.x, live.y)).toBe(1);
       live.x.cleanup();

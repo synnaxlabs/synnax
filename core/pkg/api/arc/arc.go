@@ -7,17 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package arc exposes Arc programs and their directories to clients of the Core API.
+// Clients also compile programs and connect to the Arc language server through it.
 package arc
 
 import (
 	"context"
+	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	arclang "github.com/synnaxlabs/arc"
 	arctransport "github.com/synnaxlabs/arc/lsp/transport"
-	"github.com/synnaxlabs/arc/parser"
-	"github.com/synnaxlabs/arc/symbol"
-	arctext "github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/auth"
@@ -29,18 +30,21 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	arctask "github.com/synnaxlabs/synnax/pkg/service/arc/task"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/config"
+	"github.com/synnaxlabs/x/diagnostics"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
 type (
 	Arc = arc.Arc
-	Key = arc.Key
 )
 
 // ServiceConfig is the configuration for the Arc API service.
@@ -62,6 +66,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Channel retrieves and compiles the calculated channels that an automation
+	// reads.
+	//
+	// [REQUIRED]
+	Channel *channel.Service
 	// RBAC reads the access of the subject of each LSP stream.
 	//
 	// [REQUIRED]
@@ -80,11 +89,7 @@ type ServiceConfig struct {
 	Stopper *task.Stopper
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the Arc API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -92,6 +97,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	c.Arc = override.Nil(c.Arc, other.Arc)
 	c.Status = override.Nil(c.Status, other.Status)
+	c.Channel = override.Nil(c.Channel, other.Channel)
 	c.RBAC = override.Nil(c.RBAC, other.RBAC)
 	c.DispatchChannel = override.Nil(c.DispatchChannel, other.DispatchChannel)
 	c.Stopper = override.Nil(c.Stopper, other.Stopper)
@@ -104,6 +110,7 @@ func (c ServiceConfig) Validate() error {
 	v.NotNil("db", c.DB)
 	v.NotNil("arc", c.Arc)
 	v.NotNil("status", c.Status)
+	v.NotNil("channel", c.Channel)
 	v.NotNil("rbac", c.RBAC)
 	v.NotNil("dispatch_channel", c.DispatchChannel)
 	v.NotNil("stopper", c.Stopper)
@@ -114,6 +121,7 @@ type Service struct {
 	db              *gorp.DB
 	internal        *arc.Service
 	status          *status.Service
+	channel         *channel.Service
 	rbac            *rbac.Service
 	dispatchChannel freighter.UnaryHandler[
 		apichannel.DispatchRequest,
@@ -124,7 +132,7 @@ type Service struct {
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -133,6 +141,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 		Instrumentation: cfg.Instrumentation,
 		internal:        cfg.Arc,
 		status:          cfg.Status,
+		channel:         cfg.Channel,
 		rbac:            cfg.RBAC,
 		dispatchChannel: cfg.DispatchChannel,
 		stopper:         cfg.Stopper,
@@ -141,13 +150,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 
 type (
 	CreateRequest struct {
-		Arcs []Arc `json:"arcs" msgpack:"arcs"`
+		Arcs []Arc `json:"arcs"`
 		// DispatchKey is stamped onto the create broadcasts so the sender skips its
 		// echo.
-		DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+		DispatchKey string `json:"dispatch_key"`
 	}
 	CreateResponse struct {
-		Arcs []Arc `json:"arcs" msgpack:"arcs"`
+		Arcs []Arc `json:"arcs"`
 	}
 )
 
@@ -168,7 +177,7 @@ func (s *Service) Create(
 }
 
 type DeleteRequest struct {
-	Keys []arc.Key `json:"keys" msgpack:"keys"`
+	Keys []arc.Key `json:"keys"`
 }
 
 // PrepareDelete stops the running tasks of the Arcs in req and waits for them to stop,
@@ -212,31 +221,39 @@ func (s *Service) Delete(
 // edits.
 type DispatchRequest = actions.DispatchRequest[arc.Key, arc.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[arc.Action]
+
 // Dispatch applies the action sequence to the arc in tx. Subscribers to the arc action
 // signals receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[arc.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 type (
 	// UpdateTaskRequest changes the arc's task. A nil field stays as it is.
 	UpdateTaskRequest struct {
 		// Key is the key of the arc.
-		Key arc.Key `json:"key" msgpack:"key"`
+		Key arc.Key `json:"key"`
 		// Rack binds the arc to the rack. A zero rack unbinds it.
-		Rack *rack.Key `json:"rack,omitempty" msgpack:"rack,omitempty"`
+		Rack *rack.Key `json:"rack,omitempty"`
 		// Performance sets how closely the task's runtime holds timer deadlines.
-		Performance *arctask.Performance `json:"performance,omitempty" msgpack:"performance,omitempty"`
+		Performance *arctask.Performance `json:"performance,omitempty"`
+		// AutoStart sets whether the task starts when its Driver starts.
+		AutoStart *bool `json:"auto_start,omitempty"`
 	}
 	// UpdateTaskResponse carries the arc's task, or a null Task after an unbind.
 	UpdateTaskResponse struct {
-		Task *task.Task `json:"task" msgpack:"task"`
+		Task *task.Task `json:"task"`
 	}
 )
 
@@ -267,6 +284,7 @@ func (s *Service) UpdateTask(
 	tsk, err := s.internal.NewWriter(tx).UpdateTask(ctx, req.Key, arc.TaskUpdate{
 		Rack:        req.Rack,
 		Performance: req.Performance,
+		AutoStart:   req.AutoStart,
 		Build:       b,
 	})
 	if err != nil {
@@ -292,7 +310,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Arcs))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -320,8 +338,10 @@ func (s *Service) Retrieve(
 }
 
 // Compiled returns a handler that runs retrieve and then, when the request includes
-// programs, compiles each automation that retrieve returns. Compilation runs after
-// retrieve releases its snapshot.
+// programs, compiles each automation that retrieve returns and each calculated channel
+// that the automation reads. Compilation runs after retrieve releases its snapshot. A
+// rack's request is its Driver taking the programs to run, so it records each program's
+// channels for the task that the rack holds.
 func (s *Service) Compiled(
 	retrieve freighter.UnaryHandler[RetrieveRequest, RetrieveResponse],
 ) freighter.UnaryHandler[RetrieveRequest, RetrieveResponse] {
@@ -390,7 +410,7 @@ func (s *Service) includeStatus(
 	return nil
 }
 
-// LSPMessage represents a single JSON-RPC message for the LSP
+// LSPMessage represents a single JSON-RPC message for the LSP.
 type LSPMessage = arctransport.JSONRPCMessage
 
 // LSP serves the Arc language server over stream. The server treats the channels and
@@ -409,7 +429,10 @@ func (s *Service) LSP(
 					Allowed(ctx, subject, access.ActionRetrieve)
 				return err
 			})
-			return allowed, err
+			if err != nil {
+				return nil, err
+			}
+			return allowed, nil
 		},
 		Rename: func(ctx context.Context, key channel.Key, name string) error {
 			// The LSP renames with a context of its own, which holds no request
@@ -447,57 +470,202 @@ func materialize(a Arc) Arc {
 	return a
 }
 
-// compile compiles the source of an automation into its program, as
-// channel.RetryChanged does, and leaves a module as is. Returns an error if parsing,
-// analysis, or compilation fails.
+// compile compiles the source of an automation into its program and the calculated
+// channels that the program reads, as channel.RetryChanged does, and leaves a module as
+// is. A rack's compile records the program's channels for the rack's task. Returns an
+// error if parsing, analysis, or compilation fails.
 func (s *Service) compile(ctx context.Context, a *Arc) error {
 	automation, ok := a.Variant.(arc.AutomationArc)
 	if !ok {
 		return nil
 	}
-	prog, err := channel.RetryChanged(ctx, func() (arclang.Program, error) {
-		return channel.CompileConsistent(ctx, s.db, func(
-			snap gorp.Snapshot,
-			lookups *channel.Lookups,
-		) (arclang.Program, error) {
-			root := s.internal.NewRoot(snap, lookups)
-			switch src := automation.Source.Variant.(type) {
-			case arc.TextSource:
-				return s.compileText(ctx, src.Text, root)
-			case arc.GraphSource:
-				return arclang.CompileGraph(
-					ctx,
-					src.Graph,
-					root,
-					arclang.WithAllowDashedNames(s.internal.AllowDashedNames()),
-				)
-			}
-			return arclang.Program{}, nil
-		})
+	prog, err := s.program(ctx, automation)
+	if err != nil {
+		return err
+	}
+	reads := make(set.Set[channel.Key])
+	for _, n := range prog.Nodes {
+		for key := range n.Channels.Read {
+			reads.Add(channel.Key(key))
+		}
+	}
+	compiled, err := channel.RetryChanged(ctx, func() (CalculationsResponse, error) {
+		return s.compileCalculations(ctx, reads, false)
 	})
 	if err != nil {
 		return err
 	}
 	automation.Program = &prog
+	automation.Calculations = compiled.Calculations
 	a.Variant = automation
 	return nil
 }
 
-// compileText compiles t against root, reporting parse and analysis failures as a
-// CompileError.
-func (s *Service) compileText(
+// program compiles the program of automation by the one rule that every caller takes. A
+// rack's fetch is its Driver taking the program to run, which records the program's
+// channels for the task that the rack holds. Diagnostics return as a CompileError.
+func (s *Service) program(
 	ctx context.Context,
-	t arctext.Text,
-	root *symbol.Symbol,
+	automation arc.AutomationArc,
 ) (arclang.Program, error) {
-	cfg := parser.Config{AllowDashedNames: s.internal.AllowDashedNames()}
-	parsed, diag := arctext.Parse(t, cfg)
-	if diag != nil && !diag.Ok() {
+	var (
+		compiled arc.AutomationArc
+		err      error
+	)
+	if subject := auth.GetSubject(ctx); subject.Type == resource.TypeRack {
+		var driver rack.Key
+		if driver, err = rack.KeyFromResourceID(subject); err != nil {
+			return arclang.Program{}, err
+		}
+		compiled, err = s.internal.DeployProgram(ctx, automation.Key, driver)
+	} else {
+		compiled, err = s.internal.CompileProgram(ctx, automation.Key)
+	}
+	if diag, ok := errors.AsType[*diagnostics.Diagnostics](err); ok {
 		return arclang.Program{}, CompileError{Diagnostics: diag.Error()}
 	}
-	ir, diag := arctext.Analyze(ctx, parsed, root, cfg)
-	if diag != nil && !diag.Ok() {
-		return arclang.Program{}, CompileError{Diagnostics: diag.Error()}
+	if err != nil {
+		return arclang.Program{}, err
 	}
-	return arctext.Compile(ctx, ir)
+	return *compiled.Program, nil
+}
+
+// CalculationsRequest selects the calculated channels that a program reads.
+type CalculationsRequest struct {
+	// Channels are the keys of the channels that the program reads.
+	Channels channel.Keys `json:"channels" msgpack:"channels"`
+}
+
+var _ bind.Named = CalculationsRequest{}
+
+// Named implements bind.Named. The subject needs retrieve on each channel.
+func (r CalculationsRequest) Named() []resource.ID {
+	return lo.Map(r.Channels, func(k channel.Key, _ int) resource.ID {
+		return channel.ResourceID(k)
+	})
+}
+
+// CalculationsResponse holds the calculated channels that a program reads, compiled.
+type CalculationsResponse struct {
+	// Calculations are the calculated channels that the program reads, nested ones
+	// included, dependencies first.
+	Calculations []arc.Calculation `json:"calculations" msgpack:"calculations"`
+	// Channels are the keys of every channel that the Core read to compile the
+	// calculations, including the ones that it left out. A change to any of them can
+	// change the calculations.
+	Channels channel.Keys `json:"channels" msgpack:"channels"`
+	// Omitted are the requested channels whose calculation the Core left out, as its
+	// expression, or one that it reads, does not compile. A channel created or renamed
+	// to a name that such an expression uses can bring it back. Channels does not
+	// include a name that resolves to no channel.
+	Omitted channel.Keys `json:"omitted" msgpack:"omitted"`
+}
+
+// CheckCalculations returns nothing. Bound with bind.Read, it checks that the subject
+// can retrieve each channel that a CalculationsRequest names.
+func (s *Service) CheckCalculations(
+	context.Context,
+	bind.Snapshot,
+	CalculationsRequest,
+) (struct{}, error) {
+	return struct{}{}, nil
+}
+
+// Calculations returns a handler that compiles the calculated channels that a program
+// reading req.Channels needs, as compile does for an automation. A requested channel
+// that does not exist is left out. check runs on the requested channels before the
+// compile, and on every channel in the response after it, so the subject needs
+// retrieve on each. A denial after the compile names no channel, so that it does not
+// show a channel the request did not name. The compile runs outside the snapshot of
+// check.
+func (s *Service) Calculations(
+	check freighter.UnaryHandler[CalculationsRequest, struct{}],
+) freighter.UnaryHandler[CalculationsRequest, CalculationsResponse] {
+	return func(ctx context.Context, req CalculationsRequest) (CalculationsResponse, error) {
+		if _, err := check(ctx, req); err != nil {
+			return CalculationsResponse{}, err
+		}
+		reads := set.New(req.Channels...)
+		res, err := channel.RetryChanged(ctx, func() (CalculationsResponse, error) {
+			return s.compileCalculations(ctx, reads, true)
+		})
+		if err != nil {
+			return CalculationsResponse{}, err
+		}
+		if _, err = check(
+			ctx,
+			CalculationsRequest{Channels: res.Channels},
+		); errors.Is(err, access.ErrDenied) {
+			return CalculationsResponse{}, errors.Wrap(
+				access.ErrDenied,
+				"cannot retrieve a channel that the calculations read",
+			)
+		} else if err != nil {
+			return CalculationsResponse{}, err
+		}
+		return res, nil
+	}
+}
+
+// compileCalculations compiles the calculated channels in reads and the ones they read
+// in turn, dependencies first. It leaves out a channel whose expression fails analysis
+// or that reads itself through other channels, and each channel that reads it. The
+// Core cannot compute such a channel either. A key in reads with no channel returns
+// a not found error, unless skipMissing is true.
+func (s *Service) compileCalculations(
+	ctx context.Context,
+	reads set.Set[channel.Key],
+	skipMissing bool,
+) (CalculationsResponse, error) {
+	res := CalculationsResponse{
+		Calculations: []arc.Calculation{},
+		Channels:     channel.Keys{},
+		Omitted:      channel.Keys{},
+	}
+	if len(reads) == 0 {
+		return res, nil
+	}
+	var channels []channel.Channel
+	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		q := s.channel.NewRetrieve().
+			Entries(&channels).
+			Where(channel.MatchKeys(reads.Slice()...))
+		if skipMissing {
+			q = q.SkipMissingKeys()
+		}
+		return q.Exec(ctx, snap)
+	}); err != nil {
+		return CalculationsResponse{}, err
+	}
+	g, err := graph.New(graph.Config{
+		Instrumentation: s.Instrumentation,
+		Channel:         s.channel,
+		DB:              s.db,
+	})
+	if err != nil {
+		return CalculationsResponse{}, err
+	}
+	for _, ch := range channels {
+		if !ch.IsCalculated() {
+			continue
+		}
+		err = g.Add(ctx, ch)
+		_, invalid := errors.AsType[*diagnostics.Diagnostics](err)
+		if err != nil && !invalid && !errors.Is(err, graph.ErrCycle) {
+			return CalculationsResponse{}, err
+		}
+		if err != nil {
+			res.Omitted = append(res.Omitted, ch.Key())
+		}
+	}
+	res.Channels = append(res.Channels, g.Examined().Slice()...)
+	for _, m := range g.CalculateFlat() {
+		res.Calculations = append(res.Calculations, arc.Calculation{
+			Channel: m.Channel.Key(),
+			Program: m.Program,
+		})
+	}
+	slices.Sort(res.Channels)
+	slices.Sort(res.Omitted)
+	return res, nil
 }

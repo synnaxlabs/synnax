@@ -7,15 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Action, type UnknownAction } from "@reduxjs/toolkit";
+import type { Action, UnknownAction } from "@reduxjs/toolkit";
 
-import { type Runtime } from "@/runtime";
-import { type StoreState } from "@/state";
+import type { Runtime } from "@/runtime";
+import type { StoreState } from "@/state";
 import { MAIN_WINDOW, type WindowProps } from "@/window";
 
 /**
  * In certain environments (such as the web browser), it is not really possible to spawn
- * new windows. NoopRuntime is intended to stand in for drift in these environments.
+ * new windows. NoopRuntime is intended to stand in for Drift in these environments.
  */
 export class NoopRuntime<
   S extends StoreState,

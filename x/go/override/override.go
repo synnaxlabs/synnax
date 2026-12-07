@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package override picks between a base value and an override value. Configuration
+// types use it to apply non-zero fields on top of defaults.
 package override
 
 import (

@@ -12,7 +12,7 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
-from synnax import group as group_, project as project_, ranger
+from synnax import group as group_, project as project_, user as user_
 from synnax.panel.types_gen import (
     Cursor,
     Key,
@@ -23,7 +23,7 @@ from synnax.panel.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -36,10 +36,6 @@ class _CreateResponse(BaseModel):
     panels: list[Panel]
 
 
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
 class _SetPayload(BaseModel):
     path: list[str]
     value: Any
@@ -50,15 +46,9 @@ class _SetAction(BaseModel):
     set: _SetPayload
 
 
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[_SetAction]
-
-
 class Client:
     """Client for creating, retrieving, renaming, and deleting panels on a Synnax
-    Core. A panel is a tree of visualization tabs owned by a project or a range.
+    Core. A panel is a tree of visualization tabs owned by a project.
     """
 
     _client: UnaryClient
@@ -87,12 +77,11 @@ class Client:
         :param panels: A single panel or a list of them. When omitted, a panel is
             created from the ``name`` and ``project`` keyword arguments.
         :param name: The name of the panel to create when ``panels`` is omitted.
-        :param project: The key of the project that owns the panel when ``panels`` is
+        :param project: The key of the project that holds the panel when ``panels`` is
             omitted.
         :returns: The created panel, or a list of created panels when ``panels`` is a
             list.
-        :raises ValidationError: If a panel does not belong to exactly one of a project
-            and a range.
+        :raises ValidationError: If a panel does not belong to a project.
         """
         is_single = not isinstance(panels, list)
         if panels is None:
@@ -106,7 +95,9 @@ class Client:
 
         :param keys: A single panel key or a list of keys to delete.
         """
-        self._client.send("/panel/delete", _DeleteRequest(keys=normalize(keys)), Empty)
+        self._client.send(
+            "/panel/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )
 
     def rename(self, key: Key, name: str) -> None:
         """Rename a panel.
@@ -114,7 +105,7 @@ class Client:
         :param key: The key of the panel to rename.
         :param name: The new name for the panel.
         """
-        req = _DispatchRequest(
+        req = DispatchRequest[Key, _SetAction](
             key=key, actions=[_SetAction(set=_SetPayload(path=["name"], value=name))]
         )
         self._client.send("/panel/dispatch", req, Empty)
@@ -125,9 +116,10 @@ class Client:
         *,
         key: Key,
         projects: project_.Key | list[project_.Key] = ...,
-        ranges: ranger.Key | list[ranger.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
+        owners: user_.Key | list[user_.Key] = ...,
+        owned: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -142,9 +134,10 @@ class Client:
         *,
         key: filter.SetInput[Key] = ...,
         projects: project_.Key | list[project_.Key] = ...,
-        ranges: ranger.Key | list[ranger.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
+        owners: user_.Key | list[user_.Key] = ...,
+        owned: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -160,9 +153,10 @@ class Client:
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
         projects: project_.Key | list[project_.Key] = ...,
-        ranges: ranger.Key | list[ranger.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
+        owners: user_.Key | list[user_.Key] = ...,
+        owned: bool = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -199,13 +193,14 @@ class Client:
         :param where: A filter tree that the panels must also match.
         :param keys: Keeps panels with one of these keys.
         :param projects: Keeps the panels owned by any of these projects.
-        :param ranges: Keeps the panels owned by any of these ranges.
         :param groups: Keeps panels in any of these groups.
         :param grouped: Keeps only panels in a group when True, and only panels in no
             group when False.
+        :param owners: Keeps the drafts of any of these users.
+        :param owned: Keeps only drafts when True, and only shared panels when False.
         :param search_term: A fuzzy search term matched against panel names.
         :param limit: The maximum number of panels to retrieve.
-        :param order: The order of the panels. Defaults to key order.
+        :param order: The order of the panels. Defaults to no set order.
         :param after: Retrieves the panels past this position in the order: the key of
             the last panel of the page before, and its value of the order field.
         :param one: Returns one panel for any filter.

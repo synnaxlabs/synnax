@@ -37,7 +37,7 @@ inline x::json::json StatusDetails::to_json() const {
 inline Rack Rack::parse(x::json::Parser parser) {
     return Rack{
         .key = parser.field<Key>("key"),
-        .name = parser.field<std::string>("name"),
+        .name = parser.required_field<std::string>("name"),
         .embedded = parser.field<bool>("embedded", false),
         .status = parser.field<std::optional<Status>>("status"),
         .integrations = parser.field<std::vector<std::string>>(
@@ -139,12 +139,14 @@ inline x::json::json RetrieveRequest::to_json() const {
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
         .racks = parser.field<std::vector<Rack>>("racks", std::vector<Rack>{}),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["racks"] = x::json::to_array(this->racks);
+    j["seq"] = this->seq;
     return j;
 }
 

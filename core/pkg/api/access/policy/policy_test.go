@@ -14,13 +14,13 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	apipolicy "github.com/synnaxlabs/synnax/pkg/api/access/policy"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
@@ -53,25 +53,12 @@ func newPolicy(r role.Key) policy.Policy {
 // roles with the given keys.
 func createEditor(ctx SpecContext, action access.Action, roles ...role.Key) user.User {
 	GinkgoHelper()
-	u := createUser(ctx)
+	u := CreateUser(ctx, db, svc)
 	grantOn(ctx, u.ResourceID(), action, policyType)
 	if len(roles) > 0 {
 		grantOn(ctx, u.ResourceID(), access.ActionUpdate, role.ResourceIDs(roles)...)
 	}
 	return u
-}
-
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
 }
 
 func policyExists(ctx SpecContext, key policy.Key) bool {
@@ -101,7 +88,7 @@ var _ = Describe("Create", func() {
 		u := createEditor(ctx, access.ActionCreate)
 		Expect(create(AuthedCtx(ctx, u), apipolicy.CreateRequest{
 			Policies: []policy.Policy{newPolicy(r.Key)},
-		})).Error().To(denied(u, access.ActionUpdate, role.ResourceID(r.Key)))
+		})).Error().To(Denied(u, access.ActionUpdate, role.ResourceID(r.Key)))
 		Expect(svc.RBAC.Policy.NewRetrieve().
 			Where(policy.MatchRoles(r.Key)).
 			Exists(ctx, db)).To(BeFalse())
@@ -116,7 +103,7 @@ var _ = Describe("Create", func() {
 		p.Key = uuid.New()
 		Expect(create(AuthedCtx(ctx, u), apipolicy.CreateRequest{
 			Policies: []policy.Policy{p},
-		})).Error().To(denied(u, access.ActionCreate, policy.ResourceID(p.Key)))
+		})).Error().To(Denied(u, access.ActionCreate, policy.ResourceID(p.Key)))
 		Expect(policyExists(ctx, p.Key)).To(BeFalse())
 	})
 
@@ -132,6 +119,23 @@ var _ = Describe("Create", func() {
 		Expect(res.Policies).To(HaveLen(1))
 		Expect(policyExists(ctx, res.Policies[0].Key)).To(BeTrue())
 	})
+
+	It(
+		"Should stamp the dispatch key onto the create broadcast",
+		func(ctx SpecContext) {
+			r := createRole(ctx)
+			u := createEditor(ctx, access.ActionCreate, r.Key)
+			rec := &Recorder[policy.Key, policy.Action]{}
+			DeferCleanup(svc.RBAC.Policy.Actions().OnChange(rec.Record))
+			MustSucceed(create(AuthedCtx(ctx, u), apipolicy.CreateRequest{
+				Policies:    []policy.Policy{newPolicy(r.Key)},
+				DispatchKey: "dk-create",
+			}))
+			frames := rec.Snapshot()
+			Expect(frames).To(HaveLen(1))
+			Expect(frames[0].DispatchKey).To(Equal("dk-create"))
+		},
+	)
 
 	It("Should refuse a policy of a built-in role, even for the root user", func(
 		ctx SpecContext,
@@ -166,7 +170,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should leave out the policies that the subject cannot retrieve", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		granted := createPolicy(ctx, createRole(ctx).Key)
 		createPolicy(ctx, createRole(ctx).Key)
 		own := grantOn(ctx, u.ResourceID(), access.ActionRetrieve, granted.ResourceID())
@@ -180,7 +184,7 @@ var _ = Describe("Retrieve", func() {
 	It("Should return the policies of a subject when retrieve is granted", func(
 		ctx SpecContext,
 	) {
-		u := createUser(ctx)
+		u := CreateUser(ctx, db, svc)
 		p := grantOn(ctx, u.ResourceID(), access.ActionRetrieve, policyType)
 		res := MustSucceed(retrieve(AuthedCtx(ctx, u), apipolicy.RetrieveRequest{
 			Where: &policy.Where{Subjects: []resource.ID{u.ResourceID()}},
@@ -195,7 +199,7 @@ var _ = Describe("Retrieve", func() {
 			other policy.Policy
 		)
 		BeforeEach(func(ctx SpecContext) {
-			u = createUser(ctx)
+			u = CreateUser(ctx, db, svc)
 			own = grantOn(ctx, u.ResourceID(), access.ActionUpdate, u.ResourceID())
 			other = createPolicy(ctx, createRole(ctx).Key)
 		})
@@ -218,7 +222,7 @@ var _ = Describe("Retrieve", func() {
 		It("Should deny a policy of another role by key", func(ctx SpecContext) {
 			Expect(retrieve(AuthedCtx(ctx, u), apipolicy.RetrieveRequest{
 				Where: &policy.Where{Key: &filter.Set[policy.Key]{Eq: &other.Key}},
-			})).Error().To(denied(u, access.ActionRetrieve, other.ResourceID()))
+			})).Error().To(Denied(u, access.ActionRetrieve, other.ResourceID()))
 		})
 		It("Should leave out the policies of another role", func(ctx SpecContext) {
 			res := MustSucceed(retrieve(AuthedCtx(ctx, u), apipolicy.RetrieveRequest{
@@ -261,7 +265,9 @@ var _ = Describe("Retrieve", func() {
 			AuthedCtx(ctx, root),
 			apipolicy.RetrieveRequest{
 				Where: &policy.Where{
-					Subjects: []resource.ID{createUser(ctx).ResourceID()},
+					Subjects: []resource.ID{
+						CreateUser(ctx, db, svc).ResourceID(),
+					},
 				},
 			},
 		))
@@ -278,7 +284,7 @@ var _ = Describe("Delete", func() {
 		u := createEditor(ctx, access.ActionDelete)
 		Expect(del(AuthedCtx(ctx, u), apipolicy.DeleteRequest{
 			Keys: []policy.Key{p.Key},
-		})).Error().To(denied(u, access.ActionUpdate, role.ResourceID(r.Key)))
+		})).Error().To(Denied(u, access.ActionUpdate, role.ResourceID(r.Key)))
 		Expect(policyExists(ctx, p.Key)).To(BeTrue())
 	})
 
@@ -290,7 +296,7 @@ var _ = Describe("Delete", func() {
 		u := createEditor(ctx, access.ActionUpdate, r.Key)
 		Expect(del(AuthedCtx(ctx, u), apipolicy.DeleteRequest{
 			Keys: []policy.Key{p.Key},
-		})).Error().To(denied(u, access.ActionDelete, p.ResourceID()))
+		})).Error().To(Denied(u, access.ActionDelete, p.ResourceID()))
 		Expect(policyExists(ctx, p.Key)).To(BeTrue())
 	})
 
@@ -314,87 +320,5 @@ var _ = Describe("Delete", func() {
 			"cannot change the policies of built-in role Viewer",
 		)))
 		Expect(policyExists(ctx, builtin.Key)).To(BeTrue())
-	})
-})
-
-var _ = Describe("Dispatch", func() {
-	rename := func(p policy.Policy, name string) apipolicy.DispatchRequest {
-		return apipolicy.DispatchRequest{
-			Key: p.Key,
-			Actions: []policy.Action{policy.NewSetAction(policy.SetPayload{
-				Path:  []string{"name"},
-				Value: name,
-			})},
-		}
-	}
-	It("Should refuse a subject that cannot update the policy", func(ctx SpecContext) {
-		p := createPolicy(ctx, createRole(ctx).Key)
-		u := createUser(ctx)
-		Expect(dispatch(AuthedCtx(ctx, u), rename(p, "renamed"))).Error().
-			To(denied(u, access.ActionUpdate, p.ResourceID()))
-	})
-	It("Should rename a policy the subject can update", func(ctx SpecContext) {
-		p := createPolicy(ctx, createRole(ctx).Key)
-		u := createEditor(ctx, access.ActionUpdate)
-		MustSucceed(dispatch(AuthedCtx(ctx, u), rename(p, "renamed")))
-		var stored policy.Policy
-		Expect(svc.RBAC.Policy.NewRetrieve().
-			Where(policy.MatchKeys(p.Key)).
-			Entry(&stored).
-			Exec(ctx, db)).To(Succeed())
-		Expect(stored.Name).To(Equal("renamed"))
-	})
-
-	Describe("Role", func() {
-		move := func(p policy.Policy, to role.Key) apipolicy.DispatchRequest {
-			return apipolicy.DispatchRequest{
-				Key: p.Key,
-				Actions: []policy.Action{policy.NewSetAction(policy.SetPayload{
-					Path:  []string{"role"},
-					Value: to,
-				})},
-			}
-		}
-		storedRole := func(ctx SpecContext, p policy.Policy) role.Key {
-			GinkgoHelper()
-			var stored policy.Policy
-			Expect(svc.RBAC.Policy.NewRetrieve().
-				Where(policy.MatchKeys(p.Key)).
-				Entry(&stored).
-				Exec(ctx, db)).To(Succeed())
-			return stored.Role
-		}
-		It(
-			"Should move a policy for a subject that can update it and both roles",
-			func(ctx SpecContext) {
-				from, to := createRole(ctx), createRole(ctx)
-				p := createPolicy(ctx, from.Key)
-				u := createEditor(ctx, access.ActionUpdate, from.Key, to.Key)
-				MustSucceed(dispatch(AuthedCtx(ctx, u), move(p, to.Key)))
-				Expect(storedRole(ctx, p)).To(Equal(to.Key))
-			},
-		)
-		It(
-			"Should refuse to move a policy onto a role the subject cannot update",
-			func(ctx SpecContext) {
-				from, to := createRole(ctx), createRole(ctx)
-				p := createPolicy(ctx, from.Key)
-				u := createEditor(ctx, access.ActionUpdate, from.Key)
-				Expect(dispatch(AuthedCtx(ctx, u), move(p, to.Key))).Error().
-					To(denied(u, access.ActionUpdate, role.ResourceID(to.Key)))
-				Expect(storedRole(ctx, p)).To(Equal(from.Key))
-			},
-		)
-		It(
-			"Should refuse to move a policy off a role the subject cannot update",
-			func(ctx SpecContext) {
-				from, to := createRole(ctx), createRole(ctx)
-				p := createPolicy(ctx, from.Key)
-				u := createEditor(ctx, access.ActionUpdate, to.Key)
-				Expect(dispatch(AuthedCtx(ctx, u), move(p, to.Key))).Error().
-					To(denied(u, access.ActionUpdate, role.ResourceID(from.Key)))
-				Expect(storedRole(ctx, p)).To(Equal(from.Key))
-			},
-		)
 	})
 })

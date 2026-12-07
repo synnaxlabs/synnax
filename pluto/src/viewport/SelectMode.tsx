@@ -9,35 +9,38 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type Tooltip } from "@synnaxlabs/lyra/tooltip";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { caseconv } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { Tooltip } from "@synnaxlabs/lyra/tooltip";
+import { strings } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
-import { type Mode, type UseTriggers } from "@/viewport/use";
+import { bindingOf, type Gesture, type Gestures, type Mode } from "@/viewport/use";
 
 export type FilteredMode = Exclude<Mode, "cancel">;
 
 interface TooltipProps {
   mode: FilteredMode;
-  triggers: Triggers.Trigger[];
+  /** The gestures of the mode. The first one prints. */
+  gestures: Gesture[];
 }
 
-export const TooltipText = ({ mode, triggers }: TooltipProps): ReactElement => (
+export const TooltipText = ({ mode, gestures }: TooltipProps): ReactElement => (
   <Text.Text level="small">
-    {caseconv.capitalize(mode)}
-    <Triggers.Text trigger={triggers[0]} el="span" />
+    {strings.capitalize(mode)}
+    {gestures.length > 0 && (
+      <Shortcut.Text binding={bindingOf(gestures[0])} el="span" />
+    )}
   </Text.Text>
 );
 
 export interface SelectModeProps
   extends Select.ButtonsProps<Mode>, Omit<Tooltip.ExtensionProps, "tooltip"> {
-  triggers: UseTriggers;
+  gestures: Gestures;
 }
 
 export const SelectMode = ({
-  triggers,
+  gestures,
   value,
   onChange,
   tooltipLocation,
@@ -53,21 +56,21 @@ export const SelectMode = ({
     <Select.Buttons variant="outlined" {...rest} value={value} onChange={onChange}>
       <Select.Item
         itemKey="zoom"
-        tooltip={<TooltipText mode="zoom" triggers={triggers.modes.zoom} />}
+        tooltip={<TooltipText mode="zoom" gestures={gestures.zoom} />}
         {...commonProps}
       >
         <Icon.Zoom />
       </Select.Item>
       <Select.Item
         itemKey="pan"
-        tooltip={<TooltipText mode="pan" triggers={triggers.modes.pan} />}
+        tooltip={<TooltipText mode="pan" gestures={gestures.pan} />}
         {...commonProps}
       >
         <Icon.Pan />
       </Select.Item>
       <Select.Item
         itemKey="select"
-        tooltip={<TooltipText mode="select" triggers={triggers.modes.select} />}
+        tooltip={<TooltipText mode="select" gestures={gestures.select} />}
         {...commonProps}
       >
         <Icon.Selection />

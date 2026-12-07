@@ -10,13 +10,13 @@
 #pragma once
 
 #include <array>
+#include <compare>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <ostream>
 #include <string>
-
-#include "boost/uuid/random_generator.hpp"
-#include "boost/uuid/uuid.hpp"
+#include <utility>
 
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
@@ -24,25 +24,23 @@
 namespace x::uuid {
 
 /// @brief Error type for invalid UUID parsing.
-const errors::Error INVALID = errors::SY.sub("uuid.invalid");
+inline const errors::Error INVALID = errors::SY.sub("uuid.invalid");
 
-/// @brief A wrapper class around boost::uuid::uuid providing value semantics
-/// and integration with Synnax's serialization infrastructure.
+/// @brief a 16-byte UUID with value semantics and integration with Synnax's
+/// serialization infrastructure.
 class UUID {
-    boost::uuids::uuid value;
+    std::array<std::uint8_t, 16> bytes{};
 
 public:
     /// @brief Default constructor - creates a nil UUID (all zeros).
-    UUID();
-
-    /// @brief Construct from boost::uuid::uuid.
-    explicit UUID(const boost::uuids::uuid &u);
+    UUID() = default;
 
     /// @brief Construct from raw bytes (16 bytes).
     explicit UUID(const std::array<std::uint8_t, 16> &bytes);
 
     /// @brief Parse a UUID from a string representation.
-    /// @param str String in format "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+    /// @param str String in format "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx". Braces
+    /// around the value and a form with no dashes are also accepted.
     /// @returns A pair of (UUID, Error) - Error is nil on success.
     static std::pair<UUID, errors::Error> parse(const std::string &str);
 
@@ -64,10 +62,6 @@ public:
     /// @returns JSON string representation of the UUID.
     [[nodiscard]] json::json to_json() const;
 
-    /// @brief Access the underlying boost::uuid.
-    /// @returns Reference to the underlying boost::uuids::uuid.
-    [[nodiscard]] const boost::uuids::uuid &underlying() const;
-
     /// @brief Access raw byte data.
     /// @returns Pointer to the 16-byte UUID data.
     [[nodiscard]] const std::uint8_t *data() const;
@@ -75,12 +69,8 @@ public:
     /// @brief Size of UUID in bytes (always 16).
     [[nodiscard]] static constexpr std::size_t size() { return 16; }
 
-    bool operator==(const UUID &other) const;
-    bool operator!=(const UUID &other) const;
-    bool operator<(const UUID &other) const;
-    bool operator>(const UUID &other) const;
-    bool operator<=(const UUID &other) const;
-    bool operator>=(const UUID &other) const;
+    /// @brief compares UUIDs byte by byte, from the first byte to the last.
+    auto operator<=>(const UUID &other) const = default;
 
     friend std::ostream &operator<<(std::ostream &os, const UUID &uuid);
 };
@@ -88,19 +78,14 @@ public:
 /// @brief A nil (all-zeros) UUID constant.
 inline const UUID NIL;
 
-/// @brief Generate a new random UUID (v4).
+/// @brief Generate a new random UUID (v4). Thread-safe.
 /// @returns A newly generated random UUID.
-inline UUID create() {
-    static thread_local boost::uuids::random_generator gen;
-    return UUID{gen()};
-}
+UUID create();
 
 }
 
 /// @brief Hash support for use in std::unordered_map/set.
 template<>
 struct std::hash<x::uuid::UUID> {
-    size_t operator()(const x::uuid::UUID &uuid) const noexcept {
-        return boost::uuids::hash_value(uuid.underlying());
-    }
+    size_t operator()(const x::uuid::UUID &uuid) const noexcept;
 };

@@ -15,8 +15,9 @@ import { deep } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 import { z } from "zod";
 
-import { type Invited } from "@/server/invitation";
+import type { Invited } from "@/server/invitation";
 import { Card } from "@/ui/auth/Card";
+import { Fields } from "@/ui/auth/Fields";
 import { OAuth } from "@/ui/auth/OAuth";
 import { withTarget } from "@/ui/auth/redirect";
 import { ReleaseNotes } from "@/ui/auth/ReleaseNotes";
@@ -97,24 +98,25 @@ export const SignUp = ({ target, invited }: SignUpProps): ReactElement => {
         error={verify.error}
       >
         <Form.Form<typeof codeSchema> {...codeMethods}>
-          <Form.TextField
-            path={codePath.code}
-            label="Code"
-            required={false}
-            padHelpText={false}
-            inputProps={{ autoFocus: true, autoComplete: "one-time-code" }}
-          />
-          <Button.Button
-            variant="filled"
-            size="large"
-            full="x"
-            justify="center"
-            onClick={verify.run}
-            status={verify.loading ? "loading" : undefined}
-            trigger={["Enter"]}
-          >
-            Verify
-          </Button.Button>
+          <Fields onSubmit={verify.run} disabled={verify.loading}>
+            <Form.TextField
+              path={codePath.code}
+              label="Code"
+              required={false}
+              padHelpText={false}
+              inputProps={{ autoFocus: true, autoComplete: "one-time-code" }}
+            />
+            <Button.Button
+              type="submit"
+              variant="filled"
+              size="large"
+              full="x"
+              justify="center"
+              status={verify.loading ? "loading" : undefined}
+            >
+              Verify
+            </Button.Button>
+          </Fields>
         </Form.Form>
       </Card>
     );
@@ -147,33 +149,34 @@ export const SignUp = ({ target, invited }: SignUpProps): ReactElement => {
     >
       <OAuth mode="sign-up" target={target} onError={setOAuthError} />
       <Form.Form<typeof schema> {...methods}>
-        <Names />
-        <Form.TextField
-          path={path.email}
-          label="Email"
-          required={false}
-          padHelpText={false}
-          inputProps={{
-            type: "email",
-            autoComplete: "username",
-            // Password managers skip a disabled field.
-            readOnly: invited != null,
-          }}
-        />
-        <Password />
-        <div id="clerk-captcha" />
-        <Button.Button
-          variant="filled"
-          size="large"
-          full="x"
-          justify="center"
-          onClick={create.run}
-          disabled={clerk == null}
-          status={create.loading ? "loading" : undefined}
-          trigger={["Enter"]}
-        >
-          Create account
-        </Button.Button>
+        <Fields onSubmit={create.run} disabled={clerk == null || create.loading}>
+          <Names />
+          <Form.TextField
+            path={path.email}
+            label="Email"
+            required={false}
+            padHelpText={false}
+            inputProps={{
+              type: "email",
+              autoComplete: "username",
+              // Password managers skip a disabled field.
+              readOnly: invited != null,
+            }}
+          />
+          <Password />
+          <div id="clerk-captcha" />
+          <Button.Button
+            type="submit"
+            variant="filled"
+            size="large"
+            full="x"
+            justify="center"
+            disabled={clerk == null}
+            status={create.loading ? "loading" : undefined}
+          >
+            Create account
+          </Button.Button>
+        </Fields>
       </Form.Form>
     </Card>
   );

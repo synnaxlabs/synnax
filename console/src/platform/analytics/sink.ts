@@ -29,9 +29,37 @@ const HOST = "desktop.synnaxlabs.com";
  */
 const TYPE = /^[A-Za-z0-9_]+$/;
 
+/** One call on the stack of a Go process. */
+export interface Frame {
+  /** The qualified Go function, without its arguments. */
+  function: string;
+  file: string;
+  line: number;
+  /** Whether the call is in our own code, not in Go or a library. */
+  inApp: boolean;
+}
+
+/**
+ * An error for error tracking. Its text goes out unchanged, since a report needs it, so
+ * it can name a channel or a device.
+ */
+export interface Exception {
+  error: Error;
+  /** What the Console showed above the error, such as "Failed to save schematic". */
+  heading?: string;
+  /** Groups the error with others that share it, in place of the vendor's grouping. */
+  fingerprint?: string;
+  /**
+   * The stack of the Go process that failed, from the panic site out. It replaces the
+   * stack of the error, which is the Console's.
+   */
+  goStack?: Frame[];
+}
+
 /** What a vendor supplies. Every argument has already been checked. */
 export interface Transport {
   capture: (event: string, properties: Record<string, unknown>) => void;
+  exception: (exception: Exception) => void;
   identify: (account: Account) => void;
   reset: () => void;
 }
@@ -39,6 +67,8 @@ export interface Transport {
 /** What the rest of the Console calls. No method throws. */
 export interface Sink {
   capture: <N extends Name>(event: N, properties: Properties<N>) => void;
+  /** Reports an error to error tracking. */
+  exception: (exception: Exception) => void;
   /** Records a view of the given tab type as a screen. */
   screen: (tab: string) => void;
   /** Attributes this and every later event to the account. */
@@ -50,6 +80,7 @@ export interface Sink {
 /** Discards everything. The Console build keeps it. */
 export const NOOP: Sink = {
   capture: () => {},
+  exception: () => {},
   screen: () => {},
   identify: () => {},
   reset: () => {},
@@ -81,6 +112,7 @@ export const createSink = (transport: Transport): Sink => ({
     }
     send(() => transport.capture(event, parsed.data));
   },
+  exception: (exception) => send(() => transport.exception(exception)),
   screen: (tab) => {
     if (!TYPE.test(tab)) {
       console.error(`dropped a screen for ${tab}`);

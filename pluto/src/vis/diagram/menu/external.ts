@@ -10,3 +10,4 @@
 export * from "@/vis/diagram/menu/ClipboardItems";
 export * from "@/vis/diagram/menu/GroupItems";
 export * from "@/vis/diagram/menu/ToggleEditItem";
+export * from "@/vis/diagram/menu/ZoomItem";

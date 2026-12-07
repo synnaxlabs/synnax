@@ -1,0 +1,78 @@
+---
+title: "`status`"
+description:
+  "Look up status.set, which sets an alarm, a warning, or a state from an Arc
+  automation."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Field } from "@/components/field";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+The `status` module sets statuses, such as alarms and warnings, that the Console shows.
+Import it with `import status`.
+
+<Divider.Divider x />
+
+## `set`
+
+Updates the status with a matching key or name. When no status matches, `status.set`
+creates one with that name.
+
+<Field.List>
+
+<Field.Item name="key_or_name" type="str" default='""' id="set-key_or_name">
+
+The key or the name of the status. An empty value fails when it runs.
+
+</Field.Item>
+
+<Field.Item name="message" type="str" default='""' id="set-message">
+
+The message that the status shows.
+
+</Field.Item>
+
+<Field.Item name="variant" type="str" default='""' id="set-variant">
+
+`success`, `info`, `warning`, `error`, `loading`, or `disabled`. An empty value fails
+when it runs.
+
+</Field.Item>
+
+</Field.List>
+
+- Trigger -> optional. Each new trigger runs it, whatever the value. To run it only when
+  a condition is true, use `=>`. With no trigger, it runs once each time its stage
+  starts.
+- Output -> the key of the status, as a `str`. On the Core, a failed call gives an empty
+  key. On a Driver, the key of the last set with this `key_or_name` that reached the
+  Core, also from before a restart, or an empty key when the Driver knows none. A failed
+  call does not change it. The Driver keeps the keys of the names it used last, 1,024 by
+  default (`outbox_status_keys`), and forgets older ones. A sequence step on a Driver
+  moves on once the set is queued, before the Core has it. When the Driver refuses a
+  set, the step tries it again each `outbox_retry_interval`.
+- Function form -> `status.set(key_or_name, message, variant) str`.
+
+Synnax looks for a status with the key first, then for one with the name. When more than
+one status has the name, it updates the first one and shows a warning. A new status gets
+a new key. The compiler checks a literal `variant`. A call that fails at run time shows
+a warning, and the automation keeps running.
+
+```arc channels="tank_pt"
+import status
+
+tank_pt > 500 => status.set(
+    key_or_name="tank_overpressure",
+    message="Tank pressure above 500 psi",
+    variant="error",
+)
+```
+
+The example sets the status on each `tank_pt` value above 500. On a Driver, `status.set`
+does not wait for the Core. The Driver keeps up to 64 MB of sets on disk (`outbox_size`)
+and sends them in order when it can reach the Core, with the time each set ran. When
+that is full, it keeps only the last set of each status, then refuses new sets and shows
+a warning. A `status.set` node holds its set and tries it again each
+`outbox_retry_interval`, and a `status.set` call in a function drops it.

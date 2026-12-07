@@ -69,6 +69,7 @@
             .lyra-menu-item,
             .lyra-tabs__tab,
             .lyra-dialog__trigger,
+            .lyra-select-multiple-trigger-placeholder,
             .lyra-select-btns *
         )
     ) {
@@ -104,7 +105,7 @@
 
     /* Cap content that outgrows the square sizes the row past the caps themselves, so
        pin them to the row's right edge and every hint ends on the same edge. */
-    .lyra-trigger-indicator > .lyra-text {
+    .lyra-btn__shortcut > .lyra-text {
         justify-content: flex-end;
     }
 
@@ -194,7 +195,7 @@
         }
     }
 
-    &:not(.lyra--square) .lyra-trigger-indicator {
+    &:not(.lyra--square) .lyra-btn__shortcut {
         margin-left: auto;
     }
 
@@ -211,7 +212,7 @@
             height: round(1.2em, 1px);
         }
 
-        .lyra-trigger-indicator {
+        .lyra-btn__shortcut {
             opacity: 0;
             display: block;
             position: absolute;
@@ -223,16 +224,16 @@
 
             /* The badge floats clear of the button, over any surface, so it wears the
                tooltip's fill and hairline, even on a filled button. */
-            & .lyra-triggers__keys {
+            & .lyra-shortcut__keys {
                 background: var(--pluto-gray-l2);
                 box-shadow: 0 0 0 var(--pluto-border-width) var(--pluto-gray-l6);
                 color: var(--pluto-gray-l9);
             }
         }
 
-        /* A disabled button's trigger is inert, so the hint stays hidden rather than
+        /* A disabled button ignores its keys, so the hint stays hidden rather than
            advertising a dead shortcut. */
-        &:hover:not(.lyra--disabled) .lyra-trigger-indicator {
+        &:hover:not(.lyra--disabled) .lyra-btn__shortcut {
             opacity: 1;
         }
     }
@@ -272,6 +273,35 @@
 
             --pluto-bg: var(--pluto-gray-l2);
             --pluto-border-color: var(--pluto-gray-l4);
+        }
+    }
+
+    /* A field that reads as its value: no box at rest, the outlined box on hover and
+       press. An open shadow button keeps its box, so its dialog points at it. A status
+       colors only the text. */
+    &.lyra-btn--shadow {
+        --pluto-bg: transparent;
+        --pluto-hover-bg: var(--pluto-fill-hover);
+        --pluto-active-bg: var(--pluto-fill-press);
+        --pluto-border-color: transparent;
+        --pluto-hover-border-color: var(--pluto-gray-l7);
+        --pluto-active-border-color: var(--pluto-gray-l8);
+
+        &[aria-expanded="true"] {
+            --pluto-bg: var(--pluto-fill-hover);
+            --pluto-border-color: var(--pluto-gray-l7);
+        }
+
+        &.lyra--status-warning {
+            color: var(--pluto-warning-z);
+        }
+
+        &.lyra--status-error {
+            color: var(--pluto-error-p1);
+        }
+
+        &.lyra--disabled {
+            color: var(--pluto-text-disabled);
         }
     }
 

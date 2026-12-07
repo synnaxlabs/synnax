@@ -12,55 +12,12 @@
 #pragma once
 
 #include <string>
-#include <vector>
+#include <variant>
 
 #include "x/cpp/json/json.h"
 #include "x/cpp/payload/types.gen.h"
-#include "x/cpp/telem/types.gen.h"
 
 namespace x::payload {
-
-inline FloatEntry FloatEntry::parse(x::json::Parser parser) {
-    return FloatEntry{
-        .label = parser.field<std::string>("label"),
-        .value = parser.field<Float>("value"),
-    };
-}
-
-inline x::json::json FloatEntry::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["label"] = this->label;
-    j["value"] = this->value;
-    return j;
-}
-
-inline IntegerEntry IntegerEntry::parse(x::json::Parser parser) {
-    return IntegerEntry{
-        .label = parser.field<std::string>("label"),
-        .value = parser.field<Integer>("value"),
-    };
-}
-
-inline x::json::json IntegerEntry::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["label"] = this->label;
-    j["value"] = this->value;
-    return j;
-}
-
-inline UnsignedEntry UnsignedEntry::parse(x::json::Parser parser) {
-    return UnsignedEntry{
-        .label = parser.field<std::string>("label"),
-        .value = parser.field<Unsigned>("value"),
-    };
-}
-
-inline x::json::json UnsignedEntry::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["label"] = this->label;
-    j["value"] = this->value;
-    return j;
-}
 
 inline StringEntry StringEntry::parse(x::json::Parser parser) {
     return StringEntry{
@@ -76,125 +33,6 @@ inline x::json::json StringEntry::to_json() const {
     return j;
 }
 
-inline BooleanEntry BooleanEntry::parse(x::json::Parser parser) {
-    return BooleanEntry{
-        .label = parser.field<std::string>("label"),
-        .value = parser.field<bool>("value"),
-    };
-}
-
-inline x::json::json BooleanEntry::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["label"] = this->label;
-    j["value"] = this->value;
-    return j;
-}
-
-inline FloatRead FloatRead::parse(x::json::Parser parser) {
-    return FloatRead{
-        .data_type = parser.field<std::optional<::x::telem::DataType>>("data_type"),
-        .enum_values = parser.field<std::vector<FloatEntry>>(
-            "enum_values",
-            std::vector<FloatEntry>{}
-        ),
-        .fill = parser.field<std::optional<Float>>("fill"),
-    };
-}
-
-inline x::json::json FloatRead::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (this->data_type.has_value()) j["data_type"] = *this->data_type;
-    j["enum_values"] = x::json::to_array(this->enum_values);
-    if (this->fill.has_value()) j["fill"] = *this->fill;
-    return j;
-}
-
-inline IntegerRead IntegerRead::parse(x::json::Parser parser) {
-    return IntegerRead{
-        .data_type = parser.field<std::optional<::x::telem::DataType>>("data_type"),
-        .enum_values = parser.field<std::vector<IntegerEntry>>(
-            "enum_values",
-            std::vector<IntegerEntry>{}
-        ),
-        .fill = parser.field<std::optional<Integer>>("fill"),
-    };
-}
-
-inline x::json::json IntegerRead::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (this->data_type.has_value()) j["data_type"] = *this->data_type;
-    j["enum_values"] = x::json::to_array(this->enum_values);
-    if (this->fill.has_value()) j["fill"] = *this->fill;
-    return j;
-}
-
-inline UnsignedRead UnsignedRead::parse(x::json::Parser parser) {
-    return UnsignedRead{
-        .data_type = parser.field<std::optional<::x::telem::DataType>>("data_type"),
-        .enum_values = parser.field<std::vector<UnsignedEntry>>(
-            "enum_values",
-            std::vector<UnsignedEntry>{}
-        ),
-        .fill = parser.field<std::optional<Unsigned>>("fill"),
-    };
-}
-
-inline x::json::json UnsignedRead::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (this->data_type.has_value()) j["data_type"] = *this->data_type;
-    j["enum_values"] = x::json::to_array(this->enum_values);
-    if (this->fill.has_value()) j["fill"] = *this->fill;
-    return j;
-}
-
-inline StringRead StringRead::parse(x::json::Parser parser) {
-    return StringRead{
-        .enum_values = parser.field<std::vector<StringEntry>>(
-            "enum_values",
-            std::vector<StringEntry>{}
-        ),
-        .fill = parser.field<std::optional<std::string>>("fill"),
-    };
-}
-
-inline x::json::json StringRead::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["enum_values"] = x::json::to_array(this->enum_values);
-    if (this->fill.has_value()) j["fill"] = *this->fill;
-    return j;
-}
-
-inline BooleanRead BooleanRead::parse(x::json::Parser parser) {
-    return BooleanRead{
-        .enum_values = parser.field<std::vector<BooleanEntry>>(
-            "enum_values",
-            std::vector<BooleanEntry>{}
-        ),
-        .fill = parser.field<std::optional<bool>>("fill"),
-    };
-}
-
-inline x::json::json BooleanRead::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["enum_values"] = x::json::to_array(this->enum_values);
-    if (this->fill.has_value()) j["fill"] = *this->fill;
-    return j;
-}
-
-inline TimestampRead TimestampRead::parse(x::json::Parser parser) {
-    return TimestampRead{
-        .time_format = parser.field<std::string>("time_format"),
-        .fill = parser.field<std::optional<::x::telem::TimeStamp>>("fill"),
-    };
-}
-
-inline x::json::json TimestampRead::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["time_format"] = this->time_format;
-    if (this->fill.has_value()) j["fill"] = this->fill->nanoseconds();
-    return j;
-}
-
 inline EnumEntry EnumEntry::parse(x::json::Parser parser) {
     return EnumEntry{
         .label = parser.field<std::string>("label", ""),
@@ -207,6 +45,74 @@ inline x::json::json EnumEntry::to_json() const {
     j["label"] = this->label;
     j["value"] = this->value;
     return j;
+}
+
+inline NumberScalar NumberScalar::parse(x::json::Parser parser) {
+    NumberScalar result;
+    result.value = parser.field<double>("value");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json NumberScalar::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value;
+    j["type"] = this->type;
+    return j;
+}
+
+inline StringScalar StringScalar::parse(x::json::Parser parser) {
+    StringScalar result;
+    result.value = parser.field<std::string>("value");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json StringScalar::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value;
+    j["type"] = this->type;
+    return j;
+}
+
+inline BooleanScalar BooleanScalar::parse(x::json::Parser parser) {
+    BooleanScalar result;
+    result.value = parser.field<bool>("value");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json BooleanScalar::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value;
+    j["type"] = this->type;
+    return j;
+}
+
+inline NullScalar NullScalar::parse(x::json::Parser parser) {
+    NullScalar result;
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json NullScalar::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["type"] = this->type;
+    return j;
+}
+
+inline Scalar parse_scalar(x::json::Parser parser) {
+    const auto discriminator = parser.field<std::string>("type");
+    if (discriminator == "number") return NumberScalar::parse(parser);
+    if (discriminator == "string") return StringScalar::parse(parser);
+    if (discriminator == "boolean") return BooleanScalar::parse(parser);
+    if (discriminator == "null") return NullScalar::parse(parser);
+    parser.field_err("type", "unknown Scalar type: " + discriminator);
+    return {};
+}
+
+inline x::json::json to_json(const Scalar &value) {
+    return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 
 }

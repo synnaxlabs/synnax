@@ -35,6 +35,10 @@ export default manifest.define([
   { ...hero("releases/0-61-0/hero", "scripts/release-0-61-hero.ts"), serial: true },
   hero("releases/0-61-0/version-guard", "scripts/release-0-61-version-guard.ts"),
   hero("releases/0-61-0/credentials", "scripts/release-0-61-credentials.ts"),
+  hero("releases/0-62-0/hero", "scripts/release-0-62-hero.ts"),
+  hero("releases/0-62-0/secrets", "scripts/release-0-62-secrets.ts"),
+  hero("releases/0-62-0/colors", "scripts/release-0-62-colors.ts"),
+  hero("releases/0-62-0/arc", "scripts/release-0-62-arc.ts"),
   hero("console/line-plots/hero", "scripts/still-line-plot-hero.ts"),
   hero("console/schematics/hero", "scripts/still-schematic-hero.ts"),
   hero("console/tables/hero", "scripts/still-table-hero.ts"),
@@ -48,6 +52,34 @@ export default manifest.define([
   hero("releases/0-60-0/hero", "scripts/release-0-60-hero.ts"),
   hero("releases/0-60-0/read-back", "scripts/release-0-60-read-back.ts"),
   hero("releases/0-60-0/connect-device", "scripts/release-0-60-connect-device.ts"),
+  {
+    ...hero("blog/labjack-software/hero", "scripts/blog-labjack-hero.ts"),
+    serial: true,
+  },
+  {
+    id: "blog/labjack-software/connect",
+    script: "scripts/blog-labjack-connect.ts",
+    serial: true,
+    themed: false,
+  },
+  {
+    id: "blog/labjack-software/read",
+    script: "scripts/blog-labjack-read.ts",
+    serial: true,
+    themed: false,
+  },
+  {
+    id: "blog/labjack-software/plot",
+    script: "scripts/blog-labjack-plot.ts",
+    serial: true,
+    themed: false,
+  },
+  {
+    id: "blog/labjack-software/export",
+    script: "scripts/blog-labjack-export.ts",
+    serial: true,
+    themed: false,
+  },
   hero("releases/0-60-0/panel-icons", "scripts/release-0-60-panel-icons.ts"),
   { id: "console/line-plots/toolbar", script: "scripts/line-plot-toolbar.ts" },
   { id: "console/line-plots/slope", script: "scripts/line-plot-slope.ts" },
@@ -73,7 +105,6 @@ export default manifest.define([
     id: "console/schematics/symbol-import-svg",
     script: "scripts/schematic-symbol-import-svg.ts",
   },
-  { id: "console/schematics/snapshot", script: "scripts/schematic-snapshot.ts" },
   { id: "console/schematics/valve", script: "scripts/schematic-valve.ts" },
   // The shot puts the Core's address on screen, so it runs on the port the docs quote.
   {
@@ -90,7 +121,6 @@ export default manifest.define([
   { id: "client/channels/toolbar", script: "scripts/channels-toolbar.ts" },
   { id: "client/channels/rename", script: "scripts/channels-rename.ts" },
   { id: "client/channels/delete", script: "scripts/channels-delete.ts" },
-  { id: "console/channels/alias", script: "scripts/channels-alias.ts" },
   {
     id: "client/calculated-channels/create",
     script: "scripts/calculated-channels-create.ts",
@@ -103,7 +133,6 @@ export default manifest.define([
   { id: "client/ranges/create-child", script: "scripts/ranges-create-child.ts" },
   { id: "client/ranges/set-metadata", script: "scripts/ranges-set-metadata.ts" },
   { id: "client/ranges/labels", script: "scripts/ranges-labels.ts" },
-  { id: "console/ranges/active", script: "scripts/ranges-active.ts" },
   { id: "console/workspaces/create", script: "scripts/projects-create.ts" },
   { id: "console/workspaces/load", script: "scripts/projects-load.ts" },
   { id: "console/users/register", script: "scripts/users-register.ts" },
@@ -144,7 +173,12 @@ export default manifest.define([
     },
   },
   { id: "get-started/first-run", script: "scripts/first-run.ts" },
-  { id: "client/connect/desktop", script: "scripts/connect-from-code.ts" },
+  // The browser snippet shows the Core's port, so it runs on the default port.
+  {
+    id: "client/connect/desktop",
+    script: "scripts/connect-from-code.ts",
+    port: 9090,
+  },
   {
     id: "desktop/troubleshooting/diagnostics",
     script: "scripts/desktop-diagnostics.ts",
@@ -163,6 +197,12 @@ export default manifest.define([
     dsf: 3,
     stills: { regions: "../site/docs/src/components/media/stills/range-delete.json" },
   },
+  {
+    id: "hardware/icds/words",
+    script: "scripts/still-icd-words.ts",
+    dsf: 3,
+    stills: { regions: "../site/docs/src/components/media/stills/icd-words.json" },
+  },
   { id: "client/channels/search", script: "scripts/channels-search.ts" },
   {
     id: "console/users/manage-credentials",
@@ -170,6 +210,7 @@ export default manifest.define([
   },
   { id: "console/racks/create-key", script: "scripts/racks-create-key.ts" },
   { id: "console/line-plots/range-zoom", script: "scripts/line-plot-range-zoom.ts" },
+  { id: "console/line-plots/compare", script: "scripts/line-plot-compare.ts" },
   { id: "console/schematics/tooltip", script: "scripts/schematic-tooltip.ts" },
   { id: "console/statuses/create", script: "scripts/statuses-create.ts" },
   { id: "console/redlines/add", script: "scripts/redlines-add.ts" },
@@ -225,7 +266,21 @@ export default manifest.define([
     script: "scripts/kafka-write-task.ts",
     serial: true,
   },
+  { id: "releases/0-62-0/ranges", script: "scripts/release-0-62-ranges.ts" },
   { id: "releases/0-61-0/mqtt", script: "scripts/mqtt-read-task.ts", serial: true },
+  { id: "releases/0-62-0/sift", script: "scripts/sift-upload.ts", serial: true },
+  { id: "ranges/sift/connect", script: "scripts/sift-connect.ts", serial: true },
+  { id: "ranges/sift/upload", script: "scripts/sift-upload.ts", serial: true },
+  {
+    id: "ranges/sift/upload-region",
+    script: "scripts/sift-upload-region.ts",
+    serial: true,
+  },
+  {
+    id: "ranges/sift/stream-task",
+    script: "scripts/sift-stream-task.ts",
+    serial: true,
+  },
   {
     id: "console/tables/redline",
     script: "scripts/still-table-redline.ts",
@@ -342,6 +397,51 @@ export default manifest.define([
   {
     id: "hardware/http/write-task",
     script: "scripts/http-write-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/serial/connect-port",
+    script: "scripts/serial-connect-port.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/serial/read-task",
+    script: "scripts/serial-read-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/serial/write-task",
+    script: "scripts/serial-write-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/tcp/connect-server",
+    script: "scripts/tcp-connect-server.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/tcp/read-task",
+    script: "scripts/tcp-read-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/tcp/write-task",
+    script: "scripts/tcp-write-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/udp/connect-socket",
+    script: "scripts/udp-connect-socket.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/udp/read-task",
+    script: "scripts/udp-read-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/udp/write-task",
+    script: "scripts/udp-write-task.ts",
     serial: true,
   },
   {

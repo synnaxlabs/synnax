@@ -14,25 +14,41 @@ import { z } from "zod";
 
 import { resource } from "@/resource";
 
-export const METHODS = ["password", "api_key"] as const;
+export const METHODS = ["password", "api_key", "oidc"] as const;
 export const methodZ = z.enum(METHODS);
 export type Method = z.infer<typeof methodZ>;
 
 /** Credentials is a plaintext username and password pair presented at login. */
 export const credentialsZ = z.object({
   /** username is the login name of the password being proven. */
-  username: z.string().min(1, "username is required"),
+  username: z.string().min(1, "Username is required"),
   /** password is the plaintext password. It is never stored. */
-  password: z.string().min(1, "password is required"),
+  password: z.string().min(1, "Password is required"),
 });
 export interface Credentials extends z.infer<typeof credentialsZ> {}
 
 /** APIKeyCredentials is an API key presented at login. */
 export const apiKeyCredentialsZ = z.object({
   /** key is the full API key, as it was shown at creation. */
-  key: z.string().min(1, "key is required"),
+  key: z.string().min(1, "Key is required"),
 });
 export interface APIKeyCredentials extends z.infer<typeof apiKeyCredentialsZ> {}
+
+/**
+ * OIDCCredentials is an OpenID Connect authorization code presented at login. The Core
+ * exchanges it with the provider.
+ */
+export const oidcCredentialsZ = z.object({
+  /** provider is the name of the provider in the Core's settings. */
+  provider: z.string().min(1, "Provider is required"),
+  /** code is the authorization code the provider returned. */
+  code: z.string().min(1, "Code is required"),
+  /** verifier is the PKCE code verifier that matches the login request. */
+  verifier: z.string().min(1, "Verifier is required"),
+  /** redirectUri is the redirect URI the login request used. */
+  redirectUri: z.string().min(1, "Redirect URI is required"),
+});
+export interface OIDCCredentials extends z.infer<typeof oidcCredentialsZ> {}
 
 export const sessionKeyZ = z.uuid();
 export type SessionKey = z.infer<typeof sessionKeyZ>;
@@ -49,18 +65,29 @@ export const apiKeyProofZ = apiKeyCredentialsZ.extend({
 });
 export interface APIKeyProof extends z.infer<typeof apiKeyProofZ> {}
 
+/** OIDCProof proves an OpenID Connect provider account. */
+export const oidcProofZ = oidcCredentialsZ.extend({
+  method: z.literal("oidc"),
+});
+export interface OIDCProof extends z.infer<typeof oidcProofZ> {}
+
 /**
  * Proof is what a subject presents to log in. The method selects the authenticator that
  * checks it.
  */
-export const proofZ = z.discriminatedUnion("method", [passwordProofZ, apiKeyProofZ]);
-export type Proof = PasswordProof | APIKeyProof;
+export const proofZ = z.discriminatedUnion("method", [
+  passwordProofZ,
+  apiKeyProofZ,
+  oidcProofZ,
+]);
+export type Proof = PasswordProof | APIKeyProof | OIDCProof;
 
 export const PROOF_SCHEMAS: {
   [K in Method]: z.ZodType<Extract<Proof, { method: K }>>;
 } = {
   password: passwordProofZ,
   api_key: apiKeyProofZ,
+  oidc: oidcProofZ,
 };
 
 /**

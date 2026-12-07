@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { arc, type resource } from "@synnaxlabs/client";
+import { arc, query, type resource } from "@synnaxlabs/client";
+import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Access, Arc } from "@synnaxlabs/pluto";
-import { array } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { Arc as PlatformArc } from "@/platform/arc";
 import { ContextMenu } from "@/platform/context-menu";
@@ -20,7 +20,8 @@ import { Core } from "@/platform/core";
 import { Link } from "@/platform/link";
 import { Panel } from "@/platform/panel";
 import { Tree } from "@/platform/tree";
-import { Session } from "@/session";
+
+const toResource = Tree.toResource("arc");
 
 const useRename = Tree.createUseRename({
   useUpdate: Arc.useRename,
@@ -28,67 +29,29 @@ const useRename = Tree.createUseRename({
   convertKey: String,
 });
 
-const useDelete = Tree.createUseDelete({
-  type: "Arc",
-  useUpdate: Arc.useDelete,
-  convertKey: String,
-  beforeUpdate: async ({ data, store }) => {
-    store.dispatch(Session.Arc.remove({ keys: array.toArray(data) }));
-    return data;
-  },
-});
-
 const TreeContextMenu: Tree.ContextMenu = (props) => {
   const {
     selection: { ids, parentID },
-    state: { getResource },
-    openTab,
   } = props;
   const hasUpdatePermission = Access.useUpdateGranted(ids);
-  const hasDeletePermission = Access.useDeleteGranted(ids);
   const canCreateDirectory = Access.useCreateGranted(arc.directory.TYPE_RESOURCE_ID);
   const createDirectory = PlatformArc.useCreateDirectoryFromSelection();
-  const rename = useRename(props);
-  const handleDelete = useDelete(props);
-  const handleLink = Core.useCopyLinkToClipboard();
-  const firstID = ids[0];
-  const singleResource = ids.length === 1;
+  const rename = useRename();
   return (
-    <ContextMenu.Menu>
-      {canCreateDirectory && hasUpdatePermission && parentID != null && (
-        <Menu.Item itemKey="newDirectory" onClick={() => createDirectory(props)}>
-          <Icon.Group />
-          New directory
-        </Menu.Item>
-      )}
-      <Menu.Divider />
-      {hasUpdatePermission && singleResource && (
-        <>
-          <Menu.Item
-            itemKey="edit"
-            onClick={() => openTab({ variant: "resource", resource: firstID })}
-          >
-            <Icon.Edit />
-            Edit
+    <PlatformArc.ContextMenu
+      keys={ids.map(({ key }) => key)}
+      primaryMenuItems={
+        canCreateDirectory &&
+        hasUpdatePermission &&
+        parentID != null && (
+          <Menu.Item itemKey="newDirectory" onClick={() => createDirectory(props)}>
+            <Icon.Group />
+            New directory
           </Menu.Item>
-          <Menu.Divider />
-          <ContextMenu.RenameItem onClick={rename} />
-        </>
-      )}
-      <Menu.Divider />
-      <Tree.CopyContextMenuItem {...props} />
-      {singleResource && (
-        <Link.CopyContextMenuItem
-          onClick={() =>
-            handleLink({ name: getResource(firstID).name, resourceID: firstID })
-          }
-        />
-      )}
-      <Menu.Divider />
-      {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
-      <Menu.Divider />
-      <ContextMenu.ReloadConsoleItem />
-    </ContextMenu.Menu>
+        )
+      }
+      onRename={(record) => rename(toResource(record))}
+    />
   );
 };
 
@@ -103,11 +66,31 @@ const TypeIcon = ({ arcKey, ...rest }: TypeIconProps): ReactElement | null => {
   return <C {...rest} />;
 };
 
+const FACTS = ["Arc"];
+
+const haulPreview: Tree.HaulPreview = ({ resource, client, count }) => {
+  const cached = client.arcs.watch({ key: resource.id.key }).getCached();
+  const TypeGlyph = query.isLive(cached)
+    ? PlatformArc.TYPE_ICONS[cached.type]
+    : Icon.Arc;
+  return (
+    <Haul.Preview
+      icon={<TypeGlyph />}
+      name={resource.name}
+      facts={FACTS}
+      count={count}
+    />
+  );
+};
+
 const TreeItem = Tree.createItem({
   linkable: true,
   icon: ({ id }) => <TypeIcon arcKey={id.key} />,
+  typeName: "Arc",
+  haulPreview,
   hasChildren: false,
   useOnSelect: Panel.useOpenResource,
+  useRename,
   ContextMenu: TreeContextMenu,
 });
 
@@ -138,9 +121,10 @@ const DirectoryContextMenu: Tree.ContextMenu = (props) => {
     state,
     root: rootID,
   });
-  const rename = useRenameDirectory(props);
+  const rename = useRenameDirectory();
   const handleDelete = useDeleteDirectory(props);
   const handleLink = Core.useCopyLinkToClipboard();
+  const resources = Tree.useResources(state, ids);
   const isSingle = ids.length === 1;
   return (
     <ContextMenu.Menu>
@@ -151,9 +135,14 @@ const DirectoryContextMenu: Tree.ContextMenu = (props) => {
         </Menu.Item>
       )}
       <Menu.Divider />
-      {isSingle && hasUpdatePermission && <ContextMenu.RenameItem onClick={rename} />}
+      {isSingle && hasUpdatePermission && (
+        <ContextMenu.RenameItem
+          onClick={() => rename(resources[0])}
+          shortcut={ContextMenu.RENAME_COMMAND}
+        />
+      )}
       <Menu.Divider />
-      <Tree.CopyContextMenuItem {...props} />
+      <Tree.CopyContextMenuItem resources={resources} />
       {isSingle && (
         <Link.CopyContextMenuItem
           onClick={() =>
@@ -202,6 +191,7 @@ const ENTRY_TYPES = new Set<resource.Type>(["arc", "arc_directory"]);
 
 const DirectoryItem = Tree.createItem({
   icon: <Icon.Group />,
+  typeName: "Directory",
   folder: true,
   children: ({ client, id }) => [
     Tree.createSource(
@@ -209,13 +199,14 @@ const DirectoryItem = Tree.createItem({
       { parents: [id.key] },
       Tree.toResource("arc_directory"),
     ),
-    Tree.createSource(client.arcs, { directories: [id.key] }, Tree.toResource("arc")),
+    Tree.createSource(client.arcs, { directories: [id.key] }, toResource),
   ],
   canDrop: ({ moved }) => moved.every(({ id }) => ENTRY_TYPES.has(id.type)),
   drop: async ({ client, destination, items }) => {
     await client.arcs.directories.move(destination.id, ...items.map(({ id }) => id));
   },
   haulItems: ({ id }) => [id],
+  useRename: useRenameDirectory,
   ContextMenu: DirectoryContextMenu,
 });
 

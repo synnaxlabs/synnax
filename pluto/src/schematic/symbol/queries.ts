@@ -18,13 +18,12 @@ import { deep, verbs } from "@synnaxlabs/x";
 import type z from "zod";
 
 import { Flux } from "@/flux";
+import { Region } from "@/schematic/node/common/region";
 
 const RESOURCE_NAME = "schematic symbol";
 const GROUP_RESOURCE_NAME = "schematic symbol group";
 
-export type RetrieveQuery = {
-  key: string;
-};
+export type RetrieveQuery = schematic.symbol.RetrieveSingleParams;
 
 export const { use, useResult } = Flux.createRetrieve<
   RetrieveQuery,
@@ -40,23 +39,28 @@ export const { use, useResult } = Flux.createRetrieve<
 
 export interface Resolved {
   symbol?: schematic.symbol.Symbol;
-  // missing reports whether the key points at a symbol that no longer exists
-  // (or never did), as opposed to one still loading.
+  /**
+   * missing reports whether the key points at a symbol that no longer exists (or never
+   * did), as opposed to one still loading.
+   */
   missing: boolean;
+  /** failed reports whether the load ended in another error, such as a denied read. */
+  failed: boolean;
 }
 
 /**
- * Resolves a symbol specification by key, kept live across edits and deletes.
- * Loading and missing are distinct: `symbol` is unset for both, `missing` is
- * true only once the reference is known to be dangling.
+ * Resolves a symbol specification by key, kept live across edits and deletes. Loading,
+ * missing, and failed are distinct: `symbol` is unset for all three, and `missing` or
+ * `failed` is true only once the load has ended.
  */
 export const useResolved = (key: string | null): Resolved => {
   const res = useResult(key == null ? null : { key });
-  if (res.variant !== "error") return { symbol: res.data, missing: false };
+  if (res.variant !== "error")
+    return { symbol: res.data, missing: false, failed: false };
   const { error } = res.status.details;
-  return {
-    missing: NotFoundError.matches(error.cause) || Flux.DeletedError.matches(error),
-  };
+  const missing =
+    NotFoundError.matches(error.cause) || Flux.DeletedError.matches(error);
+  return { missing, failed: !missing };
 };
 
 /** Lists the symbol groups, which are top-level groups of the symbol scope. */
@@ -89,15 +93,32 @@ export const formSchema = schematic.symbol.symbolZ.partial({ key: true });
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
+/**
+ * @returns spec with a name on each shape of its drawing, as {@link useForm} loads it,
+ * so the editor picks shapes by name and a click never edits the drawing.
+ */
+export const nameShapes = (spec: schematic.symbol.Spec): schematic.symbol.Spec => ({
+  ...spec,
+  drawing: { ...spec.drawing, markup: Region.nameAll(spec.drawing.markup) },
+});
+
+const named = (symbol: schematic.symbol.Symbol): schematic.symbol.Symbol => ({
+  ...symbol,
+  data: nameShapes(symbol.data),
+});
+
 export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   name: RESOURCE_NAME,
   initialValues: {
     name: "",
     data: {
-      svg: "",
-      states: [],
+      drawing: { type: "svg", markup: "" },
+      parts: [],
       handles: [],
-      variant: "static",
+      states: [],
+      commands: [],
+      looks: [],
+      interactions: [],
       scale: 1,
       strokeScaled: false,
       previewViewport: { zoom: 1, position: { x: 0, y: 0 } },
@@ -105,10 +126,10 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   },
   schema: formSchema,
   retrieve: async ({ client, query: { key } }) =>
-    await client.schematics.symbols.retrieve(key),
+    named(await client.schematics.symbols.retrieve(key)),
   getCached: ({ client, query: { key } }) => {
     const symbol = client.schematics.symbols.watch(key).getCached();
-    return query.isLive(symbol) ? symbol : undefined;
+    return query.isLive(symbol) ? named(symbol) : undefined;
   },
   // A caller can set the key of a new symbol, so the form creates until it stores one.
   update: async ({ client, value, reset, stored }) => {
@@ -122,7 +143,7 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   },
   mountListeners: ({ client, query: { key }, reset }) =>
     client.schematics.symbols.watch(key).onChange((result) => {
-      if (query.isLive(result)) reset(result);
+      if (query.isLive(result)) reset(named(result));
     }),
 });
 

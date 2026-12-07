@@ -9,16 +9,16 @@
 
 import "@/feature/lineplot/toolbar/Lines.css";
 
-import { lineplot } from "@synnaxlabs/client";
-import { Color } from "@synnaxlabs/lyra/color";
+import { type color, lineplot } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
-import { Channel, LinePlot } from "@synnaxlabs/pluto";
-import { type bounds, type color, type xy } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import { Channel, Color, LinePlot } from "@synnaxlabs/pluto";
+import type { bounds, xy } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -164,20 +164,29 @@ const Line = ({ itemKey, index }: LineProps): ReactElement | null => {
   const handleDetailChange = (detail: lineplot.Detail) =>
     dispatch(lineplot.setLineDetail({ key: itemKey, detail }));
 
-  const handleColorChange = (color?: color.Color) =>
+  const handleColorChange = (color?: color.Ref) =>
     dispatch(lineplot.setLineColor({ key: itemKey, color }));
 
   return (
     <List.Item itemKey={itemKey} index={index} key={itemKey} gap="large" preventClick>
-      <Channel.AliasInput
-        channel={line.yChannel}
+      <Input.Text
+        selectOnFocus
         variant="shadow"
-        value={line.label ?? ""}
+        value={line.label}
         onChange={handleLabelChange}
-        isDefault={line.isDefaultLabel}
-        onReset={handleLabelReset}
         full="x"
-      />
+      >
+        {!line.isDefaultLabel && (
+          <Button.Button
+            onClick={handleLabelReset}
+            tooltip="Reset to channel name"
+            tooltipLocation={{ y: "top" }}
+            variant="outlined"
+          >
+            <Icon.Sync />
+          </Button.Button>
+        )}
+      </Input.Text>
       <Input.Numeric
         value={line.strokeWidth}
         variant="shadow"

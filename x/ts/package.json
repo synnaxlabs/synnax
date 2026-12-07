@@ -15,6 +15,9 @@
     "telemetry",
     "control systems"
   ],
+  "engines": {
+    "node": "^22.20 || >=24.5"
+  },
   "scripts": {
     "build": "vite build",
     "check-types": "tsc --noEmit",
@@ -24,20 +27,14 @@
     "fix": "eslint --fix"
   },
   "dependencies": {
-    "async-mutex": "catalog:",
     "fflate": "catalog:",
-    "nanoid": "catalog:",
     "uuid": "catalog:",
     "zod": "catalog:"
   },
   "peerDependencies": {
-    "undici": "catalog:",
     "vitest": "catalog:"
   },
   "peerDependenciesMeta": {
-    "undici": {
-      "optional": true
-    },
     "vitest": {
       "optional": true
     }
@@ -50,7 +47,6 @@
     "@vitest/coverage-v8": "catalog:",
     "eslint": "catalog:",
     "typescript": "catalog:",
-    "undici": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   },
@@ -73,10 +69,6 @@
     "./testutil": {
       "types": "./dist/testutil/index.d.ts",
       "default": "./dist/testutil/index.js"
-    },
-    "./testutil/keepAlive": {
-      "types": "./dist/testutil/keepAlive.d.ts",
-      "default": "./dist/testutil/keepAlive.js"
     },
     "./dist/*": "./dist/*"
   }

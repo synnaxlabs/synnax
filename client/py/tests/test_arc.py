@@ -13,7 +13,7 @@ import pytest
 
 import synnax as sy
 from x import filter
-from x.testutil import assert_eventually
+from x.testutil import assert_eventually, untyped
 from x.uuid import NIL
 
 
@@ -25,6 +25,13 @@ def text_of(arc: sy.arc.Arc) -> sy.Text:
 def graph_of(arc: sy.arc.Arc) -> sy.Graph:
     assert isinstance(arc.source, sy.arc.GraphSource)
     return arc.source.graph
+
+
+def create_arc_task(client: sy.Synnax, task: sy.arc.Task) -> sy.Task:
+    """Creates task on the cluster from its payload."""
+    return client.tasks.create(
+        name=task.name, type="arc", config=task.to_payload().config
+    )
 
 
 @pytest.mark.arc
@@ -162,7 +169,7 @@ class TestArc:
     def test_retrieve_none_field(self, client: sy.Synnax) -> None:
         """Should reject a field set to None, since it would select every Arc."""
         with pytest.raises(sy.ValidationError, match="key is None"):
-            client.arcs.retrieve(key=None)  # type: ignore[call-overload]
+            untyped(client.arcs.retrieve)(key=None)
 
     def test_retrieve_compiled(self, client: sy.Synnax) -> None:
         """Should return the compiled program when include_program is True."""
@@ -214,7 +221,7 @@ class TestArc:
         assert tsk is not None
         retrieved = client.arcs.retrieve(key=created.key, include_changes=True)
         assert isinstance(retrieved, sy.arc.Automation)
-        assert not retrieved.changes
+        assert retrieved.changes == []
         client.statuses.set(
             sy.task.Status(
                 variant=sy.status.VARIANT_SUCCESS,
@@ -377,7 +384,9 @@ class TestArcTask:
             "hash": "abc",
             "data_saving_disabled": True,
         }
-        task = sy.arc.Task(internal=sy.task.Task(type="arc", config=stored))
+        task = sy.arc.Task(
+            internal=sy.task.Task(name="Test Task", type="arc", config=stored)
+        )
         config = task.to_payload().config
         assert config["hash"] == "abc"
         assert config["data_saving_disabled"] is True
@@ -396,12 +405,7 @@ class TestArcTask:
         )
         task_name = f"Test Arc Task {uuid4()}"
         task = sy.arc.Task(name=task_name, arc_key=arc.key, auto_start=False)
-        # Create task using to_payload pattern (matching modbus/opcua tests)
-        created = client.tasks.create(
-            name=task_name,
-            type="arc",
-            config=task.to_payload().config,
-        )
+        created = create_arc_task(client, task)
         assert created.key is not None
         assert created.name == task_name
         assert created.type == "arc"
@@ -409,17 +413,9 @@ class TestArcTask:
 
     def test_retrieve_arc_task(self, client: sy.Synnax) -> None:
         """Should retrieve an Arc task from the cluster."""
-        arc = client.arcs.create(
-            name=f"test-arc-task-retrieve-{uuid4()}",
-            mode="text",
-        )
-        task_name = f"Test Arc Task {uuid4()}"
-        task = sy.arc.Task(name=task_name, arc_key=arc.key)
-        created = client.tasks.create(
-            name=task_name,
-            type="arc",
-            config=task.to_payload().config,
-        )
+        arc = client.arcs.create(name=f"test-arc-task-retrieve-{uuid4()}", mode="text")
+        task = sy.arc.Task(name=f"Test Arc Task {uuid4()}", arc_key=arc.key)
+        created = create_arc_task(client, task)
         retrieved = client.tasks.retrieve(key=created.key)
         assert retrieved.key == created.key
         assert retrieved.type == "arc"
@@ -431,10 +427,8 @@ class TestArcTask:
             for _ in range(2)
         ]
         created = [
-            client.tasks.create(
-                name=f"Test Arc Task {uuid4()}",
-                type="arc",
-                config=sy.arc.Task(name="", arc_key=a.key).to_payload().config,
+            create_arc_task(
+                client, sy.arc.Task(name=f"Test Arc Task {uuid4()}", arc_key=a.key)
             )
             for a in arcs
         ]
@@ -443,17 +437,9 @@ class TestArcTask:
 
     def test_wrap_retrieved_task_as_arc_task(self, client: sy.Synnax) -> None:
         """Should wrap a retrieved task as an ArcTask."""
-        arc = client.arcs.create(
-            name=f"test-arc-task-wrap-{uuid4()}",
-            mode="text",
-        )
-        task_name = f"Test Arc Task {uuid4()}"
-        task = sy.arc.Task(name=task_name, arc_key=arc.key)
-        created = client.tasks.create(
-            name=task_name,
-            type="arc",
-            config=task.to_payload().config,
-        )
+        arc = client.arcs.create(name=f"test-arc-task-wrap-{uuid4()}", mode="text")
+        task = sy.arc.Task(name=f"Test Arc Task {uuid4()}", arc_key=arc.key)
+        created = create_arc_task(client, task)
         retrieved = client.tasks.retrieve(key=created.key)
         # Wrap the generic Task as an ArcTask
         arc_task = sy.arc.Task(internal=retrieved)
@@ -483,6 +469,20 @@ class TestArcTask:
         with pytest.raises(sy.NotFoundError):
             client.tasks.retrieve(key=task.key)
 
+    def test_update_task_sets_auto_start(self, client: sy.Synnax) -> None:
+        """Should turn on auto start and keep the performance level."""
+        arc = client.arcs.create(name=f"test-arc-auto-start-{uuid4()}", mode="text")
+        rack = client.racks.create(name=f"test-arc-auto-start-{uuid4()}")
+        first = client.arcs.update_task(arc.key, rack=rack.key, performance="high")
+        assert first is not None
+        assert sy.arc.Task(internal=first).config.auto_start is False
+        task = client.arcs.update_task(arc.key, auto_start=True)
+        assert task is not None
+        assert task.key == first.key
+        config = sy.arc.Task(internal=task).config
+        assert config.auto_start is True
+        assert config.performance == "high"
+
     def test_update_task_rejects_module(self, client: sy.Synnax) -> None:
         """Should raise ValidationError when binding a module to a rack."""
         module = client.arcs.create(
@@ -503,9 +503,7 @@ class TestArcTask:
         task = sy.arc.Task(
             name=f"Test Arc Task {uuid4()}", arc_key=arc.key, performance="high"
         )
-        created = client.tasks.create(
-            name=task.name, type="arc", config=task.to_payload().config
-        )
+        created = create_arc_task(client, task)
         retrieved = sy.arc.Task(internal=client.tasks.retrieve(key=created.key))
         assert retrieved.config.performance == "high"
         assert retrieved.to_payload().config["performance"] == "high"

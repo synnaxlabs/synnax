@@ -16,7 +16,7 @@ from pydantic import JsonValue
 import synnax as sy
 from synnax import device
 from x import filter
-from x.testutil import assert_eventually
+from x.testutil import assert_eventually, untyped
 
 
 def basic_device(rack: sy.rack.Key, n: int) -> sy.Device:
@@ -122,9 +122,8 @@ class TestDevice:
         assert renamed.name == "After Rename"
         assert renamed.properties == {"foo": "bar"}
 
-    def test_retrieve_missing_key(self, client: sy.Synnax) -> None:
+    def test_retrieve_missing_key(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should treat a missing key as a non-match in a list retrieve."""
-        rack = client.racks.create(name=str(uuid4()))
         dev = client.devices.create(basic_device(rack.key, 1))
         res = client.devices.retrieve(keys=[dev.key, str(uuid4())])
         assert [d.key for d in res] == [dev.key]
@@ -134,9 +133,8 @@ class TestDevice:
         with pytest.raises(sy.NotFoundError):
             client.devices.retrieve(key=str(uuid4()))
 
-    def test_retrieve_where(self, client: sy.Synnax) -> None:
+    def test_retrieve_where(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should keep devices that match a filter tree and the other filters."""
-        rack = client.racks.create(name=str(uuid4()))
         devs = [client.devices.create(basic_device(rack.key, i)) for i in range(3)]
         where = device.Where(
             or_=[
@@ -230,32 +228,32 @@ class TestDevice:
         assert devices[0].configured is True
         assert devices[1].configured is False
 
-    def test_retrieve_by_racks(self, client: sy.Synnax) -> None:
+    def test_retrieve_by_racks(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should return a list of only the devices on the given racks."""
-        rack = client.racks.create(name=str(uuid4()))
         dev = client.devices.create(basic_device(rack.key, 1))
         res = client.devices.retrieve(racks=[rack.key])
         assert [d.key for d in res] == [dev.key]
 
-    def test_retrieve_by_models_and_racks(self, client: sy.Synnax) -> None:
+    def test_retrieve_by_models_and_racks(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
         """Should return a list of the devices matching both the models and racks."""
-        rack = client.racks.create(name=str(uuid4()))
         dev = client.devices.create(basic_device(rack.key, 1))
         res = client.devices.retrieve(models=["test_model"], racks=[rack.key])
         assert_type(res, list[sy.Device])
         assert [d.key for d in res] == [dev.key]
 
-    def test_retrieve_by_names_with_limit(self, client: sy.Synnax) -> None:
+    def test_retrieve_by_names_with_limit(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
         """Should return a list when names are combined with a limit."""
-        rack = client.racks.create(name=str(uuid4()))
         dev = client.devices.create(basic_device(rack.key, 1))
         res = client.devices.retrieve(names=[dev.name], limit=1)
         assert_type(res, list[sy.Device])
         assert [d.key for d in res] == [dev.key]
 
-    def test_retrieve_single(self, client: sy.Synnax) -> None:
+    def test_retrieve_single(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should return one device for a plain name, or for any filter with one."""
-        rack = client.racks.create(name=str(uuid4()))
         dev = basic_device(rack.key, 1)
         dev.model = str(uuid4())
         dev = client.devices.create(dev)
@@ -271,10 +269,11 @@ class TestDevice:
         assert_type(missing, sy.Device | None)
         assert missing is None
 
-    def test_retrieve_single_multiple_found(self, client: sy.Synnax) -> None:
+    def test_retrieve_single_multiple_found(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
         """Should raise when more than one device matches, even with
         ignore_not_found."""
-        rack = client.racks.create(name=str(uuid4()))
         make = str(uuid4())
         for n in range(2):
             dev = basic_device(rack.key, n)
@@ -286,9 +285,8 @@ class TestDevice:
         ):
             client.devices.retrieve(make=make, one=True, ignore_not_found=True)
 
-    def test_retrieve_no_filters(self, client: sy.Synnax) -> None:
+    def test_retrieve_no_filters(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should return a list of every device when no filter is given."""
-        rack = client.racks.create(name=str(uuid4()))
         dev = client.devices.create(basic_device(rack.key, 1))
         res = client.devices.retrieve()
         assert_type(res, list[sy.Device])
@@ -316,22 +314,20 @@ class TestDevice:
     def test_retrieve_one_with_limit(self, client: sy.Synnax) -> None:
         """Should reject one beside a limit, since a page could hide a match."""
         with pytest.raises(sy.ValidationError, match="cannot set a limit"):
-            client.devices.retrieve(model="T7", one=True, limit=1)  # type: ignore[call-overload]
+            untyped(client.devices.retrieve)(model="T7", one=True, limit=1)
 
     def test_retrieve_none_field(self, client: sy.Synnax) -> None:
         """Should reject a field set to None, since it would select every device."""
         with pytest.raises(sy.ValidationError, match="model is None"):
-            client.devices.retrieve(model=None)  # type: ignore[call-overload]
+            untyped(client.devices.retrieve)(model=None)
 
-    def test_retrieve_with_limit(self, client: sy.Synnax) -> None:
+    def test_retrieve_with_limit(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should return at most the limit of the devices on a rack."""
-        rack = client.racks.create(name=str(uuid4()))
         client.devices.create([basic_device(rack.key, i) for i in range(3)])
         assert len(client.devices.retrieve(racks=[rack.key], limit=2)) == 2
 
-    def test_retrieve_by_search_term(self, client: sy.Synnax) -> None:
+    def test_retrieve_by_search_term(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should return the devices whose names match the search term."""
-        rack = client.racks.create(name=str(uuid4()))
         dev = client.devices.create(basic_device(rack.key, 1))
 
         def check() -> None:
@@ -340,22 +336,21 @@ class TestDevice:
 
         assert_eventually(check)
 
-    def test_retrieve_with_status(self, client: sy.Synnax) -> None:
+    def test_retrieve_with_status(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should attach the status only when asked for it."""
-        rack = client.racks.create(name=str(uuid4()))
         dev = client.devices.create(basic_device(rack.key, 1))
         assert client.devices.retrieve(key=dev.key).status is None
         res = client.devices.retrieve(key=dev.key, include_status=True)
         assert res.status is not None
         assert res.status.details is not None
+        assert res.status.details.rack == rack.key
         assert res.status.owner == sy.device.resource_id(dev.key)
 
 
 @pytest.mark.device
 class TestDeviceParent:
-    def test_create_under_parent(self, client: sy.Synnax) -> None:
+    def test_create_under_parent(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should create a device under another device and retrieve it by parent."""
-        rack = client.racks.create(name=str(uuid4()))
         chassis = client.devices.create(basic_device(rack.key, 1))
         module = basic_device(rack.key, 2)
         module.parent = chassis.key
@@ -365,9 +360,8 @@ class TestDeviceParent:
         held = client.devices.retrieve(parents=[chassis.key])
         assert [d.key for d in held] == [module.key]
 
-    def test_retrieve_nested(self, client: sy.Synnax) -> None:
+    def test_retrieve_nested(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should keep only the devices that another device holds, or none holds."""
-        rack = client.racks.create(name=str(uuid4()))
         chassis = client.devices.create(basic_device(rack.key, 1))
         module = basic_device(rack.key, 2)
         module.parent = chassis.key
@@ -377,9 +371,8 @@ class TestDeviceParent:
         top = client.devices.retrieve(racks=[rack.key], nested=False)
         assert [d.key for d in top] == [chassis.key]
 
-    def test_delete_parent(self, client: sy.Synnax) -> None:
+    def test_delete_parent(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should delete the devices that a deleted device holds."""
-        rack = client.racks.create(name=str(uuid4()))
         chassis = client.devices.create(basic_device(rack.key, 1))
         module = basic_device(rack.key, 2)
         module.parent = chassis.key
@@ -387,9 +380,10 @@ class TestDeviceParent:
         client.devices.delete([chassis.key])
         assert client.devices.retrieve(key=module.key, ignore_not_found=True) is None
 
-    def test_create_under_missing_parent(self, client: sy.Synnax) -> None:
+    def test_create_under_missing_parent(
+        self, client: sy.Synnax, rack: sy.Rack
+    ) -> None:
         """Should refuse a parent that does not exist."""
-        rack = client.racks.create(name=str(uuid4()))
         dev = basic_device(rack.key, 1)
         dev.parent = str(uuid4())
         with pytest.raises(sy.ValidationError, match="does not exist"):
@@ -417,9 +411,8 @@ class TestDeviceGroup:
         ungrouped = client.devices.retrieve(racks=[rack.key], grouped=False)
         assert dev.key not in {d.key for d in ungrouped}
 
-    def test_set_group(self, client: sy.Synnax) -> None:
+    def test_set_group(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should move a device into a group and back out of it."""
-        rack = client.racks.create(name=str(uuid4()))
         g = client.groups.create(str(uuid4()), parent=sy.rack.resource_id(rack.key))
         dev = client.devices.create(basic_device(rack.key, 1))
         assert dev.group is None
@@ -428,9 +421,8 @@ class TestDeviceGroup:
         client.devices.set_group([dev.key])
         assert client.devices.retrieve(key=dev.key).group is None
 
-    def test_set_group_under_other_rack(self, client: sy.Synnax) -> None:
+    def test_set_group_under_other_rack(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should refuse a group that sits under another rack."""
-        rack = client.racks.create(name=str(uuid4()))
         other = client.racks.create(name=str(uuid4()))
         g = client.groups.create(str(uuid4()), parent=sy.rack.resource_id(other.key))
         dev = client.devices.create(basic_device(rack.key, 1))

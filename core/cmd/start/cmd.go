@@ -11,20 +11,26 @@ package start
 
 import (
 	"context"
+	"fmt"
+	"math"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/samber/lo"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/cmd/duration"
 	"github.com/synnaxlabs/synnax/cmd/instrumentation"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/cmd/start/internal/stdin"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
+	"github.com/synnaxlabs/synnax/pkg/service/auth/oidc"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/errors"
@@ -33,28 +39,41 @@ import (
 	"go.uber.org/zap"
 )
 
-// Cmd represents the start command
-var Cmd = &cobra.Command{
-	Use:     "start",
-	Short:   "Starts a Synnax Core",
-	Long:    "Starts a Synnax Core using the data directory specified by the --data flag, and listening on the address specified by the --listen flag.",
-	Example: "synnax start --listen localhost:9091 --data /mnt/ssd1 --insecure",
-	Args:    cobra.NoArgs,
-	PreRunE: func(cmd *cobra.Command, _ []string) error {
-		return viper.BindPFlags(cmd.Flags())
-	},
-	RunE: func(cmd *cobra.Command, _ []string) error { return start(cmd) },
+// NewCmd returns the command that starts a Synnax Core.
+func NewCmd() *cobra.Command {
+	cmd := &cobra.Command{
+		Use:     "start",
+		Short:   "Starts a Synnax Core",
+		Long:    "Starts a Synnax Core using the data directory specified by the --data flag, and listening on the address specified by the --listen flag.",
+		Example: "synnax start --listen localhost:9091 --data /mnt/ssd1 --insecure",
+		Args:    cobra.NoArgs,
+		PreRunE: func(cmd *cobra.Command, _ []string) error {
+			return viper.BindPFlags(cmd.Flags())
+		},
+		RunE: func(cmd *cobra.Command, _ []string) error { return start(cmd) },
+	}
+	AddFlags(cmd)
+	return cmd
 }
 
 // start is the entrypoint for starting a Synnax Core. It handles stop requests and
-// delegates to BootupCore for the actual startup. It logs the error that ends the Core
-// and returns it.
+// delegates to BootupCore for the actual startup. It logs the error that ends the Core,
+// writes it to stderr as one line for a supervising process to read, and returns it.
 func start(cmd *cobra.Command) error {
+	err := run(cmd)
+	if err != nil {
+		if _, wErr := fmt.Fprintln(cmd.ErrOrStderr(), err); wErr != nil {
+			return errors.Combine(err, wErr)
+		}
+	}
+	return err
+}
+
+func run(cmd *cobra.Command) error {
 	cmd.SilenceUsage = true
 	cmd.SilenceErrors = true
 	ctx := cmd.Context()
 	ins := instrumentation.Configure()
-	defer instrumentation.Cleanup(ctx, ins)
 
 	// sigC holds two signals, so a second signal sent right after the first is kept.
 	sigC := make(chan os.Signal, 2)
@@ -79,8 +98,8 @@ func start(cmd *cobra.Command) error {
 		return err
 	}
 
-	sCtx.Go(func(ctx context.Context) error {
-		return BootupCore(ctx, nil, cfg)
+	sCtx.Go(func(stop context.Context) error {
+		return BootupCore(ctx, stop, nil, cfg)
 	}, xsignal.WithKey("start"), xsignal.RecoverWithErrOnPanic())
 
 	forceCtx, forceCancel := xsignal.Isolated(xsignal.WithInstrumentation(ins))
@@ -131,8 +150,6 @@ func start(cmd *cobra.Command) error {
 	return nil
 }
 
-func init() { AddFlags(Cmd) }
-
 // readLicenseKey returns the trimmed license key from the key flag, or the trimmed
 // contents of the file the path flag names when the key flag is empty.
 func readLicenseKey() (string, error) {
@@ -143,16 +160,16 @@ func readLicenseKey() (string, error) {
 	if path == "" {
 		return "", nil
 	}
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return "", errors.Wrapf(err, "failed to read the --%s file", FlagLicenseFile)
 	}
 	return strings.TrimSpace(string(b)), nil
 }
 
-// GetCoreConfigFromViper builds a CoreConfig from the current viper configuration.
-// This is used by the Windows service to start the Core with the config loaded from
-// a YAML file.
+// GetCoreConfigFromViper builds a CoreConfig from the current viper configuration over
+// the defaults. This is used by the Windows service to start the Core with the config
+// loaded from a YAML file.
 func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 	factoryCfg := cert.BuildCertFactoryConfig(ins)
 	listeners, err := listener.Parse()
@@ -175,7 +192,34 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 			return CoreConfig{}, errors.Wrapf(err, "invalid --%s", FlagSecretsKey)
 		}
 	}
-	return CoreConfig{
+	durations := make(map[string]time.Duration)
+	for _, flag := range []string{
+		FlagSlowConsumerTimeout,
+		FlagSessionIdleTimeout,
+		FlagTaskOpTimeout,
+		FlagTaskPollInterval,
+		FlagTaskShutdownTimeout,
+	} {
+		d, err := duration.Parse(viper.GetString(flag))
+		if err != nil {
+			return CoreConfig{}, errors.Wrapf(err, "invalid --%s", flag)
+		}
+		durations[flag] = d
+	}
+	taskWorkerCount := viper.GetInt(FlagTaskWorkerCount)
+	if taskWorkerCount < 0 || taskWorkerCount > math.MaxUint8 {
+		return CoreConfig{}, errors.Wrapf(
+			validate.ErrValidation,
+			"--%s %d is out of range",
+			FlagTaskWorkerCount,
+			taskWorkerCount,
+		)
+	}
+	oidcProviders, err := parseOIDCProviders()
+	if err != nil {
+		return CoreConfig{}, err
+	}
+	return defaultCoreConfig().Override(CoreConfig{
 		Instrumentation:     ins,
 		insecure:            new(viper.GetBool(FlagInsecure)),
 		fips:                new(viper.GetBool(FlagFIPS)),
@@ -187,21 +231,106 @@ func GetCoreConfigFromViper(ins alamos.Instrumentation) (CoreConfig, error) {
 		dataPath:            viper.GetString(FlagData),
 		secretsKey:          secretsKey,
 		secretsKeyFile:      viper.GetString(FlagSecretsKeyFile),
-		slowConsumerTimeout: viper.GetDuration(FlagSlowConsumerTimeout),
-		sessionIdleTimeout:  viper.GetDuration(FlagSessionIdleTimeout),
+		secretsDir:          viper.GetString(FlagSecretsDir),
+		slowConsumerTimeout: durations[FlagSlowConsumerTimeout],
+		streamPartSize:      viper.GetInt(FlagStreamPartSize),
+		sessionIdleTimeout:  durations[FlagSessionIdleTimeout],
 		rootCredentials: auth.Credentials{
 			Username: viper.GetString(FlagUsername),
 			Password: viper.GetString(FlagPassword),
 		},
 		noDriver:             new(viper.GetBool(FlagNoDriver)),
 		updateBackupDisabled: new(viper.GetBool(FlagNoUpdateBackup)),
-		taskOpTimeout:        viper.GetDuration(FlagTaskOpTimeout),
-		taskPollInterval:     viper.GetDuration(FlagTaskPollInterval),
-		taskShutdownTimeout:  viper.GetDuration(FlagTaskShutdownTimeout),
-		taskWorkerCount:      viper.GetUint8(FlagTaskWorkerCount),
+		taskOpTimeout:        durations[FlagTaskOpTimeout],
+		taskPollInterval:     durations[FlagTaskPollInterval],
+		taskShutdownTimeout:  durations[FlagTaskShutdownTimeout],
+		taskWorkerCount:      uint8(taskWorkerCount),
 		certFactoryConfig:    factoryCfg,
 		enabledIntegrations:  viper.GetStringSlice(FlagEnableIntegrations),
 		disabledIntegrations: viper.GetStringSlice(FlagDisableIntegrations),
 		validateChannelNames: new(!viper.GetBool(FlagDisableChannelNameValidation)),
-	}, nil
+		oidcProviders:        oidcProviders,
+		authMethods:          authMethodsFromViper(),
+		hybridKeyExchangeRequired: new(
+			viper.GetBool(flagHybridKeyExchangeRequired),
+		),
+	}), nil
+}
+
+func parseOIDCProviders() ([]oidc.Provider, error) {
+	raw := viper.Get(FlagOIDCProviders)
+	if raw == nil {
+		return nil, nil
+	}
+	items, ok := raw.([]any)
+	if !ok {
+		return nil, errors.Wrapf(
+			validate.ErrValidation,
+			"%s must be a list",
+			FlagOIDCProviders,
+		)
+	}
+	providers := make([]oidc.Provider, len(items))
+	for i, item := range items {
+		m, ok := item.(map[string]any)
+		if !ok {
+			return nil, errors.Wrapf(
+				validate.ErrValidation,
+				"%s[%d] must be an object",
+				FlagOIDCProviders,
+				i,
+			)
+		}
+		var p oidc.Provider
+		for key, v := range m {
+			field := fmt.Sprintf("%s[%d].%s", FlagOIDCProviders, i, key)
+			var err error
+			switch key {
+			case "name":
+				p.Name, err = asType[string](field, v)
+			case "issuer":
+				p.Issuer, err = asType[string](field, v)
+			case "client-id":
+				p.ClientID, err = asType[string](field, v)
+			case "client-secret":
+				p.ClientSecret, err = asType[string](field, v)
+			case "user-creation-disabled":
+				p.UserCreationDisabled, err = asType[bool](field, v)
+			default:
+				err = errors.Wrapf(validate.ErrValidation, "%s is not a setting", field)
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		providers[i] = p
+	}
+	return providers, nil
+}
+
+func asType[T any](field string, v any) (T, error) {
+	t, ok := v.(T)
+	if !ok {
+		var zero T
+		return zero, errors.Wrapf(
+			validate.ErrValidation,
+			"%s must be a %T, not %T",
+			field,
+			zero,
+			v,
+		)
+	}
+	return t, nil
+}
+
+// authMethodsFromViper returns nil when the setting is unset, so the default applies,
+// and keeps an explicit empty list so that validation rejects it.
+func authMethodsFromViper() []auth.Method {
+	if !viper.IsSet(FlagAuthMethods) {
+		return nil
+	}
+	return lo.Map(
+		viper.GetStringSlice(FlagAuthMethods),
+		func(m string, _ int) auth.Method { return auth.Method(m) },
+	)
 }

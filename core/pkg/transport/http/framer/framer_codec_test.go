@@ -10,8 +10,16 @@
 package framer_test
 
 import (
+	"context"
+	"net"
+	nethttp "net/http"
+	"time"
+
+	ws "github.com/fasthttp/websocket"
+	"github.com/gofiber/fiber/v3"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/freighter/http"
 	"github.com/synnaxlabs/gorp"
 	apiframer "github.com/synnaxlabs/synnax/pkg/api/framer"
@@ -20,7 +28,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/transport/http/framer"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -50,7 +60,7 @@ var _ = Describe("FramerCodec", func() {
 			Expect(resMsg.Payload.Frame.Count()).To(Equal(1))
 			Expect(
 				resMsg.Payload.Frame.SeriesAt(0),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
+			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
 		})
 
 		It("Should encode and decode multiple channels", func(ctx SpecContext) {
@@ -76,37 +86,25 @@ var _ = Describe("FramerCodec", func() {
 			Expect(resMsg.Payload.Frame.Count()).To(Equal(3))
 			Expect(
 				resMsg.Payload.Frame.SeriesAt(0),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[int32](1, 2)))
+			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2)))
 			Expect(
 				resMsg.Payload.Frame.SeriesAt(1),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[float32](1.1, 2.2)))
+			).To(MatchSeriesData(telem.NewSeriesV[float32](1.1, 2.2)))
 			Expect(
 				resMsg.Payload.Frame.SeriesAt(2),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[uint64](100, 200)))
+			).To(MatchSeriesData(telem.NewSeriesV[uint64](100, 200)))
 		})
 
 		It("Should encode and decode open command", func(ctx SpecContext) {
-			channels := []channel.Channel{
-				{
-					Name:     UniqueChannelName(),
-					DataType: telem.Int64T,
-					Virtual:  true,
-				},
-				{
-					Name:     UniqueChannelName(),
-					DataType: telem.Int64T,
-					Virtual:  true,
-				},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
-			})).To(Succeed())
-			keys := channel.KeysFromChannels(channels)
+			keys := createVirtualChannels(ctx, 2)
 			cdec := codec.NewDynamic(apiChannelSvc)
 			v := framer.NewCodec(ctx, cdec)
 			req := framer.WriterRequest{
 				Command: apiframer.WriterCommandOpen,
-				Config:  apiframer.WriterConfig{Keys: keys},
+				Config: apiframer.WriterConfig{
+					Keys:           keys,
+					ControlSubject: testSubject,
+				},
 			}
 			msg := http.WSMessage[framer.WriterRequest]{Type: "data", Payload: req}
 			encoded := MustSucceed(v.Encode(msg))
@@ -142,6 +140,100 @@ var _ = Describe("FramerCodec", func() {
 		})
 	})
 
+	Describe("WithCodec", func() {
+		It("Should reject a write larger than the router's message limit", func(
+			ctx SpecContext,
+		) {
+			ch := channel.Channel{
+				Name:     UniqueChannelName(),
+				DataType: telem.BooleanT,
+				Virtual:  true,
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return channelSvc.NewWriter(tx).Create(ctx, &ch)
+			})).To(Succeed())
+			router := MustSucceed(http.NewRouter(ctx, http.RouterConfig{
+				Errors:                 errors.NewCodec(),
+				StreamMessageSizeLimit: 1 << 10,
+			}))
+			server := router.NewStreamServer[framer.WriterRequest, framer.WriterResponse](
+				"/write",
+				framer.WithCodec(apiChannelSvc, router.StreamMessageSizeLimit()),
+			)
+			received := make(chan error, 3)
+			server.BindHandler(func(
+				_ context.Context,
+				stream freighter.ServerStream[framer.WriterRequest, framer.WriterResponse],
+			) error {
+				for {
+					if _, err := stream.Receive(); err != nil {
+						received <- err
+						return err
+					}
+					received <- nil
+				}
+			})
+			app := fiber.New()
+			// fasthttp's idle worker cleaner sleeps this long, so a short value lets it
+			// exit before the goroutine leak check.
+			app.Server().MaxIdleWorkerDuration = 100 * time.Millisecond
+			router.BindTo(app)
+			lis := MustSucceed(net.Listen("tcp", "localhost:0"))
+			go func() {
+				defer GinkgoRecover()
+				Expect(app.Listener(lis, fiber.ListenConfig{
+					DisableStartupMessage: true,
+				})).To(Succeed())
+			}()
+			DeferCleanup(func() { Expect(app.Shutdown()).To(Succeed()) })
+			headers := nethttp.Header{}
+			headers.Set(fiber.HeaderContentType, "application/vnd.synnax.frame")
+			var conn *ws.Conn
+			Eventually(func(g Gomega) {
+				c, res, err := (&ws.Dialer{}).DialContext(
+					ctx, "ws://"+lis.Addr().String()+"/write", headers,
+				)
+				g.Expect(err).ToNot(HaveOccurred())
+				g.Expect(res.Body.Close()).To(Succeed())
+				conn = c
+			}).Should(Succeed())
+			DeferCleanup(func() { Expect(conn.Close()).To(Succeed()) })
+			encoder := framer.NewCodec(ctx, codec.NewStatic(
+				channel.Keys{ch.Key()},
+				[]telem.DataType{telem.BooleanT},
+			))
+			send := func(req framer.WriterRequest) {
+				GinkgoHelper()
+				msg := MustSucceed(encoder.Encode(
+					http.WSMessage[framer.WriterRequest]{Type: "data", Payload: req},
+				))
+				Expect(conn.WriteMessage(ws.BinaryMessage, msg)).To(Succeed())
+			}
+			write := func(samples int) framer.WriterRequest {
+				return framer.WriterRequest{
+					Command: apiframer.WriterCommandWrite,
+					Frame: frame.NewUnary(ch.Key(), telem.Series{
+						DataType: telem.BooleanT,
+						Data:     make([]byte, samples),
+					}),
+				}
+			}
+			send(framer.WriterRequest{
+				Command: apiframer.WriterCommandOpen,
+				Config: apiframer.WriterConfig{
+					Keys:           channel.Keys{ch.Key()},
+					ControlSubject: testSubject,
+				},
+			})
+			Eventually(received).Should(Receive(BeNil()))
+			fits := int(router.StreamMessageSizeLimit() - codec.SeriesOverhead)
+			send(write(fits))
+			Eventually(received).Should(Receive(BeNil()))
+			send(write(fits + 1))
+			Eventually(received).Should(Receive(MatchError(freighter.ErrStreamClosed)))
+		})
+	})
+
 	Describe("Frame Writer Response", func() {
 		It("Should encode and decode response", func(ctx SpecContext) {
 			v := framer.NewCodec(ctx, codec.NewStatic(
@@ -167,22 +259,7 @@ var _ = Describe("FramerCodec", func() {
 
 	Describe("Frame Streamer Request", func() {
 		It("Should encode and decode request", func(ctx SpecContext) {
-			channels := []channel.Channel{
-				{
-					Name:     UniqueChannelName(),
-					DataType: telem.Int64T,
-					Virtual:  true,
-				},
-				{
-					Name:     UniqueChannelName(),
-					DataType: telem.Int64T,
-					Virtual:  true,
-				},
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
-			})).To(Succeed())
-			keys := channel.KeysFromChannels(channels)
+			keys := createVirtualChannels(ctx, 2)
 			cdec := codec.NewDynamic(apiChannelSvc)
 			v := framer.NewCodec(ctx, cdec)
 			req := framer.StreamerRequest{Keys: keys}
@@ -213,17 +290,7 @@ var _ = Describe("FramerCodec", func() {
 		It(
 			"Should preserve the existing codec state when a later request has no keys",
 			func(ctx SpecContext) {
-				channels := []channel.Channel{
-					{
-						Name:     UniqueChannelName(),
-						DataType: telem.Int64T,
-						Virtual:  true,
-					},
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
-				})).To(Succeed())
-				keys := channel.KeysFromChannels(channels)
+				keys := createVirtualChannels(ctx, 1)
 				cdec := codec.NewDynamic(apiChannelSvc)
 				Expect(cdec.Update(ctx, keys)).To(Succeed())
 				v := framer.NewCodec(ctx, cdec)
@@ -251,12 +318,205 @@ var _ = Describe("FramerCodec", func() {
 				var resDecoded http.WSMessage[framer.StreamerResponse]
 				Expect(v.Decode(resEncoded, &resDecoded)).To(Succeed())
 				Expect(resDecoded.Payload.Frame.SeriesAt(0)).
-					To(telem.MatchSeriesData(telem.NewSeriesV[int64](7, 8, 9)))
+					To(MatchSeriesData(telem.NewSeriesV[int64](7, 8, 9)))
 			},
 		)
 	})
 
 	Describe("Frame Stream Response", func() {
+		It(
+			"Should encode the frames after a later request's Applied under its keys",
+			func(
+				ctx SpecContext,
+			) {
+				both := createVirtualChannels(ctx, 2)
+				a, b := both[:1], both[1:]
+				server := framer.NewCodec(ctx, codec.NewDynamic(apiChannelSvc))
+				for _, keys := range []channel.Keys{a, both} {
+					encoded := MustSucceed(
+						server.Encode(http.WSMessage[framer.StreamerRequest]{
+							Type:    http.WSMessageTypeData,
+							Payload: framer.StreamerRequest{Keys: keys},
+						}),
+					)
+					var req http.WSMessage[framer.StreamerRequest]
+					Expect(server.Decode(encoded, &req)).To(Succeed())
+				}
+				clientFrames := codec.NewDynamic(apiChannelSvc)
+				Expect(clientFrames.Update(ctx, a)).To(Succeed())
+				Expect(clientFrames.Update(ctx, both)).To(Succeed())
+				client := framer.NewCodec(ctx, clientFrames)
+				roundTrip := func(res framer.StreamerResponse) framer.StreamerResponse {
+					GinkgoHelper()
+					encoded := MustSucceed(
+						server.Encode(http.WSMessage[framer.StreamerResponse]{
+							Type:    http.WSMessageTypeData,
+							Payload: res,
+						}),
+					)
+					var msg http.WSMessage[framer.StreamerResponse]
+					Expect(client.Decode(encoded, &msg)).To(Succeed())
+					return msg.Payload
+				}
+				first := roundTrip(framer.StreamerResponse{
+					Frame: frame.NewMulti(
+						a,
+						[]telem.Series{telem.NewSeriesV[int64](1)},
+					),
+				})
+				Expect(channel.Keys(first.Frame.KeysSlice())).To(Equal(a))
+				second := roundTrip(framer.StreamerResponse{
+					Frame: frame.NewMulti(
+						b,
+						[]telem.Series{telem.NewSeriesV[int64](2)},
+					),
+					Applied: 1,
+				})
+				Expect(channel.Keys(second.Frame.KeysSlice())).To(Equal(b))
+				Expect(
+					second.Frame.SeriesAt(0),
+				).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
+			},
+		)
+
+		It("Should keep the keys at a keep-alive that carries no total", func(
+			ctx SpecContext,
+		) {
+			both := createVirtualChannels(ctx, 2)
+			a, b := both[:1], both[1:]
+			server := framer.NewCodec(ctx, codec.NewDynamic(apiChannelSvc))
+			for _, keys := range []channel.Keys{a, both} {
+				encoded := MustSucceed(
+					server.Encode(http.WSMessage[framer.StreamerRequest]{
+						Type:    http.WSMessageTypeData,
+						Payload: framer.StreamerRequest{Keys: keys},
+					}),
+				)
+				var req http.WSMessage[framer.StreamerRequest]
+				Expect(server.Decode(encoded, &req)).To(Succeed())
+			}
+			clientFrames := codec.NewDynamic(apiChannelSvc)
+			Expect(clientFrames.Update(ctx, a)).To(Succeed())
+			Expect(clientFrames.Update(ctx, both)).To(Succeed())
+			client := framer.NewCodec(ctx, clientFrames)
+			roundTrip := func(res framer.StreamerResponse) framer.StreamerResponse {
+				GinkgoHelper()
+				encoded := MustSucceed(
+					server.Encode(http.WSMessage[framer.StreamerResponse]{
+						Type:    http.WSMessageTypeData,
+						Payload: res,
+					}),
+				)
+				var msg http.WSMessage[framer.StreamerResponse]
+				Expect(client.Decode(encoded, &msg)).To(Succeed())
+				return msg.Payload
+			}
+			ofB := func(v int64) framer.StreamerResponse {
+				return framer.StreamerResponse{
+					Frame:   frame.NewMulti(b, []telem.Series{telem.NewSeriesV(v)}),
+					Applied: 1,
+				}
+			}
+			Expect(channel.Keys(roundTrip(ofB(2)).Frame.KeysSlice())).To(Equal(b))
+			Expect(roundTrip(framer.StreamerResponse{KeepAlive: true}).KeepAlive).
+				To(BeTrue())
+			third := roundTrip(ofB(3))
+			Expect(channel.Keys(third.Frame.KeysSlice())).To(Equal(b))
+			Expect(
+				third.Frame.SeriesAt(0),
+			).To(MatchSeriesData(telem.NewSeriesV[int64](3)))
+		})
+
+		It(
+			"Should keep the keys of the frames at the Applied of an empty request",
+			func(ctx SpecContext) {
+				channels := []channel.Channel{
+					{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
+					{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
+				})).To(Succeed())
+				both := channel.KeysFromChannels(channels)
+				a, b := both[:1], both[1:]
+				server := framer.NewCodec(ctx, codec.NewDynamic(apiChannelSvc))
+				for _, keys := range []channel.Keys{a, {}, b} {
+					encoded := MustSucceed(
+						server.Encode(http.WSMessage[framer.StreamerRequest]{
+							Type:    http.WSMessageTypeData,
+							Payload: framer.StreamerRequest{Keys: keys},
+						}),
+					)
+					var req http.WSMessage[framer.StreamerRequest]
+					Expect(server.Decode(encoded, &req)).To(Succeed())
+				}
+				// A client advances its keys only on a request that names keys.
+				clientFrames := codec.NewDynamic(apiChannelSvc)
+				Expect(clientFrames.Update(ctx, a)).To(Succeed())
+				Expect(clientFrames.Update(ctx, b)).To(Succeed())
+				client := framer.NewCodec(ctx, clientFrames)
+				roundTrip := func(res framer.StreamerResponse) framer.StreamerResponse {
+					GinkgoHelper()
+					encoded := MustSucceed(
+						server.Encode(http.WSMessage[framer.StreamerResponse]{
+							Type:    http.WSMessageTypeData,
+							Payload: res,
+						}),
+					)
+					var msg http.WSMessage[framer.StreamerResponse]
+					Expect(client.Decode(encoded, &msg)).To(Succeed())
+					return msg.Payload
+				}
+				first := roundTrip(framer.StreamerResponse{
+					Frame: frame.NewMulti(
+						a,
+						[]telem.Series{telem.NewSeriesV[int64](1)},
+					),
+					Applied: 1,
+				})
+				Expect(channel.Keys(first.Frame.KeysSlice())).To(Equal(a))
+				second := roundTrip(framer.StreamerResponse{
+					Frame: frame.NewMulti(
+						b,
+						[]telem.Series{telem.NewSeriesV[int64](2)},
+					),
+					Applied: 2,
+				})
+				Expect(channel.Keys(second.Frame.KeysSlice())).To(Equal(b))
+				Expect(
+					second.Frame.SeriesAt(0),
+				).To(MatchSeriesData(telem.NewSeriesV[int64](2)))
+			},
+		)
+
+		It("Should JSON-encode a missed marker", func(ctx SpecContext) {
+			v := framer.NewCodec(
+				ctx,
+				codec.NewStatic(channel.Keys{1}, []telem.DataType{"int32"}),
+			)
+			msg := http.WSMessage[framer.StreamerResponse]{
+				Type: "data",
+				Payload: framer.StreamerResponse{
+					Missed: true,
+					MissedRanges: map[channel.Key]telem.TimeRange{
+						1: {Start: 10, End: 20},
+					},
+				},
+			}
+			encoded := MustSucceed(v.Encode(msg))
+			Expect(encoded[0]).To(Equal(uint8(254)))
+			Expect(string(encoded)).To(ContainSubstring(
+				`"missed_ranges":{"1":{"start":"10","end":"20"}}`,
+			))
+			var resMsg http.WSMessage[framer.StreamerResponse]
+			Expect(v.Decode(encoded, &resMsg)).To(Succeed())
+			Expect(resMsg.Payload.Missed).To(BeTrue())
+			Expect(resMsg.Payload.MissedRanges).To(Equal(
+				map[channel.Key]telem.TimeRange{1: {Start: 10, End: 20}},
+			))
+			Expect(resMsg.Payload.Frame.Empty()).To(BeTrue())
+		})
+
 		It("Should encode and decode single channel int32", func(ctx SpecContext) {
 			keys := channel.Keys{1}
 			v := framer.NewCodec(
@@ -279,7 +539,7 @@ var _ = Describe("FramerCodec", func() {
 			Expect(resMsg.Payload.Frame.Count()).To(Equal(1))
 			Expect(
 				resMsg.Payload.Frame.SeriesAt(0),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
+			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
 		})
 
 		It("Should encode and decode multiple channels", func(ctx SpecContext) {
@@ -302,10 +562,10 @@ var _ = Describe("FramerCodec", func() {
 			Expect(resMsg.Payload.Frame.Count()).To(Equal(2))
 			Expect(
 				resMsg.Payload.Frame.SeriesAt(0),
-			).To(telem.MatchSeriesData(telem.NewSeriesV(1.5, 2.5, 3.5)))
+			).To(MatchSeriesData(telem.NewSeriesV(1.5, 2.5, 3.5)))
 			Expect(
 				resMsg.Payload.Frame.SeriesAt(1),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[int64](1000, 2000, 3000)))
+			).To(MatchSeriesData(telem.NewSeriesV[int64](1000, 2000, 3000)))
 		})
 		It("Should encode and decode empty frame", func(ctx SpecContext) {
 			v := framer.NewCodec(ctx, codec.NewStatic(
@@ -352,22 +612,7 @@ var _ = Describe("FramerCodec", func() {
 		It(
 			"Should encode and decode an open request and update the codec",
 			func(ctx SpecContext) {
-				channels := []channel.Channel{
-					{
-						Name:     UniqueChannelName(),
-						DataType: telem.Int64T,
-						Virtual:  true,
-					},
-					{
-						Name:     UniqueChannelName(),
-						DataType: telem.Int64T,
-						Virtual:  true,
-					},
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
-				})).To(Succeed())
-				keys := channel.KeysFromChannels(channels)
+				keys := createVirtualChannels(ctx, 2)
 				cdec := codec.NewDynamic(apiChannelSvc)
 				v := framer.NewCodec(ctx, cdec)
 				req := framer.IteratorRequest{Keys: keys}
@@ -438,7 +683,7 @@ var _ = Describe("FramerCodec", func() {
 				Expect(resMsg.Payload.Frame.KeysSlice()).To(Equal([]channel.Key{1}))
 				Expect(
 					resMsg.Payload.Frame.SeriesAt(0),
-				).To(telem.MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
+				).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
 			},
 		)
 
@@ -543,12 +788,12 @@ var _ = Describe("FramerCodec", func() {
 			Expect(
 				resMsg.Payload.Variant,
 			).To(Equal(apiframer.IteratorResponseVariantData))
-			Expect(resMsg.Payload.Command).To(Equal(apiframer.IteratorCommand(0)))
+			Expect(resMsg.Payload.Command).To(BeZero())
 			Expect(resMsg.Payload.Ack).To(BeFalse())
 			Expect(resMsg.Payload.SeqNum).To(Equal(0))
 			Expect(
 				resMsg.Payload.Frame.SeriesAt(0),
-			).To(telem.MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
+			).To(MatchSeriesData(telem.NewSeriesV[int32](1, 2, 3)))
 		})
 	})
 
@@ -598,15 +843,7 @@ var _ = Describe("FramerCodec", func() {
 		It(
 			"Should keep the codec initialized across non-open iterator requests",
 			func(ctx SpecContext) {
-				channels := []channel.Channel{{
-					Name:     UniqueChannelName(),
-					DataType: telem.Int64T,
-					Virtual:  true,
-				}}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
-				})).To(Succeed())
-				keys := channel.KeysFromChannels(channels)
+				keys := createVirtualChannels(ctx, 1)
 				cdec := codec.NewDynamic(apiChannelSvc)
 				v := framer.NewCodec(ctx, cdec)
 
@@ -664,7 +901,7 @@ var _ = Describe("FramerCodec", func() {
 				Expect(v.Decode(encoded, &dec)).To(Succeed())
 				Expect(
 					dec.Payload.Frame.SeriesAt(0),
-				).To(telem.MatchSeriesData(telem.NewSeriesV[int32](7, 8)))
+				).To(MatchSeriesData(telem.NewSeriesV[int32](7, 8)))
 			},
 		)
 
@@ -698,8 +935,9 @@ var _ = Describe("FramerCodec", func() {
 				req := framer.WriterRequest{
 					Command: apiframer.WriterCommandSetAuthority,
 					Config: apiframer.WriterConfig{
-						Keys:        channel.Keys{1},
-						Authorities: []uint32{255},
+						Keys:           channel.Keys{1},
+						Authorities:    []uint32{255},
+						ControlSubject: testSubject,
 					},
 				}
 				msg := http.WSMessage[framer.WriterRequest]{Type: "data", Payload: req}
@@ -715,3 +953,20 @@ var _ = Describe("FramerCodec", func() {
 		)
 	})
 })
+
+// createVirtualChannels creates count virtual int64 channels and returns their keys.
+func createVirtualChannels(ctx context.Context, count int) channel.Keys {
+	GinkgoHelper()
+	channels := make([]channel.Channel, count)
+	for i := range channels {
+		channels[i] = channel.Channel{
+			Name:     UniqueChannelName(),
+			DataType: telem.Int64T,
+			Virtual:  true,
+		}
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return channelSvc.NewWriter(tx).CreateMany(ctx, &channels)
+	})).To(Succeed())
+	return channel.KeysFromChannels(channels)
+}

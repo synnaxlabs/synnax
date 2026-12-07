@@ -13,8 +13,12 @@ package symbol
 
 import (
 	"context"
+	"slices"
+	"strconv"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/compare"
 )
@@ -35,9 +39,12 @@ type Retrieve struct {
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name   *gorp.SortedIndex[Key, Symbol, string]
-	group  *gorp.KeyReference[Key, Symbol, group.Key]
-	search *gorp.SearchIndex[Key, Symbol]
+	name                    *gorp.SortedIndex[Key, Symbol, string]
+	group                   *gorp.KeyReference[Key, Symbol, group.Key]
+	dataStatesEnumeration   *gorp.KeyReference[Key, Symbol, enumeration.Key]
+	dataLooksFillValueKey   *gorp.KeyReference[Key, Symbol, color.Key]
+	dataLooksStrokeValueKey *gorp.KeyReference[Key, Symbol, color.Key]
+	search                  *gorp.SearchIndex[Key, Symbol]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -61,6 +68,270 @@ func newIndexes() indexes {
 				return []group.Key{*e.Group}
 			},
 			Detach: func(e *Symbol, _ group.Key) { e.Group = nil },
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Symbol,
+				to map[group.Key]group.Key,
+			) error {
+				if e.Group != nil {
+					if t, ok := to[*e.Group]; ok {
+						*e.Group = t
+					}
+				}
+				return nil
+			},
+		}),
+		dataStatesEnumeration: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Symbol, enumeration.Key]{
+			Name:     "data.states.enumeration",
+			Table:    "enumeration",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets: func(e *Symbol) []enumeration.Key {
+				var targets []enumeration.Key
+				for _, v1 := range e.Data.States {
+					switch v2 := v1.Variant.(type) {
+					case EnumerationState:
+						if v2.Enumeration != nil {
+							if targets == nil {
+								targets = make([]enumeration.Key, 0, len(e.Data.States))
+							}
+							targets = append(targets, *v2.Enumeration)
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Symbol, t enumeration.Key) []string {
+				for i7, v8 := range e.Data.States {
+					switch v9 := v8.Variant.(type) {
+					case EnumerationState:
+						if v9.Enumeration != nil && *v9.Enumeration == t {
+							return []string{"data", "states", strconv.Itoa(i7), "enumeration"}
+						}
+					}
+				}
+				return nil
+			},
+			Detach: func(e *Symbol, t enumeration.Key) {
+				for i3 := range e.Data.States {
+					switch v4 := e.Data.States[i3].Variant.(type) {
+					case EnumerationState:
+						if v4.Enumeration != nil && *v4.Enumeration == t {
+							v4.Enumeration = nil
+						}
+						e.Data.States[i3].Variant = v4
+					}
+				}
+			},
+			Drop: func(e *Symbol, t enumeration.Key) {
+				e.Data.States = slices.DeleteFunc(e.Data.States, func(v10 State) bool {
+					switch v11 := v10.Variant.(type) {
+					case EnumerationState:
+						if v11.Enumeration != nil && *v11.Enumeration == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Symbol,
+				to map[enumeration.Key]enumeration.Key,
+			) error {
+				for i5 := range e.Data.States {
+					switch v6 := e.Data.States[i5].Variant.(type) {
+					case EnumerationState:
+						if v6.Enumeration != nil {
+							if t, ok := to[*v6.Enumeration]; ok {
+								*v6.Enumeration = t
+							}
+						}
+						e.Data.States[i5].Variant = v6
+					}
+				}
+				return nil
+			},
+		}),
+		dataLooksFillValueKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Symbol, color.Key]{
+			Name:     "data.looks.fill.value.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *Symbol) []color.Key {
+				var targets []color.Key
+				for _, v1 := range e.Data.Looks {
+					if v1.Fill != nil {
+						switch v2 := v1.Fill.Variant.(type) {
+						case ColorPaint:
+							switch v3 := v2.Value.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Data.Looks))
+								}
+								targets = append(targets, v3.Key)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Symbol, t color.Key) []string {
+				for i10, v11 := range e.Data.Looks {
+					if v11.Fill != nil {
+						switch v12 := v11.Fill.Variant.(type) {
+						case ColorPaint:
+							switch v13 := v12.Value.Variant.(type) {
+							case color.NamedRef:
+								if v13.Key == t {
+									return []string{"data", "looks", strconv.Itoa(i10), "fill", "value", "key"}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Symbol,
+				to map[color.Key]color.Key,
+			) error {
+				for i7 := range e.Data.Looks {
+					if e.Data.Looks[i7].Fill != nil {
+						switch v8 := e.Data.Looks[i7].Fill.Variant.(type) {
+						case ColorPaint:
+							switch v9 := v8.Value.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v9.Key]; ok {
+									v9.Key = t
+								}
+								v8.Value.Variant = v9
+							}
+							e.Data.Looks[i7].Fill.Variant = v8
+						}
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Symbol,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.NewRetrieve[color.Key, color.Named]().
+					Where(gorp.MatchKeys[color.Key, color.Named](t)).
+					Entry(&target).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				for i4 := range e.Data.Looks {
+					if e.Data.Looks[i4].Fill != nil {
+						switch v5 := e.Data.Looks[i4].Fill.Variant.(type) {
+						case ColorPaint:
+							if v6, ok := v5.Value.Variant.(color.NamedRef); ok && v6.Key == t {
+								v5.Value.Variant = target.Inline()
+							}
+							e.Data.Looks[i4].Fill.Variant = v5
+						}
+					}
+				}
+				return nil
+			},
+		}),
+		dataLooksStrokeValueKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Symbol, color.Key]{
+			Name:     "data.looks.stroke.value.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *Symbol) []color.Key {
+				var targets []color.Key
+				for _, v1 := range e.Data.Looks {
+					if v1.Stroke != nil {
+						switch v2 := v1.Stroke.Variant.(type) {
+						case ColorPaint:
+							switch v3 := v2.Value.Variant.(type) {
+							case color.NamedRef:
+								if targets == nil {
+									targets = make([]color.Key, 0, len(e.Data.Looks))
+								}
+								targets = append(targets, v3.Key)
+							}
+						}
+					}
+				}
+				return targets
+			},
+			Locate: func(e *Symbol, t color.Key) []string {
+				for i10, v11 := range e.Data.Looks {
+					if v11.Stroke != nil {
+						switch v12 := v11.Stroke.Variant.(type) {
+						case ColorPaint:
+							switch v13 := v12.Value.Variant.(type) {
+							case color.NamedRef:
+								if v13.Key == t {
+									return []string{"data", "looks", strconv.Itoa(i10), "stroke", "value", "key"}
+								}
+							}
+						}
+					}
+				}
+				return nil
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Symbol,
+				to map[color.Key]color.Key,
+			) error {
+				for i7 := range e.Data.Looks {
+					if e.Data.Looks[i7].Stroke != nil {
+						switch v8 := e.Data.Looks[i7].Stroke.Variant.(type) {
+						case ColorPaint:
+							switch v9 := v8.Value.Variant.(type) {
+							case color.NamedRef:
+								if t, ok := to[v9.Key]; ok {
+									v9.Key = t
+								}
+								v8.Value.Variant = v9
+							}
+							e.Data.Looks[i7].Stroke.Variant = v8
+						}
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Symbol,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.NewRetrieve[color.Key, color.Named]().
+					Where(gorp.MatchKeys[color.Key, color.Named](t)).
+					Entry(&target).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				for i4 := range e.Data.Looks {
+					if e.Data.Looks[i4].Stroke != nil {
+						switch v5 := e.Data.Looks[i4].Stroke.Variant.(type) {
+						case ColorPaint:
+							if v6, ok := v5.Value.Variant.(color.NamedRef); ok && v6.Key == t {
+								v5.Value.Variant = target.Inline()
+							}
+							e.Data.Looks[i4].Stroke.Variant = v5
+						}
+					}
+				}
+				return nil
+			},
 		}),
 		search: gorp.NewSearchIndex[Key, Symbol](
 			"search",
@@ -85,6 +356,9 @@ func (i indexes) all() []gorp.Index[Key, Symbol] {
 func (i indexes) references() []gorp.Reference[Key, Symbol] {
 	return []gorp.Reference[Key, Symbol]{
 		i.group,
+		i.dataStatesEnumeration,
+		i.dataLooksFillValueKey,
+		i.dataLooksStrokeValueKey,
 	}
 }
 
@@ -105,7 +379,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Symbol] {
 		return r.indexes.name.Ordered(dir)
@@ -238,8 +512,8 @@ func (r Retrieve) Entries(es *[]Symbol) Retrieve {
 // Limit sets the maximum number of symbols to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

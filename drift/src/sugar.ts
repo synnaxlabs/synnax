@@ -9,7 +9,7 @@
 
 import type { Action as BaseAction, UnknownAction } from "@reduxjs/toolkit";
 
-import { type Action } from "@/state";
+import type { Action } from "@/state";
 
 const DRIFT_ACTION_INDICATOR = "DA@";
 const DRIFT_PREFIX_SPLITTER = "://";
@@ -25,7 +25,7 @@ const desugarType = (type: string): [string, string] => {
 };
 
 /**
- * Sugars an action, embedding the window key in the type.
+ * Sugars an action, embedding the window label in the type.
  *
  * @returns - The sugared action.
  */
@@ -40,7 +40,7 @@ export const sugar = <A extends BaseAction = UnknownAction>(
 /**
  * @returns - {
  *    emitted: Whether the action was emitted by another window.
- *    emitter: The window key that emitted the action.
+ *    emitter: The label of the window that emitted the action.
  *    action: The desugared action.
  * }
  */

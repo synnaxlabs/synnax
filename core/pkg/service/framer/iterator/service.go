@@ -16,7 +16,9 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	distchannel "github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/graph"
@@ -26,6 +28,8 @@ import (
 	"github.com/synnaxlabs/x/confluence/plumber"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
@@ -39,17 +43,24 @@ type Config struct {
 	// channels of these types.
 	//
 	// [REQUIRED]
-	Keys channel.Keys `json:"keys" msgpack:"keys"`
+	Keys channel.Keys `json:"keys"`
+	// UntimedKeys are the keys among Keys whose samples the read needs with no time.
+	// Each frame holds the time series of each other key's clock, for the same
+	// alignments as the key's series, unless Keys holds the clock. A requested clock
+	// sends each of its samples once, and they can come in another frame.
+	//
+	// [OPTIONAL]
+	UntimedKeys channel.Keys `json:"untimed_keys"`
 	// Bounds are the bounds of the time range to iterate over. This time range must be
 	// valid i.e., the start value must be before or equal to the end value.
 	//
 	// [REQUIRED]
-	Bounds telem.TimeRange `json:"bounds" msgpack:"bounds"`
+	Bounds telem.TimeRange `json:"bounds"`
 	// ChunkSize sets the default number of samples to iterate over per-channel when
 	// calling Next or Prev with AutoSpan.
 	//
 	// [OPTIONAL]
-	ChunkSize int64 `json:"chunk_size" msgpack:"chunk_size"`
+	ChunkSize int64 `json:"chunk_size"`
 	// Reduction reduces the samples of each channel read. A stride keeps the samples
 	// whose alignment is a multiple of its factor. A limit reduces each channel in
 	// Bounds to about PointLimit points. Either way, every channel on one index keeps
@@ -57,21 +68,33 @@ type Config struct {
 	// remaining sample in their direction when the read runs calculations.
 	//
 	// [OPTIONAL]
-	Reduction telem.Reduction `json:"reduction" msgpack:"reduction"`
+	Reduction telem.Reduction `json:"reduction"`
 }
 
 func (c Config) distribution() framer.IteratorConfig {
 	return framer.IteratorConfig{
-		Keys:      c.Keys,
-		Bounds:    c.Bounds,
-		ChunkSize: c.ChunkSize,
-		Reduction: c.Reduction,
+		Keys:        c.Keys,
+		Bounds:      c.Bounds,
+		ChunkSize:   c.ChunkSize,
+		Reduction:   c.Reduction,
+		UntimedKeys: c.UntimedKeys,
 	}
 }
 
 func (c Config) validate() error {
 	v := validate.New("iterator.config")
-	v.Exec(c.Reduction.Validate)
+	// A read without a reduction keeps every sample.
+	if c.Reduction.Variant != nil {
+		v.Exec(c.Reduction.Validate)
+	}
+	for _, key := range c.UntimedKeys {
+		v.Ternaryf(
+			"untimed_keys",
+			!c.Keys.Contains(key),
+			"channel %d is not requested",
+			key,
+		)
+	}
 	return v.Error()
 }
 
@@ -135,12 +158,19 @@ func (s *Service) NewStream(
 	ctx context.Context,
 	cfg Config,
 ) (_ StreamIterator, err error) {
-	cfg.Reduction.ApplyDefaults()
 	if err := cfg.validate(); err != nil {
 		return nil, err
 	}
 	p := plumber.New()
-	calcTransform, sizer, err := s.newCalculationTransform(ctx, &cfg)
+	channels, err := s.retrieveChannels(ctx, cfg.Keys)
+	if err != nil {
+		return nil, err
+	}
+	if err = refuseVirtual(channels); err != nil {
+		return nil, err
+	}
+	indexes := timeIndexes(cfg, channels)
+	calcTransform, sizer, err := s.newCalculationTransform(ctx, &cfg, channels)
 	if err != nil {
 		return nil, err
 	}
@@ -160,6 +190,10 @@ func (s *Service) NewStream(
 	}
 	distCfg := cfg.distribution()
 	if calcTransform != nil {
+		// A calculation reads its inputs' indexes beside them and keeps the time its
+		// outputs need, so storage sends no time of its own.
+		distCfg.Keys = lo.Uniq(append(distCfg.Keys, indexes...))
+		distCfg.UntimedKeys = distCfg.Keys
 		// A calculation must see every sample its expression was written over. Fed a
 		// strided or aggregated input, a stateful expression returns a different signal
 		// rather than a reduced one, so the reduction stays above the calculation.
@@ -170,33 +204,15 @@ func (s *Service) NewStream(
 		return nil, err
 	}
 	p.SetSegment("distribution", dist)
-	var (
-		routeInletsTo   address.Address = "distribution"
-		routeOutletFrom address.Address = "distribution"
-	)
+	var routeInletsTo, routeOutletFrom address.Address = "distribution", "distribution"
 	if calcTransform != nil {
-		p.SetSegment(
-			"calculation",
+		routeInletsTo, routeOutletFrom = addCalculationSegments(
+			p,
+			cfg,
 			calcTransform,
-			confluence.DeferErr(calcTransform.close),
+			sizer,
+			sizes,
 		)
-		p.MustConnect[Response](routeOutletFrom, "calculation", 25)
-		routeOutletFrom = "calculation"
-		if stride, ok := cfg.Reduction.Variant.(telem.StrideReduction); ok &&
-			stride.Factor > 1 {
-			p.SetSegment("downsampler", newDownsampler(stride.Factor))
-			p.MustConnect[Response](routeOutletFrom, "downsampler", 25)
-			routeOutletFrom = "downsampler"
-		}
-		if sizer != nil {
-			r := newReducer(sizer.limit.Aggregation, sizes)
-			p.SetSegment("reducer", r)
-			p.MustConnect[Response](routeOutletFrom, "reducer", 25)
-			routeOutletFrom = "reducer"
-			p.SetSegment("planner", newRequestPlanner(sizer, r))
-			p.MustConnect[Request]("planner", routeInletsTo, 1)
-			routeInletsTo = "planner"
-		}
 	}
 	return &plumber.Segment[Request, Response]{
 		Pipeline:         p,
@@ -205,14 +221,71 @@ func (s *Service) NewStream(
 	}, nil
 }
 
+// timeIndexes returns the index of each stored channel in channels that a calculated
+// read takes with its time, when cfg does not request the index.
+func timeIndexes(cfg Config, channels []channel.Channel) channel.Keys {
+	var indexes channel.Keys
+	for _, ch := range channels {
+		index := ch.Index()
+		if index == 0 || ch.Virtual || cfg.UntimedKeys.Contains(ch.Key()) ||
+			cfg.Keys.Contains(index) {
+			continue
+		}
+		indexes = append(indexes, index)
+	}
+	return lo.Uniq(indexes)
+}
+
+// addCalculationSegments adds the calculation transform to p after the distribution
+// iterator, followed by a downsampler when cfg strides and a reducer when sizer is not
+// nil. It returns the addresses that requests enter and responses leave.
+func addCalculationSegments(
+	p *plumber.Pipeline,
+	cfg Config,
+	calcTransform *calculationTransform,
+	sizer *groupSizer,
+	sizes map[channel.Key]uint32,
+) (routeInletsTo, routeOutletFrom address.Address) {
+	routeInletsTo, routeOutletFrom = "distribution", "distribution"
+	p.SetSegment(
+		"calculation",
+		calcTransform,
+		confluence.DeferErr(calcTransform.close),
+	)
+	p.MustConnect[Response](routeOutletFrom, "calculation", 25)
+	routeOutletFrom = "calculation"
+	if stride, ok := cfg.Reduction.Variant.(telem.StrideReduction); ok &&
+		stride.Factor > 1 {
+		p.SetSegment("downsampler", newDownsampler(stride.Factor))
+		p.MustConnect[Response](routeOutletFrom, "downsampler", 25)
+		routeOutletFrom = "downsampler"
+	}
+	if sizer != nil {
+		r := newReducer(sizer.limit.Aggregation, sizes)
+		p.SetSegment("reducer", r)
+		p.MustConnect[Response](routeOutletFrom, "reducer", 25)
+		routeOutletFrom = "reducer"
+		p.SetSegment("planner", newRequestPlanner(sizer, r))
+		p.MustConnect[Request]("planner", routeInletsTo, 1)
+		routeInletsTo = "planner"
+	}
+	return routeInletsTo, routeOutletFrom
+}
+
+// Open opens an Iterator over the channels in cfg. The caller must close it. The
+// Iterator stops when ctx ends, so ctx must outlive every use of it.
 func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 	stream, err := s.NewStream(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(s.cfg.Instrumentation))
+	sCtx, cancel := signal.WithCancel(
+		ctx,
+		signal.WithInstrumentation(s.cfg.Instrumentation),
+	)
 	req := confluence.NewStream[Request]()
-	res := confluence.NewStream[Response]()
+	// One slot lets the stream read its next chunk while the caller takes the last.
+	res := confluence.NewStream[Response](1)
 	stream.InFrom(req)
 	stream.OutTo(res)
 	stream.Flow(
@@ -229,105 +302,52 @@ func (s *Service) Open(ctx context.Context, cfg Config) (*Iterator, error) {
 }
 
 // newCalculationTransform returns a transform that runs the calculations cfg requests,
-// and rewrites cfg.Keys to the concrete channels those calculations read. When cfg
-// aggregates, it also returns the group sizer for the transform's output. It returns
-// nil for both when cfg requests no calculated channels.
+// whose channels are channels, and rewrites cfg.Keys to the concrete channels those
+// calculations read. When cfg aggregates, it also returns the group sizer for the
+// transform's output. It returns nil for both when cfg requests no calculated channels.
+// It fails when a calculation of cfg reads a leased virtual channel.
 func (s *Service) newCalculationTransform(
 	ctx context.Context,
 	cfg *Config,
+	channels []channel.Channel,
 ) (*calculationTransform, *groupSizer, error) {
 	originalKeys := slices.Clone(cfg.Keys)
-
-	// Fetch the requested channels
-	var channels []channel.Channel
-	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-		return s.cfg.Channel.NewRetrieve().
-			Where(channel.MatchKeys(cfg.Keys...)).
-			Entries(&channels).
-			Exec(ctx, snap)
-	}); err != nil {
-		return nil, nil, err
-	}
-
-	// Use allocator to resolve dependencies and get topological order
-	calcGraph, err := graph.New(graph.Config{
-		Instrumentation: s.cfg.Child("calculation.graph"),
-		Channel:         s.cfg.Channel,
-		DB:              s.cfg.DB,
-	})
+	// A free index has no expression, so add the calculated channel that writes it.
+	owners, err := s.retrieveFreeIndexOwners(ctx, channels)
 	if err != nil {
 		return nil, nil, err
 	}
-
-	// A free index has no expression, so add the calculated channel that writes it.
-	freeIndexes := lo.FilterMap(
-		channels,
-		func(ch channel.Channel, _ int) (channel.Key, bool) {
-			return ch.Key(), ch.IsIndex && ch.Key().Free()
-		},
-	)
-	if len(freeIndexes) > 0 {
-		var owners []channel.Channel
-		if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-			return s.cfg.Channel.NewRetrieve().
-				Where(channel.MatchCalculated()).
-				Where(s.cfg.Channel.MatchIndexes(freeIndexes...)).
-				Entries(&owners).
-				Exec(ctx, snap)
-		}); err != nil {
-			return nil, nil, err
-		}
-		channels = append(channels, owners...)
+	channels = append(channels, owners...)
+	calcGraph, err := s.newCalculationGraph(ctx, channels)
+	if err != nil {
+		return nil, nil, err
 	}
-
-	// Add all calculated channels to the allocator
-	for _, ch := range channels {
-		if ch.IsCalculated() {
-			if err := calcGraph.Add(ctx, ch); err != nil {
-				return nil, nil, err
-			}
-		}
-	}
-
 	// Get topologically sorted modules
 	modules := calcGraph.CalculateFlat()
-
 	// If no calculated channels, no transform needed
 	if len(modules) == 0 {
 		return nil, nil, nil
 	}
-
-	calculatedKeys := calcGraph.CalculatedKeys()
 	concreteBaseKeys := calcGraph.ConcreteBaseKeys()
-
 	// Fetch concrete base channel metadata to get their indices
 	var concreteBaseChannels []channel.Channel
 	if len(concreteBaseKeys) > 0 {
-		if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
-			return s.cfg.Channel.NewRetrieve().
-				Entries(&concreteBaseChannels).
-				Where(channel.MatchKeys(concreteBaseKeys.Slice()...)).
-				Exec(ctx, snap)
-		}); err != nil {
+		if concreteBaseChannels, err = s.retrieveChannels(
+			ctx,
+			concreteBaseKeys.Slice(),
+		); err != nil {
+			return nil, nil, err
+		}
+		if err = refuseVirtual(concreteBaseChannels); err != nil {
 			return nil, nil, err
 		}
 	}
-
-	// Update cfg.Keys to include concrete base keys and their indices
-	cfg.Keys = lo.Uniq(append(cfg.Keys, concreteBaseKeys.Slice()...))
-	cfg.Keys = lo.Uniq(append(cfg.Keys, lo.FilterMap(
+	cfg.Keys = concreteKeys(
+		cfg.Keys,
+		calcGraph.CalculatedKeys(),
+		concreteBaseKeys,
 		concreteBaseChannels,
-		func(item channel.Channel, index int) (channel.Key, bool) {
-			return item.Index(), !item.Virtual
-		},
-	)...,
-	))
-
-	// Remove ALL calculated keys (including nested ones) from cfg.Keys
-	cfg.Keys = lo.Filter(cfg.Keys, func(item channel.Key, index int) bool {
-		return !calculatedKeys.Contains(item) && !item.Free()
-	})
-
+	)
 	var sizer *groupSizer
 	if limit, ok := cfg.Reduction.Variant.(telem.LimitReduction); ok {
 		if sizer, err = s.newGroupSizer(
@@ -339,21 +359,144 @@ func (s *Service) newCalculationTransform(
 			return nil, nil, err
 		}
 	}
-
 	// Calculators hold resources until they close, so they open after every other step
 	// that can fail.
+	transform, err := openCalculationTransform(
+		ctx,
+		originalKeys,
+		cfg.UntimedKeys,
+		modules,
+	)
+	if err != nil {
+		return nil, nil, err
+	}
+	return transform, sizer, nil
+}
+
+func (s *Service) retrieveChannels(
+	ctx context.Context,
+	keys []channel.Key,
+) ([]channel.Channel, error) {
+	var channels []channel.Channel
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.cfg.Channel.NewRetrieve().
+			Where(channel.MatchKeys(keys...)).
+			Entries(&channels).
+			Exec(ctx, snap)
+	}); err != nil {
+		return nil, err
+	}
+	return channels, nil
+}
+
+// refuseVirtual returns an error for the first leased virtual channel of channels. Such
+// a channel has no storage to read.
+func refuseVirtual(channels []channel.Channel) error {
+	for _, ch := range channels {
+		if ch.Distribution().LeasedVirtual() {
+			return distchannel.Error{Key: ch.Key(), Err: errors.Wrap(
+				query.ErrUnsupported,
+				"cannot open iterator on virtual channel",
+			)}
+		}
+	}
+	return nil
+}
+
+// retrieveFreeIndexOwners returns the calculated channels that write the free indexes
+// in channels.
+func (s *Service) retrieveFreeIndexOwners(
+	ctx context.Context,
+	channels []channel.Channel,
+) ([]channel.Channel, error) {
+	freeIndexes := lo.FilterMap(
+		channels,
+		func(ch channel.Channel, _ int) (channel.Key, bool) {
+			return ch.Key(), ch.IsIndex && ch.Key().Free()
+		},
+	)
+	if len(freeIndexes) == 0 {
+		return nil, nil
+	}
+	var owners []channel.Channel
+	if err := s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
+		return s.cfg.Channel.NewRetrieve().
+			Where(channel.MatchCalculated()).
+			Where(s.cfg.Channel.MatchIndexes(freeIndexes...)).
+			Entries(&owners).
+			Exec(ctx, snap)
+	}); err != nil {
+		return nil, err
+	}
+	return owners, nil
+}
+
+// newCalculationGraph returns a graph that holds the calculated channels in channels
+// and their dependencies.
+func (s *Service) newCalculationGraph(
+	ctx context.Context,
+	channels []channel.Channel,
+) (*graph.Graph, error) {
+	calcGraph, err := graph.New(graph.Config{
+		Instrumentation: s.cfg.Child("calculation.graph"),
+		Channel:         s.cfg.Channel,
+		DB:              s.cfg.DB,
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, ch := range channels {
+		if ch.IsCalculated() {
+			if err = calcGraph.Add(ctx, ch); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return calcGraph, nil
+}
+
+// concreteKeys returns keys with the concrete base keys and the indexes of the
+// concrete base channels added, and every calculated or free key removed.
+func concreteKeys(
+	keys []channel.Key,
+	calculatedKeys set.Set[channel.Key],
+	concreteBaseKeys set.Set[channel.Key],
+	concreteBaseChannels []channel.Channel,
+) []channel.Key {
+	keys = lo.Uniq(append(keys, concreteBaseKeys.Slice()...))
+	keys = lo.Uniq(append(keys, lo.FilterMap(
+		concreteBaseChannels,
+		func(item channel.Channel, _ int) (channel.Key, bool) {
+			return item.Index(), !item.Virtual
+		},
+	)...))
+	return lo.Filter(keys, func(item channel.Key, _ int) bool {
+		return !calculatedKeys.Contains(item) && !item.Free()
+	})
+}
+
+// openCalculationTransform opens a calculator for each of modules and returns the
+// transform that runs them. originalKeys are the keys that the caller requested, and
+// untimed the ones among them that it reads with no time.
+func openCalculationTransform(
+	ctx context.Context,
+	originalKeys []channel.Key,
+	untimed []channel.Key,
+	modules []compiler.Module,
+) (*calculationTransform, error) {
 	transform := newCalculationTransform(
 		originalKeys,
+		untimed,
 		make([]*calculator.Calculator, 0, len(modules)),
 	)
 	for _, mod := range modules {
 		calc, err := calculator.Open(ctx, calculator.Config{Module: mod})
 		if err != nil {
-			return nil, nil, errors.Combine(err, transform.close())
+			return nil, errors.Combine(err, transform.close())
 		}
 		transform.calculators = append(transform.calculators, calc)
 	}
-	return transform, sizer, nil
+	return transform, nil
 }
 
 // newGroupSizer returns a group sizer for the requested channels. A concrete channel
@@ -376,6 +519,7 @@ func (s *Service) newGroupSizer(
 		if !ch.IsCalculated() {
 			if !ch.Virtual {
 				indexes[ch.Key()] = []channel.Key{ch.Index()}
+				indexes[ch.Index()] = []channel.Key{ch.Index()}
 			}
 			continue
 		}

@@ -8,11 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { Form } from "@synnaxlabs/lyra/form";
+import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { type deep, record, TimeSpan } from "@synnaxlabs/x";
-import { type FC } from "react";
+import type { FC } from "react";
 
-import { Select as SelectDevice } from "@/feature/ni/device/Select";
+import { Device } from "@/feature/ni/device";
 import { createTypeFields } from "@/feature/ni/task/createTypeFields";
 import { CustomScaleSection } from "@/feature/ni/task/CustomScaleForm";
 import { MinMaxValueFields } from "@/feature/ni/task/MinMaxValueFields";
@@ -162,8 +163,24 @@ const MeasMethodField = Form.buildSelectField<CIMeasMethod>({
   },
 });
 
+const checkMeasTime = (span: TimeSpan): string | null =>
+  span.lessThan(TimeSpan.NANOSECOND) ? "Measurement time must be 1ns or more" : null;
+
+/** Stores nanoseconds, and reads a number typed alone as seconds. */
 const MeasTimeField = ({ path }: { path: deep.Target<number> }) => (
-  <Form.TimeSpanField path={path} label="Measurement time" unit={TimeSpan.SECOND} />
+  <Form.Field<number> path={path} label="Measurement time">
+    {({ value, onChange, ...p }) => (
+      <Input.TimeSpan
+        {...p}
+        inline
+        unit={TimeSpan.SECOND}
+        precision={TimeSpan.NANOSECOND}
+        value={value}
+        onChange={onChange}
+        check={checkMeasTime}
+      />
+    )}
+  </Form.Field>
 );
 
 const COUNT_INPUT_PROPS = { bounds: { lower: 1, upper: Infinity } } as const;
@@ -179,8 +196,8 @@ const DivisorField = Form.buildNumericField({
 const FALLBACK_TERMINALS = Array.from({ length: 16 }, (_, i) => `PFI${i}`);
 
 // The PFI terminals of the channel's device, and the current terminal.
-const useTerminalItems = (path: deep.Target<{ device: string }>, current: string) => {
-  const hardware = useChannelDevice(path)?.properties.hardware;
+const useTerminalItems = (path: deep.Target<{ device?: string }>, current: string) => {
+  const hardware = useChannelDevice(path)?.hardware;
   const terminals =
     hardware == null
       ? [...FALLBACK_TERMINALS]
@@ -195,7 +212,7 @@ const useTerminalItems = (path: deep.Target<{ device: string }>, current: string
 
 interface TerminalFieldProps {
   path: deep.Target<string>;
-  channelPath: deep.Target<{ device: string }>;
+  channelPath: deep.Target<{ device?: string }>;
   label: string;
   disabled?: boolean;
 }
@@ -225,13 +242,13 @@ const TerminalField = ({ path, channelPath, label, disabled }: TerminalFieldProp
 const InputTerminalField = ({
   path,
 }: {
-  path: deep.Path<{ device: string; terminal: string }>;
+  path: deep.Path<{ device?: string; terminal: string }>;
 }) => <TerminalField path={path.terminal} channelPath={path} label="Input terminal" />;
 
 const TerminalAField = ({
   path,
 }: {
-  path: deep.Path<{ device: string; terminalA: string }>;
+  path: deep.Path<{ device?: string; terminalA: string }>;
 }) => (
   <TerminalField path={path.terminalA} channelPath={path} label="Input terminal A" />
 );
@@ -239,7 +256,7 @@ const TerminalAField = ({
 const TerminalBField = ({
   path,
 }: {
-  path: deep.Path<{ device: string; terminalB: string }>;
+  path: deep.Path<{ device?: string; terminalB: string }>;
 }) => (
   <TerminalField path={path.terminalB} channelPath={path} label="Input terminal B" />
 );
@@ -348,7 +365,7 @@ const TerminalZField = ({
   path,
   disabled,
 }: {
-  path: deep.Path<{ device: string; terminalZ: string }>;
+  path: deep.Path<{ device?: string; terminalZ: string }>;
   disabled?: boolean;
 }) => (
   <TerminalField
@@ -550,14 +567,12 @@ const TypeFields = createTypeFields<CIChannel>(CHANNEL_FORMS);
 export const CIChannelForm = ({ type, path, channelsPath }: CIChannelFormProps) => {
   const device = useChannelDevice(path);
   const port = Form.useFieldValue(path.port);
-  const counter = device?.properties.hardware?.counterInputs.find(
-    (c) => c.port === port,
-  );
+  const counter = device?.hardware?.counterInputs.find((c) => c.port === port);
   const types = allowedTypes(CI_CHANNEL_TYPES, type, counter);
   return (
     <Form.Sections>
       <Form.Section title="Source">
-        <SelectDevice path={path.device} />
+        <Device.Select path={path.device} />
         <PortField
           path={path}
           channelsPath={channelsPath}

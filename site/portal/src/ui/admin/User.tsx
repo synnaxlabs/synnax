@@ -12,19 +12,23 @@ import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
-import { type Activity } from "@/page";
+import type { Activity } from "@/page";
 import { personURL } from "@/server/analytics";
+import type { schema } from "@/server/db";
 import { type Account, roleName } from "@/server/directory";
-import { type Machine } from "@/server/license/desktop";
+import type { Machine } from "@/server/license/desktop";
+import { channels, desktopCap } from "@/server/license/limits";
+import { statusOf } from "@/server/license/status";
 import { isActive, MONTH } from "@/server/usage";
-import { type Detail, type Membership } from "@/server/user";
+import type { Detail, Membership } from "@/server/user";
 import { ActiveTag } from "@/ui/admin/ActiveTag";
 import { ActivityTable } from "@/ui/admin/ActivityTable";
-import { navigate, post } from "@/ui/api";
+import { ChannelsDialog } from "@/ui/admin/ChannelsDialog";
+import { navigate, post, reload as reloadPage } from "@/ui/api";
 import { Fact, Facts } from "@/ui/Facts";
-import { type Clock, machineName, statusOf } from "@/ui/format";
+import { type Clock, machineName } from "@/ui/format";
 import { Licenses } from "@/ui/licenses";
 import { Modal } from "@/ui/modal";
 import { Empty, Page, Section } from "@/ui/Page";
@@ -35,6 +39,8 @@ export interface UserProps extends Detail {
   /** activity is the audit log of the user's machines, or null with no machines. */
   activity: Activity | null;
   now: Date;
+  /** Loads the page again after an edit. The page's own reload by default. */
+  reload?: () => void;
 }
 
 const MACHINE_COLUMNS = "minmax(0, 2fr) 14rem 16rem 16rem 3rem";
@@ -43,14 +49,23 @@ const TEAM_COLUMNS = "minmax(0, 2fr) 14rem 3rem";
 const moment = (t: Date | null, clock: Clock): string =>
   t == null ? "Never" : clock.dateTime(t);
 
+const describeCap = (personal: schema.Organization | null): string => {
+  const cap = channels(
+    desktopCap({ desktopChannels: personal?.desktopChannels ?? null }),
+  );
+  return personal?.desktopChannels == null ? `${cap} (default)` : cap;
+};
+
 /** User is one account's staff page: its Desktop use, machines, teams, and activity. */
 export const User = ({
   account,
   usage,
+  personal,
   machines,
   teams,
   activity,
   now,
+  reload = reloadPage,
 }: UserProps): ReactElement => {
   const clock = useClock();
   return (
@@ -74,6 +89,9 @@ export const User = ({
             <Icon.OpenExternal />
             Open in PostHog
           </Button.Button>
+          {personal != null && (
+            <ChannelsDialog account={account} personal={personal} reload={reload} />
+          )}
           <DeleteDialog account={account} />
         </>
       }
@@ -82,6 +100,7 @@ export const User = ({
         <Fact label="Last Desktop login" value={moment(usage.lastLogin, clock)} />
         <Fact label="Last active" value={moment(usage.lastActive, clock)} />
         <Fact label="Active days" value={`${usage.days} of the last ${MONTH}`} />
+        <Fact label="Desktop channels" value={describeCap(personal)} />
         <Fact label="Joined" value={clock.date(account.joinedAt)} />
         <Fact label="User ID" value={account.userID} code />
       </Facts>

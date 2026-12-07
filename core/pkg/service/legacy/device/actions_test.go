@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -71,7 +72,13 @@ var _ = Describe("Actions", func() {
 	}
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
-		groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+		StartRun(db.Run)
+		groupSvc = MustOpen(
+			group.OpenService(
+				ctx,
+				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+			),
+		)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -110,6 +117,9 @@ var _ = Describe("Actions", func() {
 			device.NewCreateAction(device.CreatePayload{Device: dev}),
 		}))
 		Expect(dev.Status).ToNot(BeNil())
+		Expect(dev.Status.Variant).To(Equal(status.VariantDisabled))
+		Expect(dev.Status.Message).To(Equal("Device status unknown"))
+		Expect(dev.Status.Details.Rack).To(Equal(rackSvc.EmbeddedKey))
 	})
 
 	DescribeTable("Should store an editable field", func(
@@ -302,6 +312,15 @@ var _ = Describe("Actions", func() {
 				},
 			}
 		}
+		// storedWith returns the stored properties with value at key in read.
+		storedWith := func(key string, value any) msgpack.EncodedJSON {
+			GinkgoHelper()
+			props := stored()
+			read, ok := props["read"].(map[string]any)
+			Expect(ok).To(BeTrue())
+			read[key] = value
+			return props
+		}
 		apply := func(ctx context.Context, acts ...device.Action) error {
 			return write(ctx, func(w device.Writer) error {
 				return w.Apply(ctx, dev.Key, acts...)
@@ -320,10 +339,9 @@ var _ = Describe("Actions", func() {
 				setAt(2, "channels", "b"),
 				setAt(3, "channels", "c"),
 			)).To(Succeed())
-			expected := stored()
-			expected["read"].(map[string]any)["channels"] = map[string]any{
+			expected := storedWith("channels", map[string]any{
 				"a": 1.0, "b": 2.0, "c": 3.0,
-			}
+			})
 			Expect(retrieve(ctx).Properties).To(Equal(expected))
 		})
 
@@ -331,17 +349,15 @@ var _ = Describe("Actions", func() {
 			Expect(apply(ctx, device.NewRemoveAction(
 				device.RemovePayload{Path: at("channels"), Key: "a"},
 			))).To(Succeed())
-			expected := stored()
-			expected["read"].(map[string]any)["channels"] = map[string]any{}
+			expected := storedWith("channels", map[string]any{})
 			Expect(retrieve(ctx).Properties).To(Equal(expected))
 		})
 
 		It("Should set a value inside a list entry", func(ctx SpecContext) {
 			Expect(apply(ctx, setAt(2, "nodes", "n1", "port"))).To(Succeed())
-			expected := stored()
-			expected["read"].(map[string]any)["nodes"] = []any{
+			expected := storedWith("nodes", []any{
 				map[string]any{"key": "n1", "port": 2.0},
-			}
+			})
 			Expect(retrieve(ctx).Properties).To(Equal(expected))
 		})
 
@@ -383,9 +399,7 @@ var _ = Describe("Actions", func() {
 			}))).To(Succeed())
 			expected := stored()
 			if applied {
-				expected["read"].(map[string]any)["channels"] = map[string]any{
-					"a": 1.0, "b": 2.0,
-				}
+				expected = storedWith("channels", map[string]any{"a": 1.0, "b": 2.0})
 			}
 			Expect(retrieve(ctx).Properties).To(Equal(expected))
 		},

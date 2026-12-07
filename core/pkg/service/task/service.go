@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package task stores the tasks that racks run, such as hardware reads, writes, and
+// scans. Clients send commands to tasks and read their statuses through it.
 package task
 
 import (
@@ -21,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -33,28 +36,28 @@ import (
 	"github.com/synnaxlabs/x/service"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
 )
 
 // ServiceConfig is the configuration for creating a Service.
 type ServiceConfig struct {
-	// DB is the gorp database that tasks will be stored in.
+	// DB is the Gorp database that tasks will be stored in.
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Rack is used to manage rack-related operations for tasks.
+	// Rack manages the racks that tasks run on.
 	//
 	// [REQUIRED]
 	Rack *rack.Service
-	// Status is used to define and process statuses for tasks.
+	// Status defines and processes task statuses.
 	//
 	// [REQUIRED]
 	Status *status.Service
-	// Channel is used to create channels related to task operations.
+	// Channel creates the channels that tasks use.
 	//
 	// [OPTIONAL]
 	Channel *channel.Service
-	// Signals is used to propagate task changes through the Synnax signals' channel
-	// communication mechanism.
+	// Signals propagates task changes through Synnax signal channels.
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
@@ -77,6 +80,27 @@ type ServiceConfig struct {
 	//
 	// [OPTIONAL] - A retrieve that filters by Arc fails without it.
 	MatchArcs func(arcs ...uuid.UUID) Filter
+	// ICDUses returns the ID of every record in snap that uses the ICD with key.
+	//
+	// [OPTIONAL] - A retrieve that filters by ICD fails without it.
+	ICDUses func(
+		ctx context.Context,
+		snap gorp.Snapshot,
+		key uuid.UUID,
+	) ([]resource.ID, error)
+	// Holders names the tables whose records stand for a task.
+	//
+	// [OPTIONAL] - A retrieve that filters by ICD fails without it.
+	Holders *config.Holders
+	// RackOf returns the rack that a record a config uses sits on, and false when it
+	// sits on none. A task whose config uses records on a rack goes on that rack.
+	//
+	// [OPTIONAL] - nil leaves every task on the rack that its writer gives it.
+	RackOf func(
+		ctx context.Context,
+		tx gorp.Tx,
+		target gorp.Target,
+	) (rack.Key, bool, error)
 	// Instrumentation is used for logging, tracing, and metrics.
 	//
 	// [OPTIONAL] - Defaults to noop instrumentation.
@@ -97,6 +121,9 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Configs = override.Zero(c.Configs, other.Configs)
 	c.ImExExcluded = override.Slice(c.ImExExcluded, other.ImExExcluded)
 	c.MatchArcs = override.Nil(c.MatchArcs, other.MatchArcs)
+	c.ICDUses = override.Nil(c.ICDUses, other.ICDUses)
+	c.Holders = override.Nil(c.Holders, other.Holders)
+	c.RackOf = override.Nil(c.RackOf, other.RackOf)
 	return c
 }
 
@@ -153,76 +180,155 @@ func OpenService(
 	}); !ok(err, s.table) {
 		return nil, err
 	}
-	if err = cfg.ImEx.RegisterExporter(s); !ok(err, nil) {
+	if err = s.registerImEx(); !ok(err, nil) {
 		return nil, err
+	}
+	if cfg.Channel != nil {
+		if s.commandChannelKey, err = s.createCommandChannel(ctx); !ok(err, nil) {
+			return nil, err
+		}
+	}
+	disconnect := cfg.Rack.OnSuspect(s.onSuspectRack)
+	ok(nil, xio.NoFailCloserFunc(disconnect))
+	// A detach or retarget changes a config, and a write to a record that a config
+	// hashes can change its hash, so the task stores the new hash in the same
+	// transaction. The write never fails because the config no longer fits the record:
+	// the task status reports it.
+	for _, t := range cfg.Configs.Types() {
+		store, _ := cfg.Configs.Store(t)
+		store.OnRewrite(func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
+			return s.NewWriter(tx).syncConfig(ctx, key)
+		})
+		store.OnTargetSet(func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
+			_, err := s.NewWriter(tx).targetSet(ctx, key)
+			return err
+		})
+	}
+	if cfg.Signals != nil {
+		if err = s.publishSignals(ctx); !ok(err, nil) {
+			return nil, err
+		}
+	}
+	return s, nil
+}
+
+// SyncConfigs brings the config of each task in step with the records that it
+// references, as a write of those records does: it removes each part that references a
+// part that a record no longer holds, stores the config hash, and reports on the task
+// whether the config fits. For each task whose config lost a part, it also writes a
+// warning status that names the task. Call it after every migration that can change a
+// config or a record that it references, and before the Driver configures the tasks.
+func (s *Service) SyncConfigs(ctx context.Context) error {
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		var tasks []Task
+		if err := s.NewRetrieve().Entries(&tasks).Exec(ctx, tx); err != nil {
+			return err
+		}
+		names := make(map[string]int, len(tasks))
+		for _, t := range tasks {
+			names[t.Name]++
+		}
+		w := s.NewWriter(tx)
+		for _, t := range tasks {
+			detached, err := w.targetSet(ctx, t.Key)
+			if err != nil {
+				return err
+			}
+			if !detached {
+				continue
+			}
+			s.cfg.L.Info(
+				"removed task config parts that reference deleted parts of records",
+				zap.Stringer("task", t.Key),
+				zap.String("type", t.Type),
+			)
+			report := detachedStatus(t, names[t.Name] > 1)
+			if err = w.status.Set(ctx, &report); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// detachedStatus returns the warning status that names t after SyncConfigs removed
+// parts of its config. No resource owns it: the status of t holds its run state.
+// shared is whether another task has the name of t, as the status cannot link to t.
+func detachedStatus(t Task, shared bool) status.Status[any] {
+	description := "The ICD of this task no longer holds some fields that the task " +
+		"used, so the upgrade removed them from the task. Open the task, and add a " +
+		"field for each channel that still needs data."
+	if shared {
+		description += fmt.Sprintf(
+			" Another task is also named %q, so check each task with this name.",
+			t.Name,
+		)
+	}
+	return status.Status[any]{
+		Name:        t.Name,
+		Variant:     status.VariantWarning,
+		Message:     "Removed deleted fields from the task",
+		Description: description,
+		Time:        telem.Now(),
+	}
+}
+
+// registerImEx registers s as the exporter of tasks and as the importer of every
+// config type, retired types included.
+func (s *Service) registerImEx() error {
+	if err := s.cfg.ImEx.RegisterExporter(s); err != nil {
+		return err
 	}
 	// Task files carry the fine-grained type ("opc_read") while export routes under
 	// the coarse "task" resource type, so the importer registers per config type.
-	for _, t := range cfg.Configs.Types() {
-		if slices.Contains(cfg.ImExExcluded, t) {
+	for _, t := range s.cfg.Configs.Types() {
+		if slices.Contains(s.cfg.ImExExcluded, t) {
 			continue
 		}
-		if err = cfg.ImEx.RegisterImporter(t, s); !ok(err, nil) {
-			return nil, err
+		if err := s.cfg.ImEx.RegisterImporter(t, s); err != nil {
+			return err
 		}
 	}
 	// Retired types register too so an old export fails with a retirement message
 	// instead of "no importer registered".
 	for t := range retiredTypes {
-		if err = cfg.ImEx.RegisterImporter(t, s); !ok(err, nil) {
-			return nil, err
+		if err := s.cfg.ImEx.RegisterImporter(t, s); err != nil {
+			return err
 		}
 	}
-	if cfg.Channel != nil {
-		cmdCh := channel.Channel{
-			Name:     "sy_task_cmd",
-			DataType: telem.JSONT,
-			Virtual:  true,
-			Internal: true,
-		}
-		if err = cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return cfg.Channel.NewWriter(tx).Create(
-				ctx,
-				&cmdCh,
-				channel.RetrieveIfNameExists(),
-			)
-		}); !ok(err, nil) {
-			return nil, err
-		}
-		s.commandChannelKey = cmdCh.Key()
+	return nil
+}
+
+// createCommandChannel declares the built-in task command channel and returns its key.
+func (s *Service) createCommandChannel(ctx context.Context) (channel.Key, error) {
+	cmdCh := channel.Channel{Name: "sy_task_cmd", DataType: telem.JSONT, Virtual: true}
+	if err := s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		return s.cfg.Channel.NewWriter(tx).Declare(ctx, &cmdCh)
+	}); err != nil {
+		return 0, err
 	}
-	disconnect := cfg.Rack.OnSuspect(s.onSuspectRack)
-	ok(nil, xio.NoFailCloserFunc(disconnect))
-	// A detach changes a config, so the task stores the new hash of the config in the
-	// transaction of the detach.
-	for _, t := range cfg.Configs.Types() {
-		store, _ := cfg.Configs.Store(t)
-		store.OnDetach(func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error {
-			return s.NewWriter(tx).syncConfig(ctx, key)
-		})
+	return cmdCh.Key(), nil
+}
+
+// publishSignals publishes the changes to tasks and their actions as signals.
+func (s *Service) publishSignals(ctx context.Context) error {
+	if err := s.cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Task]{
+		Changes:  s.table.Changes,
+		Resource: ResourceID,
+		MarshalSet: func(t Task) ([]byte, error) {
+			t.Config, t.Status = nil, nil
+			return signals.MarshalJSON(t)
+		},
+	}); err != nil {
+		return err
 	}
-	if cfg.Signals != nil {
-		if err = cfg.Signals.PublishTable(ctx, signals.TableConfig[Key, Task]{
-			Changes:  s.table.Changes,
-			Resource: ResourceID,
-			MarshalSet: func(t Task) ([]byte, error) {
-				t.Config, t.Status = nil, nil
-				return signals.MarshalJSON(t)
-			},
-		}); !ok(err, nil) {
-			return nil, err
-		}
-		// The Driver reads sy_task_set as task metadata, so actions take their own
-		// channel.
-		if err = cfg.Signals.PublishActions(ctx, signals.ActionConfig[Key, Action]{
-			Name:     "sy_task_action_set",
-			Actions:  s.state,
-			Resource: ResourceID,
-		}); !ok(err, nil) {
-			return nil, err
-		}
-	}
-	return s, nil
+	// The Driver reads sy_task_set as task metadata, so actions take their own
+	// channel.
+	return s.cfg.Signals.PublishActions(ctx, signals.ActionConfig[Key, Action]{
+		Name:     "sy_task_action_set",
+		Actions:  s.state,
+		Resource: ResourceID,
+	})
 }
 
 // OnAction calls handler with each action batch that a transaction attaches, after the
@@ -250,6 +356,7 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 		dispatcher: s.state.Dispatcher(),
 		racks:      s.cfg.Rack.NewWriter(tx),
 		guardRack:  s.guardRack,
+		rackOf:     s.cfg.RackOf,
 	}
 }
 
@@ -259,6 +366,8 @@ func (s *Service) NewRetrieve() Retrieve {
 		gorp:      s.table.NewRetrieve(),
 		configs:   s.cfg.Configs,
 		matchArcs: s.cfg.MatchArcs,
+		icdUses:   s.cfg.ICDUses,
+		holders:   s.cfg.Holders,
 	}
 }
 
@@ -276,61 +385,87 @@ func (s *Service) guardRack(ctx gorp.Context, r rack.Rack) error {
 	)
 }
 
-func (s *Service) onSuspectRack(ctx context.Context, rackStat rack.Status) error {
+func (s *Service) onSuspectRack(ctx context.Context, rackStat rack.Outage) error {
 	rackKey, err := rack.KeyFromResourceID(*rackStat.Owner)
 	if err != nil {
 		return err
 	}
-	var (
-		tasks    []Task
-		reported []*Status
-	)
-	if err = s.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-		if err = s.NewRetrieve().Where(MatchRacks(rackKey)).
+	// The read and the write share one transaction, so no status written after the read
+	// is overwritten.
+	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		var tasks []Task
+		if err := s.NewRetrieve().Where(MatchRacks(rackKey)).
 			Entries(&tasks).
-			Exec(ctx, snap); err != nil {
+			Exec(ctx, tx); err != nil {
 			return errors.Wrap(err, "failed to retrieve tasks on suspect rack")
 		}
-		reported, err = s.cfg.Status.Join[StatusDetails](
+		reported, err := s.cfg.Status.Join[StatusDetails](
 			ctx,
-			snap,
+			tx,
 			ResourceIDsFromTasks(tasks),
 		)
-		return errors.Wrap(err, "failed to retrieve statuses on suspect rack")
-	}); err != nil {
-		return err
-	}
-	statuses := make([]Status, 0, len(tasks))
-	for i, tsk := range tasks {
-		// A task without a status has never reported running, so it gets no copy.
-		prev := reported[i]
-		if prev == nil || !prev.Details.Running {
-			continue
+		if err != nil {
+			return errors.Wrap(err, "failed to retrieve statuses on suspect rack")
 		}
-		// A silent rack does not undo the deploy the Driver reported, so the config
-		// hash is carried across.
-		statuses = append(statuses, Status{
-			Key:     prev.Key,
-			Owner:   prev.Owner,
-			Time:    telem.Now(),
-			Name:    tsk.Name,
-			Variant: rackStat.Variant,
-			Message: "Task stopped responding",
-			Description: fmt.Sprintf(
-				"The Core lost contact with the Driver on %s while the task was "+
-					"running.",
-				rackStat.Name,
-			),
-			Details: StatusDetails{
-				ConfigHash: prev.Details.ConfigHash,
-				Rack:       rackKey,
-			},
-		})
-	}
-	if len(statuses) == 0 {
-		return nil
-	}
-	return s.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		statuses := make([]Status, 0, len(tasks))
+		for i, tsk := range tasks {
+			if st, ok := suspectStatus(rackStat, rackKey, tsk, reported[i]); ok {
+				statuses = append(statuses, st)
+			}
+		}
+		if len(statuses) == 0 {
+			return nil
+		}
 		return s.cfg.Status.NewWriter(tx).SetMany(ctx, &statuses)
 	})
+}
+
+// suspectStatus returns the status of tsk, whose last status is prev, once the Core
+// loses contact with its rack. ok is false when the status of tsk does not change.
+func suspectStatus(
+	rackStat rack.Outage,
+	rackKey rack.Key,
+	tsk Task,
+	prev *Status,
+) (st Status, ok bool) {
+	if prev == nil || rackStat.Reported(prev.Key, prev.Time) {
+		return st, false
+	}
+	var (
+		variant     = rackStat.Variant
+		message     = "Task stopped responding"
+		description = fmt.Sprintf(
+			"The Core lost contact with the Driver on %s while the task was running.",
+			rackStat.Name,
+		)
+	)
+	switch {
+	case prev.Details.Running:
+	// A start in progress never ends once its Driver is gone, and the Console
+	// disables Start and Stop while a start is loading.
+	case prev.Variant == status.VariantLoading:
+		variant = status.VariantError
+		message = "Failed to start task"
+		description = fmt.Sprintf(
+			"The Core lost contact with the Driver on %s while the task was starting.",
+			rackStat.Name,
+		)
+	default:
+		return st, false
+	}
+	// A silent rack does not undo the deploy the Driver reported, so the config hash
+	// is carried across.
+	return Status{
+		Key:         prev.Key,
+		Owner:       prev.Owner,
+		Time:        telem.Now(),
+		Name:        tsk.Name,
+		Variant:     variant,
+		Message:     message,
+		Description: description,
+		Details: StatusDetails{
+			ConfigHash: prev.Details.ConfigHash,
+			Rack:       rackKey,
+		},
+	}, true
 }

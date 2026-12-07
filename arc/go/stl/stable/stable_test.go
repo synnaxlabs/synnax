@@ -83,8 +83,20 @@ var _ = Describe("StableFor", func() {
 		}
 		analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 		Expect(diagnostics.Ok()).To(BeTrue())
-		s = node.New(analyzed)
+		s = MustSucceed(node.New(analyzed))
 	})
+
+	oneSecondCfg := func() node.Config {
+		return node.Config{
+			Node: ir.Node{
+				Type: "stable_for",
+				Inputs: types.Params{
+					{Name: "duration", Type: types.TimeSpan(), Value: telem.SecondTS},
+				},
+			},
+			State: s.Node("stable"),
+		}
+	}
 
 	Describe("Factory.Create", func() {
 		It("Should create node for stable_for type", func() {
@@ -155,19 +167,7 @@ var _ = Describe("StableFor", func() {
 		)
 
 		It("Should emit when value is stable for duration", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "stable_for",
-					Inputs: types.Params{
-						{
-							Name:  "duration",
-							Type:  types.TimeSpan(),
-							Value: telem.SecondTS,
-						},
-					},
-				},
-				State: s.Node("stable"),
-			}
+			cfg := oneSecondCfg()
 			source := s.Node("source")
 			currentTime = 0
 			// Send value 5 at time 1s
@@ -209,19 +209,7 @@ var _ = Describe("StableFor", func() {
 		})
 
 		It("Should reset timer when value changes", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "stable_for",
-					Inputs: types.Params{
-						{
-							Name:  "duration",
-							Type:  types.TimeSpan(),
-							Value: telem.SecondTS,
-						},
-					},
-				},
-				State: s.Node("stable"),
-			}
+			cfg := oneSecondCfg()
 			source := s.Node("source")
 			currentTime = 0
 			// Send value 5 at time 0
@@ -287,19 +275,7 @@ var _ = Describe("StableFor", func() {
 		})
 
 		It("Should not emit same value twice", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "stable_for",
-					Inputs: types.Params{
-						{
-							Name:  "duration",
-							Type:  types.TimeSpan(),
-							Value: telem.SecondTS,
-						},
-					},
-				},
-				State: s.Node("stable"),
-			}
+			cfg := oneSecondCfg()
 			source := s.Node("source")
 			currentTime = 0
 			// Send value 5 at time 1
@@ -346,19 +322,7 @@ var _ = Describe("StableFor", func() {
 		})
 
 		It("Should emit different value after stable period", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "stable_for",
-					Inputs: types.Params{
-						{
-							Name:  "duration",
-							Type:  types.TimeSpan(),
-							Value: telem.SecondTS,
-						},
-					},
-				},
-				State: s.Node("stable"),
-			}
+			cfg := oneSecondCfg()
 			source := s.Node("source")
 			currentTime = 0
 			// Send value 5
@@ -422,19 +386,7 @@ var _ = Describe("StableFor", func() {
 		})
 
 		It("Should handle multiple values in single input", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "stable_for",
-					Inputs: types.Params{
-						{
-							Name:  "duration",
-							Type:  types.TimeSpan(),
-							Value: telem.SecondTS,
-						},
-					},
-				},
-				State: s.Node("stable"),
-			}
+			cfg := oneSecondCfg()
 			source := s.Node("source")
 			currentTime = 0
 			// Send multiple values, ending with 7 at 0.4s (400ms)
@@ -480,19 +432,7 @@ var _ = Describe("StableFor", func() {
 		It(
 			"Should stamp the output with the newest input sample, not the cycle",
 			func(ctx SpecContext) {
-				cfg := node.Config{
-					Node: ir.Node{
-						Type: "stable_for",
-						Inputs: types.Params{
-							{
-								Name:  "duration",
-								Type:  types.TimeSpan(),
-								Value: telem.SecondTS,
-							},
-						},
-					},
-					State: s.Node("stable"),
-				}
+				cfg := oneSecondCfg()
 				source := s.Node("source")
 				currentTime = 0
 				*source.Output(0) = telem.NewSeriesV[uint8](5)
@@ -529,19 +469,7 @@ var _ = Describe("StableFor", func() {
 		)
 
 		It("Should handle same value repeated in input", func(ctx SpecContext) {
-			cfg := node.Config{
-				Node: ir.Node{
-					Type: "stable_for",
-					Inputs: types.Params{
-						{
-							Name:  "duration",
-							Type:  types.TimeSpan(),
-							Value: telem.SecondTS,
-						},
-					},
-				},
-				State: s.Node("stable"),
-			}
+			cfg := oneSecondCfg()
 			source := s.Node("source")
 			currentTime = 0
 			// Send same value multiple times
@@ -595,64 +523,73 @@ var _ = Describe("StableFor", func() {
 		})
 	})
 	Describe("Factory", func() {
-		It(
-			"Should create node for stable.for via CompoundFactory",
-			func(ctx SpecContext) {
-				g := graph.Graph{
-					Nodes: []graph.Node{
-						{Key: "source"},
-						{Key: "stable"},
+		var (
+			analyzed ir.IR
+			state    *node.ProgramState
+		)
+		BeforeEach(func(ctx SpecContext) {
+			g := graph.Graph{
+				Nodes: []graph.Node{
+					{Key: "source"},
+					{Key: "stable"},
+				},
+				Inputs: map[string]msgpack.EncodedJSON{
+					"source": {"type": "source"},
+					"stable": {
+						"type":     "stable_for",
+						"duration": int(telem.Second),
 					},
-					Inputs: map[string]msgpack.EncodedJSON{
-						"source": {"type": "source"},
-						"stable": {
-							"type":     "stable_for",
-							"duration": int(telem.Second),
+				},
+				Edges: graph.Edges{
+					{
+						Source: ir.Handle{
+							Node:  "source",
+							Param: ir.DefaultOutputParam,
+						},
+						Target: ir.Handle{
+							Node:  "stable",
+							Param: ir.DefaultInputParam,
 						},
 					},
-					Edges: graph.Edges{
-						{
-							Source: ir.Handle{
-								Node:  "source",
-								Param: ir.DefaultOutputParam,
-							},
-							Target: ir.Handle{
-								Node:  "stable",
-								Param: ir.DefaultInputParam,
-							},
+				},
+				Functions: []ir.Function{
+					{
+						Key: "source",
+						Outputs: types.Params{
+							{Name: ir.DefaultOutputParam, Type: types.U8()},
 						},
 					},
-					Functions: []ir.Function{
-						{
-							Key: "source",
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.U8()},
-							},
+					{
+						Key: "stable_for",
+						Inputs: types.Params{
+							{Name: "duration", Type: types.TimeSpan()},
+							{Name: ir.DefaultInputParam, Type: types.U8()},
 						},
-						{
-							Key: "stable_for",
-							Inputs: types.Params{
-								{Name: "duration", Type: types.TimeSpan()},
-								{Name: ir.DefaultInputParam, Type: types.U8()},
-							},
-							Outputs: types.Params{
-								{Name: ir.DefaultOutputParam, Type: types.U8()},
-							},
+						Outputs: types.Params{
+							{Name: ir.DefaultOutputParam, Type: types.U8()},
 						},
 					},
-				}
-				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				s := node.New(analyzed)
+				},
+			}
+			a, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
+			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+			analyzed = a
+			state = MustSucceed(node.New(analyzed))
+		})
+		DescribeTable(
+			"Should create a node through a CompoundFactory",
+			func(nodeType string) {
 				compound := node.CompoundFactory{stable.NewHost()}
 				irNode := analyzed.Nodes[1]
-				irNode.Type = "stable.for"
+				irNode.Type = nodeType
 				n := MustSucceed(compound.Create(node.Config{
 					Node:  irNode,
-					State: s.Node("stable"),
+					State: state.Node("stable"),
 				}))
 				Expect(n).ToNot(BeNil())
 			},
+			Entry("for the qualified stable.for", "stable.for"),
+			Entry("for the deprecated bare stable_for", "stable_for"),
 		)
 	})
 
@@ -759,7 +696,7 @@ var _ = Describe("Construction validation", func() {
 				},
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
 			}}}
-			s := node.New(prog)
+			s := MustSucceed(node.New(prog))
 			cfg := node.Config{Node: prog.Nodes[0], State: s.Node("stable")}
 			Expect(stable.NewHost().Create(cfg)).Error().
 				To(MatchError(node.ErrInputNotFound))
@@ -777,7 +714,7 @@ var _ = Describe("Construction validation", func() {
 				},
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
 			}}}
-			s := node.New(prog)
+			s := MustSucceed(node.New(prog))
 			cfg := node.Config{Node: prog.Nodes[0], State: s.Node("stable")}
 			Expect(
 				stable.NewHost().Create(cfg),
@@ -799,9 +736,13 @@ var _ = Describe("Variable duration", func() {
 		currentTime = 0
 		module = stable.NewHost()
 	})
-	// build wires source -> stable with a var-bound duration: Value holds the
+	// buildUnits wires source -> stable with a var-bound duration: Value holds the
 	// declared initial and setDuration writes the variable's live slot.
-	build := func(initial telem.TimeSpan) {
+	buildUnits := func(initial telem.TimeSpan, from, to *types.Unit) {
+		elem := types.I64()
+		elem.Unit = from
+		ref := types.VarRef(elem, "v")
+		ref.Unit = to
 		prog := ir.IR{
 			Nodes: ir.Nodes{
 				{
@@ -815,18 +756,14 @@ var _ = Describe("Variable duration", func() {
 					Key:  "v",
 					Type: "variable",
 					Outputs: types.Params{
-						{Name: ir.DefaultOutputParam, Type: types.I64()},
+						{Name: ir.DefaultOutputParam, Type: elem},
 					},
 				},
 				{
 					Key:  "stable",
 					Type: "stable_for",
 					Inputs: types.Params{
-						{
-							Name:  "duration",
-							Type:  types.VarRef(types.I64(), "v"),
-							Value: initial,
-						},
+						{Name: "duration", Type: ref, Value: initial},
 						{Name: ir.DefaultInputParam, Type: types.U8()},
 					},
 					Outputs: types.Params{
@@ -839,12 +776,13 @@ var _ = Describe("Variable duration", func() {
 				Target: ir.Handle{Node: "stable", Param: ir.DefaultInputParam},
 			}},
 		}
-		s = node.New(prog)
+		s = MustSucceed(node.New(prog))
 		cfg = node.Config{Node: prog.Nodes.Get("stable"), State: s.Node("stable")}
 		setDuration = func(d telem.TimeSpan) {
 			*s.Node("v").Output(0) = telem.NewSeriesV(int64(d))
 		}
 	}
+	build := func(initial telem.TimeSpan) { buildUnits(initial, nil, nil) }
 	ingest := func(v uint8, at telem.TimeStamp) {
 		*s.Node("source").Output(0) = telem.NewSeriesV(v)
 		*s.Node("source").OutputTime(0) = telem.NewSeriesV(at)
@@ -861,6 +799,29 @@ var _ = Describe("Variable duration", func() {
 		)
 		return fired
 	}
+
+	It(
+		"Should convert a live duration to the unit of the input",
+		func(ctx SpecContext) {
+			buildUnits(
+				telem.Second,
+				&types.Unit{Dimensions: types.DimTime, Scale: 1e9, Name: "s"},
+				&types.Unit{Dimensions: types.DimTime, Scale: 1, Name: "ns"},
+			)
+			n := MustSucceed(module.Create(cfg))
+			// The variable holds 2 in seconds.
+			setDuration(2)
+			ingest(5, telem.SecondTS)
+			currentTime = telem.SecondTS
+			Expect(next(ctx, n)).To(BeFalse())
+			currentTime = 2*telem.SecondTS + telem.SecondTS/2
+			ingest(5, currentTime)
+			Expect(next(ctx, n)).To(BeFalse())
+			currentTime = 3 * telem.SecondTS
+			ingest(5, currentTime)
+			Expect(next(ctx, n)).To(BeTrue())
+		},
+	)
 
 	It("Should honor the declared initial before any write", func(ctx SpecContext) {
 		build(telem.Second)
@@ -958,7 +919,7 @@ func newTypedState(ctx context.Context, t types.Type) *node.ProgramState {
 	}
 	analyzed, diags := graph.Analyze(ctx, g, NewGraphRoot(nil))
 	Expect(diags.Ok()).To(BeTrue())
-	return node.New(analyzed)
+	return MustSucceed(node.New(analyzed))
 }
 
 var _ = Describe("StableFor type preservation", func() {
@@ -1066,7 +1027,7 @@ var _ = Describe("Sample-time window", func() {
 				Target: ir.Handle{Node: "stable", Param: ir.DefaultInputParam},
 			}},
 		}
-		s = node.New(prog)
+		s = MustSucceed(node.New(prog))
 		n = MustSucceed(stable.NewHost().Create(node.Config{
 			Node: prog.Nodes.Get("stable"), State: s.Node("stable"),
 		}))

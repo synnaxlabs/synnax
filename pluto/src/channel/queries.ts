@@ -7,16 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { actions, channel, DataType, query, type ranger } from "@synnaxlabs/client";
-import {
-  array,
-  control,
-  deep,
-  type optional,
-  primitive,
-  TimeSpan,
-  verbs,
-} from "@synnaxlabs/x";
+import { actions, channel, DataType, query } from "@synnaxlabs/client";
+import { control, deep, primitive, scheduler, TimeSpan, verbs } from "@synnaxlabs/x";
+import { useEffect } from "react";
 import { z } from "zod";
 
 import {
@@ -30,6 +23,7 @@ import {
 import { resolveIcon } from "@/channel/resolveIcon";
 import { Flux } from "@/flux";
 import { flux } from "@/flux/aether";
+import { Synnax } from "@/synnax";
 
 export const formSchema = channel.payloadZ
   .required({ expression: true })
@@ -76,10 +70,7 @@ const channelToFormValues = (ch: channel.Channel) => ({
   operations: ch.operations.length > 0 ? ch.operations : [ZERO_OPERATION],
 });
 
-export {
-  type RetrieveMultipleQuery,
-  type RetrieveQuery,
-} from "@/channel/aether/queries";
+export type { RetrieveMultipleQuery, RetrieveQuery } from "@/channel/aether/queries";
 
 export const ZERO_FORM_VALUES: z.infer<
   typeof formSchema | typeof calculatedFormSchema
@@ -88,25 +79,18 @@ export const ZERO_FORM_VALUES: z.infer<
   name: "",
   index: 0,
   dataType: DataType.FLOAT32.toString(),
-  internal: false,
+  builtin: false,
   isIndex: false,
   leaseholder: 0,
   virtual: false,
   expression: "",
   concurrency: control.Concurrency.exclusive,
   operations: [ZERO_OPERATION],
+  description: "",
 };
 
 export const { use, useResult, useEnsure, createSelector, createResultSelector } =
   Flux.createRetrieve<RetrieveQuery, channel.Channel>(retrieveDefinition);
-
-/**
- * The channel's range-scoped alias when one is set, its name otherwise. Fetches on cold
- * and never throws.
- */
-export const useResultAlias = createResultSelector(({ alias, name }) =>
-  primitive.isNonZero(alias) ? alias : name,
-);
 
 export const useResultName = createResultSelector(({ name }) => name);
 
@@ -127,22 +111,16 @@ export const useResultDataType = createResultSelector(
 );
 
 /**
- * The icon of the channel, and whether it is internal or virtual. Compared by value: a
+ * The icon of the channel, and whether it is built-in or virtual. Compared by value: a
  * status heartbeat is silenced.
  */
 export const useResultKind = createResultSelector(
   (ch) => ({
     icon: resolveIcon(ch.payload),
-    internal: ch.internal,
+    builtin: ch.builtin,
     virtual: ch.virtual,
   }),
-  (a, b) => a.icon === b.icon && a.internal === b.internal && a.virtual === b.virtual,
-);
-
-/** The stored range-scoped alias (undefined when unset) alongside the name. */
-export const useResultAliasAndName = createResultSelector(
-  ({ alias, name }) => ({ alias, name }),
-  (a, b) => a.alias === b.alias && a.name === b.name,
+  (a, b) => a.icon === b.icon && a.builtin === b.builtin && a.virtual === b.virtual,
 );
 
 export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
@@ -150,19 +128,54 @@ export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRet
   channel.Channel[]
 >(retrieveMultipleDefinition);
 
+const { useResult: useResultCountLimitedQuery, useRefresh: useRefreshCountLimited } =
+  Flux.createRetrieve<Record<string, never>, number>({
+    name: "channel count",
+    retrieve: async ({ client }) => await client.channels.countLimited(),
+    retryUnreachable: true,
+  });
+
+const COUNT_REFRESH_DEBOUNCE = TimeSpan.milliseconds(100);
+
+/**
+ * @returns how many channels count against the license channel limit, fetched again
+ * after channel changes.
+ */
+export const useResultCountLimited = (): Flux.Result<number> => {
+  const client = Synnax.use();
+  const refresh = useRefreshCountLimited();
+  useEffect(() => {
+    if (client == null) return;
+    // The cache keeps the count of an earlier mount, which missed the changes since.
+    refresh({});
+    const debounced = scheduler.debounce(() => refresh({}), COUNT_REFRESH_DEBOUNCE);
+    const release = client.channels.store.subscribeBatch((events) => {
+      if (events.some(query.isChange)) debounced();
+    });
+    return () => {
+      debounced.cancel();
+      release();
+    };
+  }, [client, refresh]);
+  return useResultCountLimitedQuery({});
+};
+
 const retrieveInitialFormValues = async ({
-  query: { key, rangeKey },
+  query: { key },
   client,
 }: Flux.RetrieveParams<FormQuery>) =>
-  channelToFormValues(await client.channels.retrieve(key, { rangeKey }));
+  channelToFormValues(await client.channels.retrieve(key));
 
 const getCachedFormValues = ({
   client,
-  query: { key, rangeKey },
+  query: { key },
 }: Flux.RetrieveParams<FormQuery>) => {
-  const cached = client.channels.watch({ key, rangeKey }).getCached();
+  const cached = client.channels.watch({ key }).getCached();
   return query.isLive(cached) ? channelToFormValues(cached) : undefined;
 };
+
+/** A channel that the Core has not created has the zero key. */
+const isNew = ({ key }: Pick<channel.Payload, "key">): boolean => primitive.isZero(key);
 
 const updateForm = async ({
   client,
@@ -172,7 +185,7 @@ const updateForm = async ({
 }: Flux.FormUpdateParams<typeof formSchema | typeof calculatedFormSchema>) => {
   const values = value();
   if (values.requires != null) delete values.requires;
-  if (primitive.isZero(values.key)) {
+  if (isNew(values)) {
     const ch = await client.channels.create(values);
     set(formPath.key, ch.key);
     return;
@@ -191,8 +204,8 @@ export type FormQuery = RetrieveQuery;
 const formMountListeners: Flux.CreateFormParams<
   FormQuery,
   typeof formSchema | typeof calculatedFormSchema
->["mountListeners"] = ({ client, query: { key, rangeKey }, reset }) =>
-  client.channels.watch({ key, rangeKey }).onChange((result) => {
+>["mountListeners"] = ({ client, query: { key }, reset }) =>
+  client.channels.watch({ key }).onChange((result) => {
     if (query.isLive(result)) reset(channelToFormValues(result));
   });
 
@@ -200,6 +213,8 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   name: RESOURCE_NAME,
   schema: formSchema,
   initialValues: ZERO_FORM_VALUES,
+  statusName: ({ name }) => name,
+  isNew,
   retrieve: retrieveInitialFormValues,
   getCached: getCachedFormValues,
   update: updateForm,
@@ -213,6 +228,7 @@ export const useCalculatedForm = Flux.createForm<
   name: "calculated channel",
   schema: calculatedFormSchema,
   initialValues: ZERO_FORM_VALUES,
+  isNew,
   retrieve: retrieveInitialFormValues,
   getCached: getCachedFormValues,
   update: updateForm,
@@ -223,26 +239,49 @@ export type ListQuery = channel.RetrieveMultipleParams;
 
 const normalizeListQuery = <Q extends ListQuery>(query: Q): Q => ({
   ...query,
-  where: { internal: { eq: false }, ...query.where },
+  where: { builtin: { eq: false }, ...query.where },
 });
 
-/**
- * Lists the channels that are not internal, unless the query sets `where.internal`. A
- * query's `rangeKey` resolves the aliases of channels outside the list too.
- */
+export interface UseListReturn extends Flux.UseListReturn<
+  channel.Key,
+  channel.Channel
+> {
+  /**
+   * Returns whether the list's query and filter take the channel, read from the cache
+   * with no network. Null when the cache holds no channel of key, or only the Core can
+   * match the query. The filter gets the cached channel without its status or path.
+   */
+  matches: (key: channel.Key) => boolean | null;
+}
+
+/** Lists the channels that are not built-in, unless the query sets `where.builtin`. */
 export const useList = ({
-  query,
+  query: base,
+  filter,
   ...rest
 }: Omit<
   Flux.UseListParams<ListQuery, channel.Channel>,
   "itemQuery" | "name"
-> = {}): Flux.UseListReturn<channel.Key, channel.Channel> =>
-  Flux.useList((client) => client.channels, {
+> = {}): UseListReturn => {
+  const client = Synnax.use();
+  const listQuery = base === null ? null : normalizeListQuery(base ?? {});
+  const list = Flux.useList((c) => c.channels, {
     ...rest,
+    filter,
     name: PLURAL_RESOURCE_NAME,
-    query: query === null ? null : normalizeListQuery(query ?? {}),
-    itemQuery: (key) => ({ key, rangeKey: query?.rangeKey }),
+    query: listQuery,
+    itemQuery: (key) => ({ key }),
   });
+  const matches = (key: channel.Key): boolean | null => {
+    if (listQuery == null) return false;
+    if (client == null) return null;
+    const ch = client.channels.store.get(key);
+    if (ch == null) return null;
+    if (filter != null && !filter(ch)) return false;
+    return client.channels.watch(listQuery).matches(key);
+  };
+  return { ...list, matches };
+};
 
 export const { useResult: useResultList } = Flux.createRetrieve<
   ListQuery,
@@ -261,59 +300,6 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   update: async ({ client, data, onOptimisticComplete }) => {
     const { key, name } = data;
     await client.channels.rename(key, name, {
-      onOptimistic: async () => await onOptimisticComplete(data),
-    });
-    return data;
-  },
-});
-
-const ALIAS_RESOURCE_NAME = "channel alias";
-
-export interface UpdateAliasParams extends optional.Optional<
-  ranger.alias.Alias,
-  "range" | "channel"
-> {
-  alias: string;
-}
-
-export const { useUpdate: useUpdateAlias } = Flux.createUpdate<UpdateAliasParams>({
-  name: ALIAS_RESOURCE_NAME,
-  verbs: verbs.UPDATE,
-  update: async ({ client, data, onOptimisticComplete }) => {
-    const { range, channel, alias } = data;
-    if (range == null || channel == null) return false;
-    await client.ranges.setAlias(range, channel, alias, {
-      onOptimistic: async () => await onOptimisticComplete(data),
-    });
-    return data;
-  },
-});
-
-export type DeleteParams = channel.Key | channel.Key[];
-
-export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
-  name: RESOURCE_NAME,
-  verbs: verbs.DELETE,
-  update: async ({ client, data, onOptimisticComplete }) => {
-    await client.channels.delete(data, {
-      onOptimistic: async () => await onOptimisticComplete(data),
-    });
-    return data;
-  },
-});
-
-export interface DeleteAliasParams {
-  range?: ranger.Key;
-  channels?: channel.Key | channel.Key[];
-}
-
-export const { useUpdate: useDeleteAlias } = Flux.createUpdate<DeleteAliasParams>({
-  name: ALIAS_RESOURCE_NAME,
-  verbs: verbs.DELETE,
-  update: async ({ client, data, onOptimisticComplete }) => {
-    const { range, channels } = data;
-    if (range == null || channels == null) return false;
-    await client.ranges.deleteAlias(range, array.toArray(channels), {
       onOptimistic: async () => await onOptimisticComplete(data),
     });
     return data;

@@ -85,19 +85,19 @@ func testEnvelope(name string) apiimex.ImportRequest {
 
 var _ = Describe("Import", func() {
 	It(
-		"Should hand the file_name, parent, and group params to the importer",
+		"Should hand the filename, parent, and group params to the importer",
 		func(ctx SpecContext) {
 			key := uuid.New()
 			groupKey := uuid.New()
 			fctx := rootCtx(ctx)
 			fctx.Set("params", fmt.Sprintf(
-				`{"file_name":"Metrics Log.json","parent":"project:%s","group":%q}`,
+				`{"filename":"Metrics Log.json","parent":"project:%s","group":%q}`,
 				key,
 				groupKey,
 			))
 			id := MustSucceed(importEnvelope(fctx, testEnvelope("with-options")))
 			Expect(id.Key).To(Equal("with-options"))
-			Expect(importer.opts.FileName).To(Equal("Metrics Log.json"))
+			Expect(importer.opts.Filename).To(Equal("Metrics Log.json"))
 			Expect(importer.opts.Parent).To(Equal(resource.ID{
 				Type: resource.TypeProject, Key: key.String(),
 			}))
@@ -105,16 +105,47 @@ var _ = Describe("Import", func() {
 		},
 	)
 
+	It("Should read the filename from the legacy file_name param", func(
+		ctx SpecContext,
+	) {
+		fctx := rootCtx(ctx)
+		fctx.Set("params", `{"file_name":"Legacy.json"}`)
+		MustSucceed(importEnvelope(fctx, testEnvelope("legacy")))
+		Expect(importer.opts.Filename).To(Equal("Legacy.json"))
+	})
+
 	It(
 		"Should hand no parent and no group to the importer when params omit them",
 		func(ctx SpecContext) {
 			fctx := rootCtx(ctx)
-			fctx.Set("params", `{"file_name":"Metrics Log.json"}`)
+			fctx.Set("params", `{"filename":"Metrics Log.json"}`)
 			MustSucceed(importEnvelope(fctx, testEnvelope("no-parent")))
 			Expect(importer.opts.Parent.IsZero()).To(BeTrue())
 			Expect(importer.opts.Group).To(BeNil())
 		},
 	)
+
+	It("Should hand the importer what the subject can retrieve", func(ctx SpecContext) {
+		u := MustSucceed(rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{
+			Name: "importer-" + uuid.New().String(),
+		}))
+		seen := project.ResourceID(proj.Key)
+		hidden := project.ResourceID(uuid.New())
+		MustSucceed(rbactestutil.Grant(
+			ctx,
+			db,
+			rbacSvc,
+			userSvc,
+			u.Key,
+			[]access.Action{access.ActionRetrieve},
+			seen,
+		))
+		fctx := subjectCtx(ctx, u)
+		fctx.Set("params", `{"filename":"Metrics Log.json"}`)
+		MustSucceed(importEnvelope(fctx, testEnvelope("retrievable")))
+		Expect(importer.opts.Retrievable(seen)).To(BeTrue())
+		Expect(importer.opts.Retrievable(hidden)).To(BeFalse())
+	})
 
 	It(
 		"Should resolve a typeless envelope through the registered matcher",
@@ -125,7 +156,7 @@ var _ = Describe("Import", func() {
 			)).To(Succeed())
 			fctx := rootCtx(ctx)
 			fctx.Set("params", fmt.Sprintf(
-				`{"file_name":"Legacy State.json","parent":"project:%s"}`, uuid.New(),
+				`{"filename":"Legacy State.json","parent":"project:%s"}`, uuid.New(),
 			))
 			id := MustSucceed(
 				importEnvelope(fctx, env),
@@ -144,7 +175,7 @@ var _ = Describe("Import", func() {
 			)
 			fctx := subjectCtx(ctx, u)
 			fctx.Set("params", fmt.Sprintf(
-				`{"file_name":"Metrics Log.json","parent":"project:%s"}`,
+				`{"filename":"Metrics Log.json","parent":"project:%s"}`,
 				uuid.New(),
 			))
 			id := MustSucceed(importEnvelope(fctx, testEnvelope("ignored-parent")))
@@ -159,7 +190,7 @@ var _ = Describe("Import", func() {
 		)).To(Succeed())
 		fctx := rootCtx(ctx)
 		fctx.Set("params", fmt.Sprintf(
-			`{"file_name":"Mystery.json","parent":"project:%s"}`, uuid.New(),
+			`{"filename":"Mystery.json","parent":"project:%s"}`, uuid.New(),
 		))
 		Expect(importEnvelope(fctx, env)).Error().To(
 			MatchError(ContainSubstring("does not match any known resource format")),
@@ -184,19 +215,19 @@ var _ = Describe("Import", func() {
 			))
 	})
 
-	It("Should reject params without a file_name", func(ctx SpecContext) {
+	It("Should reject params without a filename", func(ctx SpecContext) {
 		fctx := rootCtx(ctx)
 		fctx.Set("params", fmt.Sprintf(`{"parent":"project:%s"}`, uuid.New()))
 		Expect(importEnvelope(fctx, testEnvelope("no-file-name"))).Error().
 			To(SatisfyAll(
-				MatchError(ContainSubstring("file_name")),
+				MatchError(ContainSubstring("filename")),
 				MatchError(ContainSubstring("required")),
 			))
 	})
 
 	It("Should reject a parent with an empty key", func(ctx SpecContext) {
 		fctx := rootCtx(ctx)
-		fctx.Set("params", `{"file_name":"Metrics Log.json","parent":"project:"}`)
+		fctx.Set("params", `{"filename":"Metrics Log.json","parent":"project:"}`)
 		Expect(importEnvelope(fctx, testEnvelope("empty-parent-key"))).Error().
 			To(SatisfyAll(
 				MatchError(ContainSubstring("parent")),
@@ -206,7 +237,7 @@ var _ = Describe("Import", func() {
 
 	It("Should reject a parent that is not a valid resource ID", func(ctx SpecContext) {
 		fctx := rootCtx(ctx)
-		fctx.Set("params", `{"file_name":"Metrics Log.json","parent":"no-colon"}`)
+		fctx.Set("params", `{"filename":"Metrics Log.json","parent":"no-colon"}`)
 		Expect(importEnvelope(fctx, testEnvelope("bad-parent"))).Error().
 			To(SatisfyAll(
 				MatchError(ContainSubstring("failed to parse id: no-colon")),
@@ -254,7 +285,7 @@ var _ = Describe("Import", func() {
 			), &env)).To(Succeed())
 			fctx := subjectCtx(ctx, u)
 			fctx.Set("params", fmt.Sprintf(
-				`{"file_name":"Inlet.json","group":%q}`, g.Key,
+				`{"filename":"Inlet.json","group":%q}`, g.Key,
 			))
 			return importEnvelope(fctx, env)
 		}
@@ -268,7 +299,7 @@ var _ = Describe("Import", func() {
 			), &env)).To(Succeed())
 			fctx := subjectCtx(ctx, u)
 			fctx.Set("params", fmt.Sprintf(
-				`{"file_name":"Pressures.json","parent":"project:%s"}`, proj.Key,
+				`{"filename":"Pressures.json","parent":"project:%s"}`, proj.Key,
 			))
 			return importEnvelope(fctx, env)
 		}
@@ -360,7 +391,7 @@ var _ = Describe("Export", func() {
 })
 
 var _ = Describe("JSONCodec", func() {
-	It("Should write the same bytes for the same value", func(ctx SpecContext) {
+	It("Should write the same bytes for the same value", func() {
 		v := map[string]int{"z": 1, "a": 2, "m": 3, "b": 4, "q": 5}
 		first := MustSucceed(apiimex.JSONCodec.Encode(v))
 		for range 20 {
@@ -371,7 +402,7 @@ var _ = Describe("JSONCodec", func() {
 })
 
 var _ = Describe("ImportCodec", func() {
-	It("Should replace a lone surrogate with U+FFFD", func(ctx SpecContext) {
+	It("Should replace a lone surrogate with U+FFFD", func() {
 		var env imex.Envelope
 		Expect(apiimex.ImportCodec.Decode(
 			[]byte(`{"version":1,"name":"Tank \ud83d"}`), &env,
@@ -381,20 +412,18 @@ var _ = Describe("ImportCodec", func() {
 })
 
 var _ = Describe("ResolveEncoding", func() {
-	It("Should return a pretty JSON encoder for the JSON encoding", func(
-		ctx SpecContext,
-	) {
+	It("Should return a pretty JSON encoder for the JSON encoding", func() {
 		enc := MustSucceed(apiimex.ResolveEncoding(apiimex.EncodingJSON))
 		Expect(enc.Extension()).To(Equal(".json"))
 		b := MustSucceed(enc.Encode(map[string]int{"value": 1}))
 		Expect(string(b)).To(Equal("{\n  \"value\": 1\n}\n"))
 	})
-	It("Should write markup literally rather than escaped", func(ctx SpecContext) {
+	It("Should write markup literally rather than escaped", func() {
 		enc := MustSucceed(apiimex.ResolveEncoding(apiimex.EncodingJSON))
 		b := MustSucceed(enc.Encode(map[string]string{"svg": `<svg id="a"/>`}))
 		Expect(string(b)).To(ContainSubstring(`"<svg id=\"a\"/>"`))
 	})
-	It("Should write markup in an envelope body literally", func(ctx SpecContext) {
+	It("Should write markup in an envelope body literally", func() {
 		enc := MustSucceed(apiimex.ResolveEncoding(apiimex.EncodingJSON))
 		type symbol struct {
 			SVG string `json:"svg"`

@@ -26,15 +26,15 @@ import {
   Table,
 } from "@synnaxlabs/pluto";
 import { deep, type text } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
-import { type z } from "zod";
+import type { ReactElement } from "react";
+import type { z } from "zod";
 
 import { Core } from "@/platform/core";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
 import { Export } from "@/platform/export";
 import { MultiEdit } from "@/platform/multiedit";
-import { type Panel } from "@/platform/panel";
+import type { Panel } from "@/platform/panel";
 import { Toolbar as Base } from "@/platform/toolbar";
 import { Session } from "@/session";
 
@@ -213,6 +213,7 @@ interface MultiCellFormProps {
 const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
   const cellsByKey = Table.useCells({ cellKeys });
   const dispatch = Table.useSingleDispatch();
+  const setChanged = Table.useSetChanged();
   const theme = Theming.use();
 
   // One dispatch per change so undo collapses to one step.
@@ -221,8 +222,12 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
     fields: FIELDS,
     onChange: (updates) =>
       dispatch(
-        updates.flatMap(({ key, base, next }) =>
-          table.setChanged({ key, base, next: Table.Cell.configZ.parse(next) }),
+        setChanged(
+          updates.map(({ key, base, next }) => ({
+            key,
+            base,
+            next: Table.Cell.configZ.parse(next),
+          })),
         ),
       ),
   });
@@ -264,13 +269,17 @@ const MultiCellForm = ({ cellKeys }: MultiCellFormProps): ReactElement => {
       </Form.Section>
       {selection.has("stalenessTimeout") && (
         <MultiEdit.StalenessSection
-          colors={selection.colors("stalenessColor", () =>
-            Staleness.resolveColor(undefined, theme),
-          )}
           timeout={selection.first("stalenessTimeout")}
-          onColorChange={(c) => selection.set("stalenessColor", c)}
           onTimeoutChange={(v) => selection.set("stalenessTimeout", v)}
-        />
+        >
+          <MultiEdit.ColorField
+            label="Color"
+            values={selection.colors("stalenessColor", () =>
+              Staleness.resolveColor(undefined, theme),
+            )}
+            onChange={(c) => selection.set("stalenessColor", c)}
+          />
+        </MultiEdit.StalenessSection>
       )}
       {selection.has("precision") && (
         <MultiEdit.NumberFormatSection

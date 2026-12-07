@@ -79,7 +79,7 @@ class TestChecker:
             client_version="0.54.0",
         )
         assert checker.state.status == "failed"
-        assert checker.state.error is not None
+        assert isinstance(checker.state.error, Unreachable)
         checker.stop()
 
     def test_clock_skew_exceeded(self) -> None:
@@ -235,7 +235,7 @@ class TestClientShutdown:
         script = (
             "import synnax as sy\n"
             f"sy.Synnax(host={host!r}, port={port}, username={username!r}, "
-            f"password={password!r})\n"
+            f"password={password!r}, secure=False)\n"
         )
         proc = subprocess.run(
             [sys.executable, "-c", script], capture_output=True, timeout=15
@@ -247,8 +247,12 @@ class TestClientShutdown:
     ) -> None:
         """Should stop the polling thread when an unclosed client is collected."""
         host, port, username, password = login_info
-        client = sy.Synnax(host=host, port=port, username=username, password=password)
+        client = sy.Synnax(
+            host=host, port=port, username=username, password=password, secure=False
+        )
         thread = client.connectivity._thread
+        # Sub-clients refer back to the client, so building one must not pin it.
+        assert client.channels is not None
         ref = weakref.ref(client)
         del client
         gc.collect()
@@ -259,7 +263,9 @@ class TestClientShutdown:
     def test_close_idempotent(self, login_info: tuple[str, int, str, str]) -> None:
         """Should tolerate repeated close calls."""
         host, port, username, password = login_info
-        client = sy.Synnax(host=host, port=port, username=username, password=password)
+        client = sy.Synnax(
+            host=host, port=port, username=username, password=password, secure=False
+        )
         client.close()
         client.close()
         assert not client.connectivity._thread.is_alive()

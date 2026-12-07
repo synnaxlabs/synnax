@@ -1,5 +1,4 @@
 vendor/open62541/open62541/
-vendor/wasmtime/wasmtime/
 vendor/libmodbus/libmodbus/
 vendor/soem/SOEM/
 
@@ -16,3 +15,6 @@ site/docs/src/**/*.svg
 # Generated C++ tables. Prettier reads them as HTML and breaks them.
 x/cpp/tz/zoneinfo.inc
 driver/ethercat/esi/registry_settings.inc
+
+# Recorded by Vitest specs, which compare them byte for byte.
+__snapshots__/

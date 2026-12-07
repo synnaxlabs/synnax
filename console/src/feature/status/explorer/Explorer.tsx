@@ -15,22 +15,28 @@ import { Access, Flux } from "@synnaxlabs/pluto";
 import { location } from "@synnaxlabs/x";
 import { useState } from "react";
 
-import { contextMenu } from "@/feature/status/list/ContextMenu";
+import { TAB_TYPE } from "@/feature/status/explorer/external";
+import { List } from "@/feature/status/list";
 import { Label } from "@/platform/label";
-import { type Panel } from "@/platform/panel";
+import type { Panel } from "@/platform/panel";
 import { Status } from "@/platform/status";
 import { View } from "@/platform/view";
 
 const item = Component.renderProp(Status.List.Item);
 
+const PROPERTIES: View.Filter.Properties<status.Where> = {
+  labels: Label.Filter.createProperty(),
+  variant: Status.Filter.VARIANT,
+};
+
 export const Explorer: Panel.Content = () => (
-  <View.Frame resourceType="status" icon="Status">
+  <View.Frame resourceType="status" icon="Status" tabType={TAB_TYPE}>
     <Internal />
   </View.Frame>
 );
 
 const Internal = () => {
-  const [where, setWhere] = useState(View.useContext().getInitialView().where);
+  const [where, setWhere] = useState(View.useInitialView("status").where);
   const listProps = Flux.useList((client) => client.statuses, {
     name: "statuses",
     query: { where },
@@ -39,27 +45,21 @@ const Internal = () => {
   const handleCreate = () => openCreate();
   const hasCreatePermission = Access.useCreateGranted(status.TYPE_RESOURCE_ID);
   return (
-    <View.Form {...listProps} onWhereChange={setWhere}>
-      <View.Toolbar>
-        <View.FilterMenu>
-          <Label.Filter.MenuItem />
-          <Status.Filter.MenuItem />
-        </View.FilterMenu>
-        <View.Search />
-        <Label.Filter.Chips />
-        <Status.Filter.Chips />
+    <View.Form type="status" {...listProps} onWhereChange={setWhere} itemHeight={40}>
+      <View.Toolbar properties={PROPERTIES}>
         {hasCreatePermission && (
           <Button.Button
-            onClick={handleCreate}
-            tooltipLocation={location.BOTTOM_LEFT}
+            variant="outlined"
+            size="medium"
             tooltip="Create status"
-            variant="filled"
+            tooltipLocation={location.BOTTOM_LEFT}
+            onClick={handleCreate}
           >
             <Icon.Add />
           </Button.Button>
         )}
       </View.Toolbar>
-      <View.Items contextMenu={contextMenu}>{item}</View.Items>
+      <View.Items contextMenu={List.contextMenu}>{item}</View.Items>
     </View.Form>
   );
 };

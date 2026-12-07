@@ -8,7 +8,8 @@
 # included in the file licenses/APL.txt.
 
 # Starts an agent on each agent-ready Linear issue whose blockers are done, at most the
-# cap of open agent issues per Linear project. A push to main runs it because a merged
+# cap of open agent issues per Linear project. The bugs that the weekly recording triage
+# files have no project, so they share one cap. A push to main runs it because a merged
 # PR can unblock the next phase. Runs queue instead of overlapping, so an issue the last
 # run moved to In Progress is never dispatched twice.
 
@@ -49,12 +50,15 @@ jobs:
     outputs:
       count: ${{ steps.select.outputs.count }}
       matrix: ${{ steps.select.outputs.matrix }}
+    timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        uses: ./.github/actions/setup-uv
 
       - name: Select issues
         id: select
@@ -81,7 +85,6 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-      id-token: write
     uses: ./.github/workflows/agent.yaml
     with:
       prompt: ${{ matrix.prompt }}
@@ -90,9 +93,18 @@ jobs:
       title: ${{ matrix.title }}
       timeout-minutes: 90
     secrets:
-      CLAUDE_CODE_APP_ID: ${{ secrets.CLAUDE_CODE_APP_ID }}
       CLAUDE_CODE_APP_PRIVATE_KEY: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
-      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-      CODEX_APP_ID: ${{ secrets.CODEX_APP_ID }}
       CODEX_APP_PRIVATE_KEY: ${{ secrets.CODEX_APP_PRIVATE_KEY }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+
+  relay-failure:
+    name: Relay the failure
+    needs: [select, agent]
+    if: always() && contains(needs.*.result, 'failure')
+    permissions:
+      actions: write
+    uses: ./.github/workflows/relay.failure.yaml
+    with:
+      requeue: true
+      report: true

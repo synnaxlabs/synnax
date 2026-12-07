@@ -7,11 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type NumericTimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { renderHook } from "@testing-library/react";
+import { ranger } from "@synnaxlabs/client";
+import { createTestClient } from "@synnaxlabs/client/testutil";
+import { type NumericTimeRange, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { renderHook, waitFor } from "@testing-library/react";
+import type { FC, PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Ranger } from "@/ranger";
+import { createAsyncSynnaxWrapper } from "@/testutil";
 
 // A float64 holds the nanoseconds of this instant exactly.
 const EXACT = new Date(Date.UTC(2026, 0, 1));
@@ -162,5 +166,95 @@ describe("useClock", () => {
     const range = { start: start.add(TimeSpan.minutes(30)).nanoseconds, end: unset };
     rerender({ range });
     expect(Ranger.getStage(range, result.current)).toBe("in_progress");
+  });
+});
+
+const AT = TimeStamp.seconds(1000);
+const DAY = TimeSpan.days(1);
+
+const rangeOf = (start: TimeStamp, end: TimeStamp): ranger.Range =>
+  ({ timeRange: new TimeRange(start, end) }) as ranger.Range;
+
+describe("nextCrossing", () => {
+  it("should return null for a filter that reads no time", () => {
+    const ranges = [rangeOf(AT.add(TimeSpan.SECOND), TimeStamp.MAX)];
+    expect(Ranger.nextCrossing({ labeled: true }, ranges, AT)).toBeNull();
+    expect(Ranger.nextCrossing(undefined, ranges, AT)).toBeNull();
+  });
+
+  it("should cross when a range in a time filter leaves at its end plus the span", () => {
+    const end = AT.sub(TimeSpan.HOUR);
+    const ranges = [rangeOf(AT.sub(TimeSpan.days(2)), end)];
+    expect(Ranger.nextCrossing({ recent: DAY }, ranges, AT)).toEqual(end.add(DAY));
+  });
+
+  it("should cross at the first start or end after the instant for a stage filter", () => {
+    const start = AT.add(TimeSpan.seconds(5));
+    const end = AT.add(TimeSpan.seconds(3));
+    const ranges = [rangeOf(start, TimeStamp.MAX), rangeOf(AT.sub(DAY), end)];
+    expect(Ranger.nextCrossing({ stages: ["in_progress"] }, ranges, AT)).toEqual(end);
+  });
+
+  it("should not cross at an open end", () => {
+    const ranges = [rangeOf(AT.sub(DAY), TimeStamp.MAX)];
+    expect(Ranger.nextCrossing({ stages: ["in_progress"] }, ranges, AT)).toBeNull();
+  });
+});
+
+describe("useNextRanges", () => {
+  const client = createTestClient();
+  let wrapper: FC<PropsWithChildren>;
+  let at: TimeStamp;
+  let created: ranger.Key[];
+  const createAt = async (offset: TimeSpan): Promise<ranger.Range> => {
+    const start = at.add(offset);
+    const range = await client.ranges.create({
+      name: "next",
+      timeRange: new TimeRange(start, start.add(TimeSpan.HOUR)),
+    });
+    created.push(range.key);
+    return range;
+  };
+  const renderNext = () =>
+    renderHook(() => Ranger.useNextRanges({ stages: ["to_do"] }, at), { wrapper });
+  // The next range to start comes first. A running range of another spec may follow.
+  const startingOf = (ranges: ranger.Range[]): ranger.Key | undefined => ranges[0]?.key;
+
+  beforeEach(async () => {
+    wrapper = await createAsyncSynnaxWrapper({ client });
+    // Far past the ranges of other specs, so none of them starts between these.
+    at = TimeStamp.now().add(TimeSpan.days(365 * 150));
+    created = [];
+  });
+  afterEach(async () => {
+    await client.ranges.delete(created);
+  });
+
+  it("should load the next range to start after the current one is deleted", async () => {
+    const first = await createAt(TimeSpan.minutes(1));
+    const second = await createAt(TimeSpan.minutes(2));
+    const { result } = renderNext();
+    await waitFor(() => expect(startingOf(result.current)).toBe(first.key));
+    await client.ranges.delete(first.key);
+    await waitFor(() => expect(startingOf(result.current)).toBe(second.key));
+  });
+
+  it("should show a created range that starts before the current one", async () => {
+    const later = await createAt(TimeSpan.minutes(2));
+    const { result } = renderNext();
+    await waitFor(() => expect(startingOf(result.current)).toBe(later.key));
+    const sooner = await createAt(TimeSpan.minutes(1));
+    await waitFor(() => expect(startingOf(result.current)).toBe(sooner.key));
+  });
+
+  it("should load the next range to start after the current one moves past it", async () => {
+    const moved = await createAt(TimeSpan.minutes(1));
+    const second = await createAt(TimeSpan.minutes(2));
+    const { result } = renderNext();
+    await waitFor(() => expect(startingOf(result.current)).toBe(moved.key));
+    const start = at.add(TimeSpan.minutes(3));
+    const value = { start: start.valueOf(), end: start.add(TimeSpan.HOUR).valueOf() };
+    await client.ranges.dispatch(moved.key, ranger.set({ path: ["timeRange"], value }));
+    await waitFor(() => expect(startingOf(result.current)).toBe(second.key));
   });
 });

@@ -11,7 +11,7 @@ import { Status } from "@synnaxlabs/lyra/status";
 import { type ComponentType, type ReactElement, type ReactNode, Suspense } from "react";
 
 import { Boundary } from "@/errors/Boundary";
-import { type FallbackProps } from "@/errors/Fallback";
+import type { FallbackProps } from "@/errors/Fallback";
 
 const LOADING = <Status.Loading />;
 
@@ -24,8 +24,7 @@ export interface SuspenseBoundaryProps {
   loading?: ReactNode;
   /// Custom fallback component rendered when a child throws. Defaults to the diagnostic
   /// `<Errors.Fallback>` page. Flux retrieve errors throw an Error whose `cause` is the
-  /// original `status.Status`, so a custom fallback can recover status fields via
-  /// `(error.cause as Status)` when needed.
+  /// error that the fetch failed with.
   FallbackComponent?: ComponentType<FallbackProps>;
   children: ReactNode;
 }

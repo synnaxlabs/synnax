@@ -8,22 +8,30 @@
 // included in the file licenses/APL.txt.
 
 import { color } from "@synnaxlabs/x";
-import { fireEvent, render, type RenderResult } from "@testing-library/react";
-import { type PropsWithChildren, type ReactElement } from "react";
-import { describe, expect, it, type Mock, vi } from "vitest";
+import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
+import type { PropsWithChildren, ReactElement } from "react";
+import { describe, expect, expectTypeOf, it, type Mock, vi } from "vitest";
 
 import { Color } from "@/color";
 import { CSS } from "@/css";
+import { Shortcut } from "@/shortcut";
 import { Theming } from "@/theming";
-import { Triggers } from "@/triggers";
 
 const RED = "#ff0000";
 const GRAY = "#888888";
 
+const FAULT: Color.Library = {
+  palettes: [
+    { key: "p", name: "Alarms", colors: [{ key: "fault", name: "Fault", light: RED }] },
+  ],
+  named: "fault",
+  onNamedChange: vi.fn(),
+};
+
 const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-  <Triggers.Provider>
+  <Shortcut.Provider>
     <Theming.Provider>{children}</Theming.Provider>
-  </Triggers.Provider>
+  </Shortcut.Provider>
 );
 
 const renderInput = (props: Partial<Color.InputProps> = {}): RenderResult =>
@@ -60,6 +68,67 @@ describe("Input", () => {
     expect(swatch?.className).toContain(CSS.M("mixed"));
   });
 
+  describe("linked to a named color", () => {
+    it("should show the name in the text font as the value of the box", () => {
+      const c = renderInput({ value: RED, library: FAULT });
+      expect(textOf(c).value).toEqual("Fault");
+      expect(c.queryByText("#")).toBeNull();
+      const box = textOf(c).closest(`.${CSS.B("color-hex-text")}`);
+      expect(box?.className).toContain(CSS.M("named"));
+    });
+
+    it("should keep the link when the box blurs with no edit", () => {
+      const onChange = vi.fn();
+      const c = renderInput({ value: RED, library: FAULT, onChange });
+      act(() => textOf(c).focus());
+      act(() => textOf(c).blur());
+      expect(onChange).not.toHaveBeenCalled();
+      expect(textOf(c).value).toEqual("Fault");
+    });
+
+    it("should put the name back when the user presses Escape", () => {
+      const onChange = vi.fn();
+      const c = renderInput({ value: RED, library: FAULT, onChange });
+      act(() => textOf(c).focus());
+      fireEvent.change(textOf(c), { target: { value: "0f0" } });
+      fireEvent.keyDown(textOf(c), { key: "Escape" });
+      expect(onChange).not.toHaveBeenCalled();
+      expect(textOf(c).value).toEqual("Fault");
+    });
+
+    it("should keep the link when the user commits a name that is also a color", () => {
+      const coral: Color.Library = {
+        ...FAULT,
+        palettes: [
+          {
+            key: "p",
+            name: "Alarms",
+            colors: [{ key: "fault", name: "Coral", light: RED }],
+          },
+        ],
+      };
+      const onChange = vi.fn();
+      const c = renderInput({ value: RED, library: coral, onChange });
+      act(() => textOf(c).focus());
+      fireEvent.change(textOf(c), { target: { value: "Cora" } });
+      fireEvent.change(textOf(c), { target: { value: "Coral" } });
+      fireEvent.keyDown(textOf(c), { key: "Enter" });
+      expect(onChange).not.toHaveBeenCalled();
+      expect(textOf(c).value).toEqual("Coral");
+    });
+
+    it("should take the link only from the library", () => {
+      expectTypeOf<Color.InputProps>().not.toHaveProperty("named");
+    });
+
+    it("should unlink when the user types a hex", () => {
+      const onChange = vi.fn();
+      const c = renderInput({ value: RED, library: FAULT, onChange });
+      fireEvent.change(textOf(c), { target: { value: "0000ff" } });
+      expect(color.hex(lastValue(onChange))).toEqual("#0000ff");
+    });
+  });
+
   it("should apply a typed hex while mixed", () => {
     const onChange = vi.fn();
     const c = renderInput({ mixed: true, onChange });
@@ -87,14 +156,14 @@ describe("Input", () => {
     const onChange = vi.fn();
     const c = renderInput({ value: "#ff000080", onChange });
     fireEvent.change(textOf(c), { target: { value: "0000ff" } });
-    expect(color.aValue(lastValue(onChange) ?? color.ZERO)).toBeCloseTo(0.5, 2);
+    expect(color.opacity(lastValue(onChange) ?? color.TRANSPARENT)).toBeCloseTo(0.5, 2);
   });
 
   it("should make a typed hex opaque from Auto on a clear fallback", () => {
     const onChange = vi.fn();
-    const c = renderInput({ fallback: color.ZERO, onChange });
+    const c = renderInput({ fallback: color.TRANSPARENT, onChange });
     fireEvent.change(textOf(c), { target: { value: "0000ff" } });
-    expect(color.aValue(lastValue(onChange) ?? color.ZERO)).toEqual(1);
+    expect(color.opacity(lastValue(onChange) ?? color.TRANSPARENT)).toEqual(1);
   });
 
   it("should apply a pasted CSS color at once", () => {

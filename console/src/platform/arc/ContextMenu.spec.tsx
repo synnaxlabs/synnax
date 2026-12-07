@@ -7,48 +7,42 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type arc, type Synnax as Client } from "@synnaxlabs/client";
+import { type arc, type Synnax as Client, task } from "@synnaxlabs/client";
 import { createTestClient, RoleClients } from "@synnaxlabs/client/testutil";
-import { type List } from "@synnaxlabs/lyra/list";
-import { array } from "@synnaxlabs/x";
-import { act, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Arc } from "@/platform/arc";
-import { Modals } from "@/platform/modals";
-import { reportTaskRunning } from "@/platform/task/testutil";
-import { createConsoleWrapper, renderSuspended, uniqueName } from "@/testutil";
+import { createArc, createBoundArc } from "@/platform/arc/testutil";
+import {
+  awaitCommand,
+  reportTaskRunning,
+  reportTaskStopped,
+} from "@/platform/task/testutil";
+import { renderResourceMenu } from "@/platform/tree/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);
 
-const createArc = async (): Promise<arc.Arc> =>
-  await client.arcs.create({
-    name: uniqueName("arc"),
-    type: "automation",
-    source: { mode: "graph", graph: { nodes: [], edges: [] } },
-  });
-
+// Only the keys reach the menu, as from a surface that holds no Arc.
 const renderMenu = async (a: arc.Arc, as: Client = client): Promise<void> => {
-  const getItem = ((keys: arc.Key | arc.Key[]) =>
-    Array.isArray(keys) ? [a] : a) as List.GetItem<arc.Key, arc.Arc>;
-  const { wrapper } = await createConsoleWrapper({ client: as });
-  await renderSuspended(
-    <>
-      <Arc.ContextMenu
-        keys={array.toArray(a.key)}
-        getItem={getItem}
-        visible
-        position={{ x: 0, y: 0 }}
-        cursor={{ x: 0, y: 0 }}
-      />
-      <Modals.Stack />
-    </>,
-    { wrapper },
-  );
+  await renderResourceMenu(<Arc.ContextMenu keys={[a.key]} onRename={() => {}} />, {
+    client: as,
+  });
 };
 
 describe("Arc.ContextMenu", () => {
+  it("should leave out Edit when the surface replaces it", async () => {
+    const a = await createArc();
+    await renderResourceMenu(
+      <Arc.ContextMenu keys={[a.key]} onRename={() => {}} replacedItems={["edit"]} />,
+      { client },
+    );
+    // Rename needs the same grant as Edit.
+    expect(await screen.findByText("Rename")).toBeTruthy();
+    expect(screen.queryByText("Edit")).toBeNull();
+  });
+
   it("should offer the write actions to an engineer", async () => {
     await renderMenu(await createArc(), await roles.get("Engineer"));
     expect(await screen.findByText("Edit")).toBeTruthy();
@@ -62,20 +56,43 @@ describe("Arc.ContextMenu", () => {
   });
 
   it("should follow whether the running task of the arc drifted", async () => {
-    const rck = await client.racks.create({
-      name: uniqueName("rack"),
-      integrations: ["arc"],
-    });
-    const a = await createArc();
-    const tsk = await client.arcs.updateTask(a.key, { rack: rck.key });
-    if (tsk == null) throw new Error("expected a deployment task");
+    const { arc: a, task: tsk } = await createBoundArc();
     await reportTaskRunning(client, tsk, "stale");
-    // The menu reads only cached tasks, which the list it opens from has fetched.
-    await client.arcs.task.retrieve(a.key);
     await renderMenu(a);
     expect(await screen.findByText("Redeploy")).toBeTruthy();
     await act(async () => await reportTaskRunning(client, tsk));
     await waitFor(() => expect(screen.queryByText("Redeploy")).toBeNull());
+  });
+
+  it("should start the stopped task of the arc", async () => {
+    const { arc: a, task: tsk } = await createBoundArc();
+    await reportTaskStopped(client, tsk);
+    const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+    try {
+      await renderMenu(a);
+      const start = await screen.findByText("Start");
+      expect(screen.queryByText("Stop")).toBeNull();
+      fireEvent.click(start);
+      expect((await awaitCommand(streamer, tsk.key)).type).toBe("start");
+    } finally {
+      streamer.close();
+    }
+  });
+
+  it("should stop the running task of the arc", async () => {
+    const { arc: a, task: tsk } = await createBoundArc();
+    await reportTaskRunning(client, tsk);
+    const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
+    try {
+      await renderMenu(a);
+      const stop = await screen.findByText("Stop");
+      expect(screen.queryByText("Start")).toBeNull();
+      fireEvent.click(stop);
+      expect((await awaitCommand(streamer, tsk.key)).type).toBe("stop");
+    } finally {
+      streamer.close();
+    }
+    await reportTaskStopped(client, tsk);
   });
 
   it.each(["Viewer", "Operator"] as const)(

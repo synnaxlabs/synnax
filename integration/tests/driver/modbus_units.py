@@ -17,6 +17,7 @@ from pydantic import BaseModel, ValidationError
 from pymodbus.client import ModbusTcpClient
 
 import synnax as sy
+from framework.utils import hold
 from tests.driver.simulator_case import SimulatorCase
 from tests.driver.task import (
     assert_streamed_values,
@@ -61,8 +62,8 @@ class ModbusUnits(SimulatorCase):
         unit_1 = self.client.devices.retrieve(name=self.units_sim.device_name)
         unit_2, unit_3 = self.create_test_devices(
             [
-                self.units_sim.create_device(rack.key, unit_id=2),
-                self.units_sim.create_device(rack.key, unit_id=3),
+                self.units_sim.create_device(self.client, rack.key, unit_id=2),
+                self.units_sim.create_device(self.client, rack.key, unit_id=3),
             ]
         )
         self.units = {1: unit_1, 2: unit_2, 3: unit_3}
@@ -138,7 +139,7 @@ class ModbusUnits(SimulatorCase):
                 assert res.registers == [2], (
                     f"The gateway should have 2 connections, got {res.registers[0]}"
                 )
-                sy.sleep(0.2)  # noqa: TID251 hold: nothing may change
+                hold(0.2, reason="nothing may change")
 
     def test_silent_unit(self) -> None:
         self.log("Testing: A silent unit is demoted, and the others keep reading")

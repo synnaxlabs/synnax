@@ -18,7 +18,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Literal, NoReturn, NotRequired, TypedDict, TypeVar, overload
+from typing import Literal, NoReturn, NotRequired, TypedDict, overload
 
 from pydantic import JsonValue
 
@@ -57,10 +57,9 @@ def _numeric(value: int | float | str) -> float:
     return value
 
 
-_Param = TypeVar("_Param", bool, int, float, str)
-
-
-def param(params: Mapping[str, JsonValue], key: str, default: _Param) -> _Param:
+def param[Param: (bool, int, float, str)](
+    params: Mapping[str, JsonValue], key: str, default: Param
+) -> Param:
     """Returns the test definition parameter named key, or default if params does not
     hold it. An int parameter passes for a float default, but a bool never passes for an
     int or float default.
@@ -541,6 +540,16 @@ class TestCase(ABC):
         if self._task_status is None:
             raise RuntimeError("task_is_running requires collect_task_status = True")
         return self._task_status.is_running(task_key)
+
+    def task_status(self, task_key: sy.task.Key) -> sy.task.Status | None:
+        """Return the latest recorded status of task_key, or None.
+
+        Requires collect_task_status = True so the base lifecycle records task
+        status updates for the duration of the test.
+        """
+        if self._task_status is None:
+            raise RuntimeError("task_status requires collect_task_status = True")
+        return self._task_status.latest(task_key)
 
     @property
     def name(self) -> str:

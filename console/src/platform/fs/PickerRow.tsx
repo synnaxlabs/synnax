@@ -13,7 +13,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
 import { primitive } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 
@@ -21,7 +21,7 @@ export interface PickerRowProps extends Omit<
   Button.ButtonProps,
   "value" | "onChange" | "onClick"
 > {
-  /** The displayed path or file name; empty shows the select prompt. */
+  /** The displayed path or filename; empty shows the select prompt. */
   value: string;
   /** Opens the picker. */
   onClick: () => void;

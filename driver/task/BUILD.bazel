@@ -14,17 +14,22 @@ cc_library(
     name = "task",
     srcs = [
         "manager.cpp",
+        "operation.cpp",
         "status_cache.cpp",
     ],
     hdrs = [
+        "operation.h",
         "status_cache.h",
         "task.h",
     ],
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp:synnax",
+        "//client/cpp/device",
+        "//client/cpp/rack",
         "//driver/bypass",
         "//driver/control",
+        "//driver/outbox",
         "//x/cpp/breaker",
         "//x/cpp/json",
         "//x/cpp/log",
@@ -40,10 +45,24 @@ cc_test(
     srcs = ["manager_test.cpp"],
     tags = ["requires-core"],
     deps = [
+        "//client/cpp/device",
+        "//client/cpp/errors",
         "//client/cpp/status",
         "//client/cpp/testutil",
+        "//driver/outbox/testutil",
         "//driver/task",
+        "//freighter/cpp:freighter",
+        "//x/cpp/defer",
         "//x/cpp/uuid",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "operation_test",
+    srcs = ["operation_test.cpp"],
+    deps = [
+        "//driver/task",
         "@googletest//:gtest_main",
     ],
 )
@@ -52,10 +71,14 @@ cc_test(
     name = "status_cache_test",
     srcs = ["status_cache_test.cpp"],
     deps = [
+        "//client/cpp/device",
+        "//client/cpp/rack",
         "//client/cpp/status",
         "//driver/task",
         "//freighter/cpp:freighter",
         "//x/cpp/defer",
+        "//x/cpp/errors",
+        "//x/cpp/telem",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",

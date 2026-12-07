@@ -11,15 +11,14 @@ package check
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 
 	"github.com/synnaxlabs/oracle/format"
+	"github.com/synnaxlabs/oracle/paths"
 	"github.com/synnaxlabs/oracle/pipeline"
 	"github.com/synnaxlabs/x/telem"
 )
 
-// CacheGate validates that the sync cache is internally consistent with what is
+// cacheGate validates that the sync cache is internally consistent with what is
 // actually on disk.
 //
 // The sync cache stores two hashes per generated file: the raw plugin output and the
@@ -59,8 +58,7 @@ func (g cacheGate) Run(_ context.Context, res *pipeline.Result, env Env) GateRep
 			if entry.Raw != format.Hash(f.Content) {
 				continue
 			}
-			abs := filepath.Join(env.RepoRoot, f.Path)
-			existing, err := os.ReadFile(abs)
+			existing, err := paths.ReadFile(f.Path, env.RepoRoot)
 			if err != nil {
 				r.Findings = append(r.Findings, Finding{
 					Path:     f.Path,

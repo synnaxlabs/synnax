@@ -20,10 +20,30 @@ cc_library(
     ],
     visibility = ["//visibility:public"],
     deps = [
+        "//x/cpp/base64",
         "//x/cpp/errors",
         "//x/cpp/mem",
         "@nlohmann_json//:json",
         "@protobuf",
+    ],
+)
+
+# shape holds the generated types of JSON inference apart from json, because their
+# protobuf translation needs //x/cpp/payload, which depends on json.
+cc_library(
+    name = "shape",
+    hdrs = [
+        "json.gen.h",
+        "proto.gen.h",
+        "types.gen.h",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":json",
+        "//x/cpp/errors",
+        "//x/cpp/payload",
+        "//x/cpp/pb",
+        "//x/go/json:json_grpc",
     ],
 )
 
@@ -40,9 +60,68 @@ cc_library(
         "//x/cpp/base64",
         "//x/cpp/date",
         "//x/cpp/errors",
+        "//x/cpp/payload",
         "//x/cpp/telem",
         "//x/cpp/uuid",
         "@nlohmann_json//:json",
+    ],
+)
+
+cc_library(
+    name = "read",
+    srcs = [
+        "decimal.h",
+        "extract.cpp",
+        "field.cpp",
+        "literal.h",
+        "number.cpp",
+        "pointer.cpp",
+        "template.cpp",
+        "text.cpp",
+        "timestamp.cpp",
+    ],
+    hdrs = [
+        "extract.h",
+        "field.h",
+        "number.h",
+        "pointer.h",
+        "template.h",
+        "text.h",
+        "timestamp.h",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":convert",
+        "//x/cpp/base64",
+        "//x/cpp/date",
+        "//x/cpp/errors",
+        "//x/cpp/strings",
+        "//x/cpp/telem",
+        "//x/cpp/uuid",
+        "@nlohmann_json//:json",
+    ],
+)
+
+cc_test(
+    name = "read_test",
+    srcs = [
+        "extract_test.cpp",
+        "field_test.cpp",
+        "number_test.cpp",
+        "pointer_test.cpp",
+        "template_test.cpp",
+        "text_test.cpp",
+        "timestamp_test.cpp",
+    ],
+    deps = [
+        ":convert",
+        ":read",
+        "//x/cpp/errors",
+        "//x/cpp/payload",
+        "//x/cpp/telem",
+        "//x/cpp/testutil",
+        "//x/cpp/uuid",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -60,7 +139,9 @@ cc_test(
         "//x/cpp/base64",
         "//x/cpp/json",
         "//x/cpp/json:convert",
+        "//x/cpp/json:shape",
         "//x/cpp/json/testutil",
+        "//x/cpp/payload",
         "//x/cpp/telem",
         "//x/cpp/testutil",
         "//x/cpp/uuid",

@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { user } from "@synnaxlabs/client";
-import { array, deep, uuid, verbs } from "@synnaxlabs/x";
+import { type access, user } from "@synnaxlabs/client";
+import { array, deep, errors, verbs } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { Flux } from "@/flux";
@@ -45,10 +45,42 @@ export const { useUpdate: useRename } = Flux.createUpdate<RenameParams>({
   },
 });
 
-export const formSchema = user.newZ.extend({
-  password: z.string().min(1, "Password is required"),
-  name: z.string().min(1, "Name is required"),
+export interface SetRoleParams {
+  key: user.Key;
+  role: access.role.Key;
+}
+
+export const { useUpdate: useSetRole } = Flux.createUpdate<SetRoleParams>({
+  name: "user role",
+  verbs: { present: "change", past: "changed", participle: "changing" },
+  update: async ({ client, data }) => {
+    await client.users.setRole(data.key, data.role);
+    return data;
+  },
 });
+
+export const formSchema = user.userZ
+  .pick({ role: true })
+  .extend({
+    key: user.keyZ.optional(),
+    username: z.string(),
+    password: z.string(),
+    name: z.string().min(1, "Name is required"),
+  })
+  .superRefine(({ username, password }, ctx) => {
+    if (username !== "" && password === "")
+      ctx.addIssue({
+        code: "custom",
+        path: ["password"],
+        message: "Password is required",
+      });
+    if (password !== "" && username === "")
+      ctx.addIssue({
+        code: "custom",
+        path: ["username"],
+        message: "Username is required",
+      });
+  });
 
 export const formPath = deep.path<z.infer<typeof formSchema>>();
 
@@ -67,8 +99,22 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
   name: "user",
   schema: formSchema,
   initialValues: ZERO_FORM_VALUES,
-  update: async ({ client, value }) => {
-    await client.users.create({ key: uuid.create(), ...value() });
+  update: async ({ client, value, set }) => {
+    const { username, password, name, role } = value();
+    const created = await client.users.create({ name, role });
+    if (password !== "")
+      try {
+        await client.auth.passwords.create({
+          subject: user.resourceID(created.key),
+          username,
+          password,
+        });
+      } catch (e) {
+        // the caller asked for a login, so a user without it is removed
+        await client.users.delete(created.key).catch(console.error);
+        throw errors.fromUnknown(e);
+      }
+    set(formPath.key, created.key);
   },
 });
 

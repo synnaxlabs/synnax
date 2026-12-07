@@ -30,16 +30,16 @@ describe("Keys", () => {
     const { container } = await render(
       <Button.Button variant="outlined" size="medium">
         Search
-        <Keys trigger={["Control", "K"]} />
+        <Keys keys="Mod+K" />
       </Button.Button>,
     );
     const button = find(container, "button");
-    const chip = find(container, ".docs-keys__mac .lyra-triggers__keys");
+    const chip = find(container, ".docs-keys__mac .lyra-shortcut__keys");
     expect(center(chip)).toBeCloseTo(center(button), 0);
   });
 
   it("should stay hidden under the hidden attribute", async () => {
-    const { container } = await render(<Keys trigger={["Control", "K"]} hidden />);
+    const { container } = await render(<Keys keys="Mod+K" hidden />);
     expect(computed(find(container, ".docs-keys"), "display")).toBe("none");
   });
 
@@ -48,9 +48,7 @@ describe("Keys", () => {
     style.textContent = ".hide-keys { display: none; }";
     document.head.prepend(style);
     onTestFinished(() => style.remove());
-    const { container } = await render(
-      <Keys trigger={["Control", "K"]} className="hide-keys" />,
-    );
+    const { container } = await render(<Keys keys="Mod+K" className="hide-keys" />);
     expect(computed(find(container, ".docs-keys"), "display")).toBe("none");
   });
 });

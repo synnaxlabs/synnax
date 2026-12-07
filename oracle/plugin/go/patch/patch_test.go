@@ -105,8 +105,8 @@ var _ = Describe("Go Patch Plugin", func() {
 			}
 		`
 
-		It("Should switch on the @patch fields of a document", func(ctx SpecContext) {
-			resp := MustGenerate(ctx, document, "doc", loader, p)
+		It("Should switch on the @patch fields of a document", func() {
+			resp := MustGenerate(document, "doc", loader, p)
 			ExpectContent(resp, "core/pkg/service/doc/patch.gen.go").
 				ToBeValidGoSource().
 				ToContain(
@@ -134,8 +134,8 @@ var _ = Describe("Go Patch Plugin", func() {
 
 		It(
 			"Should find a document whose Set action aliases patch.Set",
-			func(ctx SpecContext) {
-				resp := MustGenerate(ctx, `
+			func() {
+				resp := MustGenerate(`
 					import "schemas/x/patch"
 
 					@go output "core/pkg/service/doc"
@@ -157,8 +157,8 @@ var _ = Describe("Go Patch Plugin", func() {
 
 		It(
 			"Should switch on every field of a struct a document reaches",
-			func(ctx SpecContext) {
-				resp := MustGenerate(ctx, document, "doc", loader, p)
+			func() {
+				resp := MustGenerate(document, "doc", loader, p)
 				ExpectContent(resp, "core/pkg/service/doc/patch.gen.go").ToContain(
 					"func (w *Window) Patch(c patch.Cursor) error {",
 					"return patch.Value(&w.Start, c.Next())",
@@ -178,8 +178,8 @@ var _ = Describe("Go Patch Plugin", func() {
 
 		It(
 			"Should reset a removed field that has a default to that default",
-			func(ctx SpecContext) {
-				resp := MustGenerate(ctx, `
+			func() {
+				resp := MustGenerate(`
 				import "schemas/x/patch"
 
 				@go output "core/pkg/service/scale"
@@ -215,8 +215,8 @@ var _ = Describe("Go Patch Plugin", func() {
 
 		It(
 			"Should reset a removed field only when its default sets a value",
-			func(ctx SpecContext) {
-				resp := MustGenerate(ctx, `
+			func() {
+				resp := MustGenerate(`
 				import "schemas/x/patch"
 
 				@go output "core/pkg/service/mode"
@@ -231,11 +231,19 @@ var _ = Describe("Go Patch Plugin", func() {
 					high = 1
 				}
 
+				Size enum {
+					one  = 1
+					four = 4
+				}
+
 				Doc struct {
 					key string = create {
 						@patch
 					}
 					level Level = low {
+						@patch
+					}
+					size Size = one {
 						@patch
 					}
 					mode Mode = slow {
@@ -250,6 +258,7 @@ var _ = Describe("Go Patch Plugin", func() {
 					ToContain(
 						"return patch.Value(&d.Key, c.Next())",
 						"return patch.Value(&d.Level, c.Next())",
+						"return patch.Defaulted(&d.Size, c.Next(), func(def *Doc) {",
 						"return patch.Defaulted(&d.Mode, c.Next(), func(def *Doc) {",
 					)
 			},
@@ -257,8 +266,8 @@ var _ = Describe("Go Patch Plugin", func() {
 
 		It(
 			"Should decide a reset by the kind of the default",
-			func(ctx SpecContext) {
-				resp := MustGenerate(ctx, `
+			func() {
+				resp := MustGenerate(`
 				import "schemas/x/patch"
 
 				@go output "core/pkg/service/source"
@@ -319,8 +328,8 @@ var _ = Describe("Go Patch Plugin", func() {
 
 		It(
 			"Should give a receiver that the cursor does not shadow",
-			func(ctx SpecContext) {
-				resp := MustGenerate(ctx, `
+			func() {
+				resp := MustGenerate(`
 				import "schemas/x/patch"
 
 				@go output "core/pkg/service/cell"
@@ -340,8 +349,8 @@ var _ = Describe("Go Patch Plugin", func() {
 
 		It(
 			"Should set a struct with a hand-written JSON decoder only as a whole",
-			func(ctx SpecContext) {
-				resp := MustGenerate(ctx, `
+			func() {
+				resp := MustGenerate(`
 				import "schemas/x/patch"
 
 				@go output "core/pkg/service/doc"
@@ -376,8 +385,8 @@ var _ = Describe("Go Patch Plugin", func() {
 
 		It(
 			"Should not generate for a struct without path actions",
-			func(ctx SpecContext) {
-				resp := MustGenerate(ctx, `
+			func() {
+				resp := MustGenerate(`
 				@go output "core/pkg/service/doc"
 
 				New struct {
@@ -392,8 +401,8 @@ var _ = Describe("Go Patch Plugin", func() {
 
 		It(
 			"Should delete the patch file of a package with no Patch methods",
-			func(ctx SpecContext) {
-				resp := MustGenerate(ctx, `
+			func() {
+				resp := MustGenerate(`
 				@go output "core/pkg/service/doc"
 
 				Doc struct {
@@ -408,8 +417,8 @@ var _ = Describe("Go Patch Plugin", func() {
 		)
 
 		DescribeTable("Should reject a field that path actions cannot edit",
-			func(ctx SpecContext, field, msg string) {
-				req := MustGenerateRequest(ctx, `
+			func(field, msg string) {
+				req := MustGenerateRequest(`
 					import "schemas/x/patch"
 
 					@go output "core/pkg/service/doc"
@@ -435,9 +444,73 @@ var _ = Describe("Go Patch Plugin", func() {
 		)
 
 		It(
+			"Should edit a list entry only through its @patch fields",
+			func() {
+				resp := MustGenerate(`
+				import "schemas/x/patch"
+
+				@go output "core/pkg/service/doc"
+
+				Item struct {
+					key  string
+					size float64
+					name string {
+						@patch
+					}
+				}
+
+				Doc struct {
+					items Item[] {
+						@patch
+					}
+
+					action Set extends patch.Set {}
+				}
+			`, "doc", loader, p)
+				ExpectContent(resp, "core/pkg/service/doc/patch.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						"return patch.EntryFields(&d.Items, c.Next())",
+						"func (i *Item) Patch(c patch.Cursor) error {",
+						`case "name":`,
+						"func (i *Item) PatchKey() string { return i.Key }",
+					).
+					ToNotContain(`case "key":`, `case "size":`, "patch.List(")
+			},
+		)
+
+		It(
+			"Should reject a struct with @patch fields outside a list",
+			func() {
+				req := MustGenerateRequest(`
+				import "schemas/x/patch"
+
+				@go output "core/pkg/service/doc"
+
+				Item struct {
+					name string {
+						@patch
+					}
+				}
+
+				Doc struct {
+					item Item {
+						@patch
+					}
+
+					action Set extends patch.Set {}
+				}
+			`, "doc", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"doc.Doc.item: a struct with @patch fields must be a list entry",
+				)))
+			},
+		)
+
+		It(
 			"Should reject a document that another document reaches",
-			func(ctx SpecContext) {
-				req := MustGenerateRequest(ctx, `
+			func() {
+				req := MustGenerateRequest(`
 				import "schemas/x/patch"
 
 				@go output "core/pkg/service/doc"
@@ -521,15 +594,17 @@ var _ = Describe("Go Patch Plugin", func() {
 				payload  any
 				fill     any?
 				id       uuid
+				tags     string[]
+				ids      uuid[]
+				modes    Mode[]
+				counts   int32[]
 
 				@patch
 			}
 		`
 
-		It("Should switch on every field of a document with @patch", func(
-			ctx SpecContext,
-		) {
-			resp := MustGenerate(ctx, store, "cfg", loader, p)
+		It("Should switch on every field of a document with @patch", func() {
+			resp := MustGenerate(store, "cfg", loader, p)
 			ExpectContent(resp, "core/pkg/service/cfg/patch.gen.go").
 				ToBeValidGoSource().
 				ToContain(
@@ -542,14 +617,16 @@ var _ = Describe("Go Patch Plugin", func() {
 					"return patch.Value(&cv.Points, c.Next())",
 					"return patch.Any(&cv.Payload, c.Next())",
 					"return patch.OptionalAny(&cv.Fill, c.Next())",
+					"return patch.Values(&cv.Tags, c.Next())",
+					"return patch.Values(&cv.IDs, c.Next())",
+					"return patch.Values(&cv.Modes, c.Next())",
+					"return patch.Value(&cv.Counts, c.Next())",
 				).
 				ToNotContain("func (p *Point) Patch", "func (p *Point) PatchKey")
 		})
 
-		It("Should apply an action to the active variant of a union", func(
-			ctx SpecContext,
-		) {
-			resp := MustGenerate(ctx, store, "cfg", loader, p)
+		It("Should apply an action to the active variant of a union", func() {
+			resp := MustGenerate(store, "cfg", loader, p)
 			ExpectContent(resp, "core/pkg/service/cfg/patch.gen.go").ToContain(
 				"func (cv *Channel) Patch(c patch.Cursor) error {",
 				"switch v := cv.Variant.(type) {",
@@ -565,10 +642,8 @@ var _ = Describe("Go Patch Plugin", func() {
 			)
 		})
 
-		It("Should reach a field through the parents that a variant embeds", func(
-			ctx SpecContext,
-		) {
-			resp := MustGenerate(ctx, store, "cfg", loader, p)
+		It("Should reach a field through the parents that a variant embeds", func() {
+			resp := MustGenerate(store, "cfg", loader, p)
 			ExpectContent(resp, "core/pkg/service/cfg/patch.gen.go").ToContain(
 				"return patch.Value(&ac.Base.Key, c.Next())",
 				"return patch.Defaulted(&ac.Base.Port, c.Next(), func(def *AnalogChannel) {",
@@ -579,10 +654,8 @@ var _ = Describe("Go Patch Plugin", func() {
 			)
 		})
 
-		It("Should name the entries of a keyed list by their key", func(
-			ctx SpecContext,
-		) {
-			resp := MustGenerate(ctx, store, "cfg", loader, p)
+		It("Should name the entries of a keyed list by their key", func() {
+			resp := MustGenerate(store, "cfg", loader, p)
 			ExpectContent(resp, "core/pkg/service/cfg/patch.gen.go").ToContain(
 				"func (e *Entry) PatchKey() string { return e.Key }",
 				"func (cv *Channel) PatchKey() string {",
@@ -590,10 +663,8 @@ var _ = Describe("Go Patch Plugin", func() {
 			)
 		})
 
-		It("Should hash every value of a document except its keys", func(
-			ctx SpecContext,
-		) {
-			resp := MustGenerate(ctx, store, "cfg", loader, p)
+		It("Should hash every value of a document except its keys", func() {
+			resp := MustGenerate(store, "cfg", loader, p)
 			ExpectContent(resp, "core/pkg/service/cfg/patch.gen.go").
 				ToContain(
 					"func (cv *Config) HashContent(h *content.Hash) {",
@@ -612,14 +683,99 @@ var _ = Describe("Go Patch Plugin", func() {
 					`h.String("analog")`,
 					"func (p *Point) HashContent(h *content.Hash) {",
 					"h.Float(ac.Range.Min)",
+					"h.Uint(uint64(dc.Line))",
 				).
-				ToNotContain("h.Bytes(cv.Key[:])", "h.String(e.Key)")
+				ToNotContain("h.Bytes(cv.Key[:])", "h.String(e.Key)", "h.Int(")
 		})
 
-		It("Should leave the hash out for a document with @patch fields", func(
-			ctx SpecContext,
-		) {
-			resp := MustGenerate(ctx, `
+		It("Should instantiate the receiver of a generic document", func() {
+			resp := MustGenerate(`
+				import "schemas/x/patch"
+
+				@go output "core/pkg/service/note"
+
+				Note struct<Details?> {
+					name    string {
+						@patch
+					}
+					details Details
+
+					action Set extends patch.Set {}
+				}
+			`, "note", loader, p)
+			ExpectContent(resp, "core/pkg/service/note/patch.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"func (n *Note[Details]) Patch(c patch.Cursor) error {",
+					"return patch.Value(&n.Name, c.Next())",
+				)
+		})
+
+		It("Should instantiate the reset closure of a generic document", func() {
+			resp := MustGenerate(`
+				import "schemas/x/patch"
+
+				@go output "core/pkg/service/note"
+
+				Note struct<Details?> {
+					size    float64 = 1 {
+						@patch
+					}
+					details Details
+
+					action Set extends patch.Set {}
+				}
+			`, "note", loader, p)
+			ExpectContent(resp, "core/pkg/service/note/patch.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"return patch.Defaulted(&n.Size, c.Next(), func(def *Note[Details]) {",
+					"n.Size = def.Size",
+				)
+		})
+
+		It("Should instantiate the hash receiver of a generic document", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/note"
+
+				Note struct<Details?> {
+					name string
+
+					@patch
+				}
+			`, "note", loader, p)
+			ExpectContent(resp, "core/pkg/service/note/patch.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"func (n *Note[Details]) HashContent(h *content.Hash) {",
+					"h.String(n.Name)",
+				)
+		})
+
+		It("Should hash a struct whose type parameters have defaults", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/cfg"
+
+				Range struct<T extends numeric = float64> {
+					lower T
+					upper T
+				}
+
+				Config struct {
+					range Range
+
+					@patch
+				}
+			`, "cfg", loader, p)
+			ExpectContent(resp, "core/pkg/service/cfg/patch.gen.go").ToContain(
+				"cv.Range.HashContent(h)",
+				"func (r *Range) HashContent(h *content.Hash) {",
+				"h.Float(r.Lower)",
+			)
+		})
+
+		It("Should leave the hash out for a document with @patch fields", func() {
+			resp := MustGenerate(`
 				import "schemas/x/patch"
 
 				@go output "core/pkg/service/cell"
@@ -637,8 +793,8 @@ var _ = Describe("Go Patch Plugin", func() {
 		})
 
 		DescribeTable("Should reject a value that the hash cannot write",
-			func(ctx SpecContext, field, msg string) {
-				req := MustGenerateRequest(ctx, `
+			func(field, msg string) {
+				req := MustGenerateRequest(`
 					@go output "core/pkg/service/cfg"
 
 					Config struct {
@@ -696,7 +852,7 @@ Doc struct {
 				)
 				table := resolution.NewTable()
 				diag := analyzer.AnalyzeSeeded(
-					GinkgoT().Context(), `
+					`
 import "schemas/x/patch"
 
 @go output "core/pkg/service/doc"

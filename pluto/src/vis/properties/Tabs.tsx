@@ -9,10 +9,9 @@
 
 import "@/vis/properties/Tabs.css";
 
-import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Tabs as Base } from "@synnaxlabs/lyra/tabs";
-import { type ReactElement, type ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { z } from "zod";
 
 import { CSS } from "@/css";
@@ -24,6 +23,8 @@ export const tabKeyZ = z.enum([
   "options",
   "redline",
   "fill",
+  "arrange",
+  "label",
 ]);
 export type TabKey = z.infer<typeof tabKeyZ>;
 
@@ -34,6 +35,8 @@ const TABS: Record<TabKey, { name: string; icon: ReactElement }> = {
   options: { name: "Options", icon: <Icon.Menu /> },
   redline: { name: "Redline", icon: <Icon.Redline /> },
   fill: { name: "Fill", icon: <Icon.Tank /> },
+  arrange: { name: "Arrange", icon: <Icon.Arrange /> },
+  label: { name: "Label", icon: <Icon.Text /> },
 };
 
 /** A tab in a {@link Rail}. */
@@ -49,14 +52,12 @@ export interface RailProps extends Pick<
 > {
   /** The rail's tabs, in order. */
   tabs: RailTab[];
-  /** Renders at the foot of the rail. */
-  actions?: ReactNode;
   /** A `Tabs.Content` per tab key. */
   children: ReactNode;
 }
 
 /** Rail lays a form's sub-tabs, each an icon and a name, beside the content. */
-export const Rail = ({ tabs, actions, children, ...rest }: RailProps): ReactElement => (
+export const Rail = ({ tabs, children, ...rest }: RailProps): ReactElement => (
   <Base.Frame {...rest} x className={CSS.B("properties-tabs")}>
     <Base.Selector y>
       {tabs.map(({ key, name, icon }) => (
@@ -65,14 +66,6 @@ export const Rail = ({ tabs, actions, children, ...rest }: RailProps): ReactElem
           {name}
         </Base.Tab>
       ))}
-      {actions != null && (
-        <>
-          <Flex.Box grow />
-          <Flex.Box x align="center" empty>
-            {actions}
-          </Flex.Box>
-        </>
-      )}
     </Base.Selector>
     {children}
   </Base.Frame>
@@ -85,8 +78,7 @@ export interface SelectionProps {
   onTabChange?: (tab: TabKey) => void;
 }
 
-export interface TabsProps
-  extends SelectionProps, Pick<RailProps, "actions" | "children"> {
+export interface TabsProps extends SelectionProps, Pick<RailProps, "children"> {
   /** The rail's tabs, in order. */
   tabs: TabKey[];
 }

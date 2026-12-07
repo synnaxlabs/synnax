@@ -7,20 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { label, query } from "@synnaxlabs/client";
+import { label, PathError, query, ValidationError } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { type Form } from "@synnaxlabs/lyra/form";
-import { color, deep, TimeSpan } from "@synnaxlabs/x";
+import type { Form } from "@synnaxlabs/lyra/form";
+import { Status } from "@synnaxlabs/lyra/status";
+import { color, deep, sleep, TimeSpan } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
 import { act, render, renderHook, waitFor } from "@testing-library/react";
-import { type ReactElement } from "react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReactElement } from "react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { Errors } from "@/errors";
 import { Flux } from "@/flux";
-import { renderHookSuspended } from "@/testutil/render";
-import { createSynnaxWrapper } from "@/testutil/Synnax";
+import { Synnax } from "@/synnax";
+import { createSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const formSchema = z.object({
   key: z.string(),
@@ -38,9 +39,16 @@ type Params = {
 const client = createTestClient();
 const Wrapper = createSynnaxWrapper({ client });
 
+// The client brings its change stream up in the background, and a fetch that fails
+// across the epoch advance that lands with it fetches again. Let the advance land
+// before the first test rather than under one.
+beforeAll(async () => {
+  await waitFor(() => expect(client.connection.status.details.epoch).toBe(1));
+});
+
 const DEBOUNCE = TimeSpan.milliseconds(100);
 // Long enough that a debounced save would have landed by now.
-const SETTLE = 500;
+const SETTLE = TimeSpan.milliseconds(500);
 
 describe("useForm", () => {
   let controller: AbortController;
@@ -111,6 +119,57 @@ describe("useForm", () => {
       });
     });
 
+    it("should read the record again when a form with no cache mounts again", async () => {
+      let stored = { key: "123", name: "Before", age: 30 };
+      const retrieve = vi.fn(async () => stored);
+      const useForm = Flux.createForm<Params, typeof formSchema>({
+        initialValues: { key: "", name: "", age: 0 },
+        schema: formSchema,
+        name: "test",
+        retrieve,
+        update: vi.fn(),
+      });
+      const first = await renderHookSuspended(
+        () => useForm({ query: { key: "123" } }),
+        {
+          wrapper: Wrapper,
+        },
+      );
+      first.unmount();
+      stored = { ...stored, name: "After" };
+      const second = await renderHookSuspended(
+        () => useForm({ query: { key: "123" } }),
+        { wrapper: Wrapper },
+      );
+      expect(second.result.current.form.value().name).toBe("After");
+      expect(retrieve).toHaveBeenCalledTimes(2);
+    });
+
+    it("should keep the record for a form still mounted when another unmounts", async () => {
+      let stored = { key: "123", name: "Before", age: 30 };
+      const retrieve = vi.fn(async () => stored);
+      const useForm = Flux.createForm<Params, typeof formSchema>({
+        initialValues: { key: "", name: "", age: 0 },
+        schema: formSchema,
+        name: "test",
+        retrieve,
+        update: vi.fn(),
+      });
+      const first = await renderHookSuspended(
+        () => useForm({ query: { key: "123" } }),
+        { wrapper: Wrapper },
+      );
+      const second = await renderHookSuspended(
+        () => useForm({ query: { key: "123" } }),
+        { wrapper: Wrapper },
+      );
+      second.unmount();
+      stored = { ...stored, name: "After" };
+      await act(async () => first.rerender());
+      expect(first.result.current.form.value().name).toBe("Before");
+      expect(retrieve).toHaveBeenCalledTimes(1);
+    });
+
     it("should route a failed read to the error boundary", async () => {
       const useForm = Flux.createForm<Params, typeof formSchema>({
         initialValues: { key: "", name: "", age: 0 },
@@ -145,6 +204,59 @@ describe("useForm", () => {
         await Promise.resolve();
       });
       expect(utils.queryByTestId("error")?.textContent).toBe("Failed to retrieve test");
+    });
+
+    it("should fill the form from a change that lands after the fetch fails, before the replay", async () => {
+      const cats = new Map([["1", { key: "1", name: "Apple Cat", age: 3 }]]);
+      let fail: (error: Error) => void = () => {};
+      const retrieve = vi.fn(
+        async () =>
+          await new Promise<z.infer<typeof formSchema>>((_, reject) => {
+            fail = reject;
+          }),
+      );
+      const useForm = Flux.createForm<Params, typeof formSchema>({
+        initialValues: { key: "", name: "", age: 0 },
+        schema: formSchema,
+        name: "test",
+        retrieve,
+        getCached: ({ query: { key } }) => cats.get(key as string),
+        update: vi.fn(),
+      });
+      let form: Form.UseReturn<typeof formSchema> | undefined;
+      const Display = ({ k }: { k: string }): ReactElement => {
+        form = useForm({ query: { key: k } }).form;
+        return <div data-testid="loaded" />;
+      };
+      const tree = (k: string): ReactElement => (
+        <Wrapper>
+          <Errors.SuspenseBoundary
+            loading={<div>loading</div>}
+            FallbackComponent={({ error }) => (
+              <div data-testid="error">{error.message}</div>
+            )}
+          >
+            <Display k={k} />
+          </Errors.SuspenseBoundary>
+        </Wrapper>
+      );
+      let utils!: ReturnType<typeof render>;
+      await act(async () => {
+        utils = render(tree("1"), { onCaughtError: () => {} });
+      });
+      expect(form?.value().name).toBe("Apple Cat");
+      await act(async () => {
+        utils.rerender(tree("2"));
+      });
+      await waitFor(() => expect(retrieve).toHaveBeenCalledTimes(1));
+      await act(async () => {
+        fail(new Error("boom"));
+        await sleep.sleep(TimeSpan.ZERO);
+        cats.set("2", { key: "2", name: "Late Cat", age: 4 });
+      });
+      await waitFor(() => expect(form?.value().name).toBe("Late Cat"));
+      expect(utils.queryByTestId("error")).toBeNull();
+      expect(retrieve).toHaveBeenCalledTimes(1);
     });
 
     it("should serve a cached answer without fetching", () => {
@@ -231,6 +343,53 @@ describe("useForm", () => {
         rerender({ key: "2" });
       });
       expect(result.current.form.value()).toEqual(cats["2"]);
+    });
+
+    it("should ask the new client for its answer when the client changes under the same query", async () => {
+      const next = createTestClient();
+      const retrieve = vi.fn(async () => ({ key: "1", name: "Banana Cat", age: 4 }));
+      const useForm = Flux.createForm<Params, typeof formSchema>({
+        initialValues: { key: "", name: "", age: 0 },
+        schema: formSchema,
+        name: "test",
+        retrieve,
+        getCached: ({ client: c }) =>
+          c === client ? { key: "1", name: "Apple Cat", age: 3 } : undefined,
+        update: vi.fn(),
+      });
+      const Display = (): ReactElement => {
+        useForm({ query: { key: "1" } });
+        return <div data-testid="loaded" />;
+      };
+      const tree = (c: typeof client): ReactElement => (
+        <Wrapper>
+          <Synnax.TestProvider client={c}>
+            <Errors.SuspenseBoundary
+              loading={<div>loading</div>}
+              FallbackComponent={({ error }) => (
+                <div data-testid="error">{error.message}</div>
+              )}
+            >
+              <Display />
+            </Errors.SuspenseBoundary>
+          </Synnax.TestProvider>
+        </Wrapper>
+      );
+      let utils!: ReturnType<typeof render>;
+      await act(async () => {
+        utils = render(tree(client));
+      });
+      expect(retrieve).not.toHaveBeenCalled();
+      await act(async () => {
+        utils.rerender(tree(next));
+      });
+      await waitFor(() =>
+        expect(retrieve).toHaveBeenCalledWith(
+          expect.objectContaining({ client: next, query: { key: "1" } }),
+        ),
+      );
+      await waitFor(() => expect(utils.queryByTestId("loaded")).not.toBeNull());
+      expect(utils.queryByTestId("error")).toBeNull();
     });
   });
 
@@ -339,6 +498,340 @@ describe("useForm", () => {
       const fieldStatus = result.current.form.get(path.name).status;
       expect(fieldStatus.variant).toEqual("error");
       expect(fieldStatus.message).toEqual("Name is required");
+    });
+  });
+
+  describe("a save that fails to validate", () => {
+    // Holds the first save open, so a later save can queue behind it.
+    const renderInvalid = (autoSave = false) => {
+      const update = vi.fn();
+      const { promise: entered, resolve: enter } = Promise.withResolvers<void>();
+      const { promise: held, resolve: release } = Promise.withResolvers<void>();
+      const { result } = renderHook(
+        () => ({
+          ...Flux.createForm<Params, typeof formSchema>({
+            initialValues: { key: "", name: "John Doe", age: 25 },
+            schema: formSchema,
+            name: "test",
+            update: async () => {
+              update();
+              enter();
+              await held;
+            },
+          })({ query: null, autoSave, autoSaveDebounce: 0 }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: Wrapper },
+      );
+      const focused = vi.fn();
+      act(() => {
+        result.current.form.addFocusHandler(path.name, focused);
+      });
+      return { result, update, focused, entered, release };
+    };
+
+    it("should ask the part that shows the first error to take focus", async () => {
+      const { result, update, focused } = renderInvalid();
+      act(() => result.current.form.set(path.name, ""));
+      expect(await result.current.saveAsync()).toBe(false);
+      expect(focused).toHaveBeenCalledWith("name");
+      expect(update).not.toHaveBeenCalled();
+      expect(result.current.notifications).toEqual([]);
+    });
+
+    it("should show the first error in a toast when no part takes focus", async () => {
+      const { result } = renderInvalid();
+      act(() => result.current.form.set(path.age, -1));
+      expect(await result.current.saveAsync()).toBe(false);
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { message: "Failed to create test", description: "Age must be positive" },
+        ]),
+      );
+    });
+
+    it("should not focus or toast when an autosave fails to validate", async () => {
+      const { result, update, focused } = renderInvalid(true);
+      act(() => result.current.form.set(path.name, ""));
+      await expectAlways(() => {
+        expect(focused).not.toHaveBeenCalled();
+        expect(result.current.notifications).toEqual([]);
+      });
+      expect(update).not.toHaveBeenCalled();
+    });
+
+    it("should focus the first error when a save joins a queued autosave", async () => {
+      const { result, focused, entered, release } = renderInvalid(true);
+      const running = result.current.saveAsync();
+      await entered;
+      // With no debounce, the edit queues its autosave behind the running save.
+      act(() => result.current.form.set(path.name, ""));
+      const joined = result.current.saveAsync();
+      await act(async () => release());
+      expect(await running).toBe(true);
+      expect(await joined).toBe(false);
+      expect(focused).toHaveBeenCalledWith("name");
+    });
+
+    it("should keep a queued save explicit when an autosave joins it", async () => {
+      const { result, focused, entered, release } = renderInvalid(true);
+      const running = result.current.saveAsync();
+      await entered;
+      const queued = result.current.saveAsync();
+      act(() => result.current.form.set(path.name, ""));
+      await act(async () => release());
+      expect(await running).toBe(true);
+      expect(await queued).toBe(false);
+      expect(focused).toHaveBeenCalledWith("name");
+    });
+  });
+
+  describe("the status of a failed save", () => {
+    const refused = async (): Promise<void> => {
+      throw new Error("refused");
+    };
+    const failingForm = (
+      params: Partial<Flux.CreateFormParams<Params, typeof formSchema>> = {},
+    ) =>
+      Flux.createForm<Params, typeof formSchema>({
+        initialValues: { key: "", name: "John Doe", age: 25 },
+        schema: formSchema,
+        name: "test",
+        update: refused,
+        ...params,
+      });
+
+    it("should say create for a record that the form never stored", async () => {
+      const useForm = failingForm();
+      const { result } = renderHook(
+        () => ({
+          ...useForm({ query: null }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: Wrapper },
+      );
+      expect(await result.current.saveAsync()).toBe(false);
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { message: "Failed to create test", description: "refused" },
+        ]),
+      );
+    });
+
+    it("should say update for a stored record", async () => {
+      const useForm = failingForm({
+        retrieve: async () => ({ key: "123", name: "Apple Cat", age: 30 }),
+      });
+      const { result } = await renderHookSuspended(
+        () => ({
+          ...useForm({ query: { key: "123" } }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: Wrapper },
+      );
+      expect(await result.current.saveAsync()).toBe(false);
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { message: "Failed to update test" },
+        ]),
+      );
+    });
+
+    it("should name the record in the status", async () => {
+      const useForm = failingForm({ statusName: ({ name }) => name });
+      const { result } = renderHook(
+        () => ({
+          ...useForm({ query: null }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: Wrapper },
+      );
+      expect(await result.current.saveAsync()).toBe(false);
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { name: "John Doe", message: "Failed to create test" },
+        ]),
+      );
+    });
+
+    it("should say create for a new record after a save that reset the form for another", async () => {
+      let refuse = false;
+      const useForm = failingForm({
+        isNew: ({ key }) => key === "",
+        update: async ({ set }) => {
+          if (refuse) await refused();
+          set(path.key, "123");
+        },
+      });
+      // As "Create more" does.
+      const afterSave: Flux.UseFormParams<Params, typeof formSchema>["afterSave"] = ({
+        reset,
+      }) => reset({ key: "", name: "Jane Doe", age: 25 });
+      const { result } = renderHook(
+        () => ({
+          ...useForm({ query: null, afterSave }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: Wrapper },
+      );
+      expect(await result.current.saveAsync()).toBe(true);
+      refuse = true;
+      expect(await result.current.saveAsync()).toBe(false);
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { message: "Failed to create test" },
+        ]),
+      );
+    });
+  });
+
+  describe("a save that the Core refuses at one value", () => {
+    const refusedSchema = z.object({
+      key: z.string(),
+      config: z.object({ displayName: z.string() }),
+    });
+    const refused = deep.path<z.infer<typeof refusedSchema>>();
+
+    interface RefusedOptions {
+      autoSave?: boolean;
+      /** Holds the refused update open until it settles. */
+      held?: Promise<void>;
+    }
+
+    const renderRefused = async (
+      error: Error,
+      { autoSave = false, held }: RefusedOptions = {},
+    ) => {
+      const entered = Promise.withResolvers<void>();
+      const useForm = Flux.createForm<Params, typeof refusedSchema>({
+        initialValues: { key: "", config: { displayName: "" } },
+        schema: refusedSchema,
+        name: "test",
+        // Every record has one display name, so only a re-point tells them apart.
+        retrieve: async ({ query: { key } }) => ({
+          key: key as string,
+          config: { displayName: "Oven" },
+        }),
+        update: async () => {
+          entered.resolve();
+          await held;
+          throw error;
+        },
+      });
+      const { result, rerender } = await renderHookSuspended(
+        ({ key }: { key: string }) => ({
+          ...useForm({ query: { key }, autoSave, autoSaveDebounce: 0 }),
+          notifications: Status.useNotifications().statuses,
+        }),
+        { wrapper: Wrapper, initialProps: { key: "1" } },
+      );
+      const focused = vi.fn();
+      act(() => {
+        result.current.form.addFocusHandler(refused.config.displayName, focused);
+      });
+      /** Starts an explicit save. act flushes the result that it sets. */
+      const save = () => {
+        let saving!: Promise<boolean>;
+        act(() => {
+          saving = result.current.saveAsync();
+        });
+        return {
+          entered: async () => await act(async () => await entered.promise),
+          settled: async () => {
+            let saved!: boolean;
+            await act(async () => {
+              saved = await saving;
+            });
+            return saved;
+          },
+        };
+      };
+      return { result, rerender, focused, save };
+    };
+
+    const unique = () =>
+      new PathError(["config", "display_name"], new ValidationError("must be unique"));
+
+    const expectToast = async (
+      result: { current: { notifications: unknown[] } },
+      description: string,
+    ) =>
+      await waitFor(() =>
+        expect(result.current.notifications).toMatchObject([
+          { message: "Failed to update test", description },
+        ]),
+      );
+
+    it("should put the error on the field of the value as a sentence and focus it", async () => {
+      const { result, focused, save } = await renderRefused(unique());
+      expect(await save().settled()).toBe(false);
+      expect(result.current.form.get(refused.config.displayName).status).toMatchObject({
+        variant: "error",
+        message: "Display name must be unique",
+      });
+      expect(focused).toHaveBeenCalledWith("config.displayName");
+      expect(result.current.variant).toBe("success");
+      expect(result.current.notifications).toEqual([]);
+    });
+
+    it("should show the error in a toast when only a part above the value takes focus", async () => {
+      const { result, save } = await renderRefused(
+        new PathError(["config", "owner"], new ValidationError("must exist")),
+      );
+      const above = vi.fn();
+      act(() => {
+        result.current.form.addFocusHandler(refused.config, above);
+      });
+      expect(await save().settled()).toBe(false);
+      expect(result.current.variant).toBe("error");
+      await expectToast(result, "config.owner: must exist");
+      expect(above).not.toHaveBeenCalled();
+    });
+
+    it("should show the error in a toast when the value changes during the save", async () => {
+      const held = Promise.withResolvers<void>();
+      const { result, focused, save } = await renderRefused(unique(), {
+        held: held.promise,
+      });
+      const saving = save();
+      await saving.entered();
+      act(() => result.current.form.set(refused.config.displayName, "Kiln"));
+      held.resolve();
+      expect(await saving.settled()).toBe(false);
+      await expectToast(result, "config.display_name: must be unique");
+      expect(
+        result.current.form.get(refused.config.displayName).status.variant,
+      ).not.toBe("error");
+      expect(focused).not.toHaveBeenCalled();
+    });
+
+    it("should show the error in a toast when the form re-points during the save", async () => {
+      const held = Promise.withResolvers<void>();
+      const { result, rerender, focused, save } = await renderRefused(unique(), {
+        held: held.promise,
+      });
+      const saving = save();
+      await saving.entered();
+      await act(async () => {
+        rerender({ key: "2" });
+      });
+      held.resolve();
+      expect(await saving.settled()).toBe(false);
+      await expectToast(result, "config.display_name: must be unique");
+      expect(
+        result.current.form.get(refused.config.displayName).status.variant,
+      ).not.toBe("error");
+      expect(focused).not.toHaveBeenCalled();
+    });
+
+    it("should leave the field alone when an autosave is refused", async () => {
+      const { result, focused } = await renderRefused(unique(), { autoSave: true });
+      act(() => result.current.form.set(refused.config.displayName, "Kiln"));
+      await waitFor(() => expect(result.current.variant).toBe("error"));
+      expect(
+        result.current.form.get(refused.config.displayName).status.variant,
+      ).not.toBe("error");
+      expect(focused).not.toHaveBeenCalled();
     });
   });
 
@@ -486,8 +979,7 @@ describe("useForm", () => {
   it("should run one save at a time", async () => {
     const events: string[] = [];
     const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-    let enter = (): void => {};
-    const entered = new Promise<void>((resolve) => (enter = resolve));
+    const { promise: entered, resolve: enter } = Promise.withResolvers<void>();
     let calls = 0;
     const { result } = renderHook(
       () =>
@@ -519,10 +1011,8 @@ describe("useForm", () => {
   // Holds the first save open, so every save issued after it queues behind it.
   const renderHeldForm = () => {
     const saved: string[] = [];
-    let enter = (): void => {};
-    let release = (): void => {};
-    const entered = new Promise<void>((resolve) => (enter = resolve));
-    const held = new Promise<void>((resolve) => (release = resolve));
+    const { promise: entered, resolve: enter } = Promise.withResolvers<void>();
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
     const { result } = renderHook(
       () =>
         Flux.createForm<Params, typeof formSchema>({
@@ -576,10 +1066,8 @@ describe("useForm", () => {
       "2": { key: "2", name: "Banana Cat", age: 12 },
     };
     const saved: string[] = [];
-    let enter = (): void => {};
-    let release = (): void => {};
-    const entered = new Promise<void>((resolve) => (enter = resolve));
-    const held = new Promise<void>((resolve) => (release = resolve));
+    const { promise: entered, resolve: enter } = Promise.withResolvers<void>();
+    const { promise: held, resolve: release } = Promise.withResolvers<void>();
     const useForm = Flux.createForm<Params, typeof formSchema>({
       initialValues: { key: "", name: "", age: 0 },
       schema: formSchema,
@@ -814,10 +1302,8 @@ describe("useForm", () => {
 
     it("should abort a save already running when the record is abandoned", async () => {
       const { update, useForm, abandon } = createAbandonableForm();
-      let enter = (): void => {};
-      let release = (): void => {};
-      const entered = new Promise<void>((resolve) => (enter = resolve));
-      const held = new Promise<void>((resolve) => (release = resolve));
+      const { promise: entered, resolve: enter } = Promise.withResolvers<void>();
+      const { promise: held, resolve: release } = Promise.withResolvers<void>();
       const { result } = renderHook(
         () =>
           useForm({
@@ -842,10 +1328,11 @@ describe("useForm", () => {
   });
 
   describe("listeners", () => {
-    it("should correctly update the form data when the listener receives changes", async () => {
+    // Renders a form whose listener sets the name of a label, then renames the label.
+    const renderRenamed = async () => {
       const lbl = await client.labels.create({
         name: "Initial Name",
-        color: color.construct("#000000"),
+        color: { type: "fixed", value: color.construct("#000000") },
       });
 
       const initialValues = {
@@ -889,7 +1376,11 @@ describe("useForm", () => {
           label.set({ path: ["name"], value: "Updated Label Name" }),
         );
       });
+      return result;
+    };
 
+    it("should correctly update the form data when the listener receives changes", async () => {
+      const result = await renderRenamed();
       await waitFor(() => {
         expect(result.current.form.value().name).toEqual("Updated Label Name");
         expect(result.current.variant).toEqual("success");
@@ -897,53 +1388,7 @@ describe("useForm", () => {
     });
 
     it("should not mark form fields as touched when setting them view the listener", async () => {
-      const lbl = await client.labels.create({
-        name: "Initial Name",
-        color: color.construct("#000000"),
-      });
-
-      const initialValues = {
-        key: lbl.key.toString(),
-        name: "Initial Name",
-        age: 25,
-      };
-
-      const retrieve = async () => initialValues;
-      const update = vi.fn();
-
-      const useForm = Flux.createForm<Params, typeof formSchema>({
-        initialValues: {
-          key: lbl.key.toString(),
-          name: "",
-          age: 0,
-        },
-        schema: formSchema,
-        name: "test",
-        retrieve,
-        update,
-        mountListeners: ({ client, set }) =>
-          client.labels.watch(lbl.key).onChange((result) => {
-            if (query.isLive(result)) set(path.name, result.name);
-          }),
-      });
-
-      const { result } = await renderHookSuspended(
-        () => useForm({ query: { key: lbl.key } }),
-        { wrapper: Wrapper },
-      );
-
-      await waitFor(() => {
-        expect(result.current.form.value()).toEqual(initialValues);
-        expect(result.current.variant).toEqual("success");
-      });
-
-      await act(async () => {
-        await client.labels.dispatch(
-          lbl.key,
-          label.set({ path: ["name"], value: "Updated Label Name" }),
-        );
-      });
-
+      const result = await renderRenamed();
       await waitFor(() => {
         expect(result.current.form.value().name).toEqual("Updated Label Name");
         expect(result.current.variant).toEqual("success");
@@ -1015,6 +1460,155 @@ describe("useForm", () => {
       });
       act(() => listenerSet(path.name, "Remote Name"));
       expect(result.current.form.value().name).toEqual("Remote Name");
+    });
+  });
+
+  describe("a remote reset during an unsaved edit", () => {
+    const INITIAL = { key: "1", name: "Initial Name", age: 25 };
+
+    const renderResetForm = async () => {
+      let listenerReset!: (values: z.infer<typeof formSchema>) => void;
+      const useForm = Flux.createForm<Params, typeof formSchema>({
+        initialValues: { key: "1", name: "", age: 0 },
+        schema: formSchema,
+        name: "test",
+        retrieve: async () => INITIAL,
+        update: async () => {},
+        mountListeners: ({ reset }) => {
+          listenerReset = reset;
+          return () => {};
+        },
+      });
+      const { result } = await renderHookSuspended(
+        () => useForm({ query: { key: "1" } }),
+        { wrapper: Wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      act(() => result.current.form.set(path.name, "Edited Name"));
+      return {
+        result,
+        listenerReset: (values: z.infer<typeof formSchema>) => listenerReset(values),
+      };
+    };
+
+    it("should keep the edit touched when the reset leaves the values equal", async () => {
+      const { result, listenerReset } = await renderResetForm();
+      act(() => listenerReset({ ...INITIAL }));
+      expect(result.current.form.value().name).toEqual("Edited Name");
+      expect(result.current.form.get(path.name).touched).toBe(true);
+    });
+
+    it("should take the remote values as the baseline", async () => {
+      const { result, listenerReset } = await renderResetForm();
+      act(() => listenerReset({ ...INITIAL, age: 30 }));
+      expect(result.current.form.value()).toEqual({
+        key: "1",
+        name: "Edited Name",
+        age: 30,
+      });
+      act(() => result.current.form.set(path.name, "Initial Name"));
+      expect(result.current.form.get(path.name).touched).toBe(false);
+    });
+  });
+
+  describe("a remote change during a pending edit", () => {
+    const listSchema = z.object({
+      key: z.string(),
+      channels: z.array(z.object({ key: z.string(), port: z.number() })),
+      extra: z.object({ x: z.number() }).optional(),
+    });
+    type List = z.infer<typeof listSchema>;
+    const { channels, extra } = deep.path<List>();
+    const INITIAL: List = {
+      key: "1",
+      channels: [
+        { key: "a", port: 1 },
+        { key: "ns=1;s=x.y", port: 2 },
+      ],
+    };
+
+    // The form never saves, so each edit stays pending.
+    const renderListForm = async () => {
+      let listenerSet!: Form.SetFunc;
+      let listenerReset!: (values: List) => void;
+      const useForm = Flux.createForm<Params, typeof listSchema>({
+        initialValues: { key: "1", channels: [] },
+        schema: listSchema,
+        name: "test",
+        retrieve: async () => INITIAL,
+        update: async () => {},
+        mountListeners: ({ set, reset }) => {
+          listenerSet = set;
+          listenerReset = reset;
+          return () => {};
+        },
+      });
+      const { result } = await renderHookSuspended(
+        () => useForm({ query: { key: "1" } }),
+        { wrapper: Wrapper },
+      );
+      await waitFor(() => expect(result.current.variant).toEqual("success"));
+      return {
+        result,
+        listenerSet: (values: List["channels"]) => listenerSet(channels, values),
+        listenerReset: (values: List) => listenerReset(values),
+      };
+    };
+
+    it("should drop a pending edit to an entry a remote reset removed", async () => {
+      const { result, listenerReset } = await renderListForm();
+      act(() => result.current.form.set(channels.a.port, 5));
+      const remote = { key: "1", channels: [{ key: "ns=1;s=x.y", port: 2 }] };
+      act(() => listenerReset(remote));
+      expect(result.current.form.value()).toEqual(remote);
+    });
+
+    it("should keep a pending edit to an entry a remote reset kept", async () => {
+      const { result, listenerReset } = await renderListForm();
+      act(() => result.current.form.set(channels.a.port, 5));
+      act(() =>
+        listenerReset({
+          key: "1",
+          channels: [
+            { key: "a", port: 1 },
+            { key: "ns=1;s=x.y", port: 9 },
+          ],
+        }),
+      );
+      expect(result.current.form.value().channels).toEqual([
+        { key: "a", port: 5 },
+        { key: "ns=1;s=x.y", port: 9 },
+      ]);
+    });
+
+    it("should drop a pending edit to an entry with a dot in its key that a remote reset removed", async () => {
+      const { result, listenerReset } = await renderListForm();
+      act(() => result.current.form.set(channels["ns=1;s=x.y"].port, 7));
+      const remote = { key: "1", channels: [{ key: "a", port: 1 }] };
+      act(() => listenerReset(remote));
+      expect(result.current.form.value()).toEqual(remote);
+    });
+
+    it("should drop a pending edit when a remote write replaces the list without the entry", async () => {
+      const { result, listenerSet } = await renderListForm();
+      act(() => result.current.form.set(channels.a.port, 5));
+      const remote = [{ key: "ns=1;s=x.y", port: 2 }];
+      act(() => listenerSet(remote));
+      expect(result.current.form.value().channels).toEqual(remote);
+    });
+
+    it("should drop a pending edit when a remote reset empties the list", async () => {
+      const { result, listenerReset } = await renderListForm();
+      act(() => result.current.form.set(channels.a.port, 5));
+      act(() => listenerReset({ key: "1", channels: [] }));
+      expect(result.current.form.value().channels).toEqual([]);
+    });
+
+    it("should keep a pending edit under an object the remote value lacks", async () => {
+      const { result, listenerReset } = await renderListForm();
+      act(() => result.current.form.set(deep.present(extra).x, 3));
+      act(() => listenerReset(INITIAL));
+      expect(result.current.form.value().extra).toEqual({ x: 3 });
     });
   });
 

@@ -7,8 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { caseconv, type record } from "@synnaxlabs/x";
-import { type ReactElement, type ReactNode } from "react";
+import { type record, strings } from "@synnaxlabs/x";
+import type { ReactElement, ReactNode } from "react";
 
 import { Dialog } from "@/dialog";
 import { BorderedList, EmptyContent } from "@/select/Body";
@@ -30,7 +30,8 @@ type FrameOmitted =
   | "virtual"
   | "itemHeight"
   | "overscan"
-  | "onFetchMore";
+  | "onFetchMore"
+  | "selectedFirst";
 
 interface BaseSimpleProps
   extends
@@ -72,6 +73,7 @@ export interface MultipleSimpleProps<K extends record.Key>
     Omit<MultipleFrameProps<K, undefined>, FrameOmitted | "replaceOnSingle"> {
   multiple: true;
   triggerProps?: MultipleTriggerProps<K, undefined>;
+  onReselect?: never;
 }
 
 /** Props for {@link Simple}. Set `multiple` to select any number of options. */
@@ -110,8 +112,9 @@ export const Simple = <K extends record.Key>({
   allowNone,
   autoSelectOnNone,
   initialHover,
-  enableTriggers,
+  keysActive,
   closeDialogOnSelect,
+  onReselect,
   children,
   emptyContent,
   footer,
@@ -133,7 +136,7 @@ export const Simple = <K extends record.Key>({
     placeholder,
     disabled,
     preview,
-    "aria-label": caseconv.capitalize(
+    "aria-label": strings.capitalize(
       multiple === true ? plural(resourceName) : resourceName,
     ),
   };
@@ -141,7 +144,7 @@ export const Simple = <K extends record.Key>({
     allowNone,
     autoSelectOnNone,
     initialHover,
-    enableTriggers,
+    keysActive,
     closeDialogOnSelect: closeDialogOnSelect ?? multiple !== true,
   };
   const dialog = (
@@ -161,7 +164,12 @@ export const Simple = <K extends record.Key>({
           {dialog}
         </Frame>
       ) : (
-        <Frame<K, undefined> value={value} onChange={onChange} {...selection}>
+        <Frame<K, undefined>
+          value={value}
+          onChange={onChange}
+          onReselect={onReselect}
+          {...selection}
+        >
           <SingleTrigger {...triggerBase} clearable={allowNone} {...triggerProps} />
           {dialog}
         </Frame>

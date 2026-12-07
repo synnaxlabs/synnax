@@ -25,8 +25,8 @@ var _ = Describe("Default Invariant", func() {
 	// never raises a false positive.
 	DescribeTable(
 		"a required field with a static default",
-		func(ctx SpecContext, source, wantErr string) {
-			_, diag := Analyze(ctx, source, "x", loader)
+		func(source, wantErr string) {
+			_, diag := Analyze(source, "x", loader)
 			if wantErr == "" {
 				Expect(diag.Ok()).To(BeTrue())
 			} else {
@@ -49,18 +49,30 @@ var _ = Describe("Default Invariant", func() {
 				}
 			`,
 			""),
-		Entry("rejects an integer-enum default that is not the zeroth member",
+		Entry("rejects an integer-enum default other than 0 when a member is 0",
 			`
 				Priority enum {
-					low = 0
 					high = 1
+					low = 0
 				}
 
 				Cfg struct {
 					priority Priority = PriorityHigh
 				}
 			`,
-			"integer-enum default that is not the zeroth member"),
+			`integer-enum default other than "low"`),
+		Entry("accepts an integer-enum default other than 0 when no member is 0",
+			`
+				Size enum {
+					one = 1
+					four = 4
+				}
+
+				Cfg struct {
+					size Size = SizeOne
+				}
+			`,
+			""),
 		Entry("accepts an integer-enum default on the zeroth member (the zero value)",
 			`
 				Priority enum {
@@ -73,6 +85,80 @@ var _ = Describe("Default Invariant", func() {
 				}
 			`,
 			""),
+		Entry("rejects a default other than the member of value 0, wherever it sits",
+			`
+				Priority enum {
+					high = 1
+					low = 0
+				}
+
+				Cfg struct {
+					priority Priority = high
+				}
+			`,
+			`integer-enum default other than "low"`),
+		Entry("accepts a default on the member of value 0 when it is not first",
+			`
+				Priority enum {
+					high = 1
+					low = 0
+				}
+
+				Cfg struct {
+					priority Priority = low
+				}
+			`,
+			""),
+		Entry("accepts any member of an integer enum with no member of 0",
+			`
+				BaudRate enum {
+					baud_1200 = 1200
+					baud_19200 = 19200
+					baud_230400 = 230400
+				}
+
+				Cfg struct {
+					baud_rate BaudRate = baud_19200
+				}
+			`,
+			""),
+		Entry("rejects an integer-enum default that names no member",
+			`
+				BaudRate enum {
+					baud_1200 = 1200
+					baud_19200 = 19200
+				}
+
+				Cfg struct {
+					baud_rate BaudRate = baud_9600
+				}
+			`,
+			`default "baud_9600" on field "baud_rate" in "Cfg" names neither a member`),
+		Entry("accepts any member of a string enum",
+			`
+				Level enum {
+					h1 = "h1"
+					h2 = "h2"
+					h3 = "h3"
+				}
+
+				Cfg struct {
+					level Level = h3
+				}
+			`,
+			""),
+		Entry("rejects a string-enum default that names no member",
+			`
+				Level enum {
+					h1 = "h1"
+					h2 = "h2"
+				}
+
+				Cfg struct {
+					level Level = h4
+				}
+			`,
+			`default "h4" on field "level" in "Cfg" names neither a member`),
 		Entry(
 			"accepts a string-enum default (a string enum's zero value is the empty string)",
 			`
@@ -105,8 +191,8 @@ var _ = Describe("Optional Default Invariant", func() {
 	// structural and fires for every field type, so the table exercises bools,
 	// strings, numbers, enums, and struct references, not just the bool case.
 	DescribeTable("a field that is both nullable and defaulted",
-		func(ctx SpecContext, source, wantErr string) {
-			_, diag := Analyze(ctx, source, "x", loader)
+		func(source, wantErr string) {
+			_, diag := Analyze(source, "x", loader)
 			if wantErr == "" {
 				Expect(diag.Ok()).To(BeTrue())
 			} else {
@@ -180,8 +266,8 @@ var _ = Describe("Default Groups", func() {
 
 	DescribeTable(
 		"a field marked with `@default group`",
-		func(ctx SpecContext, source, wantErr string) {
-			_, diag := Analyze(ctx, source, "x", loader)
+		func(source, wantErr string) {
+			_, diag := Analyze(source, "x", loader)
 			if wantErr == "" {
 				Expect(diag.Ok()).To(BeTrue())
 			} else {

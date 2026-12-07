@@ -9,10 +9,10 @@
 
 import { panel } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Access } from "@synnaxlabs/pluto";
+import { Access, Panel } from "@synnaxlabs/pluto";
 
 import { openIconPicker } from "@/feature/panel/IconPicker";
-import { OPEN_WINDOW_TRIGGER, useOpenWindow } from "@/feature/panel/useOpenWindow";
+import { useOpenWindow } from "@/feature/panel/useOpenWindow";
 import { Command } from "@/platform/command";
 import { Session } from "@/session";
 
@@ -22,13 +22,16 @@ const useOpenNewWindow = () => {
   return () => openWindow(getSelected());
 };
 
+/** Opens a new window on the selected panel. */
+export const OPEN_WINDOW_COMMAND = "panel_open_window";
+
 const OpenWindowCommand = Command.create({
-  key: "panel_open_window",
+  key: OPEN_WINDOW_COMMAND,
   name: "Open new window",
   icon: <Icon.OpenInNewWindow />,
   useOnSelect: useOpenNewWindow,
   useVisible: () => Session.Runtime.ENGINE === "tauri",
-  trigger: OPEN_WINDOW_TRIGGER,
+  keys: ["Mod+O"],
 });
 
 const useOpenIconPicker = () => {
@@ -41,10 +44,11 @@ const useOpenIconPicker = () => {
 
 const useCanChangeIcon = (): boolean => {
   const selected = Session.Panel.useSelectSelected();
-  const canEdit = Access.useUpdateGranted(
+  const granted = Access.useUpdateGranted(
     panel.resourceID(selected == null ? [] : [selected]),
   );
-  return selected != null && canEdit;
+  const owned = Panel.useOwned({ key: selected ?? null });
+  return selected != null && (granted || owned);
 };
 
 const ChangeIconCommand = Command.create({
@@ -55,4 +59,40 @@ const ChangeIconCommand = Command.create({
   useVisible: useCanChangeIcon,
 });
 
-export const COMMANDS = [OpenWindowCommand, ChangeIconCommand];
+/** Closes the focused tab. The focused tab provides it while its panel is editable. */
+export const CLOSE_TAB_COMMAND = "panel_close_tab";
+
+/** Starts a rename of the focused tab. The tab provides it when it can be renamed. */
+export const RENAME_TAB_COMMAND = "panel_rename_tab";
+
+/** Focuses the focused tab over its panel, or ends the focus. The tab provides it. */
+export const OVERLAY_COMMAND = "panel_toggle_overlay";
+
+const CloseTabCommand = Command.create({
+  key: CLOSE_TAB_COMMAND,
+  name: "Close tab",
+  icon: <Icon.Close />,
+  keys: ["Mod+W"],
+});
+
+const RenameTabCommand = Command.create({
+  key: RENAME_TAB_COMMAND,
+  name: "Rename tab",
+  icon: <Icon.Rename />,
+  keys: ["Mod+E"],
+});
+
+const OverlayCommand = Command.create({
+  key: OVERLAY_COMMAND,
+  name: "Toggle tab focus",
+  icon: <Icon.Focus />,
+  keys: ["Mod+L"],
+});
+
+export const COMMANDS = [
+  OpenWindowCommand,
+  ChangeIconCommand,
+  CloseTabCommand,
+  RenameTabCommand,
+  OverlayCommand,
+];

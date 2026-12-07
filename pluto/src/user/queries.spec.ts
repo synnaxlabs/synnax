@@ -7,19 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type access } from "@synnaxlabs/client";
+import { type access, user } from "@synnaxlabs/client";
 import {
   createEmptyRole,
   createTestClient,
+  createTestUser,
   TEST_CREDENTIALS,
 } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { type FC, type PropsWithChildren } from "react";
+import type { FC, PropsWithChildren } from "react";
 import { afterEach, assert, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { renderHookSuspended } from "@/testutil/render";
-import { createAsyncSynnaxWrapper, createSynnaxWrapper } from "@/testutil/Synnax";
+import {
+  createAsyncSynnaxWrapper,
+  createSynnaxWrapper,
+  renderHookSuspended,
+} from "@/testutil";
 import { User } from "@/user";
 
 const path = User.formPath;
@@ -46,9 +50,7 @@ describe("User queries", () => {
   describe("useDelete", () => {
     it("should delete a single user", async () => {
       const testUser = await client.users.create({
-        username: `test-user-${Date.now()}`,
         name: "Test User",
-        password: "password123",
         role: role.key,
       });
 
@@ -67,15 +69,11 @@ describe("User queries", () => {
 
     it("should delete multiple users", async () => {
       const user1 = await client.users.create({
-        username: `user1-${Date.now()}`,
         name: "User One",
-        password: "password123",
         role: role.key,
       });
       const user2 = await client.users.create({
-        username: `user2-${Date.now()}`,
         name: "User Two",
-        password: "password123",
         role: role.key,
       });
 
@@ -94,12 +92,42 @@ describe("User queries", () => {
     });
   });
 
+  describe("useSetRole", () => {
+    it("should change a user's role", async () => {
+      const to = await createEmptyRole(client);
+      const testUser = await client.users.create({
+        name: "Test User",
+        role: role.key,
+      });
+      const { result } = renderHook(() => User.useSetRole(), { wrapper });
+      await act(async () => {
+        await result.current.updateAsync({ key: testUser.key, role: to.key });
+      });
+      expect(result.current.variant).toEqual("success");
+      expect((await client.users.retrieve(testUser.key)).role).toEqual(to.key);
+    });
+
+    it("should report an error when the Core refuses the change", async () => {
+      const [p] = await client.auth.passwords.retrieve({
+        usernames: [TEST_CREDENTIALS.username],
+      });
+      const root = await client.users.retrieve(p.subject.key);
+      const { result } = renderHook(() => User.useSetRole(), { wrapper });
+      await act(async () => {
+        await result.current.updateAsync({ key: root.key, role: role.key });
+      });
+      expect(result.current.variant).toEqual("error");
+      expect(result.current.status.description).toEqual(
+        `cannot change the role of root user ${root.name}`,
+      );
+      expect((await client.users.retrieve(root.key)).role).not.toEqual(role.key);
+    });
+  });
+
   describe("useRename", () => {
     it("should change a user's name", async () => {
       const testUser = await client.users.create({
-        username: `original-${Date.now()}`,
         name: "Test User",
-        password: "password123",
         role: role.key,
       });
 
@@ -119,9 +147,7 @@ describe("User queries", () => {
 
     it("should hold the new name in the cache once the rename resolves", async () => {
       const testUser = await client.users.create({
-        username: `original-${id.create()}`,
         name: "Test User",
-        password: "password123",
         role: role.key,
       });
       const { result } = renderHook(() => User.useRename(), { wrapper });
@@ -137,9 +163,7 @@ describe("User queries", () => {
   describe("use", () => {
     it("should retrieve a user by key", async () => {
       const testUser = await client.users.create({
-        username: `retrieve-test-${Date.now()}`,
         name: "Retrieve Test",
-        password: "password123",
         role: role.key,
       });
 
@@ -169,20 +193,15 @@ describe("User queries", () => {
 
       expect(result.current).not.toBeNull();
       const { username } = TEST_CREDENTIALS;
-      const signedIn = await client.users.retrieve({ username });
-      expect(result.current?.key).toEqual(signedIn.key);
+      const [p] = await client.auth.passwords.retrieve({ usernames: [username] });
+      expect(result.current?.key).toEqual(p.subject.key);
     });
 
     it("should update the current user on a rename from another client", async () => {
-      const username = id.create();
       const roles = await client.access.roles.retrieve({});
       const viewer = roles.find((r) => r.name === "Viewer");
       assert(viewer != null);
-      const u = await client.users.create({
-        username,
-        password: "test",
-        role: viewer.key,
-      });
+      const { user: u, username } = await createTestUser(client, { role: viewer.key });
       const userClient = createTestClient({ username, password: "test" });
       const { result } = renderHook(() => User.useResult({}), {
         wrapper: createSynnaxWrapper({ client: userClient }),
@@ -196,9 +215,7 @@ describe("User queries", () => {
 
     it("should cache retrieved users", async () => {
       const testUser = await client.users.create({
-        username: `cached-user-${Date.now()}`,
         name: "Cached User",
-        password: "password123",
         role: role.key,
       });
 
@@ -227,7 +244,6 @@ describe("User queries", () => {
         await waitFor(() => expect(result.current.variant).toBe("success"));
 
         const formData = result.current.form.value();
-        expect(formData.key).toBeUndefined();
         expect(formData.username).toBe("");
         expect(formData.name).toBe("");
         expect(formData.password).toBe("");
@@ -253,10 +269,54 @@ describe("User queries", () => {
         });
 
         await waitFor(async () => {
-          const created = await client.users.retrieve({ username });
+          const [p] = await client.auth.passwords.retrieve({ usernames: [username] });
+          const created = await client.users.retrieve(p.subject.key);
           expect(created.name).toEqual("Form Test");
           expect(created.role).toEqual(role.key);
         });
+      });
+
+      it("should remove the new user when its username is taken", async () => {
+        const { username } = await createTestUser(client, { role: role.key });
+        const { result } = renderHook(() => User.useForm({ query: null }), {
+          wrapper,
+        });
+        await waitFor(() => expect(result.current.variant).toBe("success"));
+        const name = `taken-${id.create()}`;
+        act(() => {
+          result.current.form.set(path.username, username);
+          result.current.form.set(path.name, name);
+          result.current.form.set(path.password, "password123");
+          result.current.form.set(path.role, role.key);
+        });
+        await act(async () => {
+          result.current.save();
+        });
+        await waitFor(() => expect(result.current.variant).toBe("error"));
+        const users = await client.users.retrieve({});
+        expect(users.filter((u) => u.name === name)).toHaveLength(0);
+      });
+
+      it("should create a user with no password", async () => {
+        const { result } = renderHook(() => User.useForm({ query: null }), {
+          wrapper,
+        });
+        await waitFor(() => expect(result.current.variant).toBe("success"));
+        act(() => {
+          result.current.form.set(path.name, "No Password");
+          result.current.form.set(path.role, role.key);
+        });
+        await act(async () => {
+          result.current.save();
+        });
+        await waitFor(() => expect(result.current.form.value().key).toBeDefined());
+        const key = result.current.form.value().key;
+        if (key == null) throw new Error("no user key");
+        const subject = user.resourceID(key);
+        expect((await client.users.retrieve(key)).name).toBe("No Password");
+        expect(await client.auth.passwords.retrieve({ subjects: [subject] })).toEqual(
+          [],
+        );
       });
 
       it("should validate required fields", async () => {
@@ -270,54 +330,45 @@ describe("User queries", () => {
           result.current.save();
         });
 
-        const usernameField = result.current.form.get(path.username);
-        const passwordField = result.current.form.get(path.password);
-        const nameField = result.current.form.get(path.name);
-
-        const roleField = result.current.form.get(path.role);
-
-        expect(usernameField.status.variant).toBe("error");
-        expect(passwordField.status.variant).toBe("error");
-        expect(nameField.status.variant).toBe("error");
-        expect(roleField.status.variant).toBe("error");
-      });
-    });
-
-    describe("validation", () => {
-      it("should validate username field", async () => {
-        const { result } = renderHook(() => User.useForm({ query: null }), {
-          wrapper,
-        });
-
-        await waitFor(() => expect(result.current.variant).toBe("success"));
-
-        act(() => {
-          result.current.form.set(path.username, "");
-        });
-
-        const isValid = result.current.form.validate(path.username);
-        expect(isValid).toBe(false);
-
-        const usernameField = result.current.form.get(path.username);
-        expect(usernameField.status.variant).toBe("error");
-        expect(usernameField.status.message).toContain("username is required");
-      });
-
-      it("should validate all required fields", async () => {
-        const { result } = renderHook(() => User.useForm({ query: null }), {
-          wrapper,
-        });
-
-        await waitFor(() => expect(result.current.variant).toBe("success"));
-
-        const isValid = result.current.form.validate();
-        expect(isValid).toBe(false);
-
-        expect(result.current.form.get(path.username).status.variant).toBe("error");
-        expect(result.current.form.get(path.password).status.variant).toBe("error");
         expect(result.current.form.get(path.name).status.variant).toBe("error");
         expect(result.current.form.get(path.role).status.variant).toBe("error");
+        expect(result.current.form.get(path.username).status.variant).toBe("success");
+        expect(result.current.form.get(path.password).status.variant).toBe("success");
       });
     });
+  });
+});
+
+describe("User.formSchema", () => {
+  const VALUES = {
+    username: "",
+    password: "",
+    name: "Ada",
+    role: "6c4f5e8a-2b3d-4f1a-9c7e-1d2e3f4a5b6c",
+  };
+
+  const errorPaths = (values: Partial<typeof VALUES>) =>
+    User.formSchema
+      .safeParse({ ...VALUES, ...values })
+      .error?.issues.map(({ path }) => path.join("."));
+
+  it("should accept a name and a role alone", () => {
+    expect(errorPaths({})).toBeUndefined();
+  });
+
+  it("should accept a username with a password", () => {
+    expect(errorPaths({ username: "ada", password: "seldon" })).toBeUndefined();
+  });
+
+  it("should require a password with a username", () => {
+    expect(errorPaths({ username: "ada" })).toEqual(["password"]);
+  });
+
+  it("should require a username with a password", () => {
+    expect(errorPaths({ password: "seldon" })).toEqual(["username"]);
+  });
+
+  it("should report the name and the pair together", () => {
+    expect(errorPaths({ name: "", username: "ada" })).toEqual(["name", "password"]);
   });
 });

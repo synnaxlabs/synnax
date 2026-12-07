@@ -9,8 +9,9 @@
 
 import "schemas/synnax/versions/channel/v0"
 import "schemas/synnax/versions/device/v1"
-import "schemas/synnax/versions/http/v3"
+import "schemas/synnax/versions/http/v4"
 import "schemas/synnax/versions/task/v2"
+import "schemas/x/versions/payload/v0"
 import "schemas/x/versions/telem/v0"
 
 StartOffset enum {
@@ -43,6 +44,7 @@ RecordKey enum {
 
 ScanConfig struct extends task.ScanConfig {
     @doc value  "configures a Kafka scan task."
+    @go entry   "kafka_scan_config"
     @go imex    body
     @go marshal
     @go migrate
@@ -62,19 +64,19 @@ ReadField struct {
     channel     channel.Key = 0 {
         @doc value "is the Synnax channel the extracted value is written to."
     }
-    pointer     string = "" {
+    pointer     payload.Pointer = "" {
         @doc value "is the JSON Pointer to the value within the record value."
     }
     data_type   telem.DataType = "float64" {
         @doc value "is the data type of the extracted value."
     }
-    time_format http.TimeFormat? {
+    time_format payload.TimeFormat? {
         @doc value """
             is the encoding of the JSON value when the target channel holds timestamps.
             Required for timestamp channels.
         """
     }
-    enum_values http.EnumEntry[] {
+    enum_values payload.EnumEntry[] {
         @doc value """
             maps string labels in the record to numeric or boolean channel values.
         """
@@ -133,6 +135,7 @@ ReadConfig struct extends task.PersistConfig {
         configures a Kafka read task, which consumes a topic and writes record fields
         into channels.
     """
+    @go entry   "kafka_read_config"
     @go imex    body
     @go marshal
     @go migrate
@@ -149,16 +152,16 @@ WriteChannel struct {
     channel     channel.Key = 0 {
         @doc value "is the Synnax channel whose samples are produced."
     }
-    json_type   http.JSONType = number {
+    json_type   payload.JSONType = number {
         @doc value "is the JSON type the sample value is serialized as."
     }
-    time_format http.TimeFormat? {
+    time_format payload.TimeFormat? {
         @doc value """
             is the output encoding when the channel holds timestamps. Required for
             timestamp channels.
         """
     }
-    enum_values http.EnumEntry[] {
+    enum_values payload.EnumEntry[] {
         @doc value """
             maps numeric or boolean channel values to string labels. Only valid when
             json_type is 'string'.
@@ -170,24 +173,24 @@ WriteChannel struct {
 }
 
 Record struct {
-    value_pointer     string = "/value" {
+    value_pointer     payload.Pointer = "/value" {
         @doc value "is the JSON Pointer where the sample value is placed."
     }
-    channel_pointer   string?           {
+    channel_pointer   payload.Pointer?   {
         @doc value """
             is the JSON Pointer where the channel name is placed. Absent omits the name.
         """
     }
-    timestamp_pointer string?           {
+    timestamp_pointer payload.Pointer?   {
         @doc value """
             is the JSON Pointer where the sample timestamp is placed. Absent omits the
             timestamp.
         """
     }
-    time_format       http.TimeFormat = unix_ns {
+    time_format       payload.TimeFormat = unix_ns {
         @doc value "is the encoding of the sample timestamp."
     }
-    fields            http.WriteField[] {
+    fields            http.WriteField[]  {
         @doc value "contains additional static or generated record fields."
     }
 
@@ -216,6 +219,7 @@ WriteConfig struct extends task.StartConfig {
         configures a Kafka write task, which produces one record per sample of each
         channel to a topic.
     """
+    @go entry   "kafka_write_config"
     @go imex    body
     @go marshal
     @go migrate

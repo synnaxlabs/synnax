@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <chrono>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -18,6 +19,7 @@
 #include "open62541/types.h"
 
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 #include "driver/opcua/connection/connection.h"
@@ -37,7 +39,7 @@ std::string to_string(const Path &path);
 
 /// @brief the server gives no definition of a data type, so the Driver cannot read its
 /// values as structures.
-const x::errors::Error UNDEFINED = x::errors::VALIDATION.sub("undefined");
+inline const x::errors::Error UNDEFINED = x::errors::VALIDATION.sub("undefined");
 
 /// @brief a member of a structure type.
 struct Member {
@@ -108,10 +110,12 @@ public:
     /// with the types their members use. A type that does not build keeps the reason,
     /// which field returns.
     /// @returns the error of a request, such as errors::UNREACHABLE when the connection
-    /// is lost.
+    /// is lost, or errors::DEADLINE_EXCEEDED once deadline passes.
     static std::pair<Types, x::errors::Error> read(
         const connection::Pool::Connection &conn,
-        const std::vector<UA_NodeId> &data_types
+        const std::vector<UA_NodeId> &data_types,
+        std::chrono::steady_clock::time_point deadline =
+            std::chrono::steady_clock::time_point::max()
     );
 
     /// @returns the type with the data type ID, or nullptr if neither the client nor

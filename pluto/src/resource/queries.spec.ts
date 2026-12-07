@@ -9,24 +9,26 @@
 
 import { group, label, resource } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { uuid } from "@synnaxlabs/x";
+import { id, uuid } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import { Resource } from "@/resource";
-import { renderHookSuspended } from "@/testutil";
-import { createSynnaxWrapper } from "@/testutil/Synnax";
+import { createSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const client = createTestClient();
 const wrapper = createSynnaxWrapper({ client });
 
-const randomToken = (): string => `res${Math.random().toString(36).slice(2)}`;
+const randomToken = (): string => `res${id.create()}`;
 
 const createGroup = async (name: string): Promise<resource.ID> =>
   group.resourceID((await client.groups.create({ scope: "channel", name })).key);
 
 const createLabel = async (name: string): Promise<resource.ID> =>
-  label.resourceID((await client.labels.create({ name, color: "#E87E04" })).key);
+  label.resourceID(
+    (await client.labels.create({ name, color: { type: "fixed", value: "#E87E04" } }))
+      .key,
+  );
 
 describe("Resource Queries", () => {
   describe("useList", () => {
@@ -80,14 +82,14 @@ describe("Resource Queries", () => {
     });
 
     it("should add a resource created while the list is mounted", async () => {
-      // The Core holds groups from other specs, so the list takes the most it can.
+      const token = randomToken();
       const { result } = renderHook(
-        () => Resource.useList({ query: { types: ["group"] }, pageSize: 1000 }),
+        () => Resource.useList({ query: { types: ["group"] }, searchDebounce: 0 }),
         { wrapper },
       );
-      act(() => result.current.more());
+      act(() => result.current.search(token));
       await waitFor(() => expect(result.current.answered).toBe(true));
-      const g = await createGroup(randomToken());
+      const g = await createGroup(token);
       await waitFor(() =>
         expect(result.current.data).toContain(resource.idToString(g)),
       );
@@ -100,8 +102,9 @@ describe("Resource Queries", () => {
       const callback = vi.fn();
       const release = result.current.subscribe(callback, key);
       await waitFor(() => expect(result.current.getItem(key)?.name).toEqual(g.name));
-      await client.groups.rename(g.key, "renamed");
-      await waitFor(() => expect(result.current.getItem(key)?.name).toEqual("renamed"));
+      const renamed = `renamed_${id.create()}`;
+      await client.groups.rename(g.key, renamed);
+      await waitFor(() => expect(result.current.getItem(key)?.name).toEqual(renamed));
       expect(callback).toHaveBeenCalled();
       release();
     });

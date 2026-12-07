@@ -1,1 +1,1 @@
-C++ development rules for this module: @../../docs/claude/toolchains/cpp.md
+C++ development rules for this module: @../../docs/agents/toolchains/cpp.md

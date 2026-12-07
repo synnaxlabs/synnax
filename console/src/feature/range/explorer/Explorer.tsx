@@ -9,179 +9,262 @@
 
 import "@/feature/range/explorer/Explorer.css";
 
-import { ranger, type view } from "@synnaxlabs/client";
+import { ranger, view } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
-import { Component } from "@synnaxlabs/lyra/component";
-import { useNow } from "@synnaxlabs/lyra/hooks";
+import { useDebouncedCallback, useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
+import { Select } from "@synnaxlabs/lyra/select";
+import { Status } from "@synnaxlabs/lyra/status";
 import { Store } from "@synnaxlabs/lyra/store";
+import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Flux, Ranger } from "@synnaxlabs/pluto";
-import { location, TimeRange, TimeStamp, unique } from "@synnaxlabs/x";
-import { useState } from "react";
+import { binary, location, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { type ReactElement, useState } from "react";
 
-import { ContextMenu } from "@/feature/range/list/ContextMenu";
-import { Item, type ItemProps } from "@/feature/range/list/Item";
+import { TAB_TYPE } from "@/feature/range/explorer/external";
+import { Filter } from "@/feature/range/explorer/filter";
+import { MATCH_LIMIT, useSearchTree } from "@/feature/range/explorer/searchTree";
+import { Time } from "@/feature/range/explorer/time";
+import { Tree } from "@/feature/range/tree";
 import { CSS } from "@/platform/css";
-import { Label } from "@/platform/label";
-import { type Panel } from "@/platform/panel";
+import { Empty } from "@/platform/empty";
+import type { Panel } from "@/platform/panel";
 import { Range } from "@/platform/range";
 import { View } from "@/platform/view";
 
-const item = Component.renderProp((props: ItemProps) => (
-  <Item {...props} role="listitem" />
-));
-const contextMenu = Component.renderProp(ContextMenu);
-
-export const Explorer: Panel.Content = () => (
-  <View.Frame resourceType="range" icon="Range">
-    <Internal />
-  </View.Frame>
-);
-
-const ORDERS: Record<Ranger.Stage, ranger.Order> = {
-  to_do: { field: "time_range_start", descending: false },
-  in_progress: { field: "time_range_start", descending: true },
-  completed: { field: "time_range_start", descending: true },
-};
-
-const PAGE_SIZE = 50;
-const INITIAL_SIZES = Ranger.STAGES.map(() => PAGE_SIZE);
-
-interface Listing {
-  /** The time the stages list their ranges at. */
-  at: TimeStamp;
-  /** How many ranges each stage reads at first. */
-  sizes: number[];
+interface SortSelectProps {
+  value: view.RangeSort;
+  onChange: (value: view.RangeSort) => void;
+  preview: boolean;
 }
 
-const useStage = (where: view.View["where"], stage: Ranger.Stage, listing: Listing) => {
-  const staged = Ranger.stageWhere(stage, listing.at);
-  const list = Flux.useList((client) => client.ranges, {
-    name: "ranges",
-    query: {
-      where: where == null ? staged : { and: [where as ranger.Where, staged] },
-      order: ORDERS[stage],
-    },
-    pageSize: PAGE_SIZE,
-    initialSize: listing.sizes[Ranger.STAGES.indexOf(stage)],
-  });
-  // The explorer reads the ranges in render, so it subscribes to them.
-  const ranges = Store.useItems({
-    keys: list.data,
-    subscribe: list.subscribe,
-    getItem: list.getItem,
-  });
-  return { ...list, ranges };
+interface SortInfo {
+  name: string;
+  icon: Icon.ReactElement;
+}
+
+const SORTS: Record<view.RangeSort, SortInfo> = {
+  newest: { name: "Newest first", icon: <Icon.Arrow.Down /> },
+  oldest: { name: "Oldest first", icon: <Icon.Arrow.Up /> },
+  name: { name: "Name", icon: <Icon.Text /> },
 };
 
-type Stage = ReturnType<typeof useStage>;
+const SORT_NAME_CLASS = CSS.BE("range-explorer", "sort-name");
 
-// The instant a range leaves the stage it lists under.
-const leaves = (stage: Ranger.Stage, range: ranger.Range): TimeStamp | null => {
-  const { start, end } = new TimeRange(range.timeRange).makeValid();
-  if (stage === "to_do") return start;
-  if (stage === "in_progress") return end;
-  return null;
-};
+const SortSelect = ({ value, onChange, preview }: SortSelectProps): ReactElement => (
+  <Select.Simple<view.RangeSort>
+    resourceName="order"
+    searchHidden
+    value={value}
+    onChange={onChange}
+    preview={preview}
+    className={CSS.BE("range-explorer", "sort")}
+    triggerProps={{
+      variant: "text",
+      size: "medium",
+      hideCaret: true,
+      textColor: 9,
+      className: CSS.BE("range-explorer", "sort-trigger"),
+      tooltip: SORTS[value].name,
+      tooltipLocation: "bottom",
+      hideTooltip: View.textShown(SORT_NAME_CLASS),
+    }}
+  >
+    {view.RANGE_SORTS.map((sort) => (
+      <Select.Item<view.RangeSort>
+        key={sort}
+        itemKey={sort}
+        // A narrow toolbar hides the name in the trigger, and the menu keeps it.
+        label={
+          <>
+            {SORTS[sort].icon}
+            <span className={SORT_NAME_CLASS}>{SORTS[sort].name}</span>
+          </>
+        }
+      >
+        {SORTS[sort].icon}
+        {SORTS[sort].name}
+      </Select.Item>
+    ))}
+  </Select.Simple>
+);
 
-const nextCrossing = (stages: Stage[], now: TimeStamp): TimeStamp | null => {
-  let next: TimeStamp | null = null;
-  stages.forEach(({ ranges }, i) =>
-    ranges.forEach((range) => {
-      const instant = leaves(Ranger.STAGES[i], range);
-      if (instant?.after(now) === true && (next == null || instant.before(next)))
-        next = instant;
-    }),
-  );
-  return next;
-};
-
-const Internal = () => {
-  const [where, setWhere] = useState(View.useContext().getInitialView().where);
-  const [listing, setListing] = useState<Listing>(() => ({
-    at: TimeStamp.now(),
-    sizes: INITIAL_SIZES,
-  }));
-  // A new filter or search reads its first page at the usual size.
-  const resetSizes = () => setListing((prev) => ({ ...prev, sizes: INITIAL_SIZES }));
-  const toDo = useStage(where, "to_do", listing);
-  const inProgress = useStage(where, "in_progress", listing);
-  const completed = useStage(where, "completed", listing);
-  const stages = [toDo, inProgress, completed];
-  const now = useNow((at) => nextCrossing(stages, at));
-  // A range that left its stage, such as one created to start at once, lists again
-  // under the new time. Each stage reads as many ranges as it holds, so the list keeps
-  // its place.
-  const crossed = stages.some(({ ranges }, i) =>
-    ranges.some(
-      ({ timeRange }) =>
-        Ranger.getStage(timeRange, listing.at) === Ranger.STAGES[i] &&
-        Ranger.getStage(timeRange, now) !== Ranger.STAGES[i],
-    ),
-  );
-  if (crossed)
-    setListing({
-      at: now,
-      sizes: stages.map(({ data }) => Math.max(PAGE_SIZE, data.length)),
-    });
-  // A stage shows once every stage before it is complete, so pages arrive in order.
-  const incomplete = stages.findIndex((s) => !s.complete);
-  const shown = incomplete === -1 ? stages : stages.slice(0, incomplete + 1);
-  const handleMore = () => {
-    stages.forEach((s) => {
-      if (!s.answered) s.more();
-    });
-    const first = stages[incomplete];
-    if (first?.answered) first.more();
-  };
-  const handleSearch = (term: string) => {
-    resetSizes();
-    stages.forEach((s) => s.search(term));
-  };
-  const handleWhereChange = (next: view.View["where"]) => {
-    resetSizes();
-    setWhere(next);
-  };
+const NoRanges = (): ReactElement => {
   const openCreate = Range.useCreateModal();
-  const handleCreate = () => openCreate();
-  const hasCreatePermission = Access.useCreateGranted(ranger.TYPE_RESOURCE_ID);
+  const canCreate = Access.useCreateGranted(ranger.TYPE_RESOURCE_ID);
+  return (
+    <Empty.Action
+      message="No ranges match"
+      action={canCreate ? "Create range" : undefined}
+      onClick={() => void openCreate()}
+    />
+  );
+};
+
+const NO_RANGES = <NoRanges />;
+
+const LAYOUTS: view.RangeLayout[] = ["tree", "list", "timeline"];
+
+const SEARCH_DEBOUNCE = TimeSpan.milliseconds(100);
+
+const NO_MORE = (): void => {};
+
+const NO_KEYS: ranger.Key[] = [];
+
+/** @returns whether a tree shows only the first matches, so that it holds still. */
+const isCapped = (
+  term: string,
+  where: ranger.Where | undefined,
+  flat: boolean,
+): boolean => (term !== "" || where != null) && !flat;
+
+const Internal = (): ReactElement => {
+  const { editable } = View.useContext();
+  const { term: searchTerm } = View.useSearch();
+  const initial = View.useInitialView("range");
+  const [where, setWhere] = useState(initial.where);
+  // The Core reads stages and recent spans at the time of a read, so the list reads at
+  // a held instant and reads again when a range it holds could cross the filter.
+  const [at, setAt] = useState(() => TimeStamp.now());
+  const pinned = where == null ? undefined : Time.pin(where, at);
+  // The term that the list reads. The query follows it, so the list never reads a
+  // search page without the term, or the term without a search page.
+  const [term, setTerm] = useState("");
+  const [sort, setSort] = View.useField("range", "sort");
+  const [layout, setLayout] = View.useField("range", "layout");
+  const flat = layout === "list";
+  const searching = isCapped(term, where, flat);
+  const scoped: ranger.Where | undefined =
+    flat || searching
+      ? pinned
+      : pinned == null
+        ? { nested: false }
+        : { and: [pinned, { nested: false }] };
+  const root = Flux.useList((client) => client.ranges, {
+    name: "ranges",
+    query: { where: scoped, order: Tree.ORDERS[sort] },
+    initialSize: searching ? MATCH_LIMIT + 1 : undefined,
+    eager: searching,
+    searchDebounce: 0,
+  });
+  const held = Store.useItems({
+    keys: root.data,
+    subscribe: root.subscribe,
+    getItem: root.getItem,
+  });
+  const upcoming = Ranger.useNextRanges(where, at);
+  const crossing = Ranger.nextCrossing(where, [...held, ...upcoming], at);
+  const now = useNow(() => crossing);
+  if (crossing != null && !now.before(crossing)) setAt(now);
+  const handleSearch = useDebouncedCallback(
+    (next: string) => {
+      setTerm(next);
+      root.search(next);
+    },
+    SEARCH_DEBOUNCE,
+    [root.search],
+  );
+  // The list shows its last answer until a new search lands, so the tree follows the
+  // term that the shown ranges answer.
+  const capped = isCapped(root.searchTerm, where, flat);
+  const search = useSearchTree({
+    matches: capped ? root.getItem(root.data.slice(0, MATCH_LIMIT)) : null,
+    scope: `${root.searchTerm}\n${binary.JSON_CODEC.encodeString(where ?? null)}`,
+    order: Tree.ORDERS[sort],
+    getItem: root.getItem,
+    subscribe: root.subscribe,
+  });
+  const [expanded, toggle] = Tree.useExpanded();
+  const tree = Tree.use(
+    capped
+      ? {
+          roots: search.roots,
+          expanded: search.expanded,
+          fixed: search.fixed,
+          order: Tree.ORDERS[sort],
+        }
+      : {
+          roots: root.data,
+          expanded: flat ? NO_KEYS : expanded,
+          order: Tree.ORDERS[sort],
+        },
+  );
+  const openCreate = Range.useCreateModal();
+  const canCreate = Access.useCreateGranted(ranger.TYPE_RESOURCE_ID);
+  const answered = capped ? search.answered : root.answered;
+  let emptyContent: ReactElement | null = answered ? NO_RANGES : null;
+  if (capped && search.error != null)
+    emptyContent = (
+      <Status.Summary
+        className={CSS.BE("range-explorer", "message")}
+        variant="error"
+        message="Failed to search ranges"
+        description={search.error}
+      />
+    );
+  const footer = capped && root.data.length > MATCH_LIMIT && (
+    <Text.Text level="small" color={9} className={CSS.BE("range-explorer", "more")}>
+      Showing the first {MATCH_LIMIT} matches.{" "}
+      {root.searchTerm === ""
+        ? "Add a filter to narrow them."
+        : "Type more to narrow the search."}
+    </Text.Text>
+  );
   return (
     <View.Form
-      // A stage shows its last ranges until its new ones land, so a range that crossed
-      // can show in two stages for a moment.
-      data={unique.unique(shown.flatMap((s) => s.data))}
-      getItem={toDo.getItem}
-      subscribe={toDo.subscribe}
-      answered={stages.every((s) => s.answered)}
-      more={handleMore}
+      type="range"
+      data={tree.nodes.map((n) => n.key)}
+      getItem={root.getItem}
+      subscribe={root.subscribe}
+      answered={answered}
+      // A search in a tree reads its first page only.
+      more={searching ? NO_MORE : root.more}
       search={handleSearch}
-      onWhereChange={handleWhereChange}
+      onWhereChange={(next: ranger.Where | undefined) => {
+        setWhere(next);
+        setAt(TimeStamp.now());
+      }}
+      itemHeight={Tree.itemHeight(layout)}
     >
-      <View.Toolbar>
-        <View.FilterMenu>
-          <Label.Filter.MenuItem />
-        </View.FilterMenu>
-        <View.Search />
-        <Label.Filter.Chips />
-        {hasCreatePermission && (
+      <View.Toolbar properties={Filter.PROPERTIES}>
+        {searchTerm === "" && (
+          <SortSelect value={sort} onChange={setSort} preview={!editable} />
+        )}
+        <Tree.LayoutSelect
+          value={layout}
+          onChange={setLayout}
+          layouts={LAYOUTS}
+          size="medium"
+          preview={!editable}
+        />
+        {canCreate && (
           <Button.Button
-            onClick={handleCreate}
-            tooltipLocation={location.BOTTOM_LEFT}
+            variant="outlined"
+            size="medium"
             tooltip="Create range"
-            variant="filled"
+            tooltipLocation={location.BOTTOM_LEFT}
+            onClick={() => void openCreate()}
           >
             <Icon.Add />
           </Button.Button>
         )}
       </View.Toolbar>
-      <View.Items
-        className={CSS.BE("range", "explorer-list")}
-        role="list"
-        aria-label="Ranges"
-        contextMenu={contextMenu}
-      >
-        {item}
-      </View.Items>
+      <Tree.Layout
+        layout={layout}
+        nodes={tree.nodes}
+        expanded={capped ? search.expanded : expanded}
+        onExpand={capped ? search.onExpand : toggle}
+        more={tree.more}
+        emptyContent={emptyContent}
+        highlight={root.searchTerm === "" ? undefined : root.searchTerm}
+        footer={footer}
+      />
     </View.Form>
   );
 };
+
+export const Explorer: Panel.Content = () => (
+  <View.Frame resourceType="range" icon="Range" tabType={TAB_TYPE}>
+    <Internal />
+  </View.Frame>
+);

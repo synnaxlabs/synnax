@@ -22,10 +22,12 @@ import (
 	"github.com/synnaxlabs/arc/compiler/expression"
 	"github.com/synnaxlabs/arc/compiler/resolve"
 	. "github.com/synnaxlabs/arc/compiler/testutil"
+	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -99,7 +101,9 @@ func compileWithCtxAndHint(
 	)
 	if hint.Kind == types.KindSeries {
 		if lit := parser.GetLiteral(expr); lit != nil {
-			ctx.TypeMap[lit] = hint
+			if series := lit.SeriesLiteral(); series != nil {
+				ctx.TypeMap[series] = hint
+			}
 		}
 	}
 	exprType := MustSucceedWithOffset[types.Type](
@@ -149,8 +153,13 @@ func compileWithAnalyzer(
 		}
 	}
 	resolver := resolve.NewResolver()
-	for i, t := range []types.Type{types.I64(), types.U64()} {
-		resolver.RegisterLocal(resolve.IndexFromName(t), uint32(i))
+	for i, name := range []string{
+		resolve.IndexFromName(types.I64()),
+		resolve.IndexFromName(types.U64()),
+		resolve.AbsName(types.I32()),
+		resolve.AbsName(types.I64()),
+	} {
+		resolver.RegisterLocal(name, uint32(i))
 	}
 	compilerCtx := ccontext.NewRoot(
 		bCtx,
@@ -192,7 +201,7 @@ func expectSeriesExpression(
 	Expect(bytecode).To(MatchOpcodes(expectedOpcodes...))
 }
 
-// seriesSymbol creates a symbol for a series variable
+// seriesSymbol creates a symbol for a series variable.
 func seriesSymbol(name string, elemType types.Type, id int) symbol.Symbol {
 	return symbol.Symbol{
 		Name: name,
@@ -208,6 +217,18 @@ func scalarSymbol(name string, t types.Type, id int) symbol.Symbol {
 		Kind: symbol.KindVariable,
 		Type: t,
 		ID:   id,
+	}
+}
+
+// funcSymbol creates a symbol for a function with one default output of type out.
+func funcSymbol(name string, out types.Type, inputs ...types.Param) symbol.Symbol {
+	return symbol.Symbol{
+		Name: name,
+		Kind: symbol.KindFunction,
+		Type: types.Function(types.FunctionProperties{
+			Inputs:  inputs,
+			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: out}},
+		}),
 	}
 }
 
@@ -259,7 +280,9 @@ func expectSeriesLiteralWithHint(
 
 	if hint.IsValid() && hint.Kind == types.KindSeries {
 		if lit := parser.GetLiteral(parsedExpr); lit != nil {
-			analyzerCtx.TypeMap[lit] = hint
+			if series := lit.SeriesLiteral(); series != nil {
+				analyzerCtx.TypeMap[series] = hint
+			}
 		}
 	}
 
@@ -276,6 +299,7 @@ func expectSeriesLiteralWithHint(
 
 func TestExpression(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Compiler Expression Suite", SuiteConfig())
 }
 

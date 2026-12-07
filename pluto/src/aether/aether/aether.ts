@@ -9,7 +9,7 @@
 
 import { alamos } from "@synnaxlabs/alamos";
 import { NotFoundError, UnexpectedError, ValidationError } from "@synnaxlabs/client";
-import { deep, errors, type record, shallow, state, zod } from "@synnaxlabs/x";
+import { deep, errors, map, type record, shallow, state, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { delta } from "@/aether/aether/delta";
@@ -73,7 +73,7 @@ export interface Component {
   _invokeMethod: (params: InvokeMethodParams) => void;
 }
 
-/** Required constructor arguments for every aether {@link Component}. */
+/** Required constructor arguments for every Aether {@link Component}. */
 export interface ComponentConstructorProps {
   /** Path from the root; its last element becomes the component's `key`. */
   path: readonly string[];
@@ -220,7 +220,7 @@ export abstract class Node implements Component {
   }: ComponentConstructorProps) {
     this.type = type;
     this.path = path;
-    this.label = `${type}(${path[path.length - 1]})`;
+    this.label = `${type}(${path.at(-1)})`;
     this.afterUpdateSpan = `${this.label}:afterUpdate`;
     this.updateStateSpan = `${this.label}:updateState`;
     this.deleteSpan = `${this.label}:delete`;
@@ -314,9 +314,7 @@ export abstract class Node implements Component {
     for (const [key, provider] of reads) {
       if (provider == null || this.ctxSubscriptions.get(key) === provider) continue;
       this.ctxSubscriptions.set(key, provider);
-      let subs = provider.ctxSubscribers.get(key);
-      if (subs == null) provider.ctxSubscribers.set(key, (subs = new Set()));
-      subs.add(this);
+      map.getOrInsert(provider.ctxSubscribers, key, () => new Set()).add(this);
     }
   }
 
@@ -339,9 +337,7 @@ export abstract class Node implements Component {
           if (sub._deleted || queued.has(sub)) continue;
           queued.add(sub);
           const depth = sub._depth;
-          let bucket = buckets.get(depth);
-          if (bucket == null) buckets.set(depth, (bucket = []));
-          bucket.push(sub);
+          map.getOrInsert(buckets, depth, () => []).push(sub);
           if (depth < minDepth) minDepth = depth;
           if (depth > maxDepth) maxDepth = depth;
         }
@@ -381,7 +377,7 @@ export abstract class Node implements Component {
   /** Removes this node from every provider's subscriber set and drops its own. For a
    * {@link Composite}, the child-first delete recursion has already torn down (and
    * unsubscribed) descendants before this runs. */
-  private unsubscribeAll(): void {
+  protected unsubscribeAll(): void {
     for (const [key, provider] of this.ctxSubscriptions)
       provider.ctxSubscribers.get(key)?.delete(this);
     this.ctxSubscriptions.clear();
@@ -425,7 +421,7 @@ export abstract class Node implements Component {
 }
 
 /**
- * Base class for childless aether components. The corresponding React component must
+ * Base class for childless Aether components. The corresponding React component must
  * not have descendants that use Aether — use {@link Composite} for those. Subclasses
  * define a Zod {@link schema} for their state and override {@link afterUpdate} / {@link
  * afterDelete} for lifecycle behavior. To expose invocable methods, set {@link methods}
@@ -435,14 +431,14 @@ export abstract class Node implements Component {
  * @example
  * ```typescript
  * const buttonMethodsZ = {
- *   onMouseDown: z.function(),
- *   onMouseUp: z.function().returns(z.number()),
+ *   onMouseDown: z.function({ input: z.tuple([]), output: z.void() }),
+ *   onMouseUp: z.function({ input: z.tuple([]), output: z.number() }),
  * };
  *
  * class Button extends Leaf<typeof stateZ, {}, typeof buttonMethodsZ>
  *   implements HandlersFromSchema<typeof buttonMethodsZ> {
- *   schema = stateZ;
- *   methods = buttonMethodsZ;
+ *   override schema = stateZ;
+ *   override methods = buttonMethodsZ;
  *   onMouseDown(): void { ... }
  *   onMouseUp(): number { return 42; }
  * }
@@ -502,7 +498,7 @@ export abstract class Leaf<
    * values when their updates cross in flight. */
   setState(next: state.SetArg<z.infer<StateSchema>>): void {
     const prev = this.state;
-    const nextState = state.executeSetter(next, prev);
+    const nextState = state.resolve(next, prev);
     this._prevState = shallow.copy(this._state);
     this._state = zod.parse(this._schema, nextState, { label: this.toString() });
     this.sender.send({
@@ -528,8 +524,8 @@ export abstract class Leaf<
     return this._internalState;
   }
 
-  /** State prior to the most recent update. Throws when accessed before the second
-   * update — first-update consumers should use {@link state} only. */
+  /** State prior to the most recent update. After the first update it equals
+   * {@link state}. Throws when accessed before any update. */
   get prevState(): z.infer<StateSchema> {
     if (this._prevState === undefined) throw new Error("prevState not defined");
     return this._prevState;
@@ -539,6 +535,7 @@ export abstract class Leaf<
    * {@link Composite} must not call this. */
   _updateState({ path, state }: UpdateStateParams): void {
     if (this.deleted) return;
+    const first = this._state == null;
     try {
       this.initializeMethods();
       const endSpan = this.instrumentation.T.debug(this.updateStateSpan);
@@ -555,6 +552,8 @@ export abstract class Leaf<
       this.runAfterUpdate();
       endSpan();
     } catch (e) {
+      // A component whose first update fails never joins the tree.
+      if (first) this.unsubscribeAll();
       throw newTreeError(e, `${this.toString()}.updateState`);
     }
   }
@@ -615,7 +614,7 @@ export abstract class Leaf<
 }
 
 /**
- * Base class for aether components that own children. Extends {@link Leaf} with a typed
+ * Base class for Aether components that own children. Extends {@link Leaf} with a typed
  * children registry, descendant context propagation, and routing for
  * updates/deletes/invokes addressed at descendants. */
 export abstract class Composite<
@@ -650,7 +649,7 @@ export abstract class Composite<
     ) as unknown as readonly T[];
   }
 
-  _updateState(params: UpdateStateParams): void {
+  override _updateState(params: UpdateStateParams): void {
     const { path, type, create } = params;
     if (this.deleted) return;
     const subPath = this.parsePath(path);
@@ -691,7 +690,7 @@ export abstract class Composite<
     this._children.clear();
   }
 
-  _delete(path: readonly string[]): void {
+  override _delete(path: readonly string[]): void {
     const subPath = this.parsePath(path);
     if (subPath.length === 0) {
       this.clearChildren();
@@ -766,7 +765,7 @@ export class Root extends Composite<typeof aetherRootState> {
   private readonly comms: WorkerComms;
   private readonly registry: ComponentRegistry;
 
-  schema = aetherRootState;
+  override schema = aetherRootState;
 
   constructor({
     worker = wrapWorkerScope(),
@@ -789,7 +788,7 @@ export class Root extends Composite<typeof aetherRootState> {
     this.registry = registry;
   }
 
-  /** Constructs a new aether tree and starts handling messages on `comms`. Any
+  /** Constructs a new Aether tree and starts handling messages on `comms`. Any
    * synchronous error thrown while processing a message is caught and surfaced on the
    * main thread as a {@link WorkerNotifyErrorRequest}. */
   static render(props: RootProps): Root {
@@ -887,6 +886,6 @@ export class Root extends Composite<typeof aetherRootState> {
   }
 }
 
-/** Convenience binding of {@link Root.render}: constructs an aether tree and binds it
+/** Convenience binding of {@link Root.render}: constructs an Aether tree and binds it
  * to the provided `comms`. */
 export const render = Root.render.bind(Root);

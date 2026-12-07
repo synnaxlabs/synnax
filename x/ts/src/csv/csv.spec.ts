@@ -46,6 +46,13 @@ describe("csv", () => {
         expect(csv.formatValue(" hello")).toBe('" hello"');
         expect(csv.formatValue("hello world")).toBe("hello world");
       });
+
+      it("should quote a string holding a lone carriage return", () => {
+        expect(csv.formatValue("a\rb")).toBe('"a\rb"');
+        expect(csv.parseBlock(csv.formatBlock([["a\rb", "c"]]))).toEqual([
+          ["a\rb", "c"],
+        ]);
+      });
     });
     describe("symbols", () => {
       it("should format symbols correctly", () => {
@@ -89,6 +96,13 @@ describe("csv", () => {
 
     it("should split a comma delimited block", () => {
       expect(csv.parseBlock("1,10\n2,20")).toEqual([
+        ["1", "10"],
+        ["2", "20"],
+      ]);
+    });
+
+    it("should split only on the delimiter it is given", () => {
+      expect(csv.parseBlock("1,\t10\n2,20", ",")).toEqual([
         ["1", "10"],
         ["2", "20"],
       ]);

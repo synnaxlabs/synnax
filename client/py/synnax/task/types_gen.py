@@ -11,19 +11,12 @@
 
 from __future__ import annotations
 
-from typing import (
-    Annotated,
-    Any,
-    Literal,
-    TypeAlias,
-    TypedDict,
-    override as _override,
-)
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator
 
-from synnax import device as device_, rack as rack_, ranger, status as status_
+from synnax import device as device_, rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter, telem
 from x.filter import shorthand
@@ -73,7 +66,7 @@ class Order(BaseModel):
     """Is a sort of tasks.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -143,9 +136,8 @@ class Where(BaseModel):
         type: Selects by type.
         rack: Selects by rack.
         internal: Selects by internal.
-        snapshot: Selects by snapshot.
-        ranges: Matches the tasks that are snapshots in any of the given ranges.
         arcs: Matches the tasks that run any of the Arcs with the given keys.
+        icds: Matches the tasks that use any of the ICDs with the given keys.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -158,11 +150,10 @@ class Where(BaseModel):
     type: filter.String | None = None
     rack: filter.Set[rack_.Key] | None = None
     internal: filter.Bool | None = None
-    snapshot: filter.Bool | None = None
-    ranges: list[ranger.Key] | None = None
     arcs: list[UUID] | None = None
+    icds: list[UUID] | None = None
 
-    @field_validator("ranges", "arcs", mode="before")
+    @field_validator("arcs", "icds", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -181,9 +172,8 @@ WhereInput = TypedDict(
         "type": filter.StringInput,
         "rack": filter.SetInput[rack_.Key],
         "internal": filter.BoolInput,
-        "snapshot": filter.BoolInput,
-        "ranges": ranger.Key | list[ranger.Key],
         "arcs": UUID | list[UUID],
+        "icds": UUID | list[UUID],
     },
     total=False,
 )
@@ -249,7 +239,7 @@ class ScanConfig(KeyedConfig):
         disabled: Is true when scanning is paused.
     """
 
-    rate: telem.Rate = telem.Rate(0.200000)
+    rate: telem.Rate = Field(default=telem.Rate(0.200000), gt=0, allow_inf_nan=False)
     disabled: bool = False
 
     @_override
@@ -263,7 +253,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the tasks to retrieve. An absent where selects all of them.
         search_term: Keeps the tasks that match the term, closest match first.
-        order: Sorts the tasks. An absent order sorts them by key.
+        order: Sorts the tasks. An absent order returns them in no set order.
         after: Starts the tasks strictly past this position in their order.
         limit: Is the most tasks to return.
         include_status: Includes the status of each record.
@@ -297,21 +287,17 @@ class Payload(BaseModel):
             ignored on writes from clients. Compare against a status's config_hash to
             detect drift.
         internal: Is true if this is an internal system task.
-        snapshot: Is true if this task is an immutable snapshot copy of another task.
         status: Is the current execution status of the task.
-        range: Is the range the task is a snapshot in, if any.
     """
 
     key: Key = Field(default_factory=uuid4)
     rack: rack_.Key = Field(default=rack_.Key(0), ge=0, le=4294967295)
-    name: str
+    name: str = Field(min_length=1)
     type: str
     config: dict[str, JsonValue] = Field(default_factory=dict)
     config_hash: str = ""
     internal: bool = False
-    snapshot: bool = False
     status: Status | None = None
-    range: ranger.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -337,9 +323,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         tasks: Are the tasks the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     tasks: list[Payload] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 class ReadConfig(PersistConfig):
@@ -350,8 +339,8 @@ class ReadConfig(PersistConfig):
         stream_rate: Is the rate at which samples are streamed to Synnax, in Hertz.
     """
 
-    sample_rate: telem.Rate = telem.Rate(10)
-    stream_rate: telem.Rate = telem.Rate(5)
+    sample_rate: telem.Rate = Field(default=telem.Rate(10), gt=0, allow_inf_nan=False)
+    stream_rate: telem.Rate = Field(default=telem.Rate(5), ge=0, allow_inf_nan=False)
 
     @_override
     def __hash__(self) -> int:

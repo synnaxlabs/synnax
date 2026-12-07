@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/analyzer/codes"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/runtime/node"
 	stlstrings "github.com/synnaxlabs/arc/stl/strings"
@@ -305,6 +306,7 @@ var _ = Describe("setNode.Next", func() {
 		func(ctx SpecContext) {
 			name := "next_new_" + uuid.New().String()
 			n, state := build(name, "All good", "success")
+			before := telem.Now()
 			n.Next(nodeCtx(ctx))
 
 			out := *state.Output(0)
@@ -325,7 +327,7 @@ var _ = Describe("setNode.Next", func() {
 			Expect(s.Name).To(Equal(name))
 			Expect(s.Variant).To(Equal(status.VariantSuccess))
 			Expect(s.Message).To(Equal("All good"))
-			Expect(s.Time).ToNot(BeZero())
+			Expect(s.Time).To(BeNumerically(">=", before))
 
 			outTime := *state.OutputTime(0)
 			Expect(outTime.Len()).To(Equal(int64(1)))
@@ -486,17 +488,10 @@ var _ = Describe("setNode.Next", func() {
 					Entries(&rows).
 					Exec(ctx, db),
 			).To(Succeed())
-			warning, info := 0, 0
-			for _, r := range rows {
-				switch r.Variant {
-				case status.VariantWarning:
-					warning++
-				case status.VariantInfo:
-					info++
-				}
-			}
-			Expect(warning).To(Equal(1))
-			Expect(info).To(Equal(1))
+			Expect(rows).To(ConsistOf(
+				HaveField("Variant", status.VariantWarning),
+				HaveField("Variant", status.VariantInfo),
+			))
 		},
 	)
 
@@ -557,6 +552,7 @@ var _ = Describe("Analyzer hooks", func() {
 		for _, e := range errs {
 			if regexp.MustCompile(regexp.QuoteMeta(badVariant) + `.*not a valid status variant`).
 				MatchString(e.Message) {
+				Expect(e.Code).To(Equal(codes.FuncArgValue.Code))
 				found = true
 				break
 			}
@@ -766,6 +762,7 @@ var _ = Describe("WASM host functions", func() {
 				).To(Succeed())
 				Expect(s.Name).To(Equal(name))
 				Expect(s.Variant).To(Equal(status.VariantInfo))
+				Expect(s.Message).To(Equal("from wasm"))
 			},
 		)
 

@@ -11,85 +11,87 @@ package json
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"strconv"
 	"time"
 	"unsafe"
 
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
+	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// TimeFormat is the encoding of a timestamp within a JSON document.
-type TimeFormat uint8
+// timeFormat is a payload.TimeFormat in the form that a conversion reads for each
+// sample.
+type timeFormat uint8
 
 const (
-	// ISO8601 is an RFC 3339 string such as "2026-01-02T03:04:05.678Z".
-	ISO8601 TimeFormat = iota
-	// UnixSecond is a count of seconds since the Unix epoch.
-	UnixSecond
-	// UnixMillisecond is a count of milliseconds since the Unix epoch.
-	UnixMillisecond
-	// UnixMicrosecond is a count of microseconds since the Unix epoch.
-	UnixMicrosecond
-	// UnixNanosecond is a count of nanoseconds since the Unix epoch.
-	UnixNanosecond
+	iso8601 timeFormat = iota
+	unixSecond
+	unixMillisecond
+	unixMicrosecond
+	unixNanosecond
 )
 
-var timeFormatNames = [...]string{
-	ISO8601:         "iso8601",
-	UnixSecond:      "unix_sec",
-	UnixMillisecond: "unix_ms",
-	UnixMicrosecond: "unix_us",
-	UnixNanosecond:  "unix_ns",
+var payloadTimeFormats = [...]payload.TimeFormat{
+	iso8601:         payload.TimeFormatISO8601,
+	unixSecond:      payload.TimeFormatUnixSec,
+	unixMillisecond: payload.TimeFormatUnixMs,
+	unixMicrosecond: payload.TimeFormatUnixUs,
+	unixNanosecond:  payload.TimeFormatUnixNs,
 }
 
-// ParseTimeFormat parses the config form of a TimeFormat: "iso8601", "unix_sec",
-// "unix_ms", "unix_us", or "unix_ns". It returns an error wrapping
-// validate.ErrValidation for any other text.
-func ParseTimeFormat(text string) (TimeFormat, error) {
-	for f, name := range timeFormatNames {
-		if text == name {
-			return TimeFormat(f), nil
+// timeFormatOf returns the timeFormat of f. It returns an error wrapping
+// validate.ErrValidation when f is not a payload.TimeFormat.
+func timeFormatOf(f payload.TimeFormat) (timeFormat, error) {
+	for t, p := range payloadTimeFormats {
+		if f == p {
+			return timeFormat(t), nil
 		}
 	}
-	return ISO8601, errors.Wrapf(
+	return iso8601, errors.Wrapf(
 		validate.ErrValidation,
 		`unknown time format %q: expected "iso8601", "unix_sec", "unix_ms", `+
 			`"unix_us", or "unix_ns"`,
-		text,
+		f,
 	)
 }
 
-// String returns the config form of f.
-func (f TimeFormat) String() string { return timeFormatNames[f] }
+// String returns the payload.TimeFormat of f.
+func (f timeFormat) String() string { return string(payloadTimeFormats[f]) }
 
-// MarshalText implements encoding.TextMarshaler.
-func (f TimeFormat) MarshalText() ([]byte, error) { return []byte(f.String()), nil }
-
-// UnmarshalText implements encoding.TextUnmarshaler.
-func (f *TimeFormat) UnmarshalText(text []byte) (err error) {
-	*f, err = ParseTimeFormat(string(text))
-	return err
+// timeFormatOfField returns the timeFormat of f when it holds timestamps. Any other f
+// needs none.
+func timeFormatOfField(f Field) (timeFormat, error) {
+	if f.DataType != telem.TimestampT {
+		return iso8601, nil
+	}
+	return timeFormatOf(f.TimeFormat)
 }
 
 // nanosExponent returns the base 10 logarithm of the nanoseconds in one unit of a
 // numeric format.
-func (f TimeFormat) nanosExponent() int {
+func (f timeFormat) nanosExponent() int {
 	switch f {
-	case UnixSecond:
+	case unixSecond:
 		return 9
-	case UnixMillisecond:
+	case unixMillisecond:
 		return 6
-	case UnixMicrosecond:
+	case unixMicrosecond:
 		return 3
-	default:
+	case unixNanosecond:
 		return 0
+	case iso8601:
+		fallthrough
+	default:
+		panic(fmt.Sprintf("json: %s is not a numeric time format", f))
 	}
 }
 
-func (f TimeFormat) nanosPerUnit() int64 {
+func (f timeFormat) nanosPerUnit() int64 {
 	n := int64(1)
 	for range f.nanosExponent() {
 		n *= 10
@@ -97,17 +99,22 @@ func (f TimeFormat) nanosPerUnit() int64 {
 	return n
 }
 
-// AppendTimeStamp appends ts as a JSON value in format: a string for ISO8601, and a
-// number with every digit of ts otherwise.
-func AppendTimeStamp(dst []byte, ts telem.TimeStamp, format TimeFormat) []byte {
-	if format == ISO8601 {
+// appendTimeStamp appends ts as a JSON value in format: a string for iso8601, a whole
+// number rounded toward negative infinity for unixMillisecond and unixMicrosecond, and
+// a number with every digit of ts otherwise.
+func appendTimeStamp(dst []byte, ts telem.TimeStamp, format timeFormat) []byte {
+	if format == iso8601 {
 		dst = append(dst, '"')
 		dst = ts.Time().UTC().AppendFormat(dst, time.RFC3339Nano)
 		return append(dst, '"')
 	}
 	unit := format.nanosPerUnit()
 	whole, frac := int64(ts)/unit, int64(ts)%unit
-	if frac == 0 {
+	if format != unixSecond || frac == 0 {
+		// Division truncates toward zero, so a negative remainder takes one unit off.
+		if frac < 0 {
+			whole--
+		}
 		return strconv.AppendInt(dst, whole, 10)
 	}
 	if frac < 0 {
@@ -152,18 +159,33 @@ func parseISO8601(text []byte) (telem.TimeStamp, error) {
 	return telem.NewTimeStamp(t), nil
 }
 
-// parseUnix parses text, decimal number text, as a count of format's units. Scaling the
-// text instead of a float64 keeps every digit down to the nanosecond.
-func parseUnix(text []byte, format TimeFormat) (telem.TimeStamp, error) {
-	d, ok := parseDecimal(text, format.nanosExponent())
-	if !ok {
-		return 0, invalidNumber(text)
+// parseUnix parses text, number text or the content of a JSON string, as a count of
+// format's units. It takes what parseQuoted takes. Scaling decimal text instead of a
+// float64 keeps every digit down to the nanosecond.
+func parseUnix(text []byte, format timeFormat) (telem.TimeStamp, error) {
+	text = bytes.Trim(text, quotedSpace)
+	var (
+		nanos int64
+		fits  bool
+	)
+	if d, ok := parseDecimal(text, format.nanosExponent()); ok {
+		limit := uint64(math.MaxInt64)
+		if d.negative {
+			limit++
+		}
+		fits = !d.overflow && d.magnitude <= limit
+		nanos = xmath.Reinterpret[int64](d.magnitude)
+		if d.negative {
+			nanos = xmath.Reinterpret[int64](-d.magnitude)
+		}
+	} else {
+		n, err := parseQuoted(text)
+		if err != nil {
+			return 0, err
+		}
+		nanos, fits = n.int64Times(format.nanosPerUnit())
 	}
-	limit := uint64(math.MaxInt64)
-	if d.negative {
-		limit++
-	}
-	if d.overflow || d.magnitude > limit {
+	if !fits {
 		return 0, errors.Wrapf(
 			validate.ErrValidation,
 			"%s is out of range for a %s timestamp",
@@ -171,8 +193,5 @@ func parseUnix(text []byte, format TimeFormat) (telem.TimeStamp, error) {
 			format,
 		)
 	}
-	if d.negative {
-		return telem.TimeStamp(-d.magnitude), nil
-	}
-	return telem.TimeStamp(d.magnitude), nil
+	return telem.TimeStamp(nanos), nil
 }

@@ -15,28 +15,6 @@ import "google/protobuf/empty.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/transport/grpc/auth";
 
-service AuthLoginService {
-  rpc Exec(LoginRequest) returns (LoginResponse);
-}
-
-message ClusterInfo {
-  string cluster_key = 1;
-  string node_version = 2;
-  uint32 node_key = 3;
-  int64 node_time = 4;
-}
-
-message LoginRequest {
-  string username = 1;
-  string password = 2;
-}
-
-message LoginResponse {
-  string token = 1;
-  User user = 2;
-  ClusterInfo cluster_info = 3;
-}
-
 message User {
   reserved 2;
   reserved "username";
@@ -47,28 +25,20 @@ service AuthSessionCreateService {
   rpc Exec(SessionCreateRequest) returns (SessionCreateResponse);
 }
 
-service AuthSessionRenewService {
-  rpc Exec(google.protobuf.Empty) returns (SessionRenewResponse);
-}
-
-service AuthSessionRetrieveService {
-  rpc Exec(SessionRetrieveRequest) returns (SessionRetrieveResponse);
-}
-
 service AuthSessionDeleteService {
   rpc Exec(SessionDeleteRequest) returns (google.protobuf.Empty);
 }
 
-service AuthKeyCreateService {
-  rpc Exec(KeyCreateRequest) returns (KeyCreateResponse);
+service AuthAPIKeyCreateService {
+  rpc Exec(APIKeyCreateRequest) returns (APIKeyCreateResponse);
 }
 
-service AuthKeyRetrieveService {
-  rpc Exec(KeyRetrieveRequest) returns (KeyRetrieveResponse);
+service AuthAPIKeyRetrieveService {
+  rpc Exec(APIKeyRetrieveRequest) returns (APIKeyRetrieveResponse);
 }
 
-service AuthKeyDeleteService {
-  rpc Exec(KeyDeleteRequest) returns (google.protobuf.Empty);
+service AuthAPIKeyDeleteService {
+  rpc Exec(APIKeyDeleteRequest) returns (google.protobuf.Empty);
 }
 
 // Proof is what a subject presents to log in. The method selects which fields apply.
@@ -77,6 +47,10 @@ message Proof {
   string username = 2;
   string password = 3;
   string key = 4;
+  string provider = 5;
+  string code = 6;
+  string verifier = 7;
+  string redirect_uri = 8;
 }
 
 // Subject names the user or rack a session belongs to.
@@ -103,19 +77,6 @@ message SessionCreateResponse {
   reserved 4;
 }
 
-message SessionRenewResponse {
-  Session session = 1;
-  optional User user = 2;
-}
-
-message SessionRetrieveRequest {
-  repeated Subject subjects = 1;
-}
-
-message SessionRetrieveResponse {
-  repeated Session sessions = 1;
-}
-
 message SessionDeleteRequest {
   repeated string keys = 1;
 }
@@ -125,26 +86,28 @@ message APIKey {
   Subject subject = 2;
   string name = 3;
   int64 created = 4;
+  int64 expires = 5;
 }
 
-message KeyCreateRequest {
+message APIKeyCreateRequest {
   Subject subject = 1;
   string name = 2;
+  int64 expires = 3;
 }
 
-message KeyCreateResponse {
+message APIKeyCreateResponse {
   string token = 1;
   APIKey key = 2;
 }
 
-message KeyRetrieveRequest {
+message APIKeyRetrieveRequest {
   repeated Subject subjects = 1;
 }
 
-message KeyRetrieveResponse {
+message APIKeyRetrieveResponse {
   repeated APIKey keys = 1;
 }
 
-message KeyDeleteRequest {
+message APIKeyDeleteRequest {
   repeated string keys = 1;
 }

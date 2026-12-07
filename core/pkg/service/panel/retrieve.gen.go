@@ -15,9 +15,10 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger"
+	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/compare"
 )
 
@@ -40,7 +41,8 @@ type indexes struct {
 	name     *gorp.SortedIndex[Key, Panel, string]
 	group    *gorp.KeyReference[Key, Panel, group.Key]
 	project  *gorp.KeyReference[Key, Panel, project.Key]
-	rangeVal *gorp.KeyReference[Key, Panel, ranger.Key]
+	owner    *gorp.KeyReference[Key, Panel, user.Key]
+	colorKey *gorp.KeyReference[Key, Panel, color.Key]
 	search   *gorp.SearchIndex[Key, Panel]
 }
 
@@ -65,6 +67,19 @@ func newIndexes() indexes {
 				return []group.Key{*e.Group}
 			},
 			Detach: func(e *Panel, _ group.Key) { e.Group = nil },
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Panel,
+				to map[group.Key]group.Key,
+			) error {
+				if e.Group != nil {
+					if t, ok := to[*e.Group]; ok {
+						*e.Group = t
+					}
+				}
+				return nil
+			},
 		}),
 		project: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Panel, project.Key]{
 			Name:     "project",
@@ -77,17 +92,103 @@ func newIndexes() indexes {
 				}
 				return []project.Key{*e.Project}
 			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Panel,
+				to map[project.Key]project.Key,
+			) error {
+				if e.Project != nil {
+					if t, ok := to[*e.Project]; ok {
+						*e.Project = t
+					}
+				}
+				return nil
+			},
 		}),
-		rangeVal: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Panel, ranger.Key]{
-			Name:     "range",
-			Table:    "range",
+		owner: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Panel, user.Key]{
+			Name:     "owner",
+			Table:    "user",
 			OnDelete: gorp.Cascade,
-			Kind:     gorp.Place,
-			Targets: func(e *Panel) []ranger.Key {
-				if e.Range == nil {
+			Kind:     gorp.Use,
+			Targets: func(e *Panel) []user.Key {
+				if e.Owner == nil {
 					return nil
 				}
-				return []ranger.Key{*e.Range}
+				return []user.Key{*e.Owner}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Panel,
+				to map[user.Key]user.Key,
+			) error {
+				if e.Owner != nil {
+					if t, ok := to[*e.Owner]; ok {
+						*e.Owner = t
+					}
+				}
+				return nil
+			},
+		}),
+		colorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Panel, color.Key]{
+			Name:     "color.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *Panel) []color.Key {
+				var targets []color.Key
+				if e.Color != nil {
+					switch v1 := e.Color.Variant.(type) {
+					case color.NamedRef:
+						targets = append(targets, v1.Key)
+					}
+				}
+				return targets
+			},
+			Detach: func(e *Panel, t color.Key) {
+				if e.Color != nil {
+					if v3, ok := e.Color.Variant.(color.NamedRef); ok && v3.Key == t {
+						e.Color = nil
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Panel,
+				to map[color.Key]color.Key,
+			) error {
+				if e.Color != nil {
+					switch v4 := e.Color.Variant.(type) {
+					case color.NamedRef:
+						if t, ok := to[v4.Key]; ok {
+							v4.Key = t
+						}
+						e.Color.Variant = v4
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Panel,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.NewRetrieve[color.Key, color.Named]().
+					Where(gorp.MatchKeys[color.Key, color.Named](t)).
+					Entry(&target).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				if e.Color != nil {
+					if v2, ok := e.Color.Variant.(color.NamedRef); ok && v2.Key == t {
+						e.Color.Variant = target.Inline()
+					}
+				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Panel](
@@ -114,7 +215,8 @@ func (i indexes) references() []gorp.Reference[Key, Panel] {
 	return []gorp.Reference[Key, Panel]{
 		i.group,
 		i.project,
-		i.rangeVal,
+		i.owner,
+		i.colorKey,
 	}
 }
 
@@ -135,7 +237,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Panel] {
 		return r.indexes.name.Ordered(dir)
@@ -258,20 +360,20 @@ func MatchHasProject(has bool) Filter {
 	}
 }
 
-// MatchRanges returns a filter for panels
-// whose Range matches any of the provided
+// MatchOwners returns a filter for panels
+// whose Owner matches any of the provided
 // values.
-func MatchRanges(vals ...ranger.Key) Filter {
+func MatchOwners(vals ...user.Key) Filter {
 	return func(r Retrieve) gorp.Filter[Key, Panel] {
-		return r.indexes.rangeVal.Filter(vals...)
+		return r.indexes.owner.Filter(vals...)
 	}
 }
 
-// MatchHasRange returns a filter for panels whose
-// Range holds a target when has is true, and holds none when has is false.
-func MatchHasRange(has bool) Filter {
+// MatchHasOwner returns a filter for panels whose
+// Owner holds a target when has is true, and holds none when has is false.
+func MatchHasOwner(has bool) Filter {
 	return func(r Retrieve) gorp.Filter[Key, Panel] {
-		return r.indexes.rangeVal.FilterHolding(has)
+		return r.indexes.owner.FilterHolding(has)
 	}
 }
 
@@ -302,8 +404,8 @@ func (r Retrieve) Entries(es *[]Panel) Retrieve {
 // Limit sets the maximum number of panels to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

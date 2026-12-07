@@ -9,11 +9,16 @@
 
 /// <reference types="vitest/config" />
 
-import { layers, plutoLayers, reactCompiler } from "@synnaxlabs/vite-plugin";
+import { layers, plutoLayers, reactCompiler, testCore } from "@synnaxlabs/vite-plugin";
 import react from "@vitejs/plugin-react";
+import { PlaywrightBrowserProvider, playwright } from "@vitest/browser-playwright";
+import { appendFileSync, createWriteStream, mkdirSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import * as path from "path";
+import type { Request } from "playwright";
 import { defineConfig, normalizePath, type Plugin } from "vite";
+import type { TestProjectInlineConfiguration } from "vitest/config";
+import type { BrowserProviderOption } from "vitest/node";
 
 const isDev = process.env.VITE_IS_DEV === "true";
 // Builds compile workspace packages from source, so code splitting reaches into them.
@@ -25,6 +30,135 @@ const desktop = process.env.VITE_DESKTOP === "true";
 const release = process.env.VITE_RELEASE === "true";
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const DESKTOP_SPECS = "src/**/*.desktop.spec.{ts,tsx}";
+const BROWSER_SPECS = "src/**/*.browser.spec.{ts,tsx}";
+const DESKTOP_BROWSER_SPECS = "src/**/*.desktop.browser.spec.{ts,tsx}";
+const SAMPLE_SPEC = "src/feature/project/sample.desktop.browser.spec.ts";
+const JSDOM = { environment: "jsdom", setupFiles: ["src/testutil/setuptests.ts"] };
+
+/**
+ * @returns the Playwright provider, with each browser context printing one line for a
+ * script from the Vite server that fails to load or loads with an error status. WebKit
+ * reports both only as "Importing a module script failed", without the URL.
+ */
+const loggedPlaywright = (): BrowserProviderOption => {
+  const base = playwright();
+  return {
+    ...base,
+    providerFactory: (project) => {
+      const provider = new PlaywrightBrowserProvider(project, base.options);
+      const log = (request: Request, reason?: number | string) => {
+        const url = request.url();
+        if (request.resourceType() !== "script") return;
+        if (new URL(url).origin !== new URL(request.frame().url()).origin) return;
+        console.error(
+          "[script failed]",
+          provider.browserName,
+          request.method(),
+          url,
+          reason,
+        );
+      };
+      // The provider stores each context before it opens the page, so the listeners
+      // see the first requests of a session.
+      const { contexts } = provider;
+      const set = contexts.set.bind(contexts);
+      contexts.set = (sessionId, context) => {
+        context.on("requestfailed", (request) =>
+          log(request, request.failure()?.errorText),
+        );
+        context.on("response", (response) => {
+          if (response.status() >= 400) log(response.request(), response.status());
+        });
+        return set(sessionId, context);
+      };
+      return provider;
+    },
+  };
+};
+
+// The built Pluto loads its Monaco workers from /pluto/assets, the base it builds with.
+// Specs run against the built packages, so their server serves that folder.
+const plutoAssets = (): Plugin => {
+  const dir = path.resolve(repoRoot, "pluto/dist/assets");
+  return {
+    name: "pluto-assets",
+    configureServer: (server) => {
+      server.middlewares.use("/pluto/assets", (req, res, next) => {
+        const name = path.basename((req.url ?? "").split("?")[0]);
+        if (!name.endsWith(".js")) return next();
+        // A file the build did not emit gets the server's 404.
+        void fs.readFile(path.join(dir, name)).then(
+          (code) => {
+            res.setHeader("Content-Type", "text/javascript");
+            res.end(code);
+          },
+          () => next(),
+        );
+      });
+    },
+  };
+};
+
+interface BrowserProjectProps {
+  name: string;
+  include?: string[];
+  exclude?: string[];
+  desktop?: boolean;
+  webkit?: boolean;
+}
+
+/**
+ * @returns a project that runs its specs in Chromium and WebKit. A desktop project
+ * builds the specs as Synnax Desktop, and its browsers carry a `desktop-` prefix. With
+ * `webkit` false, the project runs Chromium alone, as `<name>-chromium`.
+ */
+const browserProject = ({
+  name,
+  include = [BROWSER_SPECS],
+  exclude = [],
+  desktop = false,
+  webkit = true,
+}: BrowserProjectProps): TestProjectInlineConfiguration => {
+  const prefix = desktop ? "desktop-" : "";
+  // A CI runner has 4 CPUs. Parallel Chromium pages starve the jsdom workers that share
+  // them, so their timers fire seconds late and their specs time out. WebKit runs in a
+  // step of its own, with no jsdom workers beside it.
+  const pages = process.env.CI === "true" ? { maxWorkers: 1 } : {};
+  return {
+    extends: true,
+    define: { DESKTOP: desktop },
+    plugins: [plutoAssets()],
+    // The optimizer misses these until a spec loads them, then reloads the page and
+    // fails the specs that are running.
+    optimizeDeps: {
+      include: [
+        "@tauri-apps/api/menu",
+        "@tauri-apps/plugin-deep-link",
+        "@tauri-apps/plugin-dialog",
+        "@tauri-apps/plugin-fs",
+        "@tauri-apps/plugin-shell",
+      ],
+    },
+    test: {
+      name,
+      setupFiles: ["src/testutil/browser.ts"],
+      include,
+      exclude,
+      browser: {
+        enabled: true,
+        headless: true,
+        provider: loggedPlaywright(),
+        // V8 coverage reads only Chromium, so `cov` leaves out WebKit.
+        instances: webkit
+          ? [
+              { browser: "chromium", name: `${prefix}chromium`, ...pages },
+              { browser: "webkit", name: `${prefix}webkit` },
+            ]
+          : [{ browser: "chromium", name: `${name}-chromium`, ...pages }],
+      },
+    },
+  };
+};
 
 // Rollup ignores the sourceMappingURL comment inside prebuilt workspace bundles, so
 // the Console's map would bottom out at pluto/dist/pluto.js and friends. Loading the
@@ -55,6 +189,51 @@ const workspaceSourcemaps = (): Plugin => {
     },
   };
 };
+
+// Appends each response that is not 2xx or 304, and each request closed before its
+// response, to the file in SYNNAX_TEST_REQUEST_LOG. WebKit names no URL when a module
+// import fails.
+const requestLog = (): Plugin => ({
+  name: "request-log",
+  apply: "serve",
+  configureServer: (server) => {
+    const file = process.env.SYNNAX_TEST_REQUEST_LOG;
+    if (file == null) return;
+    if (file.trim() === "") throw new Error("SYNNAX_TEST_REQUEST_LOG is blank");
+    // Throws at start when the file cannot be written.
+    mkdirSync(path.dirname(file), { recursive: true });
+    appendFileSync(
+      file,
+      `${new Date().toISOString()} server started (pid ${process.pid})\n`,
+    );
+    // One stream keeps the lines in order with one open file.
+    const stream = createWriteStream(file, { flags: "a" });
+    let open = true;
+    stream.on("error", (error) => {
+      open = false;
+      console.error(`Stopped writing ${file}: ${error.message}`);
+    });
+    server.httpServer?.once("close", () => {
+      open = false;
+      stream.end();
+    });
+    const start = Date.now();
+    const log = (line: string): void => {
+      if (open) stream.write(`${new Date().toISOString()} ${line}\n`);
+    };
+    server.middlewares.use((req, res, next) => {
+      const begin = Date.now();
+      res.on("close", () => {
+        const at = `+${begin - start}ms (${Date.now() - begin}ms)`;
+        const { statusCode: status } = res;
+        if (!res.writableFinished) log(`${at} aborted ${req.method} ${req.url}`);
+        else if ((status < 200 || status >= 300) && status !== 304)
+          log(`${at} ${status} ${res.statusMessage} ${req.method} ${req.url}`);
+      });
+      next();
+    });
+  },
+});
 
 // The dev server loads the standalone React DevTools (`pnpm devtools`) before React, so
 // React finds the DevTools hook when it starts. Builds never load it.
@@ -113,7 +292,7 @@ export default defineConfig({
         }
       : {},
   },
-  envPrefix: ["VITE_", "TAURI_"],
+  envPrefix: ["VITE_", "TAURI_ENV_"],
   // The Console's own CSS, left unlayered, overrides every layer.
   css: { postcss: { plugins: [layers(plutoLayers(repoRoot))] } },
   plugins: [
@@ -122,12 +301,13 @@ export default defineConfig({
     reactDevtools(),
     workspaceSourcemaps(),
     stripSourcesContent(),
+    requestLog(),
   ],
   build: {
-    target: process.env.TAURI_ENV_PLATFORM === "windows" ? "chrome111" : "safari16.4",
+    target: process.env.TAURI_ENV_PLATFORM === "windows" ? "chrome125" : "safari17.4",
     minify: !isDev,
     // Always emit source maps. The Fallback error UI fetches them at runtime to resolve
-    // minified stack traces (see pluto/src/errors/resolveStack.ts).
+    // minified stack traces (see pluto/src/errors/stack/stack.ts).
     sourcemap: true,
     // The Console ships two ways: bundled into the Tauri desktop app (loaded from disk)
     // and embedded into the Synnax Core binary (served over HTTP to browsers via
@@ -139,7 +319,6 @@ export default defineConfig({
     IS_DEV: isDev,
     DESKTOP: desktop,
     RELEASE: release,
-    CORE_PORT: Number(process.env.SYNNAX_PORT ?? 9090),
   },
   worker: {
     format: "es",
@@ -149,9 +328,12 @@ export default defineConfig({
   },
   test: {
     globals: true,
-    environment: "jsdom",
-    setupFiles: ["src/testutil/setuptests.ts"],
+    provide: testCore(),
     testTimeout: 15_000,
+    hookTimeout: 15_000,
+    // A Core write can take more than the 1 s default, so polls wait as long as Testing
+    // Library does.
+    expect: { poll: { timeout: 5000 } },
     // Specs cover the work that flags hide, as the integration build does.
     env: { VITE_FLAGS_ENABLED: "true" },
     // DESKTOP is a build constant, so the specs of each build run as their own project.
@@ -159,15 +341,31 @@ export default defineConfig({
       {
         extends: true,
         test: {
+          ...JSDOM,
           name: "console",
-          exclude: ["**/node_modules/**", "**/dist/**", DESKTOP_SPECS],
+          exclude: ["**/node_modules/**", "**/dist/**", DESKTOP_SPECS, BROWSER_SPECS],
         },
       },
       {
         extends: true,
         define: { DESKTOP: true },
-        test: { name: "desktop", include: [DESKTOP_SPECS] },
+        test: { ...JSDOM, name: "desktop", include: [DESKTOP_SPECS] },
       },
+      browserProject({ name: "browser", exclude: [DESKTOP_BROWSER_SPECS] }),
+      browserProject({
+        name: "desktop-browser",
+        include: [DESKTOP_BROWSER_SPECS],
+        exclude: [SAMPLE_SPEC],
+        desktop: true,
+      }),
+      // The product creates the sample project with fixed keys, so two browsers on one
+      // Core collide. Its spec runs in Chromium alone.
+      browserProject({
+        name: "desktop-sample",
+        include: [SAMPLE_SPEC],
+        desktop: true,
+        webkit: false,
+      }),
     ],
     coverage: {
       include: ["src/**/*.ts", "src/**/*.tsx"],

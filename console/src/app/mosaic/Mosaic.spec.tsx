@@ -13,8 +13,9 @@ import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Text } from "@synnaxlabs/lyra/text";
 import { uuid } from "@synnaxlabs/x";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { screen, waitFor } from "@testing-library/react";
-import { type PropsWithChildren, type ReactElement } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Mosaic } from "@/app/mosaic";
@@ -32,14 +33,19 @@ import {
   getMosaicLeaf,
   primePanel,
 } from "@/platform/panel/testutil";
-import { assertDefined, awaitGranted, renderSuspended, uniqueName } from "@/testutil";
+import { awaitGranted, renderSuspended } from "@/testutil";
 
 const client = createTestClient();
 
 const SeedContent: Panel.Content = () => <Text.Text>seed content</Text.Text>;
 const SeedName: Panel.TabName = () => <Text.Text>seed</Text.Text>;
 const SeedIcon: Panel.TabIcon = () => <Icon.Visualize />;
-const SEED: Panel.Tab = { Content: SeedContent, Name: SeedName, Icon: SeedIcon };
+const SEED: Panel.Tab = {
+  title: "Seed",
+  Content: SeedContent,
+  Name: SeedName,
+  Icon: SeedIcon,
+};
 
 // The drop opens a resource tab for the log the Core creates, so the registry has to
 // render one.

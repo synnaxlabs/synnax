@@ -58,7 +58,6 @@ func (o ObjectZ) fieldByName(v reflect.Value, field string) reflect.Value {
 // Optional marks the object field as optional. Optional fields can be nil or omitted.
 func (o ObjectZ) Optional() ObjectZ { o.optional = true; return o }
 
-// objectShape represents the shape of an object schema.
 type objectShape struct {
 	fields map[string]Shape
 	baseZ
@@ -94,7 +93,7 @@ func (o ObjectZ) initializeFields() ObjectZ {
 	return o
 }
 
-// validateDestination validates that the destination is compatible with object data
+// validateDestination validates that the destination is compatible with object data.
 func (o ObjectZ) validateDestination(dest reflect.Value) error {
 	if dest.Kind() != reflect.Pointer || dest.IsNil() {
 		return NewInvalidDestinationTypeError(string(ObjectT), dest)
@@ -124,25 +123,7 @@ func (o ObjectZ) Dump(data any) (any, error) {
 		return nil, errors.WithStack(validate.ErrRequired)
 	}
 	if dataMap, ok := data.(map[string]any); ok {
-		result := make(map[string]any)
-		for fieldName, schema := range o.fields {
-			fieldData, exists := o.getFieldOnMap(dataMap, fieldName)
-			if !exists {
-				if schema.Shape().Optional() {
-					continue
-				}
-				return nil, validate.PathedError(validate.ErrRequired, fieldName)
-			}
-			fieldData, err := schema.Dump(fieldData)
-			if err != nil {
-				return nil, validate.PathedError(err, fieldName)
-			}
-			if fieldData == nil && schema.Shape().Optional() {
-				continue
-			}
-			result[o.caseConversions.snake[fieldName]] = fieldData
-		}
-		return result, nil
+		return o.dumpMap(dataMap)
 	}
 	val := reflect.ValueOf(data)
 	if val.Kind() == reflect.Pointer {
@@ -160,6 +141,32 @@ func (o ObjectZ) Dump(data any) (any, error) {
 			types.ValueName(val),
 		)
 	}
+	return o.dumpStruct(val)
+}
+
+func (o ObjectZ) dumpMap(dataMap map[string]any) (any, error) {
+	result := make(map[string]any)
+	for fieldName, schema := range o.fields {
+		fieldData, exists := o.getFieldOnMap(dataMap, fieldName)
+		if !exists {
+			if schema.Shape().Optional() {
+				continue
+			}
+			return nil, validate.PathedError(validate.ErrRequired, fieldName)
+		}
+		fieldData, err := schema.Dump(fieldData)
+		if err != nil {
+			return nil, validate.PathedError(err, fieldName)
+		}
+		if fieldData == nil && schema.Shape().Optional() {
+			continue
+		}
+		result[o.caseConversions.snake[fieldName]] = fieldData
+	}
+	return result, nil
+}
+
+func (o ObjectZ) dumpStruct(val reflect.Value) (any, error) {
 	result := make(map[string]any)
 	for fieldName, schema := range o.fields {
 		field := o.fieldByName(val, fieldName)
@@ -193,7 +200,6 @@ func (o ObjectZ) Parse(data, dest any) error {
 	if err := o.validateDestination(destVal); err != nil {
 		return err
 	}
-	// Handle nil data for optional fields
 	if data == nil {
 		if o.optional {
 			return nil
@@ -235,9 +241,8 @@ func (o ObjectZ) Validate(data any) error {
 	return err
 }
 
-// Object creates a new object schema with the given fields. This is the entry point for
-// creating object validation schemas. The fields parameter maps field names to their
-// validation schemas.
+// Object creates a new object schema with the given fields. The fields parameter maps
+// field names to their validation schemas.
 func Object(fields map[string]Schema) ObjectZ {
 	o := ObjectZ{
 		dataType:     ObjectT,

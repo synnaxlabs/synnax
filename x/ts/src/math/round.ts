@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Bounds } from "@/spatial/base";
+import type { bounds } from "@/spatial";
 
 const LARGE_SPAN_DECIMAL_PLACES = 2;
 const MEDIUM_SPAN_DECIMAL_PLACES = 3;
@@ -25,7 +25,7 @@ const MIN_SPAN_THRESHOLD = 1e-10;
  * otherwise uses significant figures.
  * @returns The rounded number.
  */
-export const smartRound = (value: number, b?: Bounds<number>): number => {
+export const smartRound = (value: number, b?: bounds.Bounds<number>): number => {
   if (Number.isNaN(value) || !Number.isFinite(value)) return value;
   const absValue = Math.abs(value);
   if (absValue === 0) return 0;
@@ -44,19 +44,19 @@ export const smartRound = (value: number, b?: Bounds<number>): number => {
       const decimalPlacesInSpan = Math.ceil(-Math.log10(span));
       decimalPlaces = decimalPlacesInSpan + EXTRA_DECIMAL_PLACES;
     }
-    const multiplier = 10 ** decimalPlaces;
-    return Math.round(value * multiplier) / multiplier;
+    return roundTo(value, decimalPlaces);
   }
-  if (absValue >= 1000) {
-    const multiplier = 10 ** LARGE_SPAN_DECIMAL_PLACES;
-    return Math.round(value * multiplier) / multiplier;
-  }
-  if (absValue >= 1) {
-    const multiplier = 10 ** MEDIUM_SPAN_DECIMAL_PLACES;
-    return Math.round(value * multiplier) / multiplier;
-  }
+  if (absValue >= 1000) return roundTo(value, LARGE_SPAN_DECIMAL_PLACES);
+  if (absValue >= 1) return roundTo(value, MEDIUM_SPAN_DECIMAL_PLACES);
   const magnitude = Math.floor(Math.log10(absValue));
-  const decimalPlaces = SIGNIFICANT_FIGURES - magnitude - 1;
+  return roundTo(value, SIGNIFICANT_FIGURES - magnitude - 1);
+};
+
+// The scaled value overflows when the value is too large to hold a fraction, or when
+// it is so small that the multiplier itself overflows. Neither can be rounded.
+const roundTo = (value: number, decimalPlaces: number): number => {
   const multiplier = 10 ** decimalPlaces;
-  return Math.round(value * multiplier) / multiplier;
+  const scaled = value * multiplier;
+  if (!Number.isFinite(scaled)) return value;
+  return Math.round(scaled) / multiplier;
 };

@@ -9,8 +9,6 @@
 
 import "@/feature/opcua/device/Certificate.css";
 
-import { sha1 } from "@noble/hashes/legacy.js";
-import { bytesToHex } from "@noble/hashes/utils.js";
 import {
   DisconnectedError,
   type rack,
@@ -22,6 +20,7 @@ import {
 import { Button } from "@synnaxlabs/lyra/button";
 import { Description } from "@synnaxlabs/lyra/description";
 import { Flex } from "@synnaxlabs/lyra/flex";
+import { Form } from "@synnaxlabs/lyra/form";
 import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
@@ -36,14 +35,14 @@ import {
   useState,
 } from "react";
 
-import { executeScanCommand } from "@/feature/opcua/device/scanCommand";
 import {
   type CertificateInfo,
   type CertificatesResponse,
   certificatesResponseZ,
   GET_CERTIFICATE_COMMAND_TYPE,
   REGENERATE_CERTIFICATE_COMMAND_TYPE,
-} from "@/feature/opcua/task/types";
+} from "@/feature/opcua/device/scan";
+import { executeScanCommand } from "@/feature/opcua/device/scanCommand";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Runtime } from "@/platform/runtime";
@@ -54,14 +53,6 @@ const PEM_ARMOR = /-----(BEGIN|END) CERTIFICATE-----|\s/g;
 
 const toDER = (pem: string): Uint8Array<ArrayBuffer> =>
   Uint8Array.from(atob(pem.replace(PEM_ARMOR, "")), (c) => c.charCodeAt(0));
-
-const readThumbprint = (pem: string): string | status.Status => {
-  try {
-    return bytesToHex(sha1(toDER(pem))).toUpperCase();
-  } catch (error) {
-    return status.fromException(error, "Failed to read the server certificate");
-  }
-};
 
 const formatThumbprint = (thumbprint: string): string =>
   thumbprint.match(/.{1,2}/g)?.join(":") ?? thumbprint;
@@ -158,11 +149,7 @@ interface ThumbprintDetailProps {
 }
 
 const ThumbprintDetail = ({ value }: ThumbprintDetailProps): ReactElement => (
-  <Detail
-    label="Thumbprint"
-    variant="code"
-    className={CSS.BE("opc-certificate", "value")}
-  >
+  <Detail label="Thumbprint" className={CSS.BE("opc-certificate", "value")}>
     {formatThumbprint(value)}
   </Detail>
 );
@@ -228,12 +215,12 @@ const useDownloadCertificate = () => {
 interface DriverCertificateCardProps {
   certificate: CertificateInfo;
   /** The name of the downloaded file, without its extension. */
-  fileName: string;
+  filename: string;
 }
 
 const DriverCertificateCard = ({
   certificate,
-  fileName,
+  filename,
 }: DriverCertificateCardProps): ReactElement => {
   const downloadCertificate = useDownloadCertificate();
   return (
@@ -246,7 +233,7 @@ const DriverCertificateCard = ({
             variant="text"
             textColor={9}
             tooltip="Download as DER"
-            onClick={() => downloadCertificate(certificate, fileName)}
+            onClick={() => downloadCertificate(certificate, filename)}
           >
             <Icon.Download />
             Download
@@ -316,7 +303,7 @@ const DriverCertificateModal = ({
         </Text.Text>
         <DriverCertificateCard
           certificate={state.certificates.current}
-          fileName="driver"
+          filename="driver"
         />
         {renewal != null && (
           <Flex.Box y gap="medium">
@@ -327,7 +314,7 @@ const DriverCertificateModal = ({
               The Driver uses this certificate when every server trusts it. Add it to
               each server that does not accept it automatically.
             </Text.Text>
-            <DriverCertificateCard certificate={renewal} fileName="driver-renewal" />
+            <DriverCertificateCard certificate={renewal} filename="driver-renewal" />
           </Flex.Box>
         )}
       </>
@@ -419,8 +406,8 @@ export const DriverCertificate = ({ rack }: DriverCertificateProps): ReactElemen
 };
 
 export interface ServerCertificateProps {
-  /** The pinned certificate as PEM, or empty when the device trusts none. */
-  pem: string;
+  /** Whether the device trusts a server certificate. */
+  trusted: boolean;
   /** The certificate the server presented on a failed connect. */
   offer: CertificateInfo | null;
   onTrust: (offer: CertificateInfo) => void;
@@ -428,38 +415,29 @@ export interface ServerCertificateProps {
 
 const NO_CERTIFICATE_NOTE = "No certificate yet. Connect to get one from the server.";
 
-const TRUSTED_NOTE = "The device trusts this certificate.";
-
 const OFFER_NOTE =
   "The server sent this certificate. Compare its thumbprint with the certificate on the server, then trust it.";
 
 const CHANGED_NOTE =
   "The server sent a different certificate. Compare its thumbprint with the certificate on the server, then trust it.";
 
-/** Shows the server certificate the device trusts, and offers one the server sent. */
+/**
+ * Says how the device trusts a server certificate, and offers one the server sent. It
+ * lines up with the controls of the form section that holds it.
+ */
 export const ServerCertificate = ({
-  pem,
+  trusted,
   offer,
   onTrust,
-}: ServerCertificateProps): ReactElement => {
-  const pinned = pem === "" ? null : readThumbprint(pem);
-  let note = pinned == null ? NO_CERTIFICATE_NOTE : TRUSTED_NOTE;
-  if (offer != null) note = pinned == null ? OFFER_NOTE : CHANGED_NOTE;
+}: ServerCertificateProps): ReactElement | null => {
+  let note: string | null = trusted ? null : NO_CERTIFICATE_NOTE;
+  if (offer != null) note = trusted ? CHANGED_NOTE : OFFER_NOTE;
+  if (note == null) return null;
   return (
-    <Flex.Box y gap={2}>
+    <Form.Aligned gap={2}>
       <Text.Text level="small" color={9} className={CSS.BE("opc-certificate", "line")}>
         {note}
       </Text.Text>
-      {typeof pinned === "string" && (
-        <InlineCard actions={<CopyButton thumbprint={pinned} iconOnly />}>
-          <Description.List level="small">
-            <ThumbprintDetail value={pinned} />
-          </Description.List>
-        </InlineCard>
-      )}
-      {pinned != null && typeof pinned !== "string" && (
-        <Status.Summary status={pinned} />
-      )}
       {offer != null && (
         <Card
           actions={
@@ -475,6 +453,6 @@ export const ServerCertificate = ({
           </Description.List>
         </Card>
       )}
-    </Flex.Box>
+    </Form.Aligned>
   );
 };

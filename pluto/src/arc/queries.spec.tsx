@@ -10,12 +10,13 @@
 import { arc, query, status, task } from "@synnaxlabs/client";
 import {
   createTestClient,
+  expectLive,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
 import { crdt, deep, id } from "@synnaxlabs/x";
 import { act, render, renderHook, waitFor, within } from "@testing-library/react";
-import { type FC, type PropsWithChildren, type ReactElement } from "react";
+import type { FC, PropsWithChildren, ReactElement } from "react";
 import {
   afterEach,
   assert,
@@ -30,8 +31,7 @@ import {
 import { Arc } from "@/arc";
 import { Errors } from "@/errors";
 import { Flux } from "@/flux";
-import { renderHookSuspended } from "@/testutil/render";
-import { createAsyncSynnaxWrapper } from "@/testutil/Synnax";
+import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const path = Arc.formPath;
 
@@ -172,6 +172,39 @@ describe("Arc queries", () => {
     });
   });
 
+  describe("useMultiple", () => {
+    it("should retrieve the Arcs with the keys", async () => {
+      const [a, b] = await Promise.all([createTestArc(), createTestArc()]);
+      const { result } = await renderHookSuspended(
+        () => Arc.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(result.current?.map(({ key }) => key).sort()).toEqual(
+          [a.key, b.key].sort(),
+        ),
+      );
+    });
+
+    it("should update when one of the Arcs is renamed", async () => {
+      const [a, b] = await Promise.all([createTestArc(), createTestArc()]);
+      const { result } = await renderHookSuspended(
+        () => Arc.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toHaveLength(2));
+      const name = `renamed_${a.key}`;
+      await act(async () => {
+        await client.arcs.rename(a.key, name);
+      });
+      await waitFor(() =>
+        expect(result.current).toContainEqual(
+          expect.objectContaining({ key: a.key, name }),
+        ),
+      );
+    });
+  });
+
   describe("useDelete", () => {
     it("should delete a single arc", async () => {
       const testArc = await client.arcs.create({
@@ -224,7 +257,7 @@ describe("Arc queries", () => {
     it("should create a new arc", async () => {
       const { result } = renderHook(() => Arc.useCreate(), { wrapper });
 
-      const uniqueName = `created-arc-${Math.random().toString(36).substring(7)}`;
+      const uniqueName = `created-arc-${id.create()}`;
 
       await act(async () => {
         await result.current.updateAsync({
@@ -381,7 +414,7 @@ describe("Arc queries", () => {
 
       await waitFor(() => expect(result.current.variant).toBe("success"));
 
-      const uniqueName = `form-arc-${Math.random().toString(36).substring(7)}`;
+      const uniqueName = `form-arc-${id.create()}`;
 
       act(() => {
         result.current.form.set(path.name, uniqueName);
@@ -556,7 +589,7 @@ describe("Arc queries", () => {
   describe("use", () => {
     it("should retrieve a single arc", async () => {
       const testArc = await client.arcs.create({
-        name: `retrieve-arc-${Math.random().toString(36).substring(7)}`,
+        name: `retrieve-arc-${id.create()}`,
         type: "automation",
         source: { mode: "text" },
       });
@@ -604,14 +637,14 @@ describe("Arc queries", () => {
   describe("useRename", () => {
     it("should rename an arc", async () => {
       const testArc = await client.arcs.create({
-        name: `original-${Math.random().toString(36).substring(7)}`,
+        name: `original-${id.create()}`,
         type: "automation",
         source: { mode: "text" },
       });
 
       const { result } = renderHook(() => Arc.useRename(), { wrapper });
 
-      const newName = `renamed-${Math.random().toString(36).substring(7)}`;
+      const newName = `renamed-${id.create()}`;
 
       await act(async () => {
         await result.current.updateAsync({ key: testArc.key, name: newName });
@@ -642,6 +675,25 @@ describe("Arc queries", () => {
       );
       expect(result.current.running).toBe(false);
       expect(result.current.taskKey).toBe("");
+      expect(result.current.taskAutoStart).toBe(false);
+    });
+
+    it("should report the auto start of the task", async () => {
+      const rck = await client.racks.create({ name: `rack-${id.create()}` });
+      const testArc = await client.arcs.create({
+        name: `arc-auto-start-${id.create()}`,
+        type: "automation",
+        source: { mode: "text" },
+      });
+      await client.arcs.updateTask(testArc.key, { rack: rck.key });
+      const { result } = renderHook(
+        () => Arc.useTaskControls(testArc.key, testArc.name),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.taskKey).not.toBe(""));
+      expect(result.current.taskAutoStart).toBe(false);
+      await client.arcs.updateTask(testArc.key, { autoStart: true });
+      await waitFor(() => expect(result.current.taskAutoStart).toBe(true));
     });
   });
 
@@ -753,12 +805,12 @@ describe("Arc queries", () => {
         })
         .toBe(true);
       await editProgram(a.key);
-      await expect
-        .poll(() => {
-          const cached = client.arcs.task.watch(a.key).getCached();
-          return query.isLive(cached) && cached?.configHash !== tsk.configHash;
-        })
-        .toBe(true);
+      // The Core debounces the config rewrite by 500 ms, so it can arrive after the 1 s
+      // default timeout of expect.poll.
+      await waitFor(() => {
+        const cached = expectLive(client.arcs.task.watch(a.key).getCached());
+        expect(cached?.configHash).not.toBe(tsk.configHash);
+      });
       expect(result.current).toBe(false);
       expect(renders).toBe(settled);
     });

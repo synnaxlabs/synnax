@@ -11,6 +11,7 @@ package graph_test
 
 import (
 	"maps"
+	"testing"
 
 	"github.com/antlr4-go/antlr/v4"
 	. "github.com/onsi/ginkgo/v2"
@@ -53,7 +54,42 @@ func buildNodes(specs ...nodeSpec) (graph.Nodes, map[string]msgpack.EncodedJSON)
 	return nodes, inputs
 }
 
+const boolHint = "note: hint: compare the value to get a bool, such as value != 0"
+
 var _ = Describe("Graph", func() {
+	Describe("ChannelKey", func() {
+		DescribeTable("Should read a number as a channel key",
+			func(v any, want uint32) {
+				k, ok := graph.ChannelKey(v)
+				Expect(ok).To(BeTrue())
+				Expect(k).To(Equal(want))
+			},
+			Entry("a decoded JSON number", float64(12), uint32(12)),
+			Entry("an integer", int64(5), uint32(5)),
+			Entry("the zero key", float64(0), uint32(0)),
+		)
+
+		DescribeTable("Should read no channel key from a value that is no key",
+			func(v any) {
+				_, ok := graph.ChannelKey(v)
+				Expect(ok).To(BeFalse())
+			},
+			Entry("a digit string", "12"),
+			Entry("a negative number", float64(-3)),
+			Entry("a fraction", 1.5),
+			Entry("a number past uint32", float64(4294967296)),
+			Entry("a bool", true),
+		)
+
+		It("Should allocate only the parse destination to read a decoded JSON number",
+			func() {
+				v := any(float64(12))
+				Expect(testing.AllocsPerRun(100, func() { graph.ChannelKey(v) })).
+					To(Equal(1.0))
+			},
+		)
+	})
+
 	Describe("Parse", func() {
 		It("Should correctly parse a single stage", func() {
 			g := graph.Graph{
@@ -146,6 +182,44 @@ var _ = Describe("Graph", func() {
 			Entry("division by zero", "{\n x := 1 / 0\n}", codes.DivisionByZero.Code),
 		)
 
+		It("Should resolve a node type to its function when a channel has its name",
+			func(ctx SpecContext) {
+				nodes, inputs := buildNodes(
+					nodeSpec{key: "src", typ: "on", cfg: map[string]any{"channel": 1}},
+					nodeSpec{
+						key: "dst",
+						typ: "write",
+						cfg: map[string]any{"channel": 2},
+					},
+				)
+				g := MustSucceed(graph.Parse(arc.Graph{
+					Nodes:  nodes,
+					Inputs: inputs,
+					Edges: graph.Edges{{
+						Source: ir.Handle{Node: "src", Param: ir.DefaultOutputParam},
+						Target: ir.Handle{Node: "dst", Param: ir.DefaultInputParam},
+					}},
+				}))
+				channels := StaticResolver{
+					{
+						Name: "on",
+						Type: types.Chan(types.F32()),
+						Kind: symbol.KindChannel,
+						ID:   1,
+					},
+					{
+						Name: "write",
+						Type: types.Chan(types.F32()),
+						Kind: symbol.KindChannel,
+						ID:   2,
+					},
+				}
+				inter, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(channels))
+				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
+				Expect(inter.Nodes).To(HaveLen(2))
+			},
+		)
+
 		It("Should correctly analyze a complete program", func(ctx SpecContext) {
 			nodes, inputs := buildNodes(
 				nodeSpec{key: "first", typ: "on", cfg: map[string]any{"channel": 12}},
@@ -202,6 +276,42 @@ var _ = Describe("Graph", func() {
 			Expect(firstNode.Inputs).To(HaveLen(1))
 			Expect(firstNode.Channels.Read).To(HaveLen(1))
 		})
+
+		It(
+			"Should reject a channel parameter that is not a channel key",
+			func(ctx SpecContext) {
+				nodes, inputs := buildNodes(
+					nodeSpec{
+						key: "first",
+						typ: "on",
+						cfg: map[string]any{"channel": "dog"},
+					},
+				)
+				g := arc.Graph{
+					Functions: []ir.Function{
+						{
+							Key: "on",
+							Inputs: types.Params{
+								{Name: "channel", Type: types.Chan(types.F32())},
+							},
+							Outputs: types.Params{
+								{Name: ir.DefaultOutputParam, Type: types.F32()},
+							},
+						},
+					},
+					Nodes:  nodes,
+					Inputs: inputs,
+				}
+				root := symbol.NewRoot(nil, stl.NewSymbols())
+				symbol.AutoImportModules(root)
+				g = MustSucceed(graph.Parse(g))
+				_, diagnostics := graph.Analyze(ctx, g, root)
+				Expect(diagnostics.Ok()).To(BeFalse())
+				Expect(diagnostics.String()).To(ContainSubstring(
+					"node 'first' parameter 'channel' is not a channel key",
+				))
+			},
+		)
 
 		It("Should type the same call in two bodies apart", func(ctx SpecContext) {
 			check := func(key string, t types.Type) ir.Function {
@@ -740,7 +850,7 @@ var _ = Describe("Graph", func() {
 
 			DescribeTable(
 				"Should describe a mismatched edge into select",
-				func(ctx SpecContext, t types.Type) {
+				func(ctx SpecContext, t types.Type, note OmegaMatcher) {
 					nodes, inputs := buildNodes(
 						nodeSpec{
 							key: "on",
@@ -776,18 +886,20 @@ var _ = Describe("Graph", func() {
 						ctx, g, NewGraphRoot(nil, resolver...),
 					)
 					Expect(diagnostics.Ok()).To(BeFalse())
-					Expect(diagnostics.String()).To(HavePrefix("error: type mismatch"))
+					Expect(
+						diagnostics.String(),
+					).To(HavePrefix("error [E2001]: type mismatch"))
 					Expect(diagnostics.String()).To(ContainSubstring(
-						"type mismatch in edge from 'on' output 'output' " +
-							"to 'select' input 'output': " + t.String() +
-							" is not compatible with bool",
+						"type mismatch: " + t.String() + " is not compatible with bool " +
+							"in edge from 'on' output 'output' to 'select' input 'output'",
 					))
+					Expect(diagnostics.String()).To(note)
 				},
-				Entry("f32", types.F32()),
-				Entry("f64", types.F64()),
-				Entry("u8", types.U8()),
-				Entry("i32", types.I32()),
-				Entry("str", types.String()),
+				Entry("f32", types.F32(), ContainSubstring(boolHint)),
+				Entry("f64", types.F64(), ContainSubstring(boolHint)),
+				Entry("u8", types.U8(), ContainSubstring(boolHint)),
+				Entry("i32", types.I32(), ContainSubstring(boolHint)),
+				Entry("str", types.String(), Not(ContainSubstring("note:"))),
 			)
 
 			It("Should handle missing edge connections", func(ctx SpecContext) {
@@ -830,6 +942,32 @@ var _ = Describe("Graph", func() {
 					diagnostics.String(),
 				).To(ContainSubstring("edge target node 'nonexistent' not found"))
 			})
+
+			It(
+				"Should reject a node type qualified by a non-module head",
+				func(ctx SpecContext) {
+					nodes, inputs := buildNodes(
+						nodeSpec{key: "n", typ: "source.sink"},
+					)
+					g := MustSucceed(graph.Parse(graph.Graph{
+						Functions: []ir.Function{
+							{Key: "source"},
+							{
+								Key: "sink",
+								Inputs: types.Params{
+									{Name: ir.DefaultInputParam, Type: types.F32()},
+								},
+							},
+						},
+						Nodes:  nodes,
+						Inputs: inputs,
+					}))
+					_, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
+					Expect(
+						diagnostics.String(),
+					).To(ContainSubstring("undefined symbol: source.sink"))
+				},
+			)
 
 			It(
 				"Should handle invalid parameter references in edges",

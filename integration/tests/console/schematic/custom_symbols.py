@@ -15,7 +15,12 @@ import synnax as sy
 from console.case import ConsoleCase
 from console.schematic import CustomSymbol, Schematic
 from console.schematic.symbol_toolbar import SymbolToolbar
-from framework.utils import assert_envelope, get_fixture_path
+from framework.utils import (
+    assert_envelope,
+    create_indexed_channel,
+    create_time_index,
+    get_fixture_path,
+)
 from x import random_name
 
 TEST_SYMBOL_SVG = get_fixture_path("test_symbol.svg")
@@ -34,6 +39,7 @@ class CustomSymbols(ConsoleCase):
     suffix: str
     test_group_name: str
     test_symbol_name: str
+    actuator_symbol_name: str
     schematic_name: str
     idx_channel_name: str
     cmd_channel_name: str
@@ -44,20 +50,17 @@ class CustomSymbols(ConsoleCase):
         self.suffix = random_name()
         self.test_group_name = f"Test Group {self.suffix}"
         self.test_symbol_name = f"Test Symbol {self.suffix}"
+        self.actuator_symbol_name = f"Actuator Symbol {self.suffix}"
         self.schematic_name = f"Symbol Test Schematic {self.suffix}"
         self.idx_channel_name = f"idx_{self.suffix}"
         self.cmd_channel_name = f"cmd_{self.suffix}"
 
-        index_ch = self.client.channels.create(
-            name=self.idx_channel_name,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
-        self.cmd_channel = self.client.channels.create(
-            name=self.cmd_channel_name,
+        index_ch = create_time_index(self.client, self.idx_channel_name)
+        self.cmd_channel = create_indexed_channel(
+            self.client,
+            self.cmd_channel_name,
             data_type=sy.DataType.UINT8,
-            index=index_ch.key,
-            retrieve_if_name_exists=True,
+            index_key=index_ch.key,
         )
 
     def teardown(self) -> None:
@@ -136,28 +139,28 @@ class CustomSymbols(ConsoleCase):
         # The rect's blue fill comes from an inline style; overriding it must paint.
         assert editor.get_preview_fill("#body") != "rgb(255, 0, 0)"
 
-        # The clip-path shape must not surface as a phantom region: only the rect and
-        # the circle are painted.
-        assert editor.region_count() == 2, (
-            f"expected 2 regions (clip-path excluded), got {editor.region_count()}"
+        # The clip-path shape must not surface as a phantom part: only the rect and the
+        # circle are painted.
+        assert editor.part_count() == 2, (
+            f"expected 2 parts (clip-path excluded), got {editor.part_count()}"
         )
-        assert editor.region_rows_fit(), "region rows overflow the editor sidebar"
+        assert editor.part_rows_fit(), "part items overflow the editor sidebar"
 
-        editor.set_region_fill_color("#FF0000", region_index=0)
+        editor.set_part_fill_color("#FF0000", part_index=0)
         editor.assert_preview_fill("#body", "rgb(255, 0, 0)")
 
-        # Auto drops the override, so the preview and the swatch both show the SVG's
-        # own fill again.
-        editor.clear_region_fill_color(region_index=0)
+        # Drawing drops the override, so the preview and the fill button both show the
+        # SVG's own fill again.
+        editor.clear_part_fill_color(part_index=0)
         editor.assert_preview_fill("#body", "rgb(90, 135, 197)")
-        swatch_color = editor.get_region_fill_swatch_color(region_index=0)
-        assert swatch_color == "rgba(90, 135, 197, 1)", (
-            f"Auto fill swatch should show the SVG's fill, got {swatch_color}"
+        fill_color = editor.get_part_fill_button_color(part_index=0)
+        assert fill_color == "#5a87c5", (
+            f"Drawing fill button should show the SVG's fill, got {fill_color}"
         )
 
         # The circle's green fill comes from a <style> class rule; overriding it must
         # paint once the block is stripped and the color flattened.
-        editor.set_region_fill_color("#FF00FF", region_index=1)
+        editor.set_part_fill_color("#FF00FF", part_index=1)
         editor.assert_preview_fill("#badge", "rgb(255, 0, 255)")
 
         # The default scale must resize the rendered preview (100 -> 50 at 50%).
@@ -179,18 +182,18 @@ class CustomSymbols(ConsoleCase):
         editor.upload_svg(TEST_SYMBOL_SVG)
         editor.set_name(self.test_symbol_name)
         editor.add_handle()
-        editor.set_region_stroke_color("#FF0000", region_index=0)
+        editor.set_part_stroke_color("#FF0000", part_index=0)
         editor.set_default_scale(50)
-        editor.set_state("Actuator")
         editor.save()
 
         assert toolbar.symbol_exists(
             self.test_symbol_name, select_group=self.test_group_name
         ), f"Symbol '{self.test_symbol_name}' should exist after creation"
 
+        self._create_actuator(toolbar)
         custom_symbol_config = CustomSymbol(
             label="Actuator Test",
-            symbol_name=self.test_symbol_name,
+            symbol_name=self.actuator_symbol_name,
             group_name=self.test_group_name,
             command_channel=self.cmd_channel_name,
         )
@@ -204,6 +207,18 @@ class CustomSymbols(ConsoleCase):
         assert symbol_id.startswith("rf__node-"), (
             f"Symbol ID should start with 'rf__node-', got '{symbol_id}'"
         )
+
+    def _create_actuator(self, toolbar: SymbolToolbar) -> None:
+        """Create an actuator symbol in the editor, whose click toggles between the
+        commands Off and On of its state.
+        """
+        editor = toolbar.create_symbol()
+        editor.upload_svg(TEST_SYMBOL_SVG)
+        editor.set_name(self.actuator_symbol_name)
+        editor.add_command("Off", state="State", value="Base")
+        editor.add_command("On", state="State", value="Active")
+        editor.add_toggle_click()
+        editor.save()
 
     def test_rename_symbol(self, toolbar: SymbolToolbar) -> None:
         """Test renaming a symbol via context menu."""
@@ -239,7 +254,9 @@ class CustomSymbols(ConsoleCase):
         assert self.custom_symbol is not None, "Custom symbol should exist"
 
         self.log("Pressing custom symbol actuator (expecting 1)")
+        # The channel has no value yet, so the first click asks which command to send.
         self.custom_symbol.press()
+        self.custom_symbol.choose_command("On")
         self.wait_for_eq(self.cmd_channel_name, 1)
         self.log("Received expected value: 1")
 
@@ -273,4 +290,7 @@ class CustomSymbols(ConsoleCase):
     def test_delete_symbol_group(self, toolbar: SymbolToolbar) -> None:
         """Test deleting a symbol group via context menu."""
         self.log("Testing delete symbol group")
+        # The Core refuses to delete a symbol that a schematic uses.
+        assert self.custom_symbol is not None
+        self.custom_symbol.delete()
         toolbar.delete_group(self.test_group_name)

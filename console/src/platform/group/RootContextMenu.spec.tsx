@@ -14,16 +14,17 @@ import {
   type Synnax as Client,
 } from "@synnaxlabs/client";
 import {
-  type BuiltInRole,
+  type BuiltinRole,
   createTestClient,
   RoleClients,
 } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Group } from "@/platform/group";
 import { createResource, createState } from "@/platform/tree/testutil";
-import { createConsoleWrapper, renderSuspended, uniqueName } from "@/testutil";
+import { createConsoleWrapper, renderSuspended } from "@/testutil";
 
 const client = createTestClient();
 const roles = new RoleClients(client);
@@ -53,7 +54,7 @@ describe("Group.RootContextMenu", () => {
     expect(await screen.findByText("New group")).toBeTruthy();
   });
 
-  it.each<BuiltInRole>(["Viewer", "Operator"])(
+  it.each<BuiltinRole>(["Viewer", "Operator"])(
     "should withhold the new group item from a %s",
     async (role) => {
       await renderMenus(await roles.get(role));

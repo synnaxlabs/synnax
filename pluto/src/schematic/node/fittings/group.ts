@@ -9,7 +9,7 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { type Group } from "@/schematic/node/group";
+import type { Group } from "@/schematic/node/group";
 
 export const GROUP: Group = {
   key: "fittings",
@@ -18,17 +18,17 @@ export const GROUP: Group = {
   Icon: Icon.Fitting,
   symbols: [
     "cap",
+    "filter",
+    "flow_straightener",
+    "heater_element",
     "iso_cap",
+    "iso_filter",
+    "nozzle",
     "orifice",
     "orifice_plate",
-    "vent",
-    "nozzle",
-    "heater_element",
-    "thruster",
-    "filter",
-    "iso_filter",
     "strainer",
     "strainer_cone",
-    "flow_straightener",
+    "thruster",
+    "vent",
   ],
 };

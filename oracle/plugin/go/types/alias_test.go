@@ -80,10 +80,9 @@ Couple<T, U = string> = base.Pair<T, U>
 
 var _ = Describe("Go aliases", func() {
 	DescribeTable("Should generate a use of an alias as a use of its target",
-		func(ctx SpecContext, use string, expected ...string) {
+		func(use string, expected ...string) {
 			loader := NewMockFileLoader().Add("schemas/base", aliasBase)
 			resp := MustGenerate(
-				ctx,
 				aliasHead+use,
 				"test",
 				loader,
@@ -171,8 +170,8 @@ var _ = Describe("Go aliases", func() {
 				corners Quad?
 			}
 		`, "Corners *Quad `"),
-		Entry("a parent alias passed a defaulted type argument", `
-			Child struct extends Couple<int32, string> {
+		Entry("a parent alias with a defaulted type parameter", `
+			Child struct extends Couple<int32> {
 				depth float64
 			}
 		`, "\tCouple[int32]\n"),

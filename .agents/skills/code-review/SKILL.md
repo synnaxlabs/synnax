@@ -1,7 +1,7 @@
 ---
 name: code-review
 description: >-
-  Process and hard rules for conducting code reviews in this repo: PRs, branches, commit
+  Process and rules for conducting code reviews in this repo: PRs, branches, commit
   ranges, and working diffs. Use whenever reviewing any diff-shaped artifact, walking
   the user through a change, or assessing mergeability. Extends and overrides the
   built-in code-review skill. Enforces true-base attribution, a chunked reading guide,
@@ -48,10 +48,10 @@ explicit instruction in that session.
 Reviewing the wrong diff poisons every downstream finding.
 
 - **Find the real base.** Every PR targets `main`; a hotfix cherry-pick targets
-  `release/<product>-X.Y` (`gh pr view --json baseRefName`). A PR based on another
-  unmerged branch is the exception; note in one line whether the piece could have landed
-  from `main` alone. Review only what the PR actually introduces; content already merged
-  into the base washes out.
+  `release/X.Y` (`gh pr view --json baseRefName`). A PR based on another unmerged branch
+  is the exception; note in one line whether the piece could have landed from `main`
+  alone. Review only what the PR actually introduces; content already merged into the
+  base washes out.
 - **Recover renames locally.** GitHub disables rename detection on large diffs, so moves
   render as delete + add. Run `git diff -M -C <base>...<head>` before treating any "new
   file" as new code, and before mourning any "deleted" one.
@@ -107,12 +107,15 @@ together.
 
 ## Rule 4: Criteria come from written law — load, don't restate
 
-Assemble the criteria in force for the touched areas and treat every 🚨 / "never" /
-"always" rule in them as a review criterion:
+Assemble the criteria in force for the touched areas and treat every rule in them as a
+review criterion. A rule is a SHOULD unless it says MUST or MAY (root `AGENTS.md`, "How
+rules work"). A break of a MAY rule is never a finding. A break of a SHOULD rule with
+its case written in the plan or PR description is not a finding, and neither is a break
+of a MUST rule that a maintainer waived for the case named. Any other break is:
 
-- Root `AGENTS.md` (naming, namespace-context, comments, architectural principles, git
-  rules) and the component `AGENTS.md`s for every touched directory.
-- `docs/claude/toolchains/<language>.md` for every touched language.
+- Root `AGENTS.md` (MUST rules, writing code, architecture, prose, and commits and PRs)
+  and the component `AGENTS.md`s for every touched directory.
+- `docs/agents/toolchains/<language>.md` for every touched language.
 - The `console-testing` skill for any `console/src/**/*.spec.ts[x]` in the diff;
   `oracle/AGENTS.md` for schemas or generated code.
 - The Resolved decisions sections of related RFCs (`docs/tech/rfc/`). A diff that
@@ -165,10 +168,9 @@ yet recorded, record it.
 
 Every finding carries exactly one tier, stated up front:
 
-1. **Blocking** — must fix before merge. Correctness bugs; violations of the hard-rule
-   ledger (deleted or trimmed tests, backwards-compat re-export aliases, visibility
-   loosening, type erasure, wire-format or generator-wide changes without sign-off,
-   customer names / NDA leaks); missing tests for new behavior.
+1. **Blocking** — must fix before merge. Correctness bugs; a broken MUST rule (in any
+   rules file); deleted or trimmed tests, backwards-compat re-export aliases, visibility
+   loosening, or type erasure with no written case; missing tests for new behavior.
 2. **Should-fix** — a real defect that can defer. Say explicitly that it is deferrable
    and suggest a Linear follow-up over expanding the PR, matching house practice.
 3. **Nit** — prefixed `Nit:`, and the author is genuinely free to ignore it.
@@ -194,8 +196,8 @@ makes it real, and a fix sized by the proportionality rule:
 - **Mechanical and unambiguous** → the fix rides inline, one clause or a short snippet.
 - **Structural** → lead with the long-term structural direction; a tactical mitigation
   is a footnote at most, never the recommendation.
-- **The fix is a decision the user owns** (wire change, contract widening, API rename
-  with churn) → present options with one recommendation and stop for sign-off.
+- **The fix is a decision the user owns** (contract widening, API rename with churn) →
+  present options with one recommendation and stop for sign-off.
 - **Needs discussion** — a first-class mode, not a failure. Name the defect, say why the
   fix isn't obvious, and resolve it together during the walkthrough.
 

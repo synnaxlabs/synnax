@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package sequence analyzes the sequences and stages of an Arc program. It declares
+// them in the symbol table and checks their bodies.
 package sequence
 
 import (
@@ -18,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/flow"
 	"github.com/synnaxlabs/arc/analyzer/statement"
+	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -27,19 +30,21 @@ import (
 
 // RejectReactiveAssignment reports that '=' cannot write to name in a reactive scope.
 // A flow must be used instead.
-func RejectReactiveAssignment(
-	d *diagnostics.Diagnostics,
-	assign parser.IAssignmentContext,
-) {
-	name := assign.IDENTIFIER().GetText()
-	d.Add(
-		diagnostics.Errorf(
-			assign,
-			"use '<value> -> %s' to write to '%s'",
-			name,
-			name,
-		),
+func RejectReactiveAssignment(ctx context.Context[parser.IAssignmentContext]) {
+	assign := ctx.AST
+	name := parser.AssignmentName(assign).String()
+	diag := codes.AssignmentTarget.Atf(
+		assign,
+		"use '<value> -> %s' to write to '%s'",
+		name,
+		name,
 	)
+	// A module cannot have a top-level flow, so it gets no fix.
+	if !ctx.Module && assign.CompoundOp() == nil && assign.IndexOrSlice() == nil {
+		write := parser.GetExpressionText(assign.Expression()) + " -> " + name
+		diag = diag.WithEdits("Change to `"+write+"`", formatter.Replace(assign, write))
+	}
+	ctx.Diagnostics.Add(diag)
 }
 
 // analyzeReactiveAssignment type-checks an '=' reassignment by the target's kind.
@@ -47,14 +52,13 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	assign parser.IAssignmentContext,
 ) {
-	name := assign.IDENTIFIER().GetText()
-	sym, err := ctx.Resolve(name)
+	sym, err := ctx.ResolveName(parser.AssignmentName(assign))
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, assign))
 		return
 	}
 	if assign.CompoundOp() != nil || assign.IndexOrSlice() != nil {
-		ctx.Diagnostics.Add(diagnostics.Errorf(assign,
+		ctx.Diagnostics.Add(codes.AssignmentTarget.Atf(assign,
 			"compound and indexed assignment to a variable are not yet supported"))
 		return
 	}
@@ -62,7 +66,7 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 	case sym.IsChannelReadWrite():
 		target, ok := channelRebindTarget(ctx, assign.Expression())
 		if !ok {
-			RejectReactiveAssignment(ctx.Diagnostics, assign)
+			RejectReactiveAssignment(ctx.Child(assign))
 			return
 		}
 		analyzeRebind(ctx.Child(assign), sym, target)
@@ -74,7 +78,7 @@ func analyzeReactiveAssignment[T antlr.ParserRuleContext](
 			flow.BindOutput(ctx, expr, sym.Type.UnwrapChan())
 		}
 	default:
-		RejectReactiveAssignment(ctx.Diagnostics, assign)
+		RejectReactiveAssignment(ctx.Child(assign))
 	}
 }
 
@@ -88,7 +92,7 @@ func analyzeRebind(
 		return
 	}
 	if !types.Equal(alias.Type.Unwrap(), rhs.Type.Unwrap()) {
-		ctx.Diagnostics.Add(diagnostics.Errorf(ctx.AST,
+		ctx.Diagnostics.Add(codes.TypeMismatch.Atf(ctx.AST,
 			"type mismatch: cannot rebind '%s' (%s) to '%s' (%s)",
 			alias.Name, alias.Type, rhs.Name, rhs.Type))
 		return
@@ -114,11 +118,11 @@ func channelRebindTarget[T antlr.ParserRuleContext](
 	if expr == nil {
 		return nil, false
 	}
-	head, tail := parser.ExpressionNameParts(expr)
-	if head == "" {
+	n := parser.ExpressionName(expr)
+	if n.Head == "" {
 		return nil, false
 	}
-	sym, err := ctx.ResolveQualified(head, tail)
+	sym, err := ctx.ResolveName(n)
 	if err != nil {
 		return nil, false
 	}
@@ -169,15 +173,19 @@ func desugarInlineDecls(ctx context.Context[parser.IProgramContext]) {
 			}
 		}
 		next := enclosing
-		switch node.(type) {
-		case parser.ISequenceDeclarationContext, parser.IStageDeclarationContext:
-			if c, err := enclosing.GetChildByParserRule(
-				node.(antlr.ParserRuleContext),
-			); err == nil {
+		var decl antlr.ParserRuleContext
+		switch n := node.(type) {
+		case parser.ISequenceDeclarationContext:
+			decl = n
+		case parser.IStageDeclarationContext:
+			decl = n
+		}
+		if decl != nil {
+			if c, err := enclosing.GetChildByParserRule(decl); err == nil {
 				next = c
 			}
 		}
-		for i := 0; i < node.GetChildCount(); i++ {
+		for i := range node.GetChildCount() {
 			walk(next, node.GetChild(i))
 		}
 	}
@@ -192,20 +200,17 @@ func registerInlineBody(
 	decl antlr.ParserRuleContext,
 	counter *int,
 ) *symbol.Symbol {
-	var (
-		id   antlr.TerminalNode
-		kind string
-	)
+	var id antlr.TerminalNode
 	switch d := decl.(type) {
 	case parser.IStageDeclarationContext:
-		id, kind = d.IDENTIFIER(), "stages"
+		id = d.IDENTIFIER()
 	case parser.ISequenceDeclarationContext:
-		id, kind = d.IDENTIFIER(), "sequences"
+		id = d.IDENTIFIER()
 	}
 	if id != nil {
-		ctx.Diagnostics.Add(diagnostics.Errorf(decl,
-			"inline routing case body %s must be anonymous; remove name %q",
-			kind, id.GetText()))
+		ctx.Diagnostics.Add(codes.NamedInlineBody.At(decl).WithEdits(
+			"Remove name", formatter.RemoveToken(id.GetSymbol()),
+		))
 		return nil
 	}
 	synth, err := parentScope.Add(ctx, symbol.Symbol{

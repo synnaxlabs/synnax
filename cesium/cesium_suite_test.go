@@ -11,13 +11,17 @@ package cesium_test
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	. "github.com/synnaxlabs/alamos/testutil"
 	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -30,25 +34,39 @@ func openDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB
 		append([]cesium.Option{
 			cesium.WithFS(fs),
 			cesium.WithInstrumentation(PanicLogger()),
+			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
 		}, opts...)...,
 	))
 }
 
 func mustOpenDBOnFS(ctx context.Context, fs fs.FS, opts ...cesium.Option) *cesium.DB {
 	GinkgoHelper()
-	return DeferClose(openDBOnFS(ctx, fs, opts...))
+	db := DeferClose(openDBOnFS(ctx, fs, opts...))
+	StartRun(db.Run)
+	return db
 }
 
 func channelKeyToPath(key cesium.ChannelKey) string { return strconv.Itoa(int(key)) }
 
-// virtualChannel returns a virtual channel with the given key and name.
-func virtualChannel(key cesium.ChannelKey, name string) cesium.Channel {
-	return cesium.Channel{
-		Key:      key,
-		Name:     name,
-		DataType: telem.Int64T,
-		Virtual:  true,
-	}
+// beMarked matches an error that ref marks.
+func beMarked(ref error) types.GomegaMatcher {
+	return Satisfy(func(err error) bool { return errors.Is(err, ref) })
+}
+
+// matchHeld matches the refusal of an open or a delete on the channel with key, for the
+// part tr of its time range that another writer holds.
+func matchHeld(key cesium.ChannelKey, tr telem.TimeRange) types.GomegaMatcher {
+	return SatisfyAll(
+		MatchError(func(err error) bool {
+			_, ok := errors.AsType[cesium.HeldError](err)
+			return ok
+		}, "a held refusal"),
+		MatchError(ContainSubstring(fmt.Sprintf(
+			"channel <%d>: time range %v: held by another writer",
+			key,
+			tr,
+		))),
+	)
 }
 
 func TestCesium(t *testing.T) {

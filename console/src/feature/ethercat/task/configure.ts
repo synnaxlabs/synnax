@@ -7,30 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, ethercat, NotFoundError, type Synnax } from "@synnaxlabs/client";
-import { DataType, errors, primitive } from "@synnaxlabs/x";
+import { channel, type ethercat, NotFoundError, type Synnax } from "@synnaxlabs/client";
+import { deep, errors, unique } from "@synnaxlabs/x";
 
+import { Device } from "@/feature/ethercat/device";
+import { type CheckedConfig, checkSlaves } from "@/feature/ethercat/task/checks";
 import {
-  check,
-  fill,
-  findInput,
-  sameAddress,
-} from "@/feature/ethercat/device/settings";
-import { canSwitch, isShared, of, onlyReaderOf } from "@/feature/ethercat/device/setup";
-import {
-  MAKE,
-  SLAVE_MODEL,
-  SLAVE_SCHEMAS,
-  type SlaveDevice,
-  type SlaveProperties,
-} from "@/feature/ethercat/device/types";
-import {
-  addressKey,
-  DIRECTIONS,
-  entryAt,
   type EntryChannel,
+  entryDataType,
   type EntryReadChannel,
-  getUnresolvedMessage,
   hasEntry,
   mappedChannels,
   type PDOType,
@@ -42,147 +27,83 @@ import { Device as PlatformDevice } from "@/platform/device";
 
 type Channel = ReadChannel | WriteChannel;
 
-export interface SlaveValidationResult<C extends Channel> {
-  slaves: SlaveDevice[];
+type Slave = ethercat.slave.Slave;
+
+export interface Slaves<C extends Channel> {
+  slaves: Slave[];
   rack: number;
   channelsBySlaveKey: Map<string, Extract<C, EntryChannel>[]>;
 }
 
-/** @returns the size in bytes of the number type that holds an entry. */
-const entryWidth = (bitLength: number): number => {
-  if (bitLength <= 8) return 1;
-  if (bitLength <= 16) return 2;
-  if (bitLength <= 32) return 4;
-  return 8;
-};
-
-/** @returns what the user must do before Synnax can read an entry of the slave. */
-const onlyReaderStep = (props: SlaveProperties): string => {
-  if (of(props).kind === "switched") return "Restart the power of the slave.";
-  return canSwitch(props)
-    ? "In Configure, switch the slave to Synnax."
-    : "Pick another entry.";
-};
-
-const validateEntries = <C extends Channel>(
-  slave: SlaveDevice,
-  channels: C[],
-  pdoType: PDOType,
-): Extract<C, EntryChannel>[] => {
-  const used = new Set<string>();
-  const entries = slave.properties.pdos[pdoType];
-  return channels
-    .filter((ch) => !ch.disabled)
-    .map((ch) => {
-      if (ch.type === "unresolved")
-        throw new Error(getUnresolvedMessage(ch.pdo, slave, pdoType));
-      if (!hasEntry(ch))
-        throw new Error(
-          `A channel on slave ${slave.name} has no entry. Pick an entry.`,
-        );
-      const address = ethercat.formatAddress(ch);
-      const entry = entryAt(entries, ch);
-      if (entry == null)
-        throw new Error(
-          `Slave ${slave.name} has no ${DIRECTIONS[pdoType]} entry at ${address}. ` +
-            "Pick an entry.",
-        );
-      const reader = pdoType === "inputs" ? onlyReaderOf(slave.properties, ch) : null;
-      if (reader != null)
-        throw new Error(
-          `Entry ${address} on slave ${slave.name} sends data that only ${reader} ` +
-            `reads. ${onlyReaderStep(slave.properties)}`,
-        );
-      const dataType = new DataType(ch.dataType);
-      const width = entryWidth(entry.bitLength);
-      if (
-        !(dataType.isInteger || dataType.isFloat) ||
-        dataType.density.valueOf() !== width
-      )
-        throw new Error(
-          `Data type ${ch.dataType} does not fit entry ${address} on slave ` +
-            `${slave.name}, which holds ${entry.bitLength} bits. Pick a ${width} ` +
-            "byte number type.",
-        );
-      const key = addressKey(ch);
-      if (used.has(key))
-        throw new Error(
-          `More than one channel uses entry ${address} on slave ${slave.name}. ` +
-            "Pick a different entry for one of them.",
-        );
-      used.add(key);
-      return ch;
-    });
-};
-
 /**
- * @returns a channel from create for each usable entry on the side of the slave with
- * the key, or the empty channel on the slave when it has none. When the catalog of the
- * slave describes some of its entries, only those can get a channel, so status entries
- * stay out of the task.
+ * @returns a channel from create for each usable entry on the side of the slaves with
+ * the keys, in bus order, or the empty channel on the first slave when they have none.
+ * When the catalog of a slave describes some of its entries, only those can get a
+ * channel, so status entries stay out of the task.
  */
 export const createSlaveChannels = async <C extends Channel>(
   client: Synnax,
-  key: string,
+  keys: ethercat.slave.Key[],
   pdoType: PDOType,
-  create: (slave: SlaveDevice, entry: ethercat.PDOEntry) => C,
+  create: (slave: Slave, entry: ethercat.PDOEntry) => C,
   empty: C,
 ): Promise<C[]> => {
-  const slave = await client.devices.retrieve({ key, schemas: SLAVE_SCHEMAS });
-  const { properties } = slave;
-  const described = (entry: ethercat.PDOEntry) =>
-    findInput(properties.settings, entry) != null;
-  const usable = usableEntries(properties, pdoType);
-  const entries = properties.pdos[pdoType].some(described)
-    ? usable.filter(described)
-    : usable;
-  if (entries.length === 0) return [{ ...empty, device: key }];
-  return entries.map((entry) => create(slave, entry));
+  const slaves = await client.ethercat.slaves.retrieve(keys);
+  const masters = await client.ethercat.masters.retrieve(
+    unique.unique(slaves.map(({ master }) => master)),
+  );
+  const slotOf = ({ key }: Slave): number => {
+    const slot = masters.findIndex(({ slaves }) => slaves.includes(key));
+    return slot === -1 ? Infinity : masters[slot].slaves.indexOf(key);
+  };
+  const channels = slaves
+    .sort((a, b) => slotOf(a) - slotOf(b))
+    .flatMap((slave) => {
+      const described = (entry: ethercat.PDOEntry) =>
+        Device.Settings.findInput(slave.settings, entry) != null;
+      const usable = usableEntries(slave, pdoType);
+      const entries = slave.pdos[pdoType].some(described)
+        ? usable.filter(described)
+        : usable;
+      return entries.map((entry) => create(slave, entry));
+    });
+  return channels.length === 0 ? [{ ...empty, device: keys[0] }] : channels;
 };
 
 /**
- * Retrieves the slaves the channels use and checks the entries of the enabled channels.
- * @returns the slaves, their rack, and the enabled channels of each slave.
- * @throws {Error} if the slaves are on different networks, or if an enabled channel has
- * no entry, an entry its slave lacks, an input that only another program reads, or an
- * entry another channel uses.
+ * Retrieves the slaves the channels use and runs the checks of the form on them, as a
+ * deploy can start before the form loads the slaves.
+ * @returns the slaves, their rack, and the enabled channels with an entry on each
+ * slave.
+ * @throws {NotFoundError} if a slave of a channel no longer exists.
+ * @throws {Error} if the task cannot start on its slaves.
  */
-export const retrieveAndValidateSlaves = async <C extends Channel>(
+export const retrieveSlaves = async <C extends Channel>(
   client: Synnax,
-  channels: C[],
   pdoType: PDOType,
-): Promise<SlaveValidationResult<C>> => {
-  const slaveKeys = [...new Set(channels.map((ch) => ch.device))];
-  const slaves = await client.devices.retrieve({
-    key: slaveKeys,
-    schemas: SLAVE_SCHEMAS,
-  });
-
+  config: CheckedConfig & { channels: C[] },
+): Promise<Slaves<C>> => {
+  const { channels } = config;
+  const slaveKeys = unique.unique(
+    channels.flatMap((ch) => (ch.device == null ? [] : [ch.device])),
+  );
+  // The deploy writes the bindings of each slave into its copy.
+  const slaves = deep.copy(await client.ethercat.slaves.retrieve(slaveKeys));
   PlatformDevice.checkFound(slaveKeys, slaves);
-  for (const slave of slaves) PlatformDevice.checkConfigured(slave);
-
-  const networks = [...new Set(slaves.map((s) => s.properties.network))];
-  if (networks.length > 1)
-    throw new Error(
-      `All slaves must be on the same network. Found: ${networks.join(", ")}. ` +
-        "Pick slaves on one network.",
-    );
-  if (networks.length === 0 || !networks[0])
-    throw new Error(
-      "No network found for the selected slaves. Scan the network again.",
-    );
-
+  const onRack = await client.ethercat.slaves.retrieve({
+    where: { rack: { eq: slaves[0].rack } },
+    includeStatus: true,
+  });
+  checkSlaves(pdoType, config, slaves, onRack);
   const channelsBySlaveKey = new Map<string, Extract<C, EntryChannel>[]>();
   for (const slave of slaves)
     channelsBySlaveKey.set(
       slave.key,
-      validateEntries(
-        slave,
-        channels.filter((ch) => ch.device === slave.key),
-        pdoType,
+      channels.filter(
+        (ch): ch is Extract<C, EntryChannel> =>
+          ch.device === slave.key && !ch.disabled && hasEntry(ch),
       ),
     );
-
   return { slaves, rack: slaves[0].rack, channelsBySlaveKey };
 };
 
@@ -190,34 +111,29 @@ export const retrieveAndValidateSlaves = async <C extends Channel>(
  * @returns the startup parameters of each slave: a value for every field of each input
  * that an enabled channel reads, in the order of the slave's catalog. Values the task
  * held stay. A slave that other software sets up gets none.
- * @throws {Error} if a value breaks a limit or a rule of the catalog.
  */
 export const fillStartupParameters = (
-  slaves: SlaveDevice[],
+  slaves: Slave[],
   channels: ReadChannel[],
   held: ethercat.SlaveStartupParameters[],
 ): ethercat.SlaveStartupParameters[] => {
   const filled: ethercat.SlaveStartupParameters[] = [];
   for (const slave of slaves) {
-    if (isShared(slave.properties)) continue;
-    const inputs = slave.properties.settings?.channels ?? [];
+    if (Device.Setup.isShared(slave)) continue;
+    const inputs = slave.settings?.channels ?? [];
     const entries = channels.filter(
       (ch): ch is EntryReadChannel =>
         hasEntry(ch) && !ch.disabled && ch.device === slave.key,
     );
     const prior = held.find((s) => s.device === slave.key)?.parameters ?? [];
     const parameters: ethercat.StartupParameter[] = [];
-    for (const input of inputs) {
-      const ch = entries.find((e) => input.entries.some((a) => sameAddress(a, e)));
-      if (ch == null) continue;
-      const filledInput = fill(input.settings, prior);
-      const [problem] = check(input, filledInput);
-      if (problem != null)
-        throw new Error(
-          `Entry ${ethercat.formatAddress(ch)} on slave ${slave.name}: ${problem.message}`,
-        );
-      parameters.push(...filledInput);
-    }
+    for (const input of inputs)
+      if (
+        entries.some((e) =>
+          input.entries.some((a) => Device.Settings.sameAddress(a, e)),
+        )
+      )
+        parameters.push(...Device.Settings.fill(input.settings, prior).values);
     if (parameters.length > 0) filled.push({ device: slave.key, parameters });
   }
   return filled;
@@ -225,7 +141,6 @@ export const fillStartupParameters = (
 
 export interface IndexOptions {
   indexProperty: "readIndex" | "writeStateIndex";
-  channelsProperty: "read" | "write";
   nameSuffix: "_time" | "_state_time";
 }
 
@@ -245,30 +160,20 @@ export const retrieveByName = async (
  */
 const checkIndexFree = async (
   client: Synnax,
-  slave: SlaveDevice,
+  slave: Slave,
   index: channel.Channel,
 ): Promise<void> => {
-  const identifier = channel.escapeInvalidName(slave.properties.identifier);
-  const other = (await client.devices.retrieve({})).find(
-    ({ key, properties }) =>
-      key !== slave.key &&
-      typeof properties?.identifier === "string" &&
-      channel.escapeInvalidName(properties.identifier) === identifier,
+  const holders = await Device.Identifier.retrieveHolders(client);
+  const other = Device.Identifier.findClash(slave, holders);
+  if (other != null) {
+    const holder = { key: slave.key, name: slave.name, module: true };
+    throw new Error(Device.Identifier.clashProblem(holder, other));
+  }
+  const others = (await client.ethercat.slaves.retrieve({})).filter(
+    ({ key }) => key !== slave.key,
   );
-  if (other != null)
-    throw new Error(
-      `Device ${other.name} has an identifier that gives the same channel names as ` +
-        `${slave.properties.identifier}. Change the identifier of one of them.`,
-    );
-  const others = (
-    await client.devices.retrieve({
-      make: MAKE,
-      model: SLAVE_MODEL,
-      schemas: SLAVE_SCHEMAS,
-    })
-  ).filter(({ key }) => key !== slave.key);
-  const commands = others.flatMap(({ properties }) =>
-    properties.write.channels.map(({ command }) => command).filter((key) => key !== 0),
+  const commands = others.flatMap(({ writeBindings }) =>
+    writeBindings.map(({ command }) => command),
   );
   const indexes = new Map(
     commands.length === 0
@@ -279,67 +184,61 @@ const checkIndexFree = async (
         ]),
   );
   const owner = others.find(
-    ({ properties: { readIndex, writeStateIndex, write } }) =>
+    ({ readIndex, writeStateIndex, writeBindings }) =>
       readIndex === index.key ||
       writeStateIndex === index.key ||
-      write.channels.some(({ command }) => indexes.get(command) === index.key),
+      writeBindings.some(({ command }) => indexes.get(command) === index.key),
   );
   if (owner != null)
     throw new Error(
-      `Slave ${owner.name} uses the index channel ${index.name}. Change the ` +
-        `identifier of slave ${slave.name}.`,
+      `Module ${owner.name} uses the index channel ${index.name}. Change the ` +
+        `identifier of module ${slave.name}.`,
     );
 };
 
 /**
  * Binds the slave to its index channel, creating the channel when the slave has none.
- * A deleted device leaves its channels, so the slave reuses an index channel that
- * holds its name when no other device uses its identifier and no other slave uses the
- * index.
+ * A deleted slave leaves its channels, so the slave reuses an index channel that holds
+ * its name when no other device uses its identifier and no other slave uses the index.
  *
- * @returns true when the slave's properties changed.
+ * @returns the key of the index, and whether the slave changed.
  * @throws {Error} if a channel that is not an index holds the index name, if another
  * device uses the slave's identifier, or if another slave uses the index.
  */
 export const checkOrCreateIndex = async (
   client: Synnax,
-  slave: SlaveDevice,
+  slave: Slave,
   options: IndexOptions,
-): Promise<boolean> => {
-  const { indexProperty, channelsProperty, nameSuffix } = options;
-  const currentIndex = slave.properties[indexProperty];
-  let shouldCreate = primitive.isZero(currentIndex);
-  if (!shouldCreate)
+): Promise<{ index: number; changed: boolean }> => {
+  const { indexProperty, nameSuffix } = options;
+  const currentIndex = slave[indexProperty];
+  let shouldCreate = currentIndex == null;
+  if (currentIndex != null)
     try {
       await client.channels.retrieve(currentIndex);
     } catch (e) {
       if (NotFoundError.matches(e)) shouldCreate = true;
       else throw errors.fromUnknown(e);
     }
-
-  if (shouldCreate) {
-    const identifier = channel.escapeInvalidName(slave.properties.identifier);
-    const name = `${identifier}${nameSuffix}`;
-    let idx = (await retrieveByName(client, [name])).get(name);
-    if (idx != null) {
-      if (!idx.isIndex)
-        throw new Error(
-          `A channel named ${name} already exists and is not an index. Change the ` +
-            `identifier of slave ${slave.name}.`,
-        );
-      await checkIndexFree(client, slave, idx);
-    } else
-      idx = await client.channels.create({
-        name,
-        dataType: "timestamp",
-        isIndex: true,
-      });
-    if (indexProperty === "readIndex") slave.properties.readIndex = idx.key;
-    else slave.properties.writeStateIndex = idx.key;
-    slave.properties[channelsProperty].channels = [];
-    return true;
-  }
-  return false;
+  if (currentIndex != null && !shouldCreate)
+    return { index: currentIndex, changed: false };
+  const identifier = channel.escapeInvalidName(slave.identifier);
+  const name = `${identifier}${nameSuffix}`;
+  let idx = (await retrieveByName(client, [name])).get(name);
+  if (idx != null) {
+    if (!idx.isIndex)
+      throw new Error(
+        `A channel named ${name} already exists and is not an index. Change the ` +
+          `identifier of module ${slave.name}.`,
+      );
+    await checkIndexFree(client, slave, idx);
+  } else
+    idx = await client.channels.create({ name, dataType: "timestamp", isIndex: true });
+  slave[indexProperty] = idx.key;
+  if (indexProperty === "readIndex") slave.readBindings = [];
+  // A command channel has an index of its own, so it stays bound.
+  else for (const binding of slave.writeBindings) delete binding.state;
+  return { index: idx.key, changed: true };
 };
 
 /**
@@ -366,7 +265,7 @@ export const findChannelsToCreate = async <C extends EntryChannel>(
       toCreate.push(ch);
       continue;
     }
-    checkDataType(existing, ch.dataType);
+    checkDataType(existing, entryDataType(ch));
   }
   return toCreate;
 };
@@ -423,18 +322,11 @@ export const bindOrphanedChannels = async <C extends EntryChannel>({
   index,
   mapped,
   bind,
-  getDataType = (ch) => ch.dataType,
+  getDataType = entryDataType,
 }: BindOrphanedChannelsArgs<C>): Promise<C[]> => {
   const existing = await retrieveByName(client, names);
   if (existing.size === 0) return channels;
-  const others =
-    slave == null
-      ? []
-      : await client.devices.retrieve({
-          make: MAKE,
-          model: SLAVE_MODEL,
-          schemas: SLAVE_SCHEMAS,
-        });
+  const others = slave == null ? [] : await client.ethercat.slaves.retrieve({});
   const bound = new Set([
     ...mapped,
     ...others.filter(({ key }) => key !== slave).flatMap(mappedChannels),

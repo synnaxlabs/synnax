@@ -7,18 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package instrumentation holds the logging flags of the synnax command. It builds the
+// instrumentation that the Core logs through from those flags.
 package instrumentation
 
 import (
-	"context"
 	"log"
 	"os"
-	"time"
 
 	"github.com/samber/lo"
 	"github.com/spf13/viper"
 	"github.com/synnaxlabs/alamos"
-	"github.com/uptrace/uptrace-go/uptrace"
+	"github.com/synnaxlabs/synnax/pkg/api"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"gopkg.in/natefinch/lumberjack.v2"
@@ -32,16 +32,6 @@ func Configure() alamos.Instrumentation {
 		log.Fatal(err)
 	}
 	return alamos.New("sy", alamos.WithLogger(logger))
-}
-
-// Cleanup cleans up the instrumentation for the application.
-func Cleanup(ctx context.Context, ins alamos.Instrumentation) {
-	ctx, cancel := context.WithTimeout(ctx, 1*time.Second)
-	defer cancel()
-	// Force flush to uptrace, so we can trace the shutdown life cycle
-	if err := uptrace.ForceFlush(ctx); err != nil {
-		ins.L.Info("failed to flush instrumentation", zap.Error(err))
-	}
 }
 
 func configureLogger() (*alamos.Logger, error) {
@@ -75,9 +65,13 @@ func configureLogger() (*alamos.Logger, error) {
 	fileEncoder := zapcore.NewJSONEncoder(fileEncoderConfig)
 	consoleEncoder := zapcore.NewConsoleEncoder(consoleEncoderConfig)
 
+	errs := api.NewErrorCodec()
 	core := zapcore.NewTee(
-		alamos.CustomZapCore(zapcore.NewCore(consoleEncoder, consoleOutput, level)),
-		alamos.CustomZapCore(zapcore.NewCore(fileEncoder, fileOutput, level)),
+		alamos.CustomZapCore(
+			zapcore.NewCore(consoleEncoder, consoleOutput, level),
+			errs,
+		),
+		alamos.CustomZapCore(zapcore.NewCore(fileEncoder, fileOutput, level), errs),
 	)
 	logger, err := alamos.NewLogger(alamos.LoggerConfig{
 		ZapLogger: zap.New(core, opts...),

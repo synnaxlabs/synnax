@@ -11,35 +11,40 @@ import "@/menu/ContextMenu.css";
 
 import { box, location, unique, xy } from "@synnaxlabs/x";
 import {
-  type KeyboardEvent,
   type ReactNode,
   type RefCallback,
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { createPortal } from "react-dom";
 
-import { type RenderProp } from "@/component/renderProp";
+import type { Component } from "@/component";
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Flex } from "@/flex";
-import { useCombinedRefs, useResize, useSyncedRef, useWindowResize } from "@/hooks";
+import { useCombinedRefs, usePopover, useResize, useWindowResize } from "@/hooks";
+import { Filtered, useFilter } from "@/menu/filter";
 import {
+  CLOSES_ATTRIBUTE,
   CONTEXT_MENU_CLASS,
   CONTEXT_OPEN_ATTRIBUTE,
   CONTEXT_SELECTED,
   CONTEXT_TARGET,
 } from "@/menu/types";
+import { Portal } from "@/portal";
 import { position } from "@/position";
-import { Triggers } from "@/triggers";
-import { ACTIVATION_KEYS, isMoveKey, moveIndex } from "@/util";
+import { Shortcut } from "@/shortcut";
+import { FOCUSABLE } from "@/util";
 
 interface ContextMenuState {
   visible: boolean;
   keys: string[];
   position: xy.XY;
   cursor: xy.XY;
+  /** The context target the menu opened over. Null for a menu opened at a point. */
+  target: HTMLElement | null;
 }
 
 /** Supported event types for triggering a context menu. */
@@ -57,23 +62,32 @@ export interface ContextMenuOpen {
 export interface UseContextMenuReturn extends ContextMenuState {
   visible: boolean;
   close: () => void;
+  /**
+   * Gives the focus back as a chosen item does, while the focus is in the menu: to the
+   * target the menu opened over if the target can take the focus and the element that
+   * had the focus when the menu opened holds it, else to that element. The menu stays
+   * open. The menu surface calls it in the capture phase of an item click, so the item
+   * acts with the focus already back.
+   */
+  returnFocus: () => void;
   open: ContextMenuOpen;
   ref: RefCallback<HTMLDivElement>;
   className: string;
 }
-
-const ESCAPE_TRIGGERS: Triggers.Trigger[] = [Triggers.ESCAPE];
 
 const INITIAL_STATE: ContextMenuState = {
   visible: false,
   position: xy.ZERO,
   cursor: xy.ZERO,
   keys: [],
+  target: null,
 };
 
 const CONTEXT_MENU_CONTAINER = CSS.BE("menu-context", "container");
 
-const MENU_ITEMS = '[role="menuitem"]:not([aria-disabled="true"])';
+// A click on one of these chooses it: a menu item that opens no submenu, or an element
+// that closes the menu.
+const CHOOSABLE = `[role="menuitem"]:not([aria-haspopup]), [${CLOSES_ATTRIBUTE}]`;
 
 const findTarget = (target: HTMLElement): HTMLElement => {
   let candidate = target;
@@ -106,33 +120,37 @@ const PREFERENCES: position.LocationPreference[] = [
  *
  * @returns visible - Whether the menu is visible.
  * @returns close - A function to close the menu.
- * @returns open - A function to open the menu. The function accepts an XY coordinate
- * and an optional set of keys to set as the selected menu items. It's important to note
- * that these keys override the default behavior of the menu, which is explained in the
- * documentation for {@link Menu.ContextMenu}.
+ * @returns open - A function to open the menu at a point or at a contextmenu event. For
+ * an event, the menu reads its keys from the right-clicked target, as the
+ * documentation for {@link Menu.ContextMenu} explains.
  */
 export const useContextMenu = (): UseContextMenuReturn => {
   const menuRef = useRef<HTMLDivElement | null>(null);
   const [state, setMenuState] = useState<ContextMenuState>(INITIAL_STATE);
-  const targetRef = useRef<HTMLElement | null>(null);
-  // The menu holds the focus while it is open, then gives it back to this element.
-  const returnFocusRef = useRef<HTMLElement | null>(null);
+  // Where the focus was when the menu opened. The menu takes the focus from there, and
+  // gives it back there when it closes.
+  const foundRef = useRef<HTMLElement | null>(null);
+  // Where a chosen item gives the focus back. A right click in WebKit focuses no
+  // button. The focus stays on the body, or on a box around the button that a click can
+  // focus, so a focusable target that the menu opened over takes it.
+  const chosenRef = useRef<HTMLElement | null>(null);
+  // Whether the focus showed its ring when the menu opened. Closing the menu with a key
+  // would show the ring, so the menu gives it back as it found it.
+  const ringRef = useRef(false);
 
-  const clearTarget = () => {
-    targetRef.current?.removeAttribute(CONTEXT_OPEN_ATTRIBUTE);
-    targetRef.current = null;
-  };
-
-  // Clear the stamped target if the hook unmounts while a menu is open.
-  useEffect(() => clearTarget, [clearTarget]);
+  // Only the item the menu opened over holds the hover look, even when the menu acts
+  // on a wider selection.
+  const { target: stamped } = state;
+  useEffect(() => {
+    if (stamped == null) return;
+    stamped.setAttribute(CONTEXT_OPEN_ATTRIBUTE, "");
+    return () => stamped.removeAttribute(CONTEXT_OPEN_ATTRIBUTE);
+  }, [stamped]);
 
   const handleOpen: ContextMenuOpen = (e) => {
     const p = xy.construct(e);
-    clearTarget();
-    const active = document.activeElement;
-    if (active instanceof HTMLElement && menuRef.current?.contains(active) !== true)
-      returnFocusRef.current = active;
     let keys: string[] = [];
+    let opened: HTMLElement | null = null;
     if (typeof e === "object" && "preventDefault" in e) {
       e.preventDefault();
       e.stopPropagation();
@@ -143,14 +161,18 @@ export const useContextMenu = (): UseContextMenuReturn => {
           .map((el) => el.dataset.menuKey ?? el.id)
           .filter((key) => key.length > 0),
       );
-      // Only the row the menu physically opened over holds the hover look, even
-      // when the menu acts on a wider selection.
-      if (target.classList.contains(CONTEXT_TARGET)) {
-        targetRef.current = target;
-        target.setAttribute(CONTEXT_OPEN_ATTRIBUTE, "");
-      }
+      if (target.classList.contains(CONTEXT_TARGET)) opened = target;
     }
-    setMenuState({ visible: true, keys, position: p, cursor: p });
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && menuRef.current?.contains(active) !== true) {
+      foundRef.current = active;
+      chosenRef.current =
+        opened?.matches(FOCUSABLE) === true && active.contains(opened)
+          ? opened
+          : active;
+      ringRef.current = active.matches(":focus-visible");
+    }
+    setMenuState({ visible: true, keys, position: p, cursor: p, target: opened });
   };
 
   const calculatePosition = () => {
@@ -164,13 +186,34 @@ export const useContextMenu = (): UseContextMenuReturn => {
         target: box.construct(prev.cursor, 0, 0),
         prefer: PREFERENCES,
       });
-      const nextPos = box.topLeft(adjustedDialog);
+      // A menu that fits nowhere around the cursor slides into the window.
+      const nextPos = xy.construct(
+        Math.max(
+          0,
+          Math.min(
+            box.left(adjustedDialog),
+            window.innerWidth - box.width(adjustedDialog),
+          ),
+        ),
+        Math.max(
+          0,
+          Math.min(
+            box.top(adjustedDialog),
+            window.innerHeight - box.height(adjustedDialog),
+          ),
+        ),
+      );
       if (xy.equals(prev.position, nextPos)) return prev;
       return { ...prev, position: nextPos };
     });
   };
 
   const resizeRef = useResize(calculatePosition, { enabled: state.visible });
+  // A menu that opens at a new cursor keeps its size, so no resize places it there.
+  const { cursor, visible } = state;
+  useLayoutEffect(() => {
+    if (visible) calculatePosition();
+  }, [visible, cursor]);
   const combinedRef = useCombinedRefs(menuRef, resizeRef);
 
   useWindowResize(calculatePosition, { enabled: state.visible });
@@ -181,7 +224,7 @@ export const useContextMenu = (): UseContextMenuReturn => {
     const menu = menuRef.current;
     if (!state.visible || menu == null) return;
     const take = (): void => {
-      if (document.activeElement === returnFocusRef.current)
+      if (document.activeElement === foundRef.current)
         menu.focus({ preventScroll: true });
     };
     take();
@@ -190,17 +233,22 @@ export const useContextMenu = (): UseContextMenuReturn => {
     return () => observer.disconnect();
   }, [state.visible]);
 
-  const hide = (returnFocus: boolean): void => {
-    clearTarget();
-    const back = returnFocusRef.current;
-    returnFocusRef.current = null;
+  const giveBack = (back: HTMLElement | null): void => {
     // An item that moved the focus, such as one that opened a modal, keeps it there.
+    const menu = menuRef.current;
     if (
-      returnFocus &&
       back?.isConnected === true &&
-      menuRef.current?.contains(document.activeElement) === true
+      menu != null &&
+      Dialog.contains(menu, document.activeElement)
     )
-      back.focus({ preventScroll: true });
+      back.focus({ preventScroll: true, focusVisible: ringRef.current });
+  };
+  const returnFocus = (): void => giveBack(chosenRef.current);
+
+  const hide = (focus: boolean): void => {
+    if (focus) giveBack(foundRef.current);
+    foundRef.current = null;
+    chosenRef.current = null;
     setMenuState(INITIAL_STATE);
   };
   const hideMenu = (): void => hide(true);
@@ -208,24 +256,10 @@ export const useContextMenu = (): UseContextMenuReturn => {
   // A click outside leaves the focus where the click puts it.
   Dialog.useClickOutside({ ref: menuRef, onClickOutside: () => hide(false) });
 
-  const visibleRef = useSyncedRef(state.visible);
-  const handleEscape = ({ stage, stopPropagation }: Triggers.UseEvent) => {
-    if (stage !== "start" || !visibleRef.current) return;
-    hideMenu();
-    stopPropagation();
-  };
-  // Outranks the dialog Escape handler (priority 100) so a menu opened inside a
-  // dialog closes without also closing the dialog.
-  Triggers.use({
-    triggers: ESCAPE_TRIGGERS,
-    callback: handleEscape,
-    loose: true,
-    priority: 150,
-  });
-
   return {
     ...state,
     close: hideMenu,
+    returnFocus,
     open: handleOpen,
     ref: combinedRef,
     className: CONTEXT_MENU_CONTAINER,
@@ -238,58 +272,69 @@ export interface ContextMenuMenuProps extends ContextMenuState {
 
 export interface ContextMenuProps
   extends Omit<UseContextMenuReturn, "className">, Omit<Flex.BoxProps, "ref"> {
-  menu?: RenderProp<ContextMenuMenuProps>;
+  menu?: Component.RenderProp<ContextMenuMenuProps>;
 }
 
-const Internal = ({
+interface CancelProps {
+  onCancel: () => void;
+}
+
+// Provides cancel in the area of the menu, so an open submenu wins Escape over it.
+const Cancel = ({ onCancel }: CancelProps): null => {
+  Shortcut.useCommand(Shortcut.CANCEL_COMMAND, onCancel);
+  return null;
+};
+
+// The surface of an open menu, in the top layer. It mounts only while the menu is open.
+const Surface = ({
   ref,
   menu,
   visible,
   open,
   close,
+  returnFocus,
   position,
   keys,
   className,
   cursor,
+  target,
   style,
   onClick,
+  onClickCapture,
   onKeyDown,
   ...rest
-}: ContextMenuProps): ReactNode | null => {
+}: ContextMenuProps): ReactNode => {
+  const filter = useFilter();
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const combinedRef = useCombinedRefs(ref, filter.ref, surfaceRef);
+  const portalTarget = Portal.useTarget();
+  usePopover(surfaceRef, true, portalTarget);
   const menuStyle = { ...xy.css(position), ...style };
-  // The move keys walk the focus through the items, which are buttons that Enter and
-  // Space click. The menu keeps these keys from a list behind it that answers window
-  // keys.
-  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    onKeyDown?.(e);
-    if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
-    const target = e.target as HTMLElement;
-    // Keys typed into a field inside the menu keep their own meaning.
-    if (target !== e.currentTarget && !target.matches(MENU_ITEMS)) return;
-    if (ACTIVATION_KEYS.includes(e.key)) return e.stopPropagation();
-    const key = Triggers.eventKey(e);
-    if (!isMoveKey(key)) return;
-    e.stopPropagation();
-    const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>(MENU_ITEMS));
-    if (items.length === 0) return;
-    e.preventDefault();
-    const index = moveIndex(key, items.indexOf(target), items.length, e.repeat);
-    if (index != null) items[index].focus();
-  };
-  if (!visible) return null;
   return createPortal(
     <Flex.Box
       className={CSS.cls(CONTEXT_MENU_CLASS, CSS.bordered(), className)}
-      ref={ref}
+      ref={combinedRef}
       role="menu"
+      popover="manual"
       tabIndex={-1}
       style={menuStyle}
+      // The focus goes back before a chosen item acts, so a view or modal that the item
+      // opens takes that element as its opener. The menu closes only after the item
+      // acts, since React can render between the capture and bubble phases.
+      onClickCapture={(e) => {
+        if (e.target instanceof Element && e.target.closest(CHOOSABLE) != null)
+          returnFocus();
+        onClickCapture?.(e);
+      }}
       onClick={(e) => {
         close();
         onClick?.(e);
       }}
       gap="tiny"
-      onKeyDown={handleKeyDown}
+      onKeyDown={(e) => {
+        onKeyDown?.(e);
+        filter.onKeyDown(e);
+      }}
       {...rest}
       // React bubbles events out of the portal to the owner's ancestors, where an outer
       // context menu would open on top of this one.
@@ -298,11 +343,19 @@ const Internal = ({
         e.stopPropagation();
       }}
     >
-      {menu?.({ keys, visible, position, cursor })}
+      <Shortcut.Area active overlay>
+        <Cancel onCancel={close} />
+        <Filtered filter={filter}>
+          {menu?.({ keys, visible, position, cursor, target })}
+        </Filtered>
+      </Shortcut.Area>
     </Flex.Box>,
-    document.body,
+    portalTarget ?? document.body,
   );
 };
+
+const Internal = (props: ContextMenuProps): ReactNode | null =>
+  props.visible ? <Surface {...props} /> : null;
 
 /**
  * Menu.ContextMenu wraps a set of children with a context menu. When the user

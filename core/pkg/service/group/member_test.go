@@ -25,8 +25,8 @@ import (
 
 // rack stands in for a rack: a group can sit under one, and one can sit in a group.
 type rack struct {
-	Key   string     `json:"key"   msgpack:"key"`
-	Group *group.Key `json:"group" msgpack:"group"`
+	Key   string     `json:"key"`
+	Group *group.Key `json:"group"`
 }
 
 func (r rack) GorpKey() string { return r.Key }
@@ -56,7 +56,7 @@ func (r *rack) DecodeOrc(rd *orc.Reader) error {
 
 // project stands in for a project, which a group can sit under.
 type project struct {
-	Key string `json:"key" msgpack:"key"`
+	Key string `json:"key"`
 }
 
 func (p project) GorpKey() string { return p.Key }
@@ -83,8 +83,10 @@ var _ = Describe("Member", func() {
 
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
 		svc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-			DB: db,
+			NameRules: nameRules,
+			DB:        db,
 		}))
 		MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, rack]{
 			DB:   db,

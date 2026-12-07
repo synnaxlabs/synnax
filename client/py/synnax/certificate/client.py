@@ -29,11 +29,11 @@ from x import filter
 from x.lists import normalize
 
 
-class _SetRequest(BaseModel):
+class _CreateRequest(BaseModel):
     certificates: list[New]
 
 
-class _SetResponse(BaseModel):
+class _CreateResponse(BaseModel):
     certificates: list[Certificate]
 
 
@@ -54,25 +54,25 @@ class Client:
         self._client = client
 
     @overload
-    def set(self, certificates: New) -> Certificate: ...
+    def create(self, certificates: New) -> Certificate: ...
 
     @overload
-    def set(self, certificates: list[New]) -> list[Certificate]: ...
+    def create(self, certificates: list[New]) -> list[Certificate]: ...
 
-    def set(self, certificates: New | list[New]) -> Certificate | list[Certificate]:
-        """Creates certificates, or replaces the certificates whose keys exist.
+    def create(self, certificates: New | list[New]) -> Certificate | list[Certificate]:
+        """Creates certificates.
 
-        :param certificates: The certificates to create or replace.
-        :returns: The saved certificates.
+        :param certificates: The certificates to create.
+        :returns: The created certificates.
         :raises PathError: If a certificate has no name, a PEM does not parse, or a
             private key does not match its certificate.
-        :raises AccessDenied: If the caller may not create certificates, create secrets
-            for private keys, or update a certificate it replaces and the secret of its
-            private key.
+        :raises ValidationError: If a certificate with one of the keys exists.
+        :raises AccessDenied: If the caller may not create certificates, or create
+            secrets for private keys.
         """
         is_single = not isinstance(certificates, list)
-        req = _SetRequest(certificates=normalize(certificates))
-        res = self._client.send("/certificate/set", req, _SetResponse)
+        req = _CreateRequest(certificates=normalize(certificates))
+        res = self._client.send("/certificate/create", req, _CreateResponse)
         return res.certificates[0] if is_single else res.certificates
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -100,8 +100,22 @@ class Client:
         req = _DispatchRequest(key=key, actions=[action])
         self._client.send("/certificate/dispatch", req, Empty)
 
+    def replace_pem(self, key: Key, pem: str) -> None:
+        """Replaces the PEM of a stored certificate.
+
+        :param key: The key of the certificate.
+        :param pem: The new certificate chain as PEM, leaf first.
+        :raises ValidationError: If the PEM is invalid, the certificate is a file
+            certificate, or the new leaf does not match the saved private key.
+        :raises NotFoundError: If no certificate has the given key.
+        :raises AccessDenied: If the caller cannot update the certificate.
+        """
+        action = actions_gen.replace_pem(actions_gen.ReplacePemPayload(pem=pem))
+        req = _DispatchRequest(key=key, actions=[action])
+        self._client.send("/certificate/dispatch", req, Empty)
+
     @overload
-    def retrieve(self, key: Key) -> Certificate: ...
+    def retrieve(self, key: Key, *, include_uses: bool = ...) -> Certificate: ...
 
     @overload
     def retrieve(
@@ -114,6 +128,7 @@ class Client:
         not_: WhereInput = ...,
         where: Where | None = ...,
         search_term: str = ...,
+        include_uses: bool = ...,
         one: bool = ...,
     ) -> Certificate: ...
 
@@ -128,6 +143,7 @@ class Client:
         not_: WhereInput = ...,
         where: Where | None = ...,
         search_term: str = ...,
+        include_uses: bool = ...,
         one: bool = ...,
     ) -> Certificate: ...
 
@@ -143,6 +159,7 @@ class Client:
         where: Where | None = ...,
         keys: list[Key] | None = ...,
         search_term: str = ...,
+        include_uses: bool = ...,
         one: Literal[True],
     ) -> Certificate: ...
 
@@ -161,6 +178,7 @@ class Client:
         limit: int | None = ...,
         order: Order | None = ...,
         after: Cursor | None = ...,
+        include_uses: bool = ...,
         one: Literal[False] = ...,
     ) -> list[Certificate]: ...
 
@@ -174,6 +192,7 @@ class Client:
         limit: int | None = None,
         order: Order | None = None,
         after: Cursor | None = None,
+        include_uses: bool = False,
         one: bool = False,
         **fields: Any,
     ) -> Certificate | list[Certificate]:
@@ -193,10 +212,13 @@ class Client:
         :param search_term: Keeps the certificates whose names match, closest match
             first.
         :param limit: The most certificates to return.
-        :param order: The order of the certificates. Defaults to key order.
+        :param order: The order of the certificates. Defaults to no set order.
         :param after: Retrieves the certificates past this position in the order: the
             key of the last certificate of the page before, and its value of the order
             field.
+        :param include_uses: Whether to fill each certificate's uses with the resource
+            IDs of the resources that use it and that the caller can read. Certificates
+            come back with no uses when false.
         :param one: Returns one certificate for any filter.
         :returns: One certificate for a plain ``key`` or ``name`` or when ``one`` is
             set, otherwise a list of certificates. The list leaves out keys that no
@@ -218,6 +240,7 @@ class Client:
             limit=limit,
             order=order,
             after=after,
+            include_uses=include_uses,
         )
         res = self._client.send("/certificate/retrieve", req, RetrieveResponse)
         return (

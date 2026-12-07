@@ -22,6 +22,7 @@ import (
 // benchmarkHost binds the channel host functions to s and returns a runtime that
 // calls them, closing it when the benchmark ends.
 func benchmarkHost(b *testing.B, s *channels.ProgramState) *stltest.Runtime {
+	b.Helper()
 	ctx := context.Background()
 	rt := stltest.NewRuntime(ctx)
 	b.Cleanup(func() {
@@ -44,8 +45,11 @@ func benchmarkHost(b *testing.B, s *channels.ProgramState) *stltest.Runtime {
 const writesPerCycle = 8
 
 func benchmarkFlush(b *testing.B, bodyWrites bool, stamp func(cycle, j int) int64) {
+	b.Helper()
 	ctx := context.Background()
-	s := channels.NewProgramState([]channels.Digest{{Key: 1, Index: 2}})
+	s := channels.NewProgramState([]channels.Digest{
+		{Key: 1, Index: 2, DataType: telem.Float32T},
+	})
 	rt := benchmarkHost(b, s)
 	write, err := newWriteNode(ctx, s, 1, telem.Float32T)
 	if err != nil {
@@ -86,6 +90,7 @@ func BenchmarkFlushUnorderedFlowWrites(b *testing.B) {
 }
 
 func benchmarkWriteU8(b *testing.B, digest channels.Digest) {
+	b.Helper()
 	ctx := context.Background()
 	s := channels.NewProgramState([]channels.Digest{digest})
 	rt := benchmarkHost(b, s)
@@ -102,17 +107,19 @@ func benchmarkWriteU8(b *testing.B, digest channels.Digest) {
 }
 
 func BenchmarkWriteU8Indexed(b *testing.B) {
-	benchmarkWriteU8(b, channels.Digest{Key: 1, Index: 2})
+	benchmarkWriteU8(b, channels.Digest{Key: 1, Index: 2, DataType: telem.Uint8T})
 }
 
 func BenchmarkWriteU8NoIndex(b *testing.B) {
-	benchmarkWriteU8(b, channels.Digest{Key: 1})
+	benchmarkWriteU8(b, channels.Digest{Key: 1, DataType: telem.Uint8T})
 }
 
 func BenchmarkWriteU8SameKeyFlush(b *testing.B) {
 	const writesPerFlush = 128
 	ctx := context.Background()
-	s := channels.NewProgramState([]channels.Digest{{Key: 1, Index: 2}})
+	s := channels.NewProgramState([]channels.Digest{
+		{Key: 1, Index: 2, DataType: telem.Uint8T},
+	})
 	rt := benchmarkHost(b, s)
 	b.ReportAllocs()
 	for b.Loop() {
@@ -134,7 +141,7 @@ func BenchmarkFlushManyKeysSingleWrite(b *testing.B) {
 	ctx := context.Background()
 	digests := make([]channels.Digest, keys)
 	for i := range keys {
-		digests[i] = channels.Digest{Key: uint32(i + 1)}
+		digests[i] = channels.Digest{Key: uint32(i + 1), DataType: telem.Uint8T}
 	}
 	s := channels.NewProgramState(digests)
 	rt := benchmarkHost(b, s)

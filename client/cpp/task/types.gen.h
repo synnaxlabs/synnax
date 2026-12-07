@@ -28,7 +28,7 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/rate.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/task/pb/task.pb.h"
@@ -174,8 +174,6 @@ struct Where {
     ::x::filter::Field<::x::filter::Set<::synnax::rack::Key>> rack;
     /// @brief internal selects by internal.
     ::x::filter::Field<::x::filter::Bool> internal;
-    /// @brief snapshot selects by snapshot.
-    ::x::filter::Field<::x::filter::Bool> snapshot;
 
     /// @brief returns a filter that matches when both a and b match.
     friend Where operator&&(Where a, Where b) {
@@ -282,7 +280,8 @@ struct ScanConfig : public KeyedConfig {
 
 /// @brief Order is a sort of tasks.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -319,9 +318,6 @@ struct Task {
     std::string config_hash = "";
     /// @brief internal is true if this is an internal system task.
     bool internal = false;
-    /// @brief snapshot is true if this task is an immutable snapshot copy of another
-    /// task.
-    bool snapshot = false;
     /// @brief status is the current execution status of the task.
     std::optional<Status> status;
 
@@ -350,7 +346,7 @@ struct PersistConfig : public StartConfig {
 struct RetrieveOptions {
     /// @brief search_term keeps the tasks that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the tasks. An absent order sorts them by key.
+    /// @brief order sorts the tasks. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the tasks strictly past this position in their order.
     std::optional<Cursor> after;
@@ -366,7 +362,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the tasks that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the tasks. An absent order sorts them by key.
+    /// @brief order sorts the tasks. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the tasks strictly past this position in their order.
     std::optional<Cursor> after;
@@ -401,6 +397,9 @@ struct RetrieveRequest {
 struct RetrieveResponse {
     /// @brief tasks are the tasks the request selects.
     std::vector<Task> tasks;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

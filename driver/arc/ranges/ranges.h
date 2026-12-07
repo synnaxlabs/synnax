@@ -16,6 +16,7 @@
 #include <utility>
 #include <variant>
 
+#include "client/cpp/color/types.gen.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/synnax.h"
 #include "x/cpp/color/color.h"
@@ -45,17 +46,17 @@ inline std::string dispatch_create(
     const std::string &parent,
     const std::string &color_hex
 ) {
-    std::optional<x::color::Color> c;
+    std::optional<synnax::color::Ref> c;
     if (!color_hex.empty()) {
-        auto [parsed, err] = x::color::from_css(color_hex);
+        auto [parsed, err] = x::color::parse(color_hex);
         if (err) {
             report(
                 CREATE_FAILURE_MSG,
-                "The color \"" + color_hex + "\" is not valid: " + err.data
+                "The color \"" + color_hex + "\" is not valid: " + err.data()
             );
             return "";
         }
-        c = parsed;
+        c = synnax::color::FixedRef{.value = parsed};
     }
     synnax::ranger::Range r;
     r.name = name;
@@ -63,7 +64,7 @@ inline std::string dispatch_create(
         x::telem::TimeStamp::now(),
         x::telem::TIME_STAMP_MAX
     };
-    r.color = c;
+    r.color = std::move(c);
     if (!parent.empty()) {
         auto [uid, err] = x::uuid::UUID::parse(parent);
         if (err) {
@@ -76,7 +77,7 @@ inline std::string dispatch_create(
         r.parent = uid;
     }
     if (const auto err = client->ranges.create(r)) {
-        report(CREATE_FAILURE_MSG, err.data);
+        report(CREATE_FAILURE_MSG, err.data());
         return "";
     }
     return r.key.to_string();
@@ -95,7 +96,7 @@ inline std::string dispatch_end(
         return "";
     }
     if (const auto err = client->ranges.set_end(uid, x::telem::TimeStamp::now())) {
-        report(END_FAILURE_MSG, err.data);
+        report(END_FAILURE_MSG, err.data());
         return "";
     }
     return uid.to_string();

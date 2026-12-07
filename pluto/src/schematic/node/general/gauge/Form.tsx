@@ -7,17 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type schematic } from "@synnaxlabs/client";
+import type { schematic } from "@synnaxlabs/client";
 import { Form as Base } from "@synnaxlabs/lyra/form";
-import { type Input } from "@synnaxlabs/lyra/input";
+import type { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { deep, type text } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { Form } from "@/schematic/node/common/form";
-import { Label } from "@/schematic/node/common/label";
-import { type ColorFallbacks, type FormProps } from "@/schematic/node/spec";
+import type { ColorFallbacks, FormProps } from "@/schematic/node/spec";
 import { Gauge as VisGauge } from "@/vis/gauge";
 import { Properties } from "@/vis/properties";
 import { Value } from "@/vis/value";
@@ -34,6 +33,7 @@ const GAUGE_BAR_WIDTH_INPUT_PROPS: Partial<Input.NumericProps> = {
   step: 1,
   bounds: { lower: 1, upper: 50 },
   endContent: "px",
+  integer: true,
   dragScale: { x: 0.1, y: 0.1 },
 };
 
@@ -44,12 +44,13 @@ const handleLevelChange = (v: text.Level, { set }: Base.ContextValue): void => {
 };
 
 export const GaugeForm = ({ tab, onTabChange }: FormProps): ReactElement => (
-  <Properties.Tabs tabs={["telemetry", "style"]} tab={tab} onTabChange={onTabChange}>
+  <Properties.Tabs
+    tabs={["telemetry", "style", "label"]}
+    tab={tab}
+    onTabChange={onTabChange}
+  >
     <Tabs.Content itemKey="style">
       <Base.Sections x>
-        <Base.Section title="Label">
-          <Label.Form path={path.label} />
-        </Base.Section>
         <Base.Section title="Appearance">
           <Form.ColorField
             path={path.strokeColor}
@@ -73,15 +74,18 @@ export const GaugeForm = ({ tab, onTabChange }: FormProps): ReactElement => (
             inputProps={GAUGE_BAR_WIDTH_INPUT_PROPS}
           />
         </Base.Section>
-        <Base.Section title="Range">
-          <Form.UnitsField />
-          <Form.BoundsFields path={path.bounds} padHelpText={false} />
-        </Base.Section>
       </Base.Sections>
+    </Tabs.Content>
+    <Tabs.Content itemKey="label">
+      <Form.LabelSections />
     </Tabs.Content>
     <Tabs.Content itemKey="telemetry">
       <Base.Sections x>
-        <Value.TelemForm />
+        <Value.TelemForm>
+          <Base.Section title="Range">
+            <Form.RangeField path={path.bounds} unordered />
+          </Base.Section>
+        </Value.TelemForm>
       </Base.Sections>
     </Tabs.Content>
   </Properties.Tabs>

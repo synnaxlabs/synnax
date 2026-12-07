@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 // Raw JSON string for Monaco/VS Code extension registration
-import arcGrammarRaw from "./arc.tmLanguage.json?raw";
-import arcLanguageConfigurationRaw from "./language-configuration.json?raw";
+import arcGrammarRaw from "@/grammar/arc.tmLanguage.json?raw";
+import arcLanguageConfigurationRaw from "@/grammar/language-configuration.json?raw";
 
 /**
  * TextMate grammar for the Arc language. This interface satisfies Shiki's
@@ -58,7 +58,7 @@ export const grammar: Grammar = {
  * ```typescript
  * import { grammarRaw } from '@synnaxlabs/arc';
  *
- * const dataUrl = `data:application/json;base64,${btoa(grammarRaw)}`;
+ * const dataUrl = `data:application/json,${encodeURIComponent(grammarRaw)}`;
  * ```
  */
 export const grammarRaw: string = arcGrammarRaw;
@@ -72,7 +72,8 @@ export const grammarRaw: string = arcGrammarRaw;
  * ```typescript
  * import { languageConfigurationRaw } from '@synnaxlabs/arc';
  *
- * const dataUrl = `data:application/json;base64,${btoa(languageConfigurationRaw)}`;
+ * const body = encodeURIComponent(languageConfigurationRaw);
+ * const dataUrl = `data:application/json,${body}`;
  * ```
  */
 export const languageConfigurationRaw: string = arcLanguageConfigurationRaw;

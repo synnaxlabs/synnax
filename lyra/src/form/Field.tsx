@@ -8,17 +8,18 @@
 // included in the file licenses/APL.txt.
 
 import {
-  caseconv,
   deep,
   type optional,
   type record,
+  strings,
   type TimeSpan,
 } from "@synnaxlabs/x";
-import { type FC, type ReactElement } from "react";
+import type { FC, ReactElement } from "react";
 
-import { type RenderProp, renderProp } from "@/component/renderProp";
+import { Component } from "@/component";
 import { CSS } from "@/css";
 import { useField, type UseFieldOptions, type UseFieldReturn } from "@/form/useField";
+import { useStatusDisplay } from "@/form/useStatusDisplay";
 import { Input } from "@/input";
 import { Select } from "@/select";
 
@@ -31,7 +32,7 @@ export type FieldProps<I = string | number, O = I> = UseFieldOptions<I, O> &
     /** The path into the form values. */
     path: deep.Target<I>;
     /** Renders the input. Defaults to a text input. */
-    children?: RenderProp<FieldChild<I, O>>;
+    children?: Component.RenderProp<FieldChild<I, O>>;
     /** Whether to hold room for help text, so the layout does not jump. */
     padHelpText?: boolean;
     /** Hides the field when false. */
@@ -43,7 +44,9 @@ export type FieldProps<I = string | number, O = I> = UseFieldOptions<I, O> &
     emptiable?: boolean;
   };
 
-const defaultInput = renderProp((p: Input.TextProps) => <Input.Text {...p} />);
+const defaultInput = Component.renderProp((p: Input.TextProps) => (
+  <Input.Text {...p} />
+));
 
 export type FieldT<I, O = I> = (props: FieldProps<I, O>) => ReactElement | null;
 
@@ -67,10 +70,11 @@ export const Field = <I = string | number, O = I>({
 }: FieldProps<I, O>): ReactElement | null => {
   // A hidden field may bind a path its config lacks.
   const field = useField<I, O>(path, { onChange, optional: !visible });
+  useStatusDisplay(field != null && visible ? path : null);
   const markable = emptiable ?? children == null;
   if (field == null || !visible) return null;
   const key = String(path);
-  if (label == null) label = caseconv.toSentence(deep.element(key, -1));
+  if (label == null) label = strings.toSentence(deep.element(key, -1));
   const helpText = field.status.message;
   const { onChange: fieldOnChange, value } = field;
   const childrenProps: FieldChild<I, O> = { onChange: fieldOnChange, value };
@@ -89,9 +93,9 @@ export const Field = <I = string | number, O = I>({
       )}
       {...rest}
     >
-      {(children ?? (defaultInput as unknown as RenderProp<FieldChild<I, O>>))(
-        childrenProps,
-      )}
+      {(
+        children ?? (defaultInput as unknown as Component.RenderProp<FieldChild<I, O>>)
+      )(childrenProps)}
     </Input.Item>
   );
 };
@@ -118,7 +122,7 @@ export type BuiltFieldProps<
  *
  * @example
  * export const RateField = fieldBuilder(Input.Numeric)({
- *   inputProps: { endContent: "Hz" },
+ *   inputProps: { endContent: "Hz", unit: "Hz" },
  * });
  */
 export const fieldBuilder =
@@ -231,7 +235,7 @@ export const TimeSpanField = ({
   emptiable,
   ...rest
 }: TimeSpanFieldProps): ReactElement | null => {
-  const name = label ?? caseconv.toSentence(deep.element(String(path), -1));
+  const name = label ?? strings.toSentence(deep.element(String(path), -1));
   const check = (span: TimeSpan): string | null => {
     if (bounds?.lower != null && span.lessThan(bounds.lower))
       return `${name} must be ${Input.formatTimeSpan(bounds.lower)} or more`;

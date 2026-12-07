@@ -11,19 +11,6 @@
 
 import { z } from "zod";
 
-import { floatZ, integerZ, unsignedZ } from "@/payload/number";
-import { telem } from "@/telem";
-
-export const TIME_FORMATS = [
-  "iso8601",
-  "unix_sec",
-  "unix_ms",
-  "unix_us",
-  "unix_ns",
-] as const;
-export const timeFormatZ = z.enum(TIME_FORMATS);
-export type TimeFormat = z.infer<typeof timeFormatZ>;
-
 export const KINDS = [
   "float",
   "integer",
@@ -38,40 +25,31 @@ export const KINDS = [
 export const kindZ = z.enum(KINDS);
 export type Kind = z.infer<typeof kindZ>;
 
+export const TIME_FORMATS = [
+  "iso8601",
+  "unix_sec",
+  "unix_ms",
+  "unix_us",
+  "unix_ns",
+] as const;
+export const timeFormatZ = z.enum(TIME_FORMATS);
+export type TimeFormat = z.infer<typeof timeFormatZ>;
+
 export const JSON_TYPES = ["number", "string", "boolean"] as const;
 export const jsonTypeZ = z.enum(JSON_TYPES);
 export type JSONType = z.infer<typeof jsonTypeZ>;
+
+export const SCALAR_TYPES = ["number", "string", "boolean", "null"] as const;
+export const scalarTypeZ = z.enum(SCALAR_TYPES);
+export type ScalarType = z.infer<typeof scalarTypeZ>;
 
 export const GENERATOR_TYPES = ["uuid", "timestamp"] as const;
 export const generatorTypeZ = z.enum(GENERATOR_TYPES);
 export type GeneratorType = z.infer<typeof generatorTypeZ>;
 
-/** FloatEntry maps a payload label to a float channel value. */
-export const floatEntryZ = z.object({
-  /** label is the label in the payload. */
-  label: z.string(),
-  /** value is the channel value the label maps to. */
-  value: floatZ,
-});
-export interface FloatEntry extends z.infer<typeof floatEntryZ> {}
-
-/** IntegerEntry maps a payload label to a signed integer channel value. */
-export const integerEntryZ = z.object({
-  /** label is the label in the payload. */
-  label: z.string(),
-  /** value is the channel value the label maps to. */
-  value: integerZ,
-});
-export interface IntegerEntry extends z.infer<typeof integerEntryZ> {}
-
-/** UnsignedEntry maps a payload label to an unsigned integer channel value. */
-export const unsignedEntryZ = z.object({
-  /** label is the label in the payload. */
-  label: z.string(),
-  /** value is the channel value the label maps to. */
-  value: unsignedZ,
-});
-export interface UnsignedEntry extends z.infer<typeof unsignedEntryZ> {}
+export const FORMATS = ["json", "text", "binary"] as const;
+export const formatZ = z.enum(FORMATS);
+export type Format = z.infer<typeof formatZ>;
 
 /** StringEntry maps a payload label to a string channel value. */
 export const stringEntryZ = z.object({
@@ -81,24 +59,6 @@ export const stringEntryZ = z.object({
   value: z.string(),
 });
 export interface StringEntry extends z.infer<typeof stringEntryZ> {}
-
-/** BooleanEntry maps a payload label to a boolean channel value. */
-export const booleanEntryZ = z.object({
-  /** label is the label in the payload. */
-  label: z.string(),
-  /** value is the channel value the label maps to. */
-  value: z.boolean(),
-});
-export interface BooleanEntry extends z.infer<typeof booleanEntryZ> {}
-
-/** TimestampRead holds the options of a field that reads a timestamp. */
-export const timestampReadZ = z.object({
-  /** timeFormat is the encoding of the timestamp in the payload. */
-  timeFormat: timeFormatZ,
-  /** fill is written when the payload has no value. Absent requires one. */
-  fill: telem.timeStampZ.optional(),
-});
-export interface TimestampRead extends z.infer<typeof timestampReadZ> {}
 
 /**
  * EnumEntry maps a string label in a payload to a numeric channel value for enum-style
@@ -112,53 +72,53 @@ export const enumEntryZ = z.object({
 });
 export interface EnumEntry extends z.infer<typeof enumEntryZ> {}
 
-/** FloatRead holds the options of a field that reads a float. */
-export const floatReadZ = z.object({
-  /** dataType is the data type of a new channel. Absent for an existing one. */
-  dataType: telem.dataTypeZ.optional(),
-  /** enumValues maps payload labels to channel values. */
-  enumValues: floatEntryZ.array().default(() => []),
-  /** fill is written when the payload has no value. Absent requires one. */
-  fill: floatZ.optional(),
-});
-export interface FloatRead extends z.infer<typeof floatReadZ> {}
+export const pointerZ = z.string();
+export type Pointer = z.infer<typeof pointerZ>;
 
-/** IntegerRead holds the options of a field that reads a signed integer. */
-export const integerReadZ = z.object({
-  /** dataType is the data type of a new channel. Absent for an existing one. */
-  dataType: telem.dataTypeZ.optional(),
-  /** enumValues maps payload labels to channel values. */
-  enumValues: integerEntryZ.array().default(() => []),
-  /** fill is written when the payload has no value. Absent requires one. */
-  fill: integerZ.optional(),
+/** NumberScalar is a JSON number. */
+export const numberScalarZ = z.object({
+  type: z.literal("number"),
+  /** value is the number. */
+  value: z.number(),
 });
-export interface IntegerRead extends z.infer<typeof integerReadZ> {}
+export interface NumberScalar extends z.infer<typeof numberScalarZ> {}
 
-/** UnsignedRead holds the options of a field that reads an unsigned integer. */
-export const unsignedReadZ = z.object({
-  /** dataType is the data type of a new channel. Absent for an existing one. */
-  dataType: telem.dataTypeZ.optional(),
-  /** enumValues maps payload labels to channel values. */
-  enumValues: unsignedEntryZ.array().default(() => []),
-  /** fill is written when the payload has no value. Absent requires one. */
-  fill: unsignedZ.optional(),
+/** StringScalar is a JSON string. */
+export const stringScalarZ = z.object({
+  type: z.literal("string"),
+  /** value is the string. */
+  value: z.string(),
 });
-export interface UnsignedRead extends z.infer<typeof unsignedReadZ> {}
+export interface StringScalar extends z.infer<typeof stringScalarZ> {}
 
-/** StringRead holds the options of a field that reads a string. */
-export const stringReadZ = z.object({
-  /** enumValues maps payload labels to channel values. */
-  enumValues: stringEntryZ.array().default(() => []),
-  /** fill is written when the payload has no value. Absent requires one. */
-  fill: z.string().optional(),
+/** BooleanScalar is a JSON boolean. */
+export const booleanScalarZ = z.object({
+  type: z.literal("boolean"),
+  /** value is the boolean. */
+  value: z.boolean(),
 });
-export interface StringRead extends z.infer<typeof stringReadZ> {}
+export interface BooleanScalar extends z.infer<typeof booleanScalarZ> {}
 
-/** BooleanRead holds the options of a field that reads a boolean. */
-export const booleanReadZ = z.object({
-  /** enumValues maps payload labels to channel values. */
-  enumValues: booleanEntryZ.array().default(() => []),
-  /** fill is written when the payload has no value. Absent requires one. */
-  fill: z.boolean().optional(),
+/** NullScalar is JSON null. */
+export const nullScalarZ = z.object({
+  type: z.literal("null"),
 });
-export interface BooleanRead extends z.infer<typeof booleanReadZ> {}
+export interface NullScalar extends z.infer<typeof nullScalarZ> {}
+
+/** Scalar is a JSON scalar: a number, a string, a boolean, or null. */
+export const scalarZ = z.discriminatedUnion("type", [
+  numberScalarZ,
+  stringScalarZ,
+  booleanScalarZ,
+  nullScalarZ,
+]);
+export type Scalar = NumberScalar | StringScalar | BooleanScalar | NullScalar;
+
+export const SCALAR_SCHEMAS: {
+  [K in ScalarType]: z.ZodType<Extract<Scalar, { type: K }>>;
+} = {
+  number: numberScalarZ,
+  string: stringScalarZ,
+  boolean: booleanScalarZ,
+  null: nullScalarZ,
+};

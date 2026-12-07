@@ -13,5 +13,26 @@ import "@synnaxlabs/lyra/dist/base.css";
 import { setupBrowser } from "@synnaxlabs/lyra/styletest";
 import { failOnConsoleOutput } from "@synnaxlabs/x/testutil";
 
-failOnConsoleOutput();
+failOnConsoleOutput({
+  ignore: [
+    // Monaco warns when a startup step is slow, which depends on the machine.
+    /Creation of workbench contribution '.+' took \d+ms/,
+    // A browser reports this when a resize callback changes layout in the same frame.
+    // It is a notice, not an error.
+    /ResizeObserver loop completed with undelivered notifications/,
+  ],
+});
 setupBrowser();
+
+declare module "vitest/browser" {
+  interface BrowserCommands {
+    /** Turns the operating system's Reduce motion setting on or off for the page. */
+    emulateReducedMotion: (reduced: boolean) => Promise<void>;
+  }
+}
+
+// Testing Library unmounts each spec in an afterEach hook, which must run before the
+// pointer reset of setupBrowser. Hooks run last-in first-out, so it loads after.
+const { configure } = await import("@testing-library/react");
+// Waits allow 5 s, as in the jsdom setup.
+configure({ asyncUtilTimeout: 5000 });

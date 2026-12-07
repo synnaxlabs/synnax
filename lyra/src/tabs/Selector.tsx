@@ -19,7 +19,7 @@ import {
   useState,
 } from "react";
 
-import { type Component } from "@/component";
+import type { Component } from "@/component";
 import { context } from "@/context";
 import { CSS } from "@/css";
 import { Flex } from "@/flex";
@@ -27,7 +27,6 @@ import { Haul } from "@/haul";
 import { useCombinedRefs, useResize, useWheelScrollX } from "@/hooks";
 import { Select } from "@/select";
 import { KEY_ATTRIBUTE, KEY_SELECTOR } from "@/tabs/Frame";
-import { Triggers } from "@/triggers";
 
 /**
  * The visual variant of a tab selector.
@@ -37,8 +36,10 @@ import { Triggers } from "@/triggers";
  * - `pill`: separated outlined rounded buttons.
  * - `chip`: separated outlined rounded tabs; only the selected one fills, with the same
  *   subtle fill as `default`.
+ * - `text`: borderless tabs as tall as the strip; only the selected one fills, with a
+ *   quiet outline.
  */
-export type Variant = "default" | "pill" | "chip";
+export type Variant = "default" | "pill" | "chip" | "text";
 
 /**
  * Where a tab's contents sit along the strip's main axis. Vertical strips always
@@ -67,6 +68,7 @@ const VARIANT_DEFAULTS: Record<Variant, VariantDefaults> = {
   default: { align: "center", sizing: "elastic" },
   pill: { align: "start", sizing: "fixed" },
   chip: { align: "start", sizing: "content" },
+  text: { align: "start", sizing: "content" },
 };
 
 interface ContextValue {
@@ -500,10 +502,10 @@ export const Selector = ({
     onKeyDown?.(e);
     const el = internalRef.current;
     if (el == null || e.defaultPrevented) return;
-    const key = Triggers.eventKey(e);
+    const { key } = e;
     const next = horizontal ? "ArrowRight" : "ArrowDown";
     const prev = horizontal ? "ArrowLeft" : "ArrowUp";
-    if (key == null || ![next, prev, "Home", "End"].includes(key)) return;
+    if (![next, prev, "Home", "End"].includes(key)) return;
     // Only hover when a tab itself is focused: arrow keys pressed inside a tab's
     // children (an editable name, a close button) must keep their own meaning.
     if (!(e.target instanceof HTMLElement) || e.target.getAttribute("role") !== "tab")
