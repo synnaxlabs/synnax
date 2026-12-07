@@ -78,6 +78,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # A build bot runs several jobs under one user. A private config stops another
+      # job from reading this job's token or overwriting its login.
+      - name: Use a private Docker config
+        run: echo "DOCKER_CONFIG=$RUNNER_TEMP/docker-config" >> "$GITHUB_ENV"
+
       # GitHub Container Registry sometimes drops the connection.
       - name: Login to GitHub Container Registry
         if: env.FORK != 'true'
@@ -167,9 +172,13 @@ jobs:
 
       # A run reads the caches of its own ref and of main, never those of another pull
       # request or merge group, so only main saves them.
+      # A build bot keeps its own Go caches, and Go makes the module cache read-only, so
+      # an extract over it fails.
       - name: Restore the Go caches
         id: go-cache
-        if: *binary
+        if:
+          inputs.prebuilt && (steps.check.outputs.found != 'true' || github.ref ==
+          'refs/heads/main') && runner.environment == 'github-hosted'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
@@ -285,3 +294,7 @@ jobs:
             digest=${digest//\"/}
           fi
           echo "image=${IMAGE%:*}@$digest" >> "$GITHUB_OUTPUT"
+
+      - name: Log out of GitHub Container Registry
+        if: always() && env.FORK != 'true'
+        run: docker logout ghcr.io
