@@ -79,6 +79,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/rack"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/ranger"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/secret"
+	grpcserialport "github.com/synnaxlabs/synnax/pkg/transport/grpc/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/status"
 	"github.com/synnaxlabs/synnax/pkg/transport/grpc/task"
 )
@@ -114,6 +115,7 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 		opcuaserver.New(&t, errs),
 		grpchttpserver.New(&t, errs),
 		grpcmodbusserver.New(&t, errs),
+		grpcserialport.New(&t, errs),
 		secret.New(&t, errs),
 		certificate.New(&t, errs),
 		grpcicd.New(&t, errs),
@@ -263,14 +265,6 @@ func Bind(layer *api.Layer) []grpc.BindableTransport {
 	t.UDPSocketDelete = noop.UnaryServer[apiudpsocket.DeleteRequest, struct{}]{}
 
 	// SERIAL PORT
-	t.SerialPortCreate = noop.UnaryServer[
-		apiserialport.CreateRequest,
-		apiserialport.CreateResponse,
-	]{}
-	t.SerialPortRetrieve = noop.UnaryServer[
-		apiserialport.RetrieveRequest,
-		apiserialport.RetrieveResponse,
-	]{}
 	t.SerialPortDispatch = noop.UnaryServer[apiserialport.DispatchRequest, struct{}]{}
 	t.SerialPortDelete = noop.UnaryServer[apiserialport.DeleteRequest, struct{}]{}
 

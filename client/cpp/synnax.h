@@ -34,6 +34,7 @@
 #include "client/cpp/rack/rack.h"
 #include "client/cpp/ranger/ranger.h"
 #include "client/cpp/secret/secret.h"
+#include "client/cpp/serial/client.h"
 #include "client/cpp/status/status.h"
 #include "client/cpp/transport.h"
 #include "client/cpp/version/version.h"
@@ -231,6 +232,8 @@ public:
     ::synnax::http::Client http;
     /// @brief Clients for managing Modbus servers.
     ::synnax::modbus::Client modbus;
+    /// @brief Clients for managing serial ports.
+    ::synnax::serial::Client serial;
     /// @brief Client for managing statuses.
     status::Client statuses;
     /// @brief Client for reading secrets.
@@ -358,6 +361,12 @@ public:
             .servers = ::synnax::modbus::server::Client(
                 std::move(this->t.modbus_server_create),
                 std::move(this->t.modbus_server_retrieve)
+            ),
+        },
+        serial{
+            .ports = ::synnax::serial::port::Client(
+                std::move(this->t.serial_port_create),
+                std::move(this->t.serial_port_retrieve)
             ),
         },
         statuses(

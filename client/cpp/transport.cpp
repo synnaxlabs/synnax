@@ -50,6 +50,7 @@
 #include "core/pkg/transport/grpc/ranger/ranger.pb.h"
 #include "core/pkg/transport/grpc/secret/secret.grpc.pb.h"
 #include "core/pkg/transport/grpc/secret/secret.pb.h"
+#include "core/pkg/transport/grpc/serial/port/port.grpc.pb.h"
 #include "core/pkg/transport/grpc/status/status.grpc.pb.h"
 #include "core/pkg/transport/grpc/status/status.pb.h"
 #include "core/pkg/transport/grpc/task/task.grpc.pb.h"
@@ -266,6 +267,14 @@ Transport::Transport(
         ::api::modbus_server::pb::RetrieveRequest,
         ::api::modbus_server::pb::RetrieveResponse,
         grpc::modbus_server::ModbusServerRetrieveService>>(pool, base_target);
+    this->serial_port_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::serial_port::CreateRequest,
+        grpc::serial_port::CreateResponse,
+        grpc::serial_port::SerialPortCreateService>>(pool, base_target);
+    this->serial_port_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::serial_port::pb::RetrieveRequest,
+        ::api::serial_port::pb::RetrieveResponse,
+        grpc::serial_port::SerialPortRetrieveService>>(pool, base_target);
     this->control_retrieve = std::make_shared<freighter::grpc::UnaryClient<
         grpc::control::RetrieveRequest,
         grpc::control::RetrieveResponse,
@@ -398,6 +407,8 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     opcua_server_dispatch->use(mw);
     modbus_server_create->use(mw);
     modbus_server_retrieve->use(mw);
+    serial_port_create->use(mw);
+    serial_port_retrieve->use(mw);
     control_retrieve->use(mw);
     status_retrieve->use(mw);
     status_set->use(mw);

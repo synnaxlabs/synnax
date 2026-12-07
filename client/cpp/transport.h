@@ -31,6 +31,7 @@
 #include "client/cpp/rack/rack.h"
 #include "client/cpp/ranger/ranger.h"
 #include "client/cpp/secret/secret.h"
+#include "client/cpp/serial/port/port.h"
 #include "client/cpp/status/status.h"
 #include "freighter/cpp/grpc/grpc.h"
 
@@ -95,6 +96,8 @@ struct Transport {
     std::unique_ptr<opcua::server::DispatchClient> opcua_server_dispatch;
     std::unique_ptr<modbus::server::CreateClient> modbus_server_create;
     std::unique_ptr<modbus::server::RetrieveClient> modbus_server_retrieve;
+    std::unique_ptr<serial::port::CreateClient> serial_port_create;
+    std::unique_ptr<serial::port::RetrieveClient> serial_port_retrieve;
     std::shared_ptr<status::RetrieveClient> status_retrieve;
     std::shared_ptr<status::SetClient> status_set;
     std::shared_ptr<status::DeleteClient> status_delete;
