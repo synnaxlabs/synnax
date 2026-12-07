@@ -1,0 +1,79 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#pragma once
+
+#include <memory>
+#include <utility>
+#include <vector>
+
+#include "client/cpp/tcp/server/proto.gen.h"
+#include "client/cpp/tcp/server/types.gen.h"
+#include "freighter/cpp/freighter.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/filter/field.h"
+
+#include "core/pkg/api/tcp/server/pb/tcp_server.pb.h"
+#include "core/pkg/transport/grpc/tcp/server/server.pb.h"
+
+namespace synnax::tcp::server {
+/// @brief the transport that creates TCP servers.
+using CreateClient = freighter::
+    UnaryClient<::grpc::tcp_server::CreateRequest, ::grpc::tcp_server::CreateResponse>;
+
+/// @brief the transport that retrieves TCP servers.
+using RetrieveClient = freighter::UnaryClient<
+    ::api::tcp_server::pb::RetrieveRequest,
+    ::api::tcp_server::pb::RetrieveResponse>;
+
+/// @brief creates and retrieves TCP servers in a Core.
+class Client {
+public:
+    Client(
+        std::unique_ptr<CreateClient> create_client,
+        std::unique_ptr<RetrieveClient> retrieve_client
+    );
+
+    /// @brief creates the server, and sets it to the server that the Core stores.
+    /// @param server the server to create. A nil key takes a new one.
+    /// @returns an error that matches VALIDATION when the server is invalid.
+    [[nodiscard]] x::errors::Error create(Server &server) const;
+
+    /// @brief retrieves the server with the given key.
+    /// @param key the key of the server.
+    /// @param options the options of the retrieve.
+    /// @returns the server, and an error that matches NOT_FOUND when no server has
+    /// the key.
+    [[nodiscard]] std::pair<Server, x::errors::Error>
+    retrieve(const Key &key, const RetrieveOptions &options = {}) const;
+
+    /// @brief retrieves the servers that where selects.
+    /// @param where the filter that the servers match. An empty filter matches all
+    /// servers.
+    /// @param options the options of the retrieve.
+    [[nodiscard]] std::pair<std::vector<Server>, x::errors::Error>
+    retrieve(const Where &where, const RetrieveOptions &options = {}) const;
+
+    /// @brief retrieves the one server that where selects.
+    /// @param where the filter that the server matches.
+    /// @param options the options of the retrieve.
+    /// @returns the server, and an error that matches NOT_FOUND when no server
+    /// matches, MULTIPLE_RESULTS when more than one does, or VALIDATION when options
+    /// set a limit or a cursor.
+    [[nodiscard]] std::pair<Server, x::errors::Error> retrieve(
+        const Where &where,
+        x::filter::One,
+        const RetrieveOptions &options = {}
+    ) const;
+
+private:
+    std::unique_ptr<CreateClient> create_client;
+    std::unique_ptr<RetrieveClient> retrieve_client;
+};
+}
