@@ -233,10 +233,10 @@ describe("pages", () => {
 
     it("should serve SVG logos as they are and PNG logos through the CDN", () => {
       const svg = doc.querySelector<HTMLImageElement>(
-        'img[alt="Rocket Project at UCLA"]',
+        'img[alt="University of Central Florida"]',
       )!;
       expect(svg.closest("picture")).toBeNull();
-      expect(svg.getAttribute("src")).toMatch(/ucla\.svg/);
+      expect(svg.getAttribute("src")).toMatch(/ucf\.svg/);
       const png = doc.querySelector<HTMLImageElement>('img[alt="Florida Rocket Lab"]')!;
       expect(png.closest("picture")).not.toBeNull();
       expect(decodeURIComponent(png.src)).toContain(`${CDN}landing/images/frl.png`);
@@ -248,8 +248,8 @@ describe("pages", () => {
           .querySelector(`img[alt="${name}"]`)!
           .closest<HTMLElement>("[style*='--logo-scale']")
           ?.style.getPropertyValue("--logo-scale");
-      expect(scale("SDSU Rocket Project")).toBe("1.3");
-      expect(scale("Rocket Propulsion Laboratory")).toBe("0.7");
+      expect(scale("SDSU Rocket Project")).toBe("1.5");
+      expect(scale("Icarus Sounding Rocket Program")).toBe("0.75");
       expect(scale("Rocket Project at UCLA")).toBe("1");
     });
   });
