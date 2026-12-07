@@ -868,10 +868,11 @@ that starts again at each restart (`x/go/telem/alignment.go:74`, `:93`,
   calculation's outputs, which keep their primary's numbers (RFC 0120 §4.5). So each key
   takes its numbers from one owner.
 - **One step per stretch**: The counter steps at the first sample of a writer session on
-  each of its clocks, after `EndStretch`, after a take-back (§5.4 step 4), and when a
-  stretch reaches 2^32 - 1 samples. Readers see that last step as a gap, so a 1 MHz
-  clock breaks its line every 71.6 minutes. The first sample of a stretch has index 0. A
-  new segment inside a stretch takes no number.
+  each of its clocks, after `EndStretch`, after a handoff, in place or by a close and an
+  open (RFC 0120 decision 23), after a take-back (§5.4 step 4), and when a stretch
+  reaches 2^32 - 1 samples. Readers see that last step as a gap, so a 1 MHz clock breaks
+  its line every 71.6 minutes. The first sample of a stretch has index 0. A new segment
+  inside a stretch takes no number.
 - **Continued stretches**: A session goes on with the stretch of its clock, with no new
   number, when that stretch holds the clock's newest stamp, the session before it on the
   clock wrote it and closed clean, its commits are durable, every alignment it gave is
