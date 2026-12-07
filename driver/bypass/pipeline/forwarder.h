@@ -21,12 +21,14 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <variant>
 #include <vector>
 
 #include "absl/log/log.h"
 
 #include "client/cpp/errors/errors.h"
+#include "freighter/cpp/freighter.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/thread/thread.h"
@@ -193,6 +195,8 @@ class Forwarder {
     x::errors::Error err = x::errors::NIL;
     bool settled = false;
     std::condition_variable settled_cv;
+    /// @brief ends the first open, which opened() waits on. Null after it.
+    std::shared_ptr<freighter::Canceler> open_canceler;
     std::thread thread;
 
     /// @brief ends the wait in opened() with the result of the first open.
@@ -480,7 +484,10 @@ class Forwarder {
         });
         while (true) {
             this->report();
-            auto [writer, open_err] = this->server->open_writer(this->config);
+            auto [writer, open_err] = this->server->open_writer(
+                this->config,
+                std::exchange(this->open_canceler, nullptr)
+            );
             if (open_err) {
                 if (this->wait(open_err)) continue;
                 return;
@@ -515,7 +522,8 @@ public:
     Forwarder(
         std::shared_ptr<::driver::pipeline::WriterFactory> server,
         synnax::framer::WriterConfig config,
-        const ForwarderConfig &cfg = {}
+        const ForwarderConfig &cfg = {},
+        std::shared_ptr<freighter::Canceler> open_canceler = nullptr
     ):
         server(std::move(server)),
         config(std::move(config)),
@@ -532,7 +540,8 @@ public:
             format_size(this->budget->size()) + " queue that all tasks share."
         ),
         backoff(cfg.breaker),
-        subject_wait(cfg.subject_wait) {
+        subject_wait(cfg.subject_wait),
+        open_canceler(std::move(open_canceler)) {
         this->thread = std::thread([this] { this->run(); });
     }
 
