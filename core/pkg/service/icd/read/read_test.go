@@ -545,7 +545,8 @@ var _ = Describe("Read", func() {
 				},
 				Entry("a message that the ICD lacks",
 					icd.ReadMessage{Message: uuid.New()},
-					"reads.0.messages.0.message", "does not exist in ICD Plant",
+					"reads.0.messages.0.message",
+					"the ICD Plant does not have the message",
 				),
 				Entry("a field that the message lacks",
 					readOf(status, icd.ReadBinding{Field: uuid.New()}),
@@ -643,7 +644,7 @@ var _ = Describe("Read", func() {
 				GinkgoHelper()
 				c := MustSucceed(checker(ctx, reads...))
 				for _, rd := range reads {
-					if _, err := c.Bind(rd, `topic "plant/status"`); err != nil {
+					if _, err := c.Bind(rd); err != nil {
 						return err
 					}
 				}
@@ -657,7 +658,7 @@ var _ = Describe("Read", func() {
 				))
 				c := MustSucceed(checker(ctx, rd))
 				Expect(
-					MustSucceed(c.Bind(rd, `topic "plant/status"`)).Groups(),
+					MustSucceed(c.Bind(rd)).Groups(),
 				).To(Equal([]read.Group{{
 					Message:   "Status",
 					Index:     timeKey,
@@ -672,7 +673,7 @@ var _ = Describe("Read", func() {
 			DescribeTable("Should refuse a read with the path of the problem",
 				func(ctx SpecContext, rd read.Read, msg string) {
 					c := MustSucceed(checker(ctx, rd))
-					Expect(c.Bind(rd, `topic "plant/status"`)).Error().To(SatisfyAll(
+					Expect(c.Bind(rd)).Error().To(SatisfyAll(
 						MatchError(validate.ErrValidation),
 						MatchError(msg),
 					))
@@ -682,8 +683,16 @@ var _ = Describe("Read", func() {
 					"reads.0.icd: ICD "+missing.String()+" does not exist",
 				),
 				Entry("a read of no messages",
-					readAt(0, plant.Key),
+					read.Read{
+						Path: []string{"reads", "0"},
+						ICD:  plant.Key,
+						Name: `topic "plant/status"`,
+					},
 					`reads.0: topic "plant/status": reads no messages`,
+				),
+				Entry("a read of no messages with no name",
+					read.Read{Path: []string{"reads", "0"}, ICD: plant.Key},
+					"reads.0: reads no messages",
 				),
 				Entry("a message that binds no fields",
 					readAt(0, plant.Key, readOf(status)),
@@ -875,6 +884,17 @@ var _ = Describe("Read", func() {
 			Expect(asked).To(HaveExactElements(ConsistOf(levelKey, valueKey)))
 		})
 
+		It("Should name the read in the error of a message that the ICD lacks",
+			func(ctx SpecContext) {
+				rd := readAt(0, plant.Key, icd.ReadMessage{Message: uuid.New()})
+				rd.Name = `topic "plant/x"`
+				Expect(check(ctx, rd)).To(MatchError(
+					`reads.0.messages.0.message: topic "plant/x": the ICD Plant does ` +
+						"not have the message",
+				))
+			},
+		)
+
 		It("Should retrieve an ICD that the given ICDs lack", func(ctx SpecContext) {
 			stored := icd.ICD{Name: "Stored", Messages: []icd.Message{status}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -882,7 +902,9 @@ var _ = Describe("Read", func() {
 			})).To(Succeed())
 			Expect(check(ctx, readAt(
 				0, stored.Key, icd.ReadMessage{Message: uuid.New()},
-			))).To(MatchError(ContainSubstring("does not exist in ICD Stored")))
+			))).To(MatchError(
+				ContainSubstring("the ICD Stored does not have the message"),
+			))
 		})
 
 		It("Should skip a read whose ICD does not exist", func(ctx SpecContext) {
@@ -939,7 +961,7 @@ var _ = Describe("Read", func() {
 					enumerations,
 				))
 				Expect(c.Read(rd)).To(Succeed())
-				_, err := c.Bind(rd, `topic "plant/status"`)
+				_, err := c.Bind(rd)
 				return err
 			}
 

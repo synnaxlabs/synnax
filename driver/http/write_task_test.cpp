@@ -1385,6 +1385,20 @@ TEST(HTTPWriteTask, BuildWritersRejectsMissingICD) {
     );
 }
 
+/// @brief it should name an endpoint with an empty path as a new endpoint in an error.
+TEST(HTTPWriteTask, BuildWritersNamesEndpointWithEmptyPath) {
+    const auto client = new_test_client();
+    ::synnax::http::WriteEndpoint ep;
+    ep.icd = x::uuid::create();
+    ep.message = synnax::icd::WriteMessage{.message = x::uuid::create()};
+    const auto err = build_writers(client, {ep}).second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "new POST endpoint: ICD " + ep.icd->to_string() + " does not exist"
+    );
+}
+
 /// @brief it should name the endpoint in an error that the writer of its message
 /// returns, such as for a channel that does not exist.
 TEST(HTTPWriteTask, BuildWritersNamesEndpointOfMessageError) {

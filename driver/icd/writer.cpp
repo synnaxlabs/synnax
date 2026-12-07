@@ -191,8 +191,7 @@ std::pair<Writer, x::errors::Error> Writer::create(
             Writer{},
             x::errors::Error(
                 driver::errors::CONFIGURATION_ERROR,
-                "message " + wm.message.to_string() + " does not exist in ICD " +
-                    ic.name
+                "the ICD " + ic.name + " does not have the message"
             ),
         };
     const auto refuse = [&msg](const std::string &message) {

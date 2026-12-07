@@ -394,6 +394,35 @@ var _ = Describe("Service", func() {
 		})
 
 		DescribeTable(
+			"Should name a record of a topic with no name, whose message the ICD "+
+				"lacks, by its record key alone",
+			func(ctx SpecContext, recordKey, expected string) {
+				f := createFormat(ctx)
+				other := jsonMessage(
+					"Other",
+					nil,
+					jsonField("v", "/v", icd.FloatJSONField{}),
+				)
+				rec := icdRecord(
+					recordKey,
+					f.ic,
+					readMessage(other, binding(other, 0, f.value)),
+				)
+				Expect(prepare(ctx, msgpack.EncodedJSON{"topics": []any{
+					map[string]any{"key": "t-1", "name": "", "records": []any{rec}},
+				}})).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(HavePrefix(
+						"topics.0.records.0.messages.0.message: "+expected,
+					)),
+				))
+			},
+			Entry("no record key", "", "the ICD Plant does not have the message"),
+			Entry("a record key", "k",
+				`record key "k": the ICD Plant does not have the message`),
+		)
+
+		DescribeTable(
 			"Should reject a record with the path of the problem",
 			func(
 				ctx SpecContext,
@@ -414,7 +443,22 @@ var _ = Describe("Service", func() {
 				)
 				read := readMessage(other, binding(other, 0, f.value))
 				return []map[string]any{icdRecord("", f.ic, read)}
-			}, "topics.0.records.0.messages.0.message", "does not exist in ICD Plant"),
+			}, "topics.0.records.0.messages.0.message",
+				`topic "plant": the ICD Plant does not have the message`),
+			Entry("a message that the ICD lacks, in a record with a key",
+				func(f format) []map[string]any {
+					other := jsonMessage(
+						"Other",
+						nil,
+						jsonField("v", "/v", icd.FloatJSONField{}),
+					)
+					read := readMessage(other, binding(other, 0, f.value))
+					return []map[string]any{icdRecord("k", f.ic, read)}
+				},
+				"topics.0.records.0.messages.0.message",
+				`topic "plant": record key "k": the ICD Plant does not have the `+
+					"message",
+			),
 			Entry("a field that the message lacks", func(f format) []map[string]any {
 				read := readMessage(f.m, map[string]any{
 					"field": uuid.New(), "channel": f.value.Key(),
@@ -677,7 +721,8 @@ var _ = Describe("Service", func() {
 					return icd.NewRemoveAction(icd.RemovePayload{
 						Path: []string{"messages"}, Key: f.m.Key.String(),
 					})
-				}, " does not exist in ICD Plant. Change the config, then deploy the task."),
+				}, `Topic "plant": the ICD Plant does not have the message. Change `+
+					"the config, then deploy the task."),
 			)
 
 			It("Should not change when the name of the ICD changes", func(
@@ -988,6 +1033,19 @@ var _ = Describe("Service", func() {
 				)}}
 			}, "targets.0.message: message Setpoint: field mode: cannot write float64 "+
 				"channels to string fields"),
+			Entry("a message that the ICD lacks, in a target with no topic",
+				func() kafka.WriteConfig {
+					other := jsonMessage(
+						"Other",
+						nil,
+						jsonField("v", "/v", icd.FloatJSONField{}),
+					)
+					return kafka.WriteConfig{Targets: []kafka.WriteTarget{writeTarget(
+						"", ic, other, command(other, 0, value),
+					)}}
+				},
+				"targets.0.message: the ICD Plant does not have the message",
+			),
 		)
 
 		Describe("Import", func() {
@@ -1210,7 +1268,8 @@ var _ = Describe("Service", func() {
 					st := taskStatus(ctx, key)
 					Expect(st.Variant).To(Equal(status.VariantError))
 					Expect(st.Description).To(ContainSubstring(
-						"Message " + setpoint.Key.String() + " does not exist in ICD",
+						"Target plant: the ICD Plant does not have the message. " +
+							"Change the config, then deploy the task.",
 					))
 				},
 			)
