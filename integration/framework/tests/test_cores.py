@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import signal
 import socket
 import sys
 from pathlib import Path
@@ -186,3 +187,67 @@ class TestProcess:
             assert " -m" not in args[0]
         finally:
             cores.stop([process])
+
+    def test_stop_and_start(
+        self, binary: Path, first_port: int, tmp_path: Path
+    ) -> None:
+        """Should keep the data directory and the log from stop to start."""
+        process = self._process(binary, first_port, tmp_path)
+        try:
+            process.stop()
+            assert process._popen.returncode == 0
+            assert (process._data / "launched").exists()
+            process.start()
+            assert process._popen.poll() is None
+            log = process.core.log_path.read_text()
+            assert log.count("Synnax is running and available at here") == 2
+        finally:
+            cores.stop([process])
+
+    def test_kill(self, binary: Path, first_port: int, tmp_path: Path) -> None:
+        """Should kill the Core with no clean close and keep its data directory."""
+        process = self._process(binary, first_port, tmp_path)
+        try:
+            process.kill()
+            assert process._popen.returncode == -signal.SIGKILL
+            assert (process._data / "launched").exists()
+            process.start()
+            assert process._popen.poll() is None
+        finally:
+            cores.stop([process])
+
+    def test_start_binary(self, binary: Path, first_port: int, tmp_path: Path) -> None:
+        """Should start another binary on the same data directory."""
+        process = self._process(binary, first_port, tmp_path)
+        other = tmp_path / "synnax-next"
+        other.write_text(FAKE_CORE.replace("import os", "import os\nprint('next')"))
+        other.chmod(0o755)
+        try:
+            process.stop()
+            process.start(binary=other)
+            log = process.core.log_path.read_text().splitlines()
+            assert "next" in log
+            args = [line for line in log if line.startswith("start")]
+            assert args[0] == args[1]
+            process.restart()
+            assert process.core.log_path.read_text().splitlines().count("next") == 2
+        finally:
+            cores.stop([process])
+
+    def test_start_running(self, binary: Path, first_port: int, tmp_path: Path) -> None:
+        """Should refuse to start a Core that still runs."""
+        process = self._process(binary, first_port, tmp_path)
+        try:
+            with pytest.raises(RuntimeError, match="is still running"):
+                process.start()
+        finally:
+            cores.stop([process])
+
+    @staticmethod
+    def _process(binary: Path, port: int, tmp_path: Path) -> cores.Process:
+        core = cores.Core(
+            connection=SynnaxConnection(port=port), log_path=tmp_path / "core.log"
+        )
+        process = cores.Process(binary=binary, core=core, persisted=True)
+        process.wait_ready()
+        return process
