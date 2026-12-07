@@ -1055,7 +1055,8 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Status:          l.Status,
 		Signals:         l.Signals,
-		Device:          l.Device,
+		Legacy:          l.Device,
+		Channel:         l.Channel,
 	}); !ok(err, l.LabJack) {
 		return nil, err
 	}
@@ -1534,6 +1535,7 @@ var movedDevices = []resource.Type{
 	resource.TypeEtherCATSlave,
 	resource.TypeOPCUAServer,
 	resource.TypeModbusServer,
+	resource.TypeLabjackDevice,
 }
 
 // typedDevices are the resource types of the devices whose tables hold their own

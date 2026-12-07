@@ -18,7 +18,7 @@
 #include <vector>
 
 #include "client/cpp/channel/json.gen.h"
-#include "client/cpp/device/key.h"
+#include "client/cpp/labjack/device/json.gen.h"
 #include "client/cpp/labjack/types.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
@@ -85,7 +85,9 @@ inline ReadConfig ReadConfig::parse(x::json::Parser parser) {
     static_cast<::synnax::task::ReadConfig &>(
         result
     ) = ::synnax::task::ReadConfig::parse(parser);
-    result.device = parser.field<::synnax::device::Key>("device", "");
+    result.device = parser.field<std::optional<::synnax::labjack::device::Key>>(
+        "device"
+    );
     result.channels = [&] {
         std::vector<ReadChannel> result;
         if (parser.has("channels"))
@@ -122,7 +124,7 @@ inline x::json::json ReadConfig::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = ::synnax::task::ReadConfig::to_json(); parent.is_object())
         j.update(parent);
-    j["device"] = this->device;
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     {
         auto arr = x::json::json::array();
         for (const auto &item: this->channels)
@@ -139,9 +141,12 @@ inline x::json::json ReadConfig::to_json() const {
 
 inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
     WriteConfig result;
-    static_cast<::synnax::task::WriteConfig &>(
+    static_cast<::synnax::task::PersistConfig &>(
         result
-    ) = ::synnax::task::WriteConfig::parse(parser);
+    ) = ::synnax::task::PersistConfig::parse(parser);
+    result.device = parser.field<std::optional<::synnax::labjack::device::Key>>(
+        "device"
+    );
     result.state_rate = parser.field<::x::telem::Rate>(
         "state_rate",
         ::x::telem::Rate(10)
@@ -161,8 +166,10 @@ inline WriteConfig WriteConfig::parse(x::json::Parser parser) {
 
 inline x::json::json WriteConfig::to_json() const {
     x::json::json j = x::json::json::object();
-    if (const auto parent = ::synnax::task::WriteConfig::to_json(); parent.is_object())
+    if (const auto parent = ::synnax::task::PersistConfig::to_json();
+        parent.is_object())
         j.update(parent);
+    if (this->device.has_value()) j["device"] = this->device->to_json();
     j["state_rate"] = this->state_rate;
     {
         auto arr = x::json::json::array();

@@ -772,6 +772,38 @@ var _ = Describe("Service", func() {
 		})
 	})
 
+	Describe("DropDangling", func() {
+		It("Should drop channels that do not exist and keep the rest", func(
+			ctx SpecContext,
+		) {
+			kept := createChannels(ctx, 1)[0]
+			d := device.Device{
+				Rack:   rackKey,
+				Name:   "T7-0003",
+				Serial: nextSerial(),
+				Ports: device.Ports{Variant: device.T7Ports{
+					AnalogInput: map[device.T7AnalogInputPort]channel.Key{
+						device.T7AnalogInputPortAin0: kept,
+						device.T7AnalogInputPortAin1: 999999,
+					},
+				}},
+			}
+			Expect(svc.DropDangling(ctx, tx, &d)).To(BeTrue())
+			ports, ok := d.Ports.Variant.(device.T7Ports)
+			Expect(ok).To(BeTrue())
+			Expect(ports.AnalogInput).To(Equal(
+				map[device.T7AnalogInputPort]channel.Key{
+					device.T7AnalogInputPortAin0: kept,
+				},
+			))
+		})
+
+		It("Should report false when every channel exists", func(ctx SpecContext) {
+			d := create(ctx)
+			Expect(svc.DropDangling(ctx, tx, &d)).To(BeFalse())
+		})
+	})
+
 	Describe("Delete", func() {
 		It("Should remove the device and its status", func(ctx SpecContext) {
 			d := create(ctx)

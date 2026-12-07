@@ -10,7 +10,7 @@
 import type { device } from "@synnaxlabs/client";
 import type { ComponentType, ReactElement } from "react";
 
-import { FIND_HARDWARE, HARDWARE, type Hardware } from "@/feature/device/integrations";
+import { FIND_HARDWARE, type Findable, HARDWARE } from "@/feature/device/integrations";
 import { Modals } from "@/platform/modals";
 import type { Session } from "@/session";
 
@@ -35,7 +35,7 @@ const createConfigure = ({
   Configure,
   useCreateRead,
   useCreateWrite,
-}: Hardware): ComponentType<HardwareProps> => {
+}: Findable): ComponentType<HardwareProps> => {
   const useWrite = useCreateWrite ?? useNoCreate;
   const ConfigureHardware = ({
     deviceKey,
@@ -68,13 +68,13 @@ const createConfigure = ({
   return ConfigureHardware;
 };
 
-const CONFIGURES = new Map<Hardware, ComponentType<HardwareProps>>(
+const CONFIGURES = new Map<Findable, ComponentType<HardwareProps>>(
   [...HARDWARE, ...FIND_HARDWARE].map((entry) => [entry, createConfigure(entry)]),
 );
 
 export interface ConfigureHardwareProps extends HardwareProps {
   /** An entry in {@link HARDWARE} or {@link FIND_HARDWARE}. */
-  hardware: Hardware;
+  hardware: Findable;
 }
 
 /** Configures a device the Driver found, with an action to create a read task next. */

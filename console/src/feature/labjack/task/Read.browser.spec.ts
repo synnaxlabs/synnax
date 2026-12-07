@@ -52,7 +52,7 @@ const renderRead = async (options: RenderTaskFormTabOptions = {}) => {
 };
 
 const createConfig = (
-  device: string,
+  device: string | undefined,
   channels: LabJack.Task.ReadChannel[],
 ): z.infer<LabJack.Task.ReadSchemas["config"]> => ({
   ...LabJack.Task.READ_SCHEMAS.config.parse({}),
@@ -94,7 +94,7 @@ describe("Read", () => {
 
   it("should prompt for a selection when the form carries no device", async () => {
     await createLabJackDevice(client);
-    const draft = await createDraft(client, createConfig("", []));
+    const draft = await createDraft(client, createConfig(undefined, []));
     await renderRead({ client, taskKey: draft.key });
     await screen.findByText("No device selected");
   });
@@ -365,10 +365,7 @@ describe("Read", () => {
     expect(diChannel.name).toBe(namedChannel);
     expect(diChannel.dataType.toString()).toBe("uint8");
 
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: LabJack.Device.SCHEMAS,
-    });
+    const updated = await LabJack.Device.retrieveTarget(client, dev.key);
     expect(updated.properties.readIndex).not.toBe(0);
     expect(updated.properties.AI.channels.AIN0).toBe(ai.channel);
     expect(updated.properties.DI.channels.DIO8).toBe(di.channel);
@@ -428,51 +425,6 @@ describe("Read", () => {
     expect(secondTask.config.channels[0].channel).toBe(
       firstTask.config.channels[0].channel,
     );
-  });
-
-  it("should recreate a channel when the stored one no longer exists", async () => {
-    const dev = await createLabJackDevice(client, {
-      properties: { AI: { channels: { AIN0: 999999999 } } },
-    });
-    const draft = await createDraft(
-      client,
-      createConfig(dev.key, [createAnalogReadChannel("AIN0")]),
-    );
-    const { container } = await renderRead({ client, taskKey: draft.key });
-    const task = await deployAndAwaitTask(
-      client,
-      container,
-      draft.key,
-      LabJack.Task.READ_SCHEMAS,
-    );
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: LabJack.Device.SCHEMAS,
-    });
-    const key = updated.properties.AI.channels.AIN0;
-    expect(key).not.toBe(999999999);
-    expect(task.config.channels[0].channel).toBe(key);
-    expect((await client.channels.retrieve(key)).key).toBe(key);
-  });
-
-  it("should recreate the index when the stored one no longer exists", async () => {
-    const dev = await createLabJackDevice(client, {
-      properties: { readIndex: 999999999 },
-    });
-    const draft = await createDraft(
-      client,
-      createConfig(dev.key, [createAnalogReadChannel("AIN0")]),
-    );
-    const { container } = await renderRead({ client, taskKey: draft.key });
-    await deployAndAwaitTask(client, container, draft.key, LabJack.Task.READ_SCHEMAS);
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: LabJack.Device.SCHEMAS,
-    });
-    expect(updated.properties.readIndex).not.toBe(0);
-    expect(updated.properties.readIndex).not.toBe(999999999);
-    const index = await client.channels.retrieve(updated.properties.readIndex);
-    expect(index.isIndex).toBe(true);
   });
 
   it("should create the task with one channel", async () => {
