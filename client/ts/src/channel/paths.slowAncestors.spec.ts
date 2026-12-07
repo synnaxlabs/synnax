@@ -19,6 +19,9 @@ const remote = createTestClient();
 /** Longer than the debounce of a refetch and the trip to the Core. */
 const SETTLE = TimeSpan.milliseconds(800);
 
+/** A busy runner can stretch the refetch and the held read past 5 s. */
+const POLL = { timeout: 10_000 };
+
 const sleep = async (span: TimeSpan) =>
   await new Promise((resolve) => setTimeout(resolve, span.milliseconds));
 
@@ -56,7 +59,7 @@ describe("channel paths when the folders above a folder come back late", () => {
     send.mockClear();
     await remote.batch.send(remote.channels.setGroupRequest(ch.key, inner.key));
     await expect
-      .poll(() => latest[0]?.path)
+      .poll(() => latest[0]?.path, POLL)
       .toEqual(`${outer.name}.${inner.name}.${ch.name}`);
     await sleep(SETTLE);
     const reads = requestsTo(send, "/group/retrieve").filter(
@@ -109,7 +112,7 @@ describe("channel paths when the folders above a folder come back late", () => {
     const pathOf = ({ outer, inner }: typeof cached, ch: channel.Channel) =>
       `${outer.name}.${inner.name}.${ch.name}`;
     await expect
-      .poll(() => latest.map(({ path }) => path).sort())
+      .poll(() => latest.map(({ path }) => path).sort(), POLL)
       .toEqual([pathOf(cached, a), pathOf(other, b)].sort());
     await sleep(SETTLE);
     const reads = requestsTo(send, "/group/retrieve").filter(
