@@ -241,6 +241,13 @@ class States {
         if (this->advanced.insert(key).second) this->connect_next_locked();
     }
 
+    /// @brief true while a signalled gate has not started the next one. Requires mu.
+    [[nodiscard]] bool chain_waits_locked() const {
+        return std::ranges::any_of(this->signalled, [this](const std::string &key) {
+            return !this->advanced.contains(key) && this->gates.contains(key);
+        });
+    }
+
     /// @brief applies to every channel the increases of the writers open on the Core,
     /// earlier gate first, as predict_opened does for one channel. Requires mu.
     void predict_all_opened() {
@@ -639,6 +646,10 @@ public:
         this->on_core.erase(subject.key);
         // A writer that fails to reopen must not hold back the gates after it.
         this->advance_locked(subject.key);
+        // A writer whose stream the set saw as open rejoins the reopen chain.
+        if (this->connected && !this->signalled.contains(subject.key) &&
+            !this->chain_waits_locked())
+            this->connect_next_locked();
         const auto it = this->gates.find(subject.key);
         if (it == this->gates.end()) return;
         for (const auto &[channel, _]: it->second.authorities)
@@ -648,9 +659,10 @@ public:
     /// @brief opens a gate for a local writer with the authorities it opens with, one
     /// for all channels or one per channel. An empty list means absolute authority.
     /// @param on_connect called at most once per set that marks the Core connected,
-    /// once the earlier gates opened on the Core, until the gate closes. It returns
-    /// false when the writer cannot reopen, so the next gate goes at once. It runs
-    /// under the lock of the States, so it must not call them.
+    /// once the earlier gates opened on the Core, until the gate closes. A writer open
+    /// at the set gets it when its Core writer closes. It returns false when the writer
+    /// cannot reopen, so the next gate goes at once. It runs under the lock of the
+    /// States, so it must not call them.
     void open_gate(
         const x::control::Subject &subject,
         const std::vector<synnax::channel::Key> &channels,
