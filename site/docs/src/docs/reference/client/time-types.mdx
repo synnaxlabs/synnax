@@ -19,12 +19,12 @@ precision:
 
 | Type        | Holds                       | Python                     | TypeScript                  |
 | ----------- | --------------------------- | -------------------------- | --------------------------- |
-| `TimeStamp` | A point in time.            | `sy.Timestamp.now()`       | `TimeStamp.now()`           |
+| `Timestamp` | A point in time.            | `sy.Timestamp.now()`       | `TimeStamp.now()`           |
 | `TimeSpan`  | A duration.                 | `sy.TimeSpan.SECOND * 5`   | `TimeSpan.seconds(5)`       |
 | `TimeRange` | The time from start to end. | `sy.TimeRange(start, end)` | `new TimeRange(start, end)` |
 | `Rate`      | A frequency, in hertz.      | `sy.Rate.HZ * 100`         | `Rate.hz(100)`              |
 
-Methods that take a timestamp, such as `write`, also take any value that the `TimeStamp`
+Methods that take a timestamp, such as `write`, also take any value that the timestamp
 constructor takes, such as a `datetime` in Python or a `Date` in TypeScript. In Python,
 `read`, `open_iterator`, `read_csv`, `read_tdms`, and `delete` take only a
 `sy.TimeRange`.
@@ -34,7 +34,7 @@ Version 0.64 removes them.
 
 <Divider.Divider x />
 
-## TimeStamp
+## Timestamp
 
 ### Create a timestamp
 
