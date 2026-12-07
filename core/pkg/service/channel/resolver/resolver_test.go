@@ -355,6 +355,32 @@ var _ = Describe("New", func() {
 	})
 })
 
+var _ = Describe("AllowDashedNames", func() {
+	DescribeTable("Should allow a dash in a name only when channels do not validate "+
+		"names",
+		func(ctx SpecContext, validate, allowed bool) {
+			node := testutil.NewNode(ctx)
+			db := node.DB
+			groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+			MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
+			statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
+			svc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
+				Channel:       node.Channel,
+				TS:            node.Storage.TS,
+				Framer:        node.Framer,
+				DB:            db,
+				HostKey:       node.Identity.HostKey,
+				Status:        statusSvc,
+				Group:         groupSvc,
+				ValidateNames: new(validate),
+			}))
+			Expect(resolver.AllowDashedNames(svc)).To(Equal(allowed))
+		},
+		Entry("of channels that validate names", true, false),
+		Entry("of channels that do not validate names", false, true),
+	)
+})
+
 var _ = Describe("NewConsistent", func() {
 	var ch *channel.Channel
 	BeforeEach(func(ctx SpecContext) {
