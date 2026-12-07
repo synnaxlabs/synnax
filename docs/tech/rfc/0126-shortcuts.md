@@ -224,12 +224,15 @@ A control key is armed only while the operator holds control of the schematic
 node, a key down starts a press and a key up ends it, as mouse down and mouse up do, so
 fire, momentary, pulse, and the hold delay behave as they do with the mouse
 (`pluto/src/vis/button/aether/button.ts`, `onMouseDown` and `onMouseUp`;
-`lyra/src/hooks/useHold.ts`). On a `symbol` node, a key up does what a click on the
-interaction does (principle 2). Where a click opens a menu or an input, the key opens it
-too and writes nothing until the operator picks a value: a `next` whose value is unknown
-or whose command is pending, and an `ask` command (RFC 0114 §4.3). A key up ends the
-press of the same physical key (`e.code`), whatever modifiers it carries. A press that
-started before arming does nothing, and a key repeat starts no press.
+`lyra/src/hooks/useHold.ts`). A `symbol` node takes its press from key down and key up
+too, so its hold delay (`on_click_delay`) applies: the interaction runs only after the
+key is held that long, and an earlier key up cancels it
+(`pluto/src/schematic/node/common/toggle/Button.spec.tsx`). The key then does what a
+click on the interaction does (principle 2). Where a click opens a menu or an input, the
+key opens it too and writes nothing until the operator picks a value: each case where
+`next` opens its menu, and an `ask` command (RFC 0114 §4.3). A key up ends the press of
+the same physical key (`e.code`), whatever modifiers it carries. A press that started
+before arming does nothing, and a key repeat starts no press.
 
 A press that ends with no key up never fires a click (decision 14). A blur, ⌘ going
 down, a release of control, and a lost tab focus each end a press this way. ⌘ is in the
@@ -338,8 +341,9 @@ set a key, so phase 10 ships the setting and the canvas badge together.
     is real: an editor who adds the interaction again sets the key again.
 16. **A control key is a click**: On a `symbol` node, the key opens the menu or input
     that a click opens. A key that sent the next command on an unknown value would act
-    on a state that the operator cannot see. The trade is real: on a valve with stale
-    data, the key opens a menu in place of moving the valve.
+    on a state that the operator cannot see. On stale data the key sends one command, as
+    a click does (RFC 0114 decision 16). The trade is real: on a valve with no data, the
+    key opens a menu in place of moving the valve.
 
 ## 7 Open questions
 
