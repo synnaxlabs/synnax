@@ -24,7 +24,6 @@ import type { ReactElement } from "react";
 import { ContextMenu } from "@/feature/channel/ContextMenu";
 import { Open } from "@/feature/channel/open";
 import { Channel } from "@/platform/channel";
-import { ContextMenu as PlatformContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
@@ -76,7 +75,6 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
     <ContextMenu
       keys={props.selection.ids.map(({ key }) => Number(key))}
       onRename={(record) => rename(toResource(record))}
-      renameShortcut={PlatformContextMenu.RENAME_COMMAND}
       editMenuItems={<Group.CreateFromSelectionItem {...props} />}
     />
   );
