@@ -10,7 +10,8 @@
 
 """Polls a Core for an effect that a test waits on: a rack status, a task status, or a
 sample count newer than a time. Each wait fails at its timeout, so a test sleeps only to
-hold an outage open."""
+hold an outage open. A wait retries an error from the Core or its transport until the
+timeout, as the Core can be down while a test waits."""
 
 import time
 from collections.abc import Callable
@@ -31,6 +32,34 @@ class _SystemClock:
 
 _SYSTEM_CLOCK = _SystemClock()
 
+# x.exceptions.Error is the base of every error that the Core or Freighter raises.
+_CORE_ERRORS = (sy.Error, ConnectionError)
+
+
+def _poll[T](
+    find: Callable[[], T | None],
+    *,
+    timeout: sy.CrudeTimeSpan,
+    clock: Clock,
+    describe: Callable[[], str],
+) -> T:
+    error: Exception | None = None
+
+    def attempt() -> T | None:
+        nonlocal error
+        try:
+            found = find()
+        except _CORE_ERRORS as e:
+            error = e
+            return None
+        error = None
+        return found
+
+    found = sy.poll(attempt, timeout=timeout, interval=_INTERVAL, clock=clock)
+    if found is None:
+        raise TimeoutError(describe()) from error
+    return found
+
 
 def rack(
     client: sy.Synnax,
@@ -46,7 +75,8 @@ def rack(
     :param key: The rack to wait on. Defaults to any rack that is not embedded in a
         Core.
     :param clock: The clock to time out and sleep on. Defaults to the host's clock.
-    :raises TimeoutError: If no rack has such a status within timeout.
+    :raises TimeoutError: If no rack has such a status within timeout, from the last
+        error of the Core when the last poll failed.
     """
     last: list[sy.rack.Status | None] = []
 
@@ -63,10 +93,12 @@ def rack(
                 return r
         return None
 
-    found = sy.poll(find, timeout=timeout, interval=_INTERVAL, clock=clock)
-    if found is None:
-        raise TimeoutError(f"no rack status after {since} passed in {timeout}: {last}")
-    return found
+    return _poll(
+        find,
+        timeout=timeout,
+        clock=clock,
+        describe=lambda: f"no rack status after {since} passed in {timeout}: {last}",
+    )
 
 
 def task(
@@ -80,7 +112,8 @@ def task(
 ) -> sy.task.Status:
     """Returns the status of the task once one written after since passes accept.
 
-    :raises TimeoutError: If no such status arrives within timeout.
+    :raises TimeoutError: If no such status arrives within timeout, from the last
+        error of the Core when the last poll failed.
     """
     last: sy.task.Status | None = None
 
@@ -91,12 +124,14 @@ def task(
             return last
         return None
 
-    found = sy.poll(find, timeout=timeout, interval=_INTERVAL, clock=clock)
-    if found is None:
-        raise TimeoutError(
+    return _poll(
+        find,
+        timeout=timeout,
+        clock=clock,
+        describe=lambda: (
             f"no status of task {key} after {since} passed in {timeout}: {last}"
-        )
-    return found
+        ),
+    )
 
 
 def samples(
@@ -111,7 +146,8 @@ def samples(
     """Returns the number of samples of channel after since, once it is at least
     count.
 
-    :raises TimeoutError: If fewer than count arrive within timeout.
+    :raises TimeoutError: If fewer than count arrive within timeout, from the last
+        error of the Core when the last poll failed.
     """
     got = 0
 
@@ -120,9 +156,11 @@ def samples(
         got = len(client.read(sy.TimeRange(since, sy.TimeStamp.now()), channel))
         return got if got >= count else None
 
-    found = sy.poll(find, timeout=timeout, interval=_INTERVAL, clock=clock)
-    if found is None:
-        raise TimeoutError(
+    return _poll(
+        find,
+        timeout=timeout,
+        clock=clock,
+        describe=lambda: (
             f"{got} of {count} samples of {channel} after {since} in {timeout}"
-        )
-    return found
+        ),
+    )
