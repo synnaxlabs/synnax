@@ -170,6 +170,16 @@ class TestTimestamp:
         with pytest.raises(ValueError, match="NaT"):
             sy.Timestamp(np.datetime64("NaT", "ns"))
 
+    def test_unsupported_type(self) -> None:
+        """Should raise a TypeError for a type it cannot convert"""
+        value: Any = b"1"
+        with pytest.raises(TypeError, match="to Timestamp"):
+            sy.Timestamp(value)
+
+    def test_validate(self) -> None:
+        """Should convert a value through validate"""
+        assert sy.Timestamp.validate(5) == sy.Timestamp(5)
+
     def test_aware_datetime_microseconds(self) -> None:
         """Should convert an aware datetime with exact microseconds"""
         ts = sy.Timestamp(datetime(2262, 4, 11, 23, 47, 16, 854775, tzinfo=UTC))
