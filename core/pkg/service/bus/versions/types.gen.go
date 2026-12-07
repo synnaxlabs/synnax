@@ -13,6 +13,9 @@ package versions
 
 import "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
 
+// ReadChannels holds the channels that a deploy made for one message.
+type ReadChannels = v0.ReadChannels
+
 // Poll is a query that a read task sends at a fixed rate.
 type Poll = v0.Poll
 
