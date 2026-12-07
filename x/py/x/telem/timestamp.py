@@ -163,7 +163,7 @@ class TimeStamp(int):
         return TimeStamp.now().span(ts)
 
     def trunc(self, span: telem.CrudeTimeSpan) -> TimeStamp:
-        """Truncates the TimeStamp to the nearst integer multiple of the given span.
+        """Truncates the TimeStamp toward zero to a multiple of the given span.
 
         For example,
 

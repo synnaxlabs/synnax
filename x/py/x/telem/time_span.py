@@ -256,7 +256,7 @@ class TimeSpan(int):
         return int(self)
 
     def trunc(self, span: CrudeTimeSpan) -> TimeSpan:
-        """Truncates the TimeSpan to the nearest integer multiple of the given span.
+        """Truncates the TimeSpan to an integer multiple of the given span, toward zero.
 
         For example,
 

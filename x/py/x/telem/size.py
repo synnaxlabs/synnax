@@ -82,7 +82,7 @@ class Size(int):
         return int(self)
 
     def trunc(self, size: CrudeSize) -> Size:
-        """Truncates the Size to th nearest integer of hte given size.
+        """Truncates the Size to an integer multiple of the given size, toward zero.
 
         For example,
 
