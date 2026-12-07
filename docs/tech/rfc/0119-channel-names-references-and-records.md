@@ -774,7 +774,9 @@ or without the flag.
   routes and the LSP rename plan through `impact` and `channel/tree`, and every other
   caller keeps the plain writers, as on `main`. Until Phase 30, the channel dispatch
   route heals with the defaults and edits no text, since the LSP rename that calls it
-  returns its own edits to the editor. The group dispatch route edits text, as the LSP
+  returns its own edits to the editor. So until then a channel rename or move through
+  that route from the Console's channel rename and form, or from a client's rename and
+  move, leaves stored text as it is. The group dispatch route edits text, as the LSP
   never renames a folder. Creates stay on the plain writers: a create changes no path
   that stored text names, text that names its path binds at its next compile (§4.5), and
   the channel writer heals at every create (§4.12). Migrations keep their own writers.
