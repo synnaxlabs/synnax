@@ -108,8 +108,8 @@ var _ = Describe("OIDC invites", func() {
 	BeforeEach(func(ctx SpecContext) {
 		carol = createUser(ctx, "carol-"+uuid.New().String())
 		bob = createUser(ctx, "bob-"+uuid.New().String())
-		bobToken = login(ctx, passwordProof(bob.Name, "p"))
-		rootToken = login(ctx, passwordProof(creds.Username, creds.Password))
+		bobToken = logIn(ctx, passwordProof(bob.Name, "p"))
+		rootToken = logIn(ctx, passwordProof(creds.Username, creds.Password))
 	})
 
 	Describe("CreateInvite", func() {
@@ -232,7 +232,7 @@ var _ = Describe("OIDC invites", func() {
 				Entry(&link).
 				Exec(ctx, db)).To(Succeed())
 			Expect(link.Label).To(Equal(sub + "@example.com"))
-			next := login(ctx, oidcProof(grantAccount(sub)))
+			next := logIn(ctx, oidcProof(grantAccount(sub)))
 			Expect(MustSucceed(authSvc.Authenticate(ctx, next)).Subject).
 				To(Equal(carol.ResourceID()))
 		})
@@ -245,11 +245,11 @@ var _ = Describe("OIDC invites", func() {
 					return c
 				}
 				sub := uuid.New().String()
-				Expect(authSvc.Login(ctx, oidcProof(closed(sub)))).Error().
+				Expect(authSvc.LogIn(ctx, oidcProof(closed(sub)))).Error().
 					To(MatchError(auth.ErrInvalidCredentials))
 				res := MustSucceed(redeem(ctx, create(ctx).Token, closed(sub)))
 				Expect(res.Session.Subject).To(Equal(carol.ResourceID()))
-				next := login(ctx, oidcProof(closed(sub)))
+				next := logIn(ctx, oidcProof(closed(sub)))
 				Expect(MustSucceed(authSvc.Authenticate(ctx, next)).Subject).
 					To(Equal(carol.ResourceID()))
 			},
@@ -323,7 +323,7 @@ var _ = Describe("OIDC invites", func() {
 		It("Should refuse a user linked to the provider", func(ctx SpecContext) {
 			linkAccount(
 				ctx,
-				login(ctx, passwordProof(carol.Name, "p")),
+				logIn(ctx, passwordProof(carol.Name, "p")),
 				uuid.New().String(),
 			)
 			Expect(redeem(ctx, create(ctx).Token, grantAccount(uuid.New().String()))).
