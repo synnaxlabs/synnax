@@ -22,6 +22,7 @@ import (
 	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	rackversions "github.com/synnaxlabs/synnax/pkg/service/rack/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/net"
 	. "github.com/synnaxlabs/x/testutil"
@@ -29,19 +30,20 @@ import (
 )
 
 var _ = Describe("Kafka cut", func() {
-	It("Should move a legacy Kafka device on the Core rack into a cluster", func(
-		ctx SpecContext,
-	) {
+	var (
+		node     testutil.Node
+		coreRack rack.Rack
+	)
+	BeforeEach(func(ctx SpecContext) {
 		probe := testutil.NewNode(ctx)
 		probeLayer := MustOpenContext(svctestutil.OpenLayer(ctx, probe))
 		coreName := fmt.Sprintf("Node %d", probe.Identity.HostKey)
-		var coreRack rack.Rack
 		Expect(probeLayer.Rack.NewRetrieve().
 			Where(rack.MatchNames(coreName)).
 			Entry(&coreRack).
 			Exec(ctx, probe.DB)).To(Succeed())
 
-		node := testutil.NewNode(ctx)
+		node = testutil.NewNode(ctx)
 		markApplied(ctx, node.DB, types.Name[rack.Rack](), lo.Map(
 			rackversions.NewMigrations(rackversions.MigrationsConfig{}),
 			func(m gorp.Migration, _ int) string { return m.Key() },
@@ -69,7 +71,11 @@ var _ = Describe("Kafka cut", func() {
 				Properties: map[string]any{"brokers": []any{"a.local:9092"}},
 			},
 		)).To(Succeed())
+	})
 
+	It("Should move a legacy Kafka device on the Core rack into a cluster", func(
+		ctx SpecContext,
+	) {
 		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 
 		var c cluster.Cluster
@@ -82,5 +88,24 @@ var _ = Describe("Kafka cut", func() {
 		Expect(c.Brokers).To(Equal([]net.Address{
 			{Host: "a.local", Port: new(uint16(9092))},
 		}))
+	})
+
+	It("Should point the policies on a legacy Kafka device at its cluster", func(
+		ctx SpecContext,
+	) {
+		one := storeRetrievePolicy(ctx, node.DB, device.ResourceID("plant-kafka"))
+		every := storeRetrievePolicy(
+			ctx,
+			node.DB,
+			resource.ID{Type: resource.TypeDevice},
+		)
+		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		Expect(policyObjects(ctx, layer, node.DB, one)).To(Equal([]resource.ID{
+			cluster.ResourceID(device.TypedKey("plant-kafka")),
+		}))
+		Expect(policyObjects(ctx, layer, node.DB, every)).To(ContainElements(
+			resource.ID{Type: resource.TypeDevice},
+			resource.ID{Type: resource.TypeKafkaCluster},
+		))
 	})
 })
