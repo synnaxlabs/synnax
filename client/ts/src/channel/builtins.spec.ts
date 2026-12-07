@@ -208,7 +208,7 @@ describe("A failed fetch of the built-in keys", () => {
   it("should report that some records failed to load", async () => {
     const internal: Error[] = [];
     const client = createTestClient({ onInternalError: (e) => internal.push(e) });
-    const rejected = rejectRequests(client, isBuiltInsFetch, new Error("boom"));
+    const rejected = rejectRequests(client, isBuiltinsFetch, new Error("boom"));
     onTestFinished(async () => {
       rejected.mockRestore();
       await client.close();
