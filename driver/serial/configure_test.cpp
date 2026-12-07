@@ -324,5 +324,6 @@ TEST_F(SerialConfigure, WritesPortStatusToCore) {
     EXPECT_EQ(stored.status->message, "Device connected");
     EXPECT_EQ(stored.status->details.port, this->port.key);
     EXPECT_EQ(stored.status->details.rack, this->port.rack);
+    EXPECT_TRUE(stored.status->details.connected);
 }
 }
