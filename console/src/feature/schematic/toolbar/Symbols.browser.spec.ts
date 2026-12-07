@@ -348,6 +348,12 @@ describe("Schematic toolbar Symbols", () => {
     const menu = await screen.findByLabelText("Duplicate to");
     fireEvent.click(within(menu).getByText(grp.name));
     expect((await findCopy(grp.key)).name).toBe("Ball (copy)");
+    await waitFor(() =>
+      expect(
+        screen.getByPlaceholderText<HTMLInputElement>("Search symbols...").value,
+      ).toBe(""),
+    );
+    expect(await screen.findByDisplayValue("Ball (copy)")).toBeDefined();
   });
 
   it("offers the remote symbol menu in search results", async () => {

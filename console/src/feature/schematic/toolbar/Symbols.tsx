@@ -763,11 +763,12 @@ export const Symbols = ({ change }: SymbolsProps): ReactElement => {
   const dispatch = Session.useDispatch();
   const key = Schematic.useKey();
   const groupKey = Session.Schematic.useSelectSelectedSymbolGroup({ key });
-  const setGroupKey = (group: group.Key) =>
-    dispatch(Session.Schematic.setSelectedSymbolGroup({ key, group }));
-  const isRemoteGroup = z.validate(group.keyZ, groupKey);
-
   const [searchTerm, setSearchTerm] = useState("");
+  const setGroupKey = (group: group.Key) => {
+    setSearchTerm("");
+    dispatch(Session.Schematic.setSelectedSymbolGroup({ key, group }));
+  };
+  const isRemoteGroup = z.validate(group.keyZ, groupKey);
   const searchMode = searchTerm.length > 0;
   let symbolList = (
     <StaticSymbolList key={groupKey} groupKey={groupKey} onSelectGroup={setGroupKey} />
