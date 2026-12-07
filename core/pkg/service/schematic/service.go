@@ -45,12 +45,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	DB *gorp.DB
-	// Group is used to create and manage groups for symbols.
+	// Group creates and manages symbol groups.
 	//
 	// [REQUIRED]
 	Group *group.Service
-	// Signals is used to propagate changes to schematics and symbols throughout the
-	// cluster.
+	// Signals propagates schematic and symbol changes through the cluster.
 	//
 	// [OPTIONAL]
 	Signals *signals.Provider
