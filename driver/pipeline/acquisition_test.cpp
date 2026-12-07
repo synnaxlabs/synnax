@@ -136,8 +136,10 @@ public:
     OutageWriterFactory(const bool on_open, const size_t retries):
         on_open(on_open), remaining(retries) {}
 
-    std::pair<std::unique_ptr<Writer>, x::errors::Error>
-    open_writer(const synnax::framer::WriterConfig &) override {
+    std::pair<std::unique_ptr<Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         const auto address = stack_address();
         this->stack_min = std::min(this->stack_min, address);
         this->stack_max = std::max(this->stack_max, address);
@@ -1143,8 +1145,10 @@ public:
     explicit ScriptedWriterFactory(std::vector<x::errors::Error> errors):
         errors(std::move(errors)) {}
 
-    std::pair<std::unique_ptr<Writer>, x::errors::Error>
-    open_writer(const synnax::framer::WriterConfig &) override {
+    std::pair<std::unique_ptr<Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         return {nullptr, this->errors.at(this->opens.fetch_add(1))};
     }
 };
@@ -1279,9 +1283,11 @@ public:
     explicit TimedWriterFactory(std::shared_ptr<WriterFactory> internal):
         internal(std::move(internal)) {}
 
-    std::pair<std::unique_ptr<Writer>, x::errors::Error>
-    open_writer(const synnax::framer::WriterConfig &config) override {
-        auto res = this->internal->open_writer(config);
+    std::pair<std::unique_ptr<Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        auto res = this->internal->open_writer(config, canceler);
         std::lock_guard lock(this->mu);
         this->opens.emplace_back(std::chrono::steady_clock::now(), res.second);
         return res;

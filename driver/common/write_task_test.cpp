@@ -606,7 +606,7 @@ public:
         queue(std::move(queue)) {}
 
     std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
-    open_streamer(const synnax::framer::StreamerConfig cfg) override {
+    open_streamer(const synnax::framer::StreamerConfig cfg, const std::shared_ptr<freighter::Canceler> &) override {
         {
             std::lock_guard lock(this->mu);
             this->config = cfg;

@@ -35,8 +35,11 @@ SynnaxWriterFactory::SynnaxWriterFactory(std::shared_ptr<synnax::Synnax> client)
     client(std::move(client)) {}
 
 std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error>
-SynnaxWriterFactory::open_writer(const synnax::framer::WriterConfig &config) {
-    auto [sw, err] = client->telem.open_writer(config);
+SynnaxWriterFactory::open_writer(
+    const synnax::framer::WriterConfig &config,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) {
+    auto [sw, err] = client->telem.open_writer(config, canceler);
     if (err) return {nullptr, err};
     return {std::make_unique<SynnaxWriter>(std::move(sw)), x::errors::NIL};
 }
@@ -122,7 +125,7 @@ bool Acquisition::wait_to_reopen(Run &run, const x::errors::Error &err) {
 bool Acquisition::run_once(Run &run) {
     auto &fr = run.fr;
     auto &authorities = run.authorities;
-    auto [writer, writer_err] = this->factory->open_writer(run.config);
+    auto [writer, writer_err] = this->factory->open_writer(run.config, nullptr);
     if (writer_err) {
         if (this->wait_to_reopen(run, writer_err)) return true;
         LOG(ERROR) << "[acquisition] failed to open writer: " << writer_err.message();

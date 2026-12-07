@@ -77,7 +77,7 @@ bool Control::run_once() {
         std::lock_guard lock{this->streamer_mu};
         config = this->config;
     }
-    auto [s, open_err] = this->factory->open_streamer(config);
+    auto [s, open_err] = this->factory->open_streamer(config, nullptr);
     x::errors::Error set_err;
     {
         std::lock_guard lock{this->streamer_mu};
@@ -160,8 +160,11 @@ SynnaxStreamerFactory::SynnaxStreamerFactory(
     client(client) {}
 
 std::pair<std::unique_ptr<Streamer>, x::errors::Error>
-SynnaxStreamerFactory::open_streamer(synnax::framer::StreamerConfig config) {
-    auto [ss, err] = client->telem.open_streamer(config);
+SynnaxStreamerFactory::open_streamer(
+    synnax::framer::StreamerConfig config,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) {
+    auto [ss, err] = client->telem.open_streamer(config, canceler);
     if (err) return {nullptr, err};
     return {std::make_unique<SynnaxStreamer>(std::move(ss)), x::errors::NIL};
 }

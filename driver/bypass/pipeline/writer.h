@@ -107,13 +107,13 @@ public:
         retrieve_channels(std::move(retrieve_channels)) {}
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
-    open_writer(const synnax::framer::WriterConfig &config) override {
+    open_writer(const synnax::framer::WriterConfig &config, const std::shared_ptr<freighter::Canceler> &canceler) override {
         auto cfg = config;
         if (this->group != 0 && cfg.subject.group == 0) cfg.subject.group = this->group;
         auto [channels, retrieve_err] = this->retrieve_channels(cfg.channels);
         if (retrieve_err) return {nullptr, retrieve_err};
         this->bus->register_channels(channels);
-        auto [writer, err] = this->server->open_writer(cfg);
+        auto [writer, err] = this->server->open_writer(cfg, canceler);
         if (err) return {nullptr, err};
         // The Core gives control at open, before its control update reaches the mirror.
         for (size_t i = 0; i < cfg.channels.size(); i++) {
