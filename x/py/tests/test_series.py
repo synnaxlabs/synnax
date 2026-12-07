@@ -224,6 +224,28 @@ class TestSeries:
         assert s.size == 3
         assert s[0] == 1
 
+    @pytest.mark.parametrize(
+        ("values", "data_type"),
+        [
+            ([1, 2], telem.DataType.INT64),
+            ([1.5, 2.5], telem.DataType.FLOAT32),
+            ([True, False], telem.DataType.BOOLEAN),
+        ],
+    )
+    def test_astype_numpy_type_to_json(
+        self, values: list[Any], data_type: telem.DataType
+    ) -> None:
+        """Should convert a series of a NumPy type to JSON numbers or booleans"""
+        s = telem.Series(values, data_type=data_type).astype(telem.DataType.JSON)
+        assert s.data_type == telem.DataType.JSON
+        assert list(s) == values
+
+    def test_astype_float_nan_to_json(self) -> None:
+        """Should refuse NaN when converting a float series to JSON"""
+        s = telem.Series([1.0, float("nan")])
+        with pytest.raises(ValueError, match="NaN or infinity"):
+            s.astype(telem.DataType.JSON)
+
     def test_astype_string_to_json(self) -> None:
         """Should convert a STRING series to JSON strings and keep its alignment"""
         s = telem.Series(["a", "b"], alignment=3)
@@ -243,8 +265,7 @@ class TestSeries:
     def test_astype_refuses_other_casts(
         self, source: telem.DataType, target: telem.DataType
     ) -> None:
-        """Should refuse a cast to or from a type with no NumPy type, but STRING to
-        JSON"""
+        """Should refuse a cast to or from a type with no NumPy type, but to JSON"""
         values: list[Any] = [1, 2] if source.has_np else ["1", "2"]
         with pytest.raises(TypeError, match=f"Cannot convert a {source} series"):
             telem.Series(values, data_type=source).astype(target)
@@ -560,6 +581,38 @@ class TestSeries:
         assert list(s) == ["a", "b"]
 
     @pytest.mark.parametrize(
+        "values", [[[1, 2], [3]], [1, {"a": 1}], [{"a": 1}, "b"], [[1], "b", True]]
+    )
+    @pytest.mark.parametrize("crude", ["list", "np", "pd"])
+    def test_construction_infers_json_from_lists_and_dicts(
+        self, values: list[Any], crude: str
+    ) -> None:
+        """Should infer JSON for samples that include a list or a dict"""
+        data: telem.CrudeSeries = values
+        if crude == "pd":
+            data = pd.Series(values)
+        elif crude == "np":
+            data = np.empty(len(values), dtype=object)
+            data[:] = values
+        s = telem.Series(data)
+        assert s.data_type == telem.DataType.JSON
+        assert list(s) == values
+
+    def test_construction_refuses_mixed_scalars(self) -> None:
+        """Should not infer JSON for a mix of plain scalars"""
+        values: list[Any] = [1, "a"]
+        with pytest.raises(TypeError):
+            telem.Series(values)
+
+    @pytest.mark.parametrize("values", [[{"a": float("-inf")}], [[float("nan")]]])
+    def test_construction_refuses_nested_json_nan_and_infinity(
+        self, values: list[Any]
+    ) -> None:
+        """Should refuse NaN and infinity nested in a JSON sample"""
+        with pytest.raises(ValueError, match="NaN or infinity"):
+            telem.Series(values, data_type=telem.DataType.JSON)
+
+    @pytest.mark.parametrize(
         "values",
         [[[1, 2], [3]], [1, 2], [1.5, 2.5], [{"a": 1}, "b"], [True, "b", 3]],
     )
@@ -591,7 +644,7 @@ class TestSeries:
             data = pd.Series(values)
         elif crude == "np":
             data = np.array(values)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="NaN or infinity"):
             telem.Series(data, data_type=telem.DataType.JSON)
 
     @pytest.mark.parametrize(

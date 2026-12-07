@@ -59,9 +59,14 @@ SampleValue: TypeAlias = (
 
 def _encode_samples(samples: list[Any], data_type: DataType) -> bytes:
     if data_type == DataType.JSON:
-        return _encode_variable(
-            [json.dumps(d, allow_nan=False).encode("utf-8") for d in samples]
-        )
+        try:
+            parts = [json.dumps(d, allow_nan=False).encode("utf-8") for d in samples]
+        except ValueError as e:
+            raise ValueError(
+                "[Series] - a JSON sample cannot hold NaN or infinity. A missing value "
+                "in a pandas float column is NaN."
+            ) from e
+        return _encode_variable(parts)
     if data_type == DataType.STRING:
         return _encode_variable([str(d).encode("utf-8") for d in samples])
     if data_type == DataType.TIMESTAMP:
@@ -549,13 +554,17 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
 
     def astype(self, data_type: DataType) -> Series:
         """Converts the Series to data_type. Numeric and timestamp types convert to
-        each other, and STRING converts to JSON, where each sample is a JSON string.
+        each other. They and STRING convert to JSON, where each sample is a JSON number,
+        boolean, or string.
 
         :raises TypeError: When the Series cannot convert to data_type.
+        :raises ValueError: When a sample converted to JSON is NaN or infinity.
         """
         data: list[Any] | np.ndarray
         if self.data_type.has_np and data_type.has_np:
             data = self.__array__().astype(data_type.np)
+        elif self.data_type.has_np and data_type == DataType.JSON:
+            data = self.__array__()
         elif self.data_type == DataType.STRING and data_type == DataType.JSON:
             data = list(self)
         else:

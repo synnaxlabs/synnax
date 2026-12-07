@@ -702,14 +702,41 @@ class TestWriteFrameAdapter:
         cols: list[CrudeSeries] = [col]
         frames = [
             adapter.adapt(pd.DataFrame({ch.name: col})),
+            adapter.adapt(sy.Frame(pd.DataFrame({ch.name: col}))),
             adapter.adapt({ch.key: col}),
             adapter.adapt({ch.key: values}),
+            adapter.adapt(sy.Frame({ch.key: col.to_numpy()})),
             adapter.adapt([ch.key], cols),
             adapter.adapt(ch.key, col),
+            adapter.adapt(ch.key, values),
         ]
         for f in frames:
             assert f.series[0].data_type == sy.DataType.JSON
             assert list(f.series[0]) == values
+
+    def test_refuse_list_of_lists_for_single_non_json_channel(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+    ) -> None:
+        """Should read a list of lists for one channel that is not JSON as several
+        series and refuse it."""
+        ch = pandas_channels[sy.DataType.INT64]
+        values: list[CrudeSeries] = [[1, 2], [3]]
+        with pytest.raises(sy.ValidationError, match="multiple series"):
+            pandas_adapters[False].adapt(ch.key, values)
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf")])
+    def test_refuse_nan_and_infinity_for_json_channel(
+        self,
+        pandas_channels: dict[sy.DataType, sy.Channel],
+        pandas_adapters: dict[bool, WriteFrameAdapter],
+        value: float,
+    ) -> None:
+        """Should refuse NaN and infinity in a float column for a JSON channel."""
+        ch = pandas_channels[sy.DataType.JSON]
+        with pytest.raises(ValueError, match="NaN or infinity"):
+            pandas_adapters[False].adapt(pd.DataFrame({ch.name: [1.0, value]}))
 
     def test_adapt_pandas_object_column_to_uuid(
         self,

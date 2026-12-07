@@ -806,11 +806,13 @@ class TestWriter:
         assert list(f[ints.key]) == [1, 2] * 2
         assert list(f[js.key]) == ["a", "b"] * 2
 
+    @pytest.mark.parametrize("how", ["data_frame", "frame_of_df", "frame_of_dict"])
     def test_write_back_json_channels_read_to_data_frame(
-        self, client: sy.Synnax
+        self, client: sy.Synnax, how: str
     ) -> None:
         """Should write back a DataFrame read from JSON channels whose samples are
-        arrays, numbers, or a mix of objects and strings"""
+        arrays, numbers, or a mix of objects and strings, as a DataFrame, a Frame of
+        it, or a Frame of NumPy arrays"""
         samples: list[list[Any]] = [[[1, 2], [3]], [1, 2], [{"a": 1}, "b"]]
 
         def create() -> tuple[sy.Channel, list[sy.Channel]]:
@@ -835,10 +837,35 @@ class TestWriter:
         pairs = zip([src_idx, *src], [dst_idx, *dst], strict=True)
         names = {a.name: b.name for a, b in pairs}
         df = read.to_df().reset_index().rename(columns=names)
-        client.write(1 * sy.TimeSpan.SECOND, df)
+        written: pd.DataFrame | sy.Frame = df
+        if how == "frame_of_df":
+            written = sy.Frame(df)
+        elif how == "frame_of_dict":
+            cols: dict[sy.channel.Key, pd.Series | np.ndarray] = {
+                dst_idx.key: df[dst_idx.name]
+            }
+            cols.update({ch.key: df[ch.name].to_numpy() for ch in dst})
+            written = sy.Frame(cols)
+        client.write(1 * sy.TimeSpan.SECOND, written)
         f = client.read(sy.TimeRange.MAX, [c.key for c in dst])
         for ch, s in zip(dst, samples, strict=True):
             assert list(f[ch.key]) == s
+
+    def test_write_json_arrays_to_single_key(self, client: sy.Synnax) -> None:
+        """Should write a list of lists for one JSON channel as array samples"""
+        idx = client.channels.create(
+            name=random_name(), is_index=True, data_type=sy.DataType.TIMESTAMP
+        )
+        js = client.channels.create(
+            name=random_name(), index=idx.key, data_type=sy.DataType.JSON
+        )
+        values: list[CrudeSeries] = [[1, 2], [3]]
+        with client.open_writer(
+            start=sy.TimeStamp.now(), channels=[js.key], auto_index=True
+        ) as w:
+            w.write(js.key, values)
+            w.commit()
+        assert list(client.read(sy.TimeRange.MAX, js.key)) == values
 
     def test_write_json_channel(self, client: sy.Synnax) -> None:
         """Should write and read persisted JSON data"""

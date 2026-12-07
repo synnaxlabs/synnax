@@ -11,6 +11,8 @@ import warnings
 from collections.abc import Mapping
 from typing import Any
 
+import numpy as np
+
 import synnax.channel.payload as channel
 from synnax.channel.retrieve import Retriever
 from synnax.exceptions import NotFoundError, PathError, ValidationError
@@ -311,15 +313,23 @@ class WriteFrameAdapter:
                 but no data.
                 """
                 )
-            if not is_crude_series(series):
-                raise ValidationError(
-                    f"""
+            key = self._adapt_to_key(channels_or_data)
+            if is_crude_series(series):
+                return Frame([key], [self._series(key, series)])
+            # For a JSON channel, a list of lists is one series of array samples.
+            if self._is_json(key) and all(
+                isinstance(s, (list, dict, str, int, float)) for s in series
+            ):
+                samples = np.empty(len(series), dtype=object)
+                for i, s in enumerate(series):
+                    samples[i] = s
+                return Frame([key], [Series(samples, data_type=DataType.JSON)])
+            raise ValidationError(
+                f"""
                 Received a single channel {kind}
                 but multiple series.
                 """
-                )
-            key = self._adapt_to_key(channels_or_data)
-            return Frame([key], [self._series(key, series)])
+            )
 
         if isinstance(channels_or_data, (list, tuple)):
             if series is None:
@@ -388,11 +398,10 @@ class WriteFrameAdapter:
     def _series(self, key: channel.Key, data: CrudeSeries) -> Series:
         # Any value is a JSON sample, so its samples alone cannot tell that a column of
         # lists or of mixed values belongs to a JSON channel.
-        ch = self._channels.get(key)
-        if (
-            ch is None
-            or ch.data_type != DataType.JSON
-            or isinstance(data, (Series, MultiSeries, bytes))
-        ):
+        if not self._is_json(key) or isinstance(data, (Series, MultiSeries, bytes)):
             return Series(data)
         return Series(data, data_type=DataType.JSON)
+
+    def _is_json(self, key: channel.Key) -> bool:
+        ch = self._channels.get(key)
+        return ch is not None and ch.data_type == DataType.JSON
