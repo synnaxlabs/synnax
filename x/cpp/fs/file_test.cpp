@@ -273,6 +273,26 @@ TEST_F(FileTest, ReadsAtPosition) {
     EXPECT_EQ(ASSERT_NIL_P(file->size()), 6);
 }
 
+/// @brief it should write over bytes at a position and read them back.
+TEST_F(FileTest, WritesAtPosition) {
+    const auto path = this->dir / "a";
+    ASSERT_NIL(create(path, "abcdef", MODE));
+    const auto file = ASSERT_NIL_P(File::open_rw(path));
+    ASSERT_NIL(file->write_at(2, "XY"));
+    ASSERT_NIL(file->write_at(5, "Zq"));
+    ASSERT_NIL(file->sync());
+    std::string buf(7, '\0');
+    EXPECT_EQ(ASSERT_NIL_P(file->read(0, buf.data(), buf.size())), 7);
+    EXPECT_EQ(buf, "abXYeZq");
+}
+
+/// @brief it should fail to open a file for writes in place when no file is at the
+/// path.
+TEST_F(FileTest, OpenRwFailsWithoutFile) {
+    ASSERT_OCCURRED_AS_P(File::open_rw(this->dir / "a"), FS_ERROR);
+    EXPECT_FALSE(std::filesystem::exists(this->dir / "a"));
+}
+
 /// @brief it should let other handles replace and remove a file open for reading.
 TEST_F(FileTest, ReadDoesNotBlockReplaceOrRemove) {
     const auto path = this->dir / "a";

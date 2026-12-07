@@ -291,16 +291,20 @@ struct Offset {
 };
 
 /// @brief reads the offset file at path, and removes the temp files that a crash during
-/// commit_offset left. Call it only while no commit_offset to path runs.
+/// the first commit_offset left. Call it only while no commit_offset to path runs. An
+/// offset file is a file start and two slots, each a record of a sequence number and an
+/// offset. The valid slot with the higher sequence number holds the offset.
 /// @returns std::nullopt when the file does not exist. UNKNOWN_MAGIC, UNKNOWN_VERSION,
-/// UNKNOWN_FLAG, UNKNOWN_TYPE, or CORRUPT when the file is not a valid offset file for
-/// this Driver.
+/// or UNKNOWN_FLAG when the file is not an offset file for this Driver. CORRUPT when
+/// the file start is damaged or no slot is valid.
 std::pair<std::optional<Offset>, x::errors::Error>
 read_offset(const std::filesystem::path &path, const Magic &magic);
 
-/// @brief replaces the offset file at path with the offset, so a crash leaves the old
-/// or the new offset. Returns after the new offset is on the disk. Calls on_create with
-/// the temp file it writes.
+/// @brief writes the offset in place to the slot of the offset file at path that does
+/// not hold the newest offset, so a crash leaves the old or the new offset. Creates the
+/// file when it does not exist, and then calls on_create with its temp file. Returns
+/// after the new offset is on the disk. Not safe for concurrent use with one path.
+/// @returns the errors of read_offset when the file exists.
 x::errors::Error commit_offset(
     const std::filesystem::path &path,
     const Magic &magic,

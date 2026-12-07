@@ -235,7 +235,7 @@ TEST_F(OutboxTest, RefusesCorruptOffset) {
         ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
     }
     auto offset = read_file(this->dir / "offset");
-    offset.back() = static_cast<char>(~offset.back());
+    offset[journal::HEADER_SIZE - 1] = static_cast<char>(~offset[journal::HEADER_SIZE - 1]);
     {
         std::ofstream file(this->dir / "offset", std::ios::binary | std::ios::trunc);
         file.write(offset.data(), static_cast<std::streamsize>(offset.size()));

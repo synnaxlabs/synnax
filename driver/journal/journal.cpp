@@ -10,7 +10,9 @@
 #include <algorithm>
 #include <random>
 #include <span>
+#include <string_view>
 #include <system_error>
+#include <tuple>
 #include <utility>
 
 #include "absl/crc/crc32c.h"
@@ -23,7 +25,8 @@
 namespace driver::journal {
 namespace {
 constexpr std::uint8_t OFFSET_TYPE = 1;
-constexpr std::uint32_t OFFSET_SIZE = 16;
+/// @brief the byte size of the sequence number, segment, and position of a slot.
+constexpr std::uint32_t OFFSET_SIZE = 24;
 
 template<std::integral T>
 void put(std::string &buf, const T value) {
@@ -99,6 +102,47 @@ x::errors::Error fs_error(const std::string &msg, const std::error_code &ec) {
 x::errors::Error validate(const Magic &magic) {
     if (zeros(magic)) return x::errors::Error(BASE_ERROR, "magic is all zeros");
     return x::errors::NIL;
+}
+
+std::pair<Header, x::errors::Error> decode_header(
+    const std::array<char, HEADER_SIZE> &buf,
+    const Magic &magic,
+    const std::uint16_t flags,
+    const std::string &path
+) {
+    if (!std::equal(magic.begin(), magic.end(), buf.begin()))
+        return {{}, x::errors::Error(UNKNOWN_MAGIC, path)};
+    Header header;
+    // A newer version can lay out the rest of the start in another way.
+    header.version = get<std::uint16_t>(buf.data() + magic.size());
+    if (header.version > VERSION)
+        return {
+            {},
+            x::errors::Error(
+                UNKNOWN_VERSION,
+                path + " has version " + std::to_string(header.version)
+            )
+        };
+    if (static_cast<std::uint32_t>(
+            absl::ComputeCrc32c({buf.data(), HEADER_SUM_OFFSET})
+        ) != get<std::uint32_t>(buf.data() + HEADER_SUM_OFFSET))
+        return {{}, x::errors::Error(CORRUPT, path + " has a damaged start")};
+    header.flags = get<std::uint16_t>(buf.data() + FLAGS_OFFSET);
+    header.salt = get<std::uint32_t>(buf.data() + SALT_OFFSET);
+    header.sync_bytes = get<std::uint64_t>(buf.data() + SYNC_BYTES_OFFSET);
+    header.max_payload = get<std::uint32_t>(buf.data() + MAX_PAYLOAD_OFFSET);
+    if (header.version == 0)
+        return {{}, x::errors::Error(CORRUPT, path + " has version 0")};
+    if (const auto unknown = header.flags & REQUIRED_FLAGS & ~flags; unknown != 0)
+        return {
+            {},
+            x::errors::Error(
+                UNKNOWN_FLAG,
+                path + " has flags " + std::to_string(unknown) +
+                    " that a newer Driver writes. Update the Driver to read it."
+            )
+        };
+    return {header, x::errors::NIL};
 }
 }
 
@@ -323,39 +367,14 @@ std::pair<std::unique_ptr<Reader>, x::errors::Error> Reader::open(ReaderConfig c
         reader->cut_bytes = reader->size;
         return {std::move(reader), x::errors::NIL};
     }
-    const auto &magic = reader->cfg.magic;
-    if (!std::equal(magic.begin(), magic.end(), buf.begin()))
-        return {nullptr, x::errors::Error(UNKNOWN_MAGIC, path)};
-    // A newer version can lay out the rest of the start in another way.
-    reader->header.version = get<std::uint16_t>(buf.data() + magic.size());
-    if (reader->header.version > VERSION)
-        return {
-            nullptr,
-            x::errors::Error(
-                UNKNOWN_VERSION,
-                path + " has version " + std::to_string(reader->header.version)
-            )
-        };
-    if (static_cast<std::uint32_t>(
-            absl::ComputeCrc32c({buf.data(), HEADER_SUM_OFFSET})
-        ) != get<std::uint32_t>(buf.data() + HEADER_SUM_OFFSET))
-        return {nullptr, x::errors::Error(CORRUPT, path + " has a damaged start")};
-    reader->header.flags = get<std::uint16_t>(buf.data() + FLAGS_OFFSET);
-    reader->header.salt = get<std::uint32_t>(buf.data() + SALT_OFFSET);
-    reader->header.sync_bytes = get<std::uint64_t>(buf.data() + SYNC_BYTES_OFFSET);
-    reader->header.max_payload = get<std::uint32_t>(buf.data() + MAX_PAYLOAD_OFFSET);
-    if (reader->header.version == 0)
-        return {nullptr, x::errors::Error(CORRUPT, path + " has version 0")};
-    if (const auto unknown = reader->header.flags & REQUIRED_FLAGS & ~reader->cfg.flags;
-        unknown != 0)
-        return {
-            nullptr,
-            x::errors::Error(
-                UNKNOWN_FLAG,
-                path + " has flags " + std::to_string(unknown) +
-                    " that a newer Driver writes. Update the Driver to read it."
-            )
-        };
+    auto [header, h_err] = decode_header(
+        buf,
+        reader->cfg.magic,
+        reader->cfg.flags,
+        path
+    );
+    if (h_err) return {nullptr, h_err};
+    reader->header = header;
     auto &pos = reader->cfg.pos;
     if (pos == 0) pos = HEADER_SIZE;
     if (pos < HEADER_SIZE || pos > reader->size)
@@ -472,6 +491,96 @@ std::uint64_t Reader::cut() const {
     return this->cut_bytes;
 }
 
+namespace {
+/// @brief one copy of the offset in an offset file.
+struct Slot {
+    /// @brief grows by one with each commit, so the newer of two slots wins.
+    std::uint64_t seq = 0;
+    Offset offset;
+};
+
+/// @brief the start and the newest valid slot of an offset file.
+struct Slots {
+    Header header;
+    Slot newest;
+    /// @brief the slot that holds newest, 0 or 1.
+    std::uint64_t index = 0;
+};
+
+std::uint64_t slot_size(const Header &header) {
+    return RECORD_PREFIX_SIZE + header.max_payload;
+}
+
+void encode_slot(std::string &buf, const std::uint32_t salt, const Slot &slot) {
+    Record record{.type = OFFSET_TYPE};
+    put(record.payload, slot.seq);
+    put(record.payload, slot.offset.segment);
+    put(record.payload, slot.offset.pos);
+    encode_record(buf, salt, record);
+}
+
+/// @returns the slot at data, or std::nullopt when a crash tore it or it was never
+/// written.
+std::optional<Slot> decode_slot(const Header &header, const char *data) {
+    const auto len = get<std::uint32_t>(data);
+    const auto type = static_cast<std::uint8_t>(data[RECORD_PREFIX_SIZE - 1]);
+    if (len < OFFSET_SIZE || len > header.max_payload || type != OFFSET_TYPE)
+        return std::nullopt;
+    // A later Driver can append fields to the slot.
+    const std::string_view payload(data + RECORD_PREFIX_SIZE, len);
+    if (checksum(header.salt, data, type, payload) != get<std::uint32_t>(data + 4))
+        return std::nullopt;
+    return Slot{
+        .seq = get<std::uint64_t>(payload.data()),
+        .offset = {
+            .segment = get<std::uint64_t>(payload.data() + 8),
+            .pos = get<std::uint64_t>(payload.data() + 16),
+        },
+    };
+}
+
+/// @brief reads the offset file in file.
+/// @returns the errors of read_offset for a file that exists.
+std::pair<Slots, x::errors::Error> load_slots(
+    const x::fs::File &file,
+    const std::filesystem::path &path,
+    const Magic &magic
+) {
+    std::array<char, HEADER_SIZE> head{};
+    auto [n, err] = file.read(0, head.data(), head.size());
+    if (err) return {{}, err};
+    if (n < head.size())
+        return {{}, x::errors::Error(CORRUPT, path.string() + " has no full start")};
+    auto [header, h_err] = decode_header(head, magic, 0, path.string());
+    if (h_err) return {{}, h_err};
+    if (header.max_payload < OFFSET_SIZE || header.max_payload > MAX_PAYLOAD)
+        return {
+            {},
+            x::errors::Error(CORRUPT, path.string() + " has a bad max_payload")
+        };
+    const auto size = slot_size(header);
+    std::string buf(2 * size, '\0');
+    std::tie(n, err) = file.read(HEADER_SIZE, buf.data(), buf.size());
+    if (err) return {{}, err};
+    if (n < buf.size())
+        return {{}, x::errors::Error(CORRUPT, path.string() + " is missing a slot")};
+    Slots slots{.header = header};
+    bool found = false;
+    for (std::uint64_t i = 0; i < 2; i++) {
+        const auto slot = decode_slot(header, buf.data() + i * size);
+        if (!slot || (found && slot->seq <= slots.newest.seq)) continue;
+        slots.newest = *slot;
+        slots.index = i;
+        found = true;
+    }
+    // A commit writes only the slot that does not hold the newest offset, so a crash
+    // cannot tear both.
+    if (!found)
+        return {{}, x::errors::Error(CORRUPT, path.string() + " has no valid slot")};
+    return {slots, x::errors::NIL};
+}
+}
+
 std::pair<std::optional<Offset>, x::errors::Error>
 read_offset(const std::filesystem::path &path, const Magic &magic) {
     if (auto err = x::fs::remove_temps(path)) return {std::nullopt, err};
@@ -480,27 +589,11 @@ read_offset(const std::filesystem::path &path, const Magic &magic) {
         if (ec) return {std::nullopt, fs_error("failed to stat " + path.string(), ec)};
         return {std::nullopt, x::errors::NIL};
     }
-    auto [reader, err] = Reader::open(
-        {.path = path, .magic = magic, .types = {OFFSET_TYPE}}
-    );
+    auto [file, err] = x::fs::File::open_read(path);
     if (err) return {std::nullopt, err};
-    auto [record, r_err] = reader->next();
-    if (r_err) return {std::nullopt, r_err};
-    // A later Driver can append fields to the record.
-    if (!record || record->payload.size() < OFFSET_SIZE)
-        return {std::nullopt, x::errors::Error(CORRUPT, path.string())};
-    // The file is renamed into place whole, so any bytes after the record are corrupt.
-    auto [extra, e_err] = reader->next();
-    if (e_err) return {std::nullopt, e_err};
-    if (extra || reader->cut() > 0)
-        return {std::nullopt, x::errors::Error(CORRUPT, path.string())};
-    return {
-        Offset{
-            .segment = get<std::uint64_t>(record->payload.data()),
-            .pos = get<std::uint64_t>(record->payload.data() + 8),
-        },
-        x::errors::NIL
-    };
+    auto [slots, l_err] = load_slots(*file, path, magic);
+    if (l_err) return {std::nullopt, l_err};
+    return {slots.newest.offset, x::errors::NIL};
 }
 
 x::errors::Error commit_offset(
@@ -509,17 +602,32 @@ x::errors::Error commit_offset(
     const Offset &offset,
     const x::fs::OnCreate &on_create
 ) {
-    Record record{.type = OFFSET_TYPE};
-    put(record.payload, offset.segment);
-    put(record.payload, offset.pos);
-    // The file is renamed into place whole, so no bytes are unsynced.
-    const Header header{
-        .salt = static_cast<std::uint32_t>(std::random_device()()),
-        .sync_bytes = 0,
-        .max_payload = OFFSET_SIZE,
-    };
-    auto buf = encode_header(magic, header);
-    encode_record(buf, header.salt, record);
-    return x::fs::create(path, buf, FILE_MODE, on_create);
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) {
+        if (ec) return fs_error("failed to stat " + path.string(), ec);
+        // Each slot is written whole and synced, so no bytes are unsynced.
+        const Header header{
+            .salt = static_cast<std::uint32_t>(std::random_device()()),
+            .sync_bytes = 0,
+            .max_payload = OFFSET_SIZE,
+        };
+        auto buf = encode_header(magic, header);
+        encode_slot(buf, header.salt, {.seq = 1, .offset = offset});
+        buf.resize(HEADER_SIZE + 2 * slot_size(header), '\0');
+        return x::fs::create_new(path, buf, FILE_MODE, on_create);
+    }
+    auto [file, err] = x::fs::File::open_rw(path);
+    if (err) return err;
+    auto [slots, l_err] = load_slots(*file, path, magic);
+    if (l_err) return l_err;
+    std::string buf;
+    encode_slot(
+        buf,
+        slots.header.salt,
+        {.seq = slots.newest.seq + 1, .offset = offset}
+    );
+    const auto pos = HEADER_SIZE + (1 - slots.index) * slot_size(slots.header);
+    if (err = file->write_at(pos, buf); err) return err;
+    return file->sync();
 }
 }
