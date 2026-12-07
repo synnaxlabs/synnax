@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	deviceversions "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -25,12 +26,11 @@ import (
 )
 
 var _ = Describe("OPC UA cut", func() {
-	It("Should move a legacy OPC UA device and store its password as a secret", func(
-		ctx SpecContext,
-	) {
+	var node testutil.Node
+	BeforeEach(func(ctx SpecContext) {
 		probe := testutil.NewNode(ctx)
 		rackKey := MustOpenContext(svctestutil.OpenLayer(ctx, probe)).Rack.EmbeddedKey
-		node := testutil.NewNode(ctx)
+		node = testutil.NewNode(ctx)
 		markApplied(
 			ctx,
 			node.DB,
@@ -56,7 +56,11 @@ var _ = Describe("OPC UA cut", func() {
 				}},
 			},
 		)).To(Succeed())
+	})
 
+	It("Should move a legacy OPC UA device and store its password as a secret", func(
+		ctx SpecContext,
+	) {
 		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
 
 		var s server.Server
@@ -72,5 +76,15 @@ var _ = Describe("OPC UA cut", func() {
 		Expect(layer.Device.NewRetrieve().
 			Where(device.MatchKeys("pump-plc")).
 			Exists(ctx, node.DB)).To(BeFalse())
+	})
+
+	It("Should point a policy on a legacy OPC UA device at the moved server", func(
+		ctx SpecContext,
+	) {
+		key := storeRetrievePolicy(ctx, node.DB, device.ResourceID("pump-plc"))
+		layer := MustOpenContext(svctestutil.OpenLayer(ctx, node))
+		Expect(policyObjects(ctx, layer, node.DB, key)).To(Equal([]resource.ID{
+			server.ResourceID(device.TypedKey("pump-plc")),
+		}))
 	})
 })
