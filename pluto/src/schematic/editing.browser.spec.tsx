@@ -359,11 +359,8 @@ interface Rendered {
   onSelectionChange: ReturnType<
     typeof vi.fn<NonNullable<Schematic.SchematicProps["onSelectionChange"]>>
   >;
-  /** edit turns edit mode on or off. */
   edit: () => void;
-  /** order runs an order change on the selection. */
   order: (step: Schematic.Order.Step) => Promise<void>;
-  /** flip flips the selection. */
   flip: (dir: direction.Direction) => Promise<void>;
   /** hovered returns the node under the pointer, which the arrange keys hold still. */
   hovered: () => string | null;
