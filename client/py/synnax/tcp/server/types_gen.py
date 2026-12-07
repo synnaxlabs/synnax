@@ -11,12 +11,12 @@
 
 from __future__ import annotations
 
-from typing import Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from synnax import rack as rack_, status as status_
+from synnax import channel as channel_, rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter, net
 
@@ -26,6 +26,31 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 OrderField = Literal["name"]
 
 Key: TypeAlias = UUID
+
+
+class ReadChannels(BaseModel):
+    """Holds the channels that a deploy made for one message.
+
+    Attributes:
+        index: Is the index channel of the message's fields.
+        channels: Maps the pointer of each JSON field, and the key of each other field,
+            to the channel that holds it.
+    """
+
+    index: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
+    channels: dict[str, Annotated[channel_.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=dict
+    )
+
+
+class WriteChannel(BaseModel):
+    """Holds the command channel that a deploy made for one bound field.
+
+    Attributes:
+        channel: Is the command channel of the bound field.
+    """
+
+    channel: channel_.Key = Field(default=channel_.Key(0), ge=0, le=4294967295)
 
 
 class Order(BaseModel):
@@ -46,10 +71,12 @@ class StatusDetails(BaseModel):
     Attributes:
         rack: Is the key of the rack the server belongs to.
         server: Is the key of the server.
+        connected: Is true when a task on the server holds an open connection to it.
     """
 
     rack: rack_.Key = Field(ge=0, le=4294967295)
     server: Key
+    connected: bool = False
 
 
 class Where(BaseModel):
@@ -135,6 +162,12 @@ class Server(BaseModel):
         rack: Is the key of the rack whose Driver connects to the server.
         name: Is a human-readable name for the server.
         address: Is the host and port of the server.
+        reads: Holds the channels that deploying read tasks made for each message, keyed
+            by the key of the read entry and the key of the message joined as
+            <entry>#<message>. The next deploy reuses them.
+        writes: Holds the command channel that deploying write tasks made for each bound
+            field, keyed by the key of the write target and the key of the field joined
+            as <target>#<field>. The next deploy reuses them.
         status: Is the current connection status of the server.
     """
 
@@ -142,6 +175,8 @@ class Server(BaseModel):
     rack: rack_.Key = Field(gt=0, le=4294967295)
     name: str = Field(min_length=1)
     address: net.Endpoint
+    reads: dict[str, ReadChannels] = Field(default_factory=dict)
+    writes: dict[str, WriteChannel] = Field(default_factory=dict)
     status: Status | None = None
 
     @_override
