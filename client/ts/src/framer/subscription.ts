@@ -80,9 +80,9 @@ export interface Snapshot {
    */
   time?: MultiSeries;
   /**
-   * For a points request, the stretch of each series of series: the samples of one
-   * writer of the channel's clock, which a draw joins with no gap. Undefined while the
-   * stretch of one series is unknown.
+   * For a points request, the stretch of each series of series: the alignment number
+   * of each series' samples on its clock. A draw joins series of one stretch. Undefined
+   * while the stretch of one series is unknown.
    */
   stretches?: bigint[];
   /** The worst of the channel's stream and read statuses. */
