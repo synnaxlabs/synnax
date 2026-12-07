@@ -10,6 +10,7 @@
 import type { bus, device } from "@synnaxlabs/client";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { deep, type record } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 import type { z } from "zod";
 
 import type { DeviceModule } from "@/platform/bus/device";
@@ -19,6 +20,7 @@ import {
   type createSchemas,
   type FormDevice,
 } from "@/platform/bus/form";
+import type { Device } from "@/platform/device";
 import { ICD } from "@/platform/icd";
 
 /** The config of a task that reads the ICD entries of one device. */
@@ -53,14 +55,16 @@ export interface CreateReadParams<
 export const createRead = <D extends FormDevice, Config extends ConfigZ<ReadConfig>>({
   device,
   schemas,
-}: CreateReadParams<D, Config>) =>
-  createForm({
+}: CreateReadParams<D, Config>) => {
+  const Content = ({ device: dev }: Device.TaskFormContentProps<D>): ReactElement => (
+    <ICD.Entries device={{ name: dev.name, read: device.channels.of(dev).read }} />
+  );
+  return createForm({
     device,
     schemas,
-    Content: ({ device: dev }) => (
-      <ICD.Entries device={{ name: dev.name, read: device.channels.of(dev).read }} />
-    ),
+    Content,
     configure: async (client, { entries }, dev) =>
       await ICD.configureEntries(client, entries, dev, dev.read),
     useRedeployTooltip,
   });
+};
