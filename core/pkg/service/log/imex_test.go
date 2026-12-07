@@ -179,7 +179,7 @@ var _ = Describe("ImEx", func() {
 						"remoteCreated": false
 					}`, ch4, ch5)),
 						imex.ImportOptions{
-							FileName: "Legacy Log.json",
+							Filename: "Legacy Log.json",
 							Parent:   proj.ResourceID(),
 						})
 					return err
@@ -333,7 +333,7 @@ var _ = Describe("ImEx", func() {
 		})
 
 		It(
-			"Should name the imported log from the file name when the body has no name",
+			"Should name the imported log from the filename when the body has no name",
 			func(ctx SpecContext) {
 				raw := MustSucceed(os.ReadFile(v2Fixture))
 				var body map[string]any
@@ -347,7 +347,7 @@ var _ = Describe("ImEx", func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
 					id, err = imexSvc.Import(ctx, tx, env,
 						imex.ImportOptions{
-							FileName: "From File.json",
+							Filename: "From File.json",
 							Parent:   proj.ResourceID(),
 						})
 					return err

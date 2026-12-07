@@ -21,6 +21,7 @@ import (
 	apisymbol "github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
@@ -121,6 +122,24 @@ var _ = Describe("Create", func() {
 		})).Error().To(denied(u.ResourceID(), access.ActionUpdate, g.ResourceID()))
 		Expect(groupSymbols(ctx, g.Key)).To(BeEmpty())
 	})
+	It(
+		"Should stamp the dispatch key onto the create broadcast",
+		func(ctx SpecContext) {
+			u := createUser(ctx)
+			g := createGroup(ctx, "stamped")
+			grantCreateOn(ctx, u.ResourceID(), symbolType)
+			grantUpdateOn(ctx, u.ResourceID(), g.ResourceID())
+			rec := &Recorder[symbol.Key, symbol.Action]{}
+			DeferCleanup(symbolSvc.Actions().OnChange(rec.Record))
+			MustSucceed(create(AuthedCtx(ctx, u), apisymbol.CreateRequest{
+				Symbols:     defaults.Fill([]symbol.Symbol{inGroup("Inlet", g)}),
+				DispatchKey: "dk-create",
+			}))
+			frames := rec.Snapshot()
+			Expect(frames).To(HaveLen(1))
+			Expect(frames[0].DispatchKey).To(Equal("dk-create"))
+		},
+	)
 	It("Should refuse a symbol whose key exists", func(ctx SpecContext) {
 		u := createUser(ctx)
 		g := createGroup(ctx, "refused")
@@ -159,7 +178,7 @@ var _ = Describe("Dispatch", func() {
 		to = createGroup(ctx, "dispatch-to")
 		sym = createSymbol(ctx, from, "Inlet")
 	})
-	move := func(ctx SpecContext) (struct{}, error) {
+	move := func(ctx SpecContext) (apisymbol.DispatchResponse, error) {
 		return dispatch(AuthedCtx(ctx, u), apisymbol.DispatchRequest{
 			Key: sym.Key,
 			Actions: []symbol.Action{symbol.NewSetAction(symbol.SetPayload{

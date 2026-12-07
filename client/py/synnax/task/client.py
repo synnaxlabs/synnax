@@ -27,7 +27,7 @@ from pydantic_core import to_jsonable_python
 
 from alamos import NOOP, Instrumentation
 from freighter import Empty, UnaryClient
-from synnax import device as device_, exceptions, framer, rack as rack_
+from synnax import device as device_, framer, rack as rack_
 from synnax.resource import ID
 from synnax.status import VARIANT_ERROR, VARIANT_LOADING
 from synnax.task import actions_gen
@@ -67,17 +67,7 @@ class _DeleteRequest(BaseModel):
     keys: list[Key]
 
 
-class _CopyRequest(BaseModel):
-    key: Key
-    name: str
-
-
-class _CopyResponse(BaseModel):
-    task: Payload
-
-
 _RETRIEVE_ENDPOINT = "/task/retrieve"
-_COPY_ENDPOINT = "/task/copy"
 
 _TASK_STATE_CHANNEL = "sy_status_set"
 _TASK_CMD_CHANNEL = "sy_task_cmd"
@@ -150,6 +140,7 @@ class Task:
             name=self.name,
             type=self.type,
             config=to_jsonable_python(self.config),
+            internal=self.internal,
         )
 
     def set_internal(self, task: Task) -> None:
@@ -177,6 +168,14 @@ class Task:
         :returns: None - base implementation performs no updates.
         """
         return None
+
+    def write_bindings(self, client: UnaryClient) -> None:
+        """Binds the channels of the task to the resources of its device before task
+        configuration. The default binds nothing.
+
+        :param client: The transport to the Core.
+        """
+        return
 
     @deprecate_positional("args")
     def execute_command(
@@ -211,19 +210,19 @@ class Task:
         timer: timer_.Start = timer_.start,
     ) -> Status:
         """Executes a command on the task and waits for the final status that the
-        driver sends for it. A loading status acknowledges the command, and the wait
+        Driver sends for it. A loading status acknowledges the command, and the wait
         goes on until a status that is not loading.
 
         :param type_: The type of command to execute.
         :param args: The arguments to pass to the command.
-        :param timeout: How long to wait for the driver to acknowledge the command.
+        :param timeout: How long to wait for the Driver to acknowledge the command.
         Once it does, each loading status restarts the wait for the next status, which
         lasts two minutes or the timeout, whichever is longer.
         :param timer: Starts each wait for a status. Defaults to a timer on the system
         clock.
-        :raises TimeoutError: If the driver does not acknowledge the command or send
+        :raises TimeoutError: If the Driver does not acknowledge the command or send
         its final status in time.
-        :raises RuntimeError: If the rack of the task reports that its driver is down
+        :raises RuntimeError: If the rack of the task reports that its Driver is down
         while the command waits.
         """
         span = TimeSpan.from_seconds(timeout)
@@ -241,7 +240,7 @@ class Task:
                 if frame is None:
                     step = "finish" if acknowledged else "acknowledge"
                     raise TimeoutError(
-                        f"timed out waiting for driver to {step} {type_} command"
+                        f"timed out waiting for the Driver to {step} {type_} command"
                     )
                 if _TASK_STATE_CHANNEL not in frame:
                     warnings.warn(
@@ -293,7 +292,7 @@ def _raise_if_rack_down(sample: object, rack_id: ID) -> None:
 
 
 def _raise_if_failed(status: Status) -> None:
-    """Raises the final status of a command as an error when the driver failed it."""
+    """Raises the final status of a command as an error when the Driver failed it."""
     if status.variant == VARIANT_ERROR:
         raise _status_error(status.message, status.description)
 
@@ -324,6 +323,14 @@ class Protocol(BaseProtocol):
         """
         return None
 
+    def write_bindings(self, client: UnaryClient) -> None:
+        """Binds the channels of the task to the resources of its device before task
+        configuration. The default binds nothing.
+
+        :param client: The transport to the Core.
+        """
+        return
+
 
 P = TypeVar("P", bound=Protocol)
 
@@ -333,30 +340,30 @@ class StarterStopperMixin:
 
     @deprecate_positional("timeout")
     def start(self, *, timeout: CrudeTimeSpan = 5) -> None:
-        """Starts the task and blocks until the driver sends the final status of the
+        """Starts the task and blocks until the Driver sends the final status of the
         start.
 
-        :param timeout: How long to wait for the driver to acknowledge the start. Once
+        :param timeout: How long to wait for the Driver to acknowledge the start. Once
             it does, each loading status restarts the wait for the next status, which
             lasts two minutes or the timeout, whichever is longer.
-        :raises TimeoutError: If the driver does not acknowledge the start or send its
+        :raises TimeoutError: If the Driver does not acknowledge the start or send its
             final status in time.
-        :raises RuntimeError: If the driver fails to start the task, or if the driver
+        :raises RuntimeError: If the Driver fails to start the task, or if the Driver
             goes down during the wait.
         """
         _raise_if_failed(self._internal.execute_command_sync("start", timeout=timeout))
 
     @deprecate_positional("timeout")
     def stop(self, *, timeout: CrudeTimeSpan = 5) -> None:
-        """Stops the task and blocks until the driver sends the final status of the
+        """Stops the task and blocks until the Driver sends the final status of the
         stop.
 
-        :param timeout: How long to wait for the driver to acknowledge the stop. Once
+        :param timeout: How long to wait for the Driver to acknowledge the stop. Once
             it does, each loading status restarts the wait for the next status, which
             lasts two minutes or the timeout, whichever is longer.
-        :raises TimeoutError: If the driver does not acknowledge the stop or send its
+        :raises TimeoutError: If the Driver does not acknowledge the stop or send its
             final status in time.
-        :raises RuntimeError: If the driver of the task goes down during the wait. An
+        :raises RuntimeError: If the Driver of the task goes down during the wait. An
             error status does not raise, because the stop status carries the last error
             of the task.
         """
@@ -492,7 +499,7 @@ class Client:
 
     def configure(self, task: P) -> P:
         """Saves the task's configuration to the cluster. The config is deployed
-        to the driver on the next start command. A task that names devices, in its
+        to the Driver on the next start command. A task that names devices, in its
         config or its channels, goes on their rack, whatever rack it holds. A task
         that names no device goes on its rack, or, when it has none, on the
         embedded rack that runs its integration: the start of its type, before the
@@ -501,23 +508,19 @@ class Client:
 
         :param task: The task to save.
         :returns: The saved task with its key and rack populated.
-        :raises NotFoundError: If the config names a device that does not exist, or
-            if the task needs an embedded rack and none runs its integration.
-        :raises ValidationError: If the devices are on different racks, or if the task
-            exists and the config has a field that its type does not declare.
+        :raises NotFoundError: If a task that updates device properties names a device
+            that does not exist, or if the task needs an embedded rack and none runs
+            its integration.
+        :raises ValidationError: If any other config names a device that does not
+            exist, if the devices are on different racks, or if the task exists and
+            the config has a field that its type does not declare.
         """
         task.update_device_properties(self._device_client)
+        task.write_bindings(self._client)
         pld = task.to_payload()
         stored = self.retrieve(keys=[pld.key])
-        if devices := _config_devices(pld.config):
-            racks = {self._device_client.retrieve(key=d).rack for d in devices}
-            if len(racks) > 1:
-                raise exceptions.ValidationError(
-                    f"The devices {devices} of task {pld.name} must be on one rack, "
-                    f"but they are on the racks {sorted(racks)}"
-                )
-            pld.rack = racks.pop()
-        pld = self.maybe_assign_def_rack(pld)
+        if not _config_devices(pld.config):
+            pld = self.maybe_assign_def_rack(pld)
         if not stored:
             created = self._exec_create(_CreateRequest(tasks=[pld]))
             task.set_internal(self.sugar(created)[0])
@@ -560,6 +563,7 @@ class Client:
         rack: filter.SetInput[rack_.Key] = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
+        icds: UUID | list[UUID] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -579,6 +583,7 @@ class Client:
         rack: filter.SetInput[rack_.Key] = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
+        icds: UUID | list[UUID] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -598,6 +603,7 @@ class Client:
         rack: filter.SetInput[rack_.Key] = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
+        icds: UUID | list[UUID] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -620,6 +626,7 @@ class Client:
         rack: filter.SetInput[rack_.Key] = ...,
         internal: filter.BoolInput = ...,
         arcs: UUID | list[UUID] = ...,
+        icds: UUID | list[UUID] = ...,
         and_: list[WhereInput] = ...,
         or_: list[WhereInput] = ...,
         not_: WhereInput = ...,
@@ -664,6 +671,7 @@ class Client:
         :param internal: Keeps only internal tasks when true, or only user tasks when
             false.
         :param arcs: Keeps the tasks that run any of these Arcs.
+        :param icds: Keeps the tasks whose config uses any of these ICDs.
         :param and_: Keeps tasks that match every filter in the list.
         :param or_: Keeps tasks that match any filter in the list.
         :param not_: Keeps tasks that do not match the filter.
@@ -673,7 +681,7 @@ class Client:
         :param types: Keeps tasks of one of these types.
         :param search_term: A fuzzy search term matched against task names.
         :param limit: The maximum number of tasks to retrieve.
-        :param order: The order of the tasks. Defaults to key order.
+        :param order: The order of the tasks. Defaults to no set order.
         :param after: Retrieves the tasks past this position in the order: the key of
             the last task of the page before, and its value of the order field.
         :param include_status: Whether to populate each task's status. Tasks come
@@ -734,14 +742,3 @@ class Client:
             embedded = self._racks.retrieve(embedded=True)
             return self.retrieve(rack=[r.key for r in embedded], internal=False)
         return self.retrieve(rack=rack, internal=False)
-
-    def copy(self, key: Key, name: str) -> Task:
-        """Copies an existing task with a new name.
-
-        :param key: The key of the task to copy.
-        :param name: The name for the new task.
-        :returns: The newly created task.
-        """
-        req = _CopyRequest(key=key, name=name)
-        res = self._client.send(_COPY_ENDPOINT, req, _CopyResponse)
-        return self.sugar([res.task])[0]

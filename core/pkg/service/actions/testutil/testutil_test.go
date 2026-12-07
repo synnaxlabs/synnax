@@ -19,7 +19,7 @@ import (
 )
 
 type testAction struct {
-	Type string `json:"type" msgpack:"type"`
+	Type string `json:"type"`
 }
 
 func scoped(dispatchKey string, seq uint64) actions.Scoped[string, testAction] {

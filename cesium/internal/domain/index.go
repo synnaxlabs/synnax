@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/invariants"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -30,6 +31,10 @@ type index struct {
 		// not see yet. It is empty outside of a commit, and holds one domain for each
 		// writer that is in one.
 		staged []staged
+		// lastID is the last pointer id handed out.
+		lastID uint64
+		// rewrites counts the GC rewrites of each file.
+		rewrites map[uint16]uint64
 		sync.RWMutex
 	}
 	// persistHead is the position of the first pointer that the index file may not
@@ -134,23 +139,45 @@ func (idx *index) report(change historyChange) {
 }
 
 // unprotectedVisible returns the first domain that readers see, from position i in the
-// direction of step, as readers see it.
-func (idx *index) unprotectedVisible(i, step int) (int, pointer, bool) {
+// direction of step, as readers see it, and the GC rewrite count of its file.
+func (idx *index) unprotectedVisible(i, step int) (int, pointer, uint64, bool) {
 	for ; i >= 0 && i < len(idx.mu.pointers); i += step {
 		ptr := idx.mu.pointers[i]
+		rewrites := idx.mu.rewrites[ptr.fileKey]
 		if len(idx.mu.staged) == 0 {
-			return i, ptr, true
+			return i, ptr, rewrites, true
 		}
 		j := idx.unprotectedStaged(ptr.Start)
 		if j < 0 || idx.mu.staged[j].visible() {
-			return i, ptr, true
+			return i, ptr, rewrites, true
 		}
 		if s := idx.mu.staged[j]; !s.inserted {
 			ptr.End, ptr.size = s.end, s.size
-			return i, ptr, true
+			return i, ptr, rewrites, true
 		}
 	}
-	return i, pointer{}, false
+	return i, pointer{}, 0, false
+}
+
+// locate returns the domain in the index that is ptr, and the GC rewrite count of its
+// file. found is false if a delete removed the domain or cut any bytes of ptr from it.
+func (idx *index) locate(ptr pointer) (current pointer, rewrites uint64, found bool) {
+	idx.read(func() {
+		rewrites = idx.mu.rewrites[ptr.fileKey]
+		i, exact := idx.unprotectedSearch(ptr.Start.SpanRange(0))
+		if !exact {
+			return
+		}
+		if p := idx.mu.pointers[i]; p.id == ptr.id && p.size >= ptr.size {
+			current, found = p, true
+		}
+	})
+	return current, rewrites, found
+}
+
+func (idx *index) unprotectedNextID() uint64 {
+	idx.mu.lastID++
+	return idx.mu.lastID
 }
 
 // insert adds a new pointer to the index, in g when g is not nil. When persist is true,
@@ -192,6 +219,7 @@ func (idx *index) insert(
 		}
 	}
 
+	p.id = idx.unprotectedNextID()
 	appended := insertAt == len(idx.mu.pointers)
 	switch {
 	case insertAt == 0:
@@ -217,6 +245,35 @@ func (idx *index) insert(
 	idx.mu.Unlock()
 	idx.report(change)
 	return write, nil
+}
+
+// checkApart panics when a pointer from i to j ends before it starts, or when a pointer
+// from i to j+1 starts before the one before it ends. A splice that wrote the pointers
+// from i to j calls it. It checks only in a build with the invariants or race tag. The
+// caller must hold idx.mu.
+func (idx *index) checkApart(i, j int) {
+	if !invariants.Enabled {
+		return
+	}
+	ptrs := idx.mu.pointers
+	for k := i; k <= j; k++ {
+		if ptrs[k].End < ptrs[k].Start {
+			panic(
+				errors.Newf("domain pointer %d ends before it starts: %v", k, ptrs[k]),
+			)
+		}
+	}
+	for k := max(i, 1); k <= min(j+1, len(ptrs)-1); k++ {
+		if ptrs[k-1].End > ptrs[k].Start {
+			panic(errors.Newf(
+				"domain pointers %d and %d are not sorted and apart: %v and %v",
+				k-1,
+				k,
+				ptrs[k-1].TimeRange,
+				ptrs[k].TimeRange,
+			))
+		}
+	}
 }
 
 // persist writes the pointers that the index file may not hold. The caller must not
@@ -307,6 +364,7 @@ func (idx *index) update(
 		return preparedWrite{}, span.Error(err)
 	}
 	sizeDelta := int64(p.size) - int64(oldP.size)
+	p.id = oldP.id
 	idx.mu.pointers[updateAt] = p
 	idx.totalSize.Add(sizeDelta)
 	var change historyChange
@@ -346,21 +404,21 @@ func (idx *index) beforeFirst(ts telem.TimeStamp) bool {
 func (idx *index) searchLE(
 	ctx context.Context,
 	ts telem.TimeStamp,
-) (i int, ptr pointer, ok bool) {
+) (i int, ptr pointer, rewrites uint64, ok bool) {
 	_, span := idx.T.Bench(ctx, "domain/index.searchLE")
 	idx.read(func() {
 		i, _ = idx.unprotectedSearch(ts.SpanRange(0))
-		i, ptr, ok = idx.unprotectedVisible(i, -1)
+		i, ptr, rewrites, ok = idx.unprotectedVisible(i, -1)
 	})
 	span.End()
-	return i, ptr, ok
+	return i, ptr, rewrites, ok
 }
 
 // searchGE is searchLE for the closest domain after ts.
 func (idx *index) searchGE(
 	ctx context.Context,
 	ts telem.TimeStamp,
-) (i int, ptr pointer, ok bool) {
+) (i int, ptr pointer, rewrites uint64, ok bool) {
 	_, span := idx.T.Bench(ctx, "domain/index.searchGE")
 	idx.read(func() {
 		var exact bool
@@ -373,14 +431,14 @@ func (idx *index) searchGE(
 			}
 		}
 		at := i
-		i, ptr, ok = idx.unprotectedVisible(i, 1)
+		i, ptr, rewrites, ok = idx.unprotectedVisible(i, 1)
 		// Readers do not see the part of the domain that holds ts yet.
 		if ok && exact && i == at && !ptr.End.After(ts) {
-			i, ptr, ok = idx.unprotectedVisible(i+1, 1)
+			i, ptr, rewrites, ok = idx.unprotectedVisible(i+1, 1)
 		}
 	})
 	span.End()
-	return i, ptr, ok
+	return i, ptr, rewrites, ok
 }
 
 // unprotectedSearch returns the position in the index of a domain that overlaps with
@@ -409,34 +467,115 @@ func (idx *index) unprotectedSearch(tr telem.TimeRange) (int, bool) {
 	return end, false
 }
 
-// next returns the first domain that starts at or after end, the end of the current
-// domain, and its position. It finds both under one lock, so a concurrent insert
-// cannot shift one off the other. A delete can trim the start of the current domain but
-// not its end.
-func (idx *index) next(end telem.TimeStamp) (i int, ptr pointer, ok bool) {
+// next returns the next domain after cur, a domain the caller has seen, and its
+// position. While a domain that overlaps cur has the id of cur, next returns the first
+// domain that starts at or after the start of cur and skips each such domain: cur after
+// it grows, and what a delete left of it. Once a delete removed all of cur, next
+// returns the first domain that overlaps cur or comes after it. It finds both under one
+// lock, so a concurrent insert cannot shift one off the other. After next returns a
+// domain written inside cur, the next step can return what remains of cur, which the
+// caller has read.
+func (idx *index) next(
+	cur pointer,
+) (i int, ptr pointer, rewrites uint64, ok bool) {
 	idx.read(func() {
-		var exact bool
-		i, exact = idx.unprotectedSearch(end.SpanRange(0))
-		if !exact || idx.mu.pointers[i].Start != end {
-			i++
+		lo := idx.unprotectedFirstEndAfter(cur.Start)
+		if idx.unprotectedUnchanged(lo, cur) {
+			i = lo + 1
+		} else if _, remains := idx.unprotectedOverlap(lo, cur); remains {
+			i, _ = slices.BinarySearchFunc(
+				idx.mu.pointers,
+				cur.Start,
+				func(p pointer, start telem.TimeStamp) int {
+					if p.Start >= start {
+						return 1
+					}
+					return -1
+				},
+			)
+		} else {
+			i = lo
 		}
-		i, ptr, ok = idx.unprotectedVisible(i, 1)
+		i, ptr, rewrites, ok = idx.unprotectedVisible(i, 1)
+		for ok && ptr.Start < cur.End && ptr.id == cur.id {
+			i, ptr, rewrites, ok = idx.unprotectedVisible(i+1, 1)
+		}
 	})
-	return i, ptr, ok
+	return i, ptr, rewrites, ok
 }
 
-// prev returns the last domain that starts before start, the start of the current
-// domain, and its position. A delete can trim the end of the current domain but not its
-// start.
-func (idx *index) prev(start telem.TimeStamp) (i int, ptr pointer, ok bool) {
+// prev returns the previous domain before cur, a domain the caller has seen, and its
+// position. While a domain that overlaps cur has the id of cur, prev returns the last
+// domain that ends at or before the end of cur and skips each such domain. Once a
+// delete removed all of cur, prev returns the last domain that overlaps cur or comes
+// before it. After prev returns a domain written inside cur, the next step can return
+// what remains of cur, which the caller has read.
+func (idx *index) prev(
+	cur pointer,
+) (i int, ptr pointer, rewrites uint64, ok bool) {
 	idx.read(func() {
-		var exact bool
-		if i, exact = idx.unprotectedSearch(start.SpanRange(0)); exact {
-			i--
+		lo := idx.unprotectedFirstEndAfter(cur.Start)
+		if idx.unprotectedUnchanged(lo, cur) {
+			i = lo
+		} else if hi, remains := idx.unprotectedOverlap(lo, cur); remains {
+			i, _ = slices.BinarySearchFunc(
+				idx.mu.pointers,
+				cur.End,
+				func(p pointer, end telem.TimeStamp) int {
+					if p.End > end {
+						return 1
+					}
+					return -1
+				},
+			)
+		} else {
+			i = hi
 		}
-		i, ptr, ok = idx.unprotectedVisible(i, -1)
+		i, ptr, rewrites, ok = idx.unprotectedVisible(i-1, -1)
+		for ok && ptr.End > cur.Start && ptr.id == cur.id {
+			i, ptr, rewrites, ok = idx.unprotectedVisible(i-1, -1)
+		}
 	})
-	return i, ptr, ok
+	return i, ptr, rewrites, ok
+}
+
+// unprotectedFirstEndAfter returns the position of the first domain that ends after ts.
+// The caller must hold idx.mu.
+func (idx *index) unprotectedFirstEndAfter(ts telem.TimeStamp) int {
+	i, _ := slices.BinarySearchFunc(
+		idx.mu.pointers,
+		ts,
+		func(p pointer, ts telem.TimeStamp) int {
+			if p.End > ts {
+				return 1
+			}
+			return -1
+		},
+	)
+	return i
+}
+
+// unprotectedUnchanged returns whether the domain at i is cur with the same bounds. The
+// caller must hold idx.mu.
+func (idx *index) unprotectedUnchanged(i int, cur pointer) bool {
+	if i >= len(idx.mu.pointers) {
+		return false
+	}
+	p := idx.mu.pointers[i]
+	return p.id == cur.id && p.TimeRange == cur.TimeRange
+}
+
+// unprotectedOverlap scans the domains that overlap cur from lo, the first of them. It
+// returns whether one of them has the id of cur, and else the position after the last
+// of them. The caller must hold idx.mu.
+func (idx *index) unprotectedOverlap(lo int, cur pointer) (hi int, remains bool) {
+	ptrs := idx.mu.pointers
+	for hi = lo; hi < len(ptrs) && ptrs[hi].Start < cur.End; hi++ {
+		if ptrs[hi].id == cur.id {
+			return hi, true
+		}
+	}
+	return hi, false
 }
 
 func (idx *index) read(f func()) {

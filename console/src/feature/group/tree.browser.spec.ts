@@ -107,6 +107,27 @@ describe("group tree item", () => {
     expect(await screen.findByText("Reload Console")).toBeTruthy();
   });
 
+  it("should offer to create a channel in a channel folder", async () => {
+    const g = await createGroup();
+    assertDefined(Item.ContextMenu);
+    await renderTreeContextMenu(Item.ContextMenu, {
+      client,
+      resources: [groupResource(g)],
+    });
+    expect(await screen.findByText("Create channel")).toBeTruthy();
+  });
+
+  it("should not offer to create a channel to a user who cannot create one", async () => {
+    const g = await createGroup();
+    assertDefined(Item.ContextMenu);
+    await renderTreeContextMenu(Item.ContextMenu, {
+      client: await roles.get("Viewer"),
+      resources: [groupResource(g)],
+    });
+    expect(await screen.findByText("Reload Console")).toBeTruthy();
+    expect(screen.queryByText("Create channel")).toBeNull();
+  });
+
   it("should offer rename and ungroup for a closed top-level group", async () => {
     const g = await createGroup();
     assertDefined(Item.ContextMenu);
@@ -116,7 +137,7 @@ describe("group tree item", () => {
     });
     expect(await screen.findByText("Rename")).toBeTruthy();
     expect(screen.getByText("Ungroup")).toBeTruthy();
-    expect(screen.getByText("Copy properties")).toBeTruthy();
+    expect(screen.getByText("Copy as JSON")).toBeTruthy();
   });
 
   it("should ungroup a nested group, moving its groups and members to the parent", async () => {
@@ -266,6 +287,57 @@ describe("group tree item", () => {
     expect((await client.channels.retrieve(ch.key)).group).toBeUndefined();
   });
 
+  it("should ungroup a group that holds a channel with the name of the group", async () => {
+    const parent = await createGroup();
+    const child = await createGroup(parent.key);
+    const ch = await client.channels.create({
+      name: child.name,
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      group: child.key,
+    });
+    assertDefined(Item.ContextMenu);
+    await renderTreeContextMenu(Item.ContextMenu, {
+      client,
+      resources: [groupResource(parent), groupResource(child)],
+      selected: [group.resourceID(child.key)],
+      parentID: group.resourceID(parent.key),
+    });
+    fireEvent.click(await screen.findByText("Ungroup"));
+    await waitFor(async () =>
+      expect((await client.channels.retrieve(ch.key)).group).toBe(parent.key),
+    );
+    expect(await retrieveChildGroupKeys(client, group.resourceID(parent.key))).toEqual(
+      [],
+    );
+  });
+
+  it("should ungroup two groups when one holds a channel with the name of the other", async () => {
+    const parent = await createGroup();
+    const holder = await createGroup(parent.key);
+    const other = await createGroup(parent.key);
+    const ch = await client.channels.create({
+      name: other.name,
+      dataType: DataType.FLOAT32,
+      virtual: true,
+      group: holder.key,
+    });
+    assertDefined(Item.ContextMenu);
+    await renderTreeContextMenu(Item.ContextMenu, {
+      client,
+      resources: [groupResource(parent), groupResource(holder), groupResource(other)],
+      selected: [group.resourceID(holder.key), group.resourceID(other.key)],
+      parentID: group.resourceID(parent.key),
+    });
+    fireEvent.click(await screen.findByText("Ungroup"));
+    await waitFor(async () =>
+      expect((await client.channels.retrieve(ch.key)).group).toBe(parent.key),
+    );
+    expect(await retrieveChildGroupKeys(client, group.resourceID(parent.key))).toEqual(
+      [],
+    );
+  });
+
   it("should label ungroup as delete for an open, childless nested group", async () => {
     const parent = await createGroup();
     const child = await createGroup(parent.key);
@@ -319,8 +391,8 @@ describe("a group and its child selected in flat search results", () => {
     assertDefined(outerRow);
     fireEvent.click(innerRow);
     // A Shift-click selects without opening the group.
-    fireEvent.keyDown(window, { key: "Shift", code: "ShiftLeft" });
-    fireEvent.click(outerRow);
+    fireEvent.keyDown(window, { key: "Shift", code: "ShiftLeft", shiftKey: true });
+    fireEvent.click(outerRow, { shiftKey: true });
     fireEvent.keyUp(window, { key: "Shift", code: "ShiftLeft" });
     await act(async () => {
       fireEvent.contextMenu(outerRow);
@@ -371,7 +443,7 @@ describe("permission to write the group", () => {
       client: await roles.get("Viewer"),
       resources: [groupResource(g)],
     });
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("New group")).toBeNull();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();

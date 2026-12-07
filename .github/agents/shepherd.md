@@ -2,7 +2,7 @@
 
 You are on the branch of a Synnax pull request. Bring it to done: no merge conflict, CI
 passes, and every review finding has a fix or a reply. Nobody watches this session, so
-do not ask questions. Read `CLAUDE.md` and the guides it names for the code you touch.
+do not ask questions. Read `AGENTS.md` and the guides it names for the code you touch.
 
 The gate listed the work it found at the end of this prompt. Check each item again
 yourself, then do the steps below in order. Skip a step with no work.
@@ -27,7 +27,7 @@ When CI failed on the head:
 2. Find the cause and fix it in one place. Run the failed check locally when you can.
 3. When the failure does not come from this pull request, change no code:
    - For a flake or an outage, put the line `<!-- agent:rerun -->` in your last message.
-     The workflow then reruns the failed jobs.
+     The workflow then reruns the failed jobs of the CI run on the head.
    - For a break on the base branch, a rerun tests the same merge commit again, so it
      never sees a later fix. The checkout step of the failed job names the merge commit
      as `Merge <head> into <tested base>`. `--log-failed` leaves out passed steps, so
@@ -38,9 +38,11 @@ When CI failed on the head:
 
 ## 3. Fix CodeQL alerts
 
-The CodeQL check failed on the head. Each `codeql` line in the work is an open alert
-that blocks the merge, with its file, line, rule, and message. The list can include
-alerts this pull request did not add. Fix only the alerts on lines it changed.
+The CodeQL check or the CodeQL gate failed on the head. Each `codeql` line in the work
+is an open alert that blocks the merge, with its file, line, rule, and message. A line
+from the CodeQL check can be an alert this pull request did not add: fix it only on a
+line the pull request changed. A line with `new alert` comes from the gate: the pull
+request opened it, so fix it, also on a line the pull request did not change.
 
 1. Fix the code at each alert so that the analysis can see the code is safe. CodeQL does
    not take a bound in a `switch` case as a guard. Use an `if`.
@@ -58,10 +60,13 @@ run when it found one. The removal cancels the run, so it can show as cancelled.
 2. Read the failed jobs: `gh run view <run> --log-failed`.
 3. Merge the base branch as in step 1. Fix what the merged tree breaks, in one place.
    Run the failed check locally when you can.
-4. When the failure does not come from this pull request, change no code. For a flake,
-   when the pull request has the `review/bot` label, put it back in the queue:
-   `gh pr merge <number> --auto --squash`. Otherwise, or for a break on the base branch,
-   name the failure in your last message for a person.
+4. When the failure does not come from this pull request, change no code. For a flake or
+   an outage, put the line `<!-- agent:rerun -->` in your last message. Never rerun the
+   merge group run. The workflow then turns auto-merge on again for a `review/bot` pull
+   request that is not a draft, not `review/human`, and not in a stack, and GitHub
+   queues it when the checks of its head pass. For any other pull request, also name the
+   flake in your last message so a person can queue it again. For a break on the base
+   branch, follow the base branch case of section 2.
 
 ## 5. Address every review finding
 

@@ -23,7 +23,8 @@
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/filter/proto.gen.h"
 #include "x/cpp/pb/pb.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/proto.gen.h"
+#include "x/cpp/telem/time_range.h"
 
 #include "core/pkg/api/ranger/pb/ranger.pb.h"
 #include "core/pkg/service/ranger/pb/ranger.pb.h"
@@ -53,7 +54,7 @@ stage_from_pb(::service::ranger::pb::Stage pb) {
         case ::service::ranger::pb::STAGE_COMPLETED:
             return {STAGE_COMPLETED, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized Stage protobuf value")};
+            return {{}, x::errors::Error("unrecognized Stage protobuf value")};
     }
 }
 
@@ -80,7 +81,7 @@ order_field_from_pb(::api::ranger::pb::OrderField pb) {
         case ::api::ranger::pb::ORDER_FIELD_TIME_RANGE_END:
             return {ORDER_FIELD_TIME_RANGE_END, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized OrderField protobuf value")};
+            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
     }
 }
 
@@ -425,6 +426,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_ranges() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -433,6 +435,7 @@ RetrieveResponse::from_proto(const ::api::ranger::pb::RetrieveResponse &pb) {
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Range>(cpp.ranges, pb.ranges()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 

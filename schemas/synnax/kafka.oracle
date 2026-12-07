@@ -93,10 +93,13 @@ RecordKey enum {
     }
 
     @doc value "is the source of the key placed on every record a write task produces."
+    @py omit
+    @ts omit
 }
 
 ScanConfig struct extends task.ScanConfig {
     @doc value  "configures a Kafka scan task."
+    @go entry   "kafka_scan_config"
     @go imex    body
     @go marshal
     @go migrate
@@ -117,7 +120,7 @@ ReadField struct {
     channel     channel.Key = 0 {
         @doc value "is the Synnax channel the extracted value is written to."
     }
-    pointer     string = "" {
+    pointer     payload.Pointer = "" {
         @doc value "is the JSON Pointer to the value within the record value."
     }
     data_type   telem.DataType = "float64" {
@@ -174,6 +177,7 @@ ReadConfig struct extends task.PersistConfig {
         configures a Kafka read task, which consumes topics and writes the fields of ICD
         messages into channels.
     """
+    @go entry            "kafka_read_config"
     @go imex             body
     @go marshal
     @go migrate
@@ -190,9 +194,7 @@ WriteChannel struct {
         @doc value "is true when the channel is excluded from the task."
     }
     channel     channel.Key = 0 {
-        @doc value     "is the Synnax channel whose samples are produced."
-        @ref kind      use
-        @ref on_delete restrict
+        @doc value "is the Synnax channel whose samples are produced."
     }
     json_type   payload.JSONType = number {
         @doc value "is the JSON type the sample value is serialized as."
@@ -212,18 +214,20 @@ WriteChannel struct {
 
     @doc value  "is a channel whose samples a write task produces as records."
     @go marshal
+    @py omit
+    @ts omit
 }
 
 Record struct {
-    value_pointer     string = "/value" {
+    value_pointer     payload.Pointer = "/value" {
         @doc value "is the JSON Pointer where the sample value is placed."
     }
-    channel_pointer   string?            {
+    channel_pointer   payload.Pointer?   {
         @doc value """
             is the JSON Pointer where the channel name is placed. Absent omits the name.
         """
     }
-    timestamp_pointer string?            {
+    timestamp_pointer payload.Pointer?   {
         @doc value """
             is the JSON Pointer where the sample timestamp is placed. Absent omits the
             timestamp.
@@ -238,34 +242,34 @@ Record struct {
 
     @doc value  "is the shape of every record a write task produces."
     @go marshal
+    @py omit
+    @ts omit
 }
 
 WriteConfig struct extends task.StartConfig {
-    device     device.Key = "" {
+    device  device.Key = "" {
         @doc value     "is the key of the Kafka cluster device to produce to."
         @ref kind      use
         @ref on_delete restrict
     }
-    topic      string = "" {
-        @doc value "is the topic the task produces to."
-    }
-    record_key RecordKey = channel_name {
-        @doc value "is the source of the key placed on every record."
-    }
-    record     Record = {} {
-        @doc value "is the shape of every record."
-    }
-    channels   WriteChannel[] {
-        @doc value "contains the channels whose samples are produced."
-    }
-    targets    WriteTarget[]  {
+    targets WriteTarget[] {
         @doc value "contains the topics and ICD messages to produce."
+    }
+    inline  InlineWrite?  {
+        @doc value  """
+            holds the channels of a config from before ICDs. A write moves them into a
+            new ICD, adds a target for each, and clears it.
+        """
+        @go marshal omit
+        @py omit
+        @ts omit
     }
 
     @doc value           """
-        configures a Kafka write task, which produces one record per sample of each
-        channel to a topic.
+        configures a Kafka write task that produces the ICD message of each target to
+        its topic.
     """
+    @go entry            "kafka_write_config"
     @go imex             body
     @go marshal
     @go migrate
@@ -379,6 +383,28 @@ WriteTarget struct {
         """
     }
 
-    @doc value  "produces the JSON documents of one ICD message as records of a topic."
+    @doc value  """
+        produces the JSON, text, or binary payloads of one ICD message as records of a
+        topic.
+    """
     @go marshal
+}
+
+InlineWrite struct {
+    topic      string = "" {
+        @doc value "is the topic of the records."
+    }
+    record_key RecordKey = channel_name {
+        @doc value "is the source of the key of each record."
+    }
+    record     Record = {} {
+        @doc value "is the shape of every record."
+    }
+    channels   WriteChannel[] = [] {
+        @doc value "are the channels whose samples the records held."
+    }
+
+    @doc value "holds the channels of a write config from before ICDs."
+    @py omit
+    @ts omit
 }

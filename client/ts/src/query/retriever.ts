@@ -14,7 +14,7 @@ import { NotFoundError, ValidationError } from "@/errors";
 import type { Cache } from "@/query/cache";
 import type { list } from "@/query/list";
 import type { Live, Retrieves, Trigger } from "@/query/query";
-import type { Keyed, Table } from "@/query/table";
+import { type Answer, answerOf, type Keyed, type Table } from "@/query/table";
 import type { Data, FetchOptions, Params } from "@/query/types";
 import { util } from "@/util";
 
@@ -233,7 +233,7 @@ export type RetrieverParams<
      * they resolve through the table's fetch. Results hydrate the table under its
      * declared mode.
      */
-    fetch: (query: z.output<Z>, options?: FetchOptions) => Promise<V[]>;
+    fetch: (query: z.output<Z>, options?: FetchOptions) => Promise<V[] | Answer<V>>;
     /**
      * Rule 2: whether a record satisfies the query. Pure; no network. Null when the
      * client cannot decide the record, which refetches the query.
@@ -367,8 +367,8 @@ export abstract class Retriever<
         const keys = keysOnly(query);
         if (keys != null) return (await table.retrieve(keys as K[])).map((r) => r.key);
         return await table.track(async (since) => {
-          const records = await fetch(query, options);
-          table.ingest(records, { since });
+          const { records, seq } = answerOf(await fetch(query, options));
+          table.ingest(records, { since, seq });
           return records.map((r) => r.key);
         });
       },
@@ -419,8 +419,8 @@ export abstract class Retriever<
       table,
       fetch: async (query, options) => {
         const records = await table.track(async (since) => {
-          const records = await fetch(query, options);
-          table.ingest(records, { since });
+          const { records, seq } = answerOf(await fetch(query, options));
+          table.ingest(records, { since, seq });
           return records;
         });
         const { where, searchTerm } = narrow.isObject(query) ? query : {};
@@ -573,7 +573,7 @@ export abstract class Retriever<
    * Returns the live answer of the params, which stays current while a handler is
    * subscribed. For params that address one record, or a bare key list, the `retrieve`
    * of the answer is {@link retrieve}. Any other query returns a live list of the
-   * records that match it, in its `order`, or in key order without one. The list
+   * records that match it, in its `order`, or in storage order without one. The list
    * ignores `after`, and `limit` sets the least window its reads return. Equal queries
    * return the same list.
    * @throws {Error} if a query asks for a list, and the domain has no lists.

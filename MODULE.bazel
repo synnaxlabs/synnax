@@ -20,12 +20,10 @@ bazel_dep(name = "asio", version = "1.34.2.bcr.1")
 # minimum: versions after it declare ASN1_STRING_get_length, which curl 8.23.0 also
 # defines, so a dependency that asks for a newer one fails to compile curl.
 bazel_dep(name = "boringssl", version = "0.20260929.0")
-bazel_dep(name = "boost.uuid", version = "1.90.0.bcr.1")
 bazel_dep(name = "cpp-httplib", version = "0.63.0")
 bazel_dep(name = "curl", version = "8.23.0")
 bazel_dep(name = "google_benchmark", version = "1.10.0")
 bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
-bazel_dep(name = "gperftools", version = "2.19.1")
 bazel_dep(name = "grpc", version = "1.85.1")
 bazel_dep(name = "mbedtls", version = "3.6.8")
 bazel_dep(name = "nlohmann_json", version = "3.12.0.bcr.2")
@@ -38,13 +36,6 @@ bazel_dep(name = "rules_python", version = "2.5.1")
 # Runs clang-tidy as an aspect under --config=clang-tidy. The registry does not have it.
 bazel_dep(name = "bazel_clang_tidy", dev_dependency = True)
 bazel_dep(name = "rules_shell", version = "0.10.0", dev_dependency = True)
-
-# Python targets get no generated __init__.py files. Each package must ship its own.
-rules_python_config = use_extension(
-    "@rules_python//python/extensions:config.bzl",
-    "config",
-)
-rules_python_config.explicit_init_py(default = True)
 
 archive_override(
     module_name = "bazel_clang_tidy",
@@ -153,6 +144,17 @@ single_version_override(
         # inclusion. Declare the checked-in headers as inputs so the check passes.
         "//patches:grpc-declare-upb-gen-headers.patch",
         "//patches:grpc-add-upb-gen-headers-dep.patch",
+    ],
+)
+
+single_version_override(
+    module_name = "boringssl",
+    patch_strip = 1,
+    patches = [
+        # BoringSSL can verify ML-DSA certificates and handshake signatures, but its
+        # clients do not offer ML-DSA by default, and gRPC gives no way to set the
+        # list. Offer it, so a Driver connects to a Core that serves ML-DSA.
+        "//patches:boringssl-verify-ml-dsa.patch",
     ],
 )
 

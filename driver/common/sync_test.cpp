@@ -25,6 +25,12 @@
 
 namespace driver::common {
 namespace {
+struct Details {
+    bool connected = false;
+};
+
+using Status = synnax::status::Status<Details>;
+
 /// @brief a resource with an identity group (rack, serial, model) and a configuration
 /// group (name, identifier).
 struct Resource {
@@ -34,7 +40,7 @@ struct Resource {
     std::string serial;
     std::string model;
     std::string identifier;
-    std::optional<synnax::status::Status<>> status;
+    std::optional<Status> status;
 
     [[nodiscard]] x::json::json to_json() const {
         return {
@@ -65,8 +71,12 @@ struct FakeStore final : Store<Resource> {
     std::function<void()> during_retrieve;
     /// @brief runs inside find, as a second scan that starts during a scan.
     std::function<void()> during_find;
+    /// @brief whether a resource with a key matches by its key, as an EtherCAT slave
+    /// does.
+    bool keyed = false;
 
     [[nodiscard]] std::string match_key(const Resource &r) const override {
+        if (this->keyed && !r.key.empty()) return r.key;
         return r.serial;
     }
 
@@ -93,7 +103,8 @@ struct FakeStore final : Store<Resource> {
         if (const auto hook = std::exchange(this->during_find, nullptr)) hook();
         if (this->find_err) return {std::nullopt, this->find_err};
         for (const auto &r: this->stored)
-            if (r.serial == found.serial) return {r, x::errors::NIL};
+            if (r.serial == found.serial || (!found.key.empty() && r.key == found.key))
+                return {r, x::errors::NIL};
         return {std::nullopt, x::errors::NIL};
     }
 
@@ -107,10 +118,11 @@ struct FakeStore final : Store<Resource> {
         return x::errors::NIL;
     }
 
-    x::errors::Error update_identity(const Resource &resource) override {
+    x::errors::Error
+    update_identity(const Resource &, const Resource &merged) override {
         if (this->during_update) this->during_update();
         if (this->update_err) return this->update_err;
-        this->identity_updates.push_back(resource);
+        this->identity_updates.push_back(merged);
         return x::errors::NIL;
     }
 
@@ -200,6 +212,19 @@ TEST(Sync, MarksMissingHardwareDisconnected) {
         synnax::status::VARIANT_WARNING
     );
     ASSERT_EQ(store->statuses.at(0).status.value().message, "Device disconnected");
+    ASSERT_FALSE(store->statuses.at(0).status.value().details.connected);
+}
+
+/// @brief it should mark hardware connected while a scan finds it, and not connected
+/// once a scan no longer finds it.
+TEST(Sync, SetsConnectedFromLatestScan) {
+    auto [sync, store] = new_sync();
+    ASSERT_NIL(sync->sync({found("01A")}));
+    ASSERT_TRUE(store->statuses.at(0).status.value().details.connected);
+    ASSERT_NIL(sync->sync({}));
+    ASSERT_FALSE(store->statuses.at(0).status.value().details.connected);
+    ASSERT_NIL(sync->sync({found("01A")}));
+    ASSERT_TRUE(store->statuses.at(0).status.value().details.connected);
 }
 
 /// @brief it should move hardware from another rack whose status stays unchanged for
@@ -208,7 +233,7 @@ TEST(Sync, TakesOverStaleHardwareFromAnotherRack) {
     auto stored = found("01A");
     stored.key = "key-01A";
     stored.rack = 2;
-    stored.status = synnax::status::Status<>{.time = x::telem::TimeStamp::now()};
+    stored.status = Status{.time = x::telem::TimeStamp::now()};
     auto [sync, store] = new_sync({stored}, x::telem::TimeSpan(0));
     ASSERT_NIL(sync->sync({found("01A")}));
     ASSERT_TRUE(store->identity_updates.empty());
@@ -222,7 +247,7 @@ TEST(Sync, KeepsHardwareOnAnActiveRack) {
     auto stored = found("01A");
     stored.key = "key-01A";
     stored.rack = 2;
-    stored.status = synnax::status::Status<>{
+    stored.status = Status{
         .time = x::telem::TimeStamp::now() - TAKEOVER_THRESHOLD * 2,
     };
     auto [sync, store] = new_sync({stored}, x::telem::TimeSpan(0));
@@ -276,7 +301,7 @@ TEST(Sync, KeepsLastSeenTimeOfMissingHardware) {
     auto stored = found("01A");
     stored.key = "key-01A";
     const auto last_seen = x::telem::TimeStamp::now() - x::telem::SECOND * 60;
-    stored.status = synnax::status::Status<>{.time = last_seen};
+    stored.status = Status{.time = last_seen};
     auto [sync, store] = new_sync({stored});
     ASSERT_NIL(sync->sync({}));
     ASSERT_EQ(store->statuses.at(0).status.value().time, last_seen);
@@ -286,7 +311,7 @@ TEST(Sync, KeepsLastSeenTimeOfMissingHardware) {
 TEST(Sync, KeepsScannerStatus) {
     auto [sync, store] = new_sync();
     auto res = found("01A");
-    res.status = synnax::status::Status<>{
+    res.status = Status{
         .variant = synnax::status::VARIANT_WARNING,
         .message = "Failed to connect",
     };
@@ -296,6 +321,7 @@ TEST(Sync, KeepsScannerStatus) {
         synnax::status::VARIANT_WARNING
     );
     ASSERT_EQ(store->statuses.at(0).status.value().message, "Failed to connect");
+    ASSERT_TRUE(store->statuses.at(0).status.value().details.connected);
 }
 
 /// @brief it should keep the stored identity when the identity update fails, and
@@ -316,7 +342,7 @@ TEST(Sync, RetriesFailedTakeover) {
     auto stored = found("01A");
     stored.key = "key-01A";
     stored.rack = 2;
-    stored.status = synnax::status::Status<>{.time = x::telem::TimeStamp::now()};
+    stored.status = Status{.time = x::telem::TimeStamp::now()};
     auto [sync, store] = new_sync({stored}, x::telem::TimeSpan(0));
     ASSERT_NIL(sync->sync({found("01A")}));
     store->update_err = x::errors::Error(x::errors::INTERNAL, "timeout");
@@ -360,7 +386,7 @@ TEST(Sync, DropsResourceSetOnAnotherRack) {
 TEST(Sync, KeepsTrackedStatusOnSet) {
     auto stored = found("01A");
     stored.key = "key-01A";
-    stored.status = synnax::status::Status<>{.message = "Device present"};
+    stored.status = Status{.message = "Device present"};
     auto [sync, store] = new_sync({stored});
     ASSERT_NIL(sync->sync({found("01A")}));
     stored.status.reset();
@@ -395,6 +421,94 @@ TEST(Sync, SkipsResourceDeletedDuringScan) {
     auto *s = sync.get();
     store->during_update = [s] { s->on_delete(std::string("key-01A")); };
     ASSERT_NIL(sync->sync({found("01A", "9211")}));
+    ASSERT_FALSE(sync->get("01A").has_value());
+}
+
+/// @brief it should not create a resource that a delete signal dropped after the scan
+/// began.
+TEST(Sync, SkipsResourceDeletedSinceTheScanBegan) {
+    auto stored = found("01A");
+    stored.key = "key-01A";
+    auto [sync, store] = new_sync({stored});
+    ASSERT_NIL(sync->sync({found("01A")}));
+    const auto since = sync->signals();
+    sync->on_delete(std::string("key-01A"));
+    store->stored.clear();
+    ASSERT_NIL(sync->sync({found("01A")}, since));
+    ASSERT_EQ(store->creates, 0);
+    ASSERT_FALSE(sync->get("01A").has_value());
+}
+
+/// @brief it should not create again a resource that the last scan created, and that a
+/// delete signal dropped after the scan began, when the scan finds it by its key.
+TEST(Sync, SkipsCreatedResourceDeletedSinceTheScanBegan) {
+    auto [sync, store] = new_sync();
+    store->keyed = true;
+    ASSERT_NIL(sync->sync({found("01A")}));
+    const auto since = sync->signals();
+    sync->on_delete(std::string("key-01A"));
+    store->stored.clear();
+    auto keyed = found("01A");
+    keyed.key = "key-01A";
+    ASSERT_NIL(sync->sync({keyed}, since));
+    ASSERT_EQ(store->creates, 1);
+    ASSERT_FALSE(sync->get("key-01A").has_value());
+}
+
+/// @brief it should skip the failed update of a resource that a delete signal drops
+/// while a scan calls the store.
+TEST(Sync, SkipsTheFailedUpdateOfADeletedResource) {
+    auto stored = found("01A");
+    stored.key = "key-01A";
+    auto [sync, store] = new_sync({stored});
+    auto *s = sync.get();
+    store->update_err = x::errors::Error(x::errors::INTERNAL, "deleted");
+    store->during_update = [s] { s->on_delete(std::string("key-01A")); };
+    ASSERT_NIL(sync->sync({found("01A", "9211")}));
+    ASSERT_FALSE(sync->get("01A").has_value());
+}
+
+/// @brief it should not create hardware under the key of an untracked resource that a
+/// delete signal dropped after the scan began.
+TEST(Sync, SkipsUntrackedResourceDeletedSinceTheScanBegan) {
+    auto [sync, store] = new_sync();
+    store->keyed = true;
+    const auto since = sync->signals();
+    sync->on_delete(std::string("key-01A"));
+    auto keyed = found("01A");
+    keyed.key = "key-01A";
+    ASSERT_NIL(sync->sync({keyed}, since));
+    ASSERT_EQ(store->creates, 0);
+    ASSERT_FALSE(sync->get("key-01A").has_value());
+}
+
+/// @brief it should not create hardware whose key a delete signal drops while the scan
+/// finds it.
+TEST(Sync, SkipsResourceDeletedDuringFind) {
+    auto [sync, store] = new_sync();
+    store->keyed = true;
+    auto *s = sync.get();
+    store->during_find = [s] { s->on_delete(std::string("key-01A")); };
+    auto keyed = found("01A");
+    keyed.key = "key-01A";
+    ASSERT_NIL(sync->sync({keyed}));
+    ASSERT_EQ(store->creates, 0);
+    ASSERT_FALSE(sync->get("key-01A").has_value());
+}
+
+/// @brief it should not create hardware that a set signal moves to another rack while
+/// the scan finds it.
+TEST(Sync, SkipsResourceMovedDuringFind) {
+    auto [sync, store] = new_sync();
+    auto *s = sync.get();
+    store->during_find = [s] {
+        auto moved = found("01A");
+        moved.key = "key-01A";
+        moved.rack = 2;
+        s->on_set(moved);
+    };
+    ASSERT_NIL(sync->sync({found("01A")}));
+    ASSERT_EQ(store->creates, 0);
     ASSERT_FALSE(sync->get("01A").has_value());
 }
 
@@ -462,5 +576,23 @@ TEST(Sync, StopsWhenRetrieveFails) {
     ASSERT_EQ(store->creates, 0);
     ASSERT_TRUE(store->statuses.empty());
     ASSERT_FALSE(sync->get("01A").has_value());
+}
+
+/// @brief it should report a stored resource that a scan finds under a new match key
+/// once, as present.
+TEST(Sync, ReportsResourceUnderNewMatchKeyOnce) {
+    auto stored = found("A");
+    stored.key = "k1";
+    auto [sync, store] = new_sync({stored});
+    auto moved = found("B");
+    moved.key = "k1";
+    ASSERT_NIL(sync->sync({moved}));
+    ASSERT_EQ(store->statuses.size(), 1);
+    ASSERT_EQ(store->statuses[0].key, "k1");
+    ASSERT_EQ(
+        store->statuses[0].status.value().variant,
+        synnax::status::VARIANT_SUCCESS
+    );
+    ASSERT_FALSE(sync->get("A").has_value());
 }
 }

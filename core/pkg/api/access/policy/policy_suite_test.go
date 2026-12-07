@@ -18,8 +18,8 @@ import (
 	"github.com/synnaxlabs/freighter"
 	"github.com/synnaxlabs/gorp"
 	apipolicy "github.com/synnaxlabs/synnax/pkg/api/access/policy"
-	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
@@ -30,11 +30,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIPolicy(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Access Policy Suite", SuiteConfig())
 }
 
@@ -48,7 +50,6 @@ var (
 	// create, del, and retrieve run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apipolicy.CreateRequest, apipolicy.CreateResponse]
 	del      freighter.UnaryHandler[apipolicy.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apipolicy.DispatchRequest, struct{}]
 	retrieve freighter.UnaryHandler[
 		apipolicy.RetrieveRequest,
 		apipolicy.RetrieveResponse,
@@ -60,7 +61,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	node := testutil.NewNode(ctx)
 	db = node.DB
 	creds := auth.Credentials{Username: "root", Password: "p"}
-	svc = MustOpen(svctestutil.OpenLayer(
+	svc = MustOpenContext(svctestutil.OpenLayer(
 		ctx,
 		node,
 		service.LayerConfig{RootCredentials: creds},
@@ -73,24 +74,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		svc.RBAC.Builtin.OwnerKey,
 	))
 	apiSvc = MustSucceed(apipolicy.NewService(apipolicy.ServiceConfig{RBAC: svc.RBAC}))
-	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   node.DB,
-		RBAC: svc.RBAC,
-		Held: apiauth.HeldTables(),
-	}))
+	binder := apitestutil.NewBinder(node.DB, svc)
 	create = bind.Write(binder, apiSvc.Create)
 	del = bind.Write(binder, apiSvc.Delete)
-	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
-
-// createUser creates a user that can do nothing.
-func createUser(ctx SpecContext) user.User {
-	GinkgoHelper()
-	return MustSucceed(rbactestutil.CreateUser(ctx, db, svc.RBAC, svc.User, user.User{
-		Name: "user-" + uuid.New().String(),
-	}))
-}
 
 // createRole creates a role that is not built in.
 func createRole(ctx SpecContext) role.Role {

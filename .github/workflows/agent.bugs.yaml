@@ -7,104 +7,102 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Calls one agent per code area twice a week to find and fix real bugs. Each area holds
-# at most about 40,000 source lines, so one agent run can read all of it. Once every
-# area ends, the run posts the PRs it opened to Slack.
+# Calls one agent per slice of code each day to find and fix real bugs. The plan job
+# splits the areas in .github/agents/bug-hunt-areas.json into slices of about 5,000
+# source lines. Each unit of code runs on the same weekday, so each week reads all the
+# code. A slice that a run did not finish runs again the next day. Once every slice
+# ends, the run posts the PRs it opened to Slack.
 
 name: Agent - Bug hunt
 
 on:
   schedule:
-    - cron: "0 6 * * 1,4" # Mondays and Thursdays, 6am UTC
+    - cron: "0 6 * * *" # Daily, 6am UTC
   workflow_dispatch:
 
 permissions: {}
 
+# A run reads the progress that the run before it saved, so runs never overlap.
+concurrency:
+  group: agent-bug-hunt
+  cancel-in-progress: false
+
 jobs:
-  prompt:
-    name: Write the prompt
+  plan:
+    name: Plan the slices
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
     outputs:
-      prompt: ${{ steps.prompt.outputs.prompt }}
-    timeout-minutes: 10
+      slices: ${{ steps.plan.outputs.slices }}
+      instructions: ${{ steps.plan.outputs.instructions }}
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          sparse-checkout: .github/agents
           persist-credentials: false
 
-      - name: Write the prompt
-        id: prompt
+      # The last run is the newest on main that saved a plan, so a run cancelled while
+      # it waited does not count. Without its plan, no slice carries over.
+      - name: Read the last run
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=bug-hunt-plan" \
+            --jq '[.artifacts[] | select((.expired | not)
+              and .workflow_run.head_branch == "main")][0].workflow_run.id // empty')
+          if [ -n "$run" ]; then
+            timeout 600 gh run download "$run" --repo "$GITHUB_REPOSITORY" \
+              --dir "$RUNNER_TEMP/last" --pattern bug-hunt-plan \
+              --pattern 'progress-bug-hunt-*'
+          fi
+
+      # A run plans the day it was created, and the days after the last run's plan,
+      # since it can wait behind a long run. It runs at most 70 slices, about two days,
+      # and leaves the rest to the next run.
+      - name: Plan the slices
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          created=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --jq .created_at)
+          python3 -I .github/scripts/agent_progress.py plan \
+            --areas .github/agents/bug-hunt-areas.json \
+            --date "${created%%T*}" --previous "$RUNNER_TEMP/last" \
+            --run "$GITHUB_RUN_ID" --out "$RUNNER_TEMP/plan/plan.json" \
+            > "$RUNNER_TEMP/slices.json"
+          slices=$(jq --compact-output 'map(. + {list: ([.units, .lines]
+            | transpose | map("- \u0060\(.[0])\u0060 (\(.[1]) lines)") | join("\n"))})' \
+            "$RUNNER_TEMP/slices.json")
+          echo "slices=$slices" >> "$GITHUB_OUTPUT"
           EOF=$(openssl rand -hex 16)
           {
-            echo "prompt<<$EOF"
+            echo "instructions<<$EOF"
             cat .github/agents/bug-hunt.md
             echo "$EOF"
           } >> "$GITHUB_OUTPUT"
 
+      - name: Upload the plan
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: bug-hunt-plan
+          path: ${{ runner.temp }}/plan/plan.json
+          retention-days: 30
+
   agent:
-    name: Agent (${{ matrix.area }})
-    needs: prompt
+    name: Agent (${{ matrix.slice.id }})
+    needs: plan
+    if: needs.plan.outputs.slices != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - area: py-client
-            paths: client/py, x/py, alamos/py, freighter/py
-          - area: py-integration
-            paths: integration
-          - area: go-core
-            paths: core, except core/pkg/service
-          - area: go-core-service-a-l
-            paths: the core/pkg/service packages named a to l
-          - area: go-core-service-m-z
-            paths: the core/pkg/service packages named m to z
-          - area: go-storage
-            paths: cesium, gorp
-          - area: go-arc
-            paths: arc/go
-          - area: go-oracle
-            paths: oracle, except oracle/plugin
-          - area: go-oracle-plugin
-            paths: oracle/plugin
-          - area: go-x
-            paths: x/go, freighter/go, alamos/go
-          - area: ts-console-feature
-            paths: console/src/feature
-          - area: ts-console
-            paths: console/src, except console/src/feature, and console/src-tauri
-          - area: ts-pluto-vis
-            paths: pluto/src/schematic, pluto/src/vis
-          - area: ts-pluto
-            paths: pluto/src, except pluto/src/schematic and pluto/src/vis
-          - area: ts-client
-            paths: client/ts
-          - area: ts-x
-            paths: x/ts, drift, freighter/ts, alamos/ts, arc/ts
-          - area: ts-lyra
-            paths: lyra
-          - area: ts-site
-            paths: site
-          - area: cpp-driver-ni
-            paths: driver/ni
-          - area: cpp-driver-labjack
-            paths: driver/labjack
-          - area: cpp-driver-io
-            paths: driver/ethercat, driver/opcua, driver/modbus, driver/http
-          - area: cpp-driver
-            paths:
-              driver, except driver/ni, driver/labjack, driver/ethercat, driver/opcua,
-              driver/modbus, and driver/http
-          - area: cpp-arc
-            paths: arc/cpp
-          - area: cpp-x
-            paths: x/cpp, client/cpp, client/clib, freighter/cpp
+        slice: ${{ fromJSON(needs.plan.outputs.slices) }}
     concurrency:
-      group: agent-bug-hunt-${{ matrix.area }}
+      group: agent-bug-hunt-${{ matrix.slice.id }}
       cancel-in-progress: false
     permissions:
       actions: read
@@ -115,15 +113,22 @@ jobs:
     uses: ./.github/workflows/agent.yaml
     with:
       prompt: |
-        ${{ needs.prompt.outputs.prompt }}
+        ${{ needs.plan.outputs.instructions }}
 
-        Your area is `${{ matrix.area }}`: ${{ matrix.paths }}.
+        ## Your slice
+
+        Your area is `${{ matrix.slice.area }}`, and your slice is
+        `${{ matrix.slice.id }}`. Its units:
+
+        ${{ matrix.slice.list }}
 
         The reviewer for a `review/human` PR is
         `${{ vars.AGENT_REVIEWER || 'pjdotson' }}`.
         End each PR body with the line `Bug hunt run ${{ github.run_id }}`.
       agent: ${{ vars.AGENT_DEFAULT || 'claude' }}
       output: report
+      progress: progress-bug-hunt-${{ matrix.slice.id }}
+      setup: .github/agents/setup.sh
       timeout-minutes: 240
     secrets:
       CLAUDE_CODE_APP_PRIVATE_KEY: ${{ secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
@@ -140,42 +145,41 @@ jobs:
       pull-requests: read
     env:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
+      - name: Checkout repository
+        if: env.SLACK_WEBHOOK_URL != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
       # The agents open their own PRs, so the run finds them by the run ID each PR body
-      # ends with. Every attempt of the run lists them all.
+      # ends with. Every attempt of the run lists them all. The plan and progress of
+      # the run show the units left for the next run, apart from the jobs that failed.
+      # When the plan or progress cannot be downloaded, the post says so.
       - name: Post the PRs the run opened
         if: env.SLACK_WEBHOOK_URL != ''
         env:
           GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ needs.agent.result }}
           RUN_URL:
             ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{
             github.run_id }}
         run: |
+          set -euo pipefail
           gh pr list --repo "$GITHUB_REPOSITORY" --state all --limit 500 \
             --search "\"Bug hunt run $GITHUB_RUN_ID\" in:body" \
-            --json number,title,url,labels > prs.json
-          jq -r --arg result "$RESULT" --arg run "$RUN_URL" '
-            def esc: gsub("&"; "&amp;") | gsub("<"; "&lt;") | gsub(">"; "&gt;");
-            def line: "• <\(.url)|#\(.number)> \(.title | esc)";
-            def tier($t): map(select(any(.labels[]; .name == $t)));
-            (tier("review/human")) as $human
-            | (tier("review/bot")) as $bot
-            | (map(select(all(.labels[]; .name | startswith("review/") | not))))
-              as $none
-            | (if $result == "success" then "Every area finished."
-               else "Some areas did not finish (\($result))." end) as $areas
-            | ["*Bug hunt*: \(length) PRs opened. \($areas) <\($run)|Run>",
-               "Label - Classify can still raise a tier and request a review."]
-            + (if ($human | length) > 0
-               then ["", "*Needs your review*"] + ($human | map(line)) else [] end)
-            + (if ($none | length) > 0
-               then ["", "*No tier label*"] + ($none | map(line)) else [] end)
-            + (if ($bot | length) > 0
-               then ["", "*review/bot, merging on their own*"] + ($bot | map(line))
-               else [] end)
-            | join("\n")' prs.json |
+            --json number,title,url,labels > "$RUNNER_TEMP/prs.json"
+          jobs="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs"
+          gh api --paginate "$jobs?filter=latest&per_page=100" --jq '.jobs[]' |
+            jq --slurp . > "$RUNNER_TEMP/jobs.json"
+          if ! timeout 300 gh run download "$GITHUB_RUN_ID" \
+            --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/run" \
+            --pattern bug-hunt-plan --pattern 'progress-bug-hunt-*'; then
+            rm -rf "${RUNNER_TEMP:?}/run"
+          fi
+          python3 -I .github/scripts/agent_progress.py summary --dir "$RUNNER_TEMP/run" \
+            --prs "$RUNNER_TEMP/prs.json" --jobs "$RUNNER_TEMP/jobs.json" \
+            --run-url "$RUN_URL" |
             jq --raw-input --slurp '{text: .}' |
             curl --fail --silent --show-error \
               --header "Content-Type: application/json" \
@@ -183,7 +187,7 @@ jobs:
 
   relay-failure:
     name: Relay the failure
-    needs: [prompt, agent, slack]
+    needs: [plan, agent, slack]
     if: always() && contains(needs.*.result, 'failure')
     permissions:
       actions: write

@@ -7,42 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  certificate,
-  color,
-  enumeration,
-  label,
-  license,
-  secret,
-  user,
-} from "@synnaxlabs/client";
+import { certificate, license, secret, user } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Access } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { LABELS_SECTION, LICENSE_SECTION } from "@/app/settings/tab";
+import { Command } from "@/app/command";
+import { KEYBOARD_SECTION, LICENSE_SECTION } from "@/app/settings/tab";
 import { Account } from "@/feature/account";
-import { Color } from "@/feature/color";
 import { Core } from "@/feature/core";
-import { Enumeration } from "@/feature/enumeration";
-import { Label } from "@/feature/label";
 import { License } from "@/feature/license";
 import { Persist } from "@/feature/persist";
 import { Secret } from "@/feature/secret";
 import { Theme } from "@/feature/theme";
 import { User } from "@/feature/user";
 import { Version } from "@/feature/version";
-import type { Settings } from "@/platform/settings";
+import type { Page } from "@/platform/page";
 import { Session } from "@/session";
 
 const useUsersVisible = (): boolean => Access.useUpdateGranted(user.TYPE_RESOURCE_ID);
-
-const useLabelsVisible = (): boolean => Access.useUpdateGranted(label.TYPE_RESOURCE_ID);
-
-const useColorsVisible = (): boolean => Access.useUpdateGranted(color.TYPE_RESOURCE_ID);
-
-const useEnumerationsVisible = (): boolean =>
-  Access.useUpdateGranted(enumeration.TYPE_RESOURCE_ID);
 
 const CERTIFICATES_SECTION = "certificates";
 
@@ -52,7 +35,11 @@ const Secrets = (): ReactElement => {
     <Secret.Secrets
       onSelectCertificate={(item) =>
         dispatch(
-          Session.Nav.selectSettingsSection({ section: CERTIFICATES_SECTION, item }),
+          Session.Nav.selectSection({
+            page: "settings",
+            section: CERTIFICATES_SECTION,
+            item,
+          }),
         )
       }
     />
@@ -66,9 +53,14 @@ const Certificates = (): ReactElement => {
   const dispatch = Session.useDispatch();
   return (
     <Secret.Certificates
-      selected={Session.Nav.useSelectSettingsItem()}
+      selected={Session.Nav.useSelectItem("settings")}
       onShowSelected={() =>
-        dispatch(Session.Nav.selectSettingsSection({ section: CERTIFICATES_SECTION }))
+        dispatch(
+          Session.Nav.selectSection({
+            page: "settings",
+            section: CERTIFICATES_SECTION,
+          }),
+        )
       }
     />
   );
@@ -86,12 +78,18 @@ const About = (): ReactElement => (
 
 const useLicenseVisible = (): boolean => Access.useRetrieveGranted(license.RESOURCE_ID);
 
-const CONSOLE: Settings.Section[] = [
+const CONSOLE: Page.Section[] = [
   {
     key: "appearance",
     name: "Appearance",
     icon: <Icon.DarkMode />,
     Content: Theme.Settings,
+  },
+  {
+    key: KEYBOARD_SECTION,
+    name: "Keyboard shortcuts",
+    icon: <Icon.Keyboard.Command />,
+    Content: Command.Keyboard,
   },
   {
     key: "storage",
@@ -103,7 +101,7 @@ const CONSOLE: Settings.Section[] = [
 
 // An embedded Core has one user, so its account is the Synnax account that the machine
 // signs in with.
-const ACCOUNT: Settings.Group = {
+const ACCOUNT: Page.Group = {
   key: "account",
   name: "Account",
   sections: Session.Runtime.CORE_EMBEDDED
@@ -131,7 +129,7 @@ const ACCOUNT: Settings.Group = {
       ],
 };
 
-export const GROUPS: Settings.Group[] = [
+export const GROUPS: Page.Group[] = [
   ACCOUNT,
   { key: "console", name: "Console", sections: CONSOLE },
   {
@@ -150,27 +148,6 @@ export const GROUPS: Settings.Group[] = [
               useVisible: useUsersVisible,
             },
           ]),
-      {
-        key: LABELS_SECTION,
-        name: "Labels",
-        icon: <Icon.Label />,
-        Content: Label.Settings,
-        useVisible: useLabelsVisible,
-      },
-      {
-        key: "colors",
-        name: "Colors",
-        icon: <Icon.Swatches />,
-        Content: Color.Settings,
-        useVisible: useColorsVisible,
-      },
-      {
-        key: "enumerations",
-        name: "Enumerations",
-        icon: <Icon.Enumeration />,
-        Content: Enumeration.Settings,
-        useVisible: useEnumerationsVisible,
-      },
       {
         key: "secrets",
         name: "Secrets",

@@ -27,7 +27,9 @@ import { node } from "@/node";
  * that only the Core can check.
  */
 export interface Lines {
+  builtin: ((record: Payload, value: NonNullable<Where["builtin"]>) => boolean) | null;
   virtual: ((record: Payload, value: NonNullable<Where["virtual"]>) => boolean) | null;
+  path: ((record: Payload, value: NonNullable<Where["path"]>) => boolean) | null;
   groups: ((record: Payload, value: NonNullable<Where["groups"]>) => boolean) | null;
   grouped: ((record: Payload, value: NonNullable<Where["grouped"]>) => boolean) | null;
 }
@@ -55,11 +57,17 @@ export const matches = (lines: Lines, record: Payload, where?: Where): boolean =
     return false;
   if (where.isIndex != null && !filter.matchesSet(where.isIndex, record.isIndex))
     return false;
-  if (where.internal != null && !filter.matchesSet(where.internal, record.internal))
-    return false;
+  if (where.builtin != null) {
+    if (lines.builtin == null) throw new Error("only the Core can check builtin");
+    if (!lines.builtin(record, where.builtin)) return false;
+  }
   if (where.virtual != null) {
     if (lines.virtual == null) throw new Error("only the Core can check virtual");
     if (!lines.virtual(record, where.virtual)) return false;
+  }
+  if (where.path != null) {
+    if (lines.path == null) throw new Error("only the Core can check path");
+    if (!lines.path(record, where.path)) return false;
   }
   if (where.groups != null) {
     if (lines.groups == null) throw new Error("only the Core can check groups");
@@ -82,7 +90,9 @@ export const serverComputed = (lines: Lines, where?: Where): boolean =>
     where.or?.some((w) => serverComputed(lines, w)) === true ||
     (where.not != null && serverComputed(lines, where.not)) ||
     where.name?.regex != null ||
+    (where.builtin != null && lines.builtin == null) ||
     (where.virtual != null && lines.virtual == null) ||
+    (where.path != null && lines.path == null) ||
     (where.groups != null && lines.groups == null) ||
     (where.grouped != null && lines.grouped == null));
 
@@ -97,13 +107,18 @@ const inputs = {
   dataType: filter.setInputZ(telem.dataTypeZ).exactOptional(),
   /** isIndex selects by is_index. */
   isIndex: filter.boolInputZ.exactOptional(),
-  /** internal selects by internal. */
-  internal: filter.boolInputZ.exactOptional(),
+  /** builtin matches the built-in channels, or every other channel when false. */
+  builtin: filter.boolInputZ.exactOptional(),
   /**
    * virtual matches virtual channels that are not calculated, or every other channel
    * when false.
    */
   virtual: z.boolean().exactOptional(),
+  /**
+   * path matches the channels at full paths: the names of the folders from the top,
+   * then the channel's name, joined by '.'.
+   */
+  path: filter.setInputZ(z.string()).exactOptional(),
   /** groups matches the channels in any of the given groups. */
   groups: filter.listInputZ(group.keyZ).exactOptional(),
   /** grouped matches the channels in a group, or in no group when false. */
@@ -154,8 +169,9 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "leaseholder",
         "dataType",
         "isIndex",
-        "internal",
+        "builtin",
         "virtual",
+        "path",
         "groups",
         "grouped",
       ]),
@@ -167,14 +183,16 @@ export const LIST_FIELDS: readonly string[] = [
   "leaseholder",
   "data_type",
   "is_index",
-  "internal",
   "group",
+  "description",
 ];
 
 const compareNumbers = (a: number | bigint, b: number | bigint): number =>
   a < b ? -1 : a > b ? 1 : 0;
 
-/** @returns the position of record in order, or in key order when order is absent. */
+/**
+ * @returns the position of record in order, or in storage order when order is absent.
+ */
 export const cursor = (record: Payload, order?: Order): Cursor => {
   if (order == null) return { key: record.key };
   switch (order.field) {
@@ -192,8 +210,8 @@ const compareValues = (field: OrderField, a: Cursor, b: Cursor): number => {
 };
 
 /**
- * Orders two positions as the Core walks them: by the order's field, then by key, or
- * by key alone when order is absent.
+ * Orders two positions as the Core walks them: by the order's field, then in storage
+ * order, or in storage order alone when order is absent.
  *
  * @returns a negative number if a comes before b, a positive number if after, and 0 if
  * they are the same position.

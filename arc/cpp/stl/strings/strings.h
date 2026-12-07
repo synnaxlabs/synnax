@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <string>
@@ -36,7 +37,7 @@ std::string format_float_general(T v) {
     char buf[32];
     const auto [end, ec] = std::to_chars(
         buf,
-        buf + sizeof(buf),
+        std::end(buf),
         v,
         std::chars_format::general
     );
@@ -384,23 +385,34 @@ std::string format_float_value(const std::string &spec_str, T v) {
         return apply_width(sign, "", body, f);
     }
     const int prec = f.precision >= 0 ? f.precision : 6;
+    const char *fmt = nullptr;
     switch (f.verb) {
         case 'f':
+            fmt = f.alt ? "%#.*f" : "%.*f";
+            break;
         case 'F':
+            fmt = f.alt ? "%#.*F" : "%.*F";
+            break;
         case 'e':
+            fmt = f.alt ? "%#.*e" : "%.*e";
+            break;
         case 'E':
+            fmt = f.alt ? "%#.*E" : "%.*E";
+            break;
         case 'g':
+            fmt = f.alt ? "%#.*g" : "%.*g";
+            break;
         case 'G':
+            fmt = f.alt ? "%#.*G" : "%.*G";
             break;
         default:
             return "";
     }
-    const std::string fmt = std::string(f.alt ? "%#.*" : "%.*") + f.verb;
     const auto d = static_cast<double>(v);
-    const int n = std::snprintf(nullptr, 0, fmt.c_str(), prec, d);
+    const int n = std::snprintf(nullptr, 0, fmt, prec, d);
     if (n < 0) return "";
     std::string body(static_cast<size_t>(n) + 1, '\0');
-    std::snprintf(body.data(), body.size(), fmt.c_str(), prec, d);
+    std::snprintf(body.data(), body.size(), fmt, prec, d);
     body.resize(static_cast<size_t>(n));
     std::string sign;
     if (!body.empty() && (body[0] == '-' || body[0] == '+')) {

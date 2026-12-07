@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v7 holds the version 7 format of a table, which is the current format. The
+// Core stores and exports tables in it, and its migration upgrades version 6 tables to
+// it.
 package v7
 
 import (

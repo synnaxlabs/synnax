@@ -14,7 +14,10 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -53,6 +56,63 @@ var _ = Describe("Retrieve", func() {
 				Expect(icds).To(HaveLen(1))
 				Expect(icds).To(HaveKeyWithValue(a.Key, HaveField("Name", "A")))
 			},
+		)
+	})
+
+	Describe("OrderBy", func() {
+		var (
+			orderDB  *gorp.DB
+			orderSvc *icd.Service
+			breaker  icd.ICD
+		)
+		BeforeEach(func(ctx SpecContext) {
+			orderDB = openDB()
+			orderSvc, _ = openService(ctx, orderDB, imex.NewService())
+			created := lo.Map([]string{"Valve", "amber", "Breaker"}, func(
+				name string,
+				_ int,
+			) icd.ICD {
+				return icd.ICD{Name: name}
+			})
+			Expect(orderDB.WithTx(ctx, func(tx gorp.Tx) error {
+				return orderSvc.NewWriter(tx).CreateMany(ctx, &created)
+			})).To(Succeed())
+			breaker = created[2]
+		})
+		names := func(ctx SpecContext, q icd.Retrieve) []string {
+			GinkgoHelper()
+			var res []icd.ICD
+			Expect(q.Entries(&res).Exec(ctx, orderDB)).To(Succeed())
+			return lo.Map(res, func(ic icd.ICD, _ int) string { return ic.Name })
+		}
+
+		DescribeTable(
+			"Should walk the ICDs by name, ignoring case",
+			func(ctx SpecContext, dir gorp.Direction, expected []string) {
+				q := orderSvc.NewRetrieve().OrderBy(icd.OrderByName(dir))
+				Expect(names(ctx, q)).To(Equal(expected))
+			},
+			Entry(
+				"ascending",
+				gorp.DirectionAsc,
+				[]string{"amber", "Breaker", "Valve"},
+			),
+			Entry(
+				"descending",
+				gorp.DirectionDesc,
+				[]string{"Valve", "Breaker", "amber"},
+			),
+		)
+
+		DescribeTable(
+			"Should start strictly past the name and key",
+			func(ctx SpecContext, dir gorp.Direction, expected []string) {
+				o := icd.OrderByNameAfter(dir, breaker.Name, breaker.Key)
+				q := orderSvc.NewRetrieve().OrderBy(o)
+				Expect(names(ctx, q)).To(Equal(expected))
+			},
+			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
+			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
 		)
 	})
 })

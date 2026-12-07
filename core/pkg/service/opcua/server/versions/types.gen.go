@@ -130,6 +130,30 @@ type Write = v0.Write
 // StatusDetails identifies the server and rack that a status pertains to.
 type StatusDetails = v0.StatusDetails
 
+// Unresolved is a binding whose node ID names its namespace by index, as
+// ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI when
+// it connects to the server.
+type Unresolved = v0.Unresolved
+
+// UnresolvedVariant is implemented by every Unresolved variant.
+type UnresolvedVariant = v0.UnresolvedVariant
+
+// UnresolvedType is the "kind" value that selects a variant of Unresolved.
+type UnresolvedType = v0.UnresolvedType
+
+const (
+	// ReadUnresolvedType is a read binding.
+	ReadUnresolvedType UnresolvedType = v0.ReadUnresolvedType
+	// WriteUnresolvedType is a write binding.
+	WriteUnresolvedType UnresolvedType = v0.WriteUnresolvedType
+)
+
+// ReadUnresolved is a read binding.
+type ReadUnresolved = v0.ReadUnresolved
+
+// WriteUnresolved is a write binding.
+type WriteUnresolved = v0.WriteUnresolved
+
 // Status is the connection status of a server.
 type Status = v0.Status
 

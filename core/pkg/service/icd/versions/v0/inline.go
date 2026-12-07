@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 ICD format. The v1 migration reads it, and
+// older task config formats use its inline fields.
 package v0
 
 import (
@@ -57,6 +59,9 @@ type Channel struct {
 	DataType telem.DataType
 	// Index is true when the channel is an index channel.
 	Index bool
+	// IndexKey is the key of the index channel of the channel: its own key for an
+	// index channel, or 0 for a virtual channel.
+	IndexKey channel.Key
 }
 
 // Channels returns the channels among keys, read through snap. A key with no channel is
@@ -112,7 +117,7 @@ func LiftMessage(
 		key := uuid.New()
 		field, dataType, changes := liftField(old, isIndex, ch, JSONBaseField{
 			Key:     key,
-			Name:    fieldName(names, old.Name, old.Pointer),
+			Name:    FieldName(names, old.Name, old.Pointer),
 			Scale:   1,
 			Pointer: old.Pointer,
 		})
@@ -186,11 +191,11 @@ func UniqueName(taken set.Set[string], name string) string {
 	return unique
 }
 
-// fieldName returns name, or else a name made from pointer, apart from the names in
+// FieldName returns name, or else a name made from pointer, apart from the names in
 // taken, and adds it to taken. The tokens of pointer join with "_", and the whole
 // document gives "value". A taken name gets the lowest free suffix "_n", from 2. Two
 // names clash when they are the same as channel names. taken holds channel names.
-func fieldName(taken set.Set[string], name, pointer string) string {
+func FieldName(taken set.Set[string], name, pointer string) string {
 	base := lo.CoalesceOrEmpty(name, pointerName(pointer))
 	unique := base
 	for n := 2; taken.Contains(channelName(unique)); n++ {
@@ -227,12 +232,12 @@ func channelName(name string) string {
 }
 
 // liftField returns the JSON field of base for old, the data type of a new channel for
-// it, and a description of each change. The data type of ch, when old has a channel,
-// picks the kind. Otherwise the stored data type picks it, and a numeric kind keeps it
-// as the data type of a new channel. The returned data type is empty for any other
-// field. An index field lifts to the timestamp kind, and so does a field with a time
-// format, no entries, and the default or an unknown data type. An entry that the kind
-// cannot hold is dropped, and a time format that is not valid becomes ISO 8601.
+// it, and a description of each change. The data type of ch, when old has a channel
+// with one, picks the kind. Otherwise the stored data type picks it, and a numeric kind
+// keeps it as the data type of a new channel. The returned data type is empty for any
+// other field. An index field lifts to the timestamp kind, and so does a field with a
+// time format, no entries, and the default or an unknown data type. An entry that the
+// kind cannot hold is dropped, and a time format that is not valid becomes ISO 8601.
 func liftField(
 	old InlineField,
 	index bool,
@@ -247,7 +252,7 @@ func liftField(
 	if dt == "" {
 		dt = telem.Float64T
 	}
-	if ch != nil && ch.DataType != dt {
+	if ch != nil && ch.DataType != "" && ch.DataType != dt {
 		note("data type %s became %s, the data type of its channel", dt, ch.DataType)
 		dt = ch.DataType
 	}
@@ -352,7 +357,7 @@ func liftRead(
 	case payload.KindJSON:
 		return JSONField{Variant: JSONJSONField{JSONBaseField: base}}
 	case payload.KindUUID:
-		return JSONField{Variant: UuidJSONField{JSONBaseField: base}}
+		return JSONField{Variant: UUIDJSONField{JSONBaseField: base}}
 	case payload.KindBytes:
 		return JSONField{Variant: BytesJSONField{JSONBaseField: base}}
 	case payload.KindFloat, payload.KindInteger, payload.KindUnsigned,

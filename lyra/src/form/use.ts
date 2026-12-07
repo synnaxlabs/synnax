@@ -251,6 +251,7 @@ export const use = <Z extends z.ZodType>(params: UseParams<Z>): UseReturn<Z> => 
       }
       // A status display shows only the status at its own path.
       if (n === parts.length && statusDisplaysRef.current.has(path)) return true;
+      if (opts?.exact === true) break;
     }
     if (opts?.optional === true) return false;
     throw new Error(`Field ${path} does not take focus`);

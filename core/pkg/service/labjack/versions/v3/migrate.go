@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v3 holds the version 3 format of the LabJack task configs, which is the
+// current format. It migrates version 2 configs to it and reconciles stored read
+// channels.
 package v3
 
 import (

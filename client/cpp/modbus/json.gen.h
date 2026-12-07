@@ -21,7 +21,7 @@
 #include "client/cpp/modbus/types.gen.h"
 #include "client/cpp/task/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::modbus {
@@ -167,9 +167,12 @@ inline x::json::json ScanConfig::to_json() const {
 }
 
 inline RegisterBit RegisterBit::parse(x::json::Parser parser) {
-    return RegisterBit{
+    RegisterBit result{
         .bit = parser.field<std::uint8_t>("bit", 0),
     };
+    if (!parser.field_has_err("bit") && result.bit > 15)
+        parser.field_err("bit", "must be less than or equal to 15");
+    return result;
 }
 
 inline x::json::json RegisterBit::to_json() const {
@@ -179,10 +182,15 @@ inline x::json::json RegisterBit::to_json() const {
 }
 
 inline RegisterString RegisterString::parse(x::json::Parser parser) {
-    return RegisterString{
+    RegisterString result{
         .length = parser.field<std::uint16_t>("length"),
         .bytes_swapped = parser.field<std::optional<bool>>("bytes_swapped"),
     };
+    if (!parser.field_has_err("length") && result.length < 1)
+        parser.field_err("length", "must be greater than or equal to 1");
+    if (!parser.field_has_err("length") && result.length > 250)
+        parser.field_err("length", "must be less than or equal to 250");
+    return result;
 }
 
 inline x::json::json RegisterString::to_json() const {

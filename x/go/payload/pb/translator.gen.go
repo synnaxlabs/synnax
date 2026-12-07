@@ -16,144 +16,6 @@ import (
 	"github.com/synnaxlabs/x/payload"
 )
 
-// FloatEntryToPB converts FloatEntry to FloatEntry.
-func FloatEntryToPB(r payload.FloatEntry) (*FloatEntry, error) {
-	pb := &FloatEntry{
-		Label: r.Label,
-		Value: float64(r.Value),
-	}
-	return pb, nil
-}
-
-// FloatEntryFromPB converts FloatEntry to FloatEntry.
-func FloatEntryFromPB(pb *FloatEntry) (payload.FloatEntry, error) {
-	var r payload.FloatEntry
-	if pb == nil {
-		return r, nil
-	}
-	r.Label = pb.Label
-	r.Value = payload.Float(pb.Value)
-	return r, nil
-}
-
-// FloatEntriesToPB converts a slice of FloatEntry to FloatEntry.
-func FloatEntriesToPB(rs []payload.FloatEntry) ([]*FloatEntry, error) {
-	result := make([]*FloatEntry, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = FloatEntryToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// FloatEntriesFromPB converts a slice of FloatEntry to FloatEntry.
-func FloatEntriesFromPB(pbs []*FloatEntry) ([]payload.FloatEntry, error) {
-	result := make([]payload.FloatEntry, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = FloatEntryFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// IntegerEntryToPB converts IntegerEntry to IntegerEntry.
-func IntegerEntryToPB(r payload.IntegerEntry) (*IntegerEntry, error) {
-	pb := &IntegerEntry{
-		Label: r.Label,
-		Value: int64(r.Value),
-	}
-	return pb, nil
-}
-
-// IntegerEntryFromPB converts IntegerEntry to IntegerEntry.
-func IntegerEntryFromPB(pb *IntegerEntry) (payload.IntegerEntry, error) {
-	var r payload.IntegerEntry
-	if pb == nil {
-		return r, nil
-	}
-	r.Label = pb.Label
-	r.Value = payload.Integer(pb.Value)
-	return r, nil
-}
-
-// IntegerEntriesToPB converts a slice of IntegerEntry to IntegerEntry.
-func IntegerEntriesToPB(rs []payload.IntegerEntry) ([]*IntegerEntry, error) {
-	result := make([]*IntegerEntry, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = IntegerEntryToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// IntegerEntriesFromPB converts a slice of IntegerEntry to IntegerEntry.
-func IntegerEntriesFromPB(pbs []*IntegerEntry) ([]payload.IntegerEntry, error) {
-	result := make([]payload.IntegerEntry, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = IntegerEntryFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// UnsignedEntryToPB converts UnsignedEntry to UnsignedEntry.
-func UnsignedEntryToPB(r payload.UnsignedEntry) (*UnsignedEntry, error) {
-	pb := &UnsignedEntry{
-		Label: r.Label,
-		Value: uint64(r.Value),
-	}
-	return pb, nil
-}
-
-// UnsignedEntryFromPB converts UnsignedEntry to UnsignedEntry.
-func UnsignedEntryFromPB(pb *UnsignedEntry) (payload.UnsignedEntry, error) {
-	var r payload.UnsignedEntry
-	if pb == nil {
-		return r, nil
-	}
-	r.Label = pb.Label
-	r.Value = payload.Unsigned(pb.Value)
-	return r, nil
-}
-
-// UnsignedEntriesToPB converts a slice of UnsignedEntry to UnsignedEntry.
-func UnsignedEntriesToPB(rs []payload.UnsignedEntry) ([]*UnsignedEntry, error) {
-	result := make([]*UnsignedEntry, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = UnsignedEntryToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
-// UnsignedEntriesFromPB converts a slice of UnsignedEntry to UnsignedEntry.
-func UnsignedEntriesFromPB(pbs []*UnsignedEntry) ([]payload.UnsignedEntry, error) {
-	result := make([]payload.UnsignedEntry, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = UnsignedEntryFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
-	}
-	return result, nil
-}
-
 // StringEntryToPB converts StringEntry to StringEntry.
 func StringEntryToPB(r payload.StringEntry) (*StringEntry, error) {
 	pb := &StringEntry{
@@ -200,50 +62,60 @@ func StringEntriesFromPB(pbs []*StringEntry) ([]payload.StringEntry, error) {
 	return result, nil
 }
 
-// BooleanEntryToPB converts BooleanEntry to BooleanEntry.
-func BooleanEntryToPB(r payload.BooleanEntry) (*BooleanEntry, error) {
-	pb := &BooleanEntry{
-		Label: r.Label,
-		Value: r.Value,
+// FormatToPB converts payload.Format to Format.
+func FormatToPB(v payload.Format) (Format, error) {
+	switch v {
+	case payload.FormatJSON:
+		return Format_FORMAT_JSON, nil
+	case payload.FormatText:
+		return Format_FORMAT_TEXT, nil
+	case payload.FormatBinary:
+		return Format_FORMAT_BINARY, nil
+	default:
+		return 0, errors.Newf("unrecognized payload.Format value: %v", v)
 	}
-	return pb, nil
 }
 
-// BooleanEntryFromPB converts BooleanEntry to BooleanEntry.
-func BooleanEntryFromPB(pb *BooleanEntry) (payload.BooleanEntry, error) {
-	var r payload.BooleanEntry
-	if pb == nil {
-		return r, nil
+// FormatFromPB converts Format to payload.Format.
+func FormatFromPB(v Format) (payload.Format, error) {
+	switch v {
+	case Format_FORMAT_JSON:
+		return payload.FormatJSON, nil
+	case Format_FORMAT_TEXT:
+		return payload.FormatText, nil
+	case Format_FORMAT_BINARY:
+		return payload.FormatBinary, nil
+	default:
+		return payload.Format(""), errors.Newf("unrecognized Format value: %v", v)
 	}
-	r.Label = pb.Label
-	r.Value = pb.Value
-	return r, nil
 }
 
-// BooleanEntriesToPB converts a slice of BooleanEntry to BooleanEntry.
-func BooleanEntriesToPB(rs []payload.BooleanEntry) ([]*BooleanEntry, error) {
-	result := make([]*BooleanEntry, len(rs))
-	for i := range rs {
-		var err error
-		result[i], err = BooleanEntryToPB(rs[i])
-		if err != nil {
-			return nil, err
-		}
+// JSONTypeToPB converts payload.JSONType to JSONType.
+func JSONTypeToPB(v payload.JSONType) (JSONType, error) {
+	switch v {
+	case payload.JSONTypeNumber:
+		return JSONType_JSON_TYPE_NUMBER, nil
+	case payload.JSONTypeString:
+		return JSONType_JSON_TYPE_STRING, nil
+	case payload.JSONTypeBoolean:
+		return JSONType_JSON_TYPE_BOOLEAN, nil
+	default:
+		return 0, errors.Newf("unrecognized payload.JSONType value: %v", v)
 	}
-	return result, nil
 }
 
-// BooleanEntriesFromPB converts a slice of BooleanEntry to BooleanEntry.
-func BooleanEntriesFromPB(pbs []*BooleanEntry) ([]payload.BooleanEntry, error) {
-	result := make([]payload.BooleanEntry, len(pbs))
-	for i, pb := range pbs {
-		var err error
-		result[i], err = BooleanEntryFromPB(pb)
-		if err != nil {
-			return nil, err
-		}
+// JSONTypeFromPB converts JSONType to payload.JSONType.
+func JSONTypeFromPB(v JSONType) (payload.JSONType, error) {
+	switch v {
+	case JSONType_JSON_TYPE_NUMBER:
+		return payload.JSONTypeNumber, nil
+	case JSONType_JSON_TYPE_STRING:
+		return payload.JSONTypeString, nil
+	case JSONType_JSON_TYPE_BOOLEAN:
+		return payload.JSONTypeBoolean, nil
+	default:
+		return payload.JSONType(""), errors.Newf("unrecognized JSONType value: %v", v)
 	}
-	return result, nil
 }
 
 // KindToPB converts payload.Kind to Kind.

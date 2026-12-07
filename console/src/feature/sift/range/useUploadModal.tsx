@@ -25,6 +25,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import type { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
@@ -38,7 +39,6 @@ import { Device } from "@/feature/sift/device";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
 import { Task } from "@/platform/task";
-import { Triggers } from "@/platform/triggers";
 
 const UPLOAD_TIMEOUT = TimeSpan.seconds(15);
 
@@ -63,7 +63,7 @@ export interface UploadModalParams {
 
 // Sift stores only persisted data channels. The Core sends each index on its own.
 const CHANNEL_QUERY: Channel.ListQuery = {
-  where: { virtual: false, isIndex: { eq: false }, internal: { eq: false } },
+  where: { virtual: false, isIndex: { eq: false }, builtin: { eq: false } },
 };
 
 // The query keeps calculated channels, which the Core does not store.
@@ -132,8 +132,8 @@ const UploadButton = ({ name, source, onUploaded, onRejection }: UploadButtonPro
       variant="filled"
       onClick={() => void handleClick()}
       status={pending ? "loading" : undefined}
-      trigger={Triggers.SAVE}
-      triggerIndicator
+      command={Shortcut.SUBMIT_COMMAND}
+      shortcut
     >
       Upload
     </Button.Button>

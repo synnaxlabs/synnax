@@ -109,14 +109,15 @@ type WriteTargetVariant = v3.WriteTargetVariant
 type WriteTargetType = v3.WriteTargetType
 
 const (
-	// PlainWriteTargetType publishes the JSON documents of one ICD message to one
-	// topic.
+	// PlainWriteTargetType publishes the JSON, text, or binary payloads of one ICD
+	// message to one topic.
 	PlainWriteTargetType WriteTargetType = v3.PlainWriteTargetType
 	// SparkplugWriteTargetType sends a Sparkplug B command for one tag.
 	SparkplugWriteTargetType WriteTargetType = v3.SparkplugWriteTargetType
 )
 
-// PlainWriteTarget publishes the JSON documents of one ICD message to one topic.
+// PlainWriteTarget publishes the JSON, text, or binary payloads of one ICD message to
+// one topic.
 type PlainWriteTarget = v3.PlainWriteTarget
 
 // SparkplugWriteTarget sends a Sparkplug B command for one tag.

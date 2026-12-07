@@ -20,6 +20,7 @@ Usage: wait_for_turn.py <head-sha> <slots>. Reads GH_TOKEN and GITHUB_REPOSITORY
 Exits non-zero when the group leaves the merge queue.
 """
 
+import http.client
 import json
 import os
 import sys
@@ -55,12 +56,13 @@ Request = Callable[[str, dict[str, Any] | None], Any]
 
 
 class Transient(Exception):
-    """A rate limit or server error that a later poll can retry."""
+    """A rate limit, server error, or network error that a later poll can retry."""
 
 
 class Http:
     """Sends authenticated requests to the GitHub API. Raises Transient on a rate
-    limit or server error."""
+    limit, a server error, or a connection that fails or ends before the full
+    response."""
 
     def __init__(
         self, *, token: str, urlopen: Callable[..., Any] = urllib.request.urlopen
@@ -89,8 +91,8 @@ class Http:
             if e.code >= 500:
                 raise Transient(f"server error ({e.code})") from e
             raise
-        except (urllib.error.URLError, TimeoutError) as e:
-            raise Transient(str(e)) from e
+        except (OSError, http.client.HTTPException, json.JSONDecodeError) as e:
+            raise Transient(f"network error ({e!r})") from e
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -182,7 +184,7 @@ def ready(github: GitHub, *, sha: str, slots: int) -> bool:
             f"merge group {sha} left the queue ({len(shas)} groups waiting)"
         )
     rank = shas.index(sha) + 1
-    print(f"{rank} of {len(shas)} groups waiting for checks, {slots} slots")
+    print(f"{rank} of {len(shas)} groups waiting for checks, {slots} slots", flush=True)
     if rank <= slots:
         return True
     for ahead in reversed(shas[: rank - 1]):
@@ -208,7 +210,7 @@ def wait(
             delay = POLL_SECONDS
         except Transient as e:
             delay = min(delay * 2, MAX_BACKOFF_SECONDS)
-            print(f"{e}, retrying in {delay:.0f} s")
+            print(f"{e}, retrying in {delay:.0f} s", flush=True)
         sleep(delay)
 
 

@@ -11,14 +11,14 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
 
 from synnax.access import role as role_
 from synnax.resource import ID
-from x import filter
+from x import filter, validate
 from x.filter import shorthand
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
@@ -33,7 +33,7 @@ class Order(BaseModel):
     """Is a sort of users.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -56,7 +56,7 @@ class User(BaseModel):
     key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
     root_user: bool = False
-    role: role_.Key
+    role: Annotated[role_.Key, AfterValidator(validate.non_nil_uuid)]
 
     @_override
     def __hash__(self) -> int:
@@ -120,9 +120,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         users: Are the users the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     users: list[User] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 class RetrieveRequest(BaseModel):
@@ -131,7 +134,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the users to retrieve. An absent where selects all of them.
         search_term: Keeps the users that match the term, closest match first.
-        order: Sorts the users. An absent order sorts them by key.
+        order: Sorts the users. An absent order returns them in no set order.
         after: Starts the users strictly past this position in their order.
         limit: Is the most users to return.
     """

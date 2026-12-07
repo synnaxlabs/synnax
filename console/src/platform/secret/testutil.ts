@@ -15,7 +15,7 @@ export const createSecret = async (
   client: Synnax,
   created: secret.Key[],
 ): Promise<secret.Secret> => {
-  const s = await client.secrets.set({
+  const s = await client.secrets.create({
     name: uniqueName("secret"),
     source: "stored",
     value: "hunter2",
@@ -31,7 +31,12 @@ export const createFileSecret = async (
   rack: rack.Key,
   name: string = uniqueName("file"),
 ): Promise<secret.Secret> => {
-  const s = await client.secrets.set({ name, source: "file", fileName: "token", rack });
+  const s = await client.secrets.create({
+    name,
+    source: "file",
+    filename: "token",
+    rack,
+  });
   created.push(s.key);
   return s;
 };

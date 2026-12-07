@@ -71,7 +71,8 @@
     display: none;
 }
 
-.console-shell__connection {
+.console-shell__connection,
+.console-shell__connection-trigger {
     padding: 0 3.5rem;
     flex-wrap: wrap;
     justify-content: center;
@@ -80,6 +81,16 @@
     & > .console-shell__connection-address {
         min-width: 0;
     }
+}
+
+.console-shell__connection:has(> .console-shell__connection-trigger) {
+    padding: 0;
+}
+
+.console-shell__connection-trigger {
+    align-self: stretch;
+    height: auto;
+    border-radius: inherit;
 }
 
 .console-shell__connection-status {

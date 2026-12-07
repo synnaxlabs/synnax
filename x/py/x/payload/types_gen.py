@@ -11,12 +11,9 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal, TypeAlias
 
 from pydantic import BaseModel, Field
-
-from x.payload.float import Float
-from x.payload.integer import Integer, Unsigned
 
 KIND_FLOAT: Literal["float"] = "float"
 
@@ -71,6 +68,17 @@ JSON_TYPE_BOOLEAN: Literal["boolean"] = "boolean"
 
 JSONType = Literal["number", "string", "boolean"]
 
+SCALAR_TYPE_NUMBER: Literal["number"] = "number"
+
+SCALAR_TYPE_STRING: Literal["string"] = "string"
+
+SCALAR_TYPE_BOOLEAN: Literal["boolean"] = "boolean"
+
+SCALAR_TYPE_NULL: Literal["null"] = "null"
+
+
+ScalarType = Literal["number", "string", "boolean", "null"]
+
 GENERATOR_TYPE_UUID: Literal["uuid"] = "uuid"
 
 GENERATOR_TYPE_TIMESTAMP: Literal["timestamp"] = "timestamp"
@@ -87,41 +95,7 @@ FORMAT_BINARY: Literal["binary"] = "binary"
 
 Format = Literal["json", "text", "binary"]
 
-
-class FloatEntry(BaseModel):
-    """Maps a payload label to a float channel value.
-
-    Attributes:
-        label: Is the label in the payload.
-        value: Is the channel value the label maps to.
-    """
-
-    label: str
-    value: Float
-
-
-class IntegerEntry(BaseModel):
-    """Maps a payload label to a signed integer channel value.
-
-    Attributes:
-        label: Is the label in the payload.
-        value: Is the channel value the label maps to.
-    """
-
-    label: str
-    value: Integer = Field(ge=-9223372036854775808, le=9223372036854775807)
-
-
-class UnsignedEntry(BaseModel):
-    """Maps a payload label to an unsigned integer channel value.
-
-    Attributes:
-        label: Is the label in the payload.
-        value: Is the channel value the label maps to.
-    """
-
-    label: str
-    value: Unsigned = Field(ge=0, le=18446744073709551615)
+Pointer: TypeAlias = str
 
 
 class StringEntry(BaseModel):
@@ -136,18 +110,6 @@ class StringEntry(BaseModel):
     value: str
 
 
-class BooleanEntry(BaseModel):
-    """Maps a payload label to a boolean channel value.
-
-    Attributes:
-        label: Is the label in the payload.
-        value: Is the channel value the label maps to.
-    """
-
-    label: str
-    value: bool
-
-
 class EnumEntry(BaseModel):
     """Maps a string label in a payload to a numeric channel value for enum-style
     parsing (e.g. "ON" -> 1, "OFF" -> 0).
@@ -159,3 +121,37 @@ class EnumEntry(BaseModel):
 
     label: str = ""
     value: float = 0
+
+
+class NumberScalar(BaseModel):
+    """Is a JSON number."""
+
+    type: Literal["number"] = "number"
+    value: float
+
+
+class StringScalar(BaseModel):
+    """Is a JSON string."""
+
+    type: Literal["string"] = "string"
+    value: str
+
+
+class BooleanScalar(BaseModel):
+    """Is a JSON boolean."""
+
+    type: Literal["boolean"] = "boolean"
+    value: bool
+
+
+class NullScalar(BaseModel):
+    """Is JSON null."""
+
+    type: Literal["null"] = "null"
+
+
+# Is a JSON scalar: a number, a string, a boolean, or null.
+Scalar = Annotated[
+    NumberScalar | StringScalar | BooleanScalar | NullScalar,
+    Field(discriminator="type"),
+]

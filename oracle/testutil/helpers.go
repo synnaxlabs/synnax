@@ -84,7 +84,7 @@ func MustGenerateMulti(
 	for path := range loader.Files {
 		files = append(files, path)
 	}
-	table, diag := analyzer.Analyze(files, loader)
+	table, diag := analyzer.Analyze(files, loader, nil)
 	if diag != nil {
 		gomega.Expect(diag.Ok()).To(gomega.BeTrue(), diag.String)
 	}

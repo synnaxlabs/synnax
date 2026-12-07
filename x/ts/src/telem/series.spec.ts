@@ -120,6 +120,48 @@ const SAMPLE_UUID_BYTES = new Uint8Array([
 ]);
 
 describe("Series", () => {
+  describe("clock", () => {
+    it("should default to zero", () => {
+      expect(new Series(new Float32Array([1])).clock).toEqual(0);
+    });
+
+    it("should carry the clock into a derived series", () => {
+      const s = new Series({ data: new Float32Array([1, 2, 3]), clock: 5 });
+      const derived = [
+        new Series(s),
+        s.slice(1),
+        s.sub(1, 2),
+        s.convert(DataType.FLOAT64),
+        s.reAlign(3n),
+        new Series({ data: ["a", "b"], clock: 5 }).slice(1),
+      ];
+      derived.forEach((d) => expect(d.clock).toEqual(5));
+    });
+
+    it("should carry the clock into a compacted series", () => {
+      const s = Series.alloc({ capacity: 4, dataType: DataType.FLOAT32, clock: 5 });
+      s.write(new Series({ data: new Float32Array([1, 2]) }));
+      const compacted = s.compact();
+      expect(compacted).not.toBe(s);
+      expect(compacted.clock).toEqual(5);
+    });
+
+    it("should carry the clock through its crude form", () => {
+      const s = Series.z.parse({
+        dataType: "float32",
+        data: new Uint8Array(4),
+        clock: 7,
+      });
+      expect(s.clock).toEqual(7);
+    });
+
+    it("should carry the clock of an allocated series", () => {
+      const s = Series.alloc({ capacity: 2, dataType: DataType.FLOAT32, clock: 4 });
+      s.write(new Series(new Float32Array([1, 2])));
+      expect(s.compact().clock).toEqual(4);
+    });
+  });
+
   describe("construction", () => {
     const CRUDE_SPEC: Array<[CrudeSeries, number]> = [
       [1, 1],
@@ -337,6 +379,36 @@ describe("Series", () => {
     it("should encode objects as JSON", () => {
       const a = new Series({ data: [{ a: 1, b: "apple" }], dataType: DataType.JSON });
       expect(a.dataType.toString()).toBe(DataType.JSON.toString());
+    });
+
+    it("should keep the text of a JSON string value", () => {
+      const a = new Series({ data: ["foo_bar"], dataType: DataType.JSON });
+      expect(a.at(0)).toBe("foo_bar");
+    });
+
+    it("should encode UUID strings as sixteen bytes each", () => {
+      const uuids = [
+        "123e4567-e89b-40d3-8056-426614174000",
+        "8d4f2e3a-1b2c-4d5e-8f90-a1b2c3d4e5f6",
+      ];
+      const s = new Series({ data: uuids, dataType: DataType.UUID });
+      expect(s.length).toEqual(2);
+      expect(s.byteLength.valueOf()).toEqual(32);
+      expect(Array.from(s)).toEqual(uuids);
+      const single = new Series({ data: uuids[0], dataType: DataType.UUID });
+      expect(single.at(0)).toEqual(uuids[0]);
+    });
+
+    it("should throw when a UUID series gets a string that is not a UUID", () => {
+      expect(() => new Series({ data: ["apple"], dataType: DataType.UUID })).toThrow();
+    });
+
+    it("should convert timestamps to numbers when the data type is not a bigint type", () => {
+      const s = new Series({
+        data: [new TimeStamp(5n), new TimeStamp(7n)],
+        dataType: DataType.FLOAT64,
+      });
+      expect(Array.from(s)).toEqual([5, 7]);
     });
 
     it("should convert a numeric value to a BigInt when data type is int64, timestamp, or uint64", () => {
@@ -1528,6 +1600,12 @@ describe("Series", () => {
       ]);
     });
 
+    it("should construct a JS array from a JSON series of non-object values", () => {
+      const values = [[1, 2], "foo_bar", 3, true];
+      const s = new Series({ data: values, dataType: DataType.JSON });
+      expect(Array.from(s)).toEqual(values);
+    });
+
     it("should construct a JS array from a UUID series", () => {
       const s = new Series({ data: SAMPLE_UUID_BYTES, dataType: DataType.UUID });
       const arr = Array.from(s);
@@ -2526,6 +2604,22 @@ describe("Series", () => {
   });
 
   describe("reAlign", () => {
+    it("should keep only the samples of a sub series", () => {
+      const original = new Series({ data: new Float64Array([1, 2, 3, 4]) });
+      const realigned = original.sub(2).reAlign(10n);
+      expect(Array.from(realigned)).toEqual([3, 4]);
+      expect(realigned.length).toBe(2);
+      expect(realigned.alignmentBounds).toEqual({ lower: 10n, upper: 12n });
+    });
+
+    it("should keep only the written samples of a partially written series", () => {
+      const alloc = Series.alloc({ capacity: 4, dataType: DataType.FLOAT64 });
+      alloc.write(new Series({ data: new Float64Array([1, 2]) }));
+      const realigned = alloc.reAlign(10n);
+      expect(Array.from(realigned)).toEqual([1, 2]);
+      expect(realigned.length).toBe(2);
+    });
+
     it("should create a new series with the specified alignment", () => {
       const original = new Series({
         data: new Float32Array([1, 2, 3]),
@@ -2617,10 +2711,29 @@ describe("Series", () => {
 });
 
 describe("MultiSeries", () => {
-  it("should throw when the series have different data types", () => {
-    const a = new Series(new Float32Array([1, 2, 3]));
-    const b = new Series(new Float64Array([4, 5, 6]));
-    expect(() => new MultiSeries([a, b])).toThrow("must have the same data type");
+  describe("empty", () => {
+    it("should have no data type", () => {
+      expect(new MultiSeries([]).dataType).toBeUndefined();
+    });
+
+    it("should cast to any JS type", () => {
+      const multi = new MultiSeries([]);
+      expect(multi.as("number").length).toEqual(0);
+      expect(multi.as("bigint").length).toEqual(0);
+      expect(multi.as("boolean").length).toEqual(0);
+    });
+
+    it("should throw when reading its data", () => {
+      expect(() => new MultiSeries([]).data).toThrow(
+        "an empty multi-series has no data",
+      );
+    });
+
+    it("should take the data type of the first series pushed", () => {
+      const multi = new MultiSeries([]);
+      multi.push(new Series(new Float32Array([1])));
+      expect(multi.dataType).toEqual(DataType.FLOAT32);
+    });
   });
 
   describe("alignment", () => {
@@ -3170,22 +3283,58 @@ describe("MultiSeries", () => {
       expect(multiSeries.timeRange.end.valueOf()).toBe(3n);
     });
 
-    it("should throw an error when pushing a series with a different data type", () => {
-      const series1 = new Series({ data: [1, 2, 3], dataType: DataType.FLOAT32 });
-      const series2 = new Series({ data: [4, 5, 6], dataType: DataType.INT64 });
-      const multiSeries = new MultiSeries([series1]);
-      expect(() => multiSeries.push(series2)).toThrow(
-        "cannot push a int64 series to a float32 multi-series",
+    it("should hold a series of a different data type", () => {
+      const f32 = new Series({ data: [1, 2], dataType: DataType.FLOAT32 });
+      const i64 = new Series({ data: [3n], dataType: DataType.INT64 });
+      const multiSeries = new MultiSeries([f32]);
+      multiSeries.push(new MultiSeries([i64]));
+      expect(multiSeries.series.map((s) => s.dataType)).toEqual([
+        DataType.FLOAT32,
+        DataType.INT64,
+      ]);
+      expect(multiSeries.at(0)).toEqual(1);
+      expect(multiSeries.at(2)).toEqual(3n);
+    });
+  });
+
+  describe("mixed data types", () => {
+    it("should widen the data type of the collection", () => {
+      const multiSeries = new MultiSeries([
+        new Series({ data: [1], dataType: DataType.INT16 }),
+        new Series({ data: [2], dataType: DataType.FLOAT32 }),
+        new Series({ data: [3], dataType: DataType.UINT8 }),
+      ]);
+      expect(multiSeries.dataType).toEqual(DataType.FLOAT32);
+      expect(Array.from(multiSeries.data as Float32Array)).toEqual([1, 2, 3]);
+      expect(multiSeries.data).toBeInstanceOf(Float32Array);
+    });
+
+    it("should widen int64 against float64 to float64", () => {
+      const multiSeries = new MultiSeries([
+        new Series({ data: [2n ** 53n + 1n], dataType: DataType.INT64 }),
+        new Series({ data: [0.5], dataType: DataType.FLOAT64 }),
+      ]);
+      expect(multiSeries.dataType).toEqual(DataType.FLOAT64);
+      expect(Array.from(multiSeries.data as Float64Array)).toEqual([2 ** 53, 0.5]);
+    });
+
+    it("should check the type of each series when reinterpreted", () => {
+      const multiSeries = new MultiSeries([
+        new Series({ data: [1n], dataType: DataType.INT64 }),
+        new Series({ data: [2], dataType: DataType.FLOAT64 }),
+      ]);
+      expect(() => multiSeries.as("bigint")).toThrow(
+        "cannot convert series of type float64 to bigint",
       );
     });
 
-    it("should throw an error when pushing a multi-series with a different data type", () => {
-      const series1 = new Series({ data: [1, 2, 3], dataType: DataType.FLOAT32 });
-      const series2 = new Series({ data: [4, 5, 6], dataType: DataType.INT64 });
-      const multiSeries1 = new MultiSeries([series1]);
-      const multiSeries2 = new MultiSeries([series2]);
-      expect(() => multiSeries1.push(multiSeries2)).toThrow(
-        "cannot push a int64 series to a float32 multi-series",
+    it("should throw on text against numbers", () => {
+      const multiSeries = new MultiSeries([
+        new Series({ data: ["a"], dataType: DataType.STRING }),
+        new Series({ data: [1], dataType: DataType.FLOAT32 }),
+      ]);
+      expect(() => multiSeries.dataType).toThrow(
+        "cannot widen string and float32 into one data type",
       );
     });
   });

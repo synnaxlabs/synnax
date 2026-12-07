@@ -115,8 +115,11 @@ jobs:
           ref: ${{ github.ref }}
           persist-credentials: false
 
+      # When the store restores from an older lockfile's entry, archiving it for the
+      # save takes about 9 minutes on a build bot, after a 1 minute install.
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 20
         with:
           dest: ~/setup-pnpm-${{ runner.name }}
 

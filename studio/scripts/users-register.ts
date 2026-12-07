@@ -17,7 +17,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const fixture = await fixtures.sineTelemetry();
   try {
     const { page } = session;
-    await capture.login(session);
+    await capture.logIn(session);
 
     await capture.openSettings(session, "Users");
     await session.moveTo({ x: 756, y: 700 });

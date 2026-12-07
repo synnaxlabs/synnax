@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package oidc lets clients of the Core API link users to OpenID Connect providers and
+// remove those links.
 package oidc
 
 import (
@@ -74,13 +76,13 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 // LinkRequest links a provider account to the caller.
 type LinkRequest struct {
 	// Credentials prove the provider account.
-	Credentials auth.OIDCCredentials `json:"credentials" msgpack:"credentials"`
+	Credentials auth.OIDCCredentials `json:"credentials"`
 }
 
 // LinkResponse is a new provider link.
 type LinkResponse struct {
 	// Link is the stored link.
-	Link oidc.Link `json:"link" msgpack:"link"`
+	Link oidc.Link `json:"link"`
 }
 
 // PrepareLink verifies the provider account that the credentials of req prove. It
@@ -125,7 +127,7 @@ func (s *Service) Link(
 // RetrieveRequest selects provider links to list.
 type RetrieveRequest struct {
 	// Subjects limits the result to these users' links. Empty means the caller.
-	Subjects []resource.ID `json:"subjects" msgpack:"subjects"`
+	Subjects []resource.ID `json:"subjects"`
 }
 
 // Holders implements bind.Held.
@@ -134,7 +136,7 @@ func (r RetrieveRequest) Holders() []resource.ID { return r.Subjects }
 // RetrieveResponse lists provider links.
 type RetrieveResponse struct {
 	// Links are the links that matched.
-	Links []oidc.Link `json:"links" msgpack:"links"`
+	Links []oidc.Link `json:"links"`
 }
 
 // Retrieve lists the provider links of the given users in snap, or the caller's links
@@ -172,7 +174,7 @@ func (s *Service) Retrieve(
 // UnlinkRequest names provider links to remove.
 type UnlinkRequest struct {
 	// Keys are the links to remove.
-	Keys []oidc.LinkKey `json:"keys" msgpack:"keys"`
+	Keys []oidc.LinkKey `json:"keys"`
 }
 
 // Unlink removes the given provider links and ends the sessions they opened. Unknown

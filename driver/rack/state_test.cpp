@@ -10,11 +10,14 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <random>
 #include <string>
 #include <vector>
 
 #ifndef _WIN32
 #include <pwd.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -23,8 +26,11 @@
 #include "x/cpp/defer/defer.h"
 #include "x/cpp/env/env.h"
 #include "x/cpp/testutil/testutil.h"
+#include "x/cpp/uuid/uuid.h"
 
+#include "driver/outbox/outbox.h"
 #include "driver/rack/rack.h"
+#include "driver/rack/state.h"
 
 namespace driver::rack {
 /// @brief it should keep the state of a user in the folder of that user while the
@@ -34,7 +40,8 @@ TEST(StateTest, UserStateWithoutService) {
     GTEST_SKIP() << "Linux keeps the state of every process in the folder of the "
                     "computer";
 #endif
-    const auto home = std::filesystem::temp_directory_path() / "rack-test-home";
+    const auto home = std::filesystem::temp_directory_path() /
+                      ("rack-test-home-" + std::to_string(std::random_device()()));
     std::filesystem::remove_all(home);
 #ifdef _WIN32
     const std::string var = "LOCALAPPDATA";
@@ -66,7 +73,8 @@ TEST(StateTest, RefuseUserStateUnderSudo) {
 #if defined(__linux__) || defined(_WIN32)
     GTEST_SKIP() << "only macOS keeps the state of a user in the folder of that user";
 #else
-    const auto home = std::filesystem::temp_directory_path() / "rack-test-sudo-home";
+    const auto home = std::filesystem::temp_directory_path() /
+                      ("rack-test-sudo-home-" + std::to_string(std::random_device()()));
     std::filesystem::remove_all(home);
     const char *previous = std::getenv("HOME");
     const char *sudo_user = std::getenv("SUDO_USER");
@@ -130,7 +138,8 @@ namespace fs = std::filesystem;
 /// @brief runs each spec with the default state path, and with --state-file.
 class StateModeTest : public ::testing::TestWithParam<bool> {
 protected:
-    fs::path home = fs::temp_directory_path() / "rack-state-mode-test";
+    fs::path home = fs::temp_directory_path() /
+                    ("rack-state-mode-test-" + std::to_string(std::random_device()()));
     fs::path path;
     x::args::Parser args;
     std::string previous_home;
@@ -270,12 +279,14 @@ TEST_P(StateModeTest, RefuseStateFileOfAnotherUser) {
 #endif
 }
 
-/// @brief it should refuse a readable state file given by a bare file name.
+/// @brief it should refuse a readable state file given by a bare filename.
 TEST(StateTest, RefuseReadableRelativeStateFile) {
 #ifdef _WIN32
     GTEST_SKIP() << "Windows files have no POSIX mode";
 #endif
-    const auto dir = fs::temp_directory_path() / "rack-state-relative-test";
+    const auto dir = fs::temp_directory_path() /
+                     ("rack-state-relative-test-" +
+                      std::to_string(std::random_device()()));
     fs::remove_all(dir);
     fs::create_directories(dir);
     const auto previous = fs::current_path();
@@ -294,5 +305,199 @@ TEST(StateTest, RefuseReadableRelativeStateFile) {
     );
     Config cfg;
     ASSERT_OCCURRED_AS(cfg.load_persisted_state(args), STATE_ERROR);
+}
+
+class MigrateTest : public ::testing::Test {
+protected:
+    fs::path dir = fs::temp_directory_path() /
+                   ("rack-migrate-test-" + std::to_string(std::random_device()()));
+    fs::path from = this->dir / "persisted-state.json";
+    fs::path to = this->dir / "state" / "persisted-state.json";
+
+    void SetUp() override { fs::create_directories(this->dir); }
+
+    void TearDown() override { fs::remove_all(this->dir); }
+
+    static std::string read(const fs::path &p) {
+        std::ifstream f(p);
+        return {std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>()};
+    }
+};
+
+/// @brief it should do nothing on a fresh install, where no old state file exists.
+TEST_F(MigrateTest, NothingToMove) {
+    ASSERT_NIL(state::migrate(this->from, this->to));
+    ASSERT_FALSE(fs::exists(this->to.parent_path()));
+}
+
+/// @brief it should move an old state file into a new owner-only directory, and keep
+/// its data and mode.
+TEST_F(MigrateTest, MovesOldFile) {
+    std::ofstream(this->from) << R"({"conn_params":"key"})";
+    const auto mode = fs::perms::owner_read | fs::perms::owner_write;
+    fs::permissions(this->from, mode);
+    ASSERT_NIL(state::migrate(this->from, this->to));
+    ASSERT_FALSE(fs::exists(this->from));
+    ASSERT_EQ(read(this->to), R"({"conn_params":"key"})");
+#ifndef _WIN32
+    ASSERT_EQ(fs::status(this->to).permissions() & fs::perms::all, mode);
+    ASSERT_EQ(
+        fs::status(this->to.parent_path()).permissions() & fs::perms::all,
+        fs::perms::owner_all
+    );
+#endif
+}
+
+/// @brief it should finish a move that stopped after it created the new directory.
+TEST_F(MigrateTest, FinishesInterruptedMove) {
+    std::ofstream(this->from) << "{}";
+    fs::create_directories(this->to.parent_path());
+    ASSERT_NIL(state::migrate(this->from, this->to));
+    ASSERT_FALSE(fs::exists(this->from));
+    ASSERT_EQ(read(this->to), "{}");
+}
+
+/// @brief it should keep both files when the new one already exists.
+TEST_F(MigrateTest, KeepsMigratedFile) {
+    std::ofstream(this->from) << "old";
+    fs::create_directories(this->to.parent_path());
+    std::ofstream(this->to) << "new";
+    ASSERT_NIL(state::migrate(this->from, this->to));
+    ASSERT_EQ(read(this->from), "old");
+    ASSERT_EQ(read(this->to), "new");
+}
+
+/// @brief it should do nothing when the state file was already moved.
+TEST_F(MigrateTest, AlreadyMigrated) {
+    fs::create_directories(this->to.parent_path());
+    std::ofstream(this->to) << "new";
+    ASSERT_NIL(state::migrate(this->from, this->to));
+    ASSERT_EQ(read(this->to), "new");
+}
+
+/// @brief it should keep the old file when it cannot move it, as the Linux service user
+/// cannot before root installs the Driver again.
+TEST_F(MigrateTest, KeepsOldFileWhenMoveFails) {
+#ifdef _WIN32
+    GTEST_SKIP() << "Windows directories have no POSIX mode";
+#else
+    if (geteuid() == 0) GTEST_SKIP() << "root writes in any directory";
+#endif
+    std::ofstream(this->from) << "{}";
+    fs::permissions(this->dir, fs::perms::owner_read | fs::perms::owner_exec);
+    const auto err = state::migrate(this->from, this->to);
+    fs::permissions(this->dir, fs::perms::owner_all);
+    ASSERT_OCCURRED_AS(err, STATE_ERROR);
+    ASSERT_NE(err.message().find("sudo synnax-driver install"), std::string::npos);
+    ASSERT_EQ(read(this->from), "{}");
+}
+
+/// @brief it should replace the state file in a directory of its own while the state
+/// directory above it is read-only, as the Linux service user does.
+TEST_F(MigrateTest, ServiceUserReplacesStateFile) {
+#ifdef _WIN32
+    GTEST_SKIP() << "Windows directories have no POSIX mode";
+#endif
+    auto args = x::args::Parser(
+        std::vector<std::string>{"program", "--state-file", this->to.string()}
+    );
+    synnax::Config conn;
+    conn.api_key = "syk_first";
+    ASSERT_NIL(Config::save_api_key(args, conn));
+    fs::permissions(
+        this->dir,
+        fs::perms::owner_read | fs::perms::owner_exec | fs::perms::group_read |
+            fs::perms::group_exec | fs::perms::others_exec
+    );
+    conn.api_key = "syk_second";
+    const auto err = Config::save_api_key(args, conn);
+    fs::permissions(this->dir, fs::perms::owner_all);
+    ASSERT_NIL(err);
+    ASSERT_EQ(
+        fs::status(this->to).permissions() & fs::perms::all,
+        fs::perms::owner_read | fs::perms::owner_write
+    );
+    ASSERT_NE(read(this->to).find("syk_second"), std::string::npos);
+    ASSERT_EQ(
+        std::distance(
+            fs::directory_iterator(this->to.parent_path()),
+            fs::directory_iterator()
+        ),
+        1
+    );
+}
+
+/// @brief returns a new temporary directory for an owner hook spec.
+std::filesystem::path owner_test_dir() {
+    const auto dir = std::filesystem::temp_directory_path() /
+                     ("owner_hook_" + x::uuid::create().to_string());
+    std::filesystem::create_directories(dir);
+    return dir;
+}
+
+/// @brief it should leave the owner of new files unchanged when it is not root.
+TEST(StateTest, OwnerHookDoesNothingWithoutRoot) {
+    const auto dir = owner_test_dir();
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(dir); });
+    auto hook = ASSERT_NIL_P(state::owner_hook(dir, false));
+    ASSERT_NIL(hook(dir / "missing"));
+}
+
+/// @brief it should give a new file to the owner of the directory, and fail loud for a
+/// file it cannot give away.
+TEST(StateTest, OwnerHookGivesFilesToTheOwnerOfTheDirectory) {
+#ifdef _WIN32
+    GTEST_SKIP() << "Windows has no POSIX owners";
+#else
+    const auto dir = owner_test_dir();
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(dir); });
+    auto hook = ASSERT_NIL_P(state::owner_hook(dir, true));
+    std::ofstream(dir / "file") << "x";
+    ASSERT_NIL(hook(dir / "file"));
+    struct stat st{};
+    ASSERT_EQ(stat((dir / "file").c_str(), &st), 0);
+    EXPECT_EQ(st.st_uid, geteuid());
+    ASSERT_OCCURRED_AS(hook(dir / "missing"), STATE_ERROR);
+#endif
+}
+
+/// @brief it should fail when it cannot read the owner of the directory.
+TEST(StateTest, OwnerHookFailsWithoutTheDirectory) {
+#ifdef _WIN32
+    GTEST_SKIP() << "Windows has no POSIX owners";
+#else
+    const auto dir = owner_test_dir() / "missing";
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(dir.parent_path()); });
+    ASSERT_OCCURRED_AS_P(state::owner_hook(dir, true), STATE_ERROR);
+#endif
+}
+
+/// @brief it should give each file of an outbox that root opens to the owner of the
+/// data directory.
+TEST(StateTest, RootOutboxBelongsToTheOwnerOfTheDataDirectory) {
+#ifdef _WIN32
+    GTEST_SKIP() << "Windows has no POSIX owners";
+#else
+    const passwd *nobody = getpwnam("nobody");
+    if (geteuid() != 0 || nobody == nullptr)
+        GTEST_SKIP() << "requires root and the nobody user";
+    const auto dir = owner_test_dir();
+    x::defer::defer cleanup([&] { std::filesystem::remove_all(dir); });
+    ASSERT_EQ(chown(dir.c_str(), nobody->pw_uid, nobody->pw_gid), 0);
+    auto hook = ASSERT_NIL_P(state::owner_hook(dir));
+    {
+        const auto outbox = ASSERT_NIL_P(
+            outbox::Outbox::open({.dir = dir / OUTBOX_DIR, .on_create = hook})
+        );
+    }
+    size_t files = 0;
+    for (const auto &entry: std::filesystem::recursive_directory_iterator(dir)) {
+        struct stat st{};
+        ASSERT_EQ(lstat(entry.path().c_str(), &st), 0);
+        EXPECT_EQ(st.st_uid, nobody->pw_uid) << entry.path();
+        files++;
+    }
+    EXPECT_GT(files, 1);
+#endif
 }
 }

@@ -274,8 +274,16 @@ real adapter (§6.16).
    paths. The form makes the ICD for the user.
 3. **One `default` replaces fill**: For a read it fills a missing field; for a write it
    feeds a field with no channel and no fixed value. No value is ever a silent zero.
-4. **ICD enum values are a parse map**: They spell wire values. The RFC 0112 enum record
-   is display and never changes parsing.
+4. **A field's words can name entries of a shared enumeration**: `enum_values` spell
+   wire values as a parse map. A field can instead link an RFC 0112 enumeration through
+   `states`. Each word then names an entry by key, and a read takes the word as that
+   entry's value, so the enumeration changes parsing. Removing an entry removes the
+   words that name it, and the tasks that use the ICD go stale (2026-11-30).
+
+   _(Superseded in SY-7051: number and Boolean fields have no `enum_values`, so their
+   words name entries of an enumeration through `states` alone. String fields keep
+   `enum_values`.)_
+
 5. **One topic carries many messages**: The codec parses each document once and looks up
    the match value. It refuses duplicate rules and a second message with no rule.
 6. **No live reload and no restart for the user**: #5802 and #6213 swapped codecs inside

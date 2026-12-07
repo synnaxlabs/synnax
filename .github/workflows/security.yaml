@@ -121,7 +121,8 @@ jobs:
     name: Scan and report
     needs: [authn, api, tls, files, driver, console, ci]
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
+    # Keep on 24.04 until the report key is not Curve25519 or libgcrypt fixes T8094.
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
       contents: read
@@ -139,9 +140,7 @@ jobs:
           cache: false
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: latest-known
+        uses: ./.github/actions/setup-uv
 
       - name: Install the scanners
         run: |

@@ -11,8 +11,6 @@
 
 import { z } from "zod";
 
-import { floatZ, integerZ, unsignedZ } from "@/payload/number";
-
 export const KINDS = [
   "float",
   "integer",
@@ -41,6 +39,10 @@ export const JSON_TYPES = ["number", "string", "boolean"] as const;
 export const jsonTypeZ = z.enum(JSON_TYPES);
 export type JSONType = z.infer<typeof jsonTypeZ>;
 
+export const SCALAR_TYPES = ["number", "string", "boolean", "null"] as const;
+export const scalarTypeZ = z.enum(SCALAR_TYPES);
+export type ScalarType = z.infer<typeof scalarTypeZ>;
+
 export const GENERATOR_TYPES = ["uuid", "timestamp"] as const;
 export const generatorTypeZ = z.enum(GENERATOR_TYPES);
 export type GeneratorType = z.infer<typeof generatorTypeZ>;
@@ -48,33 +50,6 @@ export type GeneratorType = z.infer<typeof generatorTypeZ>;
 export const FORMATS = ["json", "text", "binary"] as const;
 export const formatZ = z.enum(FORMATS);
 export type Format = z.infer<typeof formatZ>;
-
-/** FloatEntry maps a payload label to a float channel value. */
-export const floatEntryZ = z.object({
-  /** label is the label in the payload. */
-  label: z.string(),
-  /** value is the channel value the label maps to. */
-  value: floatZ,
-});
-export interface FloatEntry extends z.infer<typeof floatEntryZ> {}
-
-/** IntegerEntry maps a payload label to a signed integer channel value. */
-export const integerEntryZ = z.object({
-  /** label is the label in the payload. */
-  label: z.string(),
-  /** value is the channel value the label maps to. */
-  value: integerZ,
-});
-export interface IntegerEntry extends z.infer<typeof integerEntryZ> {}
-
-/** UnsignedEntry maps a payload label to an unsigned integer channel value. */
-export const unsignedEntryZ = z.object({
-  /** label is the label in the payload. */
-  label: z.string(),
-  /** value is the channel value the label maps to. */
-  value: unsignedZ,
-});
-export interface UnsignedEntry extends z.infer<typeof unsignedEntryZ> {}
 
 /** StringEntry maps a payload label to a string channel value. */
 export const stringEntryZ = z.object({
@@ -84,15 +59,6 @@ export const stringEntryZ = z.object({
   value: z.string(),
 });
 export interface StringEntry extends z.infer<typeof stringEntryZ> {}
-
-/** BooleanEntry maps a payload label to a boolean channel value. */
-export const booleanEntryZ = z.object({
-  /** label is the label in the payload. */
-  label: z.string(),
-  /** value is the channel value the label maps to. */
-  value: z.boolean(),
-});
-export interface BooleanEntry extends z.infer<typeof booleanEntryZ> {}
 
 /**
  * EnumEntry maps a string label in a payload to a numeric channel value for enum-style
@@ -105,3 +71,54 @@ export const enumEntryZ = z.object({
   value: z.number().default(0),
 });
 export interface EnumEntry extends z.infer<typeof enumEntryZ> {}
+
+export const pointerZ = z.string();
+export type Pointer = z.infer<typeof pointerZ>;
+
+/** NumberScalar is a JSON number. */
+export const numberScalarZ = z.object({
+  type: z.literal("number"),
+  /** value is the number. */
+  value: z.number(),
+});
+export interface NumberScalar extends z.infer<typeof numberScalarZ> {}
+
+/** StringScalar is a JSON string. */
+export const stringScalarZ = z.object({
+  type: z.literal("string"),
+  /** value is the string. */
+  value: z.string(),
+});
+export interface StringScalar extends z.infer<typeof stringScalarZ> {}
+
+/** BooleanScalar is a JSON boolean. */
+export const booleanScalarZ = z.object({
+  type: z.literal("boolean"),
+  /** value is the boolean. */
+  value: z.boolean(),
+});
+export interface BooleanScalar extends z.infer<typeof booleanScalarZ> {}
+
+/** NullScalar is JSON null. */
+export const nullScalarZ = z.object({
+  type: z.literal("null"),
+});
+export interface NullScalar extends z.infer<typeof nullScalarZ> {}
+
+/** Scalar is a JSON scalar: a number, a string, a boolean, or null. */
+export const scalarZ = z.discriminatedUnion("type", [
+  numberScalarZ,
+  stringScalarZ,
+  booleanScalarZ,
+  nullScalarZ,
+]);
+export type Scalar = NumberScalar | StringScalar | BooleanScalar | NullScalar;
+
+export const SCALAR_SCHEMAS: {
+  [K in ScalarType]: z.ZodType<Extract<Scalar, { type: K }>>;
+} = {
+  number: numberScalarZ,
+  string: stringScalarZ,
+  boolean: booleanScalarZ,
+  null: nullScalarZ,
+};

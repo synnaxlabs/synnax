@@ -15,7 +15,6 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	apischematic "github.com/synnaxlabs/synnax/pkg/api/schematic"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
@@ -32,6 +31,7 @@ import (
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/spatial"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/text"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -40,19 +40,6 @@ func tankConfig() schematic.NodeConfig {
 	cfg := schematic.NodeConfig{Variant: schematic.TankNodeConfig{}}
 	cfg = defaults.Fill(cfg)
 	return cfg
-}
-
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
 }
 
 // scopedAction is a short local alias for the schematic's action envelope so
@@ -277,6 +264,9 @@ var _ = Describe("Service", func() {
 												Variant: schematic.PipeEdgeConfig{
 													SegmentedEdgeConfig: schematic.SegmentedEdgeConfig{
 														StrokeWidth: 2,
+														Label: schematic.EdgeLabel{
+															Level: text.LevelSmall,
+														},
 													},
 												},
 											},
@@ -511,7 +501,7 @@ var _ = Describe("Owner access", func() {
 		sc := schematic.Schematic{Key: uuid.New(), Project: &proj.Key, Name: "Denied"}
 		Expect(create(AuthedCtx(ctx, u), apischematic.CreateRequest{
 			Schematics: []schematic.Schematic{sc},
-		})).Error().To(denied(u, access.ActionCreate, sc.ResourceID()))
+		})).Error().To(Denied(u, access.ActionCreate, sc.ResourceID()))
 		Expect(schematicSvc.NewRetrieve().
 			Where(schematic.MatchKeys(sc.Key)).
 			Entry(&schematic.Schematic{}).
@@ -536,56 +526,6 @@ var _ = Describe("Owner access", func() {
 			MatchError(ContainSubstring("schematic %s already exists", stored.Key)),
 		))
 		Expect(retrieveSchematic(ctx, stored.Key).Name).To(Equal("Stored"))
-	})
-
-	Describe("Copy", func() {
-		var (
-			u   user.User
-			src schematic.Schematic
-		)
-		BeforeEach(func(ctx SpecContext) {
-			u = newUser(ctx)
-			src = createSchematic(ctx, "Copy source")
-			grantOn(
-				ctx,
-				u.ResourceID(),
-				access.ActionCreate,
-				resource.ID{Type: resource.TypeSchematic},
-			)
-		})
-		copyAs := func(ctx SpecContext) (apischematic.CopyResponse, error) {
-			return copySchematic(AuthedCtx(ctx, u), apischematic.CopyRequest{
-				Key:  src.Key,
-				Name: "Copy",
-			})
-		}
-		It("Should refuse a copy without update on its owner", func(ctx SpecContext) {
-			grantOn(ctx, u.ResourceID(), access.ActionRetrieve, src.ResourceID())
-			Expect(copyAs(ctx)).Error().
-				To(denied(u, access.ActionUpdate, project.ResourceID(proj.Key)))
-		})
-		It(
-			"Should refuse a copy without retrieve on the source",
-			func(ctx SpecContext) {
-				grantUpdateOn(ctx, u.ResourceID(), project.ResourceID(proj.Key))
-				Expect(copyAs(ctx)).Error().
-					To(denied(u, access.ActionRetrieve, src.ResourceID()))
-			},
-		)
-		It("Should copy with update on its owner", func(ctx SpecContext) {
-			grantOn(ctx, u.ResourceID(), access.ActionRetrieve, src.ResourceID())
-			grantUpdateOn(ctx, u.ResourceID(), project.ResourceID(proj.Key))
-			res := MustSucceed(copyAs(ctx))
-			Expect(retrieveSchematic(ctx, res.Schematic.Key).Name).To(Equal("Copy"))
-		})
-	})
-})
-
-var _ = Describe("CopyRequest", func() {
-	It("Should name the schematic it copies as its source", func() {
-		key := uuid.New()
-		Expect(apischematic.CopyRequest{Key: key}.Sources()).
-			To(Equal([]resource.ID{schematic.ResourceID(key)}))
 	})
 })
 
@@ -615,7 +555,7 @@ var _ = Describe("Delete", func() {
 			refusedOn func() resource.ID,
 		) {
 			grantOn(ctx, u.ResourceID(), granted, grantedOn())
-			Expect(deleteAs(ctx)).Error().To(denied(u, refused, refusedOn()))
+			Expect(deleteAs(ctx)).Error().To(Denied(u, refused, refusedOn()))
 			Expect(retrieveSchematic(ctx, sc.Key).Key).To(Equal(sc.Key))
 		},
 		Entry(
@@ -791,7 +731,7 @@ var _ = Describe("Dispatch of a move", func() {
 			before := retrieveSchematic(ctx, target.Key)
 			acts, granted, refused := move()
 			Expect(moveAs(ctx, acts, granted...)).Error().
-				To(denied(u, access.ActionUpdate, refused))
+				To(Denied(u, access.ActionUpdate, refused))
 			Expect(retrieveSchematic(ctx, target.Key)).To(Equal(before))
 			Expect(rec.Snapshot()).To(BeEmpty())
 		},

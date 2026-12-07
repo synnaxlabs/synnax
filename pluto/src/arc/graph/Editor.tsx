@@ -13,7 +13,6 @@ import type { Component } from "@synnaxlabs/lyra/component";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
 import { box, id, xy } from "@synnaxlabs/x";
 import { type ReactElement, useRef } from "react";
 
@@ -46,7 +45,6 @@ export interface EditorProps extends Omit<
   BaseDiagram.DiagramProps,
   "nodes" | "edges" | "onNodesChange" | "onEdgesChange" | "onChange"
 > {
-  enableTriggers?: Triggers.Condition;
   extraMenuItems?: Component.RenderProp<Menu.ContextMenuMenuProps>;
 }
 
@@ -56,7 +54,6 @@ export const Editor = ({
   selected,
   editable,
   onSelectionChange,
-  enableTriggers,
   extraMenuItems,
   children,
   ...props
@@ -102,6 +99,7 @@ export const Editor = ({
     onDrop: handleDrop,
   });
 
+  const hasSelection = (selected?.length ?? 0) > 0;
   const handleClearSelection = () => onSelectionChange?.([]);
   const handleSelectAll = () =>
     onSelectionChange?.([
@@ -119,15 +117,6 @@ export const Editor = ({
     container: ref,
   });
 
-  BaseDiagram.useTriggers({
-    onSelectAll: handleSelectAll,
-    onClearSelection: handleClearSelection,
-    onUndo: undo,
-    onRedo: redo,
-    enabled: enableTriggers,
-    editable,
-  });
-
   const contextMenu = Menu.useContextMenu();
   const renderMenu: Component.RenderProp<Menu.ContextMenuMenuProps> = (menuProps) => (
     <Menu.Menu gap="small">
@@ -137,7 +126,7 @@ export const Editor = ({
             cut={cut}
             copy={copy}
             paste={paste}
-            hasSelection={(selected?.length ?? 0) > 0}
+            hasSelection={hasSelection}
           />
           <Menu.Divider />
           <Menu.UndoRedoItems
@@ -159,6 +148,8 @@ export const Editor = ({
         ref={ref}
         className={CSS.cls(className, CSS.B("arc"))}
         fitViewOptions={FIT_VIEW_OPTIONS}
+        minZoom={FIT_VIEW_OPTIONS.minZoom}
+        maxZoom={FIT_VIEW_OPTIONS.maxZoom}
         snapGrid={SNAP_GRID}
         snapToGrid
         onNodesChange={handleNodesChange}
@@ -177,6 +168,13 @@ export const Editor = ({
         {...props}
       >
         {children}
+        <BaseDiagram.Commands
+          onSelectAll={handleSelectAll}
+          onClearSelection={hasSelection ? handleClearSelection : undefined}
+          onUndo={undo}
+          onRedo={redo}
+          editable={editable}
+        />
         <Menu.ContextMenu {...contextMenu} menu={renderMenu} />
       </Diagram>
     </Scope.Provider>

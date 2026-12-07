@@ -9,3 +9,4 @@
 
 export * from "@/platform/task/controls/Bar";
 export * from "@/platform/task/controls/Controls";
+export * from "@/platform/task/controls/Setting";

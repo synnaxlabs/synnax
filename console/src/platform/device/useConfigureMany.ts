@@ -9,16 +9,23 @@
 
 import { actions, channel, device } from "@synnaxlabs/client";
 import { Flux } from "@synnaxlabs/pluto";
-import { deep, type record, verbs } from "@synnaxlabs/x";
+import { type record, verbs } from "@synnaxlabs/x";
 
 import { Analytics } from "@/platform/analytics";
-import { channelPrefix, identifierZ } from "@/platform/device/types";
+import {
+  channelPrefix,
+  configuredProperties,
+  identifierZ,
+} from "@/platform/device/types";
 
 /**
  * @returns the first idea that gives no taken channel name prefix. A taken idea takes
  * the lowest free number first, such as `iol_2`.
  */
-const firstFree = (ideas: string[], taken: ReadonlySet<string>): string | undefined => {
+export const firstFreeIdentifier = (
+  ideas: string[],
+  taken: ReadonlySet<string>,
+): string | undefined => {
   for (const idea of ideas)
     for (let n = 1; ; n++) {
       const candidate = n === 1 ? idea : `${idea}_${n}`;
@@ -32,6 +39,7 @@ export interface ConfigureManyParams {
   keys: device.Key[];
   /** The properties that each device starts with. */
   zeroProperties: record.Unknown;
+  schemas: Pick<device.DeviceSchemas, "properties">;
   /** @returns the identifiers to try for the device, the best first. */
   suggestIdentifiers: (device: device.Device) => string[];
 }
@@ -44,7 +52,7 @@ const { useUpdate } = Flux.createUpdate<UpdateParams>({
   name: "devices",
   verbs: verbs.UPDATE,
   update: async ({ client, data }) => {
-    const { keys, zeroProperties, suggestIdentifiers, capture } = data;
+    const { keys, zeroProperties, schemas, suggestIdentifiers, capture } = data;
     for (const key of keys) {
       // A fresh read sees the identifiers that other runs already saved, not their
       // pending picks.
@@ -57,7 +65,7 @@ const { useUpdate } = Flux.createUpdate<UpdateParams>({
           .map(channelPrefix)
           .filter((prefix) => prefix != null),
       );
-      const identifier = firstFree(suggestIdentifiers(prev), taken);
+      const identifier = firstFreeIdentifier(suggestIdentifiers(prev), taken);
       if (identifier == null)
         throw new Error(
           `Synnax cannot suggest a free identifier for ${prev.name}. Configure the ` +
@@ -66,11 +74,12 @@ const { useUpdate } = Flux.createUpdate<UpdateParams>({
       const next: device.Device = {
         ...prev,
         configured: true,
-        properties: {
-          ...deep.copy(zeroProperties),
-          ...prev.properties,
+        properties: configuredProperties(
+          prev.properties,
+          zeroProperties,
+          schemas,
           identifier,
-        },
+        ),
       };
       const edits = actions.diffFields(device.deviceZ(), prev, next, [
         "configured",

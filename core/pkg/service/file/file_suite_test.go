@@ -39,6 +39,7 @@ import (
 
 func TestFile(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service File Suite", SuiteConfig())
 }
 
@@ -106,7 +107,8 @@ func configure(ctx context.Context, secretsDir string) browser {
 		stored:   t,
 		instance: MustSucceed(f.ConfigureTask(ctx, t, driver.NoCommand)),
 	}
-	DeferCleanup(func() { Expect(b.instance.Stop(false)).To(Succeed()) })
+	DeferCleanup(func() { Expect(b.instance.Stop()).To(Succeed()) })
+	StartRun(b.instance.Run)
 	return b
 }
 

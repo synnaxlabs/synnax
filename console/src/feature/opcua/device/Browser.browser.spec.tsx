@@ -11,7 +11,8 @@ import { task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { scheduler } from "@synnaxlabs/x";
+import { treatment } from "@synnaxlabs/lyra/styletest";
+import { scheduler, TimeStamp } from "@synnaxlabs/x";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -28,7 +29,6 @@ import {
   getIconButton,
   getIconButtons,
   HaulProvider,
-  withControlHeld,
 } from "@/testutil";
 
 const NODE: OPCUA.Device.ScannedNode = {
@@ -72,7 +72,9 @@ describe("Browser", () => {
     let statuses: Status.NotificationSpec[] = [];
     const { container } = render(
       <>
-        <OPCUA.Device.Browser device={dev} />
+        <OPCUA.Device.Browser
+          target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+        />
         <CaptureStatuses onStatuses={(s) => (statuses = s)} />
       </>,
       { wrapper },
@@ -120,7 +122,12 @@ describe("Browser structures", () => {
       });
     const { wrapper } = await createConsoleWrapper({ client });
     const root = await browse([MOTOR]);
-    render(<OPCUA.Device.Browser device={dev} />, { wrapper });
+    render(
+      <OPCUA.Device.Browser
+        target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+      />,
+      { wrapper },
+    );
     // The command stream decodes the args, so node_id reads as nodeId here.
     const rootArgs = (await root.answered).args;
     expect(rootArgs).toMatchObject({ device: dev.key, nodeId: "", field: "" });
@@ -159,6 +166,8 @@ const TANK = variable("TankPressure");
 
 const PUMP = variable("PumpSpeed");
 
+const SOURCE_TIME = "2026-11-27T12:00:00Z";
+
 const DETAILS = {
   node: TANK,
   nodeClass: "Variable",
@@ -182,7 +191,9 @@ const renderBrowser = async () => {
   const { wrapper } = await createConsoleWrapper({ client });
   const { container } = render(
     <HaulProvider>
-      <OPCUA.Device.Browser device={dev} />
+      <OPCUA.Device.Browser
+        target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+      />
     </HaulProvider>,
     { wrapper },
   );
@@ -310,7 +321,7 @@ describe("Browser drag preview", () => {
   it("should count every selected node that the drag carries", async () => {
     await renderBrowser();
     fireEvent.click(screen.getByText("TankPressure"));
-    withControlHeld(() => fireEvent.click(screen.getByText("PumpSpeed")));
+    fireEvent.click(screen.getByText("PumpSpeed"), { ctrlKey: true });
     fireEvent.dragStart(screen.getByRole("treeitem", { name: /PumpSpeed/ }), {
       dataTransfer: new DataTransfer(),
     });
@@ -338,12 +349,20 @@ describe("Browser details", () => {
     const { client, scan } = await renderBrowser();
     const read = await answerNextCommand(client, scan, {
       type: OPCUA.Device.READ_NODE_COMMAND_TYPE,
-      data: DETAILS,
+      data: {
+        ...DETAILS,
+        node: { ...TANK, field: "Level" },
+        sourceTimestamp: SOURCE_TIME,
+      },
     });
     fireEvent.click(screen.getByText("TankPressure"));
     expect((await read.answered).args).toMatchObject({ nodeId: TANK.nodeId });
     await screen.findByText("Double");
-    expect(screen.getByText("2.5")).toBeTruthy();
+    expect(treatment(screen.getByText("2.5"))).toBe("numeric");
+    const time = new TimeStamp(SOURCE_TIME).toString("dateTime", "local");
+    expect(treatment(screen.getByText(time))).toBe("numeric");
+    expect(treatment(screen.getByText(TANK.nodeId))).toBe("prose");
+    expect(treatment(screen.getByText("Level"))).toBe("prose");
     expect(screen.getByText("Good")).toBeTruthy();
   });
 
@@ -530,7 +549,9 @@ describe("Browser limits", () => {
     let statuses: Status.NotificationSpec[] = [];
     render(
       <>
-        <OPCUA.Device.Browser device={dev} />
+        <OPCUA.Device.Browser
+          target={await OPCUA.Device.retrieveTarget(client, dev.key)}
+        />
         <CaptureStatuses onStatuses={(s) => (statuses = s)} />
       </>,
       { wrapper },

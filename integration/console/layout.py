@@ -134,7 +134,8 @@ class LayoutClient:
 
     MODAL_SELECTOR = "div.lyra-dialog__dialog.lyra--modal.lyra--visible"
     SETTINGS_NAV_SELECTOR = "nav[aria-label='Settings']"
-    SETTINGS_CREATE_SELECTOR = ".console-settings-table__create"
+    LIBRARY_NAV_SELECTOR = "nav[aria-label='Library']"
+    SETTINGS_CREATE_SELECTOR = ".console-collection-table__create"
     # Text.Editable carries the class whether or not it is editing; the attribute is
     # what marks the element that currently takes keystrokes.
     EDITABLE_SELECTOR = ".lyra-text--editable[contenteditable='true']"
@@ -169,6 +170,19 @@ class LayoutClient:
             title, exact=True
         )
         return self.page.locator(".lyra-form-section").filter(has=header)
+
+    def input_item(self, scope: Locator, label: str) -> Locator:
+        """The input item in scope with the given label."""
+        name = self.page.locator(".lyra-input-label").filter(
+            has_text=re.compile(rf"^\s*{re.escape(label)}\s*$")
+        )
+        return scope.locator(".lyra-input__item").filter(has=name)
+
+    def form_item(self, section: str, label: str) -> Locator:
+        """The input item with the given label in the form section with the given
+        title.
+        """
+        return self.input_item(self.form_section(section), label)
 
     def command_palette(self, command: str) -> None:
         """Execute a command via the command palette."""
@@ -504,17 +518,18 @@ class LayoutClient:
 
         sy.sleep(0.1)
 
-    def meta_click(self, selector: str | Locator) -> None:
-        """Click an element with platform-appropriate modifier key held.
+    def shift_click(self, selector: str | Locator) -> None:
+        """Click an element with Shift held, which adds it to a schematic selection or
+        removes it.
 
         :param selector: Either a text string to search for, or a Playwright Locator
         """
         if isinstance(selector, str):
             element = self.page.get_by_text(selector, exact=True).first
-            element.click(timeout=5000, modifiers=["ControlOrMeta"])
+            element.click(timeout=5000, modifiers=["Shift"])
         else:
             with self._bring_to_front(selector) as el:
-                el.click(timeout=5000, modifiers=["ControlOrMeta"])
+                el.click(timeout=5000, modifiers=["Shift"])
 
         sy.sleep(0.1)
 
@@ -667,8 +682,19 @@ class LayoutClient:
             nav.wait_for(state="visible", timeout=5000)
         return nav
 
+    def open_library(self) -> Locator:
+        """Open the Library tab, or show it if it is already open.
+
+        :returns: The section list of the Library.
+        """
+        nav = self.page.locator(self.LIBRARY_NAV_SELECTOR)
+        if not nav.is_visible():
+            self.command_palette("Open library")
+            nav.wait_for(state="visible", timeout=5000)
+        return nav
+
     def open_settings_create(self, button: str) -> Locator:
-        """Open the create item of the shown Settings page.
+        """Open the create item of the shown Settings or Library page.
 
         :param button: The name of the page's create button, such as "Create label".
         :returns: The create item.
@@ -835,12 +861,6 @@ class LayoutClient:
         ).first
         header.wait_for(state="visible", timeout=5000)
         return header.inner_text().strip()
-
-    # ============================================================
-    # Playwright Wrapper Methods
-    # These methods provide a consistent interface for common Playwright operations,
-    # reducing direct Playwright coupling in client code.
-    # ============================================================
 
     def wait_for_visible(self, locator: Locator) -> None:
         """Wait for a locator to become visible.

@@ -31,7 +31,7 @@ const UTC = createFormat("UTC");
  */
 export const describeSecret = (s: secret.Secret): string =>
   s.source === "file"
-    ? `Read from ${s.fileName}`
+    ? `Read from ${s.filename}`
     : `Set on ${LOCAL.format(s.updated.date())}`;
 
 export interface Validity {

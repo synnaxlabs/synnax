@@ -52,10 +52,13 @@ const RemountableViewport = (): ReactElement => {
 };
 
 // The rule mounts before the viewport, as in a line plot.
-const setup = async (viewport: ReactElement = <LinePlot.Viewport />) => {
+const setup = async (
+  viewport: ReactElement = <LinePlot.Viewport />,
+  props: Partial<Rule.RuleProps> = {},
+) => {
   const rendered = render(
     <LinePlot.Frame aetherKey="plot">
-      <Rule.Rule aetherKey="rule" position={1} color="#ff0000" />
+      <Rule.Rule aetherKey="rule" position={1} color="#ff0000" {...props} />
       {viewport}
     </LinePlot.Frame>,
     { render: true, registry: lineplot.REGISTRY },
@@ -92,12 +95,37 @@ describe("Rule", () => {
   });
 
   it("should start each drag from where the previous drag ended", async () => {
-    const { container, leaf } = await setup();
+    const { container, leaf } = await setup(undefined, { onPositionChange: () => {} });
     const handle = container.querySelector(".pluto-rule__drag-handle");
     assert(handle != null);
     await drag(handle, 20);
     await waitFor(() => expect(leaf.state.pixelPosition).toBe(30));
     await drag(handle, 5);
     await waitFor(() => expect(leaf.state.pixelPosition).toBe(35));
+  });
+
+  describe("without change handlers", () => {
+    it("should show the label, position, and units as plain text", async () => {
+      const { getByText } = await setup(undefined, { label: "Limit", units: "psi" });
+      for (const text of ["Limit", "1.00", "psi"])
+        expect(getByText(text).getAttribute("contenteditable")).toBeNull();
+    });
+
+    it("should not move when dragged", async () => {
+      const { container, leaf } = await setup();
+      const handle = container.querySelector(".pluto-rule__drag-handle");
+      assert(handle != null);
+      await drag(handle, 20);
+      expect(leaf.state.dragging).toBe(false);
+      expect(leaf.state.pixelPosition).toBe(10);
+    });
+  });
+
+  it("should show the label as editable with a change handler", async () => {
+    const { getByText } = await setup(undefined, {
+      label: "Limit",
+      onLabelChange: () => {},
+    });
+    expect(getByText("Limit").getAttribute("contenteditable")).not.toBeNull();
   });
 });

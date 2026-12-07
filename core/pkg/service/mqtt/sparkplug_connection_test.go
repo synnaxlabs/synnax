@@ -26,7 +26,6 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/validate"
 )
 
 const stateTopic = "spBv1.0/STATE/synnax"
@@ -113,7 +112,7 @@ var _ = Describe("Sparkplug B host session", func() {
 					BeNumerically(">=", before),
 					BeNumerically("<=", int64(telem.Now()/telem.MillisecondTS)),
 				))
-				Expect(configured.Stop(false)).To(Succeed())
+				Expect(configured.Stop()).To(Succeed())
 				offline := retainedState()
 				Expect(offline.Online).To(BeFalse())
 				Expect(offline.Timestamp).To(BeNumerically(">=", online.Timestamp))
@@ -131,7 +130,7 @@ var _ = Describe("Sparkplug B host session", func() {
 			))
 			Eventually(broker.subscriptions).Should(Equal(1))
 			Expect(broker.retained("spBv1.0/STATE/+")).To(BeEmpty())
-			Expect(configured.Stop(false)).To(Succeed())
+			Expect(configured.Stop()).To(Succeed())
 			Eventually(broker.clientCount).Should(BeZero())
 			Expect(broker.retained("spBv1.0/STATE/+")).To(BeEmpty())
 		})
@@ -146,16 +145,21 @@ var _ = Describe("Sparkplug B host session", func() {
 				t := newTask(ctx, rackKey, mqtt.ReadTaskType, readConfig(
 					ctx, dev, plainEntry("plant/state", field("v", data[0], "")),
 				))
-				message := "invalid broker properties: sparkplug.host_id: syn/nax " +
-					"must not hold /, +, or #"
-				Expect(factory.ConfigureTask(ctx, t, "configure")).Error().To(And(
-					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(message)),
-				))
+				const description = "Host ID syn/nax must not hold /, +, or #. Edit " +
+					"the broker settings."
+				Expect(
+					factory.ConfigureTask(ctx, t, "configure"),
+				).Error().
+					To(MatchError(
+						driver.Failure{
+							Message:     "Invalid broker settings",
+							Description: description,
+						},
+					))
 				stat := taskStatus(ctx, t)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to configure task"))
-				Expect(stat.Description).To(ContainSubstring(message))
+				Expect(stat.Description).To(Equal(description))
 			},
 		)
 
@@ -401,7 +405,7 @@ var _ = Describe("Sparkplug B host session", func() {
 				))
 				Eventually(func() int64 { return stored(ctx, a[0]).Len() }).
 					Should(BeEquivalentTo(1))
-				Expect(first.Stop(false)).To(Succeed())
+				Expect(first.Stop()).To(Succeed())
 				Expect(broker.clientCount()).To(Equal(1))
 				node.setTags("", tagValue{
 					name: "temperature", alias: 1, value: 2.0, timestamp: 1700000001000,

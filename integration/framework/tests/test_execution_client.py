@@ -367,7 +367,7 @@ class TestExecutionClient:
             execution.run(loaded)
 
     def test_bundle_dirs(self, cases_dir: Path) -> None:
-        """Should give each test its own bundle when two cases share a file name or
+        """Should give each test its own bundle when two cases share a filename or
         a name matches a deeper case path."""
         (cases_dir / "lanes_spec" / "sub").mkdir()
         source = HOLD_CASE.replace("{HELD}", "set()")

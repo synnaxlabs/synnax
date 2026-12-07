@@ -75,7 +75,7 @@ class ProjectClient(ResourceClient):
         try:
             self.layout.show_resource_toolbar("Projects")
         except PlaywrightTimeoutError:
-            # Deleting the active project drops the console to the Splash screen, and
+            # Deleting the active project drops the Console to the Splash screen, and
             # that transition can land after the check above, taking the nav with it.
             if self.on_splash():
                 return
@@ -163,15 +163,7 @@ class ProjectClient(ResourceClient):
                 has_text="New project"
             ).click(timeout=5000)
 
-        name_input = self.layout.page.locator(
-            ".lyra-modal input[placeholder='Project name']"
-        )
-        name_input.wait_for(state="visible", timeout=5000)
-        name_input.fill(name)
-        self.layout.page.get_by_role("button", name="Create", exact=True).click(
-            timeout=5000
-        )
-        name_input.wait_for(state="hidden", timeout=5000)
+        self._submit_create_modal(name)
         self.layout.show_resource_toolbar("Projects")
         self.get_item(name).wait_for(state="visible", timeout=5000)
         self.layout.close_left_toolbar()
@@ -355,11 +347,9 @@ class ProjectClient(ResourceClient):
         self._active_project = name
         return True
 
-    def _create_from_splash(self, name: str) -> None:
-        """Create ``name`` via the Splash New Project action."""
-        self.layout.page.locator(
-            ".console-project-splash button.lyra-create-list-item"
-        ).click(timeout=5000)
+    def _submit_create_modal(self, name: str) -> None:
+        """Enter name in the open create project modal, submit it, and wait for the
+        modal to close."""
         name_input = self.layout.page.locator(
             ".lyra-modal input[placeholder='Project name']"
         )
@@ -369,4 +359,11 @@ class ProjectClient(ResourceClient):
             timeout=5000
         )
         name_input.wait_for(state="hidden", timeout=5000)
+
+    def _create_from_splash(self, name: str) -> None:
+        """Create ``name`` via the Splash New Project action."""
+        self.layout.page.locator(
+            ".console-project-splash button.lyra-create-list-item"
+        ).click(timeout=5000)
+        self._submit_create_modal(name)
         self._active_project = name

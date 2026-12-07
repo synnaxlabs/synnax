@@ -197,6 +197,12 @@ seconds.
 When you send a command to a task, such as start or stop, the Console shows the answer
 unless it is a success, loading, or disabled status.
 
+While the focused window shows a task, the task's warnings, errors, and command answers
+show only in the footer of its tab. For a warning, the Console checks the tab when its 5
+seconds end. A warning or error that did not show as a notification because you were on
+the tab does not show as one when you leave the tab, unless the warning becomes an error
+while you are away.
+
 <Divider.Divider x />
 
 ## Reference
@@ -218,14 +224,14 @@ unless it is a success, loading, or disabled status.
 
 Labels group related statuses. Give a status its labels when you create it: select them
 in the Console, or set `labels` in code. A later set keeps the stored labels. To change
-the labels of a status that exists, use the label client:
+the labels of a status that exists, use the client:
 
 <Client.Tabs exclude={["console", "arc"]}>
 
   <Fragment slot="python">
 
 ```python
-client.labels.label(sy.status.resource_id("tank-pressure"), label.key)
+client.statuses.edit_labels("tank-pressure", added=[label.key])
 ```
 
   </Fragment>
@@ -233,7 +239,7 @@ client.labels.label(sy.status.resource_id("tank-pressure"), label.key)
   <Fragment slot="typescript">
 
 ```typescript
-await client.labels.label(status.resourceID("tank-pressure"), [label.key]);
+await client.statuses.editLabels("tank-pressure", { added: [label.key] });
 ```
 
   </Fragment>

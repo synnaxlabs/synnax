@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v1 holds the version 1 format of a secret, which is the current format. Its
+// migration upgrades version 0 secrets and moves each file secret to a rack.
 package v1
 
 import (
@@ -28,9 +30,12 @@ func NewMigration(rk rack.Key) gorp.Migration {
 			if err != nil {
 				return Secret{}, err
 			}
-			if file, ok := s.Variant.(FileSecret); ok {
-				file.Rack = rk
-				s.Variant = file
+			if file, ok := old.Variant.(v0.FileSecret); ok {
+				s.Variant = FileSecret{
+					Base:     file.Base,
+					Filename: file.FileName,
+					Rack:     rk,
+				}
 			}
 			return s, nil
 		},

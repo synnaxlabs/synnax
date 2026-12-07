@@ -44,7 +44,8 @@ Auth union on type {
     }
     username {
         username string      {
-            @doc value "is the user name to log in with."
+            @doc value   "is the user name to log in with."
+            @go validate pattern "[^[:space:]]" "User name must contain a character that is not a space"
         }
         password secret.Key? {
             @doc value "is the secret that holds the password. Absent for no password."
@@ -123,9 +124,9 @@ Security union on mode {
 }
 
 Connection struct {
-    endpoint                string         {
+    endpoint                string          {
         @doc value   "is the endpoint URL of the server."
-        @go validate pattern "^opc[.]tcp://([^][/:[:space:]]+|[[][0-9A-Fa-f:.]+[]])(:[0-9]{1,5})?(/[^[:space:]]*)?$" "Endpoint must be an opc.tcp:// URL with a host and an optional port and path"
+        @go validate pattern "^opc[.]tcp://([^][/:[:space:]]+|[[][0-9A-Fa-f:.]+[]])(:([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5]))?(/[^[:space:]]*)?$" "Endpoint must be an opc.tcp:// URL with a host, an optional port from 1 to 65535, and an optional path"
     }
     auth                    Auth = anonymous {
         @doc value "is how the Driver logs in."
@@ -133,14 +134,21 @@ Connection struct {
     security                Security = none {
         @doc value "is the message security of the connection."
     }
-    client_timeout          telem.TimeSpan = 5000000000 {
-        @doc value "is the timeout of each request and connection attempt."
+    client_timeout          telem.TimeSpan = 5s {
+        @doc value   "is the timeout of each request and connection attempt."
+        @go validate lt session_timeout "Client timeout must be less than the session timeout"
     }
-    secure_channel_lifetime telem.TimeSpan = 600000000000 {
+    secure_channel_lifetime telem.TimeSpan = 10m {
         @doc value "is the lifetime of the secure channel."
     }
-    session_timeout         telem.TimeSpan = 1200000000000 {
+    session_timeout         telem.TimeSpan = 20m {
         @doc value "is the timeout of the session."
+    }
+    read_node_timeout       telem.TimeSpan? {
+        @doc value """
+            is the longest time that reading the details of one node may take. Absent
+            for the Driver default of 20 seconds.
+        """
     }
 
     @doc value  "holds the settings that the Driver connects to a server with."
@@ -148,6 +156,9 @@ Connection struct {
 }
 
 Read struct {
+    key     string      {
+        @doc value "is the channel key as a string, which keys the binding in the list."
+    }
     node    string      {
         @doc value """
             is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
@@ -172,6 +183,9 @@ Read struct {
 }
 
 Write struct {
+    key     string      {
+        @doc value "is the channel key as a string, which keys the binding in the list."
+    }
     node    string      {
         @doc value """
             is the ID of the node, as nsu=<namespace URI>;<i|s|g|b>=<identifier>, or the
@@ -200,6 +214,22 @@ StatusDetails struct {
     @doc value "identifies the server and rack that a status pertains to."
 }
 
+Unresolved union on kind {
+    read extends Read {
+        @doc value "is a read binding."
+    }
+    write extends Write {
+        @doc value "is a write binding."
+    }
+
+    @doc value  """
+        is a binding whose node ID names its namespace by index, as
+        ns=<index>;<i|s|g|b>=<identifier>. The scan task names the namespace by its URI
+        when it connects to the server.
+    """
+    @go marshal
+}
+
 Status = status.Status<StatusDetails> {
     @doc value "is the connection status of a server."
 }
@@ -209,13 +239,14 @@ Server struct {
         @doc value "uniquely identifies the server."
         @key
     }
-    rack       rack.Key   {
+    rack       rack.Key     {
         @doc value "is the key of the rack whose Driver connects to the server."
     }
-    name       string     {
-        @doc value "is a human-readable name for the server."
+    name       string       {
+        @doc value   "is a human-readable name for the server."
+        @go validate pattern "[^[:space:]]" "Name must contain a character that is not a space"
     }
-    connection Connection {
+    connection Connection   {
         @doc value "holds the settings that the Driver connects with."
     }
     reads      Read[] = [] {
@@ -224,12 +255,16 @@ Server struct {
     writes     Write[] = [] {
         @doc value "bind the nodes that write tasks command to channels."
     }
-    status     Status?    {
+    unresolved Unresolved[] = [] {
+        @doc value "hold the bindings that wait for the scan task to resolve them."
+    }
+    status     Status?      {
         @doc value  "is the current connection status of the server."
         @go marshal omit
     }
 
     @doc value     "is an OPC UA server that a rack's Driver connects to."
+    @go entry      "opcua_server"
     @go marshal
     @go migrate
     @resource type "opcua_server"

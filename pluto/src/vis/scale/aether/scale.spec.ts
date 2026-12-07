@@ -51,6 +51,14 @@ const texts = (recorder: canvasTest.Recorder): string[] =>
     .filter((c) => c.op === "fillText")
     .map((c) => c.args[0] as string);
 
+// The along-axis coordinate of the tick that the label with the given text marks: the
+// tick line drawn just before it.
+const tickOf = (recorder: canvasTest.Recorder, text: string): unknown => {
+  const { calls } = recorder.upper2d;
+  const label = calls.findIndex((c) => c.op === "fillText" && c.args[0] === text);
+  return calls.slice(0, label).findLast((c) => c.op === "moveTo")?.args[1];
+};
+
 const canvasStyles = (
   recorder: canvasTest.Recorder,
   canvas: "upper2d" | "lower2d",
@@ -114,6 +122,11 @@ describe("scale/aether/Scale", () => {
     it("should draw the readout without the fill", () => {
       const { recorder } = setup({ showFill: false, showScale: false });
       expect(texts(recorder)).toContain("50.00");
+    });
+
+    it("should draw the readout with tabular digits", () => {
+      const { recorder } = setup({ showFill: false, showScale: false });
+      expect(canvasTest.fontOf(recorder, "50.00")).toContain("Inter Tabular");
     });
 
     it("should draw no readout when the caret is off", () => {
@@ -190,6 +203,13 @@ describe("scale/aether/Scale", () => {
       const ordered = setup({ bounds: { lower: 0, upper: 100 } }, 75);
       expect(fillRegions(reversed.recorder)).toEqual(fillRegions(ordered.recorder));
       expect(fillRegions(ordered.recorder).length).toBeGreaterThan(0);
+    });
+
+    it("should draw inverted ticks for a stored lower above the upper", () => {
+      const reversed = setup({ showCaret: false, bounds: { lower: 100, upper: 0 } });
+      const ordered = setup({ showCaret: false, bounds: { lower: 0, upper: 100 } });
+      expect(tickOf(reversed.recorder, "100")).toEqual(tickOf(ordered.recorder, "0"));
+      expect(tickOf(ordered.recorder, "0")).toEqual(200);
     });
   });
 

@@ -91,6 +91,16 @@ func fixed(hex string) *color.Ref {
 	return &color.Ref{Variant: color.FixedRef{Value: MustSucceed(xcolor.Parse(hex))}}
 }
 
+// createPlot creates a line plot named "test" in the suite project.
+func createPlot(ctx SpecContext) lineplot.LinePlot {
+	GinkgoHelper()
+	plot := defaults.Fill(lineplot.LinePlot{Project: &proj.Key, Name: "test"})
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.NewWriter(tx).Create(ctx, &plot)
+	})).To(Succeed())
+	return plot
+}
+
 var _ = Describe("Writer", func() {
 	Describe("Create", func() {
 		It("Should create a LinePlot", func(ctx SpecContext) {
@@ -433,13 +443,7 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should reject an action that leaves the line plot invalid",
 				func(ctx SpecContext) {
-					plot := defaults.Fill(
-						lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-					)
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &plot)
-					})).
-						To(Succeed())
+					plot := createPlot(ctx)
 					Expect(
 						dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 							lineplot.NewSetAction(
@@ -462,12 +466,7 @@ var _ = Describe("Writer", func() {
 			DescribeTable(
 				"Should reject a path action that does not set the name",
 				func(ctx SpecContext, action lineplot.Action, msg string) {
-					plot := defaults.Fill(
-						lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-					)
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &plot)
-					})).To(Succeed())
+					plot := createPlot(ctx)
 					Expect(dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 						action,
 					})).To(SatisfyAll(
@@ -542,12 +541,7 @@ var _ = Describe("Writer", func() {
 			})
 
 			It("Should apply SetTitleLevel", func(ctx SpecContext) {
-				plot := defaults.Fill(
-					lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-				)
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &plot)
-				})).To(Succeed())
+				plot := createPlot(ctx)
 				Expect(
 					dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 						lineplot.NewSetTitleLevelAction(lineplot.SetTitleLevelPayload{
@@ -567,12 +561,7 @@ var _ = Describe("Writer", func() {
 			})
 
 			It("Should apply SetTitleVisible", func(ctx SpecContext) {
-				plot := defaults.Fill(
-					lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-				)
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &plot)
-				})).To(Succeed())
+				plot := createPlot(ctx)
 				Expect(
 					dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 						lineplot.NewSetTitleVisibleAction(
@@ -594,12 +583,7 @@ var _ = Describe("Writer", func() {
 			})
 
 			It("Should apply SetLegendPosition", func(ctx SpecContext) {
-				plot := defaults.Fill(
-					lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-				)
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &plot)
-				})).To(Succeed())
+				plot := createPlot(ctx)
 				pos := spatial.StickyXY{X: 10, Y: 20}
 				pos = defaults.Fill(pos)
 				Expect(
@@ -621,12 +605,7 @@ var _ = Describe("Writer", func() {
 			})
 
 			It("Should apply SetLegendHidden", func(ctx SpecContext) {
-				plot := defaults.Fill(
-					lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-				)
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &plot)
-				})).To(Succeed())
+				plot := createPlot(ctx)
 				Expect(
 					dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 						lineplot.NewSetLegendHiddenAction(
@@ -650,12 +629,7 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should append a channel to a y-axis via AddChannel",
 				func(ctx SpecContext) {
-					plot := defaults.Fill(
-						lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-					)
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &plot)
-					})).To(Succeed())
+					plot := createPlot(ctx)
 					Expect(
 						dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 							lineplot.NewAddChannelAction(lineplot.AddChannelPayload{
@@ -681,12 +655,7 @@ var _ = Describe("Writer", func() {
 			)
 
 			It("Should treat a duplicate AddChannel as a no-op", func(ctx SpecContext) {
-				plot := defaults.Fill(
-					lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-				)
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &plot)
-				})).To(Succeed())
+				plot := createPlot(ctx)
 				Expect(
 					dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 						lineplot.NewAddChannelAction(lineplot.AddChannelPayload{
@@ -711,12 +680,7 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should reject AddChannel targeting an x-axis with validate.ErrValidation",
 				func(ctx SpecContext) {
-					plot := defaults.Fill(
-						lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-					)
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &plot)
-					})).To(Succeed())
+					plot := createPlot(ctx)
 					Expect(
 						dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 							lineplot.NewAddChannelAction(lineplot.AddChannelPayload{
@@ -729,12 +693,7 @@ var _ = Describe("Writer", func() {
 			)
 
 			It("Should drop a channel via RemoveChannel", func(ctx SpecContext) {
-				plot := defaults.Fill(
-					lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-				)
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &plot)
-				})).To(Succeed())
+				plot := createPlot(ctx)
 				Expect(
 					dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 						lineplot.NewAddChannelAction(lineplot.AddChannelPayload{
@@ -877,12 +836,7 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should reject SetChannels targeting an x-axis with validate.ErrValidation",
 				func(ctx SpecContext) {
-					plot := defaults.Fill(
-						lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-					)
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &plot)
-					})).To(Succeed())
+					plot := createPlot(ctx)
 					Expect(
 						dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 							lineplot.NewSetChannelsAction(
@@ -900,12 +854,7 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should replace the single channel bound to an x-axis via SetXChannel",
 				func(ctx SpecContext) {
-					plot := defaults.Fill(
-						lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-					)
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &plot)
-					})).To(Succeed())
+					plot := createPlot(ctx)
 					Expect(
 						dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 							lineplot.NewSetXChannelAction(
@@ -930,12 +879,7 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should reject SetXChannel targeting a y-axis with validate.ErrValidation",
 				func(ctx SpecContext) {
-					plot := defaults.Fill(
-						lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-					)
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &plot)
-					})).To(Succeed())
+					plot := createPlot(ctx)
 					Expect(
 						dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 							lineplot.NewSetXChannelAction(
@@ -950,12 +894,7 @@ var _ = Describe("Writer", func() {
 			)
 
 			It("Should append and remove ranges on an x-axis", func(ctx SpecContext) {
-				plot := defaults.Fill(
-					lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-				)
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &plot)
-				})).To(Succeed())
+				plot := createPlot(ctx)
 				r1 := uuid.New().String()
 				r2 := uuid.New().String()
 				Expect(
@@ -1118,12 +1057,7 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should reject a RemoveRange action with no payload",
 				func(ctx SpecContext) {
-					plot := defaults.Fill(
-						lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-					)
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &plot)
-					})).To(Succeed())
+					plot := createPlot(ctx)
 					Expect(
 						dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 							{Type: lineplot.ActionTypeRemoveRange},
@@ -1135,12 +1069,7 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should set axis fields via the fine-grained actions",
 				func(ctx SpecContext) {
-					plot := defaults.Fill(
-						lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-					)
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &plot)
-					})).To(Succeed())
+					plot := createPlot(ctx)
 					priorDirection := plot.Axes.Y1.LabelDirection
 					Expect(
 						dispatch(ctx, plot.Key, "d1", []lineplot.Action{
@@ -1173,12 +1102,7 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should reject a fine-grained axis action with an unknown key",
 				func(ctx SpecContext) {
-					plot := defaults.Fill(
-						lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-					)
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &plot)
-					})).To(Succeed())
+					plot := createPlot(ctx)
 					Expect(
 						dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 							lineplot.NewSetAxisLabelAction(
@@ -1195,12 +1119,7 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should set and clear line fields via the fine-grained actions",
 				func(ctx SpecContext) {
-					plot := defaults.Fill(
-						lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-					)
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &plot)
-					})).To(Succeed())
+					plot := createPlot(ctx)
 					Expect(
 						dispatch(ctx, plot.Key, "d0", []lineplot.Action{
 							lineplot.NewAddChannelAction(lineplot.AddChannelPayload{
@@ -1290,12 +1209,7 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should replace a line's full configuration via SetLine",
 				func(ctx SpecContext) {
-					plot := defaults.Fill(
-						lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-					)
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &plot)
-					})).To(Succeed())
+					plot := createPlot(ctx)
 					Expect(
 						dispatch(ctx, plot.Key, "d0", []lineplot.Action{
 							lineplot.NewAddChannelAction(lineplot.AddChannelPayload{
@@ -1352,12 +1266,7 @@ var _ = Describe("Writer", func() {
 			)
 
 			It("Should insert, update, and remove rules", func(ctx SpecContext) {
-				plot := defaults.Fill(
-					lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-				)
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &plot)
-				})).To(Succeed())
+				plot := createPlot(ctx)
 				rule := lineplot.Rule{
 					Key:       rk1,
 					Label:     "ceiling",
@@ -1410,12 +1319,7 @@ var _ = Describe("Writer", func() {
 			It(
 				"Should set rule fields via the fine-grained actions",
 				func(ctx SpecContext) {
-					plot := defaults.Fill(
-						lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-					)
-					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-						return svc.NewWriter(tx).Create(ctx, &plot)
-					})).To(Succeed())
+					plot := createPlot(ctx)
 					Expect(
 						dispatch(ctx, plot.Key, "d1", []lineplot.Action{
 							lineplot.NewSetRuleAction(
@@ -1464,12 +1368,7 @@ var _ = Describe("Writer", func() {
 
 		Describe("atomicity and broadcast", func() {
 			It("Should apply a multi-action batch atomically", func(ctx SpecContext) {
-				plot := defaults.Fill(
-					lineplot.LinePlot{Project: &proj.Key, Name: "test"},
-				)
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Create(ctx, &plot)
-				})).To(Succeed())
+				plot := createPlot(ctx)
 				r := uuid.New().String()
 				Expect(
 					dispatch(ctx, plot.Key, "d1", []lineplot.Action{

@@ -32,19 +32,14 @@ import re
 import subprocess
 import sys
 import tempfile
-import urllib.request
 from collections import defaultdict
-from collections.abc import Callable
-from contextlib import AbstractContextManager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from linear_app import linear_token
+from linear_app import OpenToken, Send, file_issue, linear_token, post
 
-LINEAR_URL = "https://api.linear.app/graphql"
-TEAM = "SY"
 # govulncheck marks a vulnerable module that no package imports as a note.
 COUNTED = {"error", "warning"}
 # Findings listed per rule, which keeps the report within a Linear description.
@@ -52,11 +47,7 @@ LISTED = 25
 # Characters in the whole report, which keeps it within a Linear description.
 LIMIT = 60_000
 SEVERITY = re.compile(r"^### (Critical|High|Medium|Low): (.+)$", re.MULTILINE)
-
-# Sends a JSON payload to a URL with headers and returns the response body.
-Send = Callable[[str, dict[str, Any], dict[str, str]], bytes]
-# Opens a Linear token for the length of a with block.
-OpenToken = Callable[[], AbstractContextManager[str]]
+NONE = re.compile(r"^No findings\.", re.MULTILINE)
 
 
 @dataclass(frozen=True)
@@ -82,7 +73,8 @@ def read_findings(sarif: dict[str, Any]) -> list[Finding]:
     for run in sarif.get("runs") or []:
         for result in run.get("results") or []:
             level = result.get("level", "warning")
-            if level not in COUNTED:
+            # A suppression is a skip comment in the source, such as checkov:skip.
+            if level not in COUNTED or result.get("suppressions"):
                 continue
             location = ""
             if result.get("locations"):
@@ -174,7 +166,7 @@ def read_agents(jobs: dict[str, Any], key: str) -> list[Scan]:
             findings = [
                 Finding(m[1], m[1].lower(), "", m[2]) for m in SEVERITY.finditer(body)
             ]
-            if not findings and not body.startswith("No findings."):
+            if not findings and not NONE.search(body):
                 log = f"The report has no finding and no `No findings.`:\n\n{body}"
                 scans.append(Scan(name, 1, [], log))
                 continue
@@ -203,55 +195,6 @@ def render(scans: list[Scan], run_url: str) -> str:
     )
 
 
-def post(url: str, payload: dict[str, Any], headers: dict[str, str]) -> bytes:
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", **headers},
-    )
-    with urllib.request.urlopen(request, timeout=30) as response:
-        body: bytes = response.read()
-    return body
-
-
-def linear(
-    send: Send, token: str, query: str, variables: dict[str, Any]
-) -> dict[str, Any]:
-    payload = {"query": query, "variables": variables}
-    headers = {"Authorization": f"Bearer {token}"}
-    body = json.loads(send(LINEAR_URL, payload, headers))
-    if body.get("errors"):
-        # The errors can quote the report, so they stay out of the log.
-        raise RuntimeError("the Linear API returned errors")
-    data: dict[str, Any] = body["data"]
-    return data
-
-
-def file_issue(send: Send, token: str, title: str, description: str) -> str:
-    """Files an issue in the SY team and returns its URL."""
-    teams = linear(
-        send,
-        token,
-        "query($key: String!) { teams(filter: {key: {eq: $key}}) { nodes { id } } }",
-        {"key": TEAM},
-    )["teams"]["nodes"]
-    created = linear(
-        send,
-        token,
-        "mutation($input: IssueCreateInput!) "
-        "{ issueCreate(input: $input) { issue { url } } }",
-        {
-            "input": {
-                "teamId": teams[0]["id"],
-                "title": title,
-                "description": description,
-            }
-        },
-    )
-    url: str = created["issueCreate"]["issue"]["url"]
-    return url
-
-
 def publish(
     send: Send,
     open_token: OpenToken,
@@ -267,7 +210,7 @@ def publish(
         title = f"Security audit {date}: {total} findings"
         try:
             with open_token() as token:
-                text += " " + file_issue(send, token, title, report)
+                text += " " + file_issue(send, token, title, report)["url"]
         except (OSError, RuntimeError):
             text += f" Failed to file the report in Linear: {env.get('RUN_URL', '')}"
             send(env["SLACK_WEBHOOK_URL"], {"text": text}, {})

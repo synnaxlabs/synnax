@@ -31,6 +31,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       - name: Check formatting
         run: |

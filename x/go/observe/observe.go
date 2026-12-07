@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package observe lets code subscribe to changes in a value. Observers notify their
+// handlers, and translators and merges combine observables.
 package observe
 
 import (

@@ -52,20 +52,27 @@ type offsetResolver = func(
 // The following requirements are placed on the variables:
 // 0 <= startPosition <= endPosition < len(db.mu.idx.pointers), and must both be valid
 // positions in the index.
+//
+// Delete returns the time ranges whose history it changed: those of the unpublished
+// commits that it reveals, then the range that it removed data from. It returns none
+// when it removes no data. It returns them also with the error of a failed index write,
+// since readers already see the delete. It reports no history change, so that the
+// caller can report them once it releases its own locks.
 func (db *DB) Delete(
 	ctx context.Context,
 	tr telem.TimeRange,
 	calculateStartOffset offsetResolver,
 	calculateEndOffset offsetResolver,
-) (err error) {
+) (changes []telem.TimeRange, err error) {
 	ctx, span := db.cfg.T.Bench(ctx, "Delete")
 	defer span.End()
 
-	if db.closed.Load() {
-		return ErrDBClosed
-	}
+	// Pin before the check, so that a Drop in between holds its free for this call.
 	db.resourceCount.Add(1)
-	defer db.resourceCount.Add(-1)
+	defer db.unpin()
+	if db.closed.Load() {
+		return nil, ErrDBClosed
+	}
 
 	// Ensure that there cannot be deletion operations on the index between index lookup
 	// as that would invalidate the offsets. However, we cannot lock the index as a
@@ -83,14 +90,14 @@ func (db *DB) Delete(
 		tr.Start,
 		calculateStartOffset,
 	); err != nil || !found {
-		return err
+		return nil, err
 	}
 	if end, tr.End, found, err = db.findDeleteEnd(
 		ctx,
 		tr.End,
 		calculateEndOffset,
 	); err != nil || !found {
-		return err
+		return nil, err
 	}
 
 	db.idx.mu.Lock()
@@ -99,7 +106,7 @@ func (db *DB) Delete(
 	db.idx.unprotectedRelocate(&start, &end)
 	ok, err := validateDelete(&start, &end, db.idx)
 	if err != nil || !ok {
-		return span.Error(err)
+		return nil, span.Error(err)
 	}
 
 	// A garbage collection may have moved these domains within their file since the
@@ -108,16 +115,15 @@ func (db *DB) Delete(
 	start.ptr.offset = db.idx.mu.pointers[start.position].offset
 	end.ptr.offset = db.idx.mu.pointers[end.position].offset
 
-	db.idx.unprotectedSplice(start, end, tr)
+	changes = db.idx.unprotectedSplice(start, end, tr)
 
 	write := db.idx.indexPersist.prepare(start.position)
-	db.idx.notifyHistoryChange(ctx, tr)
 	// We choose to keep the mutex locked while persisting to index.
 	err = write.run()
 	if errors.Is(err, errUncovered) {
 		err = db.idx.indexPersist.prepare(0).run()
 	}
-	return span.Error(err)
+	return append(changes, tr), span.Error(err)
 }
 
 // deleteBound is one end of a deletion: the position of its domain in the index, the
@@ -211,15 +217,22 @@ func (idx *index) unprotectedRelocate(start, end *deleteBound) {
 }
 
 // unprotectedSplice replaces the domains from start to end with the parts of them that
-// lie outside tr. The caller must hold idx.mu.
-func (idx *index) unprotectedSplice(start, end deleteBound, tr telem.TimeRange) {
+// lie outside tr, and returns the changes of the unpublished commits that it reveals.
+// The caller must hold idx.mu.
+func (idx *index) unprotectedSplice(
+	start, end deleteBound,
+	tr telem.TimeRange,
+) (revealed []telem.TimeRange) {
 	newPointers := make([]pointer, 0)
 	// Calculate size of removed pointers.
 	var removedSize int64
 	for i := start.position; i <= end.position; i++ {
 		removedSize += int64(idx.mu.pointers[i].size)
 		// Readers see what the delete leaves at once, also of an unpublished commit.
-		idx.report(idx.unprotectedReveal(idx.mu.pointers[i].Start))
+		change := idx.unprotectedReveal(idx.mu.pointers[i].Start)
+		if change.ctx != nil {
+			revealed = append(revealed, change.tr)
+		}
 	}
 
 	// Remove old pointers.
@@ -235,6 +248,7 @@ func (idx *index) unprotectedSplice(start, end deleteBound, tr telem.TimeRange) 
 			fileKey: start.ptr.fileKey,
 			offset:  start.ptr.offset,
 			size:    uint32(start.offset), // size from start.Start to tr.Start
+			id:      start.ptr.id,
 		})
 	}
 
@@ -245,6 +259,7 @@ func (idx *index) unprotectedSplice(start, end deleteBound, tr telem.TimeRange) 
 			fileKey: end.ptr.fileKey,
 			offset:  end.ptr.offset + end.ptr.size - uint32(end.offset),
 			size:    uint32(end.offset), // size from tr.End to end.End
+			id:      end.ptr.id,
 		})
 	}
 
@@ -261,6 +276,8 @@ func (idx *index) unprotectedSplice(start, end deleteBound, tr telem.TimeRange) 
 			append(newPointers, idx.mu.pointers[start.position:]...)...,
 		)
 	}
+	idx.checkApart(start.position, start.position+len(newPointers)-1)
+	return revealed
 }
 
 // GarbageCollect rewrites files that have accumulated enough tombstones to warrant
@@ -269,11 +286,12 @@ func (db *DB) GarbageCollect(ctx context.Context) error {
 	_, span := db.cfg.T.Bench(ctx, "garbage_collect")
 	defer span.End()
 
+	// Pin before the check, so that a Drop in between holds its free for this call.
+	db.resourceCount.Add(1)
+	defer db.unpin()
 	if db.closed.Load() {
 		return ErrDBClosed
 	}
-	db.resourceCount.Add(1)
-	defer db.resourceCount.Add(-1)
 
 	if err := db.fc.gcWriters(); err != nil {
 		return span.Error(err)
@@ -308,6 +326,10 @@ func (db *DB) GarbageCollect(ctx context.Context) error {
 	var collected bool
 	for fileKey := 1; fileKey <= int(db.fc.counter.Value()); fileKey++ {
 		s, err := db.cfg.FS.Stat(fileKeyToName(uint16(fileKey)))
+		// A crash or a failed open after the counter moves leaves a key with no file.
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return span.Error(err)
 		}
@@ -483,6 +505,7 @@ func (db *DB) swapCollectedFile(
 	if err := db.cfg.FS.Rename(copyName, name); err != nil {
 		return errors.Combine(err, db.cfg.FS.Rename(name+"_temp", name))
 	}
+	db.idx.mu.rewrites[key]++
 	for i, ptr := range db.idx.mu.pointers {
 		if ptr.fileKey != key {
 			continue

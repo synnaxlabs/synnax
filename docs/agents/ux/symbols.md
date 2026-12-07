@@ -1,0 +1,253 @@
+# Symbols
+
+## Symbol motion
+
+- The symbol editor groups the motion kinds. "Follow a value" holds Fill, Rotation, and
+  Position. "Loop" holds Spin and Flow. Blink has its own control.
+- The editor shows the `level` motion as Fill. The stored name stays `level`.
+- Until number states arrive, the picker offers only None, Spin, and Flow. Keep the
+  groups ready for the other kinds.
+
+## Symbol editor
+
+- The left panel has two tabs that split its width, each an icon and a name: Drawing
+  (`Icon.Shape.Path`) holds Parts and Handles, and Data (`Icon.Variable`) holds States
+  and Commands. The state strip and the zoom controls sit over the canvas, and the
+  inspector is at the right.
+- Each pane header is one line: the name, then its actions.
+- A click on a shape selects it as its part holds it, and the inspector shows that part.
+  Shift, Cmd, or Ctrl adds or removes a shape. A double click selects the shape itself.
+  A Shift+drag or a middle-button drag pans. A right click opens the menu of the
+  selection's actions, and Cmd+G makes a part of the selected shapes.
+- A click never edits the drawing. Every shape gets its id when the drawing loads or
+  imports.
+- The parts tree takes several parts and shapes at once. A drag moves them into a part,
+  and Cmd+C copies their names.
+- A selection that no one part holds, such as shapes of two parts, shows only its
+  actions in the inspector.
+- The strip picks All states or one value of a state. The Look section keeps the title
+  "Look". With a value picked, a badge at the end of the title line shows the value's
+  color dot and name.
+- Never put a value name in a sentence, such as "Look while Base". Value names are
+  labels, and most do not read as words.
+- A value shows its enumeration color as a dot before its name, in the strip, the badge,
+  and the "Changes in" buttons. A value with no color shows no dot.
+
+## Schematic editing
+
+- The canvas menu shows the items for its target: one symbol, several symbols, a group,
+  one line, several lines, or the empty canvas. A selection of symbols and lines gets
+  the menu of several symbols, and Align and Arrange move only its symbols. Paste shows
+  on every target but a locked one. Undo and Redo show grayed when there is nothing to
+  undo or redo. Other items hide when they do not apply.
+- A right click outside the selection selects the item and its group. A right click in
+  the selection keeps it, and one on the empty canvas clears it. The target stays the
+  same while the menu is open.
+- The Console builds the menu from the parts in `Schematic.Menu` and its own parts:
+  Align and Arrange, Open line plot, and the mode items. Each part shows only for its
+  targets and in its mode. A new item is a new part, never a slot.
+- One symbol that reads a numeric channel has Open line plot first, in edit and view
+  mode. The plot shows the numeric channels that the symbol reads, not the channels it
+  sends commands to.
+- Align › shows for two or more items when one can move and a second can move or is
+  locked. It has Left, Center, and Right, then Top, Middle, and Bottom, then Space
+  evenly across and Space evenly down for three or more items that can move.
+- Arrange › has Straighten lines, then Rotate right and Rotate left. Rotate turns the
+  selection around its center when two or more items can move. Otherwise it turns each
+  item in place.
+- Arrange › then has Flip horizontal and Flip vertical for a symbol that can flip, and
+  after a divider Bring to front, Bring forward, Send backward, and Send to back. A line
+  shows only the order items. A locked symbol and the members of a locked group do not
+  flip or move in the order.
+- Order: a symbol at level 0 or above draws over the lines and the group boxes, and one
+  at -2 or below draws under them. Group boxes stay at -1. Front and back go to the top
+  of the stack or under the lines. Forward and backward pass only the next symbol,
+  group, or the lines that the selection overlaps. A group moves as one unit.
+- A line rank sets which line bridges over the other where two lines cross. A new symbol
+  lands over the lines, on top of the symbols of its kind. An order change writes only
+  the items that move, and renumbers a neighbor only when no level is free between them.
+- A flip draws the symbol mirrored, and its text stays readable. One symbol flips in
+  place, and its lines move to the connection points that trade places. Two or more
+  symbols also trade places across the center of the selection, and each group box stays
+  around its members. A flip is one undo step.
+- Order and flip keys: ] to the front, [ to the back, ⌥] forward, ⌥[ backward, ⇧H flip
+  horizontal, ⇧V flip vertical. They act only while the canvas has the focus.
+- Select connected and Select same kind (⌥⌘A) are on the symbol and line menus, never on
+  a group or the canvas. The first click of Select connected adds the line through its
+  junctions, and the next click adds the system: each pipe and symbol joined to it.
+  Select same kind adds each symbol that draws the same symbol and each pipe of the same
+  variant. Neither adds a group box.
+- The editing keys act only in edit mode. R, ⇧R, the ⌥ keys, ⌘D, ⌥⌘A, ⌥⌘C, ⌥⌘V, and the
+  menu keys act only while the canvas has the focus, so R opens the Ranges toolbar
+  everywhere else. ⌘A, Esc, ⌘G, ⇧⌘G, ⌘Z, ⇧⌘Z, and ⌘' act anywhere in the focused tab.
+- Keys: R and ⇧R rotate. ⌥A, ⌥H, and ⌥D align left, center, and right. ⌥W, ⌥V, and ⌥S
+  align top, middle, and bottom. ⌥⇧H and ⌥⇧V space evenly. ⇧⌘G ungroups. ⇧F10 and the
+  Menu key open the menu at the selection, or at the center of the canvas when nothing
+  is selected. They also open the menu in view mode.
+- Shift-click adds an item to the selection or removes it. Cmd-click does not.
+- A symbol clicked in the Symbols tab lands at the view center on the grid, selected,
+  and the tab stays open. The next one lands right of it by its width plus 24 px, center
+  aligned, while it has not moved. At the edge of the view, the next one starts a new
+  row 24 px below, under the first of the row, and lands at the view center when that
+  row leaves the view too. The add and the landing are one undo step. The canvas takes
+  the focus, so ⌘D, R, and the arrow keys act on the new symbol at once.
+- ⌘D and Duplicate, after Paste in the menu of symbols, copy the selection right of
+  itself by its width plus 24 px, with each line between two copies, and select the
+  copy. A ⌘D on that copy repeats the person's move of it. ⌥-drag leaves a copy at the
+  start, joined to the lines from outside the drag, and the dragged symbols move free.
+  The copy and the move are one undo step.
+- A drag is one undo step, also when it stops for a time. This includes a drag of the
+  selection box, a symbol resize, a drag of a line segment, and a drag on the handle of
+  a number field or a color picker in Properties. When a drag or a drop puts a symbol on
+  a line and the line runs through it, one undo takes back both.
+- A dropped channel picks its symbol by data type, with no prompt: a number makes a
+  value and text makes a text display. Built-in channels drop the same way. A
+  `<base>_cmd` and `<base>_state` pair of one numeric type dragged together makes one
+  valve for uint8, else a setpoint, labeled `<base>`. Index and UUID channels make none.
+  Symbols stack in a column from the pointer, are selected, and undo in one step. A drop
+  on a symbol fills its state or command slot, by the `_cmd` name, and never changes its
+  type. A misfit falls through to the canvas. A drop gives the canvas the focus.
+- Change symbol keeps the channels in the state and command slots, across shapes:
+  `channel` and `stateChannel` map to the first state's source key, and `commandChannel`
+  to its command.
+- Snap is on by default, on a 6 px grid, and ⌘' turns it on or off for the schematic.
+  Hold ⌘ during a drag to invert snapping for that drag. The modes are Box (the top left
+  corner), Handles, and Partner, the default. A side handle snaps on y and a top or
+  bottom handle on x. The box corner sets an axis with no handle. A handle with a line
+  comes first, then the handle nearest the grab point.
+- In Partner mode, a handle within one grid step of the line through the handle at the
+  other end of its line snaps to that line, off the grid if necessary. A dashed guide
+  shows the match during the drag.
+- With snap on, an arrow key moves the selection to the next grid line and ⇧ with an
+  arrow key moves it 1 px. With snap off, an arrow key moves 1 px and ⇧ with an arrow
+  key moves one grid step.
+- Zoom goes from 25% to 400%. ⌘= and ⌘- step through the browser zoom stops, with or
+  without ⇧ as in a browser. A press during a step goes on from that step. ⇧1 fits, ⇧2
+  zooms to the selection, and ⇧0 goes to 100%. These keys act in edit and view mode,
+  only while the canvas has the focus. A fit stops at 100% on every path, and zoom to
+  selection stops at 200%, or fits when nothing is selected. Canvas text draws at its
+  scale on the screen. Handles keep their size up to 100% and grow with the square root
+  of the zoom above it. Grid dots shrink with the zoom below 100%. Above it, the snap
+  grid dots grow with the square root of the zoom, and the plain grid dots keep their
+  size.
+- The canvas controls hold a `[⤢|100%]` pack. The level sits over a hidden "000%", so
+  the pack keeps its width. Its menu has Zoom in, Zoom out, Zoom to fit, Zoom to
+  selection, and Zoom to 100%, and stays open after a pick. In edit mode, the snap mode
+  button sits left of the magnet. It shows the icon of the current mode and hides while
+  snap is off. A control stays shown while its menu is open.
+- The canvas menu of the empty canvas has Zoom to fit, and Zoom to 100% in edit mode.
+- A drag on a line slides the part under the pointer and selects the line on release. A
+  click only selects. ⌥-drag on a line draws a branch, as ⌥-drag on a symbol pulls a
+  copy.
+- The press zone of a line is 18 screen px wide, the size of the tee grip, so near a
+  junction the grip takes the press.
+- A junction shows only its tee grip: a ring on hover, a filled dot when selected. A
+  drag on the tee moves the junction, and every arm stays square. Hover on a tee tints
+  the lines that follow it, in the hover blue of a line.
+- A selected line's end grip sits 16 px back from a tee, so the tee grip shows beside
+  it. A drag on the end grip pulls the end off the tee.
+- A pulled end starts from the corners the line shows. A pulled end let go on empty
+  canvas goes back. A new line let go there places a corner, and the pen goes on.
+- A connection point holds one line. A line dropped on a connection point in use joins
+  that point's line through a new tee 24 px out, one major grid step.
+- An old schematic's shared connection points become tees 24 px out when an editor first
+  turns on edit mode, in one change that undo does not take back. A viewer never
+  converts.
+- A line being drawn never moves other lines and never decides where a tee sits.
+- While a person draws or pulls a line, every tee shows as a ring, a filled dot marks
+  where a tee forms, and a tee that goes away on release hides.
+- The properties of several items show in tabs: Arrange, Style, Label, Telemetry, and
+  Control, in that order. A tab shows when an item in the selection has a field in it.
+  The form of one symbol puts its label in a Label tab after Style. The picked tab stays
+  for the schematic, in the forms of one item and of several items. When the selection
+  has no field in the picked tab, the first tab shows.
+- A field edits each selected item that has it. A section that edits only some of the
+  items says "N of M" in small gray text. A field whose values differ shows Mixed, a
+  select with different values marks no option, and a switch shows the first item.
+- One Color field sets the main color of each item: a symbol's color, else its stroke,
+  else its fill, else its text. One pick is one undo step. Stroke, Fill, and Text show
+  only for items where they are a second color, such as the fill of a box. Items of
+  different kinds that are all on Auto show Auto.
+- Align keeps one symbol still: the symbol that the menu opened on, or the symbol under
+  the pointer for the ⌥ keys, else a locked top-level item in the selection. Align never
+  moves what a lock holds. Spacing and Straighten lines skip it.
+- Space evenly keeps the first and last symbols still. It lands the first handle of each
+  other symbol on the 6 px grid, so the gaps differ by at most one grid step.
+- Properties › Arrange › Spacing shows for two or more symbols that can move. Its Space
+  evenly buttons are off below three. Each button has a gap field that shows the shared
+  gap when the gaps differ by at most one grid step, negative where symbols overlap, and
+  Mixed otherwise. The gaps include labels and skip empty label slots. A typed gap is
+  exact and stacks from the anchor.
+- A drag on a gap field moves at 1/8 of the default speed. It starts from the shown gap,
+  or the average gap when Mixed. Each gap eases to that value over the first three grid
+  steps, then all gaps move together in grid steps, or in pixels while ⌥ is held.
+- Arrange › Straighten lines shows when the selection holds a line or a line leaves it.
+  It moves a selected symbol to its partner, else the end with fewer lines. A locked
+  symbol never moves. It has no key.
+- Copy properties (⌥⌘C) copies the properties of one item. Paste properties › All (⌥⌘V)
+  pastes them all, and Style, Label, Telemetry, or Control pastes the fields of that
+  tab. The submenu lists only the tabs that change an item in the selection. A paste
+  skips group boxes and each field a target does not have, and a lock does not stop it.
+  Color follows the main color rule. Channels, label text, position, and keys are never
+  copied. A paste is one undo step.
+- The copied properties have their own store, so ⌘C and ⌘V keep the copied items. Copy
+  and paste properties show and act only in edit mode, and the keys act only while the
+  canvas has the focus.
+- The canvas names its item Copy properties, an exception to the Copy as JSON rule in
+  "Menus and selects": it copies styles for a paste, not a record.
+- A click on a symbol in a group selects the outermost group, its members, and the lines
+  it holds. A group holds a line when both ends are in it. Members and held lines show
+  no ring, fill, grips, or ends of their own; the group box draws the ring. A press on a
+  junction takes only the junction.
+- A double-click goes into a group and selects the member, and a dashed outline marks
+  the group. A drag then moves that member alone, and the box refits on all four sides.
+  Esc selects the group again. Out of a group, a drag on a member moves its outermost
+  selected group, or its whole group when none is selected.
+- With several items selected, no item shows its edit controls. A click in the selection
+  keeps only the item under the pointer, Shift-click takes it out, and a click on the
+  empty canvas clears the selection.
+- In edit mode a locked symbol or group acts as the canvas: a click or drag passes
+  through it, so a box selection can start on it. Box selection, ⌘A, Select connected,
+  and Select same kind skip it. Its ports stay live, and a selected locked group keeps
+  its lock chip. A lock has no effect in view mode.
+- A right click selects a locked item. Its menu has Copy, Copy properties, Unlock, and
+  the symbol items, with no Cut, Paste, Delete, Group, Arrange, or Select items. In a
+  mixed selection, Delete, Cut, Ungroup, Align, Space evenly, and Rotate skip the locked
+  items.
+- Lock and Unlock are on the symbol and group menus. ⇧⌘L locks the selection, or unlocks
+  it when all of it is locked, anywhere in the focused tab. The empty canvas menu has
+  Unlock all while an item is locked.
+- A locked symbol, and each member of a locked group, stays editable in Properties.
+  Paste makes unlocked copies.
+- The layers panel shows in edit mode only, as an island at the top left of the canvas,
+  built like a toolbar: the layers icon and the title in a `Toolbar.Header`, and a
+  search action that swaps the title for a field. Its button keeps one place open or
+  closed. Closed, only the button shows, as a 24 px outlined square.
+- The panel opens and folds into its button as a clip, with the motion of menus (0.1 s).
+  Reduced motion skips the fold. Its right edge resizes it from 180 to 480 px, 240 by
+  default. The width and the open state are per schematic, in the session.
+- The tree lists the symbols top of the stack first, and each group where its topmost
+  member draws. A group lists its members, then a Lines item with the lines it holds.
+  The top-level Lines item sits where the lines draw and holds the lines that join two
+  groups or no group. A line with an end that no symbol holds shows its kind's name.
+- A symbol shows a thumbnail at a 1.25 px stroke, gray, with no text. A line shows a
+  glyph of its kind, and hover names the kind. A group shows the group icon.
+- A click on a group or a Lines item selects all it holds and opens or closes it. The
+  caret only opens or closes. A Lines item shows as selected when each of its lines is.
+  Shift-click adds the range between two items, and Cmd-click adds or takes out one
+  item, each with all it holds. Only a selection made on the canvas opens the groups
+  that hold it.
+- A double-click opens the Properties tab. Rename is only on the menu. A group's name
+  goes to its box, and a symbol's name to its label.
+- Hover outlines the item on the canvas. A lock button shows on hover, and stays shown
+  while the item is locked.
+- A right-click opens the canvas menu at the pointer, with the panel items on top:
+  Rename, Zoom to selection, and Collapse all on a group or Lines item while one is
+  open. Empty panel space acts as the empty canvas: a click clears the selection, and a
+  right-click clears it and puts Expand all and Collapse all on top, each only when it
+  changes something.
+- A drag reorders symbols and groups. A drop on the top or bottom half of an item goes
+  over or under it, and on the middle half of a group goes inside it on top. The moved
+  items are selected, and no group opens.
+- Search filters by name and opens the items that hold a match. Esc or the close button
+  ends it.

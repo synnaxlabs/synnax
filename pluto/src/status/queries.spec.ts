@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, status } from "@synnaxlabs/client";
+import { NotFoundError, type status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
@@ -51,7 +51,7 @@ describe("Status queries", () => {
           time: TimeStamp.now(),
         },
       ]);
-      await client.labels.label(status.resourceID(labeled.key), [lbl.key]);
+      await client.statuses.editLabels(labeled.key, { added: [lbl.key] });
       const { result } = renderHook(
         () =>
           Flux.useList((c) => c.statuses, {
@@ -549,7 +549,7 @@ describe("Status queries", () => {
         message: "Testing labels",
         time: TimeStamp.now(),
       });
-      await client.labels.label(status.resourceID(key), [label1.key]);
+      await client.statuses.editLabels(key, { added: [label1.key] });
       const { result } = await renderHookSuspended(
         () => Status.useForm({ query: { key } }),
         { wrapper },
@@ -594,13 +594,13 @@ describe("Status queries", () => {
       await waitFor(() => expect(result.current.variant).toEqual("success"));
       expect(result.current.form.value().labels).toEqual([]);
       await act(async () => {
-        await client.labels.label(status.resourceID(key), [label1.key]);
+        await client.statuses.editLabels(key, { added: [label1.key] });
       });
       await waitFor(() =>
         expect(result.current.form.value().labels).toContain(label1.key),
       );
       await act(async () => {
-        await client.labels.label(status.resourceID(key), [label2.key]);
+        await client.statuses.editLabels(key, { added: [label2.key] });
       });
       await waitFor(() => {
         const labels = result.current.form.value().labels;
@@ -608,7 +608,7 @@ describe("Status queries", () => {
         expect(labels).toContain(label2.key);
       });
       await act(async () => {
-        await client.labels.remove(status.resourceID(key), [label1.key]);
+        await client.statuses.editLabels(key, { removed: [label1.key] });
       });
       await waitFor(() => {
         const labels = result.current.form.value().labels;
@@ -652,7 +652,8 @@ describe("Status queries", () => {
     });
   });
   describe("useMultiple", () => {
-    it("should retrieve multiple statuses by keys", async () => {
+    /** Sets two statuses and renders useMultiple over them once both load. */
+    const renderTwo = async () => {
       const status1 = await client.statuses.set({
         name: "Retrieve Multiple 1",
         key: `retrieve-multiple-${id.create()}`,
@@ -675,30 +676,13 @@ describe("Status queries", () => {
       expect(result.current).toHaveLength(2);
       expect(result.current?.map((s) => s.key)).toContain(status1.key);
       expect(result.current?.map((s) => s.key)).toContain(status2.key);
+      return { status1, status2, result };
+    };
+    it("should retrieve multiple statuses by keys", async () => {
+      await renderTwo();
     });
     it("should update when a status changes", async () => {
-      const status1 = await client.statuses.set({
-        name: "Retrieve Multiple 1",
-        key: `retrieve-multiple-${id.create()}`,
-        variant: "info",
-        message: "First status",
-        time: TimeStamp.now(),
-      });
-      const status2 = await client.statuses.set({
-        name: "Retrieve Multiple 2",
-        key: `retrieve-multiple-${id.create()}`,
-        variant: "success",
-        message: "Second status",
-        time: TimeStamp.now(),
-      });
-      const { result } = await renderHookSuspended(
-        () => Status.useMultiple({ keys: [status1.key, status2.key] }),
-        { wrapper },
-      );
-      await waitFor(() => expect(result.current).not.toBeNull());
-      expect(result.current).toHaveLength(2);
-      expect(result.current?.map((s) => s.key)).toContain(status1.key);
-      expect(result.current?.map((s) => s.key)).toContain(status2.key);
+      const { status1, result } = await renderTwo();
       await act(async () => {
         await client.statuses.set({
           name: "Retrieve Multiple 1 Updated",

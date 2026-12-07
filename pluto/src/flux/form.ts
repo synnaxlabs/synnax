@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { query, type Synnax as Client } from "@synnaxlabs/client";
+import { PathError, query, type Synnax as Client } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import {
   useDebouncedCallback,
@@ -16,10 +16,12 @@ import {
 } from "@synnaxlabs/lyra/hooks";
 import { Status } from "@synnaxlabs/lyra/status";
 import {
+  caseconv,
   type CrudeTimeSpan,
   deep,
   type destructor,
   state,
+  strings,
   TimeSpan,
 } from "@synnaxlabs/x";
 import {
@@ -82,6 +84,13 @@ export interface CreateFormParams<
    */
   getCached?: (params: Suspend.RetrieveParams<Query>) => z.infer<Schema> | undefined;
   update: (params: FormUpdateParams<Schema>) => Promise<void>;
+  /** Names the record in the status of a failed save, such as by its name field. */
+  statusName?: (values: z.infer<Schema>) => string;
+  /**
+   * Reports whether a save of the values creates their record, so a failed save says
+   * "create". Defaults to whether the form holds no stored record.
+   */
+  isNew?: (values: z.infer<Schema>) => boolean;
   mountListeners?: (
     params: FormMountListenersParams<Query, Schema>,
   ) => destructor.Destructor | destructor.Destructor[];
@@ -224,6 +233,8 @@ interface Saved<V> {
 interface QueuedSave {
   promise: Promise<boolean>;
   signal?: AbortSignal;
+  /** Set once a caller asks for the save, so a failed validation shows its error. */
+  request: { explicit: boolean };
 }
 
 interface PersistParams<
@@ -232,16 +243,51 @@ interface PersistParams<
 >
   extends
     Pick<UseFormParams<Query, Schema>, "beforeValidate" | "beforeSave" | "afterSave">,
-    Pick<CreateFormParams<Query, Schema>, "name" | "update"> {
+    Pick<
+      CreateFormParams<Query, Schema>,
+      "name" | "schema" | "update" | "statusName" | "isNew"
+    > {
   params: FormBeforeSaveParams<Query, Schema>;
   stored: RefObject<z.infer<Schema> | undefined>;
   setResult: Dispatch<SetStateAction<Result<undefined>>>;
   addStatus: Status.Adder;
   signal?: AbortSignal;
+  explicit: boolean;
+  /** Returns false once the form shows another record than the one the save writes. */
+  current: () => boolean;
 }
 
 /**
- * Validates and writes the form, reporting progress through `setResult`.
+ * Puts a Core refusal of one value on the field that shows it, as a sentence about the
+ * field such as "Local address must be an IP address", and focuses that field.
+ * @param written - the values that the refused save sent.
+ * @returns false when the error names no value that a part of the form shows at its
+ * own path, or when the value changed after the save sent it.
+ */
+const markRefusedField = <Schema extends z.ZodType<query.Data>>(
+  error: unknown,
+  schema: Schema,
+  form: Form.UseReturn<Schema>,
+  written: z.infer<Schema>,
+): boolean => {
+  if (!PathError.matchExact(error)) return false;
+  const { path: camel } = caseconv.snakeToCamelPath(error.path, { schema });
+  const path = deep.resolvePath(camel.join(deep.SEPARATOR), written);
+  if (!deep.equal(deep.get(form.value(), path), deep.get(written, path))) return false;
+  const target = toTarget(path);
+  const field = strings.toSentence(deep.element(path, -1));
+  const message = `${field} ${error.error.message}`;
+  form.setStatus(target, { key: path, variant: "error", message });
+  if (form.focus(target, { optional: true, exact: true })) return true;
+  form.clearStatus(target);
+  return false;
+};
+
+/**
+ * Validates and writes the form, reporting progress through `setResult`. When
+ * `explicit` and the form is invalid, the part that shows the first error takes focus,
+ * or a toast shows the error. When `explicit` and the Core refuses a value that a field
+ * shows, the error goes on that field and nowhere else.
  * @returns what the update wrote and read, or undefined when it wrote nothing.
  */
 const persist = async <
@@ -249,19 +295,28 @@ const persist = async <
   Schema extends z.ZodType<query.Data>,
 >({
   name,
+  schema,
   params,
   stored,
   update,
+  statusName,
+  isNew,
   beforeValidate,
   beforeSave,
   afterSave,
   setResult,
   addStatus,
   signal,
+  explicit,
+  current,
 }: PersistParams<Query, Schema>): Promise<Saved<z.infer<Schema>> | undefined> => {
+  let written: z.infer<Schema> | undefined;
   try {
     if (beforeValidate?.(params) === false) return undefined;
-    if (!(await params.validateAsync())) return undefined;
+    if (!(await params.validateAsync())) {
+      if (explicit) Form.focusFirstError(params);
+      return undefined;
+    }
     setResult(loadingResult(`updating ${name}`, undefined));
     if ((await beforeSave?.(params)) === false) {
       setResult(successResult(`updated ${name}`, undefined));
@@ -280,7 +335,7 @@ const persist = async <
           variant: nextStatus.variant,
         } as Result<undefined>;
       });
-    const written = params.value();
+    written = params.value();
     const read = stored.current;
     await update({ ...params, setStatus, stored: read });
     setResult(successResult(`updated ${name}`, undefined));
@@ -288,19 +343,64 @@ const persist = async <
     return { written, read };
   } catch (error) {
     if (signal?.aborted === true) return undefined;
-    const res = errorResult(`update ${name}`, error);
+    if (
+      explicit &&
+      written !== undefined &&
+      current() &&
+      markRefusedField(error, schema, params, written)
+    ) {
+      setResult(successResult(`updated ${name}`, undefined));
+      return undefined;
+    }
+    const created = isNew?.(params.value()) ?? stored.current == null;
+    const verb = created ? "create" : "update";
+    const res = errorResult(
+      {
+        message: `Failed to ${verb} ${name}`,
+        name: statusName?.(params.value()) ?? "",
+      },
+      error,
+    );
     addStatus(res.status);
     setResult(res);
     return undefined;
   }
 };
 
-const readCached = <Query extends query.Params, Data>(
-  getCached: ((params: Suspend.RetrieveParams<Query>) => Data | undefined) | undefined,
-  params: Suspend.RetrieveParams<Query>,
-): Promise<Data> | undefined => {
-  const cached = getCached?.(params);
-  return cached === undefined ? undefined : Suspend.fulfilled(cached);
+interface Committed<Data> {
+  /** The answer the form committed for its client and query, if it committed one. */
+  answer: { data: Data } | null;
+  /** Keeps the answer of the render that commits. Call it in a layout effect. */
+  commit: (data: Data | undefined) => void;
+}
+
+/**
+ * Keeps the answer a form committed for its client and query.
+ * @returns a new object on each render, read from the last commit.
+ */
+const useCommitted = <Query, Data>(
+  client: Client | null,
+  q: Query | null,
+): Committed<Data> => {
+  // Render must read what the last commit wrote, which only a ref holds.
+  "use no memo";
+  const held = useRef<{
+    client: Client | null;
+    query: Query | null;
+    data: Data;
+  } | null>(null);
+  /* eslint-disable synnax/react-compiler */
+  const last = held.current;
+  return {
+    answer:
+      last != null && last.client === client && last.query === q
+        ? { data: last.data }
+        : null,
+    commit: (data) => {
+      held.current = data === undefined ? null : { client, query: q, data };
+    },
+  };
+  /* eslint-enable synnax/react-compiler */
 };
 
 export const createForm = <
@@ -313,6 +413,8 @@ export const createForm = <
   getCached,
   mountListeners,
   update,
+  statusName,
+  isNew,
   initialValues: baseInitialValues,
   normalizeQuery,
 }: CreateFormParams<Query, Schema>): UseForm<Query, Schema> => {
@@ -346,26 +448,41 @@ export const createForm = <
     const addStatus = Status.useAdder();
     const memoQuery = Suspend.useMemoQuery(query, normalizeQuery);
 
-    // One read per query. One call keeps the read and its promise in one memo block.
-    const cached =
-      memoQuery == null || client == null
-        ? undefined
-        : readCached(getCached, { client, query: memoQuery });
+    const committed = useCommitted<Query, z.infer<Schema>>(client, memoQuery);
+    const pending = Suspend.usePendingFetch<Query>(memoQuery);
+    let retrieved: z.infer<Schema> | undefined;
+    if (memoQuery != null && client != null) {
+      const params = { client, query: memoQuery };
+      // Once the form commits an answer, its state is built and its listeners carry
+      // later changes, so it reads the cache again only for another client or query.
+      const kept = committed.answer;
+      if (retrieve == null) retrieved = kept != null ? kept.data : getCached?.(params);
+      else {
+        const local = Suspend.localFor(locals, client);
+        const fetchParams = { name, retrieve, getCached, local };
+        // A change can land after a fetch ends and before React replays the form, so
+        // the data comes from the state after each `use`, never from the fetch.
+        let index = 0;
+        while (true) {
+          const cached = kept != null ? kept.data : getCached?.(params);
+          const settled = Suspend.settledFor(params, local);
+          const answered = cached !== undefined || settled != null;
+          use(Suspend.signalFor(params, fetchParams, pending, index, answered));
+          if (cached !== undefined) {
+            retrieved = cached;
+            break;
+          }
+          if (settled != null) {
+            if ("error" in settled) throw settled.error;
+            retrieved = settled.data;
+            break;
+          }
+          index++;
+        }
+      }
+    }
 
-    const pending = Suspend.usePendingFetch<Query, z.infer<Schema>>(memoQuery);
-    // A replay resumes through the promise the suspended attempt holds. Reading the
-    // answer from anywhere else would skip the `use` call React needs to find the
-    // end of the recorded hook list, corrupting every hook below.
-    let retrieved: z.infer<Schema> | undefined =
-      pending.promise == null && cached != null ? use(cached) : undefined;
-    if (retrieved == null && memoQuery != null && client != null && retrieve != null)
-      retrieved = use(
-        Suspend.promiseFor(
-          { client, query: memoQuery },
-          { name, retrieve, getCached, local: Suspend.localFor(locals, client) },
-          pending,
-        ),
-      );
+    useLayoutEffect(() => committed.commit(retrieved));
 
     const abandonedRef = useRef(false);
     const [initialAbort] = useState(() => new AbortController());
@@ -431,7 +548,10 @@ export const createForm = <
       form.reset(valuesRef.current);
     }, [memoQuery, form]);
 
-    const runSave = async (opts: query.FetchOptions = {}): Promise<boolean> => {
+    const runSave = async (
+      opts: query.FetchOptions,
+      explicit: boolean,
+    ): Promise<boolean> => {
       const signal = opts.signal ?? abortRef.current.signal;
       if (client == null) {
         setResult(nullClientResult<undefined>(`update ${name}`));
@@ -443,6 +563,7 @@ export const createForm = <
       unsaved.current = new Set();
       const persisted = await persist({
         name,
+        schema,
         params: {
           client,
           query: memoQuery,
@@ -452,12 +573,16 @@ export const createForm = <
         },
         stored,
         update,
+        statusName,
+        isNew,
         beforeValidate,
         beforeSave,
         afterSave,
         setResult,
         addStatus,
         signal,
+        explicit,
+        current: () => readQuery.current === issuedFor,
       });
       const saved = persisted != null;
       // The form re-pointed at another record while this save ran.
@@ -481,27 +606,38 @@ export const createForm = <
     // queueing a duplicate. Only callers under one signal join, so an abort still
     // reaches every save it was issued for.
     const queuedSave = useRef<QueuedSave>(null);
-    const saveAsync = async (opts: query.FetchOptions = {}): Promise<boolean> => {
+    const queueSave = async (
+      opts: query.FetchOptions,
+      explicit: boolean,
+    ): Promise<boolean> => {
       const signal = opts.signal ?? abortRef.current.signal;
       const queued = queuedSave.current;
-      if (queued != null && queued.signal === signal) return await queued.promise;
+      if (queued != null && queued.signal === signal) {
+        if (explicit) queued.request.explicit = true;
+        return await queued.promise;
+      }
       const issuedFor = memoQuery;
-      const save = (pendingSave.current ?? Promise.resolve()).then(async () => {
-        if (queuedSave.current?.promise === save) queuedSave.current = null;
+      const request = { explicit };
+      const promise = (pendingSave.current ?? Promise.resolve()).then(async () => {
+        if (queuedSave.current?.promise === promise) queuedSave.current = null;
         // A queued save reads the live form, which now holds another record.
-        return readQuery.current === issuedFor ? await runSave(opts) : false;
+        return readQuery.current === issuedFor
+          ? await runSave(opts, request.explicit)
+          : false;
       });
-      queuedSave.current = { promise: save, signal };
-      pendingSave.current = save.catch(() => {});
-      return await save;
+      queuedSave.current = { promise, signal, request };
+      pendingSave.current = promise.catch(() => {});
+      return await promise;
     };
+    const saveAsync = async (opts: query.FetchOptions = {}): Promise<boolean> =>
+      await queueSave(opts, true);
     const save = (opts?: query.FetchOptions) => void saveAsync(opts);
 
-    const saveRef = useSyncedRef(save);
+    const autoSaveRef = useSyncedRef(() => void queueSave({}, false));
     // An explicit save that ran before the timer fired already sent every edit.
     const debouncedSave = useDebouncedCallback(
       () => {
-        if (unsaved.current.size > 0) saveRef.current();
+        if (unsaved.current.size > 0) autoSaveRef.current();
       },
       autoSaveDebounce,
       [],

@@ -9,7 +9,7 @@
 
 import { NotFoundError, schematic } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { deep, TimeSpan } from "@synnaxlabs/x";
+import { deep, TimeSpan, uuid } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -17,11 +17,8 @@ import { Node } from "@/schematic/node";
 import { GroupBox } from "@/schematic/node/groupBox";
 import { createSynnaxWrapper, renderForm } from "@/testutil";
 
-const createSymbol = (variant: string): schematic.symbol.Symbol =>
-  schematic.symbol.symbolZ.parse({
-    name: "Pump",
-    data: { drawing: { type: "svg", markup: "<svg></svg>" }, variant },
-  });
+const createSetpoint = (input: object = {}): Node.Config =>
+  schematic.nodeConfigZ.parse({ variant: "setpoint", ...input });
 
 describe("Schematic.Node.resolveSpec", () => {
   it("should return the registered spec for a variant", () => {
@@ -33,13 +30,18 @@ describe("Schematic.Node.resolveSpec", () => {
   });
 });
 
-describe("Schematic.Node.REGISTRY", () => {
-  // The node cutover adds the drawing of normally_open_solenoid_valve.
+describe("Schematic.Node.BUILT_INS", () => {
   it("should draw every symbol that the Core ships", async () => {
     const builtins = await createTestClient().schematics.symbols.retrieveBuiltins();
     expect(
-      builtins.map((b) => b.name).filter((name) => !(name in Node.REGISTRY)),
-    ).toEqual(["normally_open_solenoid_valve"]);
+      builtins.map((b) => b.name).filter((name) => !Node.BUILT_INS.has(name)),
+    ).toEqual([]);
+  });
+});
+
+describe("Schematic.Node.REGISTRY", () => {
+  it("groupBox should exist in the registry", () => {
+    expect(Node.REGISTRY).toHaveProperty(GroupBox.VARIANT);
   });
 });
 
@@ -56,66 +58,6 @@ describe("Schematic.Node.isConfig", () => {
     expect(Node.isConfig(schematic.pipeEdgeConfigZ.parse({ variant: "pipe" }))).toBe(
       false,
     );
-  });
-});
-
-describe("Schematic.Node.isCustomVariant", () => {
-  it("should accept every custom variant", () => {
-    for (const variant of Node.CUSTOM_VARIANTS)
-      expect(Node.isCustomVariant(variant)).toBe(true);
-  });
-
-  it("should reject a built-in variant", () => {
-    expect(Node.isCustomVariant("tank")).toBe(false);
-  });
-
-  it("should reject an unset variant", () => {
-    expect(Node.isCustomVariant(undefined)).toBe(false);
-  });
-});
-
-describe("Schematic.Node.isCustomConfig", () => {
-  it("should accept a custom symbol config", () => {
-    const config = Node.createConfig({ variant: "custom_static", specKey: "spec-1" });
-    expect(Node.isCustomConfig(config)).toBe(true);
-  });
-
-  it("should reject a built-in symbol config", () => {
-    expect(Node.isCustomConfig(Node.createConfig({ variant: "tank" }))).toBe(false);
-  });
-});
-
-describe("Schematic.Node.STATIC_SPECS", () => {
-  it("should not include custom variants", () => {
-    const keys = Node.STATIC_SPECS.map((s) => s.key);
-    for (const variant of Node.CUSTOM_VARIANTS) expect(keys).not.toContain(variant);
-  });
-
-  it("should include all non-custom registry entries except groupBox and symbol", () => {
-    const expectedKeys = Object.keys(Node.REGISTRY).filter(
-      (k) => !Node.isCustomVariant(k) && k !== GroupBox.VARIANT && k !== "symbol",
-    );
-    const actualKeys = Node.STATIC_SPECS.map((s) => s.key);
-    expect(actualKeys).toEqual(expect.arrayContaining(expectedKeys));
-    expect(actualKeys).toHaveLength(expectedKeys.length);
-  });
-
-  it("should not include groupBox", () => {
-    const keys = Node.STATIC_SPECS.map((s) => s.key);
-    expect(keys).not.toContain(GroupBox.VARIANT);
-  });
-
-  it("should not include the symbol placeholder", () => {
-    expect(Node.STATIC_SPECS.map((s) => s.key)).not.toContain("symbol");
-  });
-
-  it("groupBox should exist in the registry", () => {
-    expect(Node.REGISTRY).toHaveProperty(GroupBox.VARIANT);
-  });
-
-  it("custom variants should exist in the registry", () => {
-    for (const variant of Node.CUSTOM_VARIANTS)
-      expect(Node.REGISTRY).toHaveProperty(variant);
   });
 });
 
@@ -153,24 +95,8 @@ describe("Schematic.Node.createConfig", () => {
     expect(Node.createConfig({ variant: "text_box", value: "" }).value).toBe("");
   });
 
-  it("should carry a custom symbol's spec key", () => {
-    const config = Node.createConfig({ variant: "custom_static", specKey: "spec-1" });
-    expect(config.specKey).toBe("spec-1");
-    expect(config.stateOverrides).toEqual([]);
-  });
-
   it("should reject an unknown variant", () => {
     expect(() => Node.createConfig({ variant: "not-a-symbol" } as never)).toThrow();
-  });
-});
-
-describe("Schematic.Node.customVariant", () => {
-  it("should draw a static symbol as a custom static node", () => {
-    expect(Node.customVariant(createSymbol("static"))).toBe("custom_static");
-  });
-
-  it("should draw an actuator as a custom actuator", () => {
-    expect(Node.customVariant(createSymbol("actuator"))).toBe("custom_actuator");
   });
 });
 
@@ -179,10 +105,106 @@ describe("Schematic.Node.symbolKey", () => {
     expect(Node.symbolKey(Node.createConfig({ variant: "tank" }))).toBe("tank");
   });
 
-  it("should return the spec key of a custom symbol", () => {
-    const config = Node.createConfig({ variant: "custom_static", specKey: "spec-1" });
-    expect(Node.symbolKey(config)).toBe("spec-1");
+  it("should return the name of the built-in that a symbol node draws", () => {
+    const config = Node.createConfig({
+      variant: "symbol",
+      spec: { type: "builtin", name: "ball_valve" },
+    });
+    expect(Node.symbolKey(config)).toBe("ball_valve");
   });
+
+  it("should return the key of the custom symbol that a symbol node draws", () => {
+    const key = uuid.create();
+    const config = Node.createConfig({
+      variant: "symbol",
+      spec: { type: "custom", key },
+    });
+    expect(Node.symbolKey(config)).toBe(key);
+  });
+
+  it("should return the key of a missing symbol that a symbol node draws", () => {
+    const config = Node.createConfig({
+      variant: "symbol",
+      spec: { type: "missing", key: "gone" },
+    });
+    expect(Node.symbolKey(config)).toBe("gone");
+  });
+});
+
+describe("Schematic.Node.channelsOf", () => {
+  it("should return the channel that a value reads", () => {
+    expect(
+      Node.channelsOf(Node.createConfig({ variant: "value", channel: 12 })),
+    ).toEqual([12]);
+  });
+
+  it("should return the state channel and leave out the command channel", () => {
+    expect(
+      Node.channelsOf(createSetpoint({ stateChannel: 3, commandChannel: 4 })),
+    ).toEqual([3]);
+  });
+
+  it("should return each channel that the states of a symbol read, once", () => {
+    const config = Node.createConfig({
+      variant: "symbol",
+      spec: { type: "builtin", name: "valve" },
+      states: [
+        { key: "open", source: { type: "channel", key: 7, command: 8 } },
+        { key: "closed", source: { type: "channel", key: 7 } },
+        { key: "local", source: { type: "local", value: 1 } },
+      ],
+    });
+    expect(Node.channelsOf(config)).toEqual([7]);
+  });
+
+  it("should return no channels for a symbol with none set", () => {
+    expect(Node.channelsOf(Node.createConfig({ variant: "value" }))).toEqual([]);
+    expect(Node.channelsOf(Node.createConfig({ variant: "tank" }))).toEqual([]);
+  });
+});
+
+describe("Schematic.Node.builtInLabel", () => {
+  it("should return the label of the variant that draws the built-in", () => {
+    expect(Node.builtInLabel("valve")).toBe("Valve");
+  });
+
+  it("should label a built-in that no variant draws", () => {
+    expect(Node.builtInLabel("normally_open_solenoid_valve")).toBe(
+      "Normally open solenoid",
+    );
+  });
+
+  it("should label every built-in", () => {
+    for (const name of Node.BUILT_INS.keys())
+      expect(Node.builtInLabel(name)).toBeDefined();
+  });
+
+  it.each(["not_a_symbol", "constructor", "symbol"])(
+    "should return undefined for %s, which no built-in has",
+    (name) => expect(Node.builtInLabel(name)).toBeUndefined(),
+  );
+});
+
+describe("Schematic.Node.builtInName", () => {
+  it("should return the toolbar name of the built-in", () => {
+    expect(Node.builtInName("angled_valve")).toBe("Angled");
+  });
+
+  it("should name a built-in that no variant draws", () => {
+    expect(Node.builtInName("normally_open_solenoid_valve")).toBe(
+      "Normally open solenoid",
+    );
+  });
+
+  it("should name every built-in", () => {
+    for (const name of Node.BUILT_INS.keys())
+      expect(Node.builtInName(name)).toBeDefined();
+  });
+
+  it.each(["not_a_symbol", "constructor", "symbol"])(
+    "should return undefined for %s, which no built-in has",
+    (name) => expect(Node.builtInName(name)).toBeUndefined(),
+  );
 });
 
 describe("Schematic.Node.changeConfig", () => {
@@ -198,52 +220,53 @@ describe("Schematic.Node.changeConfig", () => {
   });
 
   it("should keep each field the new variant accepts", () => {
-    const valve = Node.createConfig({
-      variant: "valve",
+    const setpoint = createSetpoint({
       label: { label: "OX-1" },
       orientation: "top",
-      scale: 2,
       stateChannel: 12,
-      commandChannel: 13,
     });
-    const changed = Node.changeConfig(valve, { variant: "solenoid_valve" });
+    const changed = Node.changeConfig(setpoint, {
+      variant: "symbol",
+      spec: { type: "builtin", name: "solenoid_valve" },
+    });
     expect(changed).toMatchObject({
-      variant: "solenoid_valve",
+      variant: "symbol",
+      spec: { type: "builtin", name: "solenoid_valve" },
       label: { label: "OX-1" },
       orientation: "top",
-      scale: 2,
-      stateChannel: 12,
-      commandChannel: 13,
-      normallyOpen: false,
     });
   });
 
   it("should drop the fields the new variant does not accept", () => {
-    const valve = Node.createConfig({ variant: "valve", stateChannel: 12 });
-    const changed = Node.changeConfig(valve, { variant: "tank" });
+    const setpoint = createSetpoint({ stateChannel: 12 });
+    const changed = Node.changeConfig(setpoint, { variant: "tank" });
     expect(changed.variant).toBe("tank");
     expect(changed).not.toHaveProperty("stateChannel");
   });
 
   it("should fill the new variant's defaults", () => {
-    const changed = Node.changeConfig(Node.createConfig({ variant: "valve" }), {
+    const changed = Node.changeConfig(Node.createConfig({ variant: "box" }), {
       variant: "value",
     });
     expect(changed.inlineSize).toBe(70);
   });
 
-  it("should take the spec key of the new custom symbol", () => {
+  it("should take the spec of the new symbol node and keep its bindings", () => {
     const config = Node.createConfig({
-      variant: "custom_static",
-      specKey: "spec-1",
-      stateOverrides: [{ key: "base", name: "Base" }],
+      variant: "symbol",
+      spec: { type: "builtin", name: "valve" },
+      states: [{ key: "active", source: { type: "channel", key: 12 } }],
+      commands: [{ key: "open", channel: 13 }],
     });
     const changed = Node.changeConfig(config, {
-      variant: "custom_static",
-      specKey: "spec-2",
+      variant: "symbol",
+      spec: { type: "builtin", name: "ball_valve" },
     });
-    expect(changed.specKey).toBe("spec-2");
-    expect(changed.stateOverrides).toEqual([]);
+    expect(changed).toMatchObject({
+      spec: { type: "builtin", name: "ball_valve" },
+      states: [{ key: "active", source: { type: "channel", key: 12 } }],
+      commands: [{ key: "open", channel: 13 }],
+    });
   });
 
   it("should throw for an unknown variant", () => {
@@ -251,6 +274,240 @@ describe("Schematic.Node.changeConfig", () => {
     expect(() =>
       Node.changeConfig(config, { variant: "not-a-symbol" } as never),
     ).toThrow();
+  });
+});
+
+const builtIn = (name: string): schematic.symbol.Spec => {
+  const spec = Node.BUILT_INS.get(name);
+  if (spec == null) throw new Error(`no built-in ${name}`);
+  return spec;
+};
+
+const createSymbol = (
+  name: string,
+  states: schematic.StateBinding[] = [],
+): schematic.SymbolNodeConfig =>
+  Node.createConfig({ variant: "symbol", spec: { type: "builtin", name }, states });
+
+const channelBinding = (
+  key: string,
+  source: Omit<schematic.ChannelSource, "type">,
+): schematic.StateBinding =>
+  schematic.stateBindingZ.parse({ key, source: { type: "channel", ...source } });
+
+describe("Schematic.Node.slotChannelsOf", () => {
+  it("should read the channel of a value as its state", () => {
+    expect(
+      Node.slotChannelsOf(Node.createConfig({ variant: "value", channel: 4 })),
+    ).toEqual({
+      state: 4,
+      command: undefined,
+    });
+  });
+
+  it("should read the state and command channels of a setpoint", () => {
+    expect(
+      Node.slotChannelsOf(createSetpoint({ stateChannel: 4, commandChannel: 5 })),
+    ).toEqual({ state: 4, command: 5 });
+  });
+
+  it("should leave out a slot that holds no channel", () => {
+    expect(Node.slotChannelsOf(createSetpoint())).toEqual({
+      state: undefined,
+      command: undefined,
+    });
+  });
+
+  it("should read the first binding of a symbol node that reads a channel", () => {
+    const config = createSymbol("valve", [
+      schematic.stateBindingZ.parse({ key: "a", source: { type: "local", value: 1 } }),
+      channelBinding("active", { key: 4, command: 5 }),
+    ]);
+    expect(Node.slotChannelsOf(config)).toEqual({ state: 4, command: 5 });
+  });
+
+  it("should read the binding of the first state of the spec", () => {
+    const config = createSymbol("valve", [
+      channelBinding("other", { key: 6 }),
+      channelBinding("active", { key: 4 }),
+    ]);
+    expect(Node.slotChannelsOf(config, builtIn("valve"))).toEqual({
+      state: 4,
+      command: undefined,
+    });
+  });
+});
+
+describe("Schematic.Node.slotsIn", () => {
+  it("should give a value a state slot only", () => {
+    expect(Node.slotsIn(Node.createConfig({ variant: "value" }))).toEqual(["state"]);
+  });
+
+  it("should give a button a command slot only", () => {
+    expect(Node.slotsIn(Node.createConfig({ variant: "button" }))).toEqual(["command"]);
+  });
+
+  it("should give a valve a state and a command slot", () => {
+    expect(Node.slotsIn(createSymbol("valve"), builtIn("valve"))).toEqual([
+      "state",
+      "command",
+    ]);
+  });
+
+  it("should give a light a state slot only, as no command writes to it", () => {
+    expect(Node.slotsIn(createSymbol("light"), builtIn("light"))).toEqual(["state"]);
+  });
+
+  it("should give a symbol node no slots without its spec", () => {
+    expect(Node.slotsIn(createSymbol("valve"))).toEqual([]);
+  });
+});
+
+describe("Schematic.Node.bind", () => {
+  it("should bind the channel of a value", () => {
+    const config = Node.bind(Node.createConfig({ variant: "value" }), { state: 4 });
+    expect(config).toMatchObject({ variant: "value", channel: 4 });
+  });
+
+  it("should bind the state and command channels of a setpoint", () => {
+    expect(Node.bind(createSetpoint(), { state: 4, command: 5 })).toMatchObject({
+      stateChannel: 4,
+      commandChannel: 5,
+    });
+  });
+
+  it("should leave out a slot the config lacks", () => {
+    const config = Node.bind(Node.createConfig({ variant: "value" }), { command: 5 });
+    expect(config).not.toHaveProperty("commandChannel");
+  });
+
+  it.each(["setpoint", "input", "select"] as const)(
+    "should enable the %s when a command binds to it",
+    (variant) => {
+      const config = Node.createConfig({ variant, commandChannel: 0, disabled: true });
+      expect(Node.bind(config, { command: 5 })).toMatchObject({
+        commandChannel: 5,
+        disabled: false,
+      });
+    },
+  );
+
+  it.each(["setpoint", "input", "select"] as const)(
+    "should keep the %s disabled when only its state binds",
+    (variant) => {
+      const config = Node.createConfig({ variant, commandChannel: 0, disabled: true });
+      expect(Node.bind(config, { state: 4 })).toMatchObject({ disabled: true });
+    },
+  );
+
+  it("should bind the first state of a valve and keep its other fields", () => {
+    const config = createSymbol("valve", [
+      schematic.stateBindingZ.parse({
+        key: "active",
+        source: { type: "channel", key: 4, command: 5 },
+        units: "psi",
+      }),
+    ]);
+    expect(Node.bind(config, { command: 7 }, builtIn("valve")).states).toEqual([
+      schematic.stateBindingZ.parse({
+        key: "active",
+        source: { type: "channel", key: 4, command: 7 },
+        units: "psi",
+      }),
+    ]);
+  });
+
+  it("should add a binding for a state that has none", () => {
+    expect(
+      Node.bind(createSymbol("valve"), { state: 4 }, builtIn("valve")).states,
+    ).toEqual([channelBinding("active", { key: 4 })]);
+  });
+
+  it("should replace a local source with a channel source", () => {
+    const config = createSymbol("valve", [
+      schematic.stateBindingZ.parse({
+        key: "active",
+        source: { type: "local", value: 1 },
+      }),
+    ]);
+    expect(Node.bind(config, { state: 4 }, builtIn("valve")).states).toEqual([
+      channelBinding("active", { key: 4 }),
+    ]);
+  });
+});
+
+describe("Schematic.Node.changeConfig slots", () => {
+  it("should keep the channel of a value that changes to a valve", () => {
+    const value = Node.createConfig({ variant: "value", channel: 4 });
+    const changed = Node.changeConfig(
+      value,
+      { variant: "symbol", spec: { type: "builtin", name: "valve" } },
+      builtIn("valve"),
+    );
+    expect(changed.states).toEqual([channelBinding("active", { key: 4 })]);
+  });
+
+  it("should keep both channels of a setpoint that changes to a valve", () => {
+    const changed = Node.changeConfig(
+      createSetpoint({ stateChannel: 4, commandChannel: 5 }),
+      { variant: "symbol", spec: { type: "builtin", name: "valve" } },
+      builtIn("valve"),
+    );
+    expect(changed.states).toEqual([channelBinding("active", { key: 4, command: 5 })]);
+  });
+
+  it("should keep the state channel of a valve that changes to a value", () => {
+    const valve = createSymbol("valve", [
+      channelBinding("active", { key: 4, command: 5 }),
+    ]);
+    expect(Node.changeConfig(valve, { variant: "value" })).toMatchObject({
+      variant: "value",
+      channel: 4,
+    });
+  });
+
+  it("should keep both channels of a valve that changes to a setpoint", () => {
+    const valve = createSymbol("valve", [
+      channelBinding("active", { key: 4, command: 5 }),
+    ]);
+    expect(Node.changeConfig(valve, { variant: "setpoint" })).toMatchObject({
+      stateChannel: 4,
+      commandChannel: 5,
+    });
+  });
+
+  it("should give a light the state channel and not the command channel", () => {
+    const changed = Node.changeConfig(
+      createSetpoint({ stateChannel: 4, commandChannel: 5 }),
+      { variant: "symbol", spec: { type: "builtin", name: "light" } },
+      builtIn("light"),
+    );
+    expect(changed.states).toEqual([channelBinding("active", { key: 4 })]);
+  });
+
+  it("should not move a channel that the new symbol still binds", () => {
+    const spec: schematic.symbol.Spec = {
+      ...builtIn("valve"),
+      states: [
+        { ...builtIn("valve").states[0], key: "open" },
+        builtIn("valve").states[0],
+      ],
+    };
+    const valve = createSymbol("valve", [channelBinding("active", { key: 4 })]);
+    const changed = Node.changeConfig(
+      valve,
+      { variant: "symbol", spec: { type: "builtin", name: "ball_valve" } },
+      spec,
+    );
+    expect(changed.states).toEqual([channelBinding("active", { key: 4 })]);
+  });
+
+  it("should keep the channel that a slot of the new config already holds", () => {
+    const changed = Node.changeConfig(
+      Node.createConfig({ variant: "value", channel: 4 }),
+      { variant: "setpoint", stateChannel: 9 },
+    );
+    expect(changed).toMatchObject({ stateChannel: 9 });
   });
 });
 

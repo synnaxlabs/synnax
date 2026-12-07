@@ -74,7 +74,7 @@ func updateBinary(
 
 func canMessage(name string, id uint32, fields ...icd.BinaryField) icd.Message {
 	return updateBinary(binaryMessage(name, fields...), func(p *icd.BinaryPayload) {
-		p.Identifier = &icd.Identifier{Variant: icd.CanIdentifier{ID: id}}
+		p.Identifier = &icd.Identifier{Variant: icd.CANIdentifier{ID: id}}
 		p.Length = new(uint16(8))
 	})
 }
@@ -88,16 +88,6 @@ func binaryPayloadOf(m icd.Message) icd.BinaryPayload {
 
 func binaryFieldOf(m icd.Message, i int) icd.BinaryField {
 	return binaryPayloadOf(m).Fields[i]
-}
-
-func retrieveICD(ctx SpecContext, key icd.Key) icd.ICD {
-	GinkgoHelper()
-	var res icd.ICD
-	Expect(svc.NewRetrieve().
-		Where(icd.MatchKeys(key)).
-		Entry(&res).
-		Exec(ctx, tx)).To(Succeed())
-	return res
 }
 
 var _ = Describe("Writer", func() {
@@ -116,7 +106,7 @@ var _ = Describe("Writer", func() {
 				m := ic.Messages[0]
 				Expect(m.Key).ToNot(Equal(uuid.Nil()))
 				Expect(binaryFieldOf(m, 0).Base().Key).ToNot(Equal(uuid.Nil()))
-				Expect(retrieveICD(ctx, ic.Key)).To(Equal(ic))
+				Expect(retrieveICD(ctx, svc, tx, ic.Key)).To(Equal(ic))
 			},
 		)
 
@@ -124,7 +114,7 @@ var _ = Describe("Writer", func() {
 			key := uuid.New()
 			ic := icd.ICD{Key: key, Name: "Chosen"}
 			Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(Succeed())
-			Expect(retrieveICD(ctx, key).Name).To(Equal("Chosen"))
+			Expect(retrieveICD(ctx, svc, tx, key).Name).To(Equal("Chosen"))
 		})
 
 		It(
@@ -136,7 +126,7 @@ var _ = Describe("Writer", func() {
 				}})
 				ic := icd.ICD{Name: "Sensor", Messages: []icd.Message{m}}
 				Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(Succeed())
-				msg := retrieveICD(ctx, ic.Key).Messages[0]
+				msg := retrieveICD(ctx, svc, tx, ic.Key).Messages[0]
 				res, ok := msg.Payload.Variant.(icd.TextPayload)
 				Expect(ok).To(BeTrue())
 				Expect(res.Delimiter).To(Equal(","))
@@ -154,7 +144,7 @@ var _ = Describe("Writer", func() {
 			Expect(w.Create(ctx, &again)).To(
 				MatchError(ContainSubstring("icd %s already exists", ic.Key)),
 			)
-			Expect(retrieveICD(ctx, ic.Key).Name).To(Equal("Stored"))
+			Expect(retrieveICD(ctx, svc, tx, ic.Key).Name).To(Equal("Stored"))
 		})
 
 		It("Should store an ICD with problems that Check finds", func(ctx SpecContext) {
@@ -163,7 +153,7 @@ var _ = Describe("Writer", func() {
 				binaryMessage("State"),
 			}}
 			Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(Succeed())
-			Expect(retrieveICD(ctx, ic.Key)).To(Equal(ic))
+			Expect(retrieveICD(ctx, svc, tx, ic.Key)).To(Equal(ic))
 			Expect(problemsOf(ic)).To(ConsistOf(problem{
 				Path:    "messages.1.name",
 				Message: `duplicate message name "State"`,
@@ -208,6 +198,43 @@ var _ = Describe("Writer", func() {
 				Entries(&res).
 				Exec(ctx, tx)).To(Succeed())
 			Expect(res).To(HaveExactElements(HaveField("Key", ic.Key)))
+		})
+
+		It("Should find an ICD by a search on the name of one of its messages",
+			func(ctx SpecContext) {
+				ic := icd.ICD{
+					Name:     "Pump",
+					Messages: []icd.Message{binaryMessage("Valve Command")},
+				}
+				Expect(svc.NewWriter(tx).Create(ctx, &ic)).To(Succeed())
+				var res []icd.ICD
+				Expect(svc.NewRetrieve().
+					Search("valve command").
+					Entries(&res).
+					Exec(ctx, tx)).To(Succeed())
+				Expect(res).To(HaveExactElements(HaveField("Key", ic.Key)))
+			},
+		)
+
+		It("Should rank an ICD whose name matches above an ICD whose message name "+
+			"matches", func(ctx SpecContext) {
+			byMessage := icd.ICD{
+				Name:     "Pump",
+				Messages: []icd.Message{binaryMessage("Telemetry")},
+			}
+			byName := icd.ICD{Name: "Telemetry"}
+			w := svc.NewWriter(tx)
+			Expect(w.Create(ctx, &byMessage)).To(Succeed())
+			Expect(w.Create(ctx, &byName)).To(Succeed())
+			var res []icd.ICD
+			Expect(svc.NewRetrieve().
+				Search("telemetry").
+				Entries(&res).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(res).To(HaveExactElements(
+				HaveField("Key", byName.Key),
+				HaveField("Key", byMessage.Key),
+			))
 		})
 	})
 })

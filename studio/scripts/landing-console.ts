@@ -21,7 +21,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const client = fixtures.connect();
   try {
     const { page } = session;
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     await startColdflow(session, world, client);
     await session.settle(9000);
 

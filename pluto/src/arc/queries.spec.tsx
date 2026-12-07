@@ -10,6 +10,7 @@
 import { arc, query, status, task } from "@synnaxlabs/client";
 import {
   createTestClient,
+  expectLive,
   spyOnSend,
   waitForStreamLive,
 } from "@synnaxlabs/client/testutil";
@@ -168,6 +169,39 @@ describe("Arc queries", () => {
         expect(result.current.variant).toEqual("success");
         expect(result.current.data?.map(({ key }) => key)).toContain(a.key);
       });
+    });
+  });
+
+  describe("useMultiple", () => {
+    it("should retrieve the Arcs with the keys", async () => {
+      const [a, b] = await Promise.all([createTestArc(), createTestArc()]);
+      const { result } = await renderHookSuspended(
+        () => Arc.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(result.current?.map(({ key }) => key).sort()).toEqual(
+          [a.key, b.key].sort(),
+        ),
+      );
+    });
+
+    it("should update when one of the Arcs is renamed", async () => {
+      const [a, b] = await Promise.all([createTestArc(), createTestArc()]);
+      const { result } = await renderHookSuspended(
+        () => Arc.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toHaveLength(2));
+      const name = `renamed_${a.key}`;
+      await act(async () => {
+        await client.arcs.rename(a.key, name);
+      });
+      await waitFor(() =>
+        expect(result.current).toContainEqual(
+          expect.objectContaining({ key: a.key, name }),
+        ),
+      );
     });
   });
 
@@ -641,6 +675,25 @@ describe("Arc queries", () => {
       );
       expect(result.current.running).toBe(false);
       expect(result.current.taskKey).toBe("");
+      expect(result.current.taskAutoStart).toBe(false);
+    });
+
+    it("should report the auto start of the task", async () => {
+      const rck = await client.racks.create({ name: `rack-${id.create()}` });
+      const testArc = await client.arcs.create({
+        name: `arc-auto-start-${id.create()}`,
+        type: "automation",
+        source: { mode: "text" },
+      });
+      await client.arcs.updateTask(testArc.key, { rack: rck.key });
+      const { result } = renderHook(
+        () => Arc.useTaskControls(testArc.key, testArc.name),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current.taskKey).not.toBe(""));
+      expect(result.current.taskAutoStart).toBe(false);
+      await client.arcs.updateTask(testArc.key, { autoStart: true });
+      await waitFor(() => expect(result.current.taskAutoStart).toBe(true));
     });
   });
 
@@ -752,12 +805,12 @@ describe("Arc queries", () => {
         })
         .toBe(true);
       await editProgram(a.key);
-      await expect
-        .poll(() => {
-          const cached = client.arcs.task.watch(a.key).getCached();
-          return query.isLive(cached) && cached?.configHash !== tsk.configHash;
-        })
-        .toBe(true);
+      // The Core debounces the config rewrite by 500 ms, so it can arrive after the 1 s
+      // default timeout of expect.poll.
+      await waitFor(() => {
+        const cached = expectLive(client.arcs.task.watch(a.key).getCached());
+        expect(cached?.configHash).not.toBe(tsk.configHash);
+      });
       expect(result.current).toBe(false);
       expect(renders).toBe(settled);
     });

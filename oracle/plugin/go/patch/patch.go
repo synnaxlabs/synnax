@@ -47,11 +47,11 @@ type Plugin struct{ Options Options }
 
 // Options configures the go/patch plugin.
 type Options struct {
-	FileNamePattern string
+	FilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
-func DefaultOptions() Options { return Options{FileNamePattern: "patch.gen.go"} }
+func DefaultOptions() Options { return Options{FilenamePattern: "patch.gen.go"} }
 
 // New creates a new go/patch plugin with the given options.
 func New(opts Options) *Plugin { return &Plugin{Options: opts} }
@@ -92,7 +92,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			)
 		}
 		resp.Files = append(resp.Files, plugin.File{
-			Path:    path + "/" + p.Options.FileNamePattern,
+			Path:    path + "/" + p.Options.FilenamePattern,
 			Content: content,
 		})
 	}
@@ -101,7 +101,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 		return nil, err
 	}
 	for _, path := range deletions {
-		resp.Deletions = append(resp.Deletions, path+"/"+p.Options.FileNamePattern)
+		resp.Deletions = append(resp.Deletions, path+"/"+p.Options.FilenamePattern)
 	}
 	return resp, nil
 }
@@ -264,12 +264,11 @@ func (c *collector) reachHash(ref resolution.TypeRef) error {
 	return nil
 }
 
-// wireFields returns the fields of t that have a JSON form.
+// wireFields returns the fields of t that have a JSON form. A field typed by a type
+// parameter with a default takes the default, as in the Go type.
 func wireFields(t resolution.Type, table *resolution.Table) []resolution.Field {
-	return slices.DeleteFunc(
-		slices.Clone(resolution.UnifiedFields(t, table)),
-		wireOmitted,
-	)
+	fields, _ := resolution.RecordFields(t, table)
+	return slices.DeleteFunc(fields, wireOmitted)
 }
 
 // markedFields returns the @patch fields of a struct.
@@ -407,8 +406,7 @@ const (
 
 // shape is the form of the Go value of a type reference.
 type shape struct {
-	kind shapeKind
-	// primitive is the Oracle primitive of a primitive.
+	kind      shapeKind
 	primitive string
 	// converted reports that the Go type is not the Go type of the primitive, so a
 	// write converts it.
@@ -509,7 +507,7 @@ func distinctShape(
 
 // structShape returns the shape of the Go value of the struct typ.
 func structShape(typ resolution.Type, form resolution.StructForm) (shape, error) {
-	if form.IsGeneric() {
+	if len(resolution.NonDefaultedTypeParams(form.TypeParams)) > 0 {
 		return shape{}, errors.Newf(
 			"%s: content hashing does not support a generic struct",
 			typ.QualifiedName,
@@ -604,8 +602,11 @@ type fileData struct {
 
 // structData is the template view of a struct, or of a union variant.
 type structData struct {
-	GoName   string
-	Receiver string
+	GoName string
+	// TypeParams is the receiver type parameter list of a generic struct, such as
+	// "[Details]", or empty.
+	TypeParams string
+	Receiver   string
 	// Fields are the fields that Patch edits, or nil when the struct gets no Patch.
 	Fields  []fieldData
 	Patched bool
@@ -654,6 +655,7 @@ const (
 	kindOptionalStruct kind = "optionalStruct"
 	kindList           kind = "list"
 	kindEntryFields    kind = "entryFields"
+	kindValues         kind = "values"
 	kindAny            kind = "any"
 	kindOptionalAny    kind = "optionalAny"
 )
@@ -683,6 +685,7 @@ func render(pkg string, nodes []*node, table *resolution.Table) ([]byte, error) 
 			if err != nil {
 				return nil, errors.Wrap(err, n.typ.QualifiedName)
 			}
+			sd.TypeParams = typeParams(n.typ)
 			data.Structs = append(data.Structs, sd)
 		}
 	}
@@ -826,11 +829,31 @@ func fieldKind(f resolution.Field, table *resolution.Table) kind {
 		}
 		return kindList
 	}
+	if stringList(f.Type, table) {
+		return kindValues
+	}
 	if f.Optional {
 		return kindOptionalValue
 	}
 	return kindValue
 }
+
+// stringList reports whether ref is a list whose entries have a JSON string form, so
+// paths name an entry by that string.
+func stringList(ref resolution.TypeRef, table *resolution.Table) bool {
+	if ref.Name != "Array" || ref.ArraySize != nil || len(ref.TypeArgs) != 1 {
+		return false
+	}
+	sh, err := shapeOf(ref.TypeArgs[0], table)
+	if err != nil {
+		return false
+	}
+	return (sh.kind == shapePrimitive && stringPrimitives.Contains(sh.primitive)) ||
+		(sh.kind == shapeEnum && !sh.intEnum)
+}
+
+// stringPrimitives is the set of primitives whose JSON form is a string.
+var stringPrimitives = set.New("string", "uuid")
 
 // defaulted reports whether a decode may set the field f to a value other than its
 // zero value before it reads its input. visited guards against recursive types.
@@ -880,7 +903,7 @@ func zeroDefault(
 		if !ok {
 			return true
 		}
-		form, _ := ev.Type.Form.(resolution.EnumForm)
+		form := resolution.MustForm[resolution.EnumForm](ev.Type)
 		return form.IsIntEnum && ev.Variant.IntValue() == 0
 	case resolution.ValueKindString:
 		return v.StringValue == ""
@@ -950,6 +973,8 @@ func hashValue(sel string, ptr bool, sh shape, depth int) []string {
 		)
 		return append(lines, "}")
 	case shapePrimitive:
+	default:
+		panic(fmt.Sprintf("unknown shape kind %d", sh.kind))
 	}
 	call := func(method, goType string) []string {
 		if sh.converted {
@@ -1077,13 +1102,27 @@ func named(name string) func(resolution.Field) bool {
 	return func(f resolution.Field) bool { return f.Name == name }
 }
 
+// typeParams returns the receiver type parameter list of a generic struct, such as
+// "[Details]", or "" for a type that is not generic.
+func typeParams(typ resolution.Type) string {
+	params := resolution.NonDefaultedTypeParams(resolution.TypeParams(typ.Form))
+	if len(params) == 0 {
+		return ""
+	}
+	names := make([]string, len(params))
+	for i, tp := range params {
+		names[i] = tp.Name
+	}
+	return "[" + strings.Join(names, ", ") + "]"
+}
+
 // receiver returns the initials of goName, with a "v" suffix when they would shadow a
 // name that a generated method uses.
 func receiver(goName string) string {
 	var initials []byte
 	for i, c := range goName {
 		if i == 0 || (c >= 'A' && c <= 'Z') {
-			initials = append(initials, byte(c|0x20))
+			initials = append(initials, byte((c|0x20)&0xff))
 		}
 	}
 	name := string(initials)
@@ -1178,11 +1217,11 @@ func ({{$r}} *{{.GoName}}) HashContent(h *content.Hash) {
 {{- end}}
 {{define "struct"}}
 {{- $r := .Receiver}}
-{{- $t := .GoName}}
+{{- $t := printf "%s%s" .GoName .TypeParams}}
 {{- if .Patched}}
 
 // Patch applies the path action at c, which is not done, to the value.
-func ({{$r}} *{{.GoName}}) Patch(c patch.Cursor) error {
+func ({{$r}} *{{$t}}) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 {{- range .Fields}}
 	case "{{.JSONName}}":
@@ -1212,6 +1251,8 @@ func ({{$r}} *{{.GoName}}) Patch(c patch.Cursor) error {
 		return patch.List(&{{$r}}.{{.Selector}}, c.Next())
 {{- else if eq .Kind "entryFields"}}
 		return patch.EntryFields(&{{$r}}.{{.Selector}}, c.Next())
+{{- else if eq .Kind "values"}}
+		return patch.Values(&{{$r}}.{{.Selector}}, c.Next())
 {{- else if eq .Kind "any"}}
 		return patch.Any(&{{$r}}.{{.Selector}}, c.Next())
 {{- else if eq .Kind "optionalAny"}}
@@ -1234,12 +1275,12 @@ func ({{$r}} *{{.GoName}}) Patch(c patch.Cursor) error {
 {{- if .Key}}
 
 // PatchKey returns the key that paths name the value by in a list.
-func ({{$r}} *{{.GoName}}) PatchKey() string { return {{.Key}} }
+func ({{$r}} *{{$t}}) PatchKey() string { return {{.Key}} }
 {{- end}}
 {{- if .Hashed}}
 
 // HashContent writes the content of the value to h, without its keys.
-func ({{$r}} *{{.GoName}}) HashContent(h *content.Hash) {
+func ({{$r}} *{{$t}}) HashContent(h *content.Hash) {
 {{- range .Hash}}
 	{{.}}
 {{- end}}

@@ -26,18 +26,18 @@ from synnax.transport import send_requests
 from x.lists import normalize
 
 
-class _Directory(BaseModel):
+class _New(BaseModel):
     key: Key | None = None
     name: str
+    parent: Key
 
 
 class _CreateRequest(BaseModel):
-    parent: Key
-    directory: _Directory
+    directories: list[_New]
 
 
 class _CreateResponse(BaseModel):
-    directory: Directory
+    directories: list[Directory]
 
 
 class _DispatchRequest(BaseModel):
@@ -88,9 +88,9 @@ class Client:
         """
         return self._client.send(
             "/arc/directory/create",
-            _CreateRequest(parent=parent, directory=_Directory(key=key, name=name)),
+            _CreateRequest(directories=[_New(key=key, name=name, parent=parent)]),
             _CreateResponse,
-        ).directory
+        ).directories[0]
 
     def rename(self, key: Key, name: str) -> None:
         """Renames the directory with key."""

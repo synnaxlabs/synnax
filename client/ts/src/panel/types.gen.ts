@@ -34,7 +34,7 @@ export interface View extends z.infer<typeof viewZ> {}
 
 /** Order is a sort of panels. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -157,7 +157,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the panels that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the panels. An absent order sorts them by key. */
+  /** order sorts the panels. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the panels strictly past this position in their order. */
   after: cursorZ.optional(),
@@ -220,7 +220,7 @@ export const panelZ = z.object({
   /** key is the unique identifier for this panel. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the panel. */
-  name: z.string().min(1, "name is required"),
+  name: z.string().min(1, "Name is required"),
   /** root is the root of the panel tree. */
   root: nodeZ.prefault({ variant: "leaf", tabs: [] }),
   /**
@@ -247,6 +247,11 @@ export interface New extends z.input<typeof panelZ> {}
 export const retrieveResponseZ = z.object({
   /** panels are the panels the request selects. */
   panels: panelZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

@@ -16,7 +16,7 @@
     "control systems"
   ],
   "engines": {
-    "node": ">=22.12"
+    "node": "^22.20 || >=24.5"
   },
   "scripts": {
     "build": "vite build",
@@ -27,9 +27,7 @@
     "fix": "eslint --fix"
   },
   "dependencies": {
-    "async-mutex": "catalog:",
     "fflate": "catalog:",
-    "nanoid": "catalog:",
     "uuid": "catalog:",
     "zod": "catalog:"
   },

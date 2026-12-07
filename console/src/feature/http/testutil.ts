@@ -25,11 +25,15 @@ export const createHTTPDevice = async (
   client: Synnax,
   { configured = true, properties, rack }: CreateHTTPDeviceOptions = {},
 ): Promise<device.Device> =>
-  await createTestDevice(client, {
-    rack,
-    name: uniqueName("http_server"),
-    make: Device.MAKE,
-    model: "HTTP server",
-    configured,
-    properties: { ...deep.copy(Device.ZERO_PROPERTIES), ...properties },
-  });
+  await createTestDevice(
+    client,
+    {
+      rack,
+      name: uniqueName("http_server"),
+      make: Device.MAKE,
+      model: "HTTP server",
+      configured,
+      properties: { ...deep.copy(Device.ZERO_PROPERTIES), ...properties },
+    },
+    Device.SCHEMAS,
+  );

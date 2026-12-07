@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <cstdint>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -25,6 +27,108 @@
 #include "arc/go/ir/pb/ir.pb.h"
 
 namespace arc::ir {
+
+inline std::pair<::arc::ir::pb::EdgeKind, x::errors::Error>
+edge_kind_to_pb(const EdgeKind cpp) {
+    switch (cpp) {
+        case EdgeKind::Unspecified:
+            return {::arc::ir::pb::EDGE_KIND_UNSPECIFIED, x::errors::NIL};
+        case EdgeKind::Continuous:
+            return {::arc::ir::pb::EDGE_KIND_CONTINUOUS, x::errors::NIL};
+        case EdgeKind::Conditional:
+            return {::arc::ir::pb::EDGE_KIND_CONDITIONAL, x::errors::NIL};
+        default:
+            return {
+                {},
+                x::errors::Error(
+                    "unrecognized EdgeKind value: " +
+                    std::to_string(static_cast<std::int64_t>(cpp))
+                )
+            };
+    }
+}
+
+inline std::pair<EdgeKind, x::errors::Error>
+edge_kind_from_pb(::arc::ir::pb::EdgeKind pb) {
+    switch (pb) {
+        case ::arc::ir::pb::EDGE_KIND_UNSPECIFIED:
+            return {EdgeKind::Unspecified, x::errors::NIL};
+        case ::arc::ir::pb::EDGE_KIND_CONTINUOUS:
+            return {EdgeKind::Continuous, x::errors::NIL};
+        case ::arc::ir::pb::EDGE_KIND_CONDITIONAL:
+            return {EdgeKind::Conditional, x::errors::NIL};
+        default:
+            return {{}, x::errors::Error("unrecognized EdgeKind protobuf value")};
+    }
+}
+
+inline std::pair<::arc::ir::pb::ScopeMode, x::errors::Error>
+scope_mode_to_pb(const ScopeMode cpp) {
+    switch (cpp) {
+        case ScopeMode::Unspecified:
+            return {::arc::ir::pb::SCOPE_MODE_UNSPECIFIED, x::errors::NIL};
+        case ScopeMode::Parallel:
+            return {::arc::ir::pb::SCOPE_MODE_PARALLEL, x::errors::NIL};
+        case ScopeMode::Sequential:
+            return {::arc::ir::pb::SCOPE_MODE_SEQUENTIAL, x::errors::NIL};
+        default:
+            return {
+                {},
+                x::errors::Error(
+                    "unrecognized ScopeMode value: " +
+                    std::to_string(static_cast<std::int64_t>(cpp))
+                )
+            };
+    }
+}
+
+inline std::pair<ScopeMode, x::errors::Error>
+scope_mode_from_pb(::arc::ir::pb::ScopeMode pb) {
+    switch (pb) {
+        case ::arc::ir::pb::SCOPE_MODE_UNSPECIFIED:
+            return {ScopeMode::Unspecified, x::errors::NIL};
+        case ::arc::ir::pb::SCOPE_MODE_PARALLEL:
+            return {ScopeMode::Parallel, x::errors::NIL};
+        case ::arc::ir::pb::SCOPE_MODE_SEQUENTIAL:
+            return {ScopeMode::Sequential, x::errors::NIL};
+        default:
+            return {{}, x::errors::Error("unrecognized ScopeMode protobuf value")};
+    }
+}
+
+inline std::pair<::arc::ir::pb::Liveness, x::errors::Error>
+liveness_to_pb(const Liveness cpp) {
+    switch (cpp) {
+        case Liveness::Unspecified:
+            return {::arc::ir::pb::LIVENESS_UNSPECIFIED, x::errors::NIL};
+        case Liveness::Always:
+            return {::arc::ir::pb::LIVENESS_ALWAYS, x::errors::NIL};
+        case Liveness::Gated:
+            return {::arc::ir::pb::LIVENESS_GATED, x::errors::NIL};
+        default:
+            return {
+                {},
+                x::errors::Error(
+                    "unrecognized Liveness value: " +
+                    std::to_string(static_cast<std::int64_t>(cpp))
+                )
+            };
+    }
+}
+
+inline std::pair<Liveness, x::errors::Error>
+liveness_from_pb(::arc::ir::pb::Liveness pb) {
+    switch (pb) {
+        case ::arc::ir::pb::LIVENESS_UNSPECIFIED:
+            return {Liveness::Unspecified, x::errors::NIL};
+        case ::arc::ir::pb::LIVENESS_ALWAYS:
+            return {Liveness::Always, x::errors::NIL};
+        case ::arc::ir::pb::LIVENESS_GATED:
+            return {Liveness::Gated, x::errors::NIL};
+        default:
+            return {{}, x::errors::Error("unrecognized Liveness protobuf value")};
+    }
+}
 
 inline std::pair<::arc::ir::pb::Handle, x::errors::Error> Handle::to_proto() const {
     ::arc::ir::pb::Handle pb;
@@ -53,7 +157,11 @@ inline std::pair<::arc::ir::pb::Edge, x::errors::Error> Edge::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_target() = v;
     }
-    pb.set_kind(static_cast<::arc::ir::pb::EdgeKind>(this->kind));
+    {
+        auto [v, err] = edge_kind_to_pb(this->kind);
+        if (err) return {{}, err};
+        pb.set_kind(v);
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -70,7 +178,11 @@ Edge::from_proto(const ::arc::ir::pb::Edge &pb) {
         if (err) return {{}, err};
         cpp.target = v;
     }
-    cpp.kind = static_cast<EdgeKind>(pb.kind());
+    {
+        auto [v, err] = edge_kind_from_pb(pb.kind());
+        if (err) return {{}, err};
+        cpp.kind = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -82,7 +194,11 @@ Transition::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_on() = v;
     }
-    pb.set_kind(static_cast<::arc::ir::pb::EdgeKind>(this->kind));
+    {
+        auto [v, err] = edge_kind_to_pb(this->kind);
+        if (err) return {{}, err};
+        pb.set_kind(v);
+    }
     {
         auto [v, err] = ::arc::ir::to_proto(this->target);
         if (err) return {{}, err};
@@ -99,7 +215,11 @@ Transition::from_proto(const ::arc::ir::pb::Transition &pb) {
         if (err) return {{}, err};
         cpp.on = v;
     }
-    cpp.kind = static_cast<EdgeKind>(pb.kind());
+    {
+        auto [v, err] = edge_kind_from_pb(pb.kind());
+        if (err) return {{}, err};
+        cpp.kind = v;
+    }
     {
         auto [v, err] = ::arc::ir::target_from_proto(pb.target());
         if (err) return {{}, err};
@@ -116,7 +236,11 @@ Activation::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_on() = v;
     }
-    pb.set_kind(static_cast<::arc::ir::pb::EdgeKind>(this->kind));
+    {
+        auto [v, err] = edge_kind_to_pb(this->kind);
+        if (err) return {{}, err};
+        pb.set_kind(v);
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -128,7 +252,11 @@ Activation::from_proto(const ::arc::ir::pb::Activation &pb) {
         if (err) return {{}, err};
         cpp.on = v;
     }
-    cpp.kind = static_cast<EdgeKind>(pb.kind());
+    {
+        auto [v, err] = edge_kind_from_pb(pb.kind());
+        if (err) return {{}, err};
+        cpp.kind = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -158,8 +286,16 @@ Member::from_proto(const ::arc::ir::pb::Member &pb) {
 inline std::pair<::arc::ir::pb::Scope, x::errors::Error> Scope::to_proto() const {
     ::arc::ir::pb::Scope pb;
     pb.set_key(this->key);
-    pb.set_mode(static_cast<::arc::ir::pb::ScopeMode>(this->mode));
-    pb.set_liveness(static_cast<::arc::ir::pb::Liveness>(this->liveness));
+    {
+        auto [v, err] = scope_mode_to_pb(this->mode);
+        if (err) return {{}, err};
+        pb.set_mode(v);
+    }
+    {
+        auto [v, err] = liveness_to_pb(this->liveness);
+        if (err) return {{}, err};
+        pb.set_liveness(v);
+    }
     for (const auto &item: this->activations) {
         auto [v, err] = item.to_proto();
         if (err) return {{}, err};
@@ -190,8 +326,16 @@ inline std::pair<Scope, x::errors::Error>
 Scope::from_proto(const ::arc::ir::pb::Scope &pb) {
     Scope cpp;
     cpp.key = pb.key();
-    cpp.mode = static_cast<ScopeMode>(pb.mode());
-    cpp.liveness = static_cast<Liveness>(pb.liveness());
+    {
+        auto [v, err] = scope_mode_from_pb(pb.mode());
+        if (err) return {{}, err};
+        cpp.mode = v;
+    }
+    {
+        auto [v, err] = liveness_from_pb(pb.liveness());
+        if (err) return {{}, err};
+        cpp.liveness = v;
+    }
     if (auto err = x::pb::from_proto_repeated<Activation>(
             cpp.activations,
             pb.activations()

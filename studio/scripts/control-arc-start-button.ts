@@ -77,7 +77,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const automation = await fixtures.runArc({ name: AUTOMATION, text: PROGRAM });
   try {
     const { page } = session;
-    await capture.login(session);
+    await capture.logIn(session);
     await capture.createComponent(session, "Schematic");
     await session.waitFor(page.locator(".pluto-diagram").first());
 

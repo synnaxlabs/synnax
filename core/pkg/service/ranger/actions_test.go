@@ -91,6 +91,14 @@ var _ = Describe("Actions", func() {
 			))
 			Expect(res.Parent).To(HaveValue(Equal(parent)))
 		})
+		It("Should set the labels", func() {
+			l := uuid.New()
+			res := MustSucceed(ranger.Reduce(
+				base,
+				set([]string{"labels"}, []string{l.String()}),
+			))
+			Expect(res.Labels).To(Equal([]label.Key{l}))
+		})
 		It("Should keep the key, labels, and parent", func() {
 			base.Labels = []label.Key{uuid.New()}
 			base.Parent = new(uuid.New())
@@ -110,12 +118,6 @@ var _ = Describe("Actions", func() {
 				[]string{"key"},
 				uuid.New().String(),
 				"[key]: the path names no editable field",
-			),
-			Entry(
-				"a set of the labels",
-				[]string{"labels"},
-				[]string{uuid.New().String()},
-				"[labels]: the path names no editable field",
 			),
 			Entry(
 				"a value the time range cannot hold",
@@ -140,6 +142,18 @@ var _ = Describe("Actions", func() {
 				ranger.NewRemoveAction(ranger.RemovePayload{Key: "color"}),
 			))
 			Expect(res.Color).To(BeNil())
+		})
+		It("Should remove a label and keep the others", func() {
+			a, b := uuid.New(), uuid.New()
+			base.Labels = []label.Key{a, b}
+			res := MustSucceed(ranger.Reduce(
+				base,
+				ranger.NewRemoveAction(ranger.RemovePayload{
+					Path: []string{"labels"},
+					Key:  a.String(),
+				}),
+			))
+			Expect(res.Labels).To(Equal([]label.Key{b}))
 		})
 		It("Should remove the parent", func() {
 			base.Parent = new(uuid.New())
@@ -177,6 +191,18 @@ var _ = Describe("Actions", func() {
 	})
 
 	Describe("InsertPayload", func() {
+		It("Should add a label and keep the others", func() {
+			a, b := uuid.New(), uuid.New()
+			base.Labels = []label.Key{a}
+			res := MustSucceed(ranger.Reduce(
+				base,
+				ranger.NewInsertAction(ranger.InsertPayload{
+					Path:  []string{"labels"},
+					Value: b.String(),
+				}),
+			))
+			Expect(res.Labels).To(ConsistOf(a, b))
+		})
 		It("Should reject a list the range does not declare", func() {
 			Expect(ranger.Reduce(
 				base,

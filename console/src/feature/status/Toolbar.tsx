@@ -86,12 +86,7 @@ const ListItem = (props: BaseList.ItemProps<status.Key>) => {
             allowDoubleClick={false}
           />
         </Flex.Box>
-        <Telem.Text.TimeSpanSince
-          level="small"
-          format="semantic"
-          variant="code"
-          color={9}
-        >
+        <Telem.Text.TimeSpanSince level="small" format="semantic" color={9}>
           {time}
         </Telem.Text.TimeSpanSince>
       </Flex.Box>
@@ -151,7 +146,8 @@ export const TOOLBAR: Nav.Toolbar = {
   icon: <Icon.Status />,
   content: <Content />,
   tooltip: "Statuses",
-  trigger: ["S"],
+  name: "statuses",
+  keys: ["S"],
   initialSize: 300,
   sizeBounds: { lower: 175, upper: 400 },
   useVisible: () => Access.useRetrieveGranted(status.TYPE_RESOURCE_ID),

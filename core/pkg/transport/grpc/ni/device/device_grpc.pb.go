@@ -230,99 +230,99 @@ var NIDeviceRetrieveService_ServiceDesc = grpc.ServiceDesc{
 }
 
 const (
-	NIDeviceUpdateService_Exec_FullMethodName = "/grpc.ni_device.NIDeviceUpdateService/Exec"
+	NIDeviceDispatchService_Exec_FullMethodName = "/grpc.ni_device.NIDeviceDispatchService/Exec"
 )
 
-// NIDeviceUpdateServiceClient is the client API for NIDeviceUpdateService service.
+// NIDeviceDispatchServiceClient is the client API for NIDeviceDispatchService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
-type NIDeviceUpdateServiceClient interface {
-	Exec(ctx context.Context, in *UpdateRequest, opts ...grpc.CallOption) (*UpdateResponse, error)
+type NIDeviceDispatchServiceClient interface {
+	Exec(ctx context.Context, in *DispatchRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 }
 
-type nIDeviceUpdateServiceClient struct {
+type nIDeviceDispatchServiceClient struct {
 	cc grpc.ClientConnInterface
 }
 
-func NewNIDeviceUpdateServiceClient(cc grpc.ClientConnInterface) NIDeviceUpdateServiceClient {
-	return &nIDeviceUpdateServiceClient{cc}
+func NewNIDeviceDispatchServiceClient(cc grpc.ClientConnInterface) NIDeviceDispatchServiceClient {
+	return &nIDeviceDispatchServiceClient{cc}
 }
 
-func (c *nIDeviceUpdateServiceClient) Exec(ctx context.Context, in *UpdateRequest, opts ...grpc.CallOption) (*UpdateResponse, error) {
+func (c *nIDeviceDispatchServiceClient) Exec(ctx context.Context, in *DispatchRequest, opts ...grpc.CallOption) (*emptypb.Empty, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(UpdateResponse)
-	err := c.cc.Invoke(ctx, NIDeviceUpdateService_Exec_FullMethodName, in, out, cOpts...)
+	out := new(emptypb.Empty)
+	err := c.cc.Invoke(ctx, NIDeviceDispatchService_Exec_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-// NIDeviceUpdateServiceServer is the server API for NIDeviceUpdateService service.
-// All implementations should embed UnimplementedNIDeviceUpdateServiceServer
+// NIDeviceDispatchServiceServer is the server API for NIDeviceDispatchService service.
+// All implementations should embed UnimplementedNIDeviceDispatchServiceServer
 // for forward compatibility.
-type NIDeviceUpdateServiceServer interface {
-	Exec(context.Context, *UpdateRequest) (*UpdateResponse, error)
+type NIDeviceDispatchServiceServer interface {
+	Exec(context.Context, *DispatchRequest) (*emptypb.Empty, error)
 }
 
-// UnimplementedNIDeviceUpdateServiceServer should be embedded to have
+// UnimplementedNIDeviceDispatchServiceServer should be embedded to have
 // forward compatible implementations.
 //
 // NOTE: this should be embedded by value instead of pointer to avoid a nil
 // pointer dereference when methods are called.
-type UnimplementedNIDeviceUpdateServiceServer struct{}
+type UnimplementedNIDeviceDispatchServiceServer struct{}
 
-func (UnimplementedNIDeviceUpdateServiceServer) Exec(context.Context, *UpdateRequest) (*UpdateResponse, error) {
+func (UnimplementedNIDeviceDispatchServiceServer) Exec(context.Context, *DispatchRequest) (*emptypb.Empty, error) {
 	return nil, status.Error(codes.Unimplemented, "method Exec not implemented")
 }
-func (UnimplementedNIDeviceUpdateServiceServer) testEmbeddedByValue() {}
+func (UnimplementedNIDeviceDispatchServiceServer) testEmbeddedByValue() {}
 
-// UnsafeNIDeviceUpdateServiceServer may be embedded to opt out of forward compatibility for this service.
-// Use of this interface is not recommended, as added methods to NIDeviceUpdateServiceServer will
+// UnsafeNIDeviceDispatchServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to NIDeviceDispatchServiceServer will
 // result in compilation errors.
-type UnsafeNIDeviceUpdateServiceServer interface {
-	mustEmbedUnimplementedNIDeviceUpdateServiceServer()
+type UnsafeNIDeviceDispatchServiceServer interface {
+	mustEmbedUnimplementedNIDeviceDispatchServiceServer()
 }
 
-func RegisterNIDeviceUpdateServiceServer(s grpc.ServiceRegistrar, srv NIDeviceUpdateServiceServer) {
-	// If the following call panics, it indicates UnimplementedNIDeviceUpdateServiceServer was
+func RegisterNIDeviceDispatchServiceServer(s grpc.ServiceRegistrar, srv NIDeviceDispatchServiceServer) {
+	// If the following call panics, it indicates UnimplementedNIDeviceDispatchServiceServer was
 	// embedded by pointer and is nil.  This will cause panics if an
 	// unimplemented method is ever invoked, so we test this at initialization
 	// time to prevent it from happening at runtime later due to I/O.
 	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
 		t.testEmbeddedByValue()
 	}
-	s.RegisterService(&NIDeviceUpdateService_ServiceDesc, srv)
+	s.RegisterService(&NIDeviceDispatchService_ServiceDesc, srv)
 }
 
-func _NIDeviceUpdateService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(UpdateRequest)
+func _NIDeviceDispatchService_Exec_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DispatchRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(NIDeviceUpdateServiceServer).Exec(ctx, in)
+		return srv.(NIDeviceDispatchServiceServer).Exec(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: NIDeviceUpdateService_Exec_FullMethodName,
+		FullMethod: NIDeviceDispatchService_Exec_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(NIDeviceUpdateServiceServer).Exec(ctx, req.(*UpdateRequest))
+		return srv.(NIDeviceDispatchServiceServer).Exec(ctx, req.(*DispatchRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-// NIDeviceUpdateService_ServiceDesc is the grpc.ServiceDesc for NIDeviceUpdateService service.
+// NIDeviceDispatchService_ServiceDesc is the grpc.ServiceDesc for NIDeviceDispatchService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
-var NIDeviceUpdateService_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "grpc.ni_device.NIDeviceUpdateService",
-	HandlerType: (*NIDeviceUpdateServiceServer)(nil),
+var NIDeviceDispatchService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "grpc.ni_device.NIDeviceDispatchService",
+	HandlerType: (*NIDeviceDispatchServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
 			MethodName: "Exec",
-			Handler:    _NIDeviceUpdateService_Exec_Handler,
+			Handler:    _NIDeviceDispatchService_Exec_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

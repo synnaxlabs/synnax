@@ -51,7 +51,7 @@ var _ = Describe("Vouched", func() {
 			Pem:  certPEM,
 		}}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Certificate.NewWriter(tx).Set(ctx, &c, nil)
+			return svc.Certificate.NewWriter(tx).Create(ctx, &c, nil)
 		})).To(Succeed())
 		Expect(vouched(ctx, c.ResourceID())).To(BeFalse())
 	})

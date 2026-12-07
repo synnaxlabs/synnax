@@ -39,7 +39,7 @@ interface MismatchProps {
 
 const Mismatch = ({ clientVersion, nodeVersion }: MismatchProps): ReactElement => {
   const target = Session.Core.useSelectSelected();
-  const logout = Core.useLogout();
+  const logOut = Core.useLogOut();
   const check = Version.useCheck();
   // A breaking update moves the Console past the Core, so it cannot fix the mismatch.
   const updatable =
@@ -117,7 +117,7 @@ const Mismatch = ({ clientVersion, nodeVersion }: MismatchProps): ReactElement =
             size="large"
             full="x"
             justify="center"
-            onClick={logout}
+            onClick={logOut}
           >
             Choose another Core
           </Button.Button>

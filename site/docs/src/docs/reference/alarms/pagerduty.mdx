@@ -41,7 +41,7 @@ key, open **Services** -> **Service Directory** in PagerDuty, select the service
 5. Optional: turn on **Treat error as critical**, and fill in **Component**, **Group**,
    and **Class** under **Incident**.
 6. Add an alert for each status.
-7. Click <Icon.Play /> (**Start**).
+7. Click <Icon.Play /> (**Deploy and start**).
 
 The task creates no channels.
 
@@ -71,7 +71,7 @@ client.statuses.set(
     )
 )
 
-routing_key = client.secrets.set(
+routing_key = client.secrets.create(
     name="Engine alerts routing key",
     value="<your-32-character-integration-key>",
 )
@@ -131,7 +131,7 @@ await client.statuses.set({
   message: "Running",
 });
 
-const routingKey = await client.secrets.set({
+const routingKey = await client.secrets.create({
   name: "Engine alerts routing key",
   source: "stored",
   value: "<your-32-character-integration-key>",
@@ -221,13 +221,13 @@ needs internet access to `events.pagerduty.com`. The task follows the standard
 
 ## Troubleshooting
 
-### `Routing key must be 32 characters`
+### `routing_key: must be exactly 32 characters`
 
 <Problem.Body>
 <Problem.Cause>
 
-The value of the routing key secret is not 32 characters long. In code, the error is
-`must be exactly 32 characters`.
+The value of the routing key secret is not 32 characters long. When you start the task,
+its status shows "Failed to start task" with this text in the description.
 
 </Problem.Cause>
 <Problem.Fix>
@@ -269,7 +269,7 @@ Under **Trigger**, select a status for the alert, or delete the alert.
 </Problem.Fix>
 </Problem.Body>
 
-### `alerts.status: status <key> does not exist`
+### `alerts.<index>.status: status <key> does not exist`
 
 <Problem.Body>
 <Problem.Cause>

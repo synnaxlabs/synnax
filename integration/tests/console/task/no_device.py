@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import random
+from uuid import uuid4
 
 import synnax as sy
 from console.case import ConsoleCase
@@ -45,14 +46,14 @@ class NoDevice(HardwareCase, ConsoleCase):
         self.log(f"Creating {rack_name} and devices")
 
         rack = self.create_test_rack(rack_name)
-        self.create_test_devices(
+        self.create_test_ni_devices(
             [
-                sy.ni.Device(
+                sy.ni.device.Device(
                     rack=rack.key,
                     name=dev_name,
                     model=dev_name,
-                    location="dev3",
-                    identifier="dev3",
+                    resource_name=str(uuid4()),
+                    alias="dev3",
                 ),
             ]
         )
@@ -87,7 +88,6 @@ class NoDevice(HardwareCase, ConsoleCase):
         self, ni_ai: AnalogRead, *, rack_name: str, dev_name: str
     ) -> None:
         """Nominal configuration of task"""
-        # Add channel
         ni_ai.add_channel(
             name="new_channel",
             chan_type=analog_input.Voltage,

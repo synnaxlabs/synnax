@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package enumeration exposes enumerations to clients of the Core API. An enumeration
+// maps values to the names and colors of states.
 package enumeration
 
 import (
@@ -61,15 +63,15 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 // CreateRequest holds the enumerations to create.
 type CreateRequest struct {
 	// Enumerations are the enumerations to create.
-	Enumerations []enumeration.Enumeration `json:"enumerations" msgpack:"enumerations"`
+	Enumerations []enumeration.Enumeration `json:"enumerations"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
-	DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+	DispatchKey string `json:"dispatch_key"`
 }
 
 // CreateResponse holds the created enumerations.
 type CreateResponse struct {
 	// Enumerations are the created enumerations, each with its key.
-	Enumerations []enumeration.Enumeration `json:"enumerations" msgpack:"enumerations"`
+	Enumerations []enumeration.Enumeration `json:"enumerations"`
 }
 
 // Create creates the enumerations. It returns a validation error when an enumeration is
@@ -106,7 +108,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Enumerations))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -146,7 +148,7 @@ func (s *Service) fillUses(
 // RetrieveBuiltinsResponse holds the built-in enumerations.
 type RetrieveBuiltinsResponse struct {
 	// Enumerations are the built-in enumerations with their shipped values.
-	Enumerations []enumeration.Enumeration `json:"enumerations" msgpack:"enumerations"`
+	Enumerations []enumeration.Enumeration `json:"enumerations"`
 }
 
 // RetrieveBuiltins returns the enumerations that the Core ships, with their shipped
@@ -162,24 +164,30 @@ func (s *Service) RetrieveBuiltins(
 // is echoed on the broadcast so the sender recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[enumeration.Key, enumeration.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[enumeration.Action]
+
 // Dispatch applies the actions to the enumeration atomically. Subscribers to the
 // enumeration action signals receive them after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[enumeration.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 // ReplaceRequest names the enumeration to replace and the one that replaces it.
 type ReplaceRequest struct {
 	// From is the key of the enumeration to delete.
-	From enumeration.Key `json:"from" msgpack:"from"`
+	From enumeration.Key `json:"from"`
 	// To is the key of the enumeration that each user of From moves to.
-	To enumeration.Key `json:"to" msgpack:"to"`
+	To enumeration.Key `json:"to"`
 }
 
 var _ bind.Copy = ReplaceRequest{}
@@ -204,7 +212,7 @@ func (s *Service) Replace(
 // DeleteRequest selects the enumerations to delete.
 type DeleteRequest struct {
 	// Keys are the keys of the enumerations to delete.
-	Keys []enumeration.Key `json:"keys" msgpack:"keys"`
+	Keys []enumeration.Key `json:"keys"`
 }
 
 // Delete deletes the enumerations. A key that matches no enumeration is ignored. It

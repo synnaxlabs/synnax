@@ -18,7 +18,6 @@ import { createElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Device } from "@/feature/device";
-import { createIdentifier, createSlaveDevice } from "@/feature/ethercat/testutil";
 import { createModbusDevice } from "@/feature/modbus/testutil";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
@@ -109,7 +108,7 @@ describe("device/tree", () => {
     await findTreeRow(chassis.name);
     expandTreeRow(chassis.name);
     const indicator = async () =>
-      (await findTreeRow(module.name)).querySelector(".pluto-device__status-indicator")
+      (await findTreeRow(module.name)).querySelector(".pluto-status__indicator")
         ?.outerHTML;
     const before = await indicator();
     expect(before).toBeDefined();
@@ -119,6 +118,7 @@ describe("device/tree", () => {
       variant: "error",
       message: uniqueName("message"),
       time: TimeStamp.now(),
+      details: { rack: chassis.rack, connected: false },
     });
     await waitFor(async () => expect(await indicator()).not.toBe(before));
   });
@@ -192,16 +192,16 @@ describe("device/tree", () => {
     expect(await screen.findByText("Save and create read task")).toBeTruthy();
   });
 
-  it("should open the EtherCAT form from Configure on a configured slave", async () => {
-    const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const identifier = createIdentifier();
-    const slave = await createSlaveDevice(client, rack.key, { identifier });
-    const host = hostDevices(slave);
-    await renderDeviceTree(host);
-    await openTreeRowContextMenu(slave.name);
-    fireEvent.click(await screen.findByText("Configure"));
-    expect(await screen.findByDisplayValue(identifier)).toBeTruthy();
-    expect(screen.queryByText("Save and create read task")).toBeNull();
+  // A menu that grows while open can resize inside a ResizeObserver loop in WebKit.
+  it("should open the menu of a found device with its integration items", async () => {
+    const dev = await createTestDevice(client, {
+      make: NI.Device.MAKE,
+      configured: false,
+    });
+    await renderDeviceTree(hostDevices(dev));
+    await openTreeRowContextMenu(dev.name);
+    await screen.findByText("Rename");
+    expect(screen.queryByText("Configure")).not.toBeNull();
   });
 
   it("should open the connect form from Edit connection", async () => {
@@ -226,15 +226,6 @@ describe("several selected devices", () => {
       ),
     });
   };
-
-  it("should offer the integration's Disable for slaves of one make", async () => {
-    const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const a = await createSlaveDevice(client, rack.key);
-    const b = await createSlaveDevice(client, rack.key);
-    await renderMenu([a, b]);
-    expect(await screen.findByText("Disable")).toBeTruthy();
-    expect(screen.queryByText("Configure")).toBeNull();
-  });
 
   it("should offer no integration items for devices of different makes", async () => {
     await awaitGranted(client, task.TYPE_RESOURCE_ID);
@@ -313,7 +304,7 @@ describe("permission to write the device", () => {
       client: await roles.get("Viewer"),
       resources: [createResource(deviceClient.resourceID(dev.key), dev.name)],
     });
-    expect(await screen.findByText("Copy properties")).toBeTruthy();
+    expect(await screen.findByText("Copy as JSON")).toBeTruthy();
     expect(screen.queryByText("Rename")).toBeNull();
     expect(screen.queryByText("Group selection")).toBeNull();
     expect(screen.queryByText("Delete")).toBeNull();

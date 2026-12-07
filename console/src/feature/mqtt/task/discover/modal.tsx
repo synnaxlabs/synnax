@@ -22,13 +22,13 @@ import { Panel } from "@/platform/panel";
  */
 export const createDiscoverModal = <E,>(
   kind: Kind<E>,
-): Modals.PromptHook<Params, E[]> => {
+): Modals.PromptHook<Params<E>, E[]> => {
   const Discover = Panel.lazyComponent<"Discover", DiscoverProps<E>>(
     () => import("@/feature/mqtt/task/discover/Discover"),
     "Discover",
   );
-  const Content = (props: Modals.ContentProps<Params, E[]>) => (
+  const Content = (props: Modals.ContentProps<Params<E>, E[]>) => (
     <Discover {...props} kind={kind} />
   );
-  return Modals.createPrompt<E[], Params>(Content);
+  return Modals.createPrompt<E[], Params<E>>(Content);
 };

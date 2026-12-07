@@ -52,7 +52,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const world = await fixtures.testStand({ now: () => session.now() });
   try {
     const { page } = session;
-    await capture.login(session, world.project);
+    await capture.logIn(session, world.project);
     const strip = page.locator(".console-panel-selector:visible").first();
     const pill = (name: string): Locator =>
       strip.getByText(name, { exact: true }).first();

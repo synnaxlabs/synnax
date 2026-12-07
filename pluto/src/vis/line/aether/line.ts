@@ -285,11 +285,9 @@ export class GLProgram extends render.GLProgram {
   }
 
   /**
-   * We apply stroke width by drawing the line multiple times, each time with a slight
-   * transformation. This is done as simply as possible. We draw the "centered" line and
-   * then four more lines: one to the left, one to the right, one above, and one below.
-   * We can repeat this process an arbitrary number of times to make the line thicker.
-   * As we increase the stroke width, we also increase the cost of drawing the line.
+   * Applies stroke width by drawing the line several times, each with a slight offset:
+   * once centered, then once left, right, above, and below. More passes make the line
+   * thicker and cost more to draw.
    */
   private attrStrokeWidth(strokeWidth: number): number {
     const { gl } = this.renderCtx;
@@ -303,12 +301,10 @@ export class GLProgram extends render.GLProgram {
 }
 
 interface Programs {
-  // Uint8 hybrid program is used for high performance rendering of uint8 data along
-  // with float32 timestamp data. It's used as a hot path optimization for common
-  // channel such as actuator states.
+  // Draws uint8 data with float32 timestamps. It is the fast path for common channels
+  // such as actuator states.
   uint8Hybrid: GLProgram;
-  // Float32 program is used for rendering float32 data. It's used for all other
-  // channel types.
+  // Draws float32 data, and the data of every other channel type.
   float32: GLProgram;
 }
 
@@ -467,7 +463,7 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
   }
 
   /**
-   * @param xWindow - the visible x range. Bounds cover only samples whose x value
+   * @param axisWindow - the visible x range. Bounds cover only samples whose x value
    * falls inside it; when the window is non-finite or clips out every sample, the
    * source's full bounds are used instead.
    * @returns the y bounds of this line's samples inside the window.
@@ -669,7 +665,6 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
       x.updateGLBuffer(ctx.renderCtx);
       y.updateGLBuffer(ctx.renderCtx);
     });
-    const prog = ctx.getProgram(ops[0].y.glDataType);
     this.internal.instrumentation.L.debug("render", () => ({
       key: this.key,
       scale: dataToDecimalScale.transform,
@@ -682,15 +677,17 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
       ? ctx.renderCtx.scissor(clip(props, span), xy.ZERO, ["gl"])
       : undefined;
     try {
-      const clearProg = prog.setAsActive();
-      const instances = prog.bindState(this.state, this.internal.background);
-      const regionTransform = prog.renderCtx.scaleRegion(props.region).transform;
-      ops.forEach((op) => {
-        const scaleTransform = offsetScale(dataToDecimalScale, op).transform;
-        prog.bindScale(scaleTransform, regionTransform);
-        prog.draw(op, instances);
-      });
-      clearProg();
+      const regionTransform = ctx.renderCtx.scaleRegion(props.region).transform;
+      // Each op draws with the program of its y GL data type, one pass per type.
+      const first = ops[0].y.glDataType;
+      this.drawPass(ctx, ops, first, dataToDecimalScale, regionTransform);
+      for (let i = 1; i < ops.length; i++) {
+        const dt = ops[i].y.glDataType;
+        if (dt.equals(first)) continue;
+        let drawn = false;
+        for (let j = 1; j < i && !drawn; j++) drawn = ops[j].y.glDataType.equals(dt);
+        if (!drawn) this.drawPass(ctx, ops, dt, dataToDecimalScale, regionTransform);
+      }
       const bridges = bridgeVertices(ops, dataToDecimalScale);
       if (bridges.length > 0) {
         const bridgeProg = ctx.getProgram(DataType.FLOAT32);
@@ -706,6 +703,26 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     } finally {
       clearClip?.();
     }
+  }
+
+  // Draws the ops whose y data has the GL data type dt.
+  private drawPass(
+    ctx: Context,
+    ops: DrawOperation[],
+    dt: DataType,
+    dataToDecimalScale: scale.XY,
+    regionTransform: scale.XYTransformT,
+  ): void {
+    const prog = ctx.getProgram(dt);
+    const clearProg = prog.setAsActive();
+    const instances = prog.bindState(this.state, this.internal.background);
+    for (let i = 0; i < ops.length; i++) {
+      const op = ops[i];
+      if (!op.y.glDataType.equals(dt)) continue;
+      prog.bindScale(offsetScale(dataToDecimalScale, op).transform, regionTransform);
+      prog.draw(op, instances);
+    }
+    clearProg();
   }
 }
 
@@ -783,9 +800,7 @@ const reaches = (
   return pixels <= HOVER_DISTANCE;
 };
 
-/**
- * Just makes sure that the lines we draw to make stuff thick are really close together.
- */
+/** Keeps the offset copies of a thick line close together. */
 const THICKNESS_DIVISOR = 5000;
 
 const newTranslationBuffer = (aspect: number, strokeWidth: number): Float32Array =>

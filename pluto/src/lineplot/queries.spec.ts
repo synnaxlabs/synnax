@@ -40,6 +40,22 @@ const createChannel = async () =>
     })
   ).key;
 
+/** Dispatches title edits, which no hook of the other state should re-render for. */
+const changeTitle = async (
+  dispatch: ReturnType<typeof LinePlot.useDispatch>,
+  key: lineplotClient.Key,
+): Promise<void> => {
+  await act(async () => {
+    await dispatch.dispatchAsync({
+      key,
+      actions: [
+        lineplotClient.setTitleVisible({ visible: true }),
+        lineplotClient.setTitleLevel({ level: "h2" }),
+      ],
+    });
+  });
+};
+
 describe("lineplot queries", () => {
   let wrapper: React.FC<PropsWithChildren>;
   beforeEach(async () => {
@@ -90,6 +106,47 @@ describe("lineplot queries", () => {
       );
       await waitFor(() => expect(result2.current).not.toBeNull());
       expect(result2.current).toEqual(result1.current);
+    });
+  });
+
+  describe("useMultiple", () => {
+    const createPlot = async () => {
+      const project = await client.projects.create({ name: "test_project" });
+      return await client.lineplots.create({
+        project: project.key,
+        name: `plot_${uuid.create()}`,
+      });
+    };
+
+    it("should retrieve the line plots with the keys", async () => {
+      const [a, b] = await Promise.all([createPlot(), createPlot()]);
+      const { result } = await renderHookSuspended(
+        () => LinePlot.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(result.current?.map(({ key }) => key).sort()).toEqual(
+          [a.key, b.key].sort(),
+        ),
+      );
+    });
+
+    it("should update when one of the line plots is renamed", async () => {
+      const [a, b] = await Promise.all([createPlot(), createPlot()]);
+      const { result } = await renderHookSuspended(
+        () => LinePlot.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toHaveLength(2));
+      const name = `renamed_${a.key}`;
+      await act(async () => {
+        await client.lineplots.rename(a.key, name);
+      });
+      await waitFor(() =>
+        expect(result.current).toContainEqual(
+          expect.objectContaining({ key: a.key, name }),
+        ),
+      );
     });
   });
 
@@ -1261,15 +1318,7 @@ describe("lineplot queries", () => {
       }));
       const firstName = result.current.name;
       const countBefore = renderCount();
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [
-            lineplotClient.setTitleVisible({ visible: true }),
-            lineplotClient.setTitleLevel({ level: "h2" }),
-          ],
-        });
-      });
+      await changeTitle(result.current.dispatch, created.key);
       expect(result.current.name).toBe(firstName);
       expect(renderCount()).toEqual(countBefore);
     });
@@ -1301,15 +1350,7 @@ describe("lineplot queries", () => {
       }));
       const firstRanges = result.current.ranges;
       const countBefore = renderCount();
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [
-            lineplotClient.setTitleVisible({ visible: true }),
-            lineplotClient.setTitleLevel({ level: "h2" }),
-          ],
-        });
-      });
+      await changeTitle(result.current.dispatch, created.key);
       expect(result.current.ranges).toBe(firstRanges);
       expect(renderCount()).toEqual(countBefore);
     });
@@ -1322,15 +1363,7 @@ describe("lineplot queries", () => {
       }));
       const firstAxes = result.current.axes;
       const countBefore = renderCount();
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [
-            lineplotClient.setTitleVisible({ visible: true }),
-            lineplotClient.setTitleLevel({ level: "h2" }),
-          ],
-        });
-      });
+      await changeTitle(result.current.dispatch, created.key);
       expect(result.current.axes).toBe(firstAxes);
       expect(renderCount()).toEqual(countBefore);
     });
@@ -1401,15 +1434,7 @@ describe("lineplot queries", () => {
       }));
       const firstYAxis = result.current.yAxis;
       const countBefore = renderCount();
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [
-            lineplotClient.setTitleVisible({ visible: true }),
-            lineplotClient.setTitleLevel({ level: "h2" }),
-          ],
-        });
-      });
+      await changeTitle(result.current.dispatch, created.key);
       expect(result.current.yAxis).toBe(firstYAxis);
       expect(renderCount()).toEqual(countBefore);
     });
@@ -1482,15 +1507,7 @@ describe("lineplot queries", () => {
       await waitFor(() => expect(result.current.lines).toHaveLength(1));
       const firstLines = result.current.lines;
       const countBefore = renderCount();
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [
-            lineplotClient.setTitleVisible({ visible: true }),
-            lineplotClient.setTitleLevel({ level: "h2" }),
-          ],
-        });
-      });
+      await changeTitle(result.current.dispatch, created.key);
       expect(result.current.lines).toBe(firstLines);
       expect(renderCount()).toEqual(countBefore);
     });
@@ -1523,15 +1540,7 @@ describe("lineplot queries", () => {
       await waitFor(() => expect(result.current.rules).toHaveLength(1));
       const firstRules = result.current.rules;
       const countBefore = renderCount();
-      await act(async () => {
-        await result.current.dispatch.dispatchAsync({
-          key: created.key,
-          actions: [
-            lineplotClient.setTitleVisible({ visible: true }),
-            lineplotClient.setTitleLevel({ level: "h2" }),
-          ],
-        });
-      });
+      await changeTitle(result.current.dispatch, created.key);
       expect(result.current.rules).toBe(firstRules);
       expect(renderCount()).toEqual(countBefore);
     });

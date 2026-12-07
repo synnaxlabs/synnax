@@ -12,30 +12,55 @@ import type { PropsWithChildren, ReactElement } from "react";
 import { Settings } from "@/app/settings";
 import { Account } from "@/feature/account";
 import { Auth } from "@/feature/auth";
+import { Core } from "@/feature/core";
 import { Embedded } from "@/feature/embedded";
 import { License } from "@/feature/license";
 import { Project } from "@/feature/project";
 import { Version } from "@/feature/version";
+import { Core as PlatformCore } from "@/platform/core";
 
-const ConsoleGuard = ({ children }: PropsWithChildren): ReactElement => (
-  <Auth.Guard>
-    <Version.Guard location={window.location}>
-      <License.Guard>
-        <Auth.ConnectionGuard>
-          <Project.Guard Settings={Settings.Splash}>{children}</Project.Guard>
-        </Auth.ConnectionGuard>
-      </License.Guard>
-    </Version.Guard>
-  </Auth.Guard>
-);
+const ConsoleGuard = ({ children }: PropsWithChildren): ReactElement => {
+  // a provider link reloads the page, so its return opens the Settings it left
+  const [settingsOpen, setSettingsOpen] = Project.useSettingsOpen(
+    PlatformCore.isLinkReturn,
+  );
+  return (
+    <Auth.Guard>
+      <Version.Guard location={window.location}>
+        <License.Guard>
+          <Auth.ConnectionGuard>
+            <Project.Guard
+              Settings={Settings.Splash}
+              settingsOpen={settingsOpen}
+              onSettingsOpenChange={setSettingsOpen}
+              connectionMenu={<Core.Menu />}
+            >
+              {children}
+            </Project.Guard>
+          </Auth.ConnectionGuard>
+        </License.Guard>
+      </Version.Guard>
+    </Auth.Guard>
+  );
+};
 
-const DesktopGuard = ({ children }: PropsWithChildren): ReactElement => (
-  <Account.Guard>
-    <Embedded.Guard>
-      <Project.Guard Settings={Settings.Splash}>{children}</Project.Guard>
-    </Embedded.Guard>
-  </Account.Guard>
-);
+const DesktopGuard = ({ children }: PropsWithChildren): ReactElement => {
+  const [settingsOpen, setSettingsOpen] = Project.useSettingsOpen();
+  return (
+    <Account.Guard>
+      <Embedded.Guard>
+        <Project.Guard
+          Settings={Settings.Splash}
+          settingsOpen={settingsOpen}
+          onSettingsOpenChange={setSettingsOpen}
+          connectionMenu={<Core.Menu />}
+        >
+          {children}
+        </Project.Guard>
+      </Embedded.Guard>
+    </Account.Guard>
+  );
+};
 
 /**
  * Holds the workspace back until the session has a licensed Core on the Console's minor

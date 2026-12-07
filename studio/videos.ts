@@ -197,6 +197,12 @@ export default manifest.define([
     dsf: 3,
     stills: { regions: "../site/docs/src/components/media/stills/range-delete.json" },
   },
+  {
+    id: "hardware/icds/words",
+    script: "scripts/still-icd-words.ts",
+    dsf: 3,
+    stills: { regions: "../site/docs/src/components/media/stills/icd-words.json" },
+  },
   { id: "client/channels/search", script: "scripts/channels-search.ts" },
   {
     id: "console/users/manage-credentials",
@@ -391,6 +397,51 @@ export default manifest.define([
   {
     id: "hardware/http/write-task",
     script: "scripts/http-write-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/serial/connect-port",
+    script: "scripts/serial-connect-port.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/serial/read-task",
+    script: "scripts/serial-read-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/serial/write-task",
+    script: "scripts/serial-write-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/tcp/connect-server",
+    script: "scripts/tcp-connect-server.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/tcp/read-task",
+    script: "scripts/tcp-read-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/tcp/write-task",
+    script: "scripts/tcp-write-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/udp/connect-socket",
+    script: "scripts/udp-connect-socket.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/udp/read-task",
+    script: "scripts/udp-read-task.ts",
+    serial: true,
+  },
+  {
+    id: "hardware/udp/write-task",
+    script: "scripts/udp-write-task.ts",
     serial: true,
   },
   {

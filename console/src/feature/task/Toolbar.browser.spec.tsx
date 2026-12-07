@@ -12,6 +12,7 @@ import {
   arc,
   channel,
   device,
+  lineplot,
   NotFoundError,
   panel,
   project,
@@ -25,7 +26,7 @@ import {
   user,
 } from "@synnaxlabs/client";
 import {
-  type BuiltInRole,
+  type BuiltinRole,
   createTestClient,
   createTestClientWithPolicy,
 } from "@synnaxlabs/client/testutil";
@@ -45,8 +46,8 @@ import {
 
 import { EtherCAT } from "@/feature/ethercat";
 import {
-  createIdentifier,
-  createSlaveDevice,
+  createBusSlave,
+  createMaster,
   STATUS_ENTRY,
 } from "@/feature/ethercat/testutil";
 import { NI } from "@/feature/ni";
@@ -63,6 +64,7 @@ import {
   createSelectedPanel,
   createTaskStatus,
 } from "@/platform/task/testutil";
+import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 import {
   awaitTextEditing,
@@ -152,7 +154,7 @@ const isTaskType = ({ type, key }: resource.ID): boolean =>
 // The toolbar lists every task its user can read, and other spec files leave tasks on
 // the Core. The policies of a built-in role, with the reading of tasks narrowed to the
 // tasks of the test, show the same rows on any Core.
-const createTestTasksClient = async (roleName: BuiltInRole): Promise<Client> => {
+const createTestTasksClient = async (roleName: BuiltinRole): Promise<Client> => {
   const roles = await client.access.roles.retrieve({});
   const role = roles.find((r) => r.name === roleName);
   assertDefined(role, `no built-in role named ${roleName}`);
@@ -183,7 +185,7 @@ const createTestTasksClient = async (roleName: BuiltInRole): Promise<Client> => 
 };
 
 interface RenderToolbarOptions {
-  as?: Client | BuiltInRole;
+  as?: Client | BuiltinRole;
   analytics?: Analytics.Sink;
   onStatuses?: CaptureStatusesProps["onStatuses"];
 }
@@ -203,13 +205,16 @@ const renderToolbar = async ({
   // The panel's create broadcast may not have reached `as`, and opening a tab reads it.
   onTestFinished(as.panels.watch(created.panelKey).onChange(() => {}));
   await as.panels.retrieve(created.panelKey);
+  // The Arc menu copies through the tree items, which the app provides at its root.
   render(
     <Analytics.Provider sink={analytics}>
-      <Task.RegistryProvider registry={Task.REGISTRY}>
-        {Task.TOOLBAR.content}
-        <Modals.Stack />
-        {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
-      </Task.RegistryProvider>
+      <Tree.Provider items={{}}>
+        <Task.RegistryProvider registry={Task.REGISTRY}>
+          {Task.TOOLBAR.content}
+          <Modals.Stack />
+          {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
+        </Task.RegistryProvider>
+      </Tree.Provider>
     </Analytics.Provider>,
     { wrapper },
   );
@@ -240,9 +245,9 @@ const selectRow = async (name: string, control: boolean): Promise<void> => {
     const row = screen.getByText(name).closest(".lyra-list__item");
     assertDefined(row, `no list item for ${name}`);
     if (row.getAttribute("aria-selected") !== "true") {
-      if (control) fireEvent.keyDown(document.body, { code: "Control" });
-      fireEvent.click(screen.getByText(name));
-      if (control) fireEvent.keyUp(document.body, { code: "Control" });
+      if (control) fireEvent.keyDown(document.body, { key: "Control", ctrlKey: true });
+      fireEvent.click(screen.getByText(name), { ctrlKey: control });
+      if (control) fireEvent.keyUp(document.body, { key: "Control" });
     }
     expect(row.getAttribute("aria-selected")).toBe("true");
   });
@@ -336,6 +341,59 @@ describe("task/Toolbar Arc rows", () => {
     expect(row.querySelector(".lyra-icon--arc")).not.toBeNull();
     expect(row.textContent).toContain("Arc automation task");
     expect(row.textContent).not.toContain("Stopped");
+  });
+
+  describe("active scopes", () => {
+    const setScopes = async (
+      t: task.Task,
+      paths: string[][],
+      variant: status.Variant = "success",
+    ) => {
+      runningTasks.add(t.key);
+      await client.statuses.set(
+        createTaskStatus({
+          variant,
+          owner: task.resourceID(t.key),
+          details: {
+            running: true,
+            configHash: t.configHash,
+            rack: t.rack,
+            data: { scopes: paths.map((path) => ({ path })) },
+          },
+        }),
+      );
+    };
+
+    it("shows the stage path of each running scope", async () => {
+      const { arc: a, task: t } = await createBoundArc();
+      await renderToolbar();
+      await screen.findByText(a.name);
+      await setScopes(t, [
+        ["main", "high_vac"],
+        ["abort", "safed"],
+      ]);
+      expect(await screen.findByText("main › high_vac, abort › safed")).toBeTruthy();
+    });
+
+    it("keeps the stage path while a warning shows", async () => {
+      const { arc: a, task: t } = await createBoundArc();
+      await renderToolbar();
+      await screen.findByText(a.name);
+      await setScopes(t, [["main", "hold"]], "warning");
+      expect(await screen.findByText("main › hold")).toBeTruthy();
+    });
+
+    it("shows Idle when no scope runs", async () => {
+      const { arc: a, task: t } = await createBoundArc();
+      await renderToolbar();
+      await screen.findByText(a.name);
+      await setScopes(t, []);
+      await waitFor(() => {
+        const row = document.getElementById(t.key);
+        if (row == null) throw new Error(`no list item for ${a.name}`);
+        expect(within(row).getByText("Idle")).toBeTruthy();
+      });
+    });
   });
 
   it("leaves out an Arc that has no task", async () => {
@@ -472,7 +530,7 @@ describe("task/Toolbar Arc rows", () => {
       await renderToolbar({ as: await createTaskDeleter() });
       // The client sees Delete on the task alone, so its grants have loaded.
       await openContextMenuUntil(t.name, "Delete");
-      fireEvent.keyDown(document.body, { code: "Escape" });
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       await waitFor(() =>
         expect(document.querySelector(".lyra-menu-context")).toBeNull(),
       );
@@ -804,6 +862,47 @@ describe("task/Toolbar", () => {
       expect(plot.channels.y1).toEqual([shown.key]);
     });
 
+    it("reopens the plot of a set of tasks picked in another order", async () => {
+      const [a, b] = await Promise.all([createValue(), createValue()]);
+      const [first, second] = await Promise.all(
+        [a, b].map(
+          async ({ key }) =>
+            await createTask({
+              config: {
+                channels: [
+                  { ...NI.Task.createAIChannel(), channel: key, disabled: false },
+                ],
+              },
+            }),
+        ),
+      );
+      const { store } = await renderToolbar();
+      const proj = await client.projects.create({ name: uniqueName("proj") });
+      store.dispatch(Session.Project.select(proj.key));
+      const plotRows = async (...names: string[]) => {
+        await selectRows(names[0], ...names.slice(1));
+        await openContextMenuUntil(names[0], "Plot");
+        fireEvent.click(screen.getByText("Plot"));
+      };
+      const findPlots = async () =>
+        await client.lineplots.retrieve({ projects: [proj.key] });
+      await plotRows(first.name, second.name);
+      const plot = await waitFor(async () => {
+        const [created] = await findPlots();
+        assertDefined(created, "the line plot was not created");
+        return created;
+      });
+      await client.lineplots.dispatch(plot.key, [
+        lineplot.removeChannel({ axisKey: "y1", channel: b.key }),
+      ]);
+      await plotRows(second.name, first.name);
+      await waitFor(async () => {
+        const plots = await findPlots();
+        expect(plots.map(({ key }) => key)).toEqual([plot.key]);
+        expect(plots[0].channels.y1).toEqual([a.key, b.key]);
+      });
+    });
+
     it("offers no Plot for a write task", async () => {
       const t = await createTask({ type: NI.Task.ANALOG_WRITE_TYPE });
       await renderToolbar();
@@ -842,12 +941,7 @@ describe("task/Toolbar channels of a deleted EtherCAT task", () => {
   };
 
   const createSlave = async (): Promise<string> =>
-    (
-      await createSlaveDevice(client, slaveRack.key, {
-        identifier: createIdentifier(),
-        network: "eth0",
-      })
-    ).key;
+    (await createBusSlave(client, await createMaster(client, slaveRack.key))).key;
 
   const createReadTask = async (channels: channel.Channel[]) => {
     const slave = await createSlave();

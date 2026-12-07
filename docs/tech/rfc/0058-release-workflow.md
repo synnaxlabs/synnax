@@ -284,7 +284,7 @@ flag and workflow file.
   flags, all deployable before any workflow change.
 - **Phase 2: Cutover.** One PR: `release.yaml`, `resolve-version`,
   `.github/release.yml`, `deploy.synnax.yaml` deleted, `rc` removed from every trigger,
-  the updater endpoint swapped, `CLAUDE.md` rewritten. Version files stay and injection
+  the updater endpoint swapped, `AGENTS.md` rewritten. Version files stay and injection
   overrides them, so no version file changes. Then merge `rc` into `main` (publishes
   nothing), `gh pr edit --base main` for open PRs, delete `rc`.
 - **Phase 3: Versions and Console flags.** Delete the binary version literals; point

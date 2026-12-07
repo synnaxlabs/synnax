@@ -1,8 +1,8 @@
 ---
 title: "Visualizations in code"
 description:
-  "Create projects, line plots, logs, and panels from a Python or TypeScript script, and
-  copy, find, rename, and delete visualizations."
+  "Create projects, line plots, logs, and panels from a Python or TypeScript script,
+  edit logs, and find, rename, and delete visualizations."
 clients: ["python", "typescript"]
 ---
 
@@ -161,42 +161,70 @@ const events = await client.logs.create({
 
 <Divider.Divider x />
 
-## Copy a schematic
+## Edit a log
 
-Draw a schematic in the Console, then copy it from a script. A common job is to keep a
-copy of the schematic at the end of each test.
+Send actions to `dispatch` to change the channels of a log and what each line shows. The
+Core applies the actions in order, in one transaction.
 
 <Client.Tabs exclude={["console"]}>
 
   <Fragment slot="python">
 
 ```python
-schematics = client.schematics.retrieve(projects=project.key)
-pid = next((s for s in schematics if s.name == "Stand 2 P&ID"), None)
-if pid is None:
-    raise ValueError("No schematic is named Stand 2 P&ID")
+pressure = client.channels.retrieve("tank_pressure")
+pressure_2 = client.channels.retrieve("tank_pressure_2")
 
-client.schematics.copy(pid.key, name="Stand 2 P&ID (Burn 2)")
+client.logs.dispatch(
+    events.key,
+    [
+        sy.log.add_channel(sy.log.AddChannelPayload(channel=pressure.key)),
+        sy.log.set_channel_alias(
+            sy.log.SetChannelAliasPayload(channel=pressure.key, alias="Tank")
+        ),
+        sy.log.set_channel_precision(
+            sy.log.SetChannelPrecisionPayload(channel=pressure.key, precision=2)
+        ),
+        sy.log.swap_channel(
+            sy.log.SwapChannelPayload(from_=pressure.key, to=pressure_2.key)
+        ),
+        sy.log.remove_channel(sy.log.RemoveChannelPayload(channel=notes.key)),
+        sy.log.set_time_zone(sy.log.SetTimeZonePayload(time_zone="UTC")),
+    ],
+)
 ```
 
   </Fragment>
 
   <Fragment slot="typescript">
 
-```typescript
-const query = { projects: [project.key] };
-const schematics = await client.schematics.retrieve(query);
-const pid = schematics.find((s) => s.name === "Stand 2 P&ID");
-if (pid == null) throw new Error("No schematic is named Stand 2 P&ID");
+`dispatch` applies only to a log that the client holds in its cache. It throws a
+`NotCachedError` when the log is not in the cache, so retrieve the log first. A log that
+the client created is in the cache.
 
-await client.schematics.copy({ key: pid.key, name: "Stand 2 P&ID (Burn 2)" });
+```typescript
+import { log } from "@synnaxlabs/client";
+
+const pressure = await client.channels.retrieve("tank_pressure");
+const pressure2 = await client.channels.retrieve("tank_pressure_2");
+
+await client.logs.dispatch(events.key, [
+  log.addChannel({ channel: pressure.key }),
+  log.setChannelAlias({ channel: pressure.key, alias: "Tank" }),
+  log.setChannelPrecision({ channel: pressure.key, precision: 2 }),
+  log.swapChannel({ from: pressure.key, to: pressure2.key }),
+  log.removeChannel({ channel: notes.key }),
+  log.setTimeZone({ timeZone: "UTC" }),
+]);
 ```
 
   </Fragment>
 
 </Client.Tabs>
 
-The copy goes in the project of the original schematic.
+A swap keeps the position and settings of the channel that it replaces. An add does
+nothing when the log already shows the channel. The other channel actions do nothing
+when the log does not show the channel. Other actions set the color, notation, and
+timestamp format of a channel, and hide the timestamps or channel names of each line.
 
 <Divider.Divider x />
 

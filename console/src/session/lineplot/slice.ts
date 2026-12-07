@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createSlice, type PayloadAction } from "@reduxjs/toolkit";
-import type { lineplot } from "@synnaxlabs/client";
+import { lineplot } from "@synnaxlabs/client";
 import type { Drift } from "@synnaxlabs/drift";
 import { Viewport } from "@synnaxlabs/pluto";
 import { lineplot as etherLineplot } from "@synnaxlabs/pluto/ether";
@@ -91,7 +91,6 @@ const stateZ = z.object({
   isolation: isolationZ.nullable().default(null),
 });
 export interface State extends z.infer<typeof stateZ> {}
-export interface NewState extends z.input<typeof stateZ> {}
 
 export const ZERO_STATE = stateZ.parse({});
 
@@ -101,6 +100,11 @@ export const sliceStateZ = z.object({
   version: z.literal(0).default(0),
   /** A window is a viewport, so each holds its own view of every document. */
   windows: z.record(z.string(), windowStateZ).default({}),
+  /**
+   * The line plot that plotting a set of tasks opens, keyed by the sorted keys of the
+   * tasks joined with commas.
+   */
+  tasks: z.record(z.string(), lineplot.keyZ).default({}),
 });
 export interface SliceState extends z.infer<typeof sliceStateZ> {}
 
@@ -115,8 +119,6 @@ export interface StoreState extends Drift.StoreState {
 export interface KeyedPayload extends Window.OptionalKeyParams {
   key: lineplot.Key;
 }
-
-export interface CreatePayload extends KeyedPayload, NewState {}
 
 export interface SetViewportPayload
   extends KeyedPayload, Partial<Omit<ViewportState, "renderTrigger">> {}
@@ -176,8 +178,13 @@ export interface RemovePayload {
   keys: string[];
 }
 
+export interface SetOfTasksPayload {
+  /** The sorted keys of the tasks, joined with commas. */
+  tasks: string;
+  key: lineplot.Key;
+}
+
 const withSelectedState = Window.createWithDocumentHandler(stateZ);
-const initializeDocument = Window.createDocumentInitializer(stateZ);
 
 // resetView moves the plot to its home view with every break closed. It bumps the
 // render trigger, so a mounted plot applies the view.
@@ -195,23 +202,22 @@ export const { actions, reducer } = createSlice({
   name: SLICE_NAME,
   initialState: ZERO_SLICE_STATE,
   reducers: {
-    create: initializeDocument<CreatePayload, SliceState>,
     setViewport: withSelectedState<SetViewportPayload, SliceState>(
       (state, { payload }) => {
-        const { key: _key, ...rest } = payload;
+        const { key: _key, windowKey: _windowKey, ...rest } = payload;
         resetView(state, rest);
       },
     ),
     storeViewport: withSelectedState<StoreViewportPayload, SliceState>(
       (state, { payload }) => {
-        const { key: _key, ...rest } = payload;
+        const { key: _key, windowKey: _windowKey, ...rest } = payload;
         state.viewport = { ...state.viewport, ...rest };
         state.selection = deep.copy(ZERO_STATE.selection);
       },
     ),
     setSelection: withSelectedState<SetSelectionPayload, SliceState>(
       (state, { payload }) => {
-        const { key: _key, ...rest } = payload;
+        const { key: _key, windowKey: _windowKey, ...rest } = payload;
         state.selection = { ...state.selection, ...rest };
       },
     ),
@@ -284,12 +290,17 @@ export const { actions, reducer } = createSlice({
     remove: (state, { payload: { keys } }: PayloadAction<RemovePayload>) => {
       Window.removeDocuments(state, keys);
     },
+    setOfTasks: (
+      state,
+      { payload: { tasks, key } }: PayloadAction<SetOfTasksPayload>,
+    ) => {
+      state.tasks[tasks] = key;
+    },
   },
   extraReducers: Window.handleRemoved,
 });
 
 export const {
-  create,
   setViewport,
   storeViewport,
   setSelection,
@@ -305,6 +316,7 @@ export const {
   setBreaksHidden,
   setHidden,
   remove,
+  setOfTasks,
 } = actions;
 
 export type Action = ReturnType<(typeof actions)[keyof typeof actions]>;
@@ -323,7 +335,6 @@ export const PERSIST_EXCLUDE = [purgeSliceState];
 
 export const MIDDLEWARE = [
   Window.createInjectKeyMiddleware([
-    create,
     setViewport,
     storeViewport,
     setSelection,

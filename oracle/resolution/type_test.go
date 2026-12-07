@@ -16,6 +16,20 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// tableAdder returns a function that adds a type with name and form to table, in the
+// namespace t.
+func tableAdder(table *resolution.Table) func(name string, form resolution.TypeForm) {
+	return func(name string, form resolution.TypeForm) {
+		GinkgoHelper()
+		Expect(table.Add(resolution.Type{
+			Name:          name,
+			QualifiedName: "t." + name,
+			Namespace:     "t",
+			Form:          form,
+		})).To(Succeed())
+	}
+}
+
 var _ = Describe("MustForm", func() {
 	typ := resolution.Type{
 		QualifiedName: "rack.Rack",
@@ -170,15 +184,7 @@ var _ = Describe("CollectionKind", func() {
 
 	BeforeEach(func() {
 		table = resolution.NewTable()
-		add := func(name string, form resolution.TypeForm) {
-			GinkgoHelper()
-			Expect(table.Add(resolution.Type{
-				Name:          name,
-				QualifiedName: "t." + name,
-				Namespace:     "t",
-				Form:          form,
-			})).To(Succeed())
-		}
+		add := tableAdder(table)
 		add("DistinctArray", resolution.DistinctForm{Base: ref("Array")})
 		add("AliasMap", resolution.AliasForm{Target: ref("Map")})
 		add("AliasArray", resolution.AliasForm{Target: ref("Array")})
@@ -309,15 +315,7 @@ var _ = Describe("ArraySize", func() {
 
 	BeforeEach(func() {
 		table = resolution.NewTable()
-		add := func(name string, form resolution.TypeForm) {
-			GinkgoHelper()
-			Expect(table.Add(resolution.Type{
-				Name:          name,
-				QualifiedName: "t." + name,
-				Namespace:     "t",
-				Form:          form,
-			})).To(Succeed())
-		}
+		add := tableAdder(table)
 		add("Pair", resolution.AliasForm{Target: sized(2)})
 		add("Quad", resolution.DistinctForm{Base: sized(4)})
 		add("QuadAlias", resolution.AliasForm{Target: ref("t.Quad")})
@@ -437,15 +435,7 @@ var _ = Describe("Collection", func() {
 
 	BeforeEach(func() {
 		table = resolution.NewTable()
-		add := func(name string, form resolution.TypeForm) {
-			GinkgoHelper()
-			Expect(table.Add(resolution.Type{
-				Name:          name,
-				QualifiedName: "t." + name,
-				Namespace:     "t",
-				Form:          form,
-			})).To(Succeed())
-		}
+		add := tableAdder(table)
 		params := []resolution.TypeParam{tp}
 		add("Pair", resolution.StructForm{})
 		add("Wrap", resolution.AliasForm{Target: tpRef, TypeParams: params})
@@ -498,15 +488,7 @@ var _ = Describe("Dealias", func() {
 
 	BeforeEach(func() {
 		table = resolution.NewTable()
-		add := func(name string, form resolution.TypeForm) {
-			GinkgoHelper()
-			Expect(table.Add(resolution.Type{
-				Name:          name,
-				QualifiedName: "t." + name,
-				Namespace:     "t",
-				Form:          form,
-			})).To(Succeed())
-		}
+		add := tableAdder(table)
 		add("User", resolution.StructForm{})
 		add("Box", resolution.StructForm{TypeParams: []resolution.TypeParam{tp}})
 		add("AliasUser", resolution.AliasForm{Target: ref("t.User")})
@@ -597,15 +579,7 @@ var _ = Describe("Unified fields through aliases", func() {
 
 	BeforeEach(func() {
 		table = resolution.NewTable()
-		add := func(name string, form resolution.TypeForm) {
-			GinkgoHelper()
-			Expect(table.Add(resolution.Type{
-				Name:          name,
-				QualifiedName: "t." + name,
-				Namespace:     "t",
-				Form:          form,
-			})).To(Succeed())
-		}
+		add := tableAdder(table)
 		add("Base", resolution.StructForm{
 			Fields: []resolution.Field{field("label"), field("hidden")},
 		})
@@ -692,15 +666,7 @@ var _ = Describe("InheritedFields", func() {
 
 	BeforeEach(func() {
 		table = resolution.NewTable()
-		add := func(name string, form resolution.TypeForm) {
-			GinkgoHelper()
-			Expect(table.Add(resolution.Type{
-				Name:          name,
-				QualifiedName: "t." + name,
-				Namespace:     "t",
-				Form:          form,
-			})).To(Succeed())
-		}
+		add := tableAdder(table)
 		add("Root", resolution.StructForm{Fields: []resolution.Field{field("key")}})
 		add("Middle", resolution.StructForm{
 			Extends: []resolution.TypeRef{ref("t.Root")},
@@ -956,6 +922,16 @@ var _ = Describe("EnumForm", func() {
 			}
 			_, ok := form.ZeroMember()
 			Expect(ok).To(BeFalse())
+		})
+	})
+
+	Describe("Narrows", func() {
+		It("Should report true when the enum names a superset", func() {
+			form := resolution.EnumForm{Superset: resolution.TypeRef{Name: "x.Base"}}
+			Expect(form.Narrows()).To(BeTrue())
+		})
+		It("Should report false when the enum names no superset", func() {
+			Expect(intEnum(0, 1).Narrows()).To(BeFalse())
 		})
 	})
 })

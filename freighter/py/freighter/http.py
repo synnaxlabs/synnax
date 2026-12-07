@@ -297,7 +297,7 @@ class HTTPClient(MiddlewareCollector):
                 retries=retries,
             )
         except MaxRetryError as e:
-            raise Unreachable(target=url, message=e.url or "Unreachable") from e
+            raise Unreachable(target=url, message=str(e.reason or "Unreachable")) from e
         # urllib3 never retries a read error on a POST, so it raises it unwrapped.
         except ReadTimeoutError as e:
             raise Timeout(str(e)) from e
