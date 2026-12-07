@@ -48,7 +48,7 @@ var _ = Describe("Translator", func() {
 				Key:     "status",
 				Variant: status.VariantSuccess,
 				Message: "Connected",
-				Details: server.StatusDetails{Rack: r, Server: key},
+				Details: server.StatusDetails{Rack: r, Server: key, Connected: true},
 				Labels:  []label.Key{uuid.New()},
 			},
 		}

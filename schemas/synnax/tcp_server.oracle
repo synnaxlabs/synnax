@@ -113,6 +113,7 @@ Server struct {
             <entry>#<message>. The next deploy reuses them.
         """
         @patch
+        @pb omit
         @ts preserve_keys
     }
     writes  map<string, WriteChannel> = {} {
@@ -123,6 +124,7 @@ Server struct {
             as <target>#<field>. The next deploy reuses them.
         """
         @patch
+        @pb omit
         @ts preserve_keys
     }
     status  Status?                   {

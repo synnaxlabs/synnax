@@ -17,6 +17,10 @@ import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
 
+export const ORDER_FIELDS = ["name"] as const;
+export const orderFieldZ = z.enum(ORDER_FIELDS);
+export type OrderField = z.infer<typeof orderFieldZ>;
+
 /** ReadChannels holds the channels that a deploy made for one message. */
 export const readChannelsZ = z.object({
   /** index is the index channel of the message's fields. */
@@ -37,6 +41,15 @@ export const writeChannelZ = z.object({
   channel: channel.keyZ.default(0),
 });
 export interface WriteChannel extends z.infer<typeof writeChannelZ> {}
+
+/** Order is a sort of servers. */
+export const orderZ = z.object({
+  /** field is the field to sort by. Records with equal values sort in storage order. */
+  field: orderFieldZ,
+  /** descending sorts from the greatest value to the least. */
+  descending: z.boolean().default(false),
+});
+export interface Order extends z.infer<typeof orderZ> {}
 
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
@@ -88,6 +101,8 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
 export const cursorZ = z.object({
   /** key is the key of the server at the position. */
   key: keyZ,
+  /** name is the name of the server at the position, when the order sorts by it. */
+  name: z.string().optional(),
 });
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
@@ -100,6 +115,8 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the servers that match the term, closest match first. */
   searchTerm: z.string().optional(),
+  /** order sorts the servers. An absent order returns them in no set order. */
+  order: orderZ.optional(),
   /** after starts the servers strictly past this position in their order. */
   after: cursorZ.optional(),
   /** limit is the most servers to return. */
