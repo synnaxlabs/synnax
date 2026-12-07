@@ -42,7 +42,7 @@ const Content = (): ReactElement => {
               <Tree.SearchAction search={search} />
               {canCreateRack && (
                 <Toolbar.CreateAction
-                  tooltip="Create rack"
+                  tooltip="Create Driver"
                   onClick={() => openCreateRack()}
                 >
                   <Icon.Rack />

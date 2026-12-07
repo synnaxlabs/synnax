@@ -51,7 +51,7 @@ export const CONNECT_COMMANDS: Command.Command[] = [
 
 export const CREATE_RACK_COMMAND = Command.create({
   key: "rack_create",
-  name: "Create rack",
+  name: "Create Driver",
   icon: <Icon.Rack />,
   useOnSelect: Rack.useCreateModal,
   useVisible: () => Access.useCreateGranted(rack.TYPE_RESOURCE_ID),
