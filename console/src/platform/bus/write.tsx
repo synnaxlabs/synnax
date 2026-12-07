@@ -25,7 +25,8 @@ import { ICD } from "@/platform/icd";
 
 /** The config of a task that sends ICD messages to one device. */
 export interface WriteConfig extends record.Unknown {
-  device: device.Key;
+  /** The device of the task. A typed device can be absent until the user picks one. */
+  device?: string;
   targets: bus.WriteTarget[];
 }
 
