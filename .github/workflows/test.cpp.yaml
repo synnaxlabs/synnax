@@ -109,6 +109,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      # Before the build, so a bot whose last job ended before its clean has room.
+      - name: Free disk space (Ubuntu)
+        if: runner.os == 'Linux'
+        run: integration/scripts/clean_build_caches.sh 25
+
       - name: Install packages
         if: runner.os == 'Linux' && inputs.apt_packages != ''
         run: |
