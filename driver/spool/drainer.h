@@ -1,0 +1,135 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+#pragma once
+
+#include <atomic>
+#include <condition_variable>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <thread>
+#include <vector>
+
+#include "client/cpp/synnax.h"
+#include "freighter/cpp/freighter.h"
+#include "x/cpp/breaker/breaker.h"
+#include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/frame.h"
+#include "x/cpp/telem/telem.h"
+#include "x/cpp/uuid/uuid.h"
+
+#include "driver/spool/spool.h"
+
+namespace driver::spool {
+/// @brief the default encoded frame bytes between two commits of a drain.
+constexpr std::uint64_t DEFAULT_COMMIT_BYTES = 4ULL * 1000 * 1000;
+
+/// @brief counts the frames and segments that a Drainer did not deliver.
+struct Losses {
+    /// @brief frames that the Core refused, most often because it had stored data at
+    /// their times, and frames with no timestamp.
+    std::uint64_t frames = 0;
+    /// @brief segments of another cluster, which the drainer deleted.
+    std::uint64_t segments = 0;
+};
+
+/// @brief the configuration of a Drainer.
+struct DrainerConfig {
+    /// @brief the spool to drain.
+    std::shared_ptr<Spool> spool;
+    /// @brief the client that writes the frames to the Core.
+    std::shared_ptr<synnax::Synnax> client;
+    /// @brief the cluster of the Core. The drainer deletes segments of other clusters.
+    x::uuid::UUID cluster;
+    /// @brief the encoded frame bytes that the drainer writes to the Core before it
+    /// commits them and moves the read offset of the segment.
+    std::uint64_t commit_bytes = DEFAULT_COMMIT_BYTES;
+    /// @brief the time between two checks of the spool for closed segments.
+    x::telem::TimeSpan poll_interval = x::telem::SECOND;
+    /// @brief the backoff after the Core fails to take a segment. The drainer retries
+    /// with no limit, so only the intervals apply.
+    x::breaker::Config retry{
+        .name = "spool.drainer",
+        .base_interval = x::telem::SECOND,
+        .scale = 1.1f,
+        .max_interval = x::telem::MINUTE,
+    };
+    /// @brief called on the drain thread with what the drainer lost since it started
+    /// and the segments the spool set aside, each time either grows.
+    std::function<void(const Losses &, const std::vector<BadSegment> &)> on_loss =
+        [](const Losses &, const std::vector<BadSegment> &) {};
+};
+
+
+/// @brief sends the closed segments of a spool to the Core on its own thread, oldest
+/// first, whenever the Core is reachable. It writes each segment through a PersistOnly
+/// writer that starts at the first timestamp of the segment, with auto commit off, and
+/// moves the read offset of the segment only after a commit succeeds. It removes each
+/// segment once the Core has all of it.
+///
+/// It retries a transient or interrupted Core error, and a refusal for control that an
+/// old live writer holds, with no limit. When the Core refuses a commit for any other
+/// reason, such as data it already stored at those times, it sends the frames of the
+/// commit one at a time, and drops and counts the ones the Core refuses. It deletes
+/// and counts a segment of another cluster, and sets aside a segment that fails its
+/// checks.
+class Drainer {
+    DrainerConfig cfg;
+    const std::shared_ptr<freighter::Canceler> canceler =
+        std::make_shared<freighter::Canceler>();
+    std::mutex mu;
+    std::condition_variable cv;
+    bool stopped = false;
+    Losses losses;
+    std::thread thread;
+
+    void run();
+    /// @brief waits for span or a stop. Returns false on a stop.
+    bool wait(x::telem::TimeSpan span);
+    /// @brief sends the segment, and removes or sets it aside when done.
+    x::errors::Error drain(std::uint64_t key);
+    /// @brief writes frames through writer and commits them, and opens writer at the
+    /// first timestamp of the frames when it is not open. Drops and counts the frames
+    /// it cannot deliver.
+    x::errors::Error flush(
+        const Header &header,
+        std::optional<synnax::framer::Writer> &writer,
+        std::vector<x::telem::Frame> &frames
+    );
+    /// @brief sends each frame through its own writer, and drops and counts the ones
+    /// that the Core refuses.
+    x::errors::Error flush_each(const Header &header, std::vector<x::telem::Frame> &frames);
+    std::pair<synnax::framer::Writer, x::errors::Error>
+    open(const Header &header, x::telem::TimeStamp start) const;
+    void count(std::uint64_t Losses::*cause, std::uint64_t n);
+
+public:
+    /// @brief starts the drain thread.
+    explicit Drainer(DrainerConfig cfg);
+
+    Drainer(const Drainer &) = delete;
+    Drainer &operator=(const Drainer &) = delete;
+
+    /// @brief stops the drain thread, and cancels a call to the Core that it waits on.
+    /// The read offsets keep what the Core committed.
+    ~Drainer();
+
+    /// @returns what the drainer did not deliver since it started.
+    [[nodiscard]] Losses lost();
+};
+
+/// @returns the earliest sample of an index channel in fr, or the earliest time range
+/// start of its series when it holds no index sample, or std::nullopt when it has
+/// neither.
+std::optional<x::telem::TimeStamp>
+first_timestamp(const Header &header, const x::telem::Frame &fr);
+}
