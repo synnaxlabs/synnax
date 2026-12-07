@@ -154,31 +154,31 @@ TEST(StatesTest, MoveFilterEmptyFrame) {
 
 TEST(StatesTest, ApplyIncreaseUpdatesState) {
     States states;
-    states.set_authority(ARC, 1, 200);
+    states.set_authority(ARC, 1, 1, 200);
     ASSERT_TRUE(states.is_authorized(1, ARC));
     ASSERT_FALSE(states.is_authorized(1, OPERATOR));
 }
 
 TEST(StatesTest, ApplyIncreaseOverridesLowerAuthority) {
     States states;
-    states.set_authority(ARC, 1, 100);
-    states.set_authority(OPERATOR, 1, 200);
+    states.set_authority(ARC, 1, 1, 100);
+    states.set_authority(OPERATOR, 2, 1, 200);
     ASSERT_FALSE(states.is_authorized(1, ARC));
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
 }
 
 TEST(StatesTest, ApplyIncreaseIgnoresEqualAuthority) {
     States states;
-    states.set_authority(ARC, 1, 200);
-    states.set_authority(OPERATOR, 1, 200);
+    states.set_authority(ARC, 1, 1, 200);
+    states.set_authority(OPERATOR, 2, 1, 200);
     ASSERT_TRUE(states.is_authorized(1, ARC));
     ASSERT_FALSE(states.is_authorized(1, OPERATOR));
 }
 
 TEST(StatesTest, ApplyIncreaseIgnoresLowerAuthority) {
     States states;
-    states.set_authority(ARC, 1, 200);
-    states.set_authority(OPERATOR, 1, 100);
+    states.set_authority(ARC, 1, 1, 200);
+    states.set_authority(OPERATOR, 2, 1, 100);
     ASSERT_TRUE(states.is_authorized(1, ARC));
     ASSERT_FALSE(states.is_authorized(1, OPERATOR));
 }
@@ -193,8 +193,8 @@ TEST(StatesTest, AllAuthorizedWhenNoState) {
 
 TEST(StatesTest, AllAuthorizedWhenSubjectHoldsAll) {
     States states;
-    states.set_authority(ARC, 1, 200);
-    states.set_authority(ARC, 2, 200);
+    states.set_authority(ARC, 1, 1, 200);
+    states.set_authority(ARC, 1, 2, 200);
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));
     frame.emplace(2, x::telem::Series(static_cast<float>(2.0)));
@@ -203,8 +203,8 @@ TEST(StatesTest, AllAuthorizedWhenSubjectHoldsAll) {
 
 TEST(StatesTest, AllAuthorizedFalseWhenOneUnauthorized) {
     States states;
-    states.set_authority(ARC, 1, 200);
-    states.set_authority(OPERATOR, 2, 200);
+    states.set_authority(ARC, 1, 1, 200);
+    states.set_authority(OPERATOR, 2, 2, 200);
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));
     frame.emplace(2, x::telem::Series(static_cast<float>(2.0)));
@@ -244,7 +244,7 @@ TEST(StatesTest, ApplyFromSeriesIgnoresInvalidJson) {
 
 TEST(StatesTest, ApplyFromSeriesIgnoresNonJSONType) {
     States states;
-    states.set_authority(ARC, 1, 200);
+    states.set_authority(ARC, 1, 1, 200);
     auto series = x::telem::Series(std::vector<float>{1.0f});
     states.apply(series);
     ASSERT_TRUE(states.is_authorized(1, ARC));
@@ -448,9 +448,9 @@ TEST(StatesTest, WatchCallsListenersOnEachChange) {
     ASSERT_EQ(calls, 1);
     states.set({{.subject = ARC, .resource = 1, .authority = 100}});
     ASSERT_EQ(calls, 2);
-    states.set_authority(OPERATOR, 1, 200);
+    states.set_authority(OPERATOR, 2, 1, 200);
     ASSERT_EQ(calls, 3);
-    states.set_authority(ARC, 1, 200);
+    states.set_authority(ARC, 1, 1, 200);
     ASSERT_EQ(calls, 3);
     const auto read = states.begin_read();
     states.outdate_reads();
@@ -572,8 +572,8 @@ TEST(StatesTest, HoldReleasesAtTheCapWithTheLastMirror) {
 /// @brief it should give a tie to the earlier gate, as the Core does.
 TEST(StatesTest, OpenGateGivesATieToTheEarlierGate) {
     States states;
-    states.open_gate(ARC, {1}, {200});
-    states.open_gate(OPERATOR, {1}, {200});
+    states.open_gate(ARC, 1, {1}, {200});
+    states.open_gate(OPERATOR, 2, {1}, {200});
     ASSERT_TRUE(states.is_authorized(1, ARC));
     ASSERT_FALSE(states.is_authorized(1, OPERATOR));
 }
@@ -581,8 +581,8 @@ TEST(StatesTest, OpenGateGivesATieToTheEarlierGate) {
 /// @brief it should open a gate with absolute authority when it names none.
 TEST(StatesTest, OpenGateDefaultsToAbsoluteAuthority) {
     States states;
-    states.open_gate(ARC, {1}, {200});
-    states.open_gate(OPERATOR, {1}, {});
+    states.open_gate(ARC, 1, {1}, {200});
+    states.open_gate(OPERATOR, 2, {1}, {});
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
 }
 
@@ -592,23 +592,23 @@ TEST(StatesTest, CloseGateHandsOffToTheNextGate) {
     States states;
     states.disconnect();
     const x::control::Subject third{"third", "third-1"};
-    states.open_gate(OPERATOR, {1}, {100});
-    states.open_gate(third, {1}, {100});
-    states.open_gate(ARC, {1}, {200});
-    states.close_gate(ARC);
+    states.open_gate(OPERATOR, 2, {1}, {100});
+    states.open_gate(third, 3, {1}, {100});
+    states.open_gate(ARC, 1, {1}, {200});
+    states.close_gate(ARC, 1);
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
-    states.close_gate(OPERATOR);
+    states.close_gate(OPERATOR, 2);
     ASSERT_TRUE(states.is_authorized(1, third));
-    states.close_gate(third);
+    states.close_gate(third, 3);
     ASSERT_TRUE(states.is_authorized(1, ARC));
 }
 
 /// @brief it should keep the holder when a gate that does not hold the channel closes.
 TEST(StatesTest, CloseGateKeepsAnotherHolder) {
     States states;
-    states.open_gate(ARC, {1}, {200});
-    states.open_gate(OPERATOR, {1}, {100});
-    states.close_gate(OPERATOR);
+    states.open_gate(ARC, 1, {1}, {200});
+    states.open_gate(OPERATOR, 2, {1}, {100});
+    states.close_gate(OPERATOR, 2);
     ASSERT_TRUE(states.is_authorized(1, ARC));
     ASSERT_FALSE(states.is_authorized(1, OPERATOR));
 }
@@ -617,8 +617,8 @@ TEST(StatesTest, CloseGateKeepsAnotherHolder) {
 /// authority and no other gate writes it.
 TEST(StatesTest, SetAuthorityDecreaseKeepsALoneHolder) {
     States states;
-    states.open_gate(ARC, {1}, {200});
-    states.set_authority(ARC, 1, 50);
+    states.open_gate(ARC, 1, {1}, {200});
+    states.set_authority(ARC, 1, 1, 50);
     ASSERT_TRUE(states.is_authorized(1, ARC));
     ASSERT_FALSE(states.is_authorized(1, OPERATOR));
 }
@@ -626,7 +626,7 @@ TEST(StatesTest, SetAuthorityDecreaseKeepsALoneHolder) {
 /// @brief it should give a channel the Core reports as uncontrolled to its local gates.
 TEST(StatesTest, SetFallsBackToLocalGates) {
     States states;
-    states.open_gate(ARC, {1, 2}, {200});
+    states.open_gate(ARC, 1, {1, 2}, {200});
     states.set({x::control::State<synnax::channel::Key>{
         .subject = OPERATOR,
         .resource = 2,
@@ -642,11 +642,11 @@ TEST(StatesTest, SetFallsBackToLocalGates) {
 TEST(StatesTest, EarlierGateTakesBackATieAfterDisconnect) {
     States states;
     states.disconnect();
-    states.open_gate(ARC, {1}, {150});
-    states.open_gate(OPERATOR, {1}, {150});
-    states.set_authority(ARC, 1, 100);
+    states.open_gate(ARC, 1, {1}, {150});
+    states.open_gate(OPERATOR, 2, {1}, {150});
+    states.set_authority(ARC, 1, 1, 100);
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
-    states.set_authority(ARC, 1, 150);
+    states.set_authority(ARC, 1, 1, 150);
     ASSERT_TRUE(states.is_authorized(1, ARC));
 }
 
@@ -654,12 +654,12 @@ TEST(StatesTest, EarlierGateTakesBackATieAfterDisconnect) {
 /// who takes the channel next.
 TEST(StatesTest, WaitsForTheCoreWhileConnected) {
     States states;
-    states.opened_on_core(ARC);
-    states.open_gate(ARC, {1}, {200});
-    states.open_gate(OPERATOR, {1}, {100});
-    states.set_authority(ARC, 1, 50);
+    states.opened_on_core(ARC, 1);
+    states.open_gate(ARC, 1, {1}, {200});
+    states.open_gate(OPERATOR, 2, {1}, {100});
+    states.set_authority(ARC, 1, 1, 50);
     ASSERT_TRUE(states.is_authorized(1, ARC));
-    states.close_gate(ARC);
+    states.close_gate(ARC, 1);
     ASSERT_TRUE(states.is_authorized(1, ARC));
 }
 
@@ -673,9 +673,9 @@ TEST(StatesTest, KeepsARemoteHolderAfterDisconnect) {
         .authority = 200,
     }});
     states.disconnect();
-    states.open_gate(ARC, {1}, {150});
+    states.open_gate(ARC, 1, {1}, {150});
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
-    states.set_authority(ARC, 1, 250);
+    states.set_authority(ARC, 1, 1, 250);
     ASSERT_TRUE(states.is_authorized(1, ARC));
 }
 
@@ -683,10 +683,10 @@ TEST(StatesTest, KeepsARemoteHolderAfterDisconnect) {
 /// closed while the Core was connected.
 TEST(StatesTest, DisconnectHandsOffAChannelAClosedWriterHeld) {
     States states;
-    states.opened_on_core(ARC);
-    states.open_gate(ARC, {1}, {200});
-    states.open_gate(OPERATOR, {1}, {150});
-    states.close_gate(ARC);
+    states.opened_on_core(ARC, 1);
+    states.open_gate(ARC, 1, {1}, {200});
+    states.open_gate(OPERATOR, 2, {1}, {150});
+    states.close_gate(ARC, 1);
     ASSERT_TRUE(states.is_authorized(1, ARC));
     states.disconnect();
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
@@ -697,10 +697,10 @@ TEST(StatesTest, DisconnectHandsOffAChannelAClosedWriterHeld) {
 /// lowered its authority while the Core was connected.
 TEST(StatesTest, DisconnectAppliesADecreaseMadeWhileConnected) {
     States states;
-    states.opened_on_core(ARC);
-    states.open_gate(ARC, {1}, {200});
-    states.open_gate(OPERATOR, {1}, {150});
-    states.set_authority(ARC, 1, 100);
+    states.opened_on_core(ARC, 1);
+    states.open_gate(ARC, 1, {1}, {200});
+    states.open_gate(OPERATOR, 2, {1}, {150});
+    states.set_authority(ARC, 1, 1, 100);
     ASSERT_TRUE(states.is_authorized(1, ARC));
     states.disconnect();
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
@@ -710,15 +710,15 @@ TEST(StatesTest, DisconnectAppliesADecreaseMadeWhileConnected) {
 TEST(StatesTest, SetWaitsForTheCoreAgain) {
     States states;
     states.disconnect();
-    states.open_gate(ARC, {1}, {200});
-    states.open_gate(OPERATOR, {1}, {150});
-    states.opened_on_core(ARC);
+    states.open_gate(ARC, 1, {1}, {200});
+    states.open_gate(OPERATOR, 2, {1}, {150});
+    states.opened_on_core(ARC, 1);
     states.set({x::control::State<synnax::channel::Key>{
         .subject = ARC,
         .resource = 1,
         .authority = 200,
     }});
-    states.close_gate(ARC);
+    states.close_gate(ARC, 1);
     ASSERT_TRUE(states.is_authorized(1, ARC));
     ASSERT_FALSE(states.is_authorized(1, OPERATOR));
 }
@@ -727,19 +727,19 @@ TEST(StatesTest, SetWaitsForTheCoreAgain) {
 /// failed and has not opened again, and wait for the Core once it has.
 TEST(StatesTest, KeepsTheLocalRuleUntilAWriterReopens) {
     States states;
-    states.opened_on_core(ARC);
-    states.open_gate(ARC, {1}, {200});
-    states.open_gate(OPERATOR, {1}, {150});
+    states.opened_on_core(ARC, 1);
+    states.open_gate(ARC, 1, {1}, {200});
+    states.open_gate(OPERATOR, 2, {1}, {150});
     states.disconnect();
-    states.closed_on_core(ARC);
+    states.closed_on_core(ARC, 1);
     states.set({});
     ASSERT_TRUE(states.is_authorized(1, ARC));
-    states.set_authority(ARC, 1, 100);
+    states.set_authority(ARC, 1, 1, 100);
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
-    states.opened_on_core(OPERATOR);
-    states.set_authority(OPERATOR, 1, 50);
+    states.opened_on_core(OPERATOR, 2);
+    states.set_authority(OPERATOR, 2, 1, 50);
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
-    states.close_gate(OPERATOR);
+    states.close_gate(OPERATOR, 2);
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
 }
 
@@ -747,13 +747,13 @@ TEST(StatesTest, KeepsTheLocalRuleUntilAWriterReopens) {
 /// opened on the Core again closes after reconnect.
 TEST(StatesTest, HandsOffWhenAWriterClosesBeforeItReopens) {
     States states;
-    states.opened_on_core(ARC);
-    states.open_gate(ARC, {1}, {200});
-    states.open_gate(OPERATOR, {1}, {150});
+    states.opened_on_core(ARC, 1);
+    states.open_gate(ARC, 1, {1}, {200});
+    states.open_gate(OPERATOR, 2, {1}, {150});
     states.disconnect();
-    states.closed_on_core(ARC);
+    states.closed_on_core(ARC, 1);
     states.set({});
-    states.close_gate(ARC);
+    states.close_gate(ARC, 1);
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
 }
 
@@ -761,20 +761,20 @@ TEST(StatesTest, HandsOffWhenAWriterClosesBeforeItReopens) {
 /// on the Core before the disconnect runs.
 TEST(StatesTest, KeepsAWriterThatReopenedBeforeTheDisconnect) {
     States states;
-    states.opened_on_core(ARC);
-    states.open_gate(ARC, {1}, {200});
-    states.open_gate(OPERATOR, {1}, {150});
-    states.closed_on_core(ARC);
-    states.opened_on_core(ARC);
+    states.opened_on_core(ARC, 1);
+    states.open_gate(ARC, 1, {1}, {200});
+    states.open_gate(OPERATOR, 2, {1}, {150});
+    states.closed_on_core(ARC, 1);
+    states.opened_on_core(ARC, 1);
     states.disconnect();
     states.set({x::control::State<synnax::channel::Key>{
         .subject = ARC,
         .resource = 1,
         .authority = 200,
     }});
-    states.set_authority(ARC, 1, 100);
+    states.set_authority(ARC, 1, 1, 100);
     ASSERT_TRUE(states.is_authorized(1, ARC));
-    states.close_gate(ARC);
+    states.close_gate(ARC, 1);
     ASSERT_TRUE(states.is_authorized(1, ARC));
     ASSERT_FALSE(states.is_authorized(1, OPERATOR));
 }
@@ -783,15 +783,15 @@ TEST(StatesTest, KeepsAWriterThatReopenedBeforeTheDisconnect) {
 /// on the Core, even when the Core does not list it as a holder.
 TEST(StatesTest, SetKeepsAnUnlistedWriterWaitingForTheCore) {
     States states;
-    states.opened_on_core(ARC);
-    states.open_gate(ARC, {1}, {200});
-    states.open_gate(OPERATOR, {1}, {150});
+    states.opened_on_core(ARC, 1);
+    states.open_gate(ARC, 1, {1}, {200});
+    states.open_gate(OPERATOR, 2, {1}, {150});
     states.disconnect();
     states.set({});
     ASSERT_TRUE(states.is_authorized(1, ARC));
-    states.set_authority(ARC, 1, 100);
+    states.set_authority(ARC, 1, 1, 100);
     ASSERT_TRUE(states.is_authorized(1, ARC));
-    states.close_gate(ARC);
+    states.close_gate(ARC, 1);
     ASSERT_TRUE(states.is_authorized(1, ARC));
     ASSERT_FALSE(states.is_authorized(1, OPERATOR));
 }
@@ -835,13 +835,13 @@ void lose_the_core(
     const x::control::Subject &high,
     const x::control::Subject &low
 ) {
-    states.opened_on_core(high);
-    states.opened_on_core(low);
-    states.open_gate(high, {1}, {200});
-    states.open_gate(low, {1}, {100});
+    states.opened_on_core(high, 1);
+    states.opened_on_core(low, 2);
+    states.open_gate(high, 1, {1}, {200});
+    states.open_gate(low, 2, {1}, {100});
     states.disconnect();
-    states.closed_on_core(high);
-    states.closed_on_core(low);
+    states.closed_on_core(high, 1);
+    states.closed_on_core(low, 2);
 }
 }
 
@@ -852,12 +852,12 @@ TEST(StatesTest, ReconnectFlipViaTransfer) {
     lose_the_core(states, ARC, OPERATOR);
     states.set({});
     ASSERT_TRUE(states.is_authorized(1, ARC));
-    states.opened_on_core(OPERATOR);
+    states.opened_on_core(OPERATOR, 2);
     ASSERT_TRUE(states.is_authorized(1, ARC));
     states.apply(transfer_to(OPERATOR, 100));
     ASSERT_TRUE(states.is_authorized(1, ARC));
     ASSERT_FALSE(states.is_authorized(1, OPERATOR));
-    states.opened_on_core(ARC);
+    states.opened_on_core(ARC, 1);
     ASSERT_TRUE(states.is_authorized(1, ARC));
     states.apply(transfer_to(ARC, 200));
     ASSERT_TRUE(states.is_authorized(1, ARC));
@@ -869,7 +869,7 @@ TEST(StatesTest, ReconnectFlipViaTransfer) {
 TEST(StatesTest, ReconnectFlipViaSet) {
     States states;
     lose_the_core(states, ARC, OPERATOR);
-    states.opened_on_core(OPERATOR);
+    states.opened_on_core(OPERATOR, 2);
     ASSERT_TRUE(states.is_authorized(1, ARC));
     states.set({{.subject = OPERATOR, .resource = 1, .authority = 100}});
     ASSERT_TRUE(states.is_authorized(1, ARC));
@@ -896,19 +896,19 @@ TEST(StatesTest, TieOrderDivergesFromCore) {
     States states;
     const x::control::Subject third{.key = "third", .name = "third"};
     states.disconnect();
-    states.open_gate(ARC, {1}, {100});
-    states.open_gate(OPERATOR, {1}, {100});
+    states.open_gate(ARC, 1, {1}, {100});
+    states.open_gate(OPERATOR, 2, {1}, {100});
     ASSERT_TRUE(states.is_authorized(1, ARC));
     states.set({});
-    states.opened_on_core(OPERATOR);
+    states.opened_on_core(OPERATOR, 2);
     states.apply(transfer_to(OPERATOR, 100));
-    states.opened_on_core(ARC);
+    states.opened_on_core(ARC, 1);
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
     ASSERT_FALSE(states.is_authorized(1, ARC));
-    states.open_gate(third, {1}, {50});
+    states.open_gate(third, 3, {1}, {50});
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
     ASSERT_FALSE(states.is_authorized(1, ARC));
-    states.set_authority(third, 1, 60);
+    states.set_authority(third, 3, 1, 60);
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
 }
 
@@ -918,13 +918,13 @@ TEST(StatesTest, TieOrderDivergesFromCore) {
 TEST(StatesTest, FollowsTheCoreOnceAnEarlierTieReopens) {
     States states;
     states.disconnect();
-    states.open_gate(ARC, {1}, {100});
-    states.open_gate(OPERATOR, {1}, {100});
+    states.open_gate(ARC, 1, {1}, {100});
+    states.open_gate(OPERATOR, 2, {1}, {100});
     states.set({});
-    states.opened_on_core(OPERATOR);
+    states.opened_on_core(OPERATOR, 2);
     states.apply(transfer_to(OPERATOR, 100));
     ASSERT_TRUE(states.is_authorized(1, ARC));
-    states.opened_on_core(ARC);
+    states.opened_on_core(ARC, 1);
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
     ASSERT_FALSE(states.is_authorized(1, ARC));
 }
@@ -935,7 +935,7 @@ TEST(StatesTest, FollowsTheCoreOnceAnEarlierTieReopens) {
 TEST(StatesTest, LocalWriterTakesAChannelFromAWeakerRemoteHolder) {
     States states;
     const x::control::Subject console{.key = "console", .name = "console"};
-    states.open_gate(ARC, {1}, {200});
+    states.open_gate(ARC, 1, {1}, {200});
     states.set({{.subject = console, .resource = 1, .authority = 150}});
     ASSERT_TRUE(states.is_authorized(1, ARC));
     states.set({{.subject = console, .resource = 1, .authority = 200}});
@@ -946,12 +946,12 @@ TEST(StatesTest, LocalWriterTakesAChannelFromAWeakerRemoteHolder) {
 /// closes, so a decrease it made takes effect.
 TEST(StatesTest, ClosedOnCoreAppliesTheLocalRule) {
     States states;
-    states.opened_on_core(ARC);
-    states.open_gate(ARC, {1}, {200});
-    states.open_gate(OPERATOR, {1}, {150});
-    states.set_authority(ARC, 1, 100);
+    states.opened_on_core(ARC, 1);
+    states.open_gate(ARC, 1, {1}, {200});
+    states.open_gate(OPERATOR, 2, {1}, {150});
+    states.set_authority(ARC, 1, 1, 100);
     ASSERT_TRUE(states.is_authorized(1, ARC));
-    states.closed_on_core(ARC);
+    states.closed_on_core(ARC, 1);
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
     ASSERT_FALSE(states.is_authorized(1, ARC));
 }
@@ -962,12 +962,12 @@ TEST(StatesTest, SetPredictsTheIncreasesOfWritersOpenOnTheCore) {
     States states;
     const x::control::Subject console{.key = "console", .name = "console"};
     const x::control::Subject third{.key = "third", .name = "third"};
-    states.open_gate(ARC, {1, 2, 3}, {100, 200, 60});
-    states.open_gate(OPERATOR, {1, 2, 3}, {150, 200, 60});
-    states.open_gate(third, {2, 3}, {200, 60});
-    states.opened_on_core(third);
-    states.opened_on_core(OPERATOR);
-    states.opened_on_core(ARC);
+    states.open_gate(ARC, 1, {1, 2, 3}, {100, 200, 60});
+    states.open_gate(OPERATOR, 2, {1, 2, 3}, {150, 200, 60});
+    states.open_gate(third, 3, {2, 3}, {200, 60});
+    states.opened_on_core(third, 3);
+    states.opened_on_core(OPERATOR, 2);
+    states.opened_on_core(ARC, 1);
     states.set({
         {.subject = console, .resource = 1, .authority = 120},
         {.subject = console, .resource = 2, .authority = 200},
@@ -985,7 +985,7 @@ TEST(StatesTest, SetPredictsTheIncreasesOfWritersOpenOnTheCore) {
 TEST(StatesTest, SetCallsOnConnectOfOpenGates) {
     States states;
     size_t calls = 0;
-    states.open_gate(ARC, {1}, {200}, [&calls] {
+    states.open_gate(ARC, 1, {1}, {200}, [&calls] {
         calls++;
         return true;
     });
@@ -994,7 +994,7 @@ TEST(StatesTest, SetCallsOnConnectOfOpenGates) {
     ASSERT_EQ(calls, 1);
     states.set({});
     ASSERT_EQ(calls, 2);
-    states.close_gate(ARC);
+    states.close_gate(ARC, 1);
     states.set({});
     ASSERT_EQ(calls, 2);
 }
@@ -1005,17 +1005,17 @@ TEST(StatesTest, SetCallsOnConnectOfOpenGates) {
 TEST(StatesTest, StaleReopenKeepsTheLocalHolder) {
     States states;
     lose_the_core(states, ARC, OPERATOR);
-    states.set_authority(OPERATOR, 1, 150);
-    states.set_authority(ARC, 1, 100);
+    states.set_authority(OPERATOR, 2, 1, 150);
+    states.set_authority(ARC, 1, 1, 100);
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
     states.set({});
-    states.opened_on_core(OPERATOR);
+    states.opened_on_core(OPERATOR, 2);
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
     // The Core writer of ARC opens with 200 before it sends the decrease.
     states.apply(transfer_to(ARC, 200));
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
     ASSERT_FALSE(states.is_authorized(1, ARC));
-    states.opened_on_core(ARC);
+    states.opened_on_core(ARC, 1);
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
     states.apply(transfer_to(OPERATOR, 150));
     ASSERT_TRUE(states.is_authorized(1, OPERATOR));
@@ -1026,12 +1026,12 @@ TEST(StatesTest, StaleReopenKeepsTheLocalHolder) {
 /// Core was connected and a read of control state still named it as the holder.
 TEST(StatesTest, DisconnectHandsOffAClosedHolderThatAReadStillNamed) {
     States states;
-    states.opened_on_core(ARC);
-    states.opened_on_core(OPERATOR);
-    states.open_gate(ARC, {1}, {200});
-    states.open_gate(OPERATOR, {1}, {100});
+    states.opened_on_core(ARC, 1);
+    states.opened_on_core(OPERATOR, 2);
+    states.open_gate(ARC, 1, {1}, {200});
+    states.open_gate(OPERATOR, 2, {1}, {100});
     states.set({{.subject = ARC, .resource = 1, .authority = 200}});
-    states.close_gate(ARC);
+    states.close_gate(ARC, 1);
     states.set({{.subject = ARC, .resource = 1, .authority = 200}});
     ASSERT_TRUE(states.is_authorized(1, ARC));
     states.disconnect();
@@ -1043,7 +1043,7 @@ TEST(StatesTest, DisconnectHandsOffAClosedHolderThatAReadStillNamed) {
 /// lost until a later read lands.
 TEST(StatesTest, DisconnectOutdatesAnOpenRead) {
     States states;
-    states.open_gate(ARC, {1}, {100});
+    states.open_gate(ARC, 1, {1}, {100});
     const auto read = states.begin_read();
     states.disconnect();
     ASSERT_FALSE(
@@ -1058,20 +1058,20 @@ TEST(StatesTest, DisconnectOutdatesAnOpenRead) {
 TEST(StatesTest, SetConnectsGatesInGateOrder) {
     States states;
     std::vector<std::string> calls;
-    states.open_gate(ARC, {1}, {100}, [&calls] {
+    states.open_gate(ARC, 1, {1}, {100}, [&calls] {
         calls.emplace_back("arc");
         return true;
     });
-    states.open_gate(OPERATOR, {1}, {100}, [&calls] {
+    states.open_gate(OPERATOR, 2, {1}, {100}, [&calls] {
         calls.emplace_back("operator");
         return true;
     });
     states.disconnect();
     states.set({});
     ASSERT_EQ(calls, std::vector<std::string>{"arc"});
-    states.opened_on_core(ARC);
+    states.opened_on_core(ARC, 1);
     ASSERT_EQ(calls, (std::vector<std::string>{"arc", "operator"}));
-    states.opened_on_core(OPERATOR);
+    states.opened_on_core(OPERATOR, 2);
     ASSERT_EQ(calls.size(), 2);
 }
 
@@ -1079,17 +1079,17 @@ TEST(StatesTest, SetConnectsGatesInGateOrder) {
 TEST(StatesTest, SetConnectsTheNextGateWhenAReopenFails) {
     States states;
     std::vector<std::string> calls;
-    states.open_gate(ARC, {1}, {100}, [&calls] {
+    states.open_gate(ARC, 1, {1}, {100}, [&calls] {
         calls.emplace_back("arc");
         return true;
     });
-    states.open_gate(OPERATOR, {1}, {100}, [&calls] {
+    states.open_gate(OPERATOR, 2, {1}, {100}, [&calls] {
         calls.emplace_back("operator");
         return true;
     });
     states.disconnect();
     states.set({});
-    states.closed_on_core(ARC);
+    states.closed_on_core(ARC, 1);
     ASSERT_EQ(calls, (std::vector<std::string>{"arc", "operator"}));
 }
 
@@ -1098,19 +1098,19 @@ TEST(StatesTest, SetConnectsTheNextGateWhenAReopenFails) {
 TEST(StatesTest, CloseGateConnectsTheNextGate) {
     States states;
     std::vector<std::string> calls;
-    states.open_gate(ARC, {1}, {100}, [&calls] {
+    states.open_gate(ARC, 1, {1}, {100}, [&calls] {
         calls.emplace_back("arc");
         return true;
     });
-    states.open_gate(OPERATOR, {1}, {100}, [&calls] {
+    states.open_gate(OPERATOR, 2, {1}, {100}, [&calls] {
         calls.emplace_back("operator");
         return true;
     });
     states.disconnect();
     states.set({});
-    states.close_gate(ARC);
+    states.close_gate(ARC, 1);
     ASSERT_EQ(calls, (std::vector<std::string>{"arc", "operator"}));
-    states.closed_on_core(ARC);
+    states.closed_on_core(ARC, 1);
     ASSERT_EQ(calls.size(), 2);
 }
 
@@ -1119,11 +1119,11 @@ TEST(StatesTest, CloseGateConnectsTheNextGate) {
 TEST(StatesTest, SetSkipsAGateThatCannotReopen) {
     States states;
     std::vector<std::string> calls;
-    states.open_gate(ARC, {1}, {100}, [&calls] {
+    states.open_gate(ARC, 1, {1}, {100}, [&calls] {
         calls.emplace_back("arc");
         return false;
     });
-    states.open_gate(OPERATOR, {1}, {100}, [&calls] {
+    states.open_gate(OPERATOR, 2, {1}, {100}, [&calls] {
         calls.emplace_back("operator");
         return true;
     });
@@ -1135,9 +1135,13 @@ TEST(StatesTest, SetSkipsAGateThatCannotReopen) {
 /// @brief opens ARC, OPERATOR, and a third gate in that order, each recording its
 /// on_connect calls in calls.
 void open_three_gates(States &states, std::vector<std::string> &calls) {
-    for (const auto &subject:
-         {ARC, OPERATOR, x::control::Subject{.key = "py-1", .name = "python"}})
-        states.open_gate(subject, {1}, {100}, [&calls, name = subject.name] {
+    const std::vector<std::pair<x::control::Subject, std::uint64_t>> gates{
+        {ARC, 1},
+        {OPERATOR, 2},
+        {x::control::Subject{.key = "py-1", .name = "python"}, 3},
+    };
+    for (const auto &[subject, writer]: gates)
+        states.open_gate(subject, writer, {1}, {100}, [&calls, name = subject.name] {
             calls.push_back(name);
             return true;
         });
@@ -1151,8 +1155,8 @@ TEST(StatesTest, RepeatedFailedReopensStartTheNextGateOnce) {
     open_three_gates(states, calls);
     states.disconnect();
     states.set({});
-    states.closed_on_core(ARC);
-    states.closed_on_core(ARC);
+    states.closed_on_core(ARC, 1);
+    states.closed_on_core(ARC, 1);
     ASSERT_EQ(calls, (std::vector<std::string>{"arc", "operator"}));
 }
 
@@ -1164,8 +1168,8 @@ TEST(StatesTest, ALostStreamAfterTheOpenStartsNoOtherGate) {
     open_three_gates(states, calls);
     states.disconnect();
     states.set({});
-    states.opened_on_core(ARC);
-    states.closed_on_core(ARC);
+    states.opened_on_core(ARC, 1);
+    states.closed_on_core(ARC, 1);
     ASSERT_EQ(calls, (std::vector<std::string>{"arc", "operator"}));
 }
 
@@ -1177,8 +1181,8 @@ TEST(StatesTest, CloseAfterCloseGateStartsNoOtherGate) {
     open_three_gates(states, calls);
     states.disconnect();
     states.set({});
-    states.close_gate(ARC);
-    states.closed_on_core(ARC);
+    states.close_gate(ARC, 1);
+    states.closed_on_core(ARC, 1);
     ASSERT_EQ(calls, (std::vector<std::string>{"arc", "operator"}));
 }
 
@@ -1187,17 +1191,17 @@ TEST(StatesTest, CloseAfterCloseGateStartsNoOtherGate) {
 TEST(StatesTest, AWriterWhoseStreamWasLostRejoinsAfterTheSet) {
     States states;
     std::vector<std::string> calls;
-    states.open_gate(ARC, {1}, {100}, [&calls] {
+    states.open_gate(ARC, 1, {1}, {100}, [&calls] {
         calls.emplace_back("arc");
         return true;
     });
-    states.opened_on_core(ARC);
+    states.opened_on_core(ARC, 1);
     states.disconnect();
     states.set({});
     ASSERT_TRUE(calls.empty());
-    states.closed_on_core(ARC);
+    states.closed_on_core(ARC, 1);
     ASSERT_EQ(calls, std::vector<std::string>{"arc"});
-    states.closed_on_core(ARC);
+    states.closed_on_core(ARC, 1);
     ASSERT_EQ(calls.size(), 1);
 }
 
@@ -1206,19 +1210,38 @@ TEST(StatesTest, AWriterWhoseStreamWasLostRejoinsAfterTheSet) {
 TEST(StatesTest, AClosedGateDoesNotRejoinOnItsLastClose) {
     States states;
     std::vector<std::string> calls;
-    states.open_gate(ARC, {1}, {100}, [&calls] {
+    states.open_gate(ARC, 1, {1}, {100}, [&calls] {
         calls.emplace_back("arc");
         return true;
     });
-    states.opened_on_core(ARC);
+    states.opened_on_core(ARC, 1);
     states.disconnect();
     states.set({});
-    states.open_gate(OPERATOR, {1}, {100}, [&calls] {
+    states.open_gate(OPERATOR, 2, {1}, {100}, [&calls] {
         calls.emplace_back("operator");
         return true;
     });
-    states.close_gate(ARC);
-    states.closed_on_core(ARC);
+    states.close_gate(ARC, 1);
+    states.closed_on_core(ARC, 1);
     ASSERT_TRUE(calls.empty());
+}
+
+/// @brief it should keep the gate of a writer that replaces an earlier writer of its
+/// subject when the earlier writer closes on the Core and closes its gate.
+TEST(StatesTest, AReplacedWriterLeavesTheGateOfItsReplacement) {
+    States states;
+    states.set({});
+    states.opened_on_core(ARC, 1);
+    states.open_gate(ARC, 1, {1}, {200});
+    states.open_gate(ARC, 7, {1}, {200});
+    states.open_gate(OPERATOR, 2, {1}, {150});
+    states.closed_on_core(ARC, 1);
+    states.close_gate(ARC, 1);
+    states.set_authority(ARC, 1, 1, 10);
+    ASSERT_TRUE(states.is_authorized(1, ARC));
+    states.disconnect();
+    ASSERT_TRUE(states.is_authorized(1, ARC));
+    states.close_gate(ARC, 7);
+    ASSERT_TRUE(states.is_authorized(1, OPERATOR));
 }
 }

@@ -6428,11 +6428,11 @@ TEST_F(ScriptedControlTest, UnreachableCoreHandsOffLocally) {
     const auto st = this->states();
     const x::control::Subject high{"high", "high-1"};
     const x::control::Subject low{"low", "low-1"};
-    st->opened_on_core(high);
-    st->open_gate(high, {BUS_KEY}, {200});
-    st->open_gate(low, {BUS_KEY}, {150});
+    st->opened_on_core(high, 1001);
+    st->open_gate(high, 1001, {BUS_KEY}, {200});
+    st->open_gate(low, 1002, {BUS_KEY}, {150});
     // The Core decides for a writer open on it, so the decrease waits for it.
-    st->set_authority(high, BUS_KEY, 100);
+    st->set_authority(high, 1001, BUS_KEY, 100);
     ASSERT_TRUE(st->is_authorized(BUS_KEY, high));
     pipe->pause();
     this->scripted.control->reply({}, freighter::UNREACHABLE);

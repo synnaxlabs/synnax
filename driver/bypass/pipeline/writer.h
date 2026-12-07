@@ -31,6 +31,8 @@ class Writer final : public ::driver::pipeline::Writer {
     std::shared_ptr<Bus> bus;
     std::shared_ptr<control::States> states;
     synnax::framer::WriterConfig cfg;
+    /// @brief the id of this writer in states.
+    std::uint64_t id;
     /// @brief publishes to the bus. It owns the bus, since a held frame publishes after
     /// write returns.
     control::Publish publish;
@@ -40,12 +42,14 @@ public:
         std::unique_ptr<Forwarder> forwarder,
         std::shared_ptr<Bus> bus,
         std::shared_ptr<control::States> states,
-        synnax::framer::WriterConfig cfg
+        synnax::framer::WriterConfig cfg,
+        const std::uint64_t id
     ):
         forwarder(std::move(forwarder)),
         bus(std::move(bus)),
         states(std::move(states)),
         cfg(std::move(cfg)),
+        id(id),
         publish([bus = this->bus](const x::telem::Frame &f) { bus->publish(f); }) {}
 
     /// @brief publishes fr to the bus and queues a copy of it for the Core.
@@ -76,16 +80,17 @@ public:
         if (auto err = authorities.validate()) return err;
         this->states->set_authority(
             this->cfg.subject,
+            this->id,
             authorities.keys.empty() ? this->cfg.channels : authorities.keys,
             authorities.authorities
         );
         return this->forwarder->set_authority(authorities);
     }
 
-    ~Writer() override { this->states->close_gate(this->cfg.subject); }
+    ~Writer() override { this->states->close_gate(this->cfg.subject, this->id); }
 
     [[nodiscard]] x::errors::Error close() override {
-        this->states->close_gate(this->cfg.subject);
+        this->states->close_gate(this->cfg.subject, this->id);
         return this->forwarder->close();
     }
 };
@@ -172,11 +177,12 @@ public:
         if (this->group != 0 && cfg.subject.group == 0) cfg.subject.group = this->group;
         this->bus->register_keys(cfg.channels);
         auto forwarder_cfg = this->forwarder;
-        forwarder_cfg.on_open = [states = this->states, subject = cfg.subject] {
-            states->opened_on_core(subject);
+        const auto id = this->states->writer_id();
+        forwarder_cfg.on_open = [states = this->states, subject = cfg.subject, id] {
+            states->opened_on_core(subject, id);
         };
-        forwarder_cfg.on_close = [states = this->states, subject = cfg.subject] {
-            states->closed_on_core(subject);
+        forwarder_cfg.on_close = [states = this->states, subject = cfg.subject, id] {
+            states->closed_on_core(subject, id);
         };
         auto forwarder = std::make_unique<Forwarder>(
             std::make_shared<ClockFactory>(
@@ -192,6 +198,7 @@ public:
         // Writer closes the gate before it destroys the forwarder.
         this->states->open_gate(
             cfg.subject,
+            id,
             cfg.channels,
             cfg.authorities,
             [f = forwarder.get()] { return f->retry(); }
@@ -199,12 +206,8 @@ public:
         VLOG(1) << "[bus.writer_factory] opened writer for " << cfg.channels.size()
                 << " channels, group=" << this->group;
         return {
-            std::make_unique<Writer>(
-                std::move(forwarder),
-                this->bus,
-                this->states,
-                cfg
-            ),
+            std::make_unique<
+                Writer>(std::move(forwarder), this->bus, this->states, cfg, id),
             x::errors::NIL,
         };
     }

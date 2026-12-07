@@ -46,6 +46,8 @@ class States {
         x::control::Subject subject;
         std::unordered_map<synnax::channel::Key, x::control::Authority> authorities;
         std::uint64_t order = 0;
+        /// @brief the id of the writer that owns the gate.
+        std::uint64_t writer = 0;
         std::function<bool()> on_connect;
     };
 
@@ -59,13 +61,14 @@ class States {
     /// @brief local writers that closed while the Core was connected. The Core can
     /// still name one as a holder until its transfer arrives.
     std::unordered_set<std::string> closed;
-    /// @brief local writers whose Core writer is open.
-    std::unordered_set<std::string> on_core;
+    /// @brief the ids of local writers whose Core writer is open.
+    std::unordered_set<std::uint64_t> on_core;
     /// @brief the gates whose on_connect ran since the last set.
     std::unordered_set<std::string> signalled;
     /// @brief the signalled gates that started the next gate since the last set.
     std::unordered_set<std::string> advanced;
     std::uint64_t next_order = 0;
+    std::atomic<std::uint64_t> next_writer = 1;
     bool connected = true;
 
     /// @brief a frame that waits for the mirror to be read again.
@@ -126,13 +129,16 @@ class States {
     }
 
     [[nodiscard]] bool decided_by_core(const std::string &key) const {
-        return this->connected && this->on_core.contains(key);
+        if (!this->connected) return false;
+        const auto it = this->gates.find(key);
+        return it != this->gates.end() && this->on_core.contains(it->second.writer);
     }
 
-    Gate &gate(const x::control::Subject &subject) {
-        auto [it, added] = this->gates.try_emplace(subject.key);
-        if (added) it->second = Gate{.subject = subject, .order = this->next_order++};
-        return it->second;
+    /// @brief true when writer owns the gate of subject. Requires mu.
+    [[nodiscard]] bool
+    owns(const x::control::Subject &subject, const std::uint64_t writer) const {
+        const auto it = this->gates.find(subject.key);
+        return it != this->gates.end() && it->second.writer == writer;
     }
 
     /// @brief applies an increase of a writer open on the Core ahead of the Core's
@@ -204,7 +210,7 @@ class States {
     void predict_opened(const synnax::channel::Key channel) {
         std::vector<const Gate *> opened;
         for (const auto &[key, g]: this->gates)
-            if (this->on_core.contains(key) && g.authorities.contains(channel))
+            if (this->on_core.contains(g.writer) && g.authorities.contains(channel))
                 opened.push_back(&g);
         std::ranges::sort(opened, {}, &Gate::order);
         for (const auto *g: opened)
@@ -229,7 +235,7 @@ class States {
         while (true) {
             const Gate *next = nullptr;
             for (const auto &[key, g]: this->gates) {
-                if (!g.on_connect || this->on_core.contains(key) ||
+                if (!g.on_connect || this->on_core.contains(g.writer) ||
                     this->signalled.contains(key))
                     continue;
                 if (next == nullptr || g.order < next->order) next = &g;
@@ -260,7 +266,7 @@ class States {
     void predict_all_opened() {
         std::vector<const Gate *> opened;
         for (const auto &[key, g]: this->gates)
-            if (this->on_core.contains(key)) opened.push_back(&g);
+            if (this->on_core.contains(g.writer)) opened.push_back(&g);
         std::ranges::sort(opened, {}, &Gate::order);
         for (const auto *g: opened)
             for (const auto &[channel, _]: g->authorities)
@@ -282,14 +288,15 @@ class States {
             this->recompute(channel);
     }
 
-    /// @brief sets the authority of subject on each channel: authorities[0] on all when
-    /// it holds one, else the one at the same index. Requires mu.
+    /// @brief sets the authority of the gate of subject on each channel: authorities[0]
+    /// on all when it holds one, else the one at the same index. Requires mu and the
+    /// gate.
     void set_authority_locked(
         const x::control::Subject &subject,
         const std::vector<synnax::channel::Key> &channels,
         const std::vector<x::control::Authority> &authorities
     ) {
-        auto &g = this->gate(subject);
+        auto &g = this->gates.at(subject.key);
         const bool by_core = this->decided_by_core(subject.key);
         for (size_t i = 0; i < channels.size(); i++) {
             auto auth = x::control::AUTHORITY_ABSOLUTE;
@@ -643,14 +650,15 @@ public:
     /// authorities of its gate. While the Core is connected, the Core's holder then
     /// decides its channels, and its decreases and close wait for the Core's transfers.
     /// Safe to call before its gate opens.
-    void opened_on_core(const x::control::Subject &subject) {
+    void
+    opened_on_core(const x::control::Subject &subject, const std::uint64_t writer) {
         bool changed = false;
         {
             std::unique_lock lock(this->mu);
             this->changed = false;
-            this->on_core.insert(subject.key);
+            this->on_core.insert(writer);
+            if (!this->owns(subject, writer)) return;
             const auto it = this->gates.find(subject.key);
-            if (it == this->gates.end()) return;
             for (const auto &[channel, _]: it->second.authorities) {
                 if (this->connected) {
                     // A holder record of this writer can be from before its decreases.
@@ -669,12 +677,16 @@ public:
 
     /// @brief records that the Core writer of subject closed, failed, or lost its
     /// stream, so the writer keeps the local rule until it opens on the Core again.
-    void closed_on_core(const x::control::Subject &subject) {
+    void
+    closed_on_core(const x::control::Subject &subject, const std::uint64_t writer) {
         bool changed = false;
         {
             std::unique_lock lock(this->mu);
             this->changed = false;
-            this->on_core.erase(subject.key);
+            this->on_core.erase(writer);
+            // A writer that a newer writer of its subject replaced decides nothing.
+            if (this->gates.contains(subject.key) && !this->owns(subject, writer))
+                return;
             // A writer that fails to reopen must not hold back the gates after it.
             this->advance_locked(subject.key);
             // A writer whose stream the set saw as open rejoins the reopen chain.
@@ -690,8 +702,13 @@ public:
         if (changed) this->notify();
     }
 
+    /// @returns an id for the gate calls of one local writer.
+    [[nodiscard]] std::uint64_t writer_id() { return this->next_writer++; }
+
     /// @brief opens a gate for a local writer with the authorities it opens with, one
-    /// for all channels or one per channel. An empty list means absolute authority.
+    /// for all channels or one per channel. An empty list means absolute authority. A
+    /// writer takes the gate of an earlier writer of its subject, as a reconfigured
+    /// task does.
     /// @param on_connect called at most once per set that marks the Core connected,
     /// once the earlier gates opened on the Core, until the gate closes. A writer open
     /// at the set gets it when its Core writer closes. It returns false when the writer
@@ -699,6 +716,7 @@ public:
     /// States, so it must not call them.
     void open_gate(
         const x::control::Subject &subject,
+        const std::uint64_t writer,
         const std::vector<synnax::channel::Key> &channels,
         const std::vector<x::control::Authority> &authorities,
         std::function<bool()> on_connect = nullptr
@@ -707,28 +725,47 @@ public:
         {
             std::unique_lock lock(this->mu);
             this->changed = false;
-            this->gate(subject).on_connect = std::move(on_connect);
+            auto &g = this->gates[subject.key];
+            const auto replaced = std::move(g.authorities);
+            g = Gate{
+                .subject = subject,
+                .order = this->next_order++,
+                .writer = writer,
+                .on_connect = std::move(on_connect),
+            };
+            this->signalled.erase(subject.key);
+            this->advanced.erase(subject.key);
             this->set_authority_locked(subject, channels, authorities);
+            for (const auto &[channel, _]: replaced)
+                this->recompute(channel);
             changed = this->changed;
         }
         if (changed) this->notify();
     }
 
-    /// @brief sets the authority of subject on channel. A higher authority than the
+    /// @brief sets the authority of writer on channel. A higher authority than the
     /// holder's takes the channel at once. A decrease of a writer open on the connected
-    /// Core waits for the Core's transfer.
+    /// Core waits for the Core's transfer. Opens a gate for writer when subject has
+    /// none, and does nothing when another writer owns it.
     void set_authority(
         const x::control::Subject &subject,
+        const std::uint64_t writer,
         const synnax::channel::Key channel,
         const x::control::Authority authority
     ) {
-        this->set_authority(subject, std::vector{channel}, std::vector{authority});
+        this->set_authority(
+            subject,
+            writer,
+            std::vector{channel},
+            std::vector{authority}
+        );
     }
 
-    /// @brief sets the authority of subject on each channel, as the single channel form
+    /// @brief sets the authority of writer on each channel, as the single channel form
     /// does: authorities[0] on all when it holds one, else the one at the same index.
     void set_authority(
         const x::control::Subject &subject,
+        const std::uint64_t writer,
         const std::vector<synnax::channel::Key> &channels,
         const std::vector<x::control::Authority> &authorities
     ) {
@@ -736,6 +773,15 @@ public:
         {
             std::unique_lock lock(this->mu);
             this->changed = false;
+            const auto [it, added] = this->gates.try_emplace(subject.key);
+            if (added)
+                it->second = Gate{
+                    .subject = subject,
+                    .order = this->next_order++,
+                    .writer = writer,
+                };
+            else if (it->second.writer != writer)
+                return;
             this->set_authority_locked(subject, channels, authorities);
             changed = this->changed;
         }
@@ -744,14 +790,14 @@ public:
 
     /// @brief closes the gate of a local writer. Each channel it held goes to the next
     /// holder, except that a writer open on the connected Core keeps its channels until
-    /// the Core's transfers arrive.
-    void close_gate(const x::control::Subject &subject) {
+    /// the Core's transfers arrive. Does nothing unless writer owns the gate.
+    void close_gate(const x::control::Subject &subject, const std::uint64_t writer) {
         bool changed = false;
         {
             std::unique_lock lock(this->mu);
             this->changed = false;
+            if (!this->owns(subject, writer)) return;
             const auto it = this->gates.find(subject.key);
-            if (it == this->gates.end()) return;
             const auto channels = it->second.authorities;
             const bool waits = this->decided_by_core(subject.key);
             this->gates.erase(it);
