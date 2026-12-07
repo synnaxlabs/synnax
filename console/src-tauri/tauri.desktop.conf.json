@@ -16,7 +16,7 @@
   },
   "plugins": {
     "updater": {
-      "endpoints": ["https://docs.synnaxlabs.com/releases/desktop/latest.json"]
+      "endpoints": ["https://docs.synnaxlabs.com/releases/desktop/1.0/latest.json"]
     },
     "deep-link": { "mobile": [], "desktop": { "schemes": ["synnax-desktop"] } }
   }
