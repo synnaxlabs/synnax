@@ -196,12 +196,12 @@ Configure each module that a task uses.
   <Fragment slot="python">
 
 Find modules and list their PDOs. A master holds the keys of its modules in bus order,
-and the position of a module is its index in that list:
+and the position of a module is its index in that list plus 1:
 
 ```python
 for master in client.ethercat.masters.retrieve():
     for module in client.ethercat.slaves.retrieve(master=master.key):
-        print(module.name, master.network_name, master.slaves.index(module.key))
+        print(module.name, master.network_name, master.slaves.index(module.key) + 1)
         for e in module.pdos.inputs:
             print("  in ", e.name, hex(e.index), e.sub_index, e.data_type)
         for e in module.pdos.outputs:
@@ -214,13 +214,13 @@ Configure modules in the Console.
   <Fragment slot="typescript">
 
 Find modules and list their PDOs. A master holds the keys of its modules in bus order,
-and the position of a module is its index in that list:
+and the position of a module is its index in that list plus 1:
 
 ```typescript
 for (const master of await client.ethercat.masters.retrieve({})) {
   const modules = await client.ethercat.slaves.retrieve({ master: master.key });
   for (const module of modules) {
-    const position = master.slaves.indexOf(module.key);
+    const position = master.slaves.indexOf(module.key) + 1;
     console.log(module.name, master.networkName, position, JSON.stringify(module.pdos));
   }
 }
@@ -540,7 +540,8 @@ show these statuses:
 | `startup_parameters`          | CoE values that the Driver writes when the network starts. See [startup parameters](#set-startup-parameters). |
 | `pdos.inputs`, `pdos.outputs` | The PDO entries of the module. See below.                                                                     |
 
-The position of a module is its index in the `slaves` list of its master.
+The position of a module is its index in the `slaves` list of its master plus 1, so the
+first module is at position 1, as in the Console.
 
 Each entry of `op_modes` has a `name`, an `assign_activate`, and the cycles of the mode:
 `sync0_cycle`, `sync0_factor`, `sync0_shift`, `sync1_factor`, and `sync1_shift`. The
