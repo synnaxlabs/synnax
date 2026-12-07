@@ -250,7 +250,10 @@ public:
     /// reach the sink. Core frames reach it once the Core half opens.
     /// @returns any Core open error that is not transient.
     std::pair<std::unique_ptr<::driver::pipeline::Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig config, const std::shared_ptr<freighter::Canceler> &canceler) override {
+    open_streamer(
+        synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
         if (this->subject.group != 0)
             config.exclude_groups.push_back(this->subject.group);
         auto [core, open_err] = this->server->open_streamer(config, canceler);

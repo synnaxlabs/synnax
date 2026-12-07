@@ -1100,8 +1100,10 @@ public:
     ):
         idx(idx), ch(ch) {}
 
-    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig, const std::shared_ptr<freighter::Canceler> &) override {
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         return {std::make_unique<TriggerStreamer>(this->idx, this->ch), x::errors::NIL};
     }
 };
@@ -3348,8 +3350,10 @@ class HeldFailureFactory final : public pipeline::StreamerFactory {
 public:
     explicit HeldFailureFactory(std::shared_ptr<Hold> hold): hold(std::move(hold)) {}
 
-    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig, const std::shared_ptr<freighter::Canceler> &) override {
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         throw HeldFailure(this->hold);
     }
 };

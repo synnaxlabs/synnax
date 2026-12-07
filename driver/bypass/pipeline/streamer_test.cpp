@@ -96,7 +96,10 @@ public:
         inner(std::move(inner)) {}
 
     std::pair<std::unique_ptr<::driver::pipeline::Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig config, const std::shared_ptr<freighter::Canceler> &canceler) override {
+    open_streamer(
+        synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
         auto [streamer, err] = this->inner->open_streamer(std::move(config), canceler);
         if (err) return {nullptr, err};
         return {
@@ -260,7 +263,10 @@ TEST(StreamerTest, ReturnsNonTransientOpenError) {
         auto bus = std::make_shared<Bus>();
         auto mock_factory = failing_core_factory({open_err});
         StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
-        ASSERT_OCCURRED_AS_P(factory.open_streamer({.channels = {1}}, nullptr), open_err);
+        ASSERT_OCCURRED_AS_P(
+            factory.open_streamer({.channels = {1}}, nullptr),
+            open_err
+        );
         ASSERT_EQ(mock_factory->streamer_opens.load(), 1);
     }
 }
