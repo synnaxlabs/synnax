@@ -20,8 +20,8 @@ and `Sunset` headers, so each client breaks once.
 Every unary request is a `POST` to an RPC path (`freighter/go/http/router.go:218`), and
 every error is a `400` (`freighter/go/http/unary_server.go:182`).
 
-- **Methods carry no meaning**: A transport cannot retry a safe read (RFC 9110 §9.2.2),
-  and logs cannot tell a read from a delete.
+- **Methods carry no meaning**: A transport cannot retry a read, because `POST` is not
+  idempotent (RFC 9110 §9.2.2), and logs cannot tell a read from a delete.
 - **Methods need resource URLs**: `PUT`, `PATCH`, and `DELETE` act on the resource the
   URL names (RFC 9110 §9.3.4, §9.3.5, RFC 5789 §2). On `/channel/delete`, a `DELETE`
   would delete the endpoint.
@@ -54,8 +54,8 @@ has:
 
 A create keeps its list body, since RFC 9110 §9.3.3 lets one `POST` create several
 records. It sets `Location` when it creates one. A delete answers `200` with its
-response, such as the cascaded keys of a channel delete, and `204` when that is empty. A
-`GET` sends the request's scalar options in the query string
+response, such as the cascaded keys of a channel delete, and `204` when that is empty
+(RFC 9110 §9.3.5). A `GET` sends the request's scalar options in the query string
 (`GET /channels/12?include_status=true`). Structured options use `QUERY`. A custom
 method is a `:verb` suffix in camel case (Google AIP-136, AIP-235): `POST` when it
 writes, `GET` or `QUERY` when it only reads. Appendix §6 maps every current route.
@@ -68,15 +68,15 @@ minor. After that, versions follow the Core minor again.
 ### 2.1 Routes that do not fit
 
 - **Dispatch**: An action sequence with a `dispatch_key` echo. RFC 7396 cannot state
-  array moves, inserts, or renames, and RFC 5789 §2.2 would need a registered media type
-  for our format. It is the custom method `POST /{collection}/{key}:dispatch`.
+  array moves, inserts, or renames, and `PATCH` would need a media type for our format
+  (RFC 5789 §2). It is the custom method `POST /{collection}/{key}:dispatch`.
 - **Batch**: `POST /batch` stays one transaction over many routes. An entry names its
   route by its Oracle route name, such as `channel.dispatch`. `/api/v1/batch` keeps its
   path-named entries until Phase 11.
 - **Streams**: `GET /frames:write`, `GET /frames:iterate`, `GET /frames:stream`, and
-  `GET /arcs:lsp`. A WebSocket opens with a `GET` upgrade (RFC 6455), whatever the
+  `GET /arcs:lsp`. A WebSocket opens with a `GET` upgrade (RFC 6455 §4.1), whatever the
   stream writes. Fiber serves HTTP/1.1 only. A Core on HTTP/2 or HTTP/3 needs extended
-  `CONNECT` (RFC 8441, RFC 9220). The design sets no HTTP version (RFC 9205 §4.1).
+  `CONNECT` (RFC 8441 §5, RFC 9220). The design sets no HTTP version (RFC 9205 §4.1).
 - **`connectivity/check`**: Every client minor sends it to learn the Core version and
   report "incompatible". `POST /api/v1/connectivity/check` stays with no end date,
   beside `GET /connectivity`.
@@ -96,8 +96,8 @@ required field, or an array that replaces a list with `@patch` entries fails wit
 JSON only, so a MessagePack client sends JSON here.
 
 A `415` carries `Accept-Patch: application/merge-patch+json` (RFC 5789 §2.2), and so
-does an `OPTIONS` on the record (RFC 5789 §3.1). A merge patch sets values outright, so
-it needs no `If-Match`.
+does an `OPTIONS` on the record (RFC 5789 §3.1). A merge patch sets values outright and
+needs no known base, so it needs no `If-Match` (RFC 5789 §2).
 
 ### 2.3 Path parameters
 
@@ -105,9 +105,10 @@ A route template names its parameters with a type: `/channels/{key}`,
 `/ranges/{range}/kv/{key}`. Each parameter is a field of the request type.
 
 - **Encoding**: A client writes integers in decimal and UUIDs in lowercase canonical
-  form. It percent-encodes every other byte outside RFC 3986 `unreserved`, `:` and `/`
-  included. TypeScript uses `encodeURIComponent`, Python `quote(value, safe="")`, and Go
-  a Freighter helper, because `url.PathEscape` keeps `:`.
+  form. It percent-encodes `:`, `/`, and every byte outside RFC 3986 `pchar` (RFC 3986
+  §3.3). TypeScript uses `encodeURIComponent`, which also keeps the sub-delims `!'()*`.
+  Python uses `quote(value, safe="")`, and Go a Freighter helper, because
+  `url.PathEscape` keeps `:`.
 - **Composite keys**: Nested segments, never a separator in one segment. A resource ID
   `channel:12` is `/resources/channel/12`.
 - **Server**: Freighter maps `{key}` to Fiber's `:key` and escapes a custom method's `:`
@@ -118,7 +119,7 @@ A route template names its parameters with a type: `/channels/{key}`,
   onto the request after the body, so a path value wins.
 - **Clients**: The generated binding reads each parameter from the request, writes it to
   the path, and leaves it out of the body. A `GET` or `DELETE` sends no body and no
-  `Content-Type`.
+  `Content-Type` (RFC 9110 §9.3.1, §9.3.5). Fetch throws on a `GET` with a body.
 
 ### 2.4 Route declarations in Oracle
 
@@ -145,8 +146,8 @@ hand-written request types at startup. gRPC is out of scope.
 - **Status codes**: The status function of RFC 0122 maps Freighter error types:
   `sy.validation` to `400`, `sy.auth` to `401` or `403`, a not-found `sy.query` to
   `404`, RFC 0122's errors to `409` and `422`, and `sy.internal` to `500`. A `401`
-  carries `WWW-Authenticate: Bearer` (RFC 9110 §11.6.1). A rate limit, when the Core
-  gets one, answers `429` with `Retry-After` (RFC 6585 §4).
+  carries `WWW-Authenticate: Bearer` (RFC 9110 §15.5.2, RFC 6750 §3). A rate limit, when
+  the Core gets one, answers `429` with `Retry-After` (RFC 6585 §4).
 - **Problem details**: A `/api/v2` error body is `application/problem+json` (RFC 9457).
   `type` is `tag:synnaxlabs.com,2026:<freighter type>`, an absolute URI (RFC 9457
   §3.1.1). `status` equals the response status (RFC 9457 §3.1.2). The Freighter `data`
@@ -155,16 +156,17 @@ hand-written request types at startup. gRPC is out of scope.
 - **Method and media type**: Fiber answers `405` with `Allow` (RFC 9110 §15.5.6), and
   the router gives it a problem body. The unary server answers `415` and `406`
   (`unary_server.go:130`, `134`). A `QUERY` route sends `Accept-Query` (RFC 10008 §3)
-  and fails a request with no `Content-Type` (RFC 10008 §2). The router answers
-  `OPTIONS` with `Allow`, `Accept-Query`, and `Accept-Patch`.
-- **Caching**: `GET` and `QUERY` responses can be stored (RFC 10008 §2.7), and each one
-  depends on the session. The Core sends `Cache-Control: no-store` (RFC 9111 §5.2.2.5),
-  no `ETag`, and no `Content-Location` for `QUERY` results.
+  and fails a request with no `Content-Type` with `400` (RFC 10008 §2.1). The router
+  answers `OPTIONS` with `Allow`, `Accept-Query`, and `Accept-Patch`.
+- **Caching**: `GET` and `QUERY` responses can be stored (RFC 9111 §3, RFC 10008 §2.7),
+  and each one depends on the session. The Core sends `Cache-Control: no-store` (RFC
+  9111 §5.2.2.5), no `ETag`, and no `Content-Location` for `QUERY` results.
 
 ### 2.6 Clients and CORS
 
 - **TypeScript**: Sends methods in uppercase, because fetch normalizes `PUT` and
-  `DELETE` but not `PATCH`. Fetch allows any token method, so `QUERY` works.
+  `DELETE` but not `PATCH`. Fetch forbids only `CONNECT`, `TRACE`, and `TRACK`, so
+  `QUERY` works.
 - **Python**: urllib3 2.8 accepts any method. By default it retries `GET`, `PUT`, and
   `DELETE` after a read timeout, while the Core still runs the first request. Freighter
   sets `Retry(read=False)`, so a read timeout stays `Timeout` and runs once.
@@ -180,16 +182,16 @@ Resource URLs add one per record: the first `GET /channels/12` or `:dispatch` on
 record costs one more round trip, under 1 ms on a LAN and 20 to 100 ms to a remote Core.
 The Console keeps its hot paths on fixed URLs: `QUERY` on a collection for reads, and
 `POST /batch` for dispatches. The Core sets `Access-Control-Max-Age` to 7200 s, the
-Chromium limit, and lists the seven methods it binds. Today `core/pkg/server/http.go:62`
-sets no max age, so the browser uses 5 s. The web Console that the Core serves is
-same-origin.
+Chromium cap that WebView2 uses, and lists the seven methods it binds. WKWebView and
+WebKitGTK cap the age at 600 s. Today `core/pkg/server/http.go:62` sets no max age, so
+the browser uses 5 s (Fetch §4.8). The web Console that the Core serves is same-origin.
 
 ## 3 Compatibility
 
 - **Release N**: The Core serves `/api/v1` and `/api/v2`. Each `/api/v1` response sends
-  `Deprecation` with the build date of release N (RFC 9745 §2.1), and `Sunset` 90 days
-  later (RFC 8594, RFC 9745 §4). The TypeScript and Python clients of N use `/api/v2`
-  only.
+  `Deprecation` with the build date of release N as a Structured Field Date (RFC 9745
+  §2.1), and `Sunset` 90 days later as an HTTP-date (RFC 8594 §3, RFC 9745 §4). The
+  TypeScript and Python clients of N use `/api/v2` only.
 - **Release N+1**: The first minor after the `Sunset` date removes `/api/v1`, except
   `connectivity/check`. A client of N-1 then gets `404` and reports the Core as
   incompatible.
