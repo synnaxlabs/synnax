@@ -239,7 +239,7 @@ protected:
         );
         fr.emplace(
             this->uint32_cmd_channel.key,
-            x::telem::Series(static_cast<uint32_t>(12345), x::telem::UINT32_T)
+            x::telem::Series(static_cast<uint32_t>(54321), x::telem::UINT32_T)
         );
         fr.emplace(
             this->uint64_cmd_channel.key,
@@ -415,9 +415,11 @@ TEST_F(TestWriteTask, testWriteValuesArePersisted) {
     auto client = ASSERT_NIL_P(
         connection::connect(conn_cfg, {}, "[test.write_verification] ")
     );
-    ASSERT_EVENTUALLY_EQ(read_value<uint8_t>(client, "NS=1;S=TestBoolean"), 1);
-    ASSERT_EVENTUALLY_EQ(read_value<uint32_t>(client, "NS=1;S=TestUInt32"), 12345);
     ASSERT_EVENTUALLY_EQ(read_value<float>(client, "NS=1;S=TestFloat"), 2.718f);
+    ASSERT_EVENTUALLY_EQ(read_value<uint32_t>(client, "NS=1;S=TestUInt32"), 54321);
+    // The server starts the boolean at true, so this check must follow a check that
+    // waits for the write.
+    ASSERT_EVENTUALLY_EQ(read_value<uint8_t>(client, "NS=1;S=TestBoolean"), 1);
 }
 
 /// @brief when a frame contains multiple samples for a channel, only the last
