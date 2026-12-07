@@ -53,7 +53,8 @@ create_writer_factory(const std::shared_ptr<task::Context> &ctx, Warn warn = nul
                 .scale = 1.1f,
                 .max_interval = outage.max_reopen_interval,
             },
-        }
+        },
+        SpoolConfig{.spool = ctx->spool(), .header = ctx->segment_header()}
     );
 }
 
