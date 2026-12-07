@@ -1041,6 +1041,32 @@ TEST_F(JournalTest, CommitAlternatesOffsetSlots) {
     }
 }
 
+/// @brief it should read an empty offset file as no offset, and commit over it.
+TEST_F(JournalTest, EmptyOffsetFileHasNoOffset) {
+    const auto offset_path = this->dir / "0.offset";
+    write_file(offset_path, "");
+    EXPECT_FALSE(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).has_value());
+    ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 1, .pos = 20}));
+    EXPECT_EQ(std::filesystem::file_size(offset_path), OFFSET_FILE_SIZE);
+    EXPECT_EQ(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).value().segment, 1);
+}
+
+/// @brief it should commit into the larger slots of a later Driver.
+TEST_F(JournalTest, CommitsIntoLongerOffsetSlots) {
+    const auto offset_path = this->dir / "0.offset";
+    ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 1, .pos = 20}));
+    auto data = read_file(offset_path).substr(0, HEADER_SIZE);
+    set_max_payload(data, 32);
+    const auto salt = salt_of(offset_path);
+    const auto slot = encode(salt, 1, le64(1) + le64(3) + le64(30) + le64(99));
+    write_file(offset_path, data + slot + std::string(slot.size(), '\0'));
+    ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 4, .pos = 40}));
+    EXPECT_EQ(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).value().segment, 4);
+    ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 5, .pos = 50}));
+    EXPECT_EQ(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).value().segment, 5);
+    EXPECT_EQ(std::filesystem::file_size(offset_path), HEADER_SIZE + 2 * slot.size());
+}
+
 /// @brief it should return CORRUPT for an offset file that is cut off in a slot.
 TEST_F(JournalTest, CutOffOffsetFileIsCorrupt) {
     const auto offset_path = this->dir / "0.offset";

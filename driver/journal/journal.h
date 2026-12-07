@@ -294,7 +294,8 @@ struct Offset {
 /// the first commit_offset left. Call it only while no commit_offset to path runs. An
 /// offset file is a file start and two slots, each a record of a sequence number and an
 /// offset. The valid slot with the higher sequence number holds the offset.
-/// @returns std::nullopt when the file does not exist. UNKNOWN_MAGIC, UNKNOWN_VERSION,
+/// @returns std::nullopt when the file does not exist, or is shorter than a file start
+/// and holds only zeros. UNKNOWN_MAGIC, UNKNOWN_VERSION,
 /// or UNKNOWN_FLAG when the file is not an offset file for this Driver. CORRUPT when
 /// the file start is damaged or no slot is valid.
 std::pair<std::optional<Offset>, x::errors::Error>

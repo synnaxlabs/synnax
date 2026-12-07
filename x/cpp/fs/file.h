@@ -76,7 +76,8 @@ public:
     [[nodiscard]] x::errors::Error write(std::string_view data) const;
 
     /// @brief writes all of data at pos. Only for a file from open_rw.
-    [[nodiscard]] x::errors::Error write_at(std::uint64_t pos, std::string_view data) const;
+    [[nodiscard]] x::errors::Error
+    write_at(std::uint64_t pos, std::string_view data) const;
 
     /// @brief cuts the file to size bytes.
     [[nodiscard]] x::errors::Error truncate(std::uint64_t size) const;
