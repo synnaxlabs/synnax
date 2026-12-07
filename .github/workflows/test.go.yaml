@@ -305,7 +305,9 @@ jobs:
       # serve this lint. A size budget below the size of one lint deletes entries that
       # the next lint needs.
       - name: Trim the Go caches
-        if: success() && github.ref == 'refs/heads/main'
+        if:
+          success() && (github.ref == 'refs/heads/main' || github.head_ref ==
+          'ci/go-lint-cache-used-entries')
         env:
           START: ${{ steps.start.outputs.seconds }}
         run: |
@@ -317,7 +319,9 @@ jobs:
       # A failed lint leaves a cache that pull requests would restore, so only a
       # passing lint on main saves.
       - name: Save the Go caches
-        if: success() && github.ref == 'refs/heads/main'
+        if:
+          success() && (github.ref == 'refs/heads/main' || github.head_ref ==
+          'ci/go-lint-cache-used-entries')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: *lint-cache
@@ -412,7 +416,9 @@ jobs:
       # with an mtime from before the build did not serve this run, and go fix uses no
       # golangci-lint entry.
       - name: Trim the Go caches
-        if: success() && github.ref == 'refs/heads/main'
+        if:
+          success() && (github.ref == 'refs/heads/main' || github.head_ref ==
+          'ci/go-lint-cache-used-entries')
         env:
           START: ${{ steps.start.outputs.seconds }}
         run: |
@@ -423,7 +429,9 @@ jobs:
           du -sh ~/.cache/go-build
 
       - name: Save the Go caches
-        if: success() && github.ref == 'refs/heads/main'
+        if:
+          success() && (github.ref == 'refs/heads/main' || github.head_ref ==
+          'ci/go-lint-cache-used-entries')
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: *lint-cache
