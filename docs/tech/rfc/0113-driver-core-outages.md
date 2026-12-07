@@ -67,7 +67,8 @@ default, then cancels the Core stream, and drops and counts the rest.
 The forwarder retrieves the channels of a writer before its first Core open. A task that
 starts while the Core is already unreachable therefore publishes to the bus with clock 0
 until that retrieve succeeds. For the outage, Arc pairs those series with synthetic
-timestamps, and the clocks change when the Core returns. SY-7139 tracks a fix.
+timestamps, and the clocks change when the Core returns. Only local pairing is affected:
+the Core sets the clocks of stored data. SY-7139 tracks a fix.
 
 After a transient or interrupted Core error (§3.8), the forwarder closes the live
 writer, spools the queued frames in order, and reopens the live writer only after the
