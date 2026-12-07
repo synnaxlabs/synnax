@@ -391,7 +391,7 @@ var _ = Describe("Checker.Payloads", func() {
 		),
 		Entry("a message the ICD lacks",
 			icd.WriteMessage{Message: uuid.New()},
-			"does not exist in ICD Plant",
+			"the ICD Plant does not have the message",
 		),
 		Entry("a message with no bindings",
 			writeOf(setpoint),

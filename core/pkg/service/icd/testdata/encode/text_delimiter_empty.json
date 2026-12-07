@@ -1,5 +1,6 @@
 {
   "description": "A message needs a delimiter.",
+  "parse_rejects_at": "message.payload.delimiter",
   "message": {
     "name": "cmd",
     "payload": {

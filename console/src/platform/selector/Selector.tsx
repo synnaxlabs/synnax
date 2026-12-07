@@ -292,5 +292,5 @@ export const create = ({ tabTitle, icon, ...rest }: CreateParams): Panel.Tab => 
   };
   Content.displayName = `${tabTitle}.Selector`;
   const Name = Panel.createStaticTabName({ name: tabTitle, icon });
-  return { Content, Name, Icon: TabIcon };
+  return { title: tabTitle, Content, Name, Icon: TabIcon };
 };

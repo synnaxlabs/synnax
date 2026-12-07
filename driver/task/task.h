@@ -151,15 +151,17 @@ class MockContext final : public Context {
     std::vector<synnax::device::Status> device_statuses;
     std::shared_ptr<::driver::outbox::Outbox> calls;
     x::errors::Error calls_err;
+    std::shared_ptr<control::States> states;
 
 public:
     std::vector<synnax::task::Status> statuses;
 
     explicit MockContext(
         const std::shared_ptr<synnax::Synnax> &client,
-        std::shared_ptr<::driver::outbox::Outbox> outbox
+        std::shared_ptr<::driver::outbox::Outbox> outbox,
+        std::shared_ptr<control::States> states = nullptr
     ):
-        Context(client), calls(std::move(outbox)) {}
+        Context(client), calls(std::move(outbox)), states(std::move(states)) {}
 
     /// @brief creates a context whose outbox failed to open with outbox_err, so a task
     /// that queues Core calls fails to start. By default, it has no outbox.
@@ -176,6 +178,8 @@ public:
     outbox() override {
         return {this->calls, this->calls_err};
     }
+
+    std::shared_ptr<control::States> control_states() override { return this->states; }
 
     void set_status(synnax::task::Status &status) override {
         mu.lock();

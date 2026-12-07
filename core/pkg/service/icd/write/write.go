@@ -68,9 +68,7 @@ func newEncoder(
 		return m.Key == wm.Message
 	})
 	if i < 0 {
-		return nil, validate.Errorf(
-			"message %s does not exist in ICD %s", wm.Message, ic.Name,
-		)
+		return nil, noMessage(ic)
 	}
 	msg := ic.Messages[i]
 	if !slices.ContainsFunc(wm.Bindings, func(b icd.WriteBinding) bool {
@@ -101,6 +99,11 @@ func newEncoder(
 	default:
 		panic(errors.Newf("write: unknown payload variant %T", v))
 	}
+}
+
+// noMessage returns the error of a write of a message that ic does not have.
+func noMessage(ic icd.ICD) error {
+	return validate.Errorf("the ICD %s does not have the message", ic.Name)
 }
 
 // built returns e, or a nil encoder when err is not nil.

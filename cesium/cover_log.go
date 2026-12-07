@@ -253,9 +253,10 @@ func (e *engine) unlinkLater(dead []state.Dead) {
 	e.exec(func() {
 		dirs, err := e.unlink(dead)
 		if err != nil {
-			e.errorHandler(
+			e.errorHandler(errors.Mark(
 				errors.Wrap(err, "failed to unlink the file of a dead segment"),
-			)
+				ErrCleanFailed,
+			))
 		}
 		failed := false
 		for _, key := range dirs {

@@ -146,6 +146,33 @@ export const moveChannels = (keys: channel.Key[], to?: group.Key): Change => ({
   group: to,
 });
 
+/**
+ * Returns the change that renames the channel with key to name, and heals the tombstone
+ * at its new path.
+ */
+export const renameChannel = (key: channel.Key, name: string): Change => ({
+  type: "rename_channel",
+  channel: key,
+  name,
+});
+
+/** Returns the change that renames the channel folder with key to name. */
+export const renameGroup = (key: group.Key, name: string): Change => ({
+  type: "rename_group",
+  group: key,
+  name,
+});
+
+/**
+ * Returns the change that moves the channel folders with keys into the channel folder
+ * parent, or to the top when parent is absent.
+ */
+export const moveGroups = (keys: group.Key[], parent?: group.Key): Change => ({
+  type: "move_groups",
+  groups: keys,
+  parent,
+});
+
 /** Returns the plan as it is now, which error carries. */
 export const planOf = (error: PlanChangedError): Plan =>
   planZ.parse(caseconv.snakeToCamel(JSON.parse(error.plan), { schema: planZ }));

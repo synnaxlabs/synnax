@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <unordered_map>
 #include <utility>
@@ -76,6 +77,18 @@ class States {
     std::vector<x::control::Update<synnax::channel::Key>> log;
     /// @brief the number of updates dropped from the front of log.
     uint64_t log_base = 0;
+    /// @brief guards listeners and next_listener. It is held while the listeners run,
+    /// so unwatch waits for a call in progress.
+    std::mutex listeners_mu;
+    std::unordered_map<uint64_t, std::function<void()>> listeners;
+    uint64_t next_listener = 0;
+
+    /// @brief calls each listener. Requires neither mu nor hold_mu.
+    void notify() {
+        std::lock_guard lock(this->listeners_mu);
+        for (const auto &[_, listener]: this->listeners)
+            listener();
+    }
 
     /// @brief applies update to the mirror. Requires mu.
     void apply_locked(const x::control::Update<synnax::channel::Key> &update) {
@@ -163,19 +176,22 @@ public:
     /// @brief applies a control update from the stream. A read that is open when it
     /// lands applies it again on top of its snapshot.
     void apply(const x::control::Update<synnax::channel::Key> &update) {
-        std::lock_guard hold_lock(this->hold_mu);
-        if (this->open_reads > 0) {
-            // A read that would apply more updates than the cap is outdated, and its
-            // caller reads again.
-            if (this->log.size() >= MAX_LOG) {
-                ++this->gen;
-                this->log_base += this->log.size();
-                this->log.clear();
-            } else
-                this->log.push_back(update);
+        {
+            std::lock_guard hold_lock(this->hold_mu);
+            if (this->open_reads > 0) {
+                // A read that would apply more updates than the cap is outdated, and
+                // its caller reads again.
+                if (this->log.size() >= MAX_LOG) {
+                    ++this->gen;
+                    this->log_base += this->log.size();
+                    this->log.clear();
+                } else
+                    this->log.push_back(update);
+            }
+            std::unique_lock lock(this->mu);
+            this->apply_locked(update);
         }
-        std::unique_lock lock(this->mu);
-        this->apply_locked(update);
+        this->notify();
     }
 
     /// @brief begins a read of the cluster's control state. End it with set, or with
@@ -209,6 +225,48 @@ public:
     bool
     set(const std::vector<x::control::State<synnax::channel::Key>> &next,
         const Read &read) {
+        if (!this->replace(next, read)) return false;
+        this->notify();
+        return true;
+    }
+
+    /// @brief replaces the mirror and opens the bus, for a snapshot that is current.
+    void set(const std::vector<x::control::State<synnax::channel::Key>> &next) {
+        this->set(next, this->begin_read());
+    }
+
+    /// @brief calls listener after each change of the mirror, on the thread that made
+    /// the change. The listeners run under one lock, so a listener must not block, and
+    /// must not call watch or unwatch.
+    /// @returns the key to pass to unwatch.
+    uint64_t watch(std::function<void()> listener) {
+        std::lock_guard lock(this->listeners_mu);
+        const auto key = this->next_listener++;
+        this->listeners.emplace(key, std::move(listener));
+        return key;
+    }
+
+    /// @brief stops calling the listener of key, and waits for a call in progress.
+    void unwatch(const uint64_t key) {
+        std::lock_guard lock(this->listeners_mu);
+        this->listeners.erase(key);
+    }
+
+    /// @brief returns the state of channel, or nullopt when no subject controls it.
+    [[nodiscard]] std::optional<x::control::State<synnax::channel::Key>>
+    holder(const synnax::channel::Key channel) const {
+        std::shared_lock lock(this->mu);
+        const auto it = this->states.find(channel);
+        if (it == this->states.end()) return std::nullopt;
+        return it->second;
+    }
+
+private:
+    /// @brief does the work of set, and returns false when the read was ignored.
+    bool replace(
+        const std::vector<x::control::State<synnax::channel::Key>> &next,
+        const Read &read
+    ) {
         std::lock_guard hold_lock(this->hold_mu);
         const bool current = read.gen == this->gen;
         if (current) {
@@ -228,11 +286,7 @@ public:
         return true;
     }
 
-    /// @brief replaces the mirror and opens the bus, for a snapshot that is current.
-    void set(const std::vector<x::control::State<synnax::channel::Key>> &next) {
-        this->set(next, this->begin_read());
-    }
-
+public:
     /// @brief keeps every frame that route gets until a read that begins after this
     /// call lands, because the mirror may be out of date. The frames still go to the
     /// Core. A bus that was never opened stays closed.
@@ -343,14 +397,17 @@ public:
         synnax::channel::Key channel,
         x::control::Authority authority
     ) {
-        std::unique_lock lock(this->mu);
-        auto it = this->states.find(channel);
-        if (it != this->states.end() && it->second.authority >= authority) return;
-        this->states[channel] = x::control::State<synnax::channel::Key>{
-            .subject = subject,
-            .resource = channel,
-            .authority = authority,
-        };
+        {
+            std::unique_lock lock(this->mu);
+            auto it = this->states.find(channel);
+            if (it != this->states.end() && it->second.authority >= authority) return;
+            this->states[channel] = x::control::State<synnax::channel::Key>{
+                .subject = subject,
+                .resource = channel,
+                .authority = authority,
+            };
+        }
+        this->notify();
     }
 
     /// @brief filters a frame, keeping only channels where subject holds authority or

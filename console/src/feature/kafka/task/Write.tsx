@@ -49,20 +49,28 @@ const commandPrefix = (
     : `${prefix}_${channel.escapeInvalidName(recordKey)}`;
 };
 
-/** The key of the command channel of a target's field in the device's write record. */
-const writeKey = (
-  { topic, recordKey }: Pick<WriteTarget, "topic" | "recordKey">,
-  field: Pick<icd.JSONField, "key">,
-): string => `${topic}#${recordKey}#${field.key}`;
-
 /** Keys and names the command channels of a target, as deploying does. */
 const namingOf = (deviceName: string, target: WriteTarget): ICD.Write.ChannelNaming => {
   const prefix = commandPrefix(deviceName, target);
   return {
-    key: (field) => writeKey(target, field),
+    address: `${target.topic}#${target.recordKey}`,
     name: (field) => ICD.Write.commandName(prefix, field),
   };
 };
+
+/** @returns the targets of a task, keyed and named as deploying does. */
+const commandTargets = (
+  deviceName: string,
+  targets: WriteTarget[],
+): ICD.Write.CommandTarget[] =>
+  targets.map((t) => ({ ...t, naming: namingOf(deviceName, t) }));
+
+/** Reads the targets of the other write tasks on a device. */
+const othersParams = (deviceName: string) => ({
+  config: WRITE_SCHEMAS.config,
+  targetsOf: ({ targets }: { targets: WriteTarget[] }) =>
+    commandTargets(deviceName, targets),
+});
 
 /**
  * Each channel binding of an enabled target gets a command channel, which the device
@@ -71,6 +79,8 @@ const namingOf = (deviceName: string, target: WriteTarget): ICD.Write.ChannelNam
 const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   client,
   config,
+  _,
+  task,
 ) => {
   const dev = await client.devices.retrieve({
     key: config.device,
@@ -78,15 +88,16 @@ const onConfigure: Task.OnConfigure<WriteSchemas["config"]> = async (
   });
   const before = deep.copy(dev.properties);
   try {
-    for (const target of config.targets) {
-      if (target.disabled) continue;
-      await ICD.Write.configureChannels(
+    await ICD.Write.configureChannels(
+      client,
+      dev.properties.write,
+      commandTargets(dev.name, config.targets),
+      await ICD.Write.retrieveOthers(
         client,
-        dev.properties.write,
-        target,
-        namingOf(dev.name, target),
-      );
-    }
+        { type: WRITE_TYPE, task, device: dev.key },
+        othersParams(dev.name),
+      ),
+    );
   } finally {
     await PlatformDevice.setProperties(client, dev, before, Device.SCHEMAS);
   }
@@ -236,9 +247,12 @@ const Targets = ({ device, selected, onSelect, expanded, onExpand }: TargetsProp
   const addDisabledReason = ICD.useAddDisabledReason(all);
   const addTargets = useAddTargetsModal();
   const commandChannelsOf = ICD.Write.useCommandChannels();
-  const specs = all
-    .filter(({ disabled }) => !disabled)
-    .flatMap((t) => commandChannelsOf(t, namingOf(device.name, t)));
+  const others = ICD.Write.useOthers(device.key, othersParams(device.name));
+  const specs = commandChannelsOf(
+    commandTargets(device.name, all),
+    device.properties.write,
+    others,
+  );
   const plans = Task.useCommandChannelPlans(device.properties.write, specs);
   const messageOf = (target: WriteTarget): ICD.Write.TargetMessage => {
     const naming = namingOf(device.name, target);

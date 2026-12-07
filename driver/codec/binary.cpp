@@ -126,8 +126,7 @@ std::pair<IdentifierBits, x::errors::Error> identifier_bits(
                 context + ": field " + b.name + " is a float field"
             ),
         };
-    auto [bits, err] = BitRange::create(b);
-    if (err) return {IdentifierBits{}, as_config(err, context + ": field " + b.name)};
+    const auto bits = BitRange::create(b);
     if (p.length.has_value() && bits.end() > *p.length)
         return {
             IdentifierBits{},
@@ -233,8 +232,7 @@ std::pair<Binary::Field, x::errors::Error>
 Binary::Field::create(const icd::BinaryField &f, const x::telem::DataType &dt) {
     const auto &b = icd::base(f);
     if (auto err = check_scale(b.scale)) return {Field{}, err};
-    auto [bits, bits_err] = BitRange::create(b);
-    if (bits_err) return {Field{}, bits_err};
+    const auto bits = BitRange::create(b);
     Field field{
         .name = b.name,
         .bits = bits,
@@ -549,8 +547,7 @@ std::pair<BinaryEncoder::Field, x::errors::Error> BinaryEncoder::Field::create(
     const std::optional<x::telem::DataType> &dt
 ) {
     const auto &b = icd::base(f);
-    auto [bits, bits_err] = BitRange::create(b);
-    if (bits_err) return {Field{}, bits_err};
+    const auto bits = BitRange::create(b);
     auto [encoding, encoding_err] = encoding_of(f);
     if (encoding_err) return {Field{}, encoding_err};
     auto [fallback, default_err] = default_raw(f);
