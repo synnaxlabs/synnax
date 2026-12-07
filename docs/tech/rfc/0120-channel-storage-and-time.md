@@ -614,13 +614,13 @@ sample. From Phase 11 each encoder takes a command sample by its series' type an
 converts it to the field's type with a range check, through a checked convert:
 `telem.Convert` in `x/go/telem` (`convert.go:95`, PR #8010), and one that Phase 11 adds
 to `x::telem`, since `x::telem::cast` is a plain `static_cast` today
-(`x/cpp/telem/telem.h:868-875`); the NI, LabJack, Modbus, and EtherCAT sinks take it
-too. A value that the field's type cannot hold is not sent, and the task raises an error
-status that names the channel and the value. A Sparkplug edge tag converts to its birth
-type (`core/pkg/service/mqtt/edge_task.go:74-79`). A spec sends a command of the old
-type and one of the new type after a type change, and each encodes the right value. A
-clock move is not a channel edit: storage moves a key at continuation, at a handoff, and
-at a pause move (§4.0, §4.8), from Phase 25.
+(`x/cpp/telem/sample_value.h:116-125`); the NI, LabJack, Modbus, and EtherCAT sinks take
+it too. A value that the field's type cannot hold is not sent, and the task raises an
+error status that names the channel and the value. A Sparkplug edge tag converts to its
+birth type (`core/pkg/service/mqtt/edge_task.go:74-79`). A spec sends a command of the
+old type and one of the new type after a type change, and each encodes the right value.
+A clock move is not a channel edit: storage moves a key at continuation, at a handoff,
+and at a pause move (§4.0, §4.8), from Phase 25.
 
 ### 4.7 Calculations and XY plots across clocks
 
