@@ -796,12 +796,13 @@ func (s *Service) folderPaths(
 }
 
 // subtree returns the keys of groups and of every folder below them, as snap sees them.
+// It reads each folder once, as a folder of a stored cycle sits below itself.
 func (s *Service) subtree(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	groups []group.Key,
 ) ([]group.Key, error) {
-	all := slices.Clone(groups)
+	all, passed := slices.Clone(groups), set.New(groups...)
 	for level := groups; len(level) > 0; {
 		var children []group.Group
 		if err := s.cfg.Group.NewRetrieve().
@@ -812,7 +813,10 @@ func (s *Service) subtree(
 		}
 		level = level[:0:0]
 		for _, g := range children {
-			level = append(level, g.Key)
+			if !passed.Contains(g.Key) {
+				passed.Add(g.Key)
+				level = append(level, g.Key)
+			}
 		}
 		all = append(all, level...)
 	}
