@@ -351,7 +351,14 @@ describe("Synchronizer.use", () => {
       objects: [label.resourceID("")],
       actions: ["retrieve"],
     });
-    await expect.poll(() => denied.connection.status.details.streamDenied).toBe(true);
+    // A denial can come before the first check fills the cluster key, and the hook
+    // reads its first key as no replacement.
+    await expect
+      .poll(() => {
+        const { streamDenied, clusterKey } = denied.connection.status.details;
+        return streamDenied && clusterKey !== "";
+      })
+      .toBe(true);
     // One Core serves the specs, so the spec publishes what the next Cores report.
     const listeners: Array<(status: connection.Status) => void> = [];
     vi.spyOn(denied.connection, "onChange").mockImplementation((listener) => {
