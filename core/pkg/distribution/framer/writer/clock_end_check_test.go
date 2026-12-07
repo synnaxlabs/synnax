@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -246,5 +247,66 @@ var _ = Describe("Clock end check", func() {
 		}
 		Expect(stamps).To(Equal([]int64{10, 11}))
 		Expect(values).To(Equal(stamps), "the index and its data hold other samples")
+	})
+
+	It("Should refuse to end the domain of an index when another session takes one "+
+		"of its data channels while the call ends it", func(ctx SpecContext) {
+		clock := []cesium.ChannelKey{iX, d1}
+		last := open(ctx, storageConfig{
+			ControlSubject: control.Subject{Key: "last", Name: "last"},
+			Channels:       clock,
+			Start:          10 * telem.SecondTS,
+			Authorities:    []control.Authority{100},
+		})
+		MustSucceed(last.Write(ctx, telem.MultiFrame(clock, []telem.Series{
+			telem.NewSeriesSecondsTSV(10),
+			telem.NewSeriesV[int64](1),
+		})))
+		MustSucceed(last.Commit(ctx))
+		hold.dir = strconv.FormatUint(uint64(d1), 10)
+		hold.armed.Store(true)
+		var (
+			err  error
+			done = make(chan struct{})
+		)
+		go func() {
+			defer GinkgoRecover()
+			defer close(done)
+			err = last.EndDomain(ctx, iX)
+		}()
+		DeferCleanup(func() {
+			hold.Free()
+			Eventually(done).Should(BeClosed())
+		})
+		Eventually(hold.held).Should(BeClosed())
+		opened := make(chan *storageWriter, 1)
+		go func() {
+			defer GinkgoRecover()
+			opened <- MustSucceed(db.OpenWriter(ctx, data()))
+		}()
+		// An open that waits for the end is correct, so the spec gives the open only a
+		// short time to land while the end is held.
+		var d *storageWriter
+		select {
+		case d = <-opened:
+		case <-time.After(500 * time.Millisecond):
+		}
+		during := d != nil
+		Consistently(done).ShouldNot(BeClosed(), "the hold did not catch the end")
+		hold.Free()
+		Eventually(done).Should(BeClosed())
+		if !during {
+			Eventually(opened).Should(Receive(&d))
+		}
+		DeferCleanup(func() { Expect(d.Close()).To(Succeed()) })
+		if during {
+			Expect(err).To(
+				MatchError(control.ErrUnauthorized),
+				"ended the domain of an index after another session took a data "+
+					"channel of it during the end",
+			)
+		} else {
+			Expect(err).ToNot(HaveOccurred())
+		}
 	})
 })
