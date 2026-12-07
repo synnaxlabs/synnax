@@ -63,12 +63,24 @@ List.displayName = "Command.List";
 
 export interface HandlersProps {
   commands: Command.Command[];
+  /**
+   * The keys of the commands that a menu or a button runs, which the window provides
+   * with no keys.
+   */
+  menu?: string[];
 }
 
+const NO_MENU: string[] = [];
+
 /**
- * Provides the commands that the window runs, so their keys work. Mount one in each
- * window, inside the area that an open modal turns off.
+ * Provides the commands that the window runs, so their keys and menu items work. Mount
+ * one in each window, inside the area that an open modal turns off.
  */
-export const Handlers = ({ commands }: HandlersProps): ReactElement => (
-  <>{commands.map(({ key, Handler }) => Handler != null && <Handler key={key} />)}</>
+export const Handlers = ({ commands, menu = NO_MENU }: HandlersProps): ReactElement => (
+  <>
+    {commands.map(
+      ({ key, Handler }) =>
+        Handler != null && <Handler key={key} inMenu={menu.includes(key)} />,
+    )}
+  </>
 );

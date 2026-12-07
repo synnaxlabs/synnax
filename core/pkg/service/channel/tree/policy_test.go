@@ -56,10 +56,7 @@ var _ = Describe("Policies", Ordered, func() {
 		}
 	})
 
-	tombstoneRewires := gorp.ReferenceID{
-		Table: "channel_tombstone",
-		Name:  "rewires.from",
-	}
+	channelIndex := gorp.ReferenceID{Table: "channel", Name: "index"}
 	check := func(p tree.Policies) error { return p.Check(db) }
 	type policyMap = map[gorp.ReferenceID]tree.Policy
 	with := func(id gorp.ReferenceID, p tree.Policy) policyMap {
@@ -70,15 +67,15 @@ var _ = Describe("Policies", Ordered, func() {
 
 	Describe("Check", func() {
 		It("Should pass when each channel link maps to one policy", func() {
-			Expect(all).To(HaveKey(tombstoneRewires))
+			Expect(all).To(HaveKey(channelIndex))
 			Expect(check(tree.Policies{Links: all})).To(Succeed())
 		})
 
 		It("Should name a channel link with no policy", func() {
 			links := maps.Clone(all)
-			delete(links, tombstoneRewires)
+			delete(links, channelIndex)
 			Expect(check(tree.Policies{Links: links})).To(MatchError(
-				"[channel.tree] - no policy for channel_tombstone.rewires.from",
+				"[channel.tree] - no policy for channel.index",
 			))
 		})
 
@@ -94,24 +91,24 @@ var _ = Describe("Policies", Ordered, func() {
 		It("Should name a policy for a table that Kept keeps whole", func() {
 			Expect(check(tree.Policies{
 				Links: all,
-				Kept:  func(table string) bool { return table == "channel_tombstone" },
+				Kept:  func(table string) bool { return table == "channel" },
 			})).To(MatchError(
-				"[channel.tree] - policies for channel_tombstone.rewires.from, " +
+				"[channel.tree] - policies for channel.index, " +
 					"whose tables keep every link",
 			))
 		})
 
 		It("Should name a retarget policy for a link that cannot retarget", func() {
-			links := with(tombstoneRewires, tree.PolicyRetarget)
+			links := with(channelIndex, tree.PolicyRetarget)
 			Expect(check(tree.Policies{Links: links})).To(MatchError(
-				"[channel.tree] - channel_tombstone.rewires.from cannot retarget",
+				"[channel.tree] - channel.index cannot retarget",
 			))
 		})
 
 		It("Should name a policy that is not one of the policies", func() {
-			links := with(tombstoneRewires, tree.Policy(9))
+			links := with(channelIndex, tree.Policy(9))
 			Expect(check(tree.Policies{Links: links})).To(MatchError(
-				"[channel.tree] - no valid policy for channel_tombstone.rewires.from",
+				"[channel.tree] - no valid policy for channel.index",
 			))
 		})
 	})

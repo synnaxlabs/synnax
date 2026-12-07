@@ -7,13 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  bus,
-  channel,
-  type device,
-  DisconnectedError,
-  type icd,
-} from "@synnaxlabs/client";
+import { bus, channel, DisconnectedError, type icd } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { useExclusiveCallback } from "@synnaxlabs/lyra/hooks";
@@ -217,9 +211,8 @@ const duplicate = (target: bus.WriteTarget): bus.WriteTarget => ({
 });
 
 export interface TargetsProps {
-  device: Pick<device.Device, "key" | "name"> & {
-    properties: { write: Record<string, channel.Key> };
-  };
+  /** The device of the targets, with the channels that deploys stored for it. */
+  device: { key: string; name: string; write: Record<string, channel.Key> };
 }
 
 interface PanesProps extends TargetsProps {
@@ -254,10 +247,10 @@ const Panes = ({
   const others = Write.useOthers(device.key, othersParams(prefix));
   const specs = commandChannelsOf(
     commandTargets(prefix, targets),
-    device.properties.write,
+    device.write,
     others,
   );
-  const plans = Task.useCommandChannelPlans(device.properties.write, specs);
+  const plans = Task.useCommandChannelPlans(device.write, specs);
   const messageOf = (target: bus.WriteTarget): Write.TargetMessage => ({
     icd: target.icd,
     message: target.message.message,

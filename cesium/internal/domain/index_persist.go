@@ -199,7 +199,6 @@ func (p *pointerPersist) inPlace(start int, ptrs []pointer) bool {
 	return start == p.held-1 && start < len(ptrs) && ptrs[start].Start == p.heldLast
 }
 
-// syncData syncs the data file of key.
 func (p *pointerPersist) syncData(key uint16) error {
 	f, err := p.fs.Open(fileKeyToName(key), os.O_WRONLY)
 	if err != nil {

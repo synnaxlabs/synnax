@@ -15,7 +15,3 @@
     min-width: 0;
     color: var(--pluto-gray-l9);
 }
-
-.console-shortcut-search__recorded {
-    flex: 0 0 auto;
-}

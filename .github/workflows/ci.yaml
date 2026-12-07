@@ -66,10 +66,6 @@ on:
         required: false
       SYNNAX_LICENSE_TOKEN:
         required: false
-      TAURI_KEY_PASSWORD:
-        required: false
-      TAURI_PRIVATE_KEY:
-        required: false
       TURBO_TOKEN:
         required: false
   workflow_dispatch:
@@ -464,6 +460,8 @@ jobs:
       runtimes: true
       ubuntu_arm: *full
       webkit: *full
+      # A page keeps each file it runs (microsoft/playwright#44290); 60 stay under 4 GB.
+      webkit_files_per_page: 60
       windows: *full
       windows_arm: *full
     secrets:
@@ -1188,8 +1186,6 @@ jobs:
       PAGERDUTY_ROUTING_KEY: ${{ secrets.PAGERDUTY_ROUTING_KEY }}
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-      TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   knip:

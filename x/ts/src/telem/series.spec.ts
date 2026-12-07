@@ -381,6 +381,11 @@ describe("Series", () => {
       expect(a.dataType.toString()).toBe(DataType.JSON.toString());
     });
 
+    it("should keep the text of a JSON string value", () => {
+      const a = new Series({ data: ["foo_bar"], dataType: DataType.JSON });
+      expect(a.at(0)).toBe("foo_bar");
+    });
+
     it("should convert a numeric value to a BigInt when data type is int64, timestamp, or uint64", () => {
       const a = new Series({ data: 12, dataType: DataType.INT64 });
       expect(a.dataType.toString()).toBe(DataType.INT64.toString());

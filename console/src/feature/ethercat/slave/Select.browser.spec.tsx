@@ -40,7 +40,7 @@ const renderSelect = async (
     <>
       <Device.Select
         make="ethercat"
-        icon={EtherCAT.Slave.HARDWARE.icon}
+        icon={EtherCAT.Device.HARDWARE.icon}
         onConfigure={onConfigure}
         source={EtherCAT.Slave.SELECT_SOURCE}
       />

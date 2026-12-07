@@ -1923,7 +1923,8 @@ TEST_F(TaskManagerTest, UnstartedTaskKeepsItsInstanceAcrossALostConnection) {
     auto *f = factory.get();
     start_piped_manager(std::move(factory));
     ASSERT_TRUE(wait_for_run(1));
-    ASSERT_EVENTUALLY_EQ(built(*f).size(), 1);
+    // The manager runs the command only once it has configured the task.
+    statuses_until_command(task);
     pipe->cut();
     ASSERT_TRUE(wait_for_run(2));
     statuses_until_command(task);
