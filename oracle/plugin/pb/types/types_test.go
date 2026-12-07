@@ -471,6 +471,7 @@ var _ = Describe("Plugin", func() {
 						error = "error"
 						@pb legacy_numbers
 						@pb reserved 1
+						@removed pending "v1_drop_pending_statuses"
 					}`, "reserved 1;", "VARIANT_SUCCESS = 0;", "VARIANT_ERROR = 2;"),
 			)
 
