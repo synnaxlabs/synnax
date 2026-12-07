@@ -25,6 +25,10 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+// variableTrailer is the stored size of the trailer of each block of a variable
+// density segment.
+const variableTrailer = 16
+
 // shortFS fails the next write after it writes a prefix of fail bytes, when fail is
 // zero or more.
 type shortFS struct {
@@ -154,7 +158,7 @@ var _ = Describe("Write model check", func() {
 					// An empty write writes nothing, so no fault can cut it short.
 					if len(batch) > 0 && r.IntN(5) == 0 {
 						sfs.mu.Lock()
-						sfs.fail = r.IntN(len(batch) + segment.VariableTrailer + 1)
+						sfs.fail = r.IntN(len(batch) + variableTrailer + 1)
 						sfs.mu.Unlock()
 						Expect(w.Write(batch)).To(MatchError(syscall.ENOSPC))
 						stream = slices.Clone(committed)

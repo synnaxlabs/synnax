@@ -30,6 +30,25 @@ type segEntry struct {
 	dur     durable
 	// holder is the writer that holds the open segment, or nil.
 	holder *Writer
+	// commits holds the alignment and first stamp of each commit of the segment that no
+	// durable record covers, in commit order. A durable Seal frees it.
+	commits []commitStart
+}
+
+// trimCommits drops the commits of s that start below end, the alignment after the
+// samples of a durable commit. Commits apply in order, so a durable record covers each.
+func (s *segEntry) trimCommits(end telem.Alignment) {
+	i := 0
+	for i < len(s.commits) && s.commits[i].alignment < end {
+		i++
+	}
+	s.commits = s.commits[i:]
+}
+
+// commitStart is the alignment and the stamp of the first sample of a commit.
+type commitStart struct {
+	alignment telem.Alignment
+	first     telem.TimeStamp
 }
 
 // durable is the part of a segment that the log covers.
@@ -87,8 +106,35 @@ type keyEntry struct {
 	order  []ref
 	claims []*claim
 	pub    atomic.Pointer[Channel]
+	count  *pubCount
 	// visSpan and durSpan join the spans of every segment in each view.
 	visSpan, durSpan span
+	// cuts is the Cuts of the next Channel that the owner publishes.
+	cuts uint64
+}
+
+// pubCount counts the publishes of the owner, for a reader that loads more than one
+// Channel: it is odd while a request of the owner publishes, and grows by two with each
+// request that publishes. Only the owner writes it.
+type pubCount struct {
+	n    atomic.Uint64
+	open bool
+}
+
+// begin makes the count odd before the first publish of a request.
+func (p *pubCount) begin() {
+	if !p.open {
+		p.open = true
+		p.n.Add(1)
+	}
+}
+
+// end makes the count even again at the end of a request that published.
+func (p *pubCount) end() {
+	if p.open {
+		p.open = false
+		p.n.Add(1)
+	}
 }
 
 func byID(o *segEntry, id uint64) int { return cmp.Compare(o.vis.ID, id) }
@@ -250,6 +296,21 @@ func (c *keyEntry) checkViews() {
 	}
 }
 
+// publishCut counts a change that took visible samples out of c, and publishes c.
+func (c *keyEntry) publishCut() {
+	c.cuts++
+	c.publish()
+}
+
+// samples returns the samples of ptrs.
+func samples(ptrs []Pointer) uint64 {
+	var n uint64
+	for _, p := range ptrs {
+		n += uint64(p.Samples)
+	}
+	return n
+}
+
 // checkHolders panics when the holder of a segment of c and the segments that its
 // writer holds disagree.
 func (c *keyEntry) checkHolders() {
@@ -260,6 +321,9 @@ func (c *keyEntry) checkHolders() {
 		}
 	}
 	for _, cl := range c.claims {
+		if cl.w == nil {
+			continue
+		}
 		if h := cl.w.held[c.key]; h != nil && h.holder != cl.w {
 			panic(errors.Newf("state: a writer holds segment %d of key %d, which "+
 				"names another holder", h.vis.ID, c.key))
@@ -274,17 +338,21 @@ func sameSegment(a, b Segment) bool {
 		a.TailCRC == b.TailCRC && slices.Equal(a.Pointers, b.Pointers)
 }
 
-// publish stores a new visible Channel of c for readers, or nil when c has no segment.
+// publish stores a new visible Channel of c for readers, which holds no segment when c
+// has none. Only a Drop stores nil, as the state then does not hold the key.
 func (c *keyEntry) publish() {
-	if len(c.segs) == 0 {
-		c.pub.Store(nil)
-		return
+	ch := &Channel{
+		Key:    c.key,
+		Cuts:   c.cuts,
+		sealed: c.sealed,
+		order:  c.order,
+		last:   c.visSpan.last,
 	}
-	ch := &Channel{Key: c.key, sealed: c.sealed, order: c.order, last: c.visSpan.last}
 	ch.open = make([]Segment, 0, len(c.open))
 	for _, s := range c.open {
 		ch.open = append(ch.open, s.vis)
 	}
+	c.count.begin()
 	c.pub.Store(ch)
 }
 

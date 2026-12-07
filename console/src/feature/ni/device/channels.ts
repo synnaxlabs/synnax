@@ -15,7 +15,7 @@ import { fromTyped, type View } from "@/feature/ni/device/view";
 import type { Device as PlatformDevice } from "@/platform/device";
 
 /** The key the channel of the built-in temperature sensor is stored under. */
-export const BUILT_IN_TEMP_KEY = "boardTempSensor";
+export const BUILTIN_TEMP_KEY = "boardTempSensor";
 
 /**
  * The channels that the read tasks of one kind keep on a device: an index, and a
@@ -45,7 +45,7 @@ interface ChannelsByKind {
 
 /**
  * A kind of port whose channels a task stores on a device. Channels are keyed by port
- * number, by {@link BUILT_IN_TEMP_KEY}, or by `${port}l${line}` for a digital line.
+ * number, by {@link BUILTIN_TEMP_KEY}, or by `${port}l${line}` for a digital line.
  */
 export type ChannelKind = keyof ChannelsByKind;
 
@@ -142,7 +142,7 @@ const TYPED_CHANNELS: {
     index: orZero(index),
     channels: {
       ...channels,
-      ...(temperature == null ? {} : { [BUILT_IN_TEMP_KEY]: temperature }),
+      ...(temperature == null ? {} : { [BUILTIN_TEMP_KEY]: temperature }),
     },
   }),
   counterInput: ({ counterInput }) => ({
@@ -191,7 +191,7 @@ const TO_TYPED: {
 } = {
   analogInput: ({
     index,
-    channels: { [BUILT_IN_TEMP_KEY]: temperature, ...ports },
+    channels: { [BUILTIN_TEMP_KEY]: temperature, ...ports },
   }) => ({
     analogInput: {
       index: orAbsent(index),

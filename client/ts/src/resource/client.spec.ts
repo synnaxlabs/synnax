@@ -111,8 +111,8 @@ describe("Resource", () => {
         types: ["channel"],
         limit: 50,
       });
-      const builtIn = await client.channels.retrieve(channel.SET_CHANNEL_NAME);
-      const id = channel.resourceID(builtIn.key);
+      const builtin = await client.channels.retrieve(channel.SET_CHANNEL_NAME);
+      const id = channel.resourceID(builtin.key);
       await client.resources.retrieve(id);
       expect(read()?.map((r) => r.id)).not.toContainEqual(id);
     });
