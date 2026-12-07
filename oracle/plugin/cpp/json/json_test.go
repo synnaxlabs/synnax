@@ -862,6 +862,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 
 					TimeStamp int64 {
 						@cpp hand
+						@cpp name "Timestamp"
 					}
 				`)
 				source := `
@@ -876,7 +877,7 @@ var _ = Describe("C++ JSON Plugin", func() {
 				resp := MustGenerate(source, "task", loader, jsonPlugin)
 
 				ExpectContent(resp, "json.gen.h").ToContain(
-					`"time", x::telem::TimeStamp::now()`,
+					`"time", x::telem::Timestamp::now()`,
 				)
 			})
 		})

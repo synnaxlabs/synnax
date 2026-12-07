@@ -161,7 +161,7 @@ private:
     std::unordered_map<std::string, Unidentified> unidentified;
     /// @brief a switch to Synnax only of a module.
     struct Switch {
-        x::telem::TimeStamp at;
+        x::telem::Timestamp at;
         uint64_t serial = 0;
         std::string network;
         uint16_t position = 0;

@@ -60,7 +60,7 @@ class Harness {
     x::telem::MonoClock clock;
     /// @brief the stamp the last tick ran with. drain() and flush() stamp indexes
     /// from it, matching what the runtime loop does after every pass.
-    x::telem::TimeStamp cycle_now;
+    x::telem::Timestamp cycle_now;
     x::telem::Alignment alignment;
     /// @brief holds writes drained by advance() until the next flush().
     x::telem::Frame pending;
@@ -188,7 +188,7 @@ public:
     }
 
     /// @brief the stamp the last tick ran with.
-    [[nodiscard]] x::telem::TimeStamp now() const { return this->cycle_now; }
+    [[nodiscard]] x::telem::Timestamp now() const { return this->cycle_now; }
 
     void ingest(const types::ChannelKey channel_key, x::telem::Series &&data) {
         data.alignment = this->alignment;

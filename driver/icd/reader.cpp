@@ -405,7 +405,7 @@ std::vector<synnax::channel::Key> Reader::channels() const {
 
 std::pair<std::optional<std::size_t>, x::errors::Error> Reader::read(
     const std::span<const std::uint8_t> payload,
-    const x::telem::TimeStamp received,
+    const x::telem::Timestamp received,
     x::telem::Frame &fr,
     const std::size_t cap,
     const bool nan_filled
@@ -496,7 +496,7 @@ void Reader::add(
         const auto &[key, field] = m.indexes[g];
         series(fr, key, x::telem::TIMESTAMP_T, cap, m.index_positions[g])
             .write(
-                field.has_value() ? samples[*field].at<x::telem::TimeStamp>(0)
+                field.has_value() ? samples[*field].at<x::telem::Timestamp>(0)
                                   : received
             );
     }

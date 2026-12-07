@@ -98,7 +98,7 @@ public:
         // Two Drivers that first find the same hardware in one scan window can each
         // create it. Prefer the row on this rack, then the most recently reported one.
         const auto reported = [](const Device &d) {
-            return d.status.has_value() ? d.status->time : x::telem::TimeStamp(0);
+            return d.status.has_value() ? d.status->time : x::telem::Timestamp(0);
         };
         const auto it = std::ranges::max_element(
             matches,

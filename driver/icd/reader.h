@@ -155,7 +155,7 @@ public:
     /// payload cannot match one, such as a document that is not JSON.
     std::pair<std::optional<std::size_t>, x::errors::Error> read(
         std::span<const std::uint8_t> payload,
-        x::telem::TimeStamp received,
+        x::telem::Timestamp received,
         x::telem::Frame &fr,
         std::size_t cap = 1,
         bool nan_filled = false

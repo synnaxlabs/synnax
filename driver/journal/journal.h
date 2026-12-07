@@ -117,7 +117,7 @@ struct WriterConfig {
     std::uint32_t max_payload = DEFAULT_MAX_PAYLOAD;
     /// @brief the monotonic clock that times syncs.
     x::telem::NowFunc now = [] {
-        return x::telem::TimeStamp(
+        return x::telem::Timestamp(
             std::chrono::duration_cast<std::chrono::nanoseconds>(
                 std::chrono::steady_clock::now().time_since_epoch()
             )
@@ -147,7 +147,7 @@ class Writer {
     std::uint64_t unsynced = 0;
     std::uint64_t synced = 0;
     std::uint32_t salt = 0;
-    x::telem::TimeStamp last_sync;
+    x::telem::Timestamp last_sync;
     /// @brief stops writes after a write, sync, or close.
     x::errors::Error failed;
     /// @brief stops syncs, because the OS can drop the pages of a failed sync.

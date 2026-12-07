@@ -116,7 +116,7 @@ class Scanner final : public common::Scanner {
                 .name = name,
                 .variant = synnax::status::VARIANT_SUCCESS,
                 .message = "Device present",
-                .time = x::telem::TimeStamp::now(),
+                .time = x::telem::Timestamp::now(),
                 .details = {.rack = rack, .connected = true},
                 .owner = synnax::device::resource_id(sy_dev.key),
             };
@@ -140,7 +140,7 @@ class Scanner final : public common::Scanner {
         }
         for (auto dev: this->tcp_devices) {
             if (contains(devs, dev.key)) continue;
-            if (dev.status) dev.status->time = x::telem::TimeStamp::now();
+            if (dev.status) dev.status->time = x::telem::Timestamp::now();
             devs.push_back(std::move(dev));
         }
         return {devs, x::errors::NIL};

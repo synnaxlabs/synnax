@@ -132,7 +132,7 @@ BENCHMARK(BM_SetStatusBurst)->Arg(100)->Arg(1000);
 /// @brief one range create, as an Arc ranges.create node queues it.
 void BM_CreateRange(benchmark::State &state) {
     Bench b;
-    const auto now = x::telem::TimeStamp::now();
+    const auto now = x::telem::Timestamp::now();
     for (auto _: state) {
         const synnax::ranger::Range range{
             .key = x::uuid::create(),
@@ -151,7 +151,7 @@ BENCHMARK(BM_CreateRange);
 void BM_EndRange(benchmark::State &state) {
     Bench b;
     const auto key = x::uuid::create();
-    const auto end = x::telem::TimeStamp::now();
+    const auto end = x::telem::Timestamp::now();
     for (auto _: state)
         if (const auto err = b.outbox->end_range(key, end, nullptr)) {
             state.SkipWithError(err.data());

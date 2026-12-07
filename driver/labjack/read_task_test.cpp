@@ -1285,9 +1285,9 @@ TEST_F(ReadTaskTest, testStreamSourceKeepsGapOfSkippedScan) {
     ASSERT_EQ(fr.size(), 2);
     ASSERT_EQ(fr.series->at(0).size(), 3);
     EXPECT_EQ(fr.at<double>(data.key, 1), 3);
-    const auto t0 = fr.at<x::telem::TimeStamp>(index.key, 0);
-    const auto t2 = fr.at<x::telem::TimeStamp>(index.key, 1);
-    const auto t3 = fr.at<x::telem::TimeStamp>(index.key, 2);
+    const auto t0 = fr.at<x::telem::Timestamp>(index.key, 0);
+    const auto t2 = fr.at<x::telem::Timestamp>(index.key, 1);
+    const auto t3 = fr.at<x::telem::Timestamp>(index.key, 2);
     EXPECT_EQ(t2 - t0, (t3 - t2) * 2);
     ASSERT_NIL(source.stop());
 }

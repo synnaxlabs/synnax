@@ -389,7 +389,7 @@ private:
     /// @brief records status as the last one sent, and returns it stamped with the
     /// time. The caller then writes it to ctx under write_mu. Requires mu.
     synnax::task::Status take(synnax::task::Status status) {
-        status.time = x::telem::TimeStamp::now();
+        status.time = x::telem::Timestamp::now();
         this->sent = status;
         return status;
     }
@@ -470,7 +470,7 @@ private:
                     status = std::move(this->answers.front());
                     this->answers.pop_front();
                     // The answer waited for the write before it.
-                    status.time = x::telem::TimeStamp::now();
+                    status.time = x::telem::Timestamp::now();
                 } else if (
                     !this->closed && this->pending.has_value() &&
                     std::chrono::steady_clock::now() >= this->sent_at + this->window

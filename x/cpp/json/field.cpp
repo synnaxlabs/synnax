@@ -289,7 +289,7 @@ errors::Error
 Decoder::append_timestamp(const std::string_view raw, telem::Series &dst) {
     const auto format = this->time_format;
     const auto kind = kind_of(raw);
-    std::pair<telem::TimeStamp, errors::Error> parsed;
+    std::pair<telem::Timestamp, errors::Error> parsed;
     if (format == details::TimeFormat::ISO8601) {
         if (kind != '"')
             return invalid("expected an ISO 8601 string, got " + kind_name(raw));
@@ -388,7 +388,7 @@ Encoder::append(const telem::Series &s, const std::size_t i, std::string &out) c
     const auto index = static_cast<int>(i);
     if (dt == telem::TIMESTAMP_T) {
         details::append_timestamp(
-            s.at<telem::TimeStamp>(index),
+            s.at<telem::Timestamp>(index),
             this->time_format,
             out
         );

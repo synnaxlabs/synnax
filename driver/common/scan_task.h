@@ -294,7 +294,7 @@ class ScanTask final : public task::Task, public pipeline::Base {
 
     /// @brief implements send_status. Requires status_mu.
     void send_status_locked(const std::string &cmd_key) {
-        this->status.time = x::telem::TimeStamp::now();
+        this->status.time = x::telem::Timestamp::now();
         this->status.details.cmd = cmd_key;
         this->ctx->set_status(this->status);
         this->status.details.cmd = driver::task::NO_COMMAND;
@@ -387,13 +387,13 @@ class ScanTask final : public task::Task, public pipeline::Base {
     }
 
     [[nodiscard]] bool update_threshold_exceeded(const std::string &dev_key) {
-        auto last_updated = x::telem::TimeStamp(0);
+        auto last_updated = x::telem::Timestamp(0);
         if (const auto dev_state = this->dev_states.find(dev_key);
             dev_state != this->dev_states.end()) {
             if (const auto &status = dev_state->second.status; status.has_value())
                 last_updated = status->time;
         }
-        const auto delta = x::telem::TimeStamp::now() - last_updated;
+        const auto delta = x::telem::Timestamp::now() - last_updated;
         return delta > x::telem::SECOND * 30;
     }
 
@@ -823,7 +823,7 @@ public:
 
             // Step 3: Find the devices to create and the changes to existing devices.
             std::set<std::string> present;
-            auto last_available = x::telem::TimeStamp::now();
+            auto last_available = x::telem::Timestamp::now();
             for (auto &dev: scanned_devs) {
                 present.insert(dev.key);
                 // Unless the device already exists on the remote, it should not

@@ -61,15 +61,15 @@ static void BM_SeriesWrite(benchmark::State &state) {
 }
 BENCHMARK(BM_SeriesWrite)->Arg(400);
 
-static void BM_SeriesWriteTimeStamp(benchmark::State &state) {
+static void BM_SeriesWriteTimestamp(benchmark::State &state) {
     const auto n = static_cast<size_t>(state.range(0));
     x::telem::Series s(x::telem::TIMESTAMP_T, n);
     for (auto _: state) {
         s.clear();
         for (size_t i = 0; i < n; i++)
-            s.write(x::telem::TimeStamp(static_cast<int64_t>(i)));
+            s.write(x::telem::Timestamp(static_cast<int64_t>(i)));
         benchmark::DoNotOptimize(s.data());
     }
     state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * n));
 }
-BENCHMARK(BM_SeriesWriteTimeStamp)->Arg(400);
+BENCHMARK(BM_SeriesWriteTimestamp)->Arg(400);

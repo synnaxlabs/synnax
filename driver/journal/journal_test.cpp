@@ -1233,7 +1233,7 @@ TEST_F(JournalTest, CommitOffsetCallsOnCreate) {
 /// @brief it should sync when sync_interval passes or sync_bytes are written.
 TEST_F(JournalTest, SyncsByTimeAndBytes) {
     this->write({});
-    auto now = x::telem::TimeStamp(0);
+    auto now = x::telem::Timestamp(0);
     int syncs = 0;
     auto writer = ASSERT_NIL_P(
         Writer::open({

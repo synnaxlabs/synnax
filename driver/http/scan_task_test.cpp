@@ -1280,9 +1280,9 @@ TEST(HTTPScanTask, ScanExecutesHealthChecksInParallel) {
 
     common::ScannerContext scan_ctx{.devices = &devices};
 
-    const auto start = x::telem::TimeStamp::now();
+    const auto start = x::telem::Timestamp::now();
     const auto result = ASSERT_NIL_P(scanner.scan(scan_ctx));
-    const auto elapsed = x::telem::TimeStamp::now() - start;
+    const auto elapsed = x::telem::Timestamp::now() - start;
 
     ASSERT_EQ(result.size(), NUM_SERVERS);
     for (const auto &dev: result)

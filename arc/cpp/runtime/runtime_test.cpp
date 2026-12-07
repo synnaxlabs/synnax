@@ -548,7 +548,7 @@ struct DeadlineRuntimeFixture {
 /// @brief Mock node that reserves three stamps and records its cycle stamp each run.
 struct ReserveNode final : public node::Node {
     std::mutex mu;
-    std::vector<x::telem::TimeStamp> cycle_stamps;
+    std::vector<x::telem::Timestamp> cycle_stamps;
 
     x::errors::Error next(node::Context &ctx) override {
         ctx.mark_self_changed();
@@ -583,7 +583,7 @@ TEST(RuntimeClockTest, ResumesAboveReservedStamps) {
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
     node_impls["reserve"] = std::move(reserve_node);
     auto scheduler = std::make_unique<scheduler::Scheduler>(prog, node_impls);
-    const auto start = x::telem::TimeStamp(10 * x::telem::SECOND);
+    const auto start = x::telem::Timestamp(10 * x::telem::SECOND);
     Config cfg{
         .program = {},
         .breaker = x::breaker::Config{},

@@ -136,7 +136,7 @@ void Scanner::set_device_status(
         .variant = variant,
         .message = message,
         .description = description,
-        .time = x::telem::TimeStamp::now(),
+        .time = x::telem::Timestamp::now(),
         .details = {.rack = this->task.rack, .connected = connected},
         .owner = synnax::device::resource_id(dev.key),
     };

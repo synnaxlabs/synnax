@@ -340,7 +340,7 @@ TEST(TestCommonWriteTask, testBasicOperation) {
         mock_streamer_factory
     );
 
-    auto start_ts = x::telem::TimeStamp::now();
+    auto start_ts = x::telem::Timestamp::now();
 
     std::string cmd_key = "cmd";
     ASSERT_TRUE(write_task.start(cmd_key, cancel));
@@ -400,7 +400,7 @@ TEST(TestCommonWriteTask, testBasicOperation) {
     ASSERT_EQ(state_fr.contains(2), true);
     ASSERT_EQ(state_fr.contains(3), true);
     ASSERT_EQ(state_fr.at<uint8_t>(3, 0), 1);
-    ASSERT_GE(state_fr.at<x::telem::TimeStamp>(2, 0), start_ts);
+    ASSERT_GE(state_fr.at<x::telem::Timestamp>(2, 0), start_ts);
 }
 
 /// @brief a start on a running task should ack the command without reopening

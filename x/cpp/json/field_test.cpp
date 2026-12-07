@@ -1396,11 +1396,11 @@ TEST(Encoder, WritesTimestamp) {
         {{.data_type = telem::TIMESTAMP_T,
           .time_format = payload::TIME_FORMAT_ISO_8601,
           .type = Type::Boolean},
-         telem::TimeStamp(1500000006),
+         telem::Timestamp(1500000006),
          R"("1970-01-01T00:00:01.500000006Z")"},
         {{.data_type = telem::TIMESTAMP_T,
           .time_format = payload::TIME_FORMAT_UNIX_SEC},
-         telem::TimeStamp(1767323045123456789),
+         telem::Timestamp(1767323045123456789),
          "1767323045.123456789"},
     });
 }

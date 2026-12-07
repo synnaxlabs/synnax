@@ -414,7 +414,7 @@ TEST(SampleToWasmTest, ConvertsFloatTypes) {
 
 /// @brief sample_to_wasm converts timestamp correctly.
 TEST(SampleToWasmTest, ConvertsTimestamp) {
-    const x::telem::TimeStamp ts(1000000000);
+    const x::telem::Timestamp ts(1000000000);
     const auto val = sample_to_wasm(x::telem::SampleValue(ts));
     EXPECT_EQ(val.i64(), 1000000000);
 }
@@ -474,7 +474,7 @@ TEST(SampleFromWasmTest, ConvertsTimestamp) {
     arc::types::Unit ns_unit{.dimensions = dims, .scale = 1.0, .name = "ns"};
     arc::types::Type ts_type{.kind = arc::types::Kind::I64, .unit = ns_unit};
     const auto ts_sample = sample_from_wasm(ts_wasm, ts_type);
-    EXPECT_EQ(std::get<x::telem::TimeStamp>(ts_sample).nanoseconds(), 1000000000);
+    EXPECT_EQ(std::get<x::telem::Timestamp>(ts_sample).nanoseconds(), 1000000000);
 }
 
 /// @brief sample_from_bits converts integer types correctly.
@@ -531,7 +531,7 @@ TEST(SampleFromBitsTest, HandlesTimestamp) {
     arc::types::Unit ns_unit{.dimensions = dims, .scale = 1.0, .name = "ns"};
     arc::types::Type ts_type{.kind = arc::types::Kind::I64, .unit = ns_unit};
     const auto ts_sample = sample_from_bits(1000000000, ts_type);
-    EXPECT_EQ(std::get<x::telem::TimeStamp>(ts_sample).nanoseconds(), 1000000000);
+    EXPECT_EQ(std::get<x::telem::Timestamp>(ts_sample).nanoseconds(), 1000000000);
 }
 
 /// @brief sample_from_bits treats Kind::String as an i32 handle.
@@ -1058,7 +1058,7 @@ TEST(RawTest, SampleToRawMatchesSampleToWasm) {
         uint32_t{200},
         uint16_t{300},
         uint8_t{255},
-        x::telem::TimeStamp(42),
+        x::telem::Timestamp(42),
         std::string("a"),
     };
     for (const auto &value: values) {

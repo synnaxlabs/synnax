@@ -101,20 +101,20 @@ class State {
 
     /// @brief gives every sample written this cycle a timestamp and returns the
     /// highest timestamp it synthesized.
-    x::telem::TimeStamp stamp_indexes(x::telem::TimeStamp now);
+    x::telem::Timestamp stamp_indexes(x::telem::Timestamp now);
 
     /// @brief gives the body writes of key a timestamp and puts all of its samples in
     /// time order.
     /// @returns the last timestamp it synthesized, or zero when it synthesized none.
-    x::telem::TimeStamp
-    stamp_alone(types::ChannelKey key, types::ChannelKey idx, x::telem::TimeStamp now);
+    x::telem::Timestamp
+    stamp_alone(types::ChannelKey key, types::ChannelKey idx, x::telem::Timestamp now);
 
     /// @brief appends key's body writes to its timestamped samples. When the shared
     /// index has no timestamps yet, stamps one per sample of key, starting at the
     /// later of now and 1ns after the last timestamp of the index.
     /// @returns the last timestamp it synthesized, or zero when it synthesized none.
-    x::telem::TimeStamp
-    stamp_group(types::ChannelKey key, types::ChannelKey idx, x::telem::TimeStamp now);
+    x::telem::Timestamp
+    stamp_group(types::ChannelKey key, types::ChannelKey idx, x::telem::Timestamp now);
 
     /// @brief raises the last stamp of idx to the highest timestamp written to idx this
     /// cycle.
@@ -168,7 +168,7 @@ public:
     /// stamped from that same time, and only when none of them supplied timestamps.
     /// @returns the highest timestamp it synthesized, so the caller's clock can resume
     /// above it. Zero when nothing was synthesized.
-    x::telem::TimeStamp flush_into(x::telem::Frame &out, x::telem::TimeStamp now);
+    x::telem::Timestamp flush_into(x::telem::Frame &out, x::telem::Timestamp now);
 
     void reset();
 };
