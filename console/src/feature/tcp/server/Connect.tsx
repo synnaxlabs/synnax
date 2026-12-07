@@ -34,7 +34,7 @@ const beforeValidate = ({
 };
 
 /** The connect form of a typed TCP server. Closes with the key of the server. */
-const Connect = ({
+export const Connect = ({
   deviceKey,
   rack: defaultRack,
   close,

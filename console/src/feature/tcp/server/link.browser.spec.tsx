@@ -20,6 +20,10 @@ import { createConsoleWrapper, renderLinkHook } from "@/testutil";
 const client = createTestClient();
 
 describe("TCP.Server.useLink", () => {
+  it("should let the tree copy a link to a server", () => {
+    expect(TCP.Server.TREE_ITEMS.tcp_server.linkable).toBe(true);
+  });
+
   it("should open the connect form of the linked server", async () => {
     const rack = await client.racks.create({ name: uniqueName("tcp_rack") });
     const server = await createServer(client, rack.key);
