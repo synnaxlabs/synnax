@@ -459,7 +459,11 @@ var _ = Describe("Writer", func() {
 		) ([]actions.Scoped[channel.Key, channel.Action], calculation.Calculation) {
 			GinkgoHelper()
 			createVirtual(ctx, "wide")
-			reset := createVirtual(ctx, "reset")
+			reset := createChannel(ctx, channel.Channel{
+				Name:     "reset",
+				DataType: telem.BooleanT,
+				Virtual:  true,
+			})
 			output := createVirtual(ctx, "doubled")
 			c := calculation.Calculation{
 				Output:     output.Key(),
