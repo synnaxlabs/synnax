@@ -562,8 +562,8 @@ export class Store {
 
   // Moves the clock's floor once more than half the sample limit streamed past it. The
   // new floor keeps a quarter of the limit, and never passes the commit point. Each
-  // block of the clock's channels at either floor takes it again. open is the stamp
-  // block of the clock, whose channel's key is the clock until Phase 44.
+  // block of the clock's channels at either floor takes it again. open is the clock's
+  // stamp block: the block of the channel whose key is the clock.
   private trim(clock: number, open: cacheBlock.Raw): void {
     const prev = this.floors.get(clock);
     const keep = this.liveSamples / 4;

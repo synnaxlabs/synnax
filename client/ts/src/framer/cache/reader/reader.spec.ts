@@ -270,6 +270,19 @@ describe("Reader", () => {
       expect(store.raw(2, 100).count(clock)).toBeGreaterThan(0);
       expect(store.raw(2, 100).count(clock)).toBe(store.raw(clock, 100).count(clock));
     });
+
+    it("should keep one copy of the stamps of a clock two channels read", async () => {
+      const { store, fetches, read } = createReader();
+      const tr = new TimeRange(at(10), at(20));
+      await read(tr, 2);
+      await read(tr, 3);
+      expect(fetches.map((f) => f.keys)).toEqual([
+        [2, 1],
+        [3, 1],
+      ]);
+      const stamps = new MultiSeries([...store.raw(1, 100).fetched]);
+      expect(timestamps(stamps)).toEqual(expectedTimestamps(0, 66));
+    });
   });
 
   describe("back-fill", () => {

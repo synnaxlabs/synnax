@@ -81,13 +81,13 @@ interface Segment {
 }
 
 /**
- * Sets block alignment on a fetch's series of one channel in one block. Block alignment
- * is (tile << 32) | offset, where offset counts index samples from the block start.
+ * Sets block alignment on a fetch's series of one channel and one clock in one block.
+ * Block alignment is (tile << 32) | offset, where offset counts the clock's stamps from
+ * the block start.
  * @param tile - The raw block the series are in.
- * @param base - The index samples in the block before the fetch's start.
- * @param timestamps - The fetch's series of the channel's index in the block, in time
- * order.
- * @param series - The fetch's series of the channel in the block.
+ * @param base - The clock's stamps in the block before the fetch's start.
+ * @param timestamps - The fetch's stamps of the clock in the block, in time order.
+ * @param series - The fetch's series of the channel on the clock in the block.
  * @returns the non-empty series, with block alignment.
  * @throws {UnexpectedError} if a series has no index samples with its Core alignment.
  */
@@ -165,8 +165,8 @@ const cut = (s: Series, tr: TimeRange): Series =>
  * each part to its block. A series cut in two copies its samples, so a block never
  * holds the buffer of samples another block holds. Samples with no index sample of the
  * same Core alignment stay out, as when the Core commits a channel before its index.
- * @param timestamps - The fetch's series of the channel's index, in time order.
- * @param series - The fetch's series of the channel, in time order.
+ * @param timestamps - The fetch's stamps of the series' clock, in time order.
+ * @param series - The fetch's series of the channel on the clock, in time order.
  * @returns the part of each raw block that holds index samples, by block tile, in
  * block order.
  */
@@ -190,9 +190,8 @@ export const split = (timestamps: Series[], series: Series[]): Map<number, Part>
       lo = hi;
     }
   // A series takes the edges from the cursor on that its Core alignments overlap. A
-  // repeated Core number starts a new space, so a series below the part of the
-  // cursor's edge already taken, or an edge below the one before it, starts a later
-  // run.
+  // repeated Core number starts a new space, so a series below the part of the cursor's
+  // edge already taken, or an edge below the one before it, starts a later run.
   let e = 0;
   let taken: bigint | null = null;
   for (const s of series) {
@@ -472,19 +471,18 @@ export class Raw implements Block {
     const range = this.buffer?.dataTimeRange;
     if (live != null && range != null && live.length > 0)
       spans.push({ s: live, span: range });
-    const ends = new Map<number, bigint | null>();
-    const endOf = (clock: number): bigint | null =>
-      map.getOrInsert(ends, clock, () => {
-        const block = stamps?.(clock);
-        return block == null
-          ? null
-          : alignmentOf(this.tile, block.offsetAt(tr.end.valueOf()));
-      });
+    let ends: Map<number, bigint | null> | undefined;
     return spans
       .filter(({ span }) => span.overlapsWith(tr))
       .flatMap(({ s, span }) => {
         if (stamps == null || !span.end.after(tr.end)) return [s];
-        const end = endOf(s.clock);
+        ends ??= new Map();
+        const end = map.getOrInsert(ends, s.clock, () => {
+          const block = stamps(s.clock);
+          return block == null
+            ? null
+            : alignmentOf(this.tile, block.offsetAt(tr.end.valueOf()));
+        });
         if (end == null) return [s];
         const count = Math.min(Number(end - s.alignment), s.length);
         if (count <= 0) return [];

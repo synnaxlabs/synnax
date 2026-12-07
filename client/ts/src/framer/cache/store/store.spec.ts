@@ -47,11 +47,11 @@ const createBlock = (overrides: Partial<TestBlock> = {}): TestBlock => ({
 
 const BLOCK = grid.tileRange({ level: cacheBlock.RAW_LEVEL, tile: 100 });
 
-// Returns a piece of float32 values at the block offset, stamped one second apart from
-// the start of raw block 100.
 // Returns the stamp count of the clock of series that name none.
 const countsOf = (count: number): Map<number, number> => new Map([[0, count]]);
 
+// Returns a piece of float32 values at the block offset, stamped one second apart from
+// the start of raw block 100.
 const createPiece = (offset: number, values: number[]): Series =>
   new Series({
     data: new Float32Array(values),
@@ -906,6 +906,53 @@ describe("Store", () => {
         const series = block.seriesIn(TimeRange.MAX);
         expect(series[series.length - 1].alignmentBounds.upper).toBe(
           cacheBlock.alignmentOf(100, 500),
+        );
+      });
+
+      it("should cut each clock of a data block at its own stamps", () => {
+        const store = new cacheStore.Store({ now: () => BLOCK.end });
+        const end = msAt(1000);
+        // Fills the clock's stamp block with count stamps, step milliseconds apart, and
+        // returns as many data samples on the clock.
+        const createOn = (clock: number, count: number, step: number): Series => {
+          const stamps = Array.from({ length: count }, (_, i) => msAt(i * step));
+          store.raw(clock, 100).fill(
+            [
+              new Series({
+                clock,
+                data: new BigInt64Array(stamps.map((t) => t.valueOf())),
+                dataType: DataType.TIMESTAMP,
+                alignment: cacheBlock.alignmentOf(100, 0),
+                timeRange: BLOCK.start.range(end),
+              }),
+            ],
+            end,
+            new Map([[clock, count]]),
+          );
+          return new Series({
+            clock,
+            data: new Float32Array(count),
+            alignment: cacheBlock.alignmentOf(100, 0),
+            timeRange: BLOCK.start.range(end),
+          });
+        };
+        const block = store.raw(data.key, 100);
+        block.fill(
+          [createOn(index.key, 1000, 1), createOn(9, 500, 2)],
+          end,
+          new Map([
+            [index.key, 1000],
+            [9, 500],
+          ]),
+        );
+        store.invalidate(data.key, new TimeRange(msAt(500), msAt(600)), true);
+        expect(block.coveredEnd).toEqual(msAt(500));
+        expect([block.count(index.key), block.count(9)]).toEqual([500, 250]);
+        expect(block.fetchedOf(index.key).at(-1)?.alignmentBounds.upper).toBe(
+          cacheBlock.alignmentOf(100, 500),
+        );
+        expect(block.fetchedOf(9).at(-1)?.alignmentBounds.upper).toBe(
+          cacheBlock.alignmentOf(100, 250),
         );
       });
 
