@@ -89,7 +89,6 @@ func readConfigOf(ic icd.ICD, reads ...map[string]any) msgpack.EncodedJSON {
 	return msgpack.EncodedJSON{"endpoints": endpoints}
 }
 
-// taskStatus returns the status of the task with the given key.
 func taskStatus(ctx context.Context, key task.Key) task.Status {
 	GinkgoHelper()
 	var st task.Status
