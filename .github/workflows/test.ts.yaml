@@ -465,9 +465,11 @@ jobs:
           webkit_files=$(grep -c -E '^\[[^] ]*webkit[] ]' <<< "$list" || true)
           firefox_files=$(grep -c -E '^\[[^] ]*firefox[] ]' <<< "$list" || true)
           spec_files=$(grep -c '\.spec\.' <<< "$list" || true)
-          if ((webkit_files + firefox_files != spec_files)); then
-            echo "::error::The WebKit and Firefox labels match" \
-              "$((webkit_files + firefox_files)) of the $spec_files listed spec files."
+          if ((spec_files == 0 || webkit_files + firefox_files != spec_files)); then
+            echo "::error::Vitest listed $spec_files WebKit and Firefox spec files," \
+              "and the WebKit and Firefox labels match" \
+              "$((webkit_files + firefox_files)). The step needs one or more files," \
+              "and a label on each."
             exit 1
           fi
           runs=1
