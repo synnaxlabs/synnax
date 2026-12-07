@@ -1032,6 +1032,52 @@ var _ = Describe("Analyzer Integration", func() {
 			},
 		)
 
+		It(
+			"Should error on self-recursion in an else-if condition",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(n i64) i64 {
+					if n > 0 {
+						a(n)
+					} else if a(n) > 0 {
+						return 1
+					}
+					return 0
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should error on self-recursion in the right operand of a series or",
+			func(bCtx SpecContext) {
+				ctx := analyzeAndExpectErrorWithResolver(bCtx, `
+				func a(s series f64) f64 {
+					x := s > 0 or a(s) > 0
+					return 1.0
+				}
+			`, chResolver)
+				Expect((*ctx.Diagnostics)[0].Message).To(ContainSubstring("a -> a"))
+			},
+		)
+
+		It(
+			"Should allow self-recursion after a continue in a loop with no clause",
+			func(bCtx SpecContext) {
+				analyzeAndExpectWithResolver(bCtx, `
+				func a(n i64) {
+					for {
+						if n > 0 {
+							continue
+						}
+						a(n)
+					}
+				}
+			`, chResolver)
+			},
+		)
+
 		It("Should allow self-recursion in else-if block", func(bCtx SpecContext) {
 			analyzeAndExpectWithResolver(bCtx, `
 				func a() {

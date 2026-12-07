@@ -309,9 +309,8 @@ func findCycleInSCC(
 
 // blockAlwaysCalls returns true if every execution path through the block reaches at
 // least one of the given call sites. When loop is true, the block is the body of a
-// loop,
-// and a 'break' or 'continue' also ends the path. O(S * K * D) where S = statements,
-// K = call sites, D = AST depth.
+// loop, and a 'break' or 'continue' also ends the path. O(S * K * D) where S =
+// statements, K = call sites, D = AST depth.
 func blockAlwaysCalls(
 	block parser.IBlockContext,
 	sites []antlr.ParserRuleContext,
