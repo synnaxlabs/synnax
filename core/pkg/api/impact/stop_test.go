@@ -338,4 +338,106 @@ var _ = Describe("Running task deletes", Ordered, func() {
 		Expect(taskExists(ctx, t.Key)).To(BeTrue())
 		Expect(channelExists(ctx, ch)).To(BeTrue())
 	})
+
+	Describe("Drop", func() {
+		// grantDrop grants u what a drop of ch from t needs: the delete of ch and an
+		// update of t.
+		grantDrop := func(ctx SpecContext, u user.User, ch channel.Key, t task.Task) {
+			GinkgoHelper()
+			grant(ctx, u, access.ActionRetrieve, channel.ResourceID(ch), t.ResourceID())
+			grant(ctx, u, access.ActionDelete, channel.ResourceID(ch))
+			grant(ctx, u, access.ActionUpdate, t.ResourceID())
+		}
+		retrieveTask := func(ctx SpecContext, k task.Key) task.Task {
+			GinkgoHelper()
+			var t task.Task
+			Expect(layer.Task.NewRetrieve().
+				Where(task.MatchKeys(k)).
+				Entry(&t).
+				Exec(ctx, db)).To(Succeed())
+			return t
+		}
+		dropFrom := func(t task.Task) map[string]impact.Effect {
+			return map[string]impact.Effect{t.ResourceID().String(): impact.EffectDrop}
+		}
+
+		It(
+			"Should stop a running task that a drop pick takes a channel from, and keep it",
+			func(ctx SpecContext) {
+				ch := createChannel(ctx)
+				t := createRunningTask(ctx, ch)
+				before := retrieveTask(ctx, t.Key)
+				u := createUser(ctx)
+				grantDrop(ctx, u, ch, t)
+				driver := expectStop(ctx, streamCommands(ctx), t, func() {
+					reportStopped(ctx, t)
+				})
+				MustSucceed(
+					svc.ApplyHandler(binder)(AuthedCtx(ctx, u), apiimpact.ApplyRequest{
+						Change: deleteOf(ch),
+						Picks:  dropFrom(t),
+					}),
+				)
+				Eventually(driver).Should(BeClosed())
+				Expect(channelExists(ctx, ch)).To(BeFalse())
+				after := retrieveTask(ctx, t.Key)
+				Expect(after.Config["channels"]).To(BeEmpty())
+				Expect(after.ConfigHash).ToNot(Equal(before.ConfigHash))
+			},
+		)
+
+		It("Should change nothing when the stop of a task that a pick drops from fails",
+			func(ctx SpecContext) {
+				ch := createChannel(ctx)
+				t := createRunningTask(ctx, ch)
+				before := retrieveTask(ctx, t.Key)
+				u := createUser(ctx)
+				grantDrop(ctx, u, ch, t)
+				canceled, cancel := context.WithCancel(ctx)
+				defer cancel()
+				driver := expectStop(ctx, streamCommands(ctx), t, cancel)
+				Expect(svc.ApplyHandler(binder)(
+					AuthedCtx(canceled, u),
+					apiimpact.ApplyRequest{Change: deleteOf(ch), Picks: dropFrom(t)},
+				)).Error().To(MatchError(context.Canceled))
+				Eventually(driver).Should(BeClosed())
+				Expect(channelExists(ctx, ch)).To(BeTrue())
+				Expect(retrieveTask(ctx, t.Key).ConfigHash).To(Equal(before.ConfigHash))
+			},
+		)
+
+		It("Should stop nothing when the write refuses the task that a drop rewrites",
+			func(ctx SpecContext) {
+				ch := createChannel(ctx)
+				t := createRunningTask(ctx, ch)
+				before := retrieveTask(ctx, t.Key)
+				u := createUser(ctx)
+				grant(
+					ctx,
+					u,
+					access.ActionRetrieve,
+					channel.ResourceID(ch),
+					t.ResourceID(),
+				)
+				grant(ctx, u, access.ActionDelete, channel.ResourceID(ch))
+				commands := streamCommands(ctx)
+				Expect(svc.ApplyHandler(binder)(
+					AuthedCtx(ctx, u),
+					apiimpact.ApplyRequest{Change: deleteOf(ch), Picks: dropFrom(t)},
+				)).Error().To(SatisfyAll(
+					MatchError(access.ErrDenied),
+					MatchError(ContainSubstring(
+						"cannot %s %s",
+						access.ActionUpdate,
+						t.ResourceID(),
+					)),
+				))
+				Consistently(commands).
+					WithTimeout(500 * time.Millisecond).
+					ShouldNot(Receive())
+				Expect(channelExists(ctx, ch)).To(BeTrue())
+				Expect(retrieveTask(ctx, t.Key).ConfigHash).To(Equal(before.ConfigHash))
+			},
+		)
+	})
 })

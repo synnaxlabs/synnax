@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { mockBoundingClientRect } from "@synnaxlabs/lyra/testutil";
 import { type bounds, box, location, xy } from "@synnaxlabs/x";
 import { act, fireEvent, renderHook } from "@testing-library/react";
@@ -926,5 +927,35 @@ describe("viewport/use", () => {
     renderHook(() => Viewport.use({ onChange }), { wrapper: Wrapper });
     drag(detached, { x: 20, y: 20 }, { x: 80, y: 80 });
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+// Each gesture as its name and its bindings, such as "Pan: Shift+Drag, Middle drag".
+const print = (gestures: Viewport.GestureDescription[]): string[] =>
+  gestures.map(
+    ({ name, bindings }) => `${name}: ${bindings.map(Shortcut.format).join(", ")}`,
+  );
+
+describe("Viewport.describeGestures", () => {
+  it("should zoom to an area on a drag in zoom mode", () => {
+    expect(print(Viewport.describeGestures(Viewport.DEFAULT_GESTURES.zoom))).toEqual([
+      "Zoom to an area: Drag",
+      "Pan: Shift+Drag, Middle drag",
+      "Select a span: Alt+Drag, Right drag",
+      "Reset the zoom: Mod+Click",
+      "Zoom: Scroll",
+      "Zoom along X: Alt+Scroll",
+      "Zoom along Y: Mod+Scroll",
+    ]);
+  });
+
+  it("should select a span on a drag in select mode", () => {
+    expect(
+      print(Viewport.describeGestures(Viewport.DEFAULT_GESTURES.select)).slice(0, 3),
+    ).toEqual([
+      "Zoom to an area: Alt+Drag",
+      "Pan: Shift+Drag, Middle drag",
+      "Select a span: Drag",
+    ]);
   });
 });
