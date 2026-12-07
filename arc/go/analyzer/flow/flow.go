@@ -569,7 +569,7 @@ func resolveFunc[T antlr.ParserRuleContext](
 	if tail != "" {
 		name = head + "." + tail
 	}
-	sym, err := ctx.ResolveQualified(head, tail)
+	sym, err := ctx.ResolveCallee(head, tail)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return nil, name
@@ -1086,7 +1086,7 @@ func inferFlowNodeOutputType(ctx context.Context[parser.IFlowNodeContext]) types
 	}
 	if fn := ctx.AST.Function(); fn != nil {
 		fnName := parser.FunctionName(fn)
-		sym, err := ctx.ResolveQualified(parser.FunctionNameParts(fn))
+		sym, err := ctx.ResolveCallee(parser.FunctionNameParts(fn))
 		if err != nil || sym.Kind != symbol.KindFunction {
 			return types.Type{}
 		}
