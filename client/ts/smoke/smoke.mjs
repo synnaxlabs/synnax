@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Synnax, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { Synnax, TimeSpan, Timestamp } from "@synnaxlabs/client";
 
 // A browser bundle can hold a process shim with no variables, so browser.mjs sets
 // smokeEnv.
@@ -36,7 +36,7 @@ const data = await client.channels.create({
   dataType: "float64",
   index: index.key,
 });
-const start = TimeStamp.now();
+const start = Timestamp.now();
 const end = start.add(TimeSpan.SECOND);
 await client.write(start, { [index.key]: [start, end], [data.key]: [1, 2] });
 const read = await client.read(start.range(end.add(TimeSpan.SECOND)), data.key);

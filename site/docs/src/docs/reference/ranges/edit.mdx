@@ -104,15 +104,15 @@ can change `timeRange`, `color`, and `parent`. Set `color` to `null` to clear it
 range first:
 
 ```typescript
-import { ranger, TimeRange, TimeStamp } from "@synnaxlabs/client";
+import { ranger, TimeRange, Timestamp } from "@synnaxlabs/client";
 
 const myRange = await client.ranges.retrieve("My Range");
 await client.ranges.dispatch(myRange.key, [
   ranger.set({
     path: ["timeRange"],
     value: new TimeRange(
-      new TimeStamp("2023-02-12 13:00:00"),
-      new TimeStamp("2023-02-12 15:00:00"),
+      new Timestamp("2023-02-12 13:00:00"),
+      new Timestamp("2023-02-12 15:00:00"),
     ),
   }),
   ranger.set({ path: ["color"], value: { type: "fixed", value: "#00FF00" } }),

@@ -113,9 +113,9 @@ cross-references. Never put types in JSDoc; the signature carries them.
 
 ```ts
 /**
- * Parses the value into a TimeStamp.
+ * Parses the value into a Timestamp.
  * @param value - The timestamp value to parse.
- * @returns The parsed TimeStamp.
+ * @returns The parsed Timestamp.
  * @throws {ValidationError} if the value cannot be parsed.
  */
 ```

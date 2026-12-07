@@ -22,7 +22,7 @@ import stays in `dist/`, so each one is a `dependencies` or `peerDependencies` e
 
 A bundled package is duplicated per consumer and frozen at build time. The decisive cost
 is identity: two copies of a class are two different classes, so `instanceof` returns
-false across them. `Series`, `TimeStamp`, and the React element type all depend on
+false across them. `Series`, `Timestamp`, and the React element type all depend on
 identity.
 
 ### The four tiers

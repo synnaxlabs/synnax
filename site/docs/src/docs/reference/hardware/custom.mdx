@@ -140,7 +140,7 @@ with client.open_writer(
 
 ```typescript
 import { ReadlineParser } from "@serialport/parser-readline";
-import { DataType, Synnax, TimeStamp } from "@synnaxlabs/client";
+import { DataType, Synnax, Timestamp } from "@synnaxlabs/client";
 import { SerialPort } from "serialport";
 
 const PORT = "/dev/ttyACM0";
@@ -165,7 +165,7 @@ try {
   for await (const line of lines) {
     const value = Number.parseFloat(line);
     if (Number.isNaN(value)) continue;
-    await writer.write({ arduino_time: TimeStamp.now(), arduino_value: value });
+    await writer.write({ arduino_time: Timestamp.now(), arduino_value: value });
   }
 } finally {
   await writer.close();
@@ -409,7 +409,7 @@ loop does not stop at the streamer.
 
 ```typescript
 import { ReadlineParser } from "@serialport/parser-readline";
-import { DataType, Synnax, TimeStamp } from "@synnaxlabs/client";
+import { DataType, Synnax, Timestamp } from "@synnaxlabs/client";
 import { SerialPort } from "serialport";
 
 const PORT = "/dev/ttyACM0";
@@ -449,7 +449,7 @@ const recordState = async () => {
     const match = /^(\d+),(\d+)/.exec(line);
     if (match == null) continue;
     await writer.write({
-      arduino_time: TimeStamp.now(),
+      arduino_time: Timestamp.now(),
       arduino_state: Number(match[1]),
       arduino_value: Number(match[2]),
     });

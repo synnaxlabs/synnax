@@ -60,9 +60,9 @@ series = new Series([{ red: "cherry", yellow: "banana", orange: "orange" }]);
 jsArray = [...series];
 console.log(jsArray); // [ { red: 'cherry', yellow: 'banana', orange: 'orange' } ]
 
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/client";
 
-const start = TimeStamp.now();
+const start = Timestamp.now();
 
 const tr = new TimeRange(start, start.add(TimeSpan.seconds(5)));
 

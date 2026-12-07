@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, Synnax, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { DataType, Synnax, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/client";
 
 // This example demonstrates the basics of reading and writing data from an index and
 // data channel in Synnax. We'll write a sine wave of data to a channel and then read it
@@ -50,7 +50,7 @@ const N_SAMPLES = 5000;
 
 // We'll start our write at the current time. This timestamp should be the same as or
 // just before the first timestamp we write.
-const start = TimeStamp.now();
+const start = Timestamp.now();
 
 // Generate a new timestamp every millisecond for N_SAMPLES.
 const time = BigInt64Array.from({ length: N_SAMPLES }, (_, i) =>
