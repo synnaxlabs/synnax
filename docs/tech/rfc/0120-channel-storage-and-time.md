@@ -432,13 +432,17 @@ fields carry the layout of §4.2 (`core/pkg/transport/grpc/framer/framer.proto:5
   each clock in an alignment space of its own, and a repeated number of a clock starts a
   new space, so a type or clock change keeps history and no read loses part of a tile.
   One stamp block per clock and tile serves every channel on the clock, and floors are
-  kept per clock (Phase 14). From Phase 16 the points, latest, and store caches take
-  each series' clock in place of the channel's index, where today a channel with no
+  kept per clock (Phase 14). From Phase 16 the points, latest, and store caches find
+  each series' stamps by its clock in place of the channel's index. The points stream,
+  its pinned blocks, and its floor, and the time source of the latest cache, still
+  follow the index channel until Phase 44 joins by clock, where today a channel with no
   index has nothing to draw on, takes arrival stamps, or follows no floor
   (`client/ts/src/framer/cache/points/points.ts:387-389`, `latest/latest.ts:362-365`,
-  `store/store.ts:318-323`). From Phase 16 the cache also keeps each series' stretch,
-  the high 32 bits of its Core alignment, beside its block alignment and gives it in the
-  snapshot, since the block alignment counts across stretches
+  `store/store.ts:318-323`). Until then every clock is an index channel (§4.8), and the
+  join refuses a series on another clock with an error status that names the channel and
+  its index (`cache/join/join.ts`). From Phase 16 the cache also keeps each series'
+  stretch, the high 32 bits of its Core alignment, beside its block alignment and gives
+  it in the snapshot, since the block alignment counts across stretches
   (`cache/block/block.ts:47-57`). From Phase 44, which makes the first clock with no
   index channel, a block keeps the Core alignment of each sample for every clock, index
   clocks included, in place of the block alignment, which counts the stamps of an index
@@ -1317,12 +1321,12 @@ it opens, each part green alone.
 - **Additive parts**: From Phase 13 a script writes `"time"` and reads `frame.time`
   while index channels exist, and from Phase 44 it makes stored channels with no index
   channel. So users move writes, reads, and creates before Phases 46 to 50 remove the
-  index API. Until Phase 25, readers may take a channel's clock from its index channel.
-  An export or the cache join that does so fails on a series whose clock differs, with
-  an error that names the channel and its index channel, and never drops it. A
-  calculated channel's series carries its primary's stamps under its `<name>_time` key
-  from Phase 21, and its primary's clock from Phase 44, which deletes the `<name>_time`
-  records.
+  index API. Until Phase 44, readers may take a channel's clock from its index channel,
+  since a channel of an index channel stays on that index's clock (§4.8). An export or
+  the cache join that does so fails on a series whose clock differs, with an error that
+  names the channel and its index channel, and never drops it. A calculated channel's
+  series carries its primary's stamps under its `<name>_time` key from Phase 21, and its
+  primary's clock from Phase 44, which deletes the `<name>_time` records.
 - **Releases**: Each phase is safe to release alone. Until Phase 50 the channels of each
   index channel form one whole group on that index's clock (§4.8), and the storage
   branch's shared clock writer keeps index channels under write control. So tasks, Arc
@@ -1342,13 +1346,13 @@ it opens, each part green alone.
   examples that set the old fields.
 - **No channel before its readers**: No stored channel and no calculation exists with no
   index channel before Phase 44, and Phase 44 follows every reader that keys on an
-  index: the export (19), the cache and Pluto (17), `frame.time` (13), the client
-  writers and the `Controller` (29, 30), the hardware read tasks (32 to 36, 38), the
-  Kafka and MQTT writes (39, 40), Arc (41), and Sift (42). It moves the Pluto log
-  itself, which takes a channel with no index as unstored today
-  (`pluto/src/log/aether/telem/sources.ts:910`), the channel form, which refuses a data
-  channel with no index (`pluto/src/channel/queries.ts:42-45`), and the create modal's
-  spec of that refusal
+  index: the export (19), Pluto (17), the cache (16, and its join by clock in Phase 44
+  itself), `frame.time` (13), the client writers and the `Controller` (29, 30), the
+  hardware read tasks (32 to 36, 38), the Kafka and MQTT writes (39, 40), Arc (41), and
+  Sift (42). It moves the Pluto log itself, which takes a channel with no index as
+  unstored today (`pluto/src/log/aether/telem/sources.ts:910`), the channel form, which
+  refuses a data channel with no index (`pluto/src/channel/queries.ts:42-45`), and the
+  create modal's spec of that refusal
   (`console/src/platform/channel/useCreateModal.browser.spec.ts:181-195`). RFC 0121
   Phase 8 moves Cesium's create checks into the channel service (RFC 0121 §4.0). Phase
   44 drops the check that a data channel names an index, and Phase 50 drops the index
