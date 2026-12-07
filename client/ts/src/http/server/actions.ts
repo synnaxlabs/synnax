@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { net, numericTimeSpanZ, type patch } from "@synnaxlabs/x";
+import { net, numericTimeSpanZ, type patch, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 import { z } from "zod";
 
@@ -41,6 +41,7 @@ const documentZ = z.object({
   healthCheck: healthCheckZ,
   reads: readZ.array(),
   writes: writeZ.array(),
+  group: zod.nullToUndefined(z.string()),
 });
 
 const applyPath = (state: Draft<Server>, action: patch.Action): HandlerResult =>

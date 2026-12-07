@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -30,6 +31,9 @@ import (
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"go.uber.org/zap"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 // variant returns v as a T, and fails the spec when v is not one.
@@ -220,7 +224,20 @@ var _ = Describe("Cutover", func() {
 				"position": 1,
 			})
 			setGroups(ctx, first, second)
-			Expect(masters(ctx, open(ctx))).To(ConsistOf(HaveField("Group", BeNil())))
+			core, logs := observer.New(zapcore.WarnLevel)
+			logger := MustSucceed(alamos.NewLogger(alamos.LoggerConfig{
+				ZapLogger: zap.New(core),
+			}))
+			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
+				Instrumentation: alamos.New("test", alamos.WithLogger(logger)),
+				DB:              cdb,
+				Status:          statuses,
+				Legacy:          devices,
+			}))
+			Expect(masters(ctx, svc)).To(ConsistOf(HaveField("Group", BeNil())))
+			left := logs.FilterMessage("an EtherCAT slave left its group because the " +
+				"slaves of its network sit in different groups").All()
+			Expect(left).To(HaveLen(2))
 		},
 	)
 

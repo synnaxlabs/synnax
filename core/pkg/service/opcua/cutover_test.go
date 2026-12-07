@@ -22,6 +22,7 @@ import (
 	certtestutil "github.com/synnaxlabs/synnax/pkg/service/certificate/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
@@ -92,6 +93,23 @@ var _ = Describe("Cutover", func() {
 		Expect(s.Connection.ReadNodeTimeout).To(BeNil())
 		Expect(s.Connection.Auth.Variant).To(Equal(server.AnonymousAuth{}))
 		Expect(s.Connection.Security.Variant).To(Equal(server.NoneSecurity{}))
+	})
+
+	It("Should keep the group of a device", func(ctx SpecContext) {
+		dev := e.create(ctx, opcMake, map[string]any{"endpoint": "opc.tcp://plc:4840"})
+		g := group.Group{Name: "Pumps", Parent: new(e.racks.EmbeddedKey.ResourceID())}
+		Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := e.groups.NewWriter(tx).Create(ctx, &g); err != nil {
+				return err
+			}
+			return e.devices.NewWriter(tx).SetGroup(ctx, &g.Key, dev.Key)
+		})).To(Succeed())
+		var s server.Server
+		Expect(open(ctx).Servers.NewRetrieve().
+			Where(server.MatchKeys(device.TypedKey(dev.Key))).
+			Entry(&s).
+			Exec(ctx, e.db)).To(Succeed())
+		Expect(s.Group).To(Equal(&g.Key))
 	})
 
 	It("Should move a user name and password into a secret", func(ctx SpecContext) {

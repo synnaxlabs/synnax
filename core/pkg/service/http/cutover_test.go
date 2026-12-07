@@ -17,11 +17,13 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/http"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
@@ -135,6 +137,26 @@ var _ = Describe("DeviceMigration", func() {
 		Expect(
 			reveal(ctx, as[server.BearerAuth](s.Auth.Variant).Token),
 		).To(Equal("tok"))
+	})
+
+	It("Should keep the group of a device", func(ctx SpecContext) {
+		dev := create(ctx, "http", "api.example.com", map[string]any{"version": 1})
+		g := group.Group{
+			Key:    uuid.New(),
+			Name:   "APIs",
+			Scope:  resource.TypeDevice,
+			Parent: new(racks.EmbeddedKey.ResourceID()),
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := gorp.NewCreate[group.Key, group.Group]().
+				Entry(&g).
+				Exec(ctx, tx); err != nil {
+				return err
+			}
+			return devices.NewWriter(tx).SetGroup(ctx, &g.Key, dev.Key)
+		})).To(Succeed())
+		run(ctx)
+		Expect(MustSucceed(retrieve(ctx, dev)).Group).To(Equal(&g.Key))
 	})
 
 	It("Should use plain text when secure is false", func(ctx SpecContext) {

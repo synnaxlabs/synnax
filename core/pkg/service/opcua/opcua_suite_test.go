@@ -71,6 +71,7 @@ type env struct {
 	certs    *certificate.Service
 	devices  *device.Service
 	channels *channel.Service
+	groups   *group.Service
 }
 
 func openEnv(ctx SpecContext) *env {
@@ -88,7 +89,7 @@ func openEnv(ctx SpecContext) *env {
 		HealthCheckInterval: telem.Hour,
 	}))
 	e.secrets = secrettestutil.OpenService(ctx, e.db)
-	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+	e.groups = MustOpen(group.OpenService(ctx, group.ServiceConfig{
 		DB:        e.db,
 		NameRules: channeltestutil.NameRules(),
 	}))
@@ -98,7 +99,7 @@ func openEnv(ctx SpecContext) *env {
 		DB:      e.db,
 		HostKey: node.Identity.HostKey,
 		Status:  e.statuses,
-		Group:   groups,
+		Group:   e.groups,
 		Framer:  node.Framer,
 	}))
 	e.certs = MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
