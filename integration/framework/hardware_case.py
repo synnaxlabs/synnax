@@ -118,11 +118,20 @@ class HardwareCase(TestCase):
         self._test_modbus_server_keys.extend(keys)
 
     def delete_test_servers(self) -> None:
-        """Delete the tracked OPC UA servers. A server's bindings keep their channels
-        from deletion, so a teardown that deletes channels calls this first."""
+        """Delete the tracked OPC UA and Modbus servers. A server's bindings keep their
+        channels from deletion, so a teardown that deletes channels calls this first."""
+        self._delete_test_opcua_servers()
+        self._delete_test_modbus_servers()
+
+    def _delete_test_opcua_servers(self) -> None:
         if self._test_opcua_server_keys:
             self.client.opcua.servers.delete(self._test_opcua_server_keys)
             self._test_opcua_server_keys = []
+
+    def _delete_test_modbus_servers(self) -> None:
+        if self._test_modbus_server_keys:
+            self.client.modbus.servers.delete(self._test_modbus_server_keys)
+            self._test_modbus_server_keys = []
 
     def track_test_racks(self, racks: list[sy.Rack]) -> None:
         """Mark existing racks for deletion in teardown."""
@@ -174,10 +183,9 @@ class HardwareCase(TestCase):
                 if self._test_ni_device_keys:
                     self.client.ni.devices.delete(self._test_ni_device_keys)
             with self._try_to("delete test OPC UA servers"):
-                self.delete_test_servers()
+                self._delete_test_opcua_servers()
             with self._try_to("delete test Modbus servers"):
-                if self._test_modbus_server_keys:
-                    self.client.modbus.servers.delete(self._test_modbus_server_keys)
+                self._delete_test_modbus_servers()
             with self._try_to("delete test racks"):
                 if self._test_rack_keys:
                     self.delete_racks(self._test_rack_keys)

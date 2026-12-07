@@ -99,6 +99,10 @@ class ModbusReadTaskCase(SimulatorCase, ReadTaskCase[sy.modbus.ReadTask]):
         return [ch.channel for ch in task.config.channels]
 
     @override
+    def release_channels(self) -> None:
+        self.delete_test_servers()
+
+    @override
     def create_task(self) -> sy.modbus.ReadTask:
         return sy.modbus.ReadTask(
             name=self.task_name,
@@ -120,6 +124,10 @@ class ModbusWriteTaskCase(SimulatorCase, WriteTaskCase[sy.modbus.WriteTask]):
 
     def _channel_keys(self, task: sy.modbus.WriteTask) -> list[int]:
         return [ch.channel for ch in task.config.channels]
+
+    @override
+    def release_channels(self) -> None:
+        self.delete_test_servers()
 
     @override
     def create_task(self) -> sy.modbus.WriteTask:

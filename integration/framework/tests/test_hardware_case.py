@@ -281,3 +281,27 @@ class TestTrackTestModbusServers:
         case.track_test_modbus_servers([uuid4()])
         case.teardown()
         assert case._error_message == "Failed to delete test Modbus servers: refused"
+
+    def test_should_not_delete_a_server_twice(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        servers = Servers()
+        case = create_case(monkeypatch, modbus=servers)
+        keys: list[sy.modbus.server.Key] = [uuid4()]
+        case.track_test_modbus_servers(keys)
+        case.delete_test_servers()
+        case.teardown()
+        assert servers.deleted == [keys]
+        assert case._error_message is None
+
+    def test_should_keep_the_servers_when_an_early_delete_fails(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        servers = Servers(RuntimeError("refused"))
+        case = create_case(monkeypatch, modbus=servers)
+        keys: list[sy.modbus.server.Key] = [uuid4()]
+        case.track_test_modbus_servers(keys)
+        with pytest.raises(RuntimeError):
+            case.delete_test_servers()
+        case.teardown()
+        assert servers.deleted == [keys, keys]
