@@ -647,8 +647,8 @@ func addPosition(positions set.Set[int], at int) set.Set[int] {
 
 // resetStored resets each channel that exists in snap to its stored record. keys holds
 // the key that the request gave each channel, or is nil when the request gave none. A
-// channel whose key holds a stored channel of the same name resets to that channel. Any
-// other resets to the channel that holds its name in its folder.
+// channel whose key holds a stored channel of the same name resets to that channel. Of
+// the others at one place, the first resets to the channel that holds its name there.
 func (s *Service) resetStored(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -672,9 +672,11 @@ func (s *Service) resetStored(
 		}
 		keyPositions := positions(keys)
 		for _, c := range byKey {
-			if i := keyPositions[c.Key()][0]; c.Name == places[i].Name {
-				channels[i] = c
-				reset = addPosition(reset, i)
+			for _, i := range keyPositions[c.Key()] {
+				if c.Name == places[i].Name {
+					channels[i] = c
+					reset = addPosition(reset, i)
+				}
 			}
 		}
 	}
@@ -699,8 +701,8 @@ func (s *Service) resetStored(
 
 // Existing returns, by position in channels, the stored channel in snap that a create
 // with RetrieveIfNameExists returns for each of channels that exists. A channel whose
-// key holds a stored channel of the same name finds that channel. Any other finds the
-// channel that holds its name in its folder.
+// key holds a stored channel of the same name finds that channel. Of the others at one
+// place, only the first finds the channel that holds its name in its folder.
 func (s *Service) Existing(
 	ctx context.Context,
 	snap gorp.Snapshot,

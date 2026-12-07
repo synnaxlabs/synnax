@@ -98,45 +98,23 @@ var _ = Describe("Context", func() {
 				}
 				return ctx
 			}
-			resolvers := []TableEntry{
-				Entry("ResolveName", func(
-					ctx analyzerContext.Context[*testutil.MockAST],
-				) (*symbol.Symbol, error) {
-					return ctx.ResolveName(parser.Name{Head: "pt"})
-				}),
-				Entry("ResolveCallee", func(
-					ctx analyzerContext.Context[*testutil.MockAST],
-				) (*symbol.Symbol, error) {
-					return ctx.ResolveCallee("pt", "")
-				}),
-			}
-
-			DescribeTable(
-				"Should warn at a bare name that reads a channel with a namesake "+
-					"whose path the scope cannot read",
-				func(
-					specCtx SpecContext,
-					resolve func(
-						analyzerContext.Context[*testutil.MockAST],
-					) (*symbol.Symbol, error),
-				) {
-					ctx := newContext(specCtx, "plant.pt", "Stand A.pt")
-					Expect(resolve(ctx)).To(HaveField("ID", 1))
-					Expect(*ctx.Diagnostics).To(ConsistOf(SatisfyAll(
-						HaveField("Code", codes.UnreadableNamesake.Code),
-						HaveField("Severity", protocol.DiagnosticSeverityWarning),
-						HaveField("Message", "a channel of the same name cannot be "+
-							`read: 'pt' reads the channel that is not in a folder, `+
-							`not "Stand A.pt"`),
-						HaveField("Notes", ConsistOf(HaveField(
-							"Message",
-							`folder "Stand A" cannot be read in Arc yet. rename the `+
-								"folder, then write the path to read it",
-						))),
-					)))
-				},
-				resolvers,
-			)
+			It("Should warn at a bare name that reads a channel with a namesake whose "+
+				"path the scope cannot read", func(specCtx SpecContext) {
+				ctx := newContext(specCtx, "plant.pt", "Stand A.pt")
+				Expect(ctx.ResolveName(parser.Name{Head: "pt"})).To(HaveField("ID", 1))
+				Expect(*ctx.Diagnostics).To(ConsistOf(SatisfyAll(
+					HaveField("Code", codes.UnreadableNamesake.Code),
+					HaveField("Severity", protocol.DiagnosticSeverityWarning),
+					HaveField("Message", "a channel of the same name cannot be "+
+						`read: 'pt' reads the channel that is not in a folder, `+
+						`not "Stand A.pt"`),
+					HaveField("Notes", ConsistOf(HaveField(
+						"Message",
+						`folder "Stand A" cannot be read in Arc yet. rename the `+
+							"folder, then write the path to read it",
+					))),
+				)))
+			})
 
 			It("Should not warn at a dotted name", func(specCtx SpecContext) {
 				ctx := newContext(specCtx, "Stand A.pt")

@@ -190,9 +190,6 @@ func (c Context[AST]) ResolveCallee(head, tail string) (*symbol.Symbol, error) {
 		name = head + "." + tail
 	}
 	c.warnIfDeprecated(name, sym)
-	if tail == "" {
-		c.warnIfNamesake(head, sym)
-	}
 	return sym, nil
 }
 

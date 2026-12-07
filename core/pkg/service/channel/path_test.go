@@ -465,6 +465,20 @@ var _ = Describe("Create over stored duplicates", func() {
 			To(Equal(channel.Keys{inFolder.Key(), atTop.Key()}))
 	})
 
+	It("Should refuse a create that names one stored channel twice by its key", func(
+		ctx SpecContext,
+	) {
+		byKey := inFolder
+		byKey.Group = nil
+		chs := []channel.Channel{byKey, byKey}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).
+				CreateMany(ctx, &chs, channel.RetrieveIfNameExists())
+		})).To(MatchError(ContainSubstring(
+			"duplicate channel name 'pt_01' in request",
+		)))
+	})
+
 	Describe("Existing", func() {
 		It("Should return the channel that a create finds for each that exists", func(
 			ctx SpecContext,
