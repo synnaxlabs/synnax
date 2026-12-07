@@ -17,6 +17,7 @@ import {
   resolve,
   selectedByTripleClick,
 } from "@synnaxlabs/lyra/styletest";
+import type { ReactElement } from "react";
 import {
   afterEach,
   beforeEach,
@@ -27,7 +28,6 @@ import {
   vi,
 } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
-import type { ReactElement } from "react";
 
 import { Code } from "@/code";
 import { CSS } from "@/css";

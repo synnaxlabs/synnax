@@ -71,6 +71,9 @@ const toMonacoKey = (
     metaKey: mac && chord.mod,
     altKey: chord.alt,
     shiftKey: shift,
+    // Monaco's editor API and its keybinding service declare the same key codes in two
+    // enums.
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-enum-assignment
     keyCode,
   } as KeyPress;
   return { keybinding, press };

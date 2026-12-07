@@ -231,7 +231,9 @@ export const bindingOf = ({ button, modifier }: Gesture): Shortcut.Binding =>
 export const dragBindingOf = ({ button, modifier }: Gesture): Shortcut.Binding =>
   chordOf(DRAGS[button], modifier);
 
-/** @returns a scroll with the modifier as a binding, for {@link Shortcut.Text} to print. */
+/**
+ * @returns a scroll with the modifier as a binding, for {@link Shortcut.Text} to print.
+ */
 export const scrollBindingOf = (modifier?: Modifier): Shortcut.Binding =>
   chordOf("Scroll", modifier);
 
@@ -247,7 +249,9 @@ export interface GestureDescription {
 const ZOOM_X_MODIFIER: Modifier = "Alt";
 const ZOOM_Y_MODIFIER: Modifier = "Mod";
 
-/** @returns the mouse gestures of a viewport with the gestures, as a person reads them. */
+/**
+ * @returns the mouse gestures of a viewport with the gestures, as a person reads them.
+ */
 export const describeGestures = ({
   zoom,
   pan,
