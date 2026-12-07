@@ -159,6 +159,7 @@ func (t *streamTask) newEngine(
 		Asset:              t.cfg.Asset,
 		Keys:               t.cfg.Channels,
 		CheckpointInterval: t.factoryCfg.CheckpointInterval,
+		Retry:              t.factoryCfg.Retry,
 		OnCheckpoint: func(ctx context.Context, cp ingest.Checkpoint) error {
 			if runs.progress.advance(ctx, cp) {
 				runs.health.setSend(ctx, nil)

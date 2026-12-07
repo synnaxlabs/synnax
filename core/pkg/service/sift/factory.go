@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
+	"github.com/synnaxlabs/x/breaker"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
@@ -103,6 +104,12 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to 10 s.
 	CheckpointInterval telem.TimeSpan
+	// Retry sets the wait between the attempts of an upload or a stream after a
+	// temporary Sift failure. Each field it leaves zero keeps the value of
+	// ingest.DefaultConfig.
+	//
+	// [OPTIONAL]
+	Retry breaker.Config
 	// Typed is true when the scan task checks the typed Sift environments of its rack
 	// in place of the Sift devices.
 	//
@@ -138,6 +145,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 		c.CheckpointInterval,
 		other.CheckpointInterval,
 	)
+	c.Retry = c.Retry.Override(other.Retry)
 	return c
 }
 

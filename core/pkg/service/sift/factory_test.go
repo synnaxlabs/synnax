@@ -18,6 +18,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -100,6 +101,13 @@ var _ = Describe("Factory", func() {
 			cfg.CheckpointInterval = -telem.Second
 			Expect(sift.OpenFactory(cfg)).Error().
 				To(MatchError("checkpoint_interval: must be positive"))
+		})
+	})
+
+	Describe("FactoryConfig", func() {
+		It("Should take the retry of the override", func() {
+			cfg := sift.FactoryConfig{}.Override(factoryConfig())
+			Expect(cfg.Retry.BaseInterval).To(Equal(5 * time.Millisecond))
 		})
 	})
 
