@@ -21,6 +21,7 @@ const TreeItem = Device.createStatusTreeItem({
   icon: <Icon.Network />,
   resourceID: udp.socket.resourceID,
   useRetrieve,
+  linkable: true,
   useDelete,
   useRename,
   useConnectModal,
