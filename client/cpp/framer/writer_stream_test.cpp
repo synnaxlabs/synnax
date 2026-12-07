@@ -120,7 +120,7 @@ public:
         std::unique_lock lock(this->mu);
         this->cv.wait(lock, [this] { return this->ended || this->response_err; });
         if (this->ended) return false;
-        res.mutable_error()->set_type(this->response_err.type);
+        res.mutable_error()->set_type(this->response_err.type());
         return true;
     }
 
