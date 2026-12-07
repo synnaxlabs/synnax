@@ -84,7 +84,10 @@ void configure_state(const Config &config, FactoryList &factories) {
     }
     if (!config.incompatible_core_version) {
         factories.push_back(
-            std::make_unique<status::Factory>(status::Health{}, config.outbox_alert)
+            std::make_unique<status::Factory>(
+                status::Health{},
+                std::vector{config.outbox_alert, config.keys_alert}
+            )
         );
         return;
     }
@@ -160,7 +163,11 @@ void configure_arc(
         factories,
         arc::INTEGRATION_NAME,
         [&config, &rt_manager]() {
-            return std::make_unique<arc::Factory>(rt_manager, config.arc);
+            return std::make_unique<arc::Factory>(
+                rt_manager,
+                config.status_keys_store,
+                config.arc
+            );
         }
     );
 }

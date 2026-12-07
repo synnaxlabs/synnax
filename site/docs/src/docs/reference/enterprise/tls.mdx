@@ -187,7 +187,7 @@ ML-DSA is a post-quantum signature algorithm, defined in FIPS 204. By default,
 `--auto-cert` makes RSA-3072 keys. To make ML-DSA keys, set `--key-algorithm`:
 
 ```bash
-synnax start --listen=synnax.example.com:9090 --auto-cert --no-driver \
+synnax start --listen=synnax.example.com:9090 --auto-cert \
   --key-algorithm=ml-dsa-65
 ```
 
@@ -212,7 +212,7 @@ folder, then start the Core. The Core makes a new CA, so
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
 | Python client                        | Yes, when Python uses OpenSSL 3.5 or later. On macOS, also set [`ca_cert`](/reference/client/connect#connect-with-tls). |
 | TypeScript client in Node.js         | Yes, with Node.js 22.20 or later.                                                                                       |
-| The Driver and the C++ client        | No. The Core does not start with an ML-DSA certificate unless you set `--no-driver`.                                    |
+| The Driver and the C++ client        | Yes, with version 0.63 or later. Earlier versions fail the TLS handshake.                                               |
 | Console and Safari on macOS          | No.                                                                                                                     |
 | Console on Windows, Chrome, and Edge | Not confirmed.                                                                                                          |
 | Console on Linux                     | Only when the system has GnuTLS 3.8.10 or later, built with ML-DSA support.                                             |
@@ -221,6 +221,28 @@ To see the OpenSSL version of Python, run
 `python -c "import ssl; print(ssl.OPENSSL_VERSION)"`. On macOS, the operating system
 store does not accept ML-DSA certificates, so the Python client must get `ca.crt` in
 `ca_cert`.
+
+<Divider.Divider x />
+
+## Require hybrid key exchange
+
+The Core offers X25519MLKEM768, a hybrid post-quantum key exchange, but it also accepts
+clients that use only classical key exchange. Traffic from those clients is open to
+decryption in the future by a quantum computer. To refuse those clients, set
+`--hybrid-key-exchange-required`:
+
+```bash
+synnax start --listen=synnax.example.com:9090 --auto-cert \
+  --hybrid-key-exchange-required
+```
+
+Each listener then accepts only TLS 1.3 with X25519MLKEM768. A client that does not
+offer it fails the TLS handshake before it logs in. The Core logs one warning for each
+remote host that it refuses. You cannot use the option with `--insecure`.
+
+The embedded Driver offers X25519MLKEM768, so it connects. Before you set the option,
+make sure that each other client runtime offers it. See
+[Post-quantum key exchange](/reference/client/connect#post-quantum-key-exchange).
 
 <Divider.Divider x />
 

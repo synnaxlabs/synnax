@@ -98,7 +98,6 @@ func compileLocalVariable(ctx context.Context[parser.ILocalVariableContext]) err
 	return nil
 }
 
-// channelSourceKind indicates the type of channel source found in an expression.
 // resolveChannelSource returns the channel symbol expr names when expr is a lone name
 // whose channel key a declaration can copy. It returns nil otherwise, and the
 // declaration compiles expr as a value.

@@ -85,6 +85,8 @@ class Latest:
         return self._state[ch][-1]
 
     def __getattr__(self, name: str) -> SampleValue:
+        if name.startswith("_"):
+            raise AttributeError(name)
         try:
             return self[name]
         except KeyError as e:

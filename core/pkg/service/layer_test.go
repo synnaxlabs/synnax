@@ -1228,8 +1228,8 @@ var _ = Describe("Layer", func() {
 					}},
 				)
 			},
-			`endpoints.0.message: message PUT /setpoint: field value "" and field unit `+
-				`"/unit" overlap: validation error`,
+			`endpoints.0.message.message: message PUT /setpoint: field value "" and `+
+				`field unit "/unit" overlap: validation error`,
 		),
 		Entry(
 			"from Core v0.56, which stored the config in the task, with a channel "+
@@ -1263,8 +1263,8 @@ var _ = Describe("Layer", func() {
 					},
 				)
 			},
-			`endpoints.0.message: message PUT /setpoint: field value "" and field unit `+
-				`"/unit" overlap: validation error`,
+			`endpoints.0.message.message: message PUT /setpoint: field value "" and `+
+				`field unit "/unit" overlap: validation error`,
 		),
 	)
 
