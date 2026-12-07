@@ -210,7 +210,8 @@ var _ = Describe("Writer storage faults on the pointer log", func() {
 				return strings.HasSuffix(info.Name(), ".seg")
 			}))
 		}
-		Eventually(segments).Should(Equal(len(want) / 2))
+		// The session at 20 wrote into the open segment of the session at 10.
+		Eventually(segments).Should(Equal(1))
 		Expect(write(ctx, 40, 41)).To(Succeed())
 		Expect(stored(ctx)).To(Equal(append(want, 40, 41)))
 	},

@@ -62,8 +62,8 @@ type Config struct {
 	//
 	// [REQUIRED]
 	Executor func(f func())
-	// SwitchInterval is how old the last head may get before the owner calls Switch,
-	// so that a log that fills slowly still switches. Zero turns it off.
+	// SwitchInterval is how old the last head may get before the owner calls Switch, so
+	// that a log that fills slowly still switches. Zero turns it off.
 	//
 	// [OPTIONAL]
 	SwitchInterval time.Duration
@@ -187,9 +187,8 @@ func (o *Owner) disarm() {
 // Run runs one step of the owner each time work is queued, until Close or until ctx is
 // done. While it runs, it calls Switch once SwitchInterval passes from its start or
 // from the last Head. It returns the error of ctx, or nil at Close. When ctx ends, Run
-// reports each
-// queued log file to OnPrepared and each queued head to OnFailed, with the error of
-// ctx.
+// reports each queued log file to OnPrepared and each queued head to OnFailed, with the
+// error of ctx.
 func (o *Owner) Run(ctx context.Context) error {
 	defer close(o.exit)
 	o.mu.Lock()

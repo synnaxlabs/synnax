@@ -427,18 +427,18 @@ func (l *Log) Run(ctx context.Context) error {
 	}
 }
 
-// run is one step of the owner: it writes the queued entries, then a mark when the log
-// is idle, or a clean mark at Close.
+// run is one step of the owner: it writes the queued entries, then a switch that a
+// Switch asked for and a mark when the log is idle, or a clean mark at Close.
 func (l *Log) run() {
 	queue, closing := l.take()
 	l.write(queue)
-	if !closing {
-		l.switchIfAsked()
-	}
 	if closing {
 		l.mark(true)
-	} else if l.markDue && l.idle() {
-		l.mark(false)
+	} else {
+		l.switchIfAsked()
+		if l.markDue && l.idle() {
+			l.mark(false)
+		}
 	}
 	l.stepped <- closing
 }

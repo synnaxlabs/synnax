@@ -707,9 +707,8 @@ func (r *takeBackRequest) run(s *State) {
 // every segment that w holds, seals each at its durable length, and returns their
 // Seals, which the caller logs, and the samples it took, in key order. The Seals also
 // hold the segments that w sealed at a durable length with no durable Seal. A segment
-// with
-// no durable Create leaves the state for TakeDead instead. A writer calls it after a
-// failed sync, with no entry of its own in the log queue.
+// with no durable Create leaves the state for TakeDead instead. A writer calls it after
+// a failed sync, with no entry of its own in the log queue.
 func (w *Writer) TakeBack() ([]log.Seal, []Taken, error) {
 	r := &takeBackRequest{w: w}
 	if err := w.call(r); err != nil {
