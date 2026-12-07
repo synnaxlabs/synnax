@@ -10,6 +10,7 @@
 import { Diagram, Panel as PPanel } from "@synnaxlabs/pluto";
 import type { PredefinedMenuItemOptions } from "@tauri-apps/api/menu";
 
+import { Settings } from "@/app/settings";
 import { Toolbars } from "@/app/toolbars";
 import { Command } from "@/feature/command";
 import { Panel } from "@/feature/panel";
@@ -123,7 +124,7 @@ export const LAYOUT: Submenu[] = [
     items: [
       "read_the_docs",
       Command.SHEET_COMMAND,
-      "open_keyboard_settings",
+      Settings.OPEN_KEYBOARD_COMMAND,
       SEPARATOR,
       "open_version_info",
       "open_license_info",

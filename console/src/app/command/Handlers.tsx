@@ -10,6 +10,7 @@
 import type { ReactElement } from "react";
 
 import { COMMANDS } from "@/app/command/commands";
+import { Settings } from "@/app/settings";
 import { Command } from "@/feature/command";
 
 // The commands that act on nothing in the workspace, so they also run on the login
@@ -47,10 +48,6 @@ const WINDOW_COMMANDS = BEFORE_WORKSPACE.map(findCommand);
 
 const WORKSPACE_COMMANDS = COMMANDS.filter((c) => !WINDOW_COMMANDS.includes(c));
 
-// The button of the shortcut sheet runs it on every platform, so the window provides it
-// with no keys.
-const CHANGE_KEYS_COMMAND = findCommand("open_keyboard_settings").key;
-
 const NO_KEYS: string[] = [];
 
 interface HandlersProps extends Pick<Command.HandlersProps, "menu"> {}
@@ -70,6 +67,8 @@ export const Handlers = ({ menu }: HandlersProps): ReactElement => (
 export const WorkspaceHandlers = ({ menu = NO_KEYS }: HandlersProps): ReactElement => (
   <Command.Handlers
     commands={WORKSPACE_COMMANDS}
-    menu={[...menu, CHANGE_KEYS_COMMAND]}
+    // The button of the shortcut sheet runs it on every platform, so the window
+    // provides it with no keys.
+    menu={[...menu, Settings.OPEN_KEYBOARD_COMMAND]}
   />
 );

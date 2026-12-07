@@ -35,8 +35,11 @@ const ShowLicenseCommand = Command.create({
 
 const useOpenKeyboard = (): (() => void) => useOpen(KEYBOARD_SECTION);
 
+/** Opens the keyboard settings, where a person changes the keys of each command. */
+export const OPEN_KEYBOARD_COMMAND = "open_keyboard_settings";
+
 const OpenKeyboardCommand = Command.create({
-  key: "open_keyboard_settings",
+  key: OPEN_KEYBOARD_COMMAND,
   name: "Change keyboard shortcuts",
   icon: <Icon.Keyboard.Command />,
   useOnSelect: useOpenKeyboard,
