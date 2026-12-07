@@ -64,7 +64,12 @@ transport::Report report_status(std::shared_ptr<task::Context> ctx, const Device
             .variant = synnax::status::VARIANT_SUCCESS,
             .message = "Device connected",
             .time = x::telem::TimeStamp::now(),
-            .details = {.rack = rack, .port = port},
+            .details =
+                {
+                    .rack = rack,
+                    .port = port,
+                    .connected = reach == transport::Reach::REACHED,
+                },
             .owner = synnax::serial::port::resource_id(port),
         };
         if (reach == transport::Reach::UNREACHED) {

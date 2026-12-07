@@ -116,10 +116,12 @@ TEST_F(SerialFactory, MarksPortConnectedWhileReadTaskReads) {
     synnax::task::Command start{.type = "start", .key = "start"};
     tsk->exec(start, this->cancel);
     auto status = this->status();
+    EXPECT_TRUE(status.details.connected);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(status.message, "Device connected");
     tsk->stop(false);
     status = this->status();
+    EXPECT_FALSE(status.details.connected);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
     EXPECT_EQ(status.message, "Device not connected");
 }
@@ -152,6 +154,7 @@ reported(const transport::Reach reach, const x::errors::Error &err = x::errors::
 /// @brief it should report a reached port as connected.
 TEST(ReportStatus, ReportsReachedPortConnected) {
     const auto status = reported(transport::Reach::REACHED);
+    EXPECT_TRUE(status.details.connected);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_SUCCESS);
     EXPECT_EQ(status.message, "Device connected");
 }
@@ -162,6 +165,7 @@ TEST(ReportStatus, WarnsWhenPortUnreached) {
         transport::Reach::UNREACHED,
         x::errors::Error(transport::UNREACHABLE_ERROR, "port is busy")
     );
+    EXPECT_FALSE(status.details.connected);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Failed to reach device");
     EXPECT_EQ(status.description, "port is busy");
@@ -170,6 +174,7 @@ TEST(ReportStatus, WarnsWhenPortUnreached) {
 /// @brief it should report a released port as not connected.
 TEST(ReportStatus, ReportsReleasedPortNotConnected) {
     const auto status = reported(transport::Reach::RELEASED);
+    EXPECT_FALSE(status.details.connected);
     EXPECT_EQ(status.variant, synnax::status::VARIANT_DISABLED);
     EXPECT_EQ(status.message, "Device not connected");
 }
