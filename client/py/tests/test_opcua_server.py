@@ -30,6 +30,22 @@ def new_command_channel(client: sy.Synnax) -> sy.Channel:
     )
 
 
+def new_parked_write(
+    client: sy.Synnax,
+) -> tuple[opcua.server.WriteUnresolved, opcua.server.Action]:
+    """Return a write of a new command channel parked at ns=2;s=Valve, and the action
+    that sets it as the unresolved writes of a server."""
+    ch = new_command_channel(client)
+    unresolved = opcua.server.WriteUnresolved(
+        key=str(ch.key), node="ns=2;s=Valve", channel=ch.key
+    )
+    return unresolved, opcua.server.set(
+        opcua.server.SetPayload(
+            path=["unresolved"], value=[unresolved.model_dump(mode="json")]
+        )
+    )
+
+
 @pytest.mark.opcua
 class TestServerClient:
     def test_create_and_retrieve(self, client: sy.Synnax, rack: sy.Rack) -> None:
@@ -95,19 +111,12 @@ class TestServerClient:
     def test_dispatch(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should apply each action of a dispatch to the server."""
         created = client.opcua.servers.create(new_server(rack))
-        ch = new_command_channel(client)
-        unresolved = opcua.server.WriteUnresolved(
-            key=str(ch.key), node="ns=2;s=Valve", channel=ch.key
-        )
+        unresolved, park = new_parked_write(client)
         client.opcua.servers.dispatch(
             created.key,
             [
                 opcua.server.set(opcua.server.SetPayload(path=["name"], value="Moved")),
-                opcua.server.set(
-                    opcua.server.SetPayload(
-                        path=["unresolved"], value=[unresolved.model_dump(mode="json")]
-                    )
-                ),
+                park,
             ],
         )
         retrieved = client.opcua.servers.retrieve(created.key)
@@ -117,21 +126,14 @@ class TestServerClient:
     def test_dispatch_resolve(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should move a parked write into the writes at the resolved node."""
         created = client.opcua.servers.create(new_server(rack))
-        ch = new_command_channel(client)
-        unresolved = opcua.server.WriteUnresolved(
-            key=str(ch.key), node="ns=2;s=Valve", channel=ch.key
-        )
+        unresolved, park = new_parked_write(client)
         client.opcua.servers.dispatch(
             created.key,
             [
-                opcua.server.set(
-                    opcua.server.SetPayload(
-                        path=["unresolved"], value=[unresolved.model_dump(mode="json")]
-                    )
-                ),
+                park,
                 opcua.server.resolve(
                     opcua.server.ResolvePayload(
-                        key=str(ch.key),
+                        key=unresolved.key,
                         from_="ns=2;s=Valve",
                         node="nsu=urn:plc;s=Valve",
                         endpoint=created.connection.endpoint,

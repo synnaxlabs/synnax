@@ -13,9 +13,8 @@ import type { status } from "@/status/aether";
 import type { CanvasVariant } from "@/vis/render/context";
 
 /**
- * A function that executes the render in the loop. This function can return an
- * optional cleanup that is executed before the next render. This cleanup function will
- * be passed the signature of the previous render request.
+ * Renders a component. It can return a cleanup, which runs before the next render with
+ * the same key.
  */
 export interface Renderer {
   (): Cleanup | void;
@@ -44,11 +43,7 @@ export interface Request {
    * unnecessarily clear canvases that should persist.
    */
   canvases: CanvasVariant[];
-  /**
-   * An async function that performs the render. This function can return an optional
-   * cleanup that is executed before the next render. This cleanup function will be
-   * passed the signature of the previous render request.
-   */
+  /** Draws the component. See {@link Renderer}. */
   render: Renderer;
 }
 
@@ -103,7 +98,7 @@ export class Loop {
   private readonly present?: (drawn: Set<CanvasVariant>) => void;
   /** Instrumentation for logging, tracing, metrics, etc. */
   private readonly instrumentation: alamos.Instrumentation;
-  /** A function to add status to the status bar. */
+  /** Reports an error that a render throws. */
   private readonly handleError: status.ErrorHandler;
   /**
    * While true, the loop holds back afterRender and every request that draws on the GL

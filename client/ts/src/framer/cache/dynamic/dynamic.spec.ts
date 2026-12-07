@@ -548,8 +548,7 @@ describe("DynamicCache", () => {
       expect(cache.dataTimeRange).toEqual(WALL.range(WALL));
     });
 
-    // A rotation used to stamp the new buffer with the wall clock while its samples
-    // stayed far in the past, which read back as a range spanning both.
+    // A rotated buffer takes its range from its samples, not from the wall clock.
     it("should keep a rotated buffer's range inside its own data", () => {
       const cache = new dynamic.Dynamic({ dynamicBufferSize: 2, now: () => WALL });
       cache.write(

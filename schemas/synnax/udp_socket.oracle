@@ -53,6 +53,7 @@ Socket struct {
         @doc value         "is a human-readable name for the socket."
         @filter
         @go validate       pattern "[^[:space:]]" "Name must contain a character that is not a space"
+        @index sorted
         @patch
         @search
         @validate required

@@ -43,6 +43,7 @@ cc_library(
         "//x/cpp/errors",
         "//x/cpp/json",
         "//x/cpp/telem",
+        "//x/cpp/uuid",
     ],
 )
 
@@ -59,6 +60,22 @@ cc_test(
         "//x/cpp/json",
         "//x/cpp/telem",
         "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "factory_test",
+    srcs = ["factory_test.cpp"],
+    deps = [
+        ":factory",
+        "//client/cpp/bus",
+        "//client/cpp/serial",
+        "//client/cpp/testutil",
+        "//driver/task",
+        "//x/cpp/breaker",
+        "//x/cpp/errors",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )

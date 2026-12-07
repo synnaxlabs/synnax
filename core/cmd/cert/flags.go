@@ -24,6 +24,7 @@ const (
 	FlagNodeCert      = "node-cert"
 	FlagAllowKeyReuse = "allow-key-reuse"
 	FlagKeySize       = "key-size"
+	FlagKeyAlgorithm  = "key-algorithm"
 	FlagAutoCert      = "auto-cert"
 )
 
@@ -64,5 +65,10 @@ func AddFlags(cmd *cobra.Command) {
 		FlagKeySize,
 		cert.DefaultFactoryConfig().KeySize,
 		"The size to use for certificate key generation",
+	)
+	cmd.Flags().String(
+		FlagKeyAlgorithm,
+		string(cert.DefaultFactoryConfig().KeyAlgorithm),
+		"The algorithm of generated keys (rsa, ml-dsa-44, ml-dsa-65, or ml-dsa-87)",
 	)
 }

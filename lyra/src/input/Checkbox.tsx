@@ -33,10 +33,10 @@ export const Checkbox = ({
 }: CheckboxProps): ReactElement => {
   const inputRef = useRef<HTMLInputElement>(null);
   // A screen reader reads the mixed state only from this property, which has no
-  // attribute.
+  // attribute. It runs on each render, as a preview swaps in a new input.
   useLayoutEffect(() => {
     if (inputRef.current != null) inputRef.current.indeterminate = indeterminate;
-  }, [indeterminate]);
+  });
   const combinedRef = useCombinedRefs(ref, inputRef);
   return (
     <Boolean

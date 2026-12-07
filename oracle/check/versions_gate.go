@@ -771,12 +771,11 @@ func localRefNames(ref resolution.TypeRef) []string {
 	return names
 }
 
-// membersOf lists the member names a file's declarations reference in the given foreign
-// namespace. pinAliasCurrent reports whether every referenced member of a lagging pin
-// resolves to the same defining version at both the pinned and current versions of the
-// dependency chain. When it does, the pinned and current shapes are one declaration and
-// the lag is nominal. It skips a member that the pinned version does not carry, since
-// another import of the namespace declares it.
+// pinAliasCurrent reports whether every referenced member of a lagging pin resolves to
+// the same defining version at both the pinned and current versions of the dependency
+// chain. When it does, the pinned and current shapes are one declaration and the lag is
+// nominal. It skips a member that the pinned version does not carry, since another
+// import of the namespace declares it.
 func pinAliasCurrent(
 	resolver *versions.Resolver,
 	depLive string,

@@ -10,23 +10,12 @@
 package index_test
 
 import (
-	"cmp"
-
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/synnaxlabs/gorp/internal/index"
 )
 
 var _ = Describe("Holders of one value", func() {
-	for name, newEngine := range map[string]func() engine{
-		"Lookup": func() engine { return index.NewLookup[*scope, int, string]() },
-		"Sorted": func() engine {
-			return index.NewSorted[*scope, int, string](cmp.Compare[int])
-		},
-		"Multi": func() engine {
-			return singleValue{index.NewMulti[*scope, int, string]()}
-		},
-	} {
+	for name, newEngine := range engines() {
 		Describe(name, func() {
 			var e engine
 			BeforeEach(func() {

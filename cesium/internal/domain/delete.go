@@ -326,6 +326,10 @@ func (db *DB) GarbageCollect(ctx context.Context) error {
 	var collected bool
 	for fileKey := 1; fileKey <= int(db.fc.counter.Value()); fileKey++ {
 		s, err := db.cfg.FS.Stat(fileKeyToName(uint16(fileKey)))
+		// A crash or a failed open after the counter moves leaves a key with no file.
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
 		if err != nil {
 			return span.Error(err)
 		}

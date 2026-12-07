@@ -100,9 +100,7 @@ func (c Config) Validate() error {
 	return v.Error()
 }
 
-// Open opens a new calculator that evaluates the Expression of the provided channel.
-// The requiredChannels provided must include ALL and ONLY the channels corresponding to
-// the keys specified in ch.Requires.
+// Open opens a new calculator that runs the compiled expression in cfg.Module.
 //
 // The calculator must be closed by calling Close() after use, or memory leaks will
 // occur.
@@ -337,10 +335,8 @@ func (c *Calculator) Next(
 		ofr, highest, currChanged = c.state.channel.Flush(ofr, cycle.Now)
 		c.stampClocks(ofr, flushedFrom)
 		c.clock.Advance(highest)
-		// Series and strings must be cleared after every flush, not just at the end
-		// of the loop. On each iteration the scheduler may create new series/string
-		// handles via WASM; if we don't clear them before the next iteration, stale
-		// handles accumulate and the counter keeps growing.
+		// Clear series and strings after every flush: each iteration can create new
+		// WASM handles, and stale handles would accumulate.
 		c.state.series.Clear()
 		c.state.strings.Clear()
 		if !currChanged {
@@ -348,9 +344,8 @@ func (c *Calculator) Next(
 		}
 		changed = true
 	}
-	// ClearReads must run unconditionally, not just when changed is true. Otherwise,
-	// when a required input channel never sends data, consumed series accumulate
-	// indefinitely in channel.reads.
+	// ClearReads runs even when nothing changed, or consumed series accumulate in
+	// channel.reads while a required input channel sends no data.
 	c.state.channel.ClearReads()
 	err := c.err
 	c.err = nil

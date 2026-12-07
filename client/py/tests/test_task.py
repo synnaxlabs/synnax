@@ -672,7 +672,9 @@ class TestTaskClient:
         ev.wait()
         with pytest.raises(TimeoutError) as err:
             tsk.execute_command_sync("start", timeout=5, timer=timers)
-        assert str(err.value) == "timed out waiting for driver to finish start command"
+        assert (
+            str(err.value) == "timed out waiting for the Driver to finish start command"
+        )
         t.join()
 
     def test_execute_command_sync_restarts_the_wait_on_each_loading_reply(

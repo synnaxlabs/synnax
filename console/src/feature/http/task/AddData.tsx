@@ -124,7 +124,8 @@ const additionOf = (
   taken: Taken,
   pointers: Iterable<string>,
 ): Addition | undefined => {
-  const picked = new Set(pointers);
+  const locked = lockedIndex(shape, taken);
+  const picked = new Set([...pointers].filter((p) => p !== locked));
   if (picked.size === 0 || taken.read == null) return undefined;
   const index = indexOf(shape, taken);
   return {
@@ -136,9 +137,12 @@ const additionOf = (
   };
 };
 
-/** @returns the number of values that an addition picks, without its index. */
+/**
+ * @returns the number of values that an addition picks, without its index unless the
+ * index is its only value.
+ */
 const countOf = ({ fields, index }: Addition): number =>
-  fields.filter(({ pointer }) => pointer !== index).length;
+  fields.length === 1 ? 1 : fields.filter(({ pointer }) => pointer !== index).length;
 
 interface ResponseValuesProps {
   source: Source;

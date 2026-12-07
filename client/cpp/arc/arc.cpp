@@ -133,18 +133,9 @@ std::pair<Arc, x::errors::Error> Client::retrieve(
     const RetrieveOptions &options,
     const std::shared_ptr<freighter::Canceler> &canceler
 ) const {
-    if (options.limit.has_value() || options.after.has_value())
-        return {Arc{}, errors::paged_one_error()};
-    auto [arcs, err] = this->retrieve(where, options, canceler);
-    if (err) return {Arc{}, err};
-    if (const auto one_err = errors::check_one(
-            "Arc",
-            where.to_json(),
-            options.search_term,
-            arcs.size()
-        ))
-        return {Arc{}, one_err};
-    return {std::move(arcs[0]), x::errors::NIL};
+    return errors::retrieve_one("Arc", where, options, [&] {
+        return this->retrieve(where, options, canceler);
+    });
 }
 
 std::pair<Calculations, x::errors::Error>

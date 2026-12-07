@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bus, channel, type device, DisconnectedError, icd } from "@synnaxlabs/client";
+import { bus, channel, DisconnectedError, icd } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
@@ -30,7 +30,7 @@ import {
 
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
-import { MessageLabel, SuitRead } from "@/platform/icd/Bindings";
+import { MessageLabel } from "@/platform/icd/Bindings";
 import { type BoundMessage, messageOf } from "@/platform/icd/configure";
 import {
   AddField,
@@ -260,9 +260,8 @@ interface PanesProps extends EntriesProps {
 }
 
 export interface EntriesProps {
-  device: Pick<device.Device, "name"> & {
-    properties: { read: Task.StoredChannels["read"] };
-  };
+  /** The device of the entries, with the channels that deploys stored for it. */
+  device: { name: string; read: Task.StoredChannels["read"] };
   /** Hides the poll of each entry, for a device that sends on its own. */
   pollUnsupported?: boolean;
 }
@@ -491,7 +490,7 @@ export const Entries = ({ device, pollUnsupported }: EntriesProps): ReactElement
   const prefix = channel.escapeInvalidName(device.name);
   return (
     <WithFormats icdKeys={entries.map((e) => e.icd)}>
-      <EntryPlans prefix={prefix} stored={device.properties.read}>
+      <EntryPlans prefix={prefix} stored={device.read}>
         <Panes
           device={device}
           pollUnsupported={pollUnsupported}
@@ -502,11 +501,6 @@ export const Entries = ({ device, pollUnsupported }: EntriesProps): ReactElement
           onExpand={setExpanded}
           made={made}
         />
-        {entries.flatMap(({ key, messages }) =>
-          messages.map(({ message }, read) => (
-            <SuitRead key={`${key}/${message}`} path={entryPath(key)} read={read} />
-          )),
-        )}
       </EntryPlans>
     </WithFormats>
   );

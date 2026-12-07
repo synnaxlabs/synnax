@@ -16,7 +16,7 @@ import { Command } from "@/app/command";
 import { Palette } from "@/app/palette";
 import { Command as FeatureCommand } from "@/feature/command";
 import { Modals } from "@/platform/modals";
-import { createConsoleWrapper, selectTestProject } from "@/testutil";
+import { createConsoleWrapper, MONACO_TIMEOUT, selectTestProject } from "@/testutil";
 
 const READ_DOCS = "Read documentation";
 
@@ -88,22 +88,28 @@ describe("Palette", () => {
     expect(input.value).toBe("");
   });
 
-  it("should show the code of a highlighted Arc in its details pane", async () => {
-    const { client } = await renderAppPalette();
-    const name = uniqueName("palette_arc");
-    await client.arcs.create({
-      name,
-      type: "module",
-      source: { mode: "text", text: { raw: "export func f() i64 { return 1 }" } },
-    });
-    fireEvent.change(await openPalette(), { target: { value: name } });
-    // Monaco renders the code into spans once it loads.
-    await waitFor(
-      () =>
-        expect(document.querySelector(".console-code-preview pre span")).not.toBeNull(),
-      { timeout: 10_000 },
-    );
-  });
+  it(
+    "should show the code of a highlighted Arc in its details pane",
+    { timeout: MONACO_TIMEOUT },
+    async () => {
+      const { client } = await renderAppPalette();
+      const name = uniqueName("palette_arc");
+      await client.arcs.create({
+        name,
+        type: "module",
+        source: { mode: "text", text: { raw: "export func f() i64 { return 1 }" } },
+      });
+      fireEvent.change(await openPalette(), { target: { value: name } });
+      // Monaco renders the code into spans once it loads.
+      await waitFor(
+        () =>
+          expect(
+            document.querySelector(".console-code-preview pre span"),
+          ).not.toBeNull(),
+        { timeout: MONACO_TIMEOUT },
+      );
+    },
+  );
 
   it("should offer both palette shortcuts when the button is hovered", async () => {
     await renderAppPalette();

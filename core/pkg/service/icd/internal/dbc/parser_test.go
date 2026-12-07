@@ -201,6 +201,19 @@ var _ = Describe("Parse", func() {
 		Entry("with three tokens", 3),
 	)
 
+	DescribeTable("Should skip an unknown definition whose text is not a token",
+		func(unknown string) {
+			defs := MustSucceed(dbc.Parse([]byte(unknown + "\nVERSION \"1.0\"\n")))
+			Expect(defs).To(HaveLen(2))
+			Expect(defs[1]).To(HaveField("Version", "1.0"))
+		},
+		Entry(
+			"a number that is not valid",
+			`BA_REL_ "Released" BU_SG_REL_ Ecu SG_ 256 A "2024-08-09";`,
+		),
+		Entry("a comment start", `BA_REL_ "Path" BU_SG_REL_ Ecu SG_ 256 A "C:/*";`),
+	)
+
 	It("Should parse an unknown definition on the last line", func() {
 		def := parseOne[*dbc.UnknownDef]("SGTYPE_ x y")
 		Expect(def.Keyword).To(Equal(dbc.Keyword("SGTYPE_")))

@@ -10,10 +10,16 @@
 import type { bus, device } from "@synnaxlabs/client";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { deep, type record } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
 import type { z } from "zod";
 
-import type { DeviceModule, Properties } from "@/platform/bus/device";
-import { type ConfigZ, createForm, type createSchemas } from "@/platform/bus/form";
+import type { DeviceModule } from "@/platform/bus/device";
+import {
+  type ConfigZ,
+  createForm,
+  type createSchemas,
+  type FormDevice,
+} from "@/platform/bus/form";
 import type { Device } from "@/platform/device";
 import { ICD } from "@/platform/icd";
 
@@ -35,12 +41,10 @@ const useRedeployTooltip = () => {
 };
 
 export interface CreateReadParams<
-  P extends z.ZodType<Properties>,
-  Make extends z.ZodType<string>,
-  Model extends z.ZodType<string>,
+  D extends FormDevice,
   Config extends ConfigZ<ReadConfig>,
 > {
-  device: DeviceModule<P, Make, Model>;
+  device: DeviceModule<D>;
   schemas: ReadSchemas<Config>;
   /** Hides the poll of each entry, for a device that sends on its own. */
   pollUnsupported?: boolean;
@@ -50,25 +54,23 @@ export interface CreateReadParams<
  * Returns the form of a read task. A deploy gives each field that an enabled entry
  * reads a channel.
  */
-export const createRead = <
-  P extends z.ZodType<Properties>,
-  Make extends z.ZodType<string>,
-  Model extends z.ZodType<string>,
-  Config extends ConfigZ<ReadConfig>,
->({
+export const createRead = <D extends FormDevice, Config extends ConfigZ<ReadConfig>>({
   device,
   schemas,
   pollUnsupported = false,
-}: CreateReadParams<P, Make, Model, Config>) => {
-  const Content = (
-    props: Device.TaskFormContentProps<device.Device<P, Make, Model>>,
-  ) => <ICD.Entries {...props} pollUnsupported={pollUnsupported} />;
+}: CreateReadParams<D, Config>) => {
+  const Content = ({ device: dev }: Device.TaskFormContentProps<D>): ReactElement => (
+    <ICD.Entries
+      device={{ name: dev.name, read: device.channels.of(dev).read }}
+      pollUnsupported={pollUnsupported}
+    />
+  );
   return createForm({
     device,
     schemas,
     Content,
     configure: async (client, { entries }, dev) =>
-      await ICD.configureEntries(client, entries, dev, dev.properties.read),
+      await ICD.configureEntries(client, entries, dev, dev.read),
     useRedeployTooltip,
   });
 };

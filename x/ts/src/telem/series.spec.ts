@@ -381,6 +381,36 @@ describe("Series", () => {
       expect(a.dataType.toString()).toBe(DataType.JSON.toString());
     });
 
+    it("should keep the text of a JSON string value", () => {
+      const a = new Series({ data: ["foo_bar"], dataType: DataType.JSON });
+      expect(a.at(0)).toBe("foo_bar");
+    });
+
+    it("should encode UUID strings as sixteen bytes each", () => {
+      const uuids = [
+        "123e4567-e89b-40d3-8056-426614174000",
+        "8d4f2e3a-1b2c-4d5e-8f90-a1b2c3d4e5f6",
+      ];
+      const s = new Series({ data: uuids, dataType: DataType.UUID });
+      expect(s.length).toEqual(2);
+      expect(s.byteLength.valueOf()).toEqual(32);
+      expect(Array.from(s)).toEqual(uuids);
+      const single = new Series({ data: uuids[0], dataType: DataType.UUID });
+      expect(single.at(0)).toEqual(uuids[0]);
+    });
+
+    it("should throw when a UUID series gets a string that is not a UUID", () => {
+      expect(() => new Series({ data: ["apple"], dataType: DataType.UUID })).toThrow();
+    });
+
+    it("should convert timestamps to numbers when the data type is not a bigint type", () => {
+      const s = new Series({
+        data: [new TimeStamp(5n), new TimeStamp(7n)],
+        dataType: DataType.FLOAT64,
+      });
+      expect(Array.from(s)).toEqual([5, 7]);
+    });
+
     it("should convert a numeric value to a BigInt when data type is int64, timestamp, or uint64", () => {
       const a = new Series({ data: 12, dataType: DataType.INT64 });
       expect(a.dataType.toString()).toBe(DataType.INT64.toString());
@@ -1568,6 +1598,12 @@ describe("Series", () => {
         { a: 2, b: "banana" },
         { a: 3, b: "carrot" },
       ]);
+    });
+
+    it("should construct a JS array from a JSON series of non-object values", () => {
+      const values = [[1, 2], "foo_bar", 3, true];
+      const s = new Series({ data: values, dataType: DataType.JSON });
+      expect(Array.from(s)).toEqual(values);
     });
 
     it("should construct a JS array from a UUID series", () => {

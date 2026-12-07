@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { query } from "@synnaxlabs/client";
+import { NotFoundError, query } from "@synnaxlabs/client";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Panel as PPanel, Task as Base } from "@synnaxlabs/pluto";
-import { unique } from "@synnaxlabs/x";
+import { errors, unique } from "@synnaxlabs/x";
 import { cloneElement } from "react";
 
 import { CAN } from "@/feature/can";
@@ -26,7 +26,7 @@ import { OPCUA } from "@/feature/opcua";
 import { PagerDuty } from "@/feature/pagerduty";
 import { Serial } from "@/feature/serial";
 import { Sift } from "@/feature/sift";
-import { devicesOf, getIcon, ownedChannelsOf } from "@/feature/task/types";
+import { getIcon, ownedChannelsOf, slavesOf } from "@/feature/task/types";
 import { TCP } from "@/feature/tcp";
 import { UDP } from "@/feature/udp";
 import { Panel } from "@/platform/panel";
@@ -110,14 +110,17 @@ export const TAB: Panel.Tab = {
           "The task uses channels that were deleted. Create the task again.",
         );
     }
-    const devices = devicesOf(corpse.payload);
-    if (devices.length > 0) {
-      const kept = await client.devices.retrieve(query.keysRequest(devices));
-      if (kept.length < devices.length)
+    const slaves = slavesOf(corpse.payload);
+    if (slaves.length > 0)
+      try {
+        await client.ethercat.slaves.retrieve(slaves);
+      } catch (e) {
+        if (!NotFoundError.matches(e)) throw errors.fromUnknown(e);
         throw new Error(
-          "The task uses devices that were deleted. Create the task again.",
+          "The task uses slaves that were deleted. Create the task again.",
+          { cause: e },
         );
-    }
+      }
     // The status goes with the instance, not the row: a restored task has
     // nothing running, so core seeds it as never deployed.
     await client.tasks.create({ ...corpse.payload, status: undefined });

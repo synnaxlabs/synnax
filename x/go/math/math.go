@@ -18,29 +18,3 @@ const (
 	// MaxUint12 is the maximum value of a 12-bit unsigned integer.
 	MaxUint12 types.Uint12 = 2<<11 - 1
 )
-
-// IntPow efficiently returns the result of the operation x^n for two numbers. This
-// implementation uses exponentiation by squaring. IntPow panics if x is zero and n is
-// negative. See
-// https://en.wikipedia.org/wiki/Exponentiation_by_squaring#With_constant_auxiliary_memory
-func IntPow[T types.Numeric](x T, n int) T {
-	if n < 0 {
-		if x == 0 {
-			panic("[math.IntPow]: Cannot raise zero to a negative power")
-		}
-		x = 1 / x
-		n *= -1
-	} else if n == 0 {
-		return 1
-	}
-	y := T(1)
-	for n > 1 {
-		if n%2 == 1 {
-			y *= x
-			n--
-		}
-		x *= x
-		n /= 2
-	}
-	return x * y
-}

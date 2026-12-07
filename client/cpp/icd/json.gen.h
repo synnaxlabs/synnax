@@ -20,13 +20,15 @@
 #include "client/cpp/channel/json.gen.h"
 #include "client/cpp/enumeration/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/resource/id.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/payload/json.gen.h"
 #include "x/cpp/payload/number.h"
 #include "x/cpp/telem/data_type.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 namespace synnax::icd {
@@ -154,6 +156,9 @@ inline ICD ICD::parse(x::json::Parser parser) {
         .framing = parser.has("framing")
                      ? std::optional<Framing>(parse_framing(parser.child("framing")))
                      : std::nullopt,
+        .uses = parser.field<std::optional<std::vector<::synnax::resource::ID>>>(
+            "uses"
+        ),
     };
     if (!parser.field_has_err("name") && result.name.empty())
         parser.field_err("name", "This field is required");
@@ -167,6 +172,7 @@ inline x::json::json ICD::to_json() const {
     j["messages"] = x::json::to_array(this->messages);
     if (this->framing.has_value())
         j["framing"] = ::synnax::icd::to_json(*this->framing);
+    if (this->uses.has_value()) j["uses"] = x::json::to_array(*this->uses);
     return j;
 }
 
@@ -413,6 +419,7 @@ inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
         .order = parser.field<std::optional<Order>>("order"),
         .after = parser.field<std::optional<Cursor>>("after"),
         .limit = parser.field<std::optional<std::uint32_t>>("limit"),
+        .include_uses = parser.field<bool>("include_uses", false),
     };
 }
 
@@ -423,6 +430,7 @@ inline x::json::json RetrieveRequest::to_json() const {
     if (this->order.has_value()) j["order"] = this->order->to_json();
     if (this->after.has_value()) j["after"] = this->after->to_json();
     if (this->limit.has_value()) j["limit"] = *this->limit;
+    j["include_uses"] = this->include_uses;
     return j;
 }
 

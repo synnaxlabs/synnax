@@ -25,6 +25,7 @@ export {
   PASTE_COMMAND,
   Provider,
   type ProviderProps,
+  reachesCommandsInField,
   REDO_COMMAND,
   SEQUENCE_TIMEOUT,
   SUBMIT_COMMAND,

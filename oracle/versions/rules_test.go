@@ -255,12 +255,13 @@ Scale union on type {
 `)
 		Expect(diag.Ok()).To(BeTrue(), diag.String())
 		port := field(table.MustGet("channel.Channel"), "port")
-		Expect(validation.Parse(port.Domains["validate"]).Min).ToNot(BeNil())
+		Expect(*validation.Parse(port.Domains["validate"]).Min).
+			To(Equal(validation.Number{Int: 1, IsInt: true}))
 		scale, ok := table.MustGet("channel.Scale").Form.(resolution.UnionForm)
 		Expect(ok).To(BeTrue())
 		payload := MustBeOk(scale.Variants[0].Type.Resolve(table))
-		Expect(validation.Parse(field(payload, "slope").Domains["validate"]).Min).
-			ToNot(BeNil())
+		Expect(*validation.Parse(field(payload, "slope").Domains["validate"]).Min).
+			To(Equal(validation.Number{Int: 1, IsInt: true}))
 	})
 
 	It("Should apply a variant field rule that a union patch carries", func() {
@@ -287,8 +288,8 @@ Scale union on type extends v1.Scale {
 		scale, ok := table.MustGet("channel.Scale").Form.(resolution.UnionForm)
 		Expect(ok).To(BeTrue())
 		payload := MustBeOk(scale.Variants[0].Type.Resolve(table))
-		Expect(validation.Parse(field(payload, "slope").Domains["validate"]).Min).
-			ToNot(BeNil())
+		Expect(*validation.Parse(field(payload, "slope").Domains["validate"]).Min).
+			To(Equal(validation.Number{Int: 1, IsInt: true}))
 	})
 
 	It("Should reject a live rule on an inline variant field", func() {

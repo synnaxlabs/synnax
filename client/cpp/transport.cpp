@@ -54,6 +54,7 @@
 #include "core/pkg/transport/grpc/status/status.pb.h"
 #include "core/pkg/transport/grpc/task/task.grpc.pb.h"
 #include "core/pkg/transport/grpc/task/task.pb.h"
+#include "core/pkg/transport/grpc/tcp/server/server.grpc.pb.h"
 
 namespace synnax::details {
 Transport::Transport(
@@ -266,6 +267,14 @@ Transport::Transport(
         ::api::modbus_server::pb::RetrieveRequest,
         ::api::modbus_server::pb::RetrieveResponse,
         grpc::modbus_server::ModbusServerRetrieveService>>(pool, base_target);
+    this->tcp_server_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::tcp_server::CreateRequest,
+        grpc::tcp_server::CreateResponse,
+        grpc::tcp_server::TCPServerCreateService>>(pool, base_target);
+    this->tcp_server_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::tcp_server::pb::RetrieveRequest,
+        ::api::tcp_server::pb::RetrieveResponse,
+        grpc::tcp_server::TCPServerRetrieveService>>(pool, base_target);
     this->control_retrieve = std::make_shared<freighter::grpc::UnaryClient<
         grpc::control::RetrieveRequest,
         grpc::control::RetrieveResponse,
@@ -398,6 +407,8 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     opcua_server_dispatch->use(mw);
     modbus_server_create->use(mw);
     modbus_server_retrieve->use(mw);
+    tcp_server_create->use(mw);
+    tcp_server_retrieve->use(mw);
     control_retrieve->use(mw);
     status_retrieve->use(mw);
     status_set->use(mw);

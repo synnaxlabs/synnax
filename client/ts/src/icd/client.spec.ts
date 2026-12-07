@@ -7,13 +7,20 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
 import { icd } from "@/icd";
 import { NotCachedError, NotFoundError, PathError, ValidationError } from "@/index";
-import { createTestClient } from "@/testutil";
+import { task } from "@/task";
+import {
+  countRequests,
+  createTestClient,
+  expectLive,
+  RECONCILE_RETRY,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -568,6 +575,112 @@ describe("icd", () => {
       const res = await client.icds.retrieve({ searchTerm: name });
       expect(res.map((i) => i.key)).toContain(ic.key);
     });
+  });
+
+  describe("uses", () => {
+    const createJSON = async (c = client): Promise<icd.ICD> =>
+      await c.icds.create({
+        name: "Plant",
+        messages: [{ name: "Setpoint", payload: { format: "json", fields: [] } }],
+      });
+
+    it("should retrieve empty uses for an ICD that no task uses", async () => {
+      const ic = await createJSON();
+      expect(
+        (await client.icds.retrieve({ key: ic.key, includeUses: true })).uses,
+      ).toEqual([]);
+      expect((await client.icds.retrieve(ic.key)).uses).toBeUndefined();
+    });
+
+    it("should update the uses of an ICD as a task uses it", async () => {
+      const c = createTestClient();
+      await waitForStreamLive(c.connection);
+      const ic = await createJSON(c);
+      const q = { key: ic.key, includeUses: true };
+      const off = c.icds.watch(q).onChange(() => {});
+      try {
+        expect((await c.icds.retrieve(q)).uses).toEqual([]);
+        const rack = await c.racks.create({ name: "uses" });
+        const t = await rack.createTask({
+          name: "Setpoints",
+          type: "kafka_write",
+          config: {
+            targets: [
+              {
+                key: "plant",
+                topic: "plant",
+                icd: ic.key,
+                message: { message: ic.messages[0].key },
+              },
+            ],
+          },
+        });
+        await expect
+          .poll(() => expectLive(c.icds.watch(q).getCached()).uses)
+          .toEqual([task.resourceID(t.key)]);
+        await c.tasks.delete(t.key);
+        await expect
+          .poll(() => expectLive(c.icds.watch(q).getCached()).uses)
+          .toEqual([]);
+      } finally {
+        off();
+      }
+    });
+
+    it("should list an ICD in a query for uses before its batch commits", async () => {
+      const list = client.icds.watch({ includeUses: true });
+      const off = list.onChange(() => {});
+      try {
+        await list.retrieve();
+        const create = client.icds.createRequest({ name: id.create(), messages: [] });
+        const [{ key }] = create.payload.icds;
+        await client.batch.send([create], {
+          onOptimistic: async () =>
+            await expect
+              .poll(() => list.getCached()?.records.find((i) => i.key === key)?.uses)
+              .toEqual([]),
+        });
+      } finally {
+        off();
+      }
+    });
+
+    it(
+      "should fetch a list that reads uses again only for a foreign ICD it matches",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const [key, otherKey] = [uuid.create(), uuid.create()];
+        const c = createTestClient();
+        await waitForStreamLive(c.connection);
+        const list = c.icds.watch({ where: { key: { in: [key] } }, includeUses: true });
+        // Lists the foreign ICD that the list with uses does not match.
+        const others = c.icds.watch({ where: { key: { in: [otherKey] } } });
+        const offs = [list.onChange(() => {}), others.onChange(() => {})];
+        try {
+          await list.retrieve();
+          await others.retrieve();
+          const count = await countRequests(c);
+          await client.icds.create({ key: otherKey, name: id.create(), messages: [] });
+          await expect
+            .poll(() => others.getCached()?.records.map((i) => i.key))
+            .toEqual([otherKey]);
+          // Past the debounce of a refetch that the ICD could start.
+          await sleep.sleep(TimeSpan.milliseconds(250));
+          const listFetches = count
+            .to("/icd/retrieve")
+            .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
+          expect(listFetches).toHaveLength(0);
+          await client.icds.create({ key, name: id.create(), messages: [] });
+          await expect
+            .poll(() =>
+              list.getCached()?.records.map((i) => ({ key: i.key, uses: i.uses })),
+            )
+            .toEqual([{ key, uses: [] }]);
+        } finally {
+          offs.forEach((off) => off());
+        }
+      },
+    );
   });
 
   describe("rename", () => {

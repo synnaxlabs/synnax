@@ -30,7 +30,8 @@
 #include "x/cpp/payload/number.h"
 #include "x/cpp/payload/types.gen.h"
 #include "x/cpp/telem/data_type.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/icd/pb/icd.pb.h"
@@ -982,6 +983,8 @@ struct RetrieveOptions {
     std::optional<Cursor> after;
     /// @brief limit is the most icds to return.
     std::optional<std::uint32_t> limit;
+    /// @brief include_uses includes the uses of each record.
+    bool include_uses = false;
 };
 
 /// @brief RetrieveRequest is a request to retrieve icds.
@@ -996,6 +999,8 @@ struct RetrieveRequest {
     std::optional<Cursor> after;
     /// @brief limit is the most icds to return.
     std::optional<std::uint32_t> limit;
+    /// @brief include_uses includes the uses of each record.
+    bool include_uses = false;
 
     /// @brief returns a request for the records that where selects.
     static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
@@ -1005,6 +1010,7 @@ struct RetrieveRequest {
             .order = options.order,
             .after = options.after,
             .limit = options.limit,
+            .include_uses = options.include_uses,
         };
     }
 
@@ -1455,6 +1461,9 @@ struct ICD {
     /// @brief framing is how a byte stream splits into the ICD's messages, or absent
     /// when each message arrives whole.
     std::optional<Framing> framing;
+    /// @brief uses are the tasks that use the ICD and that the caller can read, filled
+    /// only when a retrieve request asks for them.
+    std::optional<std::vector<::synnax::resource::ID>> uses;
 
     static ICD parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

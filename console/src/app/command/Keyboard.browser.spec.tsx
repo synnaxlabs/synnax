@@ -330,4 +330,19 @@ describe("Command.Keyboard", () => {
       screen.queryByRole("button", { name: "Change the keys of Undo" }),
     ).toBeNull();
   });
+
+  it("should center the message when no command matches", async () => {
+    await renderKeyboard();
+    fireEvent.change(screen.getByPlaceholderText("Search shortcuts"), {
+      target: { value: "nosuchcommand" },
+    });
+    const list = document.querySelector(".console-keyboard__list");
+    if (list == null) throw new Error("no list");
+    const text = document.createRange();
+    text.selectNodeContents(screen.getByText("No shortcuts match"));
+    const message = text.getBoundingClientRect();
+    const box = list.getBoundingClientRect();
+    const x = message.left + message.width / 2 - (box.left + box.width / 2);
+    expect(Math.abs(x)).toBeLessThanOrEqual(1);
+  });
 });

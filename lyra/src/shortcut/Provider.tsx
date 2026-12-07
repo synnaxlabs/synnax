@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { runtime, TimeSpan } from "@synnaxlabs/x";
+import { type destructor, runtime, TimeSpan } from "@synnaxlabs/x";
 import {
   type PropsWithChildren,
   type ReactElement,
@@ -76,11 +76,21 @@ const reachesCommands = (chord: Chord): boolean =>
   (chord.mod && !fieldKeeps(chord)) ||
   (chord.alt && typesNothing(chord));
 
+/**
+ * @returns whether each chord of the binding reaches the commands while a text field
+ * has the focus. The field keeps the other chords, such as a letter, Mod+C, or Control
+ * with a letter on macOS. Pass a binding as {@link ContextValue.bindings} returns it,
+ * since off macOS the provider reads Control as Mod.
+ */
+export const reachesCommandsInField = (binding: Binding): boolean =>
+  binding.every(reachesCommands);
+
 interface Handler {
   command: string;
   node: Node;
   order: number;
   run: RefObject<() => void>;
+  onKey: RefObject<() => void>;
 }
 
 const overlayOf = (node: Node | null): Node | null => {
@@ -128,6 +138,13 @@ export interface ContextValue {
    * the command now, or undefined when no named area holds it or no key runs it.
    */
   areaOf: (command: string) => string | undefined;
+  /**
+   * Calls handler when an area starts or stops providing a command, which can change
+   * what `available` and `commandOf` return. A change of focus or of an area's
+   * condition calls nothing.
+   * @returns a function that stops the calls.
+   */
+  onChange: (handler: () => void) => destructor.Destructor;
   /** The platform that decides what Mod means. */
   os: runtime.OS | undefined;
 }
@@ -139,6 +156,7 @@ const INERT: ContextValue = {
   bindings: () => [],
   commandOf: () => undefined,
   areaOf: () => undefined,
+  onChange: () => () => {},
   os: undefined,
 };
 
@@ -242,9 +260,10 @@ const NO_CHORDS: string[] = [];
 /**
  * Listens for keydown on the document and runs the command a press is bound to. A key
  * that runs a command or starts a sequence goes no further, so a listener on the
- * window does not see it. In a text field, only Escape and Mod chords reach commands,
- * and the field keeps its own Mod chords: copy, paste, undo, redo, select all, and the
- * caret and delete keys. Mount one near the root.
+ * window does not see it. In a text field, only Escape, Mod chords, and Alt with a key
+ * that types nothing, such as Alt+Enter, reach commands. The field keeps its own Mod
+ * chords: select all, copy, cut, paste, undo, redo, and the caret and delete keys.
+ * Mount one near the root.
  */
 export const Provider = ({
   bindings = {},
@@ -257,6 +276,7 @@ export const Provider = ({
     preventDefaultOn.map((text) => format(parseFor(text, isMac(os)))),
   );
   const handlers = useRef(new Map<string, Handler[]>());
+  const listeners = useRef(new Set<() => void>());
   const order = useRef(0);
   const [pending, setPending, pendingRef] = useCombinedStateAndRef<Binding>([]);
   const timeout = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -273,15 +293,17 @@ export const Provider = ({
       name: { current: undefined },
     },
     next: () => ++order.current,
-    provide: (command, node, run) => {
-      const handler: Handler = { command, node, order: order.current++, run };
+    provide: (command, node, run, onKey) => {
+      const handler: Handler = { command, node, order: order.current++, run, onKey };
       handlers.current.set(command, [
         ...(handlers.current.get(command) ?? []),
         handler,
       ]);
+      listeners.current.forEach((l) => l());
       return () => {
         const rest = (handlers.current.get(command) ?? []).filter((h) => h !== handler);
         handlers.current.set(command, rest);
+        listeners.current.forEach((l) => l());
       };
     },
   }));
@@ -297,7 +319,7 @@ export const Provider = ({
 
   const runBinding = (binding: Binding): boolean => {
     const h = winner(parsed.byBinding.get(format(binding)) ?? [], true);
-    h?.run.current();
+    h?.onKey.current();
     return h != null;
   };
 
@@ -395,6 +417,12 @@ export const Provider = ({
       for (let n = winner([command], true)?.node ?? null; n != null; n = n.parent)
         if (n.name.current != null) return n.name.current;
       return undefined;
+    },
+    onChange: (handler) => {
+      listeners.current.add(handler);
+      return () => {
+        listeners.current.delete(handler);
+      };
     },
     os,
   };

@@ -91,6 +91,14 @@ class TestTimes:
         }
         assert times(report) == {"BM_A": 1.0}
 
+    def test_should_take_the_median_of_the_repetitions(self) -> None:
+        report = {
+            "benchmarks": [
+                {"name": "BM_A", "real_time": t, "time_unit": "ns"} for t in (5, 1, 2)
+            ]
+        }
+        assert times(report) == {"BM_A": 2.0}
+
     def test_should_raise_on_a_case_error(self) -> None:
         report = {
             "benchmarks": [
@@ -117,7 +125,7 @@ class TestRun:
         script = f"""for arg; do case $arg in
             --benchmark_out=*) printf '%s' '{report}' > "${{arg#*=}}";;
         esac; done"""
-        assert run(make_binary(tmp_path, "a_bench", script), "0.1s") == {"BM_A": 4}
+        assert run(make_binary(tmp_path, "a_bench", script), "0.1s", 3) == {"BM_A": 4}
 
     def test_should_run_a_new_copy_each_time(self, tmp_path: Path) -> None:
         log = tmp_path / "runs.txt"
@@ -127,16 +135,28 @@ class TestRun:
             --benchmark_out=*) printf '%s' '{report}' > "${{arg#*=}}";;
         esac; done"""
         binary = make_binary(tmp_path / "build", "a_bench", script)
-        run(binary, "0.1s")
-        run(binary, "0.1s")
+        run(binary, "0.1s", 3)
+        run(binary, "0.1s", 3)
         first, second = (Path(p) for p in log.read_text().splitlines())
         assert first != second
         assert binary not in (first, second)
         assert first.name == second.name == "a_bench"
 
+    def test_should_repeat_the_cases_in_a_random_order(self, tmp_path: Path) -> None:
+        log = tmp_path / "args.txt"
+        report = json.dumps({"benchmarks": []})
+        script = f"""echo "$@" >> {log}
+        for arg; do case $arg in
+            --benchmark_out=*) printf '%s' '{report}' > "${{arg#*=}}";;
+        esac; done"""
+        run(make_binary(tmp_path / "build", "a_bench", script), "0.1s", 4)
+        args = log.read_text().split()
+        assert "--benchmark_repetitions=4" in args
+        assert "--benchmark_enable_random_interleaving=true" in args
+
     def test_should_raise_when_the_binary_fails(self, tmp_path: Path) -> None:
         with pytest.raises(subprocess.CalledProcessError):
-            run(make_binary(tmp_path, "a_bench", "exit 3"), "0.1s")
+            run(make_binary(tmp_path, "a_bench", "exit 3"), "0.1s", 3)
 
 
 class TestMeasure:
@@ -151,12 +171,12 @@ class TestMeasure:
         make_binary(head, "new_bench")
         order: list[str] = []
 
-        def fake_run(binary: Path, min_time: str) -> dict[str, float]:
+        def fake_run(binary: Path, min_time: str, repetitions: int) -> dict[str, float]:
             order.append(f"{binary.parent.name}/{binary.name}")
             return {"BM_A": 1.0 if binary.parent == base else 2.0}
 
         monkeypatch.setattr(compare_cpp_bench, "run", fake_run)
-        cases, failures = measure(base, head, ["new_bench", "x_bench"], 2, "0.1s")
+        cases, failures = measure(base, head, ["new_bench", "x_bench"], 2, "0.1s", 3)
         assert failures == {}
         assert order == [
             "head/new_bench",
@@ -180,12 +200,12 @@ class TestMeasure:
         make_binary(head, "x_bench")
         order: list[str] = []
 
-        def fake_run(binary: Path, min_time: str) -> dict[str, float]:
+        def fake_run(binary: Path, min_time: str, repetitions: int) -> dict[str, float]:
             order.append(binary.parent.name)
             return {"BM_A": 1.0}
 
         monkeypatch.setattr(compare_cpp_bench, "run", fake_run)
-        cases, _ = measure(base, head, ["x_bench"], 4, "0.1s", 1)
+        cases, _ = measure(base, head, ["x_bench"], 4, "0.1s", 3, 1)
         assert order == ["head", "base", "base", "head", "head", "base"]
         assert cases[("x_bench", "BM_A")] == Case([1.0] * 3, [1.0] * 3)
         out = capsys.readouterr().out
@@ -200,14 +220,14 @@ class TestMeasure:
         make_binary(head, "x_bench")
         order: list[str] = []
 
-        def fake_run(binary: Path, min_time: str) -> dict[str, float]:
+        def fake_run(binary: Path, min_time: str, repetitions: int) -> dict[str, float]:
             order.append(binary.parent.name)
             if binary.parent == base:
                 raise ValueError("BM_A: no device")
             return {"BM_A": 2.0}
 
         monkeypatch.setattr(compare_cpp_bench, "run", fake_run)
-        cases, failures = measure(base, head, ["x_bench"], 3, "0.1s")
+        cases, failures = measure(base, head, ["x_bench"], 3, "0.1s", 3)
         assert order == ["base", "head", "head", "head"]
         assert failures == {("base", "x_bench"): "BM_A: no device"}
         assert cases[("x_bench", "BM_A")] == Case([], [2.0, 2.0, 2.0])
@@ -260,6 +280,7 @@ class TestConfirm:
             names: list[str],
             rounds: int,
             min_time: str,
+            repetitions: int,
             first: int = 0,
         ) -> tuple[dict[tuple[str, str], Case], dict[tuple[str, str], str]]:
             calls.append(names)
@@ -279,7 +300,7 @@ class TestConfirm:
             ("a_bench", "BM_B"): Case([100, 100], [100, 100]),
             ("b_bench", "BM_C"): Case([100, 100], [100, 100]),
         }
-        confirm(Path("base"), Path("head"), cases, {}, 2, "0.1s", 10)
+        confirm(Path("base"), Path("head"), cases, {}, 2, "0.1s", 3, 10)
         assert calls == [["a_bench"]]
 
     def test_should_not_run_when_nothing_regressed(
@@ -287,7 +308,7 @@ class TestConfirm:
     ) -> None:
         calls = self.fake_measure(monkeypatch, {})
         cases = {("a_bench", "BM_A"): Case([100, 100], [100, 100])}
-        confirm(Path("base"), Path("head"), cases, {}, 2, "0.1s", 10)
+        confirm(Path("base"), Path("head"), cases, {}, 2, "0.1s", 3, 10)
         assert calls == []
 
     def test_should_pass_a_case_the_new_rounds_overlap(
@@ -295,7 +316,7 @@ class TestConfirm:
     ) -> None:
         self.fake_measure(monkeypatch, {("a_bench", "BM_A"): Case([210], [100])})
         cases = {("a_bench", "BM_A"): Case([100, 100], [200, 200])}
-        confirm(Path("base"), Path("head"), cases, {}, 1, "0.1s", 10)
+        confirm(Path("base"), Path("head"), cases, {}, 1, "0.1s", 3, 10)
         assert cases[("a_bench", "BM_A")] == Case([100, 100, 210], [200, 200, 100])
         assert regressions(cases, {}, 10) == []
 
@@ -304,7 +325,7 @@ class TestConfirm:
     ) -> None:
         self.fake_measure(monkeypatch, {("a_bench", "BM_A"): Case([100], [200])})
         cases = {("a_bench", "BM_A"): Case([100, 100], [200, 200])}
-        confirm(Path("base"), Path("head"), cases, {}, 1, "0.1s", 10)
+        confirm(Path("base"), Path("head"), cases, {}, 1, "0.1s", 3, 10)
         assert regressions(cases, {}, 10) == [("a_bench", "BM_A")]
 
     def test_should_keep_the_first_verdict_when_base_fails(
@@ -314,7 +335,7 @@ class TestConfirm:
         self.failures[("base", "a_bench")] = "boom"
         cases = {("a_bench", "BM_A"): Case([100, 100], [200, 200])}
         failures: dict[tuple[str, str], str] = {}
-        confirm(Path("base"), Path("head"), cases, failures, 1, "0.1s", 10)
+        confirm(Path("base"), Path("head"), cases, failures, 1, "0.1s", 3, 10)
         assert failures == {}
         assert cases[("a_bench", "BM_A")] == Case([100, 100], [200, 200])
         assert regressions(cases, failures, 10) == [("a_bench", "BM_A")]
@@ -329,7 +350,7 @@ class TestConfirm:
         self.failures[("head", "a_bench")] = "boom"
         cases = {("a_bench", "BM_A"): Case([100, 100], [200, 200])}
         failures: dict[tuple[str, str], str] = {}
-        confirm(Path("base"), Path("head"), cases, failures, 1, "0.1s", 10)
+        confirm(Path("base"), Path("head"), cases, failures, 1, "0.1s", 3, 10)
         assert failures == {("head", "a_bench"): "boom"}
 
 

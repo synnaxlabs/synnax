@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/errors"
@@ -202,7 +203,7 @@ var _ = Describe("Read", func() {
 			ctx, db, reads, nil, map[icd.Key]icd.ICD{plant.Key: plant}, nil,
 		))
 		for _, rd := range reads {
-			if err := c.Read(rd); err != nil {
+			if err := c.Read(rd, nil); err != nil {
 				return read.Checker{}, err
 			}
 		}
@@ -223,7 +224,7 @@ var _ = Describe("Read", func() {
 		) {
 			Expect(resolver.Check(ctx, db, []read.Read{
 				readAt(0, plant.Key, readOf(status, bind(temp, valueKey))),
-			}, icds, nil)).To(Succeed())
+			}, icds, nil, nil)).To(Succeed())
 		})
 
 		It("Should let reads that are not framed read one message twice", func(
@@ -232,7 +233,7 @@ var _ = Describe("Read", func() {
 			Expect(resolver.Check(ctx, db, []read.Read{
 				readAt(0, plant.Key, readOf(status, bind(temp, valueKey))),
 				readAt(1, plant.Key, readOf(status, bind(temp, pressureKey))),
-			}, icds, nil)).To(Succeed())
+			}, icds, nil, nil)).To(Succeed())
 		})
 
 		It("Should return the error of the first read that it refuses", func(
@@ -242,10 +243,88 @@ var _ = Describe("Read", func() {
 				readAt(0, plant.Key, readOf(status, bind(temp, valueKey))),
 				readAt(1, plant.Key, readOf(status, bind(state, valueKey))),
 				readAt(2, plant.Key, icd.ReadMessage{Message: uuid.New()}),
-			}, icds, nil)).To(MatchError(
+			}, icds, nil, nil)).To(MatchError(
 				"reads.1.messages.0.bindings.0.channel: field state of kind string " +
 					"cannot read into channel value of data type float64",
 			))
+		})
+
+		Describe("A read of a message that the ICD lacks", func() {
+			var gone read.Read
+			BeforeEach(func() {
+				gone = framed(
+					readAt(0, plant.Key, icd.ReadMessage{Message: uuid.New()}),
+				)
+			})
+
+			It("Should go on past the read when keep goes on past it, and leave the "+
+				"message out of the checks of the stream", func(ctx SpecContext) {
+				Expect(resolver.Check(ctx, db, []read.Read{
+					gone,
+					framed(readAt(1, plant.Key, readOf(status, bind(temp, valueKey)))),
+				}, icds, nil, testutil.KeepAt("reads.0."))).To(Succeed())
+			})
+
+			It("Should return the problem of the read when keep does not go on past it",
+				func(ctx SpecContext) {
+					Expect(resolver.Check(
+						ctx,
+						db,
+						[]read.Read{gone},
+						icds,
+						nil,
+						testutil.KeepAt("reads.1."),
+					)).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(
+							ContainSubstring(
+								"reads.0.messages.0.message: the ICD Plant "+
+									"does not have the message",
+							),
+						),
+					))
+				},
+			)
+		})
+
+		Describe("Framed reads that share one stream", func() {
+			// cobs is plant under another key, framed with COBS.
+			cobs := plant
+			cobs.Key = uuid.New()
+			cobs.Name = "Cobs"
+			cobs.Framing = &icd.Framing{Variant: icd.CobsFraming{}}
+			both := map[icd.Key]icd.ICD{plant.Key: plant, cobs.Key: cobs}
+			first := framed(readAt(0, plant.Key, readOf(status, bind(temp, valueKey))))
+
+			DescribeTable("Should refuse a problem of the stream unless keep goes on "+
+				"past it",
+				func(ctx SpecContext, key icd.Key, expected string) {
+					second := framed(
+						readAt(1, key, readOf(status, bind(temp, pressureKey))),
+					)
+					reads := []read.Read{first, second}
+					Expect(
+						resolver.Check(ctx, db, reads, both, nil, nil),
+					).To(SatisfyAll(
+						MatchError(validate.ErrValidation),
+						MatchError(expected),
+					))
+					Expect(
+						resolver.Check(
+							ctx,
+							db,
+							reads,
+							both,
+							nil,
+							testutil.KeepAt("reads.1."),
+						),
+					).To(Succeed())
+				},
+				Entry("an ICD that frames it differently", cobs.Key,
+					"reads.1.icd: ICDs Plant and Cobs frame the stream differently"),
+				Entry("a message that another read reads", plant.Key,
+					"reads.1.messages.0.message: message Status is read twice"),
+			)
 		})
 
 		It("Should reject two reads that write one index channel", func(
@@ -254,7 +333,7 @@ var _ = Describe("Read", func() {
 			Expect(resolver.Check(ctx, db, []read.Read{
 				readAt(0, plant.Key, readOf(status, bind(temp, valueKey))),
 				readAt(1, plant.Key, readOf(status, bind(temp, levelKey))),
-			}, icds, nil)).To(MatchError(
+			}, icds, nil, nil)).To(MatchError(
 				"reads.1.messages.0: channel 1 is also written by reads.0.messages.0",
 			))
 		})
@@ -288,7 +367,7 @@ var _ = Describe("Read", func() {
 				c := MustSucceed(
 					resolver.NewChecker(ctx, db, []read.Read{rd}, nil, icds, nil),
 				)
-				Expect(c.Read(rd)).To(Succeed())
+				Expect(c.Read(rd, nil)).To(Succeed())
 			})
 
 			It("Should accept a message with no index field on one index channel", func(
@@ -405,7 +484,7 @@ var _ = Describe("Read", func() {
 						map[icd.Key]icd.ICD{panel.Key: panel},
 						nil,
 					))
-					return c.Read(rd)
+					return c.Read(rd, nil)
 				}
 
 				It("Should accept two fields on one index channel that the same "+
@@ -960,7 +1039,7 @@ var _ = Describe("Read", func() {
 					map[icd.Key]icd.ICD{ic.Key: ic},
 					enumerations,
 				))
-				Expect(c.Read(rd)).To(Succeed())
+				Expect(c.Read(rd, nil)).To(Succeed())
 				_, err := c.Bind(rd)
 				return err
 			}

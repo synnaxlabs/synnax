@@ -27,7 +27,7 @@ import { Version } from "@/platform/version";
 
 const NOTIFICATIONS: Notifications.Notification[] = [
   ...EtherCAT.Device.NOTIFICATIONS,
-  ...(FLAGS.typedEtherCATDevices ? EtherCAT.Slave.NOTIFICATIONS : []),
+  ...EtherCAT.Slave.NOTIFICATIONS,
   ...Device.NOTIFICATIONS,
   ...NI.Device.NOTIFICATIONS,
   ...(FLAGS.typedLabJackDevices ? LabJack.Device.NOTIFICATIONS : []),
@@ -42,9 +42,7 @@ const HARDWARE_RULE: Notifications.Rule = {
 
 const RULES: Notifications.Rules = {
   ethercat_master: HARDWARE_RULE,
-  ethercat_slave: FLAGS.typedEtherCATDevices
-    ? EtherCAT.Slave.NOTIFICATION_RULE
-    : HARDWARE_RULE,
+  ethercat_slave: EtherCAT.Slave.NOTIFICATION_RULE,
   http_server: HARDWARE_RULE,
   kafka_cluster: HARDWARE_RULE,
   labjack_device: FLAGS.typedLabJackDevices
@@ -54,6 +52,7 @@ const RULES: Notifications.Rules = {
   mqtt_broker: HARDWARE_RULE,
   ni_chassis: HARDWARE_RULE,
   opcua_server: HARDWARE_RULE,
+  serial_port: HARDWARE_RULE,
   sift_environment: HARDWARE_RULE,
   arc: Arc.NOTIFICATION_RULE,
   channel: Channel.NOTIFICATION_RULE,

@@ -12,6 +12,7 @@ package bus_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"strconv"
 	"uuid"
 
@@ -29,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/tcp"
 	tcpversions "github.com/synnaxlabs/synnax/pkg/service/tcp/versions"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -269,6 +271,15 @@ var _ = Describe("Service", func() {
 		return icd.NewRemoveAction(icd.RemovePayload{Path: path, Key: key})
 	}
 
+	// setList returns the cursors of a save that sets the list at path of a config to
+	// value.
+	setList := func(path string, value ...any) []patch.Cursor {
+		GinkgoHelper()
+		return []patch.Cursor{MustSucceed(patch.Begin(patch.Set{
+			Path: []string{"config", path}, Value: value,
+		})).Next()}
+	}
+
 	It("Should store the configs of the read and write tasks of its make", func() {
 		Expect(svc.Read.Type()).To(Equal("test_read"))
 		Expect(svc.Write.Type()).To(Equal("test_write"))
@@ -350,6 +361,67 @@ var _ = Describe("Service", func() {
 			}, "The ICD Pump does not have the message. Change the config, then "+
 				"deploy the task."),
 		)
+
+		Describe("A save after an ICD edit removes the message of an entry", func() {
+			var (
+				key    task.Key
+				stored map[string]any
+			)
+			BeforeEach(func(ctx SpecContext) {
+				stored = entry(nil)
+				stored["key"] = "pump"
+				key = MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+					"entries": []any{stored},
+				}))
+				Expect(apply(ctx, remove(reading.Key.String(), "messages"))).
+					To(Succeed())
+			})
+
+			It("Should accept the entry that the edit broke", func(ctx SpecContext) {
+				stored["poll"] = map[string]any{"query": "AQ==", "rate": 5}
+				MustSucceed2(
+					svc.Read.Edit(ctx, db, key, "", setList("entries", stored)),
+				)
+			})
+
+			It("Should refuse a new entry with the same break", func(ctx SpecContext) {
+				added := entry(nil)
+				added["key"] = "tank"
+				Expect(svc.Read.Edit(
+					ctx, db, key, "", setList("entries", stored, added),
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(
+						ContainSubstring("entries.1.messages.0.message: the ICD Pump "+
+							"does not have the message"),
+					),
+				))
+			})
+
+			It("Should refuse a new entry that writes the channel of the entry that "+
+				"the edit broke", func(ctx SpecContext) {
+				added := map[string]any{
+					"key": "tank",
+					"icd": ic.Key,
+					"messages": []any{map[string]any{
+						"message": command.Key,
+						"bindings": []any{map[string]any{
+							"field": valveField.Base().Key, "channel": level,
+						}},
+					}},
+				}
+				Expect(svc.Read.Edit(
+					ctx, db, key, "", setList("entries", stored, added),
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(fmt.Sprintf(
+						"entries.1.messages.0.bindings.0.channel: channel %d is also "+
+							"written by entries.0.messages.0.bindings.0.channel",
+						level,
+					)),
+				))
+			})
+		})
 
 		It("Should decode an entry that a save refuses", func(ctx SpecContext) {
 			e := entry(nil)
@@ -616,6 +688,79 @@ var _ = Describe("Service", func() {
 				"channel. Change the config, then deploy the task."))
 		})
 
+		Describe("A save after an ICD edit removes the only field on a channel",
+			func() {
+				var key task.Key
+				BeforeEach(func(ctx SpecContext) {
+					stored := target(nil)
+					stored["key"] = "pump"
+					key = MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+						"targets": []any{stored},
+					}))
+					Expect(apply(ctx, remove(
+						valveField.Base().Key.String(),
+						"messages", command.Key.String(), "payload", "fields",
+					))).To(Succeed())
+				})
+
+				// unit returns the target that the edit left, with the unit field bound
+				// to binding.
+				unit := func(binding map[string]any) map[string]any {
+					b := map[string]any{"field": unitField.Base().Key}
+					maps.Copy(b, binding)
+					return map[string]any{
+						"key": "pump",
+						"icd": ic.Key,
+						"message": map[string]any{
+							"message":  command.Key,
+							"bindings": []any{b},
+						},
+					}
+				}
+				fixed := map[string]any{
+					"type":  "value",
+					"value": map[string]any{"type": "unsigned", "value": 3},
+				}
+
+				It("Should accept a save that keeps the break", func(ctx SpecContext) {
+					t := target(nil)
+					t["key"] = "pump"
+					t["period"] = 100 * telem.Millisecond
+					MustSucceed2(
+						svc.Write.Edit(ctx, db, key, "", setList("targets", t)),
+					)
+				})
+
+				It("Should accept a save that gives another field a fixed value",
+					func(ctx SpecContext) {
+						MustSucceed2(svc.Write.Edit(
+							ctx, db, key, "", setList("targets", unit(fixed)),
+						))
+					},
+				)
+
+				It("Should refuse the break again once a save binds a channel",
+					func(ctx SpecContext) {
+						rec, _ := MustSucceed2(svc.Write.Edit(
+							ctx, db, key, "", setList("targets", unit(map[string]any{
+								"type": "channel", "channel": valve,
+							})),
+						))
+						Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+							return rec.Write(ctx, tx)
+						})).To(Succeed())
+						Expect(svc.Write.Edit(
+							ctx, db, key, "", setList("targets", unit(fixed)),
+						)).Error().To(SatisfyAll(
+							MatchError(validate.ErrValidation),
+							MatchError(ContainSubstring("targets.0.message.message: "+
+								`message "Command" has no field on a channel`)),
+						))
+					},
+				)
+			},
+		)
+
 		It("Should keep a target whose message an ICD edit removes and report it "+
 			"on the task status", func(ctx SpecContext) {
 			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
@@ -638,6 +783,7 @@ var _ = Describe("Service", func() {
 			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
 				"targets": []any{target(nil)},
 			}))
+			mode := binaryField("mode", 2, nil)
 			Expect(apply(ctx, icd.NewSetAction(icd.SetPayload{
 				Path: []string{
 					"messages",
@@ -645,9 +791,7 @@ var _ = Describe("Service", func() {
 					"payload",
 					"fields",
 				},
-				Value: []icd.BinaryField{
-					valveField, unitField, binaryField("mode", 2, nil),
-				},
+				Value: []icd.BinaryField{valveField, unitField, mode},
 			}))).To(Succeed())
 			st := taskStatus(ctx, statusSvc, key)
 			Expect(st.Variant).To(Equal(status.VariantError))
@@ -656,6 +800,45 @@ var _ = Describe("Service", func() {
 				"Message Command: field mode: needs a channel or a default. Change " +
 					"the config, then deploy the task.",
 			))
+		})
+
+		Describe("A save after an ICD edit adds a field with no default", func() {
+			var (
+				key    task.Key
+				stored map[string]any
+				mode   icd.BinaryField
+			)
+			BeforeEach(func(ctx SpecContext) {
+				stored = target(nil)
+				stored["key"] = "pump"
+				key = MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+					"targets": []any{stored},
+				}))
+				mode = binaryField("mode", 2, nil)
+				set(ctx, []string{
+					"messages", command.Key.String(), "payload", "fields",
+				}, []icd.BinaryField{valveField, unitField, mode})
+			})
+
+			It("Should accept the target that the edit broke", func(ctx SpecContext) {
+				stored["period"] = 100 * telem.Millisecond
+				MustSucceed2(
+					svc.Write.Edit(ctx, db, key, "", setList("targets", stored)),
+				)
+			})
+
+			It("Should refuse a new target with the same break", func(ctx SpecContext) {
+				added := target(nil)
+				added["key"] = "valve"
+				Expect(svc.Write.Edit(
+					ctx, db, key, "", setList("targets", stored, added),
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("targets.1.message.bindings."+
+						mode.Base().Key.String()+": message Command: field mode: "+
+						"needs a channel or a default")),
+				))
+			})
 		})
 
 		It("Should skip a disabled target and keep the path of each other target",
@@ -673,8 +856,10 @@ var _ = Describe("Service", func() {
 					},
 				)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
-					MatchError("targets.1.message: the ICD Pump does not have the "+
-						"message"),
+					MatchError(
+						"targets.1.message.message: the ICD Pump does not have the "+
+							"message",
+					),
 				))
 			},
 		)
@@ -703,8 +888,8 @@ var _ = Describe("Service", func() {
 						"channel": valve,
 					})
 				},
-				"targets.0.message: message Command: field valve has more than one "+
-					"binding: validation error",
+				"targets.0.message.bindings.1: message Command: field valve has more "+
+					"than one binding: validation error",
 			),
 		)
 	})

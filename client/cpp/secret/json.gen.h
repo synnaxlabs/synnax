@@ -21,7 +21,7 @@
 #include "client/cpp/secret/types.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/timestamp.h"
 
 namespace synnax::secret {
 
@@ -163,7 +163,7 @@ inline x::json::json StoredSecret::to_json() const {
 inline FileSecret FileSecret::parse(x::json::Parser parser) {
     FileSecret result;
     static_cast<Base &>(result) = Base::parse(parser);
-    result.file_name = parser.field<std::string>("file_name");
+    result.filename = parser.field<std::string>("filename");
     result.rack = parser.required_field<::synnax::rack::Key>("rack");
     result.source = parser.field<std::string>("source");
     return result;
@@ -172,7 +172,7 @@ inline FileSecret FileSecret::parse(x::json::Parser parser) {
 inline x::json::json FileSecret::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = Base::to_json(); parent.is_object()) j.update(parent);
-    j["file_name"] = this->file_name;
+    j["filename"] = this->filename;
     j["rack"] = this->rack;
     j["source"] = this->source;
     return j;

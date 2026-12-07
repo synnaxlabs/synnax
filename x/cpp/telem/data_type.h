@@ -17,7 +17,8 @@
 #include <vector>
 
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/sample_value.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/telem/types.gen.h"
 
 namespace x::telem {
@@ -366,16 +367,16 @@ const DataType UINT64_T(details::UINT64_T);
 /// bytes).
 const DataType UUID_T(details::UUID_T);
 /// @brief identifier for a uint32-length-prefixed, variable-length string data type
-/// in a Synnax cluster. Note that variable-length data types have reduced performance
-/// and restricted use within a Synnax cluster.
+/// in a Synnax cluster. Variable-length data types have reduced performance and
+/// restricted use within a Synnax cluster.
 const DataType STRING_T(details::STRING_T);
 /// @brief identifier for a uint32-length-prefixed, stringified JSON data type in a
-/// Synnax cluster. Note that variable-length data types have reduced performance
-/// and restricted use within a Synnax cluster.
+/// Synnax cluster. Variable-length data types have reduced performance and restricted
+/// use within a Synnax cluster.
 const DataType JSON_T(details::JSON_T);
 /// @brief identifier for a uint32-length-prefixed, variable-length bytes data type
-/// in a Synnax cluster. Note that variable-length data types have reduced performance
-/// and restricted use within a Synnax cluster.
+/// in a Synnax cluster. Variable-length data types have reduced performance and
+/// restricted use within a Synnax cluster.
 const DataType BYTES_T(details::BYTES_T);
 /// @brief identifier for a boolean data type in a Synnax cluster. Samples are a
 /// single byte with canonical values 0x00 (false) and 0x01 (true).

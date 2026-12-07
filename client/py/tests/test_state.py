@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import copy
+
 import pytest
 
 import synnax as sy
@@ -133,6 +135,16 @@ class TestLatest:
         assert not hasattr(latest, "humidity")
         with pytest.raises(AttributeError):
             _ = latest.humidity
+
+    def test_special_attribute(self) -> None:
+        """Should raise AttributeError for a special attribute without a look up, so
+        that a copy of the latest values works.
+        """
+        client = MockUnaryClient(responses=[], response_errors=[])
+        latest = Latest(State({}, sy.channel.Retriever(client=client)))
+        assert not hasattr(latest, "__array__")
+        assert isinstance(copy.copy(latest), Latest)
+        assert len(client.requests) == 0
 
     def test_follows_updates(self) -> None:
         """Should read from the state's latest frame."""

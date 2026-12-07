@@ -11,32 +11,36 @@ import { arc, lineplot, type resource, schematic, table } from "@synnaxlabs/clie
 import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Diagram } from "@synnaxlabs/pluto";
-import { uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import type { ReactElement } from "react";
-import { describe, expect, it } from "vitest";
+import type { PropsWithChildren, ReactElement, ReactNode } from "react";
+import { describe, expect, it, vi } from "vitest";
 
 import { Command } from "@/app/command";
 import { Panel } from "@/app/panel";
+import { Command as FeatureCommand } from "@/feature/command";
 import { focusResource, primePanel } from "@/platform/panel/testutil";
 import { Session } from "@/session";
-import {
-  type ConsolePreloadedState,
-  createConsoleWrapper,
-  type TestStore,
-  withSelectedProject,
-} from "@/testutil";
+import { createConsoleWrapper, type TestStore } from "@/testutil";
 
-const Provide = ({ command }: { command: string }): null => {
-  Shortcut.useCommand(command, () => {});
+interface ProvideProps {
+  command: string;
+  onRun?: () => void;
+}
+
+const Provide = ({ command, onRun = () => {} }: ProvideProps): null => {
+  Shortcut.useCommand(command, onRun);
   return null;
 };
 
 // A focused schematic that undoes on Mod+Z and fits the view on Shift+1, beside the
 // sheet of the window.
-const Window = ({ area }: { area?: string }): ReactElement => (
+const Window = ({
+  area,
+  children,
+}: PropsWithChildren<{ area?: string }>): ReactElement => (
   <>
+    {children}
     {area != null && (
       <Shortcut.Area active name={area}>
         <Provide command={Shortcut.UNDO_COMMAND} />
@@ -47,16 +51,12 @@ const Window = ({ area }: { area?: string }): ReactElement => (
   </>
 );
 
-const renderSheet = async (
-  area?: string,
-  preloadedState?: ConsolePreloadedState,
-): Promise<void> => {
+const renderSheet = async (area?: string, children?: ReactNode): Promise<void> => {
   const { wrapper } = await createConsoleWrapper({
     client: null,
-    preloadedState,
     bindings: Command.BINDINGS,
   });
-  render(<Window area={area} />, { wrapper });
+  render(<Window area={area}>{children}</Window>, { wrapper });
 };
 
 // The wrapper names Linux as the OS, so Mod is Ctrl.
@@ -116,6 +116,43 @@ describe("Command.Sheet", () => {
     expect(screen.queryByText("Undo")).toBeNull();
   });
 
+  it("should scroll a long list down, never across", async () => {
+    await renderSheet(
+      undefined,
+      <Shortcut.Area active name="Schematic">
+        {Object.keys(Command.BINDINGS)
+          .filter((command) => command !== FeatureCommand.SHEET_COMMAND)
+          .map((command) => (
+            <Provide key={command} command={command} />
+          ))}
+      </Shortcut.Area>,
+    );
+    toggleSheet();
+    const body = document.querySelector(".console-shortcut-sheet__body");
+    if (body == null) throw new Error("no body");
+    expect(body.scrollHeight).toBeGreaterThan(body.clientHeight);
+    expect(body.scrollWidth).toBeLessThanOrEqual(body.clientWidth);
+  });
+
+  it("should keep its size while a search narrows the list", async () => {
+    await renderSheet("Schematic");
+    toggleSheet();
+    const dialog = document.querySelector(".console-shortcut-sheet__dialog");
+    if (dialog == null) throw new Error("no dialog");
+    const { height } = dialog.getBoundingClientRect();
+    fireEvent.change(searchField(), { target: { value: "undo" } });
+    expect(dialog.getBoundingClientRect().height).toEqual(height);
+  });
+
+  it("should size the search icon to the search text", async () => {
+    await renderSheet();
+    toggleSheet();
+    const icon = document.querySelector(".lyra-icon--search");
+    if (icon == null) throw new Error("no search icon");
+    const text = parseFloat(getComputedStyle(searchField()).fontSize);
+    expect(icon.getBoundingClientRect().height).toBeCloseTo(text, 0);
+  });
+
   it("should put the focus in the search field when it opens", async () => {
     await renderSheet();
     toggleSheet();
@@ -135,6 +172,25 @@ describe("Command.Sheet", () => {
     toggleSheet();
     fireEvent.change(searchField(), { target: { value: "nosuchcommand" } });
     expect(screen.getByText("No shortcuts match")).toBeTruthy();
+  });
+
+  it("should center the message when no shortcut matches", async () => {
+    await renderSheet();
+    toggleSheet();
+    fireEvent.change(searchField(), { target: { value: "nosuchcommand" } });
+    const body = document.querySelector(".console-shortcut-sheet__body");
+    if (body == null) throw new Error("no body");
+    const text = document.createRange();
+    text.selectNodeContents(screen.getByText("No shortcuts match"));
+    const message = text.getBoundingClientRect();
+    const box = body.getBoundingClientRect();
+    const style = getComputedStyle(body);
+    const top = box.top + parseFloat(style.paddingTop);
+    const bottom = box.bottom - parseFloat(style.paddingBottom);
+    const x = message.left + message.width / 2 - (box.left + box.width / 2);
+    const y = message.top + message.height / 2 - (top + bottom) / 2;
+    expect(Math.abs(x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(y)).toBeLessThanOrEqual(1);
   });
 
   it("should find a shortcut by the keys a person presses", async () => {
@@ -169,13 +225,21 @@ describe("Command.Sheet", () => {
     expect(screen.queryByPlaceholderText("Search shortcuts")).toBeNull();
   });
 
-  it("should offer to change the keys while a project is open", async () => {
-    await renderSheet(undefined, withSelectedProject(uuid.create()));
+  it("should close and change the keys while the window can change them", async () => {
+    const changeKeys = vi.fn();
+    await renderSheet(
+      undefined,
+      <Provide command="open_keyboard_settings" onRun={changeKeys} />,
+    );
     toggleSheet();
-    expect(screen.getByText("Change keys")).toBeTruthy();
+    fireEvent.click(screen.getByText("Change keys"));
+    expect(changeKeys).toHaveBeenCalledOnce();
+    expect(screen.queryByPlaceholderText("Search shortcuts")).toBeNull();
   });
 
-  it("should not offer to change the keys before a project is open", async () => {
+  // The window provides the command only while it shows the workspace, where a tab can
+  // open, so the button stays out of the login screen and the project splash.
+  it("should not offer to change the keys while the window cannot change them", async () => {
     await renderSheet();
     toggleSheet();
     expect(screen.getByText("Show keyboard shortcuts")).toBeTruthy();

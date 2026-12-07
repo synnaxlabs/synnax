@@ -19,11 +19,10 @@ import { Fragment, type ReactElement, useState } from "react";
 
 import { pressMatches, Search, useSearch } from "@/app/command/Search";
 import { collect, type Entry, matches, type Section } from "@/app/command/sections";
-import { Settings } from "@/app/settings";
 import { Command } from "@/feature/command";
 import { CSS } from "@/platform/css";
+import { Empty } from "@/platform/empty";
 import { Panel } from "@/platform/panel";
-import { Session } from "@/session";
 
 const Bindings = ({ bindings }: Pick<Entry, "bindings">): ReactElement => (
   <Flex.Box x align="center" gap="small" className={CSS.BE("shortcut-sheet", "keys")}>
@@ -85,38 +84,34 @@ const filter = (sections: Section[], term: string, keys: string[] | null): Secti
     }))
     .filter(({ entries }) => entries.length > 0);
 
-const Footer = ({ onClose }: { onClose: () => void }): ReactElement => {
-  const openSettings = Settings.useOpen(Settings.KEYBOARD_SECTION);
-  // The sheet also opens on the login screen and the splash, where no tab can open.
-  const workspace = Session.Project.useSelectIsAnySelected();
-  return (
-    <Flex.Box
-      x
-      align="center"
-      justify="between"
-      className={CSS.BE("shortcut-sheet", "footer")}
-    >
-      <Text.Text level="small" color={8}>
-        <Shortcut.Text command={Command.SHEET_COMMAND} level="small" el="span">
-          Show or hide
-        </Shortcut.Text>
-      </Text.Text>
-      {workspace && (
-        <Button.Button
-          size="small"
-          variant="text"
-          onClick={() => {
-            onClose();
-            openSettings();
-          }}
-        >
-          <Icon.Settings />
-          Change keys
-        </Button.Button>
-      )}
-    </Flex.Box>
-  );
-};
+// The window provides it only while it shows the workspace, where a tab can open.
+const CHANGE_KEYS_COMMAND = "open_keyboard_settings";
+
+interface FooterProps {
+  /** Leaves out the button that changes the keys when absent. */
+  onChangeKeys?: () => void;
+}
+
+const Footer = ({ onChangeKeys }: FooterProps): ReactElement => (
+  <Flex.Box
+    x
+    align="center"
+    justify="between"
+    className={CSS.BE("shortcut-sheet", "footer")}
+  >
+    <Text.Text level="small" color={8}>
+      <Shortcut.Text command={Command.SHEET_COMMAND} level="small" el="span">
+        Show or hide
+      </Shortcut.Text>
+    </Text.Text>
+    {onChangeKeys != null && (
+      <Button.Button size="small" variant="text" onClick={onChangeKeys}>
+        <Icon.Settings />
+        Change keys
+      </Button.Button>
+    )}
+  </Flex.Box>
+);
 
 /**
  * Shows the keys that run a command now: the keys of the focused area first, then the
@@ -127,11 +122,16 @@ export const Sheet = (): ReactElement => {
   const ctx = Shortcut.useContext();
   const [visible, setVisible] = useState(false);
   const [sections, setSections] = useState<Section[]>([]);
+  const [changeKeys, setChangeKeys] = useState(false);
   const search = useSearch();
   const getGestures = Panel.useGetFocusedGestures();
   const close = () => {
     search.clear();
     setVisible(false);
+  };
+  const handleChangeKeys = () => {
+    close();
+    ctx.run(CHANGE_KEYS_COMMAND);
   };
   // The sheet reads the keys at the moment it opens, before it takes the focus.
   Shortcut.useCommand(Command.SHEET_COMMAND, () => {
@@ -141,6 +141,7 @@ export const Sheet = (): ReactElement => {
     }
     const gestures = getGestures();
     const keys = collect(ctx);
+    setChangeKeys(ctx.available(CHANGE_KEYS_COMMAND));
     setSections(
       gestures.length === 0 ? keys : [...keys, { name: "Mouse", entries: gestures }],
     );
@@ -171,20 +172,17 @@ export const Sheet = (): ReactElement => {
             />
           </Flex.Box>
           <div className={CSS.BE("shortcut-sheet", "body")}>
-            {shown.map((section) => (
-              <SectionView key={section.name} section={section} />
-            ))}
-            {shown.length === 0 && (
-              <Text.Text
-                level="small"
-                color={8}
-                className={CSS.BE("shortcut-sheet", "empty")}
-              >
-                No shortcuts match
-              </Text.Text>
+            {shown.length === 0 ? (
+              <Empty.Action level="small" message="No shortcuts match" />
+            ) : (
+              <div className={CSS.BE("shortcut-sheet", "columns")}>
+                {shown.map((section) => (
+                  <SectionView key={section.name} section={section} />
+                ))}
+              </div>
             )}
           </div>
-          <Footer onClose={close} />
+          <Footer onChangeKeys={changeKeys ? handleChangeKeys : undefined} />
         </Flex.Box>
       </Dialog.Dialog>
     </Dialog.Frame>

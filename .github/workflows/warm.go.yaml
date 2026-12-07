@@ -48,7 +48,7 @@ jobs:
       directory: core
       os_specific: true
       # Each shard saves the cache of its suites, so this matches the count in ci.yaml.
-      shards: 3
+      shards: 4
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 

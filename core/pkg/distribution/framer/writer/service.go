@@ -72,7 +72,7 @@ type Config struct {
 	ControlSubject control.Subject
 	// Keys are the channel keys to write to. At least one key must be provided. All
 	// Frames written to the Writer must have a array specified for each key, and all
-	// series must be the same length (i.e. calls Frame.Even must return true).
+	// series must be the same length.
 	//
 	// [REQUIRED]
 	Keys channel.Keys

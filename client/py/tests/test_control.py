@@ -878,6 +878,21 @@ class TestControllerChannelResolution:
             with pytest.raises(sy.NotFoundError):
                 ctrl.get(f"test_{random_name()}")
 
+    def test_special_attribute(
+        self, counted_client: tuple[sy.Synnax, RetrieveCounter]
+    ) -> None:
+        """Should raise AttributeError for a special attribute without a retrieve"""
+        client, counter = counted_client
+        read = client.channels.create(
+            name=f"test_{random_name()}", virtual=True, data_type=sy.DataType.FLOAT64
+        )
+        with client.control.acquire(
+            name="resolution", read=[read.name], write=None
+        ) as ctrl:
+            counter.count = 0
+            assert not hasattr(ctrl, "__array__")
+            assert counter.count == 0
+
 
 @pytest.mark.control
 class TestRemainsTrueForProcessor:

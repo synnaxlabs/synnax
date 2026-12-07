@@ -7,6 +7,7 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
@@ -22,6 +23,7 @@ cc_library(
     hdrs = [
         "arc.h",
         "blocked.h",
+        "calculator.h",
         "task.h",
     ],
     visibility = ["//visibility:public"],
@@ -31,6 +33,7 @@ cc_library(
         "//arc/cpp/runtime/loop",
         "//client/cpp/arc",
         "//client/cpp/arc/task",
+        "//client/cpp/errors",
         "//client/cpp/task",
         "//driver/arc/program",
         "//driver/arc/ranges",
@@ -38,9 +41,11 @@ cc_library(
         "//driver/bypass",
         "//driver/common",
         "//driver/control",
+        "//driver/outbox",
         "//driver/pipeline",
         "//driver/task",
         "//x/cpp/breaker",
+        "//x/cpp/errors",
         "//x/cpp/json",
         "//x/cpp/strings",
         "//x/cpp/telem",
@@ -70,13 +75,43 @@ cc_test(
         "//driver/bypass",
         "//driver/bypass/pipeline",
         "//driver/control",
+        "//driver/journal",
+        "//driver/outbox",
         "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//driver/task",
+        "//freighter/cpp:freighter",
+        "//freighter/cpp/testutil",
         "//x/cpp/defer",
         "//x/cpp/sync",
         "//x/cpp/testutil",
         "//x/cpp/thread/rt",
+        "//x/cpp/uuid",
+        "@cpp-httplib//:cpp-httplib",
         "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "calculator_test",
+    srcs = ["calculator_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        "//client/cpp/testutil",
+        "//driver/arc",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "calculator_bench",
+    srcs = ["calculator_bench.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":arc",
+        "//client/cpp/testutil",
+        "//x/cpp/bench",
+        "@google_benchmark//:benchmark_main",
     ],
 )
