@@ -994,10 +994,14 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		gate = &logGate{release: make(chan struct{})}
 		release = sync.OnceFunc(func() { close(gate.release) })
 		mem = xfs.NewMem()
+		clock = GenerateChannelKey()
+		dir = strconv.Itoa(int(clock))
+		// Run can log and cover the Drop before Delete returns, so the removal of the
+		// channel file, which comes before the Drop, arms the gate.
 		db = MustSucceed(cesium.Open(
 			ctx,
 			"",
-			cesium.WithFS(logGateFS{FS: mem, gate: gate}),
+			cesium.WithFS(logGateFS{FS: mem, gate: gate, armAt: dir + "/channel"}),
 			cesium.WithPointerLog(),
 			cesium.WithLogFileSize(telem.Size(log.MinFileSize)),
 		))
@@ -1006,8 +1010,6 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		stop = GoRun(GinkgoT().Context(), db.Run)
 		DeferCleanup(func() { Expect(stop()).To(Succeed()) })
 		DeferCleanup(release)
-		clock = GenerateChannelKey()
-		dir = strconv.Itoa(int(clock))
 		Expect(db.CreateChannel(ctx, cesium.Channel{
 			Key: clock, IsIndex: true, DataType: telem.TimestampT,
 		})).To(Succeed())
@@ -1020,7 +1022,6 @@ var _ = Describe("Delete on the pointer log, with the syncs of the log held", fu
 		MustSucceed2(w.Commit(ctx, nil))
 		Expect(w.Close()).To(Succeed())
 		Expect(db.Delete([]cesium.ChannelKey{clock})).To(Succeed())
-		gate.after(0)
 		Eventually(
 			mem.Exists,
 		).WithArguments(dir + "/channel").
@@ -1330,9 +1331,11 @@ func (g *logGate) wait() {
 }
 
 // logGateFS holds at its gate the syncs of the log files it opens before the gate arms.
+// A Remove of armAt arms the gate to hold the next sync.
 type logGateFS struct {
 	xfs.FS
-	gate *logGate
+	gate  *logGate
+	armAt string
 }
 
 func (f logGateFS) Sub(name string) (xfs.FS, error) {
@@ -1340,7 +1343,15 @@ func (f logGateFS) Sub(name string) (xfs.FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	return logGateFS{FS: sub, gate: f.gate}, nil
+	f.FS = sub
+	return f, nil
+}
+
+func (f logGateFS) Remove(name string) error {
+	if name == f.armAt {
+		f.gate.after(0)
+	}
+	return f.FS.Remove(name)
 }
 
 func (f logGateFS) Open(name string, flag int) (xfs.File, error) {
