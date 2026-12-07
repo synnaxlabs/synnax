@@ -11,9 +11,9 @@
 
 # Lets a runner group take the release jobs of every release branch. The group allows a
 # workflow only at an exact ref, so a release branch the group does not list waits for a
-# runner forever. Adds the entries of each release/* branch for the workflows it has,
-# removes those of deleted branches, and keeps all other entries. Fails when the group
-# allows every workflow.
+# runner forever. Lists the release workflows each release/* branch has, drops their
+# entries for deleted branches, and keeps all other entries. Fails when the group allows
+# every workflow.
 # Usage: sync_runner_group.sh <group-id>
 
 set -euo pipefail
@@ -24,18 +24,24 @@ API="orgs/${REPO%%/*}/actions/runner-groups/$GROUP"
 # The release workflow, and the workflows it calls that run jobs on the group.
 WORKFLOWS=(release.yaml audit.migration.yaml agent.yaml)
 
-RESTRICTED=$(gh api "$API" --jq .restricted_to_workflows)
-if [ "$RESTRICTED" != true ]; then
+GROUP_JSON=$(gh api "$API")
+if [ "$(jq -r .restricted_to_workflows <<< "$GROUP_JSON")" != true ]; then
     echo "runner group $GROUP allows every workflow, so it has no list to sync" >&2
     exit 1
 fi
 
-CURRENT=$(gh api "$API" --jq '.selected_workflows[]' | sort -u)
+CURRENT=$(jq -r '.selected_workflows[]' <<< "$GROUP_JSON" | sort -u)
 BRANCHES=$(gh api "repos/$REPO/git/matching-refs/heads/release/" --paginate \
     --jq '.[].ref')
 
-WANTED=$(awk -v prefix="$REPO/" \
-    '!(index($0, prefix) == 1 && /@refs\/heads\/release\//)' <<< "$CURRENT")
+WANTED=$(awk -v prefix="$REPO/.github/workflows/" -v managed="${WORKFLOWS[*]}" '
+    BEGIN { n = split(managed, names, " "); for (i = 1; i <= n; i++) own[names[i]] = 1 }
+    index($0, prefix) == 1 && /@refs\/heads\/release\// {
+        name = substr($0, length(prefix) + 1)
+        sub(/@.*/, "", name)
+        if (name in own) next
+    }
+    { print }' <<< "$CURRENT")
 for REF in $BRANCHES; do
     # An older branch can lack the workflows that call the group.
     PRESENT=$(gh api "repos/$REPO/contents/.github/workflows?ref=$REF" --jq '.[].name')
@@ -52,8 +58,10 @@ if [ "$WANTED" = "$CURRENT" ]; then
     exit 0
 fi
 
-jq -R -s '{restricted_to_workflows: true,
-    selected_workflows: (split("\n") | map(select(length > 0)))}' <<< "$WANTED" \
+# GitHub's schema requires the name, so the update carries the group's settings.
+jq -R -s --argjson group "$GROUP_JSON" '(split("\n") | map(select(length > 0))) as $list
+    | $group | {name, visibility, allows_public_repositories,
+        restricted_to_workflows: true, selected_workflows: $list}' <<< "$WANTED" \
     | gh api "$API" -X PATCH --input - > /dev/null
 comm -13 <(echo "$CURRENT") <(echo "$WANTED") | sed '/^$/d; s/^/added /'
 comm -23 <(echo "$CURRENT") <(echo "$WANTED") | sed '/^$/d; s/^/removed /'

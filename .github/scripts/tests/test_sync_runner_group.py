@@ -45,7 +45,14 @@ class Harness:
     def group(self, workflows: list[str], *, restricted: bool = True) -> None:
         self.gh.serve(
             "api orgs/synnaxlabs/actions/runner-groups/5",
-            {"restricted_to_workflows": restricted, "selected_workflows": workflows},
+            {
+                "id": 5,
+                "name": "agent-runners",
+                "visibility": "selected",
+                "allows_public_repositories": True,
+                "restricted_to_workflows": restricted,
+                "selected_workflows": workflows,
+            },
         )
 
     def branches(self, *names: str) -> None:
@@ -74,6 +81,10 @@ class Harness:
         assert len(bodies) == 1
         body = json.loads(bodies[0])
         assert body["restricted_to_workflows"] is True
+        # GitHub's schema requires the name and defaults the settings left out.
+        assert body["name"] == "agent-runners"
+        assert body["visibility"] == "selected"
+        assert body["allows_public_repositories"] is True
         workflows: list[str] = body["selected_workflows"]
         return workflows
 
@@ -115,6 +126,16 @@ class TestSyncRunnerGroup:
         assert harness.patched() == sorted(
             [*MAIN, f"{WORKFLOWS}/release.yaml@refs/heads/release/0.58"]
         )
+
+    def test_keeps_other_workflows_listed_at_a_release_branch(
+        self, harness: Harness
+    ) -> None:
+        manual = f"{WORKFLOWS}/agent.task.yaml@refs/heads/release/0.61"
+        harness.group([*MAIN, manual, *entries("release/0.61")])
+        harness.branches("release/0.62")
+        result = harness.run()
+        assert result.returncode == 0, result.stderr
+        assert harness.patched() == sorted([*MAIN, manual, *entries("release/0.62")])
 
     def test_changes_nothing_when_the_group_is_in_sync(self, harness: Harness) -> None:
         harness.group(MAIN + entries("release/0.62"))
