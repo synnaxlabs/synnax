@@ -527,14 +527,15 @@ std::optional<Slot> decode_slot(const Header &header, const char *data) {
     if (len < OFFSET_SIZE || len > header.max_payload || type != OFFSET_TYPE)
         return std::nullopt;
     // A later Driver can append fields to the slot.
-    const std::string_view payload(data + RECORD_PREFIX_SIZE, len);
-    if (checksum(header.salt, data, type, payload) != get<std::uint32_t>(data + 4))
+    const char *payload = data + RECORD_PREFIX_SIZE;
+    if (checksum(header.salt, data, type, {payload, len}) !=
+        get<std::uint32_t>(data + 4))
         return std::nullopt;
     return Slot{
-        .seq = get<std::uint64_t>(payload.data()),
+        .seq = get<std::uint64_t>(payload),
         .offset = {
-            .segment = get<std::uint64_t>(payload.data() + 8),
-            .pos = get<std::uint64_t>(payload.data() + 16),
+            .segment = get<std::uint64_t>(payload + 8),
+            .pos = get<std::uint64_t>(payload + 16),
         },
     };
 }
