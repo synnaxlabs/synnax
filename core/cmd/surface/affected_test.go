@@ -107,6 +107,15 @@ var data string
 		Entry("block comment before a build constraint",
 			"//go:build ignore\n\npackage lib\n",
 			"/* a */\n//go:build ignore\n\npackage lib\n", true),
+		Entry("changed +build line",
+			"// +build linux\n\npackage lib\n", "// +build windows\n\npackage lib\n",
+			true),
+		Entry(
+			"changed comment with a colon that is not a directive",
+			"package lib\n\n//Note:a\nvar x = 1\n",
+			"package lib\n\n//Note:b\nvar x = 1\n",
+			false,
+		),
 		Entry("changed line directive",
 			"package lib\n\n//line a.go:1\nvar x = 1\n",
 			"package lib\n\n//line b.go:1\nvar x = 1\n", true),
@@ -160,6 +169,29 @@ var data string
 	It("Should return an embedded file", func(ctx SpecContext) {
 		write(head, "lib/data.txt", "other")
 		Expect(affected(ctx, "lib/data.txt")).To(Equal("lib/data.txt"))
+	})
+
+	It("Should return an embedded file outside the package directory",
+		func(ctx SpecContext) {
+			for _, root := range []string{base, head} {
+				write(root, "lib/assets/a.txt", "a")
+				write(
+					root,
+					"lib/assets.go",
+					"package lib\n\nimport _ \"embed\"\n\n//go:embed assets/a.txt\nvar a string\n",
+				)
+			}
+			Expect(affected(ctx, "lib/assets/a.txt")).To(Equal("lib/assets/a.txt"))
+		})
+
+	It("Should fail when a changed Go file cannot be read", func(ctx SpecContext) {
+		for _, root := range []string{base, head} {
+			Expect(
+				os.MkdirAll(filepath.Join(root, "lib", "dir.go"), 0o755),
+			).To(Succeed())
+		}
+		Expect(surface.Affected(ctx, base, head, "app", []string{"lib/dir.go"})).
+			Error().To(MatchError(ContainSubstring("dir.go")))
 	})
 
 	It("Should return a file that is not Go in an imported package",

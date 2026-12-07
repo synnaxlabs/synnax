@@ -37,26 +37,40 @@ func Affected(
 	ctx context.Context,
 	base, head, pkg string,
 	changed []string,
-) (string, error) {
+) (file string, err error) {
 	dirs, embeds := make(set.Set[string]), make(set.Set[string])
 	for _, root := range []string{base, head} {
-		if err := addInputs(ctx, root, pkg, dirs, embeds); err != nil {
+		if err = addInputs(ctx, root, pkg, dirs, embeds); err != nil {
 			return "", err
 		}
 	}
+	baseRoot, err := os.OpenRoot(base)
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Combine(err, baseRoot.Close()) }()
+	headRoot, err := os.OpenRoot(head)
+	if err != nil {
+		return "", err
+	}
+	defer func() { err = errors.Combine(err, headRoot.Close()) }()
 	for _, p := range changed {
-		affects, err := affects(base, head, p, dirs, embeds)
-		if err != nil {
+		var ok bool
+		if ok, err = affects(baseRoot, headRoot, p, dirs, embeds); err != nil {
 			return "", err
 		}
-		if affects {
+		if ok {
 			return p, nil
 		}
 	}
 	return "", nil
 }
 
-func affects(base, head, p string, dirs, embeds set.Set[string]) (bool, error) {
+func affects(
+	base, head *os.Root,
+	p string,
+	dirs, embeds set.Set[string],
+) (bool, error) {
 	switch path.Base(p) {
 	case "go.mod", "go.sum", "go.work":
 		return true, nil
@@ -70,18 +84,12 @@ func affects(base, head, p string, dirs, embeds set.Set[string]) (bool, error) {
 	if !strings.HasSuffix(p, ".go") {
 		return true, nil
 	}
-	a, err := os.ReadFile(filepath.Join(base, filepath.FromSlash(p)))
-	if errors.Is(err, os.ErrNotExist) {
+	a, errA := base.ReadFile(filepath.FromSlash(p))
+	b, errB := head.ReadFile(filepath.FromSlash(p))
+	if errors.Is(errA, os.ErrNotExist) || errors.Is(errB, os.ErrNotExist) {
 		return true, nil
 	}
-	if err != nil {
-		return false, err
-	}
-	b, err := os.ReadFile(filepath.Join(head, filepath.FromSlash(p)))
-	if errors.Is(err, os.ErrNotExist) {
-		return true, nil
-	}
-	if err != nil {
+	if err := errors.Combine(errA, errB); err != nil {
 		return false, err
 	}
 	return !sameCode(a, b), nil
