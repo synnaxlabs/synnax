@@ -213,18 +213,19 @@ class TestRangeMetaData:
 class TestRenamedTimestamp:
     """The old spellings of Timestamp names should still work and warn."""
 
-    def test_time_stamp(self) -> None:
-        with pytest.warns(DeprecationWarning, match="synnax.TimeStamp is deprecated"):
-            assert sy.TimeStamp is sy.Timestamp
-        with pytest.warns(DeprecationWarning, match="synnax.telem.TimeStamp"):
-            assert sy.telem.TimeStamp is sy.Timestamp
+    # getattr keeps the deprecated name out of reach of the type checker.
+    OLD = "TimeStamp"
+
+    @pytest.mark.parametrize(
+        ("module", "name"), [(sy, "synnax"), (sy.telem, "synnax.telem")]
+    )
+    def test_time_stamp(self, module: object, name: str) -> None:
+        old = getattr(module, self.OLD)
+        with pytest.warns(DeprecationWarning, match=f"{name}.TimeStamp is deprecated"):
+            ts = old(5)
+        assert ts == sy.Timestamp(5)
+        assert isinstance(sy.Timestamp(5), old)
 
     def test_crude_time_stamp(self) -> None:
-        with pytest.warns(DeprecationWarning, match="Use CrudeTimestamp"):
-            assert sy.CrudeTimeStamp is sy.CrudeTimestamp
-        with pytest.warns(DeprecationWarning, match="synnax.telem.CrudeTimeStamp"):
-            assert sy.telem.CrudeTimeStamp is sy.CrudeTimestamp
-
-    def test_unknown_name(self) -> None:
-        with pytest.raises(AttributeError, match="has no attribute 'Nothing'"):
-            assert sy.Nothing is None
+        assert sy.CrudeTimeStamp.__value__ is sy.CrudeTimestamp
+        assert sy.telem.CrudeTimeStamp.__value__ is sy.CrudeTimestamp

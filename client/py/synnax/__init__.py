@@ -45,6 +45,8 @@ __lazy_modules__ = [
     "x.exceptions",
 ]
 
+from warnings import deprecated
+
 from synnax import (
     bus,
     can,
@@ -149,6 +151,7 @@ from synnax.telem import (
     CrudeRate,
     CrudeSeries,
     CrudeTimeSpan,
+    CrudeTimeStamp,
     CrudeTimestamp,
     DataType,
     Density,
@@ -175,7 +178,7 @@ from synnax.view import View
 from x import filter as filter
 from x.color import Color
 from x.exceptions import ContiguityError, Error
-from x.telem.timestamp import renamed
+from x.telem import Renamed
 
 __version__ = VERSION
 
@@ -203,6 +206,7 @@ __all__ = [
     "CrudeRate",
     "CrudeSeries",
     "CrudeTimeSpan",
+    "CrudeTimeStamp",
     "CrudeTimestamp",
     "DataType",
     "Density",
@@ -261,6 +265,7 @@ __all__ = [
     "TimeRange",
     "TimeSpan",
     "TimeSpanUnits",
+    "TimeStamp",
     "Timer",
     "Timestamp",
     "UnauthorizedError",
@@ -304,10 +309,7 @@ __all__ = [
     "udp",
 ]
 
-# __getattr__ resolves the old spellings and warns that they are deprecated.
-TimeStamp: type[Timestamp]
-CrudeTimeStamp: object
 
-
-def __getattr__(name: str) -> object:
-    return renamed(__name__, name)
+@deprecated("synnax.TimeStamp is deprecated. Use Timestamp.")
+class TimeStamp(Timestamp, metaclass=Renamed):
+    """Deprecated: use Timestamp. The next minor release removes it."""

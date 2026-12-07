@@ -60,17 +60,20 @@ _BARE_NUMBERS = [
 class TestRenamedTimestamp:
     """The old spellings of Timestamp names should still work and warn."""
 
+    # getattr keeps the deprecated name out of reach of the type checker.
+    OLD = "TimeStamp"
+
     def test_time_stamp(self) -> None:
+        old = getattr(sy, self.OLD)
         with pytest.warns(DeprecationWarning, match="x.telem.TimeStamp is deprecated"):
-            assert sy.TimeStamp is sy.Timestamp
+            ts = old(5)
+        assert ts == sy.Timestamp(5)
+        assert isinstance(ts, sy.Timestamp)
+        assert isinstance(sy.Timestamp(5), old)
+        assert isinstance(old.now(), sy.Timestamp)
 
     def test_crude_time_stamp(self) -> None:
-        with pytest.warns(DeprecationWarning, match="Use CrudeTimestamp"):
-            assert sy.CrudeTimeStamp is sy.CrudeTimestamp
-
-    def test_unknown_name(self) -> None:
-        with pytest.raises(AttributeError, match="has no attribute 'Nothing'"):
-            assert sy.Nothing is None
+        assert sy.CrudeTimeStamp.__value__ is sy.CrudeTimestamp
 
 
 @pytest.mark.telem

@@ -13,7 +13,6 @@ from __future__ import annotations
 __lazy_modules__ = ["pandas"]
 
 import sys
-import warnings
 from datetime import UTC, datetime, timedelta, tzinfo
 from fractions import Fraction
 from time import time_ns
@@ -346,20 +345,16 @@ def seconds_linspace(start: int, *, count: int) -> list[Timestamp]:
     return [Timestamp(telem.TimeSpan.SECOND * (start + i)) for i in range(count)]
 
 
-_RENAMED = {"TimeStamp": "Timestamp", "CrudeTimeStamp": "CrudeTimestamp"}
+type CrudeTimeStamp = CrudeTimestamp
+"""Deprecated: use CrudeTimestamp. The next minor release removes it."""
 
 
-def renamed(module: str, name: str) -> object:
-    """Resolves an old spelling of a Timestamp name for a module __getattr__.
+class Renamed(type):
+    """Metaclass of a deprecated class that keeps an old name for its base class.
 
-    Warns with DeprecationWarning. The next minor release removes the old names.
-
-    :raises AttributeError: if name is not an old spelling.
+    isinstance accepts any instance of the base, so old isinstance checks still pass.
     """
-    new = _RENAMED.get(name)
-    if new is None:
-        raise AttributeError(f"module {module!r} has no attribute {name!r}")
-    warnings.warn(
-        f"{module}.{name} is deprecated. Use {new}.", DeprecationWarning, stacklevel=3
-    )
-    return globals()[new]
+
+    @override
+    def __instancecheck__(cls, instance: object) -> bool:
+        return isinstance(instance, cls.__mro__[1])

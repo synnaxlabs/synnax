@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from warnings import deprecated
+
 from x.control import Authority, CrudeAuthority, Subject
 from x.telem.alignment import Alignment, CrudeAlignment
 from x.telem.bounds import Bounds
@@ -36,9 +38,10 @@ from x.telem.time_span import (
     convert_time_units,
 )
 from x.telem.timestamp import (
+    CrudeTimeStamp,
     CrudeTimestamp,
+    Renamed,
     Timestamp,
-    renamed,
     seconds_linspace,
 )
 from x.telem.types_gen import (
@@ -73,6 +76,7 @@ __all__ = [
     "CrudeSeries",
     "CrudeSize",
     "CrudeTimeSpan",
+    "CrudeTimeStamp",
     "CrudeTimestamp",
     "DataType",
     "DataTypeCode",
@@ -85,6 +89,7 @@ __all__ = [
     "NumericDataType",
     "Rate",
     "Reduction",
+    "Renamed",
     "SampleValue",
     "Series",
     "Size",
@@ -94,6 +99,7 @@ __all__ = [
     "TimeRange",
     "TimeSpan",
     "TimeSpanUnits",
+    "TimeStamp",
     "TimeZone",
     "Timestamp",
     "TimestampFormat",
@@ -109,10 +115,7 @@ __all__ = [
     "to_int",
 ]
 
-# __getattr__ resolves the old spellings and warns that they are deprecated.
-TimeStamp: type[Timestamp]
-CrudeTimeStamp: object
 
-
-def __getattr__(name: str) -> object:
-    return renamed(__name__, name)
+@deprecated("x.telem.TimeStamp is deprecated. Use Timestamp.")
+class TimeStamp(Timestamp, metaclass=Renamed):
+    """Deprecated: use Timestamp. The next minor release removes it."""
