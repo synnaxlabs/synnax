@@ -20,7 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
@@ -35,8 +34,6 @@ type Services struct {
 	Status *status.Service
 	// Rack stores the racks that the records sit on.
 	Rack *rack.Service
-	// Group stores the groups that the records sit in.
-	Group *group.Service
 }
 
 // OpenServices opens an in-memory database with a group, label, status, role, and rack
@@ -45,7 +42,7 @@ func OpenServices(ctx context.Context) *Services {
 	ginkgo.GinkgoHelper()
 	db := testutil.DeferClose(gorp.Wrap(memkv.New()))
 	testutil.StartRun(db.Run)
-	groups := testutil.MustOpen(group.OpenService(
+	testutil.MustOpen(group.OpenService(
 		ctx,
 		group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
 	))
@@ -55,7 +52,6 @@ func OpenServices(ctx context.Context) *Services {
 	return &Services{
 		DB:     db,
 		Status: stat,
-		Group:  groups,
 		Rack: testutil.MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
 			DB:      db,
 			HostKey: 1,
@@ -76,20 +72,4 @@ func (r *Services) CreateRacks(ctx context.Context, keys ...rack.Key) {
 			return r.Rack.NewWriter(tx).Create(ctx, &rk)
 		})).To(gomega.Succeed())
 	}
-}
-
-// CreateGroup creates a device group in tx under the rack with key, or at the top level
-// when key is nil.
-func (r *Services) CreateGroup(
-	ctx context.Context,
-	tx gorp.Tx,
-	key *rack.Key,
-) group.Key {
-	ginkgo.GinkgoHelper()
-	g := group.Group{Name: "Pumps", Scope: resource.TypeDevice}
-	if key != nil {
-		g.Parent = new(key.ResourceID())
-	}
-	gomega.Expect(r.Group.NewWriter(tx).Create(ctx, &g)).To(gomega.Succeed())
-	return g.Key
 }
