@@ -37,9 +37,10 @@ create_writer_factory(const std::shared_ptr<task::Context> &ctx, Warn warn = nul
         ctx->bus(),
         ctx->control_states(),
         ctx->rack_key(),
-        [client = ctx->client](const std::vector<synnax::channel::Key> &keys) {
-            return client->channels.retrieve(keys);
-        },
+        [client = ctx->client](
+            const std::vector<synnax::channel::Key> &keys,
+            const std::shared_ptr<freighter::Canceler> &canceler
+        ) { return client->channels.retrieve(keys, canceler); },
         ForwarderConfig{
             .budget = ctx->queue_budget(),
             .drop_report_interval = outage.drop_report_interval,

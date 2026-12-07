@@ -30,8 +30,10 @@ public:
 
 class NullFactory final : public driver::pipeline::WriterFactory {
 public:
-    std::pair<std::unique_ptr<driver::pipeline::Writer>, x::errors::Error>
-    open_writer(const synnax::framer::WriterConfig &) override {
+    std::pair<std::unique_ptr<driver::pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         return {std::make_unique<NullWriter>(), x::errors::NIL};
     }
 };

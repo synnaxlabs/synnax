@@ -151,7 +151,7 @@ TEST(WriterTest, WriteAndClearMovesTheFrameToTheCore) {
     auto sub = bus->subscribe({1});
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 0, unindexed);
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}));
+    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
     x::telem::Frame frame(1, x::telem::Series(static_cast<float>(42.0)));
     ASSERT_NIL(writer->write_and_clear(frame));
     ASSERT_TRUE(frame.empty());
@@ -248,7 +248,10 @@ TEST(WriterTest, PropagatesOpenError) {
         std::vector<x::errors::Error>{x::errors::VALIDATION}
     );
     WriterFactory factory(mock_factory, bus, states, 0, unindexed);
-    ASSERT_OCCURRED_AS_P(factory.open_writer({.channels = {1}}), x::errors::VALIDATION);
+    ASSERT_OCCURRED_AS_P(
+        factory.open_writer({.channels = {1}}, nullptr),
+        x::errors::VALIDATION
+    );
 }
 
 /// @brief it should open while the Core is unreachable.
@@ -268,7 +271,7 @@ TEST(WriterTest, OpensWhileTheCoreIsUnreachable) {
         {.drain_timeout = 10 * x::telem::MILLISECOND,
          .breaker = {.base_interval = x::telem::MILLISECOND}}
     );
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}));
+    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
     ASSERT_NIL(writer->close());
 }
 
@@ -277,7 +280,7 @@ TEST(WriterTest, InjectsGroupIntoWriterConfig) {
     auto states = std::make_shared<control::States>();
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 77, unindexed);
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}));
+    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
     ASSERT_EVENTUALLY_EQ(mock_factory->writer_opens.load(), 1);
     ASSERT_EQ(mock_factory->config.subject.group, 77);
 }
@@ -287,10 +290,13 @@ TEST(WriterTest, DoesNotOverrideExistingGroup) {
     auto states = std::make_shared<control::States>();
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 77, unindexed);
-    auto writer = ASSERT_NIL_P(factory.open_writer({
-        .channels = {1},
-        .subject = x::control::Subject{"w", "w", 99},
-    }));
+    auto writer = ASSERT_NIL_P(factory.open_writer(
+        {
+            .channels = {1},
+            .subject = x::control::Subject{"w", "w", 99},
+        },
+        nullptr
+    ));
     ASSERT_EVENTUALLY_EQ(mock_factory->writer_opens.load(), 1);
     ASSERT_EQ(mock_factory->config.subject.group, 99);
 }
@@ -300,7 +306,7 @@ TEST(WriterTest, DoesNotInjectGroupWhenZero) {
     auto states = std::make_shared<control::States>();
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
     WriterFactory factory(mock_factory, bus, states, 0, unindexed);
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}));
+    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
     ASSERT_EVENTUALLY_EQ(mock_factory->writer_opens.load(), 1);
     ASSERT_EQ(mock_factory->config.subject.group, 0);
 }
@@ -578,7 +584,7 @@ TEST(WriterTest, CloseIgnoresAnUnreachableCore) {
         std::vector<x::errors::Error>{freighter::UNREACHABLE}
     );
     WriterFactory factory(mock_factory, bus, states, 0, unindexed);
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}));
+    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
     ASSERT_EVENTUALLY_EQ(mock_factory->writer_opens.load(), 1);
     ASSERT_NIL(writer->close());
 }
@@ -603,10 +609,13 @@ TEST(WriterTest, SetAuthorityRetriesAfterAnUnreachableCore) {
         unindexed,
         {.breaker = {.base_interval = x::telem::MICROSECOND}}
     );
-    auto writer = ASSERT_NIL_P(factory.open_writer({
-        .channels = {1},
-        .subject = x::control::Subject{"arc", "arc-1"},
-    }));
+    auto writer = ASSERT_NIL_P(factory.open_writer(
+        {
+            .channels = {1},
+            .subject = x::control::Subject{"arc", "arc-1"},
+        },
+        nullptr
+    ));
     ASSERT_NIL(writer->set_authority({.keys = {1}, .authorities = {200}}));
     ASSERT_TRUE(states->is_authorized(1, {"arc", "arc-1"}));
     ASSERT_EVENTUALLY_EQ(mock_factory->authority_changes->size(), 2);
@@ -632,7 +641,7 @@ TEST(WriterTest, ReopensWithTheAuthoritiesInEffect) {
         unindexed,
         {.breaker = {.base_interval = x::telem::MICROSECOND}}
     );
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}));
+    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
     ASSERT_NIL(writer->set_authority({.keys = {1}, .authorities = {200}}));
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
@@ -668,7 +677,7 @@ TEST(WriterTest, WritesWhileTheCoreIsUnreachable) {
         unindexed,
         {.breaker = {.base_interval = x::telem::MILLISECOND * 20}}
     );
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}));
+    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {1}}, nullptr));
     for (int i = 0; i < 3; i++) {
         x::telem::Frame frame;
         frame.emplace(1, x::telem::Series(static_cast<float>(i)));
@@ -799,7 +808,7 @@ TEST(WriterTest, OpensWhileChannelsCannotBeRetrieved) {
         retrieve,
         {.breaker = {.base_interval = x::telem::MILLISECOND}}
     );
-    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {2}}));
+    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {2}}, nullptr));
     x::telem::Frame fr;
     fr.emplace(2, x::telem::Series(1.0f));
     ASSERT_NIL(writer->write(fr));

@@ -70,7 +70,10 @@ public:
     }
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
-    open_writer(const synnax::framer::WriterConfig &) override {
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         return {std::make_unique<Writer>(*this), x::errors::NIL};
     }
 };
@@ -568,7 +571,10 @@ public:
     explicit SlowFactory(const std::chrono::milliseconds delay): delay(delay) {}
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
-    open_writer(const synnax::framer::WriterConfig &) override {
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         return {std::make_unique<Writer>(*this), x::errors::NIL};
     }
 };
@@ -757,7 +763,10 @@ public:
     bool cancelled = false;
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
-    open_writer(const synnax::framer::WriterConfig &) override {
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         return {std::make_unique<Writer>(*this), x::errors::NIL};
     }
 };
@@ -778,6 +787,53 @@ TEST(ForwarderTest, CancelsABlockedWriteAtTheDrainTimeout) {
     ASSERT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
     ASSERT_TRUE(server->cancelled);
     ASSERT_EQ(forwarder.dropped().stopped, 2);
+}
+
+/// @brief opens Core writers that fail with an unreachable Core until the last open,
+/// and keeps the canceler of each open.
+class CancelerFactory final : public ::driver::pipeline::WriterFactory {
+public:
+    std::mutex mu;
+    std::vector<std::shared_ptr<freighter::Canceler>> cancelers;
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        std::lock_guard lock(this->mu);
+        this->cancelers.push_back(canceler);
+        if (this->cancelers.size() < 2) return {nullptr, freighter::UNREACHABLE};
+        return {
+            std::make_unique<::driver::pipeline::testutil::Writer>(
+                std::make_shared<x::sync::List<x::telem::Frame>>()
+            ),
+            x::errors::NIL,
+        };
+    }
+
+    size_t opens() {
+        std::lock_guard lock(this->mu);
+        return this->cancelers.size();
+    }
+};
+
+/// @brief it should give its open canceler to the first Core open only.
+TEST(ForwarderTest, CancelsOnlyTheFirstOpen) {
+    const auto server = std::make_shared<CancelerFactory>();
+    const auto canceler = std::make_shared<freighter::Canceler>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.drain_timeout = SHORT_DRAIN,
+         .breaker = {.base_interval = x::telem::MILLISECOND}},
+        canceler
+    );
+    ASSERT_NIL(forwarder.opened());
+    ASSERT_EVENTUALLY_EQ(server->opens(), 2);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->cancelers[0], canceler);
+    ASSERT_EQ(server->cancelers[1], nullptr);
 }
 
 /// @brief it should name the budget in the unit that fits it.
