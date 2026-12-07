@@ -209,7 +209,7 @@ func (s *State) Replay(sequence uint64, records []log.Record) error {
 }
 
 // Unsealed returns the segments that Replay left created and unsealed, with the key of
-// each, in rising order of identity. Each segment has its durable length and tail
+// each, in rising order of segment ID. Each segment has its durable length and tail
 // checksum, and no pointers. Call it only before Run.
 func (s *State) Unsealed() iter.Seq2[uint32, Segment] { return s.core.unsealed() }
 

@@ -262,9 +262,10 @@ func (e *engine) recover(r *recovery) (err error) {
 }
 
 // restart logs the Restart of recovery r after an unclean stop, and returns what
-// r.restart returns. It first checks the tail of each open segment, as a takeover does:
-// a crash during the sync of a later write can zero a disk block that holds durable
-// bytes of the segment. The Restart seals each open segment at its durable length.
+// r.restart returns. It first checks the tail of each open segment, as a takeover does,
+// and reports the ones that fail: a crash during the sync of a later write can zero a
+// disk block that holds durable bytes of the segment. The Restart seals each open
+// segment at its durable length.
 func (e *engine) restart(r *recovery) (uint64, []log.Record, bool, error) {
 	if !r.fresh && !r.clean {
 		e.checkTails()
@@ -311,14 +312,7 @@ func (e *engine) tailDamaged(key ChannelKey, seg state.Segment) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	cfg := segment.Config{
-		DB:       e.db,
-		ID:       seg.ID,
-		DataType: seg.DataType,
-		Clock:    seg.Clock,
-		Variable: telem.DataTypeCode(seg.DataType).DataType().IsVariable(),
-	}
-	_, damaged, _, err := cfg.Damage(f, int64(seg.Length), seg.TailCRC)
+	_, damaged, _, err := e.segmentConfig(seg).Damage(f, int64(seg.Length), seg.TailCRC)
 	return damaged, errors.Join(err, f.Close())
 }
 

@@ -257,6 +257,7 @@ var _ = Describe("Replay", func() {
 		Expect(replay(
 			create(7, 9, 5),
 			commit(2, 3, 0, 60, 70, slot(7, 8)),
+			&log.Seal{Segment: 4, Length: 16, TailCRC: 2},
 		)).To(Succeed())
 		var (
 			keys []uint32
@@ -266,10 +267,9 @@ var _ = Describe("Replay", func() {
 			keys = append(keys, key)
 			segs = append(segs, seg)
 		}
-		Expect(keys).To(Equal([]uint32{6, 5, 9}))
+		Expect(keys).To(Equal([]uint32{6, 9}))
 		Expect(segs).To(Equal([]state.Segment{
 			{ID: 3, Clock: 5, Version: 1, DataType: 4, Length: 12, TailCRC: 3},
-			{ID: 4, Clock: 5, Version: 1, DataType: 7, Length: 16, TailCRC: 2},
 			{ID: 7, Clock: 5, Version: 1, DataType: 4, Length: 8, TailCRC: 24},
 		}))
 		Expect(s.Channel(9)).To(BeNil())
