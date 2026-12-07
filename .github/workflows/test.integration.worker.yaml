@@ -77,8 +77,9 @@ jobs:
 
       - name: Set up Python
         uses: actions/setup-python@v7
+        # The newest Python has no wheels for some packages that this branch locks.
         with:
-          python-version-file: integration/pyproject.toml
+          python-version: "3.14"
 
       - name: Install Playwright
         working-directory: integration
