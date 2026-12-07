@@ -304,6 +304,10 @@ __all__ = [
     "udp",
 ]
 
+# __getattr__ resolves the old spellings and warns that they are deprecated.
+TimeStamp: type[Timestamp]
+CrudeTimeStamp: object
+
 
 def __getattr__(name: str) -> object:
     return renamed(__name__, name)
