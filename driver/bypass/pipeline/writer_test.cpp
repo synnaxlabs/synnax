@@ -35,6 +35,12 @@ std::pair<std::vector<synnax::channel::Channel>, x::errors::Error> unindexed(
         channels[i].key = keys[i];
     return {channels, x::errors::NIL};
 }
+
+/// @brief returns the error of a Core that cannot be reached.
+std::pair<std::vector<synnax::channel::Channel>, x::errors::Error>
+unreachable(const std::vector<synnax::channel::Key> &) {
+    return {{}, freighter::UNREACHABLE};
+}
 }
 
 /// @brief a source that numbers its frames on channel 1 from 0.
@@ -397,6 +403,52 @@ TEST(WriterTest, CloseHandsOffLocallyWhileTheCoreIsUnreachable) {
         states,
         0,
         unindexed,
+        {.drain_timeout = 10 * x::telem::MILLISECOND,
+         .breaker = {.base_interval = x::telem::MILLISECOND}}
+    );
+    auto op_writer = ASSERT_NIL_P(factory.open_writer({
+        .channels = {1},
+        .authorities = {150},
+        .subject = op,
+    }));
+    auto arc_writer = ASSERT_NIL_P(factory.open_writer({
+        .channels = {1},
+        .authorities = {200},
+        .subject = arc,
+    }));
+    auto sub = bus->subscribe({1});
+    x::telem::Frame fr;
+    fr.emplace(1, x::telem::Series(static_cast<float>(1.0)));
+    ASSERT_NIL(op_writer->write(fr));
+    ASSERT_FALSE(sub->try_pop(fr));
+    ASSERT_NIL(arc_writer->close());
+    x::telem::Frame fr2;
+    fr2.emplace(1, x::telem::Series(static_cast<float>(2.0)));
+    ASSERT_NIL(op_writer->write(fr2));
+    x::telem::Frame received;
+    ASSERT_TRUE(sub->try_pop(received));
+    ASSERT_NIL(op_writer->close());
+    ASSERT_TRUE(states->is_authorized(1, {"other", "other-1"}));
+}
+
+/// @brief it should hand a channel to the next local writer when the holder closes,
+/// while the Core cannot give the channels of either writer.
+TEST(WriterTest, CloseHandsOffLocallyWhileChannelsCannotBeRetrieved) {
+    auto bus = std::make_shared<Bus>();
+    auto states = std::make_shared<control::States>();
+    states->disconnect();
+    const x::control::Subject arc{"arc", "arc-1"};
+    const x::control::Subject op{"operator", "op-1"};
+    auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
+        std::make_shared<x::sync::List<x::telem::Frame>>(),
+        std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)
+    );
+    WriterFactory factory(
+        mock_factory,
+        bus,
+        states,
+        0,
+        unreachable,
         {.drain_timeout = 10 * x::telem::MILLISECOND,
          .breaker = {.base_interval = x::telem::MILLISECOND}}
     );
