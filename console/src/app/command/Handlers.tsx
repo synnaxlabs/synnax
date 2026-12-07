@@ -25,12 +25,12 @@ const BEFORE_WORKSPACE = [
   ...(DESKTOP
     ? [
         "open_usage_data",
-        "open-diagnostics",
-        "connect-from-code",
-        "restart-synnax",
-        "show-logs",
-        "show-data-folder",
-        "erase-all-data",
+        "open_diagnostics",
+        "connect_from_code",
+        "restart_synnax",
+        "show_logs",
+        "show_data_folder",
+        "erase_all_data",
       ]
     : ["logout", "register_user"]),
   "project_create",
