@@ -61,7 +61,7 @@ Python does not create channels. Create them first.
 import synnax as sy
 from synnax import labjack
 
-dev = client.labjack.devices.retrieve(name="LJM_dtT7-8422")
+dev = client.labjack.devices.retrieve(name="T7-8422")
 state_time = client.channels.create(
     name="lj1_write_state_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -96,7 +96,7 @@ TypeScript does not create channels. Create them first, as in the Python example
 ```typescript
 import { labjack } from "@synnaxlabs/client";
 
-const dev = await client.labjack.devices.retrieve({ name: "LJM_dtT7-8422" });
+const dev = await client.labjack.devices.retrieve({ name: "T7-8422" });
 const task = await client.tasks.create({
   name: "Valves",
   rack: dev.rack,
