@@ -133,6 +133,36 @@ public:
     virtual ~Writer() = default;
 };
 
+/// @brief the default time that a writer reopens while the Core refuses it because
+/// another writer holds its control subject. The Core holds the subject of a writer
+/// whose connection broke until it drops that connection.
+const x::telem::TimeSpan SUBJECT_WAIT = x::telem::MINUTE;
+
+/// @brief a streak of writer opens that the Core refuses because another writer holds
+/// the control subject (x::errors::SUBJECT_TAKEN). Not safe for concurrent use.
+class SubjectRefusals {
+    std::optional<std::chrono::steady_clock::time_point> since;
+
+public:
+    /// @brief records the result of an open. Any other result ends the streak.
+    /// @returns true when err starts a new streak.
+    bool record(const x::errors::Error &err) {
+        if (!err.matches(x::errors::SUBJECT_TAKEN)) {
+            this->since.reset();
+            return false;
+        }
+        if (this->since) return false;
+        this->since = std::chrono::steady_clock::now();
+        return true;
+    }
+
+    /// @returns true while a streak is shorter than limit.
+    [[nodiscard]] bool within(const x::telem::TimeSpan &limit) const {
+        return this->since &&
+               std::chrono::steady_clock::now() - *this->since < limit.chrono();
+    }
+};
+
 /// @brief an interface for a factory that can be used to open writers. In
 /// production, this is typically backed by the Synnax client.
 class WriterFactory {
@@ -237,9 +267,9 @@ class Acquisition final : public Base {
         Authorities authorities;
         /// @brief true when a write of fr already failed.
         bool rewrite = false;
-        /// @brief when the Core first refused the writer for its control subject, with
-        /// no other open result since.
-        std::optional<std::chrono::steady_clock::time_point> refused_since;
+        /// @brief the refusals of the writer for its control subject since the last
+        /// other open result.
+        SubjectRefusals refusals;
     };
 
     /// @brief backs off after an open of the writer fails with err.
@@ -279,7 +309,7 @@ public:
         const x::breaker::Config &breaker_config,
         std::string thread_name = "",
         bool err_on_unauthorized = true,
-        x::telem::TimeSpan subject_wait = x::telem::MINUTE
+        x::telem::TimeSpan subject_wait = SUBJECT_WAIT
     );
 
     /// @brief construct an acquisition pipeline that opens writers using a writer
@@ -305,7 +335,7 @@ public:
         const x::breaker::Config &breaker_config,
         std::string thread_name = "",
         bool err_on_unauthorized = true,
-        x::telem::TimeSpan subject_wait = x::telem::MINUTE
+        x::telem::TimeSpan subject_wait = SUBJECT_WAIT
     );
 };
 }

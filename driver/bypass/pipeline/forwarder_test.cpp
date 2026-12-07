@@ -324,6 +324,46 @@ TEST(ForwarderTest, BacksOffOnALicenseError) {
     ASSERT_EQ(server->writes->size(), 1);
 }
 
+/// @brief it should keep its queue and reopen while the Core refuses the writer for its
+/// control subject, then send the queue once the Core takes it.
+TEST(ForwarderTest, ReopensWhileSubjectTaken) {
+    const auto server = factory({x::errors::SUBJECT_TAKEN, x::errors::SUBJECT_TAKEN});
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::MILLISECOND}}
+    );
+    ASSERT_NIL(forwarder.opened());
+    for (int i = 0; i < 3; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_EVENTUALLY_EQ(server->writes->size(), 3);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->writer_opens.load(), 3);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should stop with the refusal and count what it holds once the Core
+/// refuses the writer for its control subject for longer than the subject wait.
+TEST(ForwarderTest, StopsWhenSubjectStaysTaken) {
+    const auto server = factory(
+        std::vector<x::errors::Error>(1000, x::errors::SUBJECT_TAKEN)
+    );
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::MILLISECOND},
+         .subject_wait = 20 * x::telem::MILLISECOND}
+    );
+    ASSERT_NIL(forwarder.opened());
+    for (int i = 0; i < 3; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    ASSERT_EVENTUALLY_EQ(forwarder.dropped().failed, 3);
+    ASSERT_OCCURRED_AS(forwarder.write(frame(3)), x::errors::SUBJECT_TAKEN);
+    ASSERT_OCCURRED_AS(forwarder.close(), x::errors::SUBJECT_TAKEN);
+    ASSERT_GT(server->writer_opens.load(), 1);
+    ASSERT_TRUE(server->writes->empty());
+}
+
 /// @brief it should count the frames it holds when a permanent error stops it.
 TEST(ForwarderTest, CountsHeldFramesOnAPermanentError) {
     const auto server = factory();

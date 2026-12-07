@@ -113,7 +113,8 @@ TEST(WriterTest, ReopensWriterWhileSubjectTaken) {
             std::make_shared<Bus>(),
             std::make_shared<control::States>(),
             0,
-            unindexed
+            unindexed,
+            ForwarderConfig{.breaker = {.base_interval = x::telem::MICROSECOND * 10}}
         ),
         synnax::framer::WriterConfig{.channels = {1}},
         std::make_shared<CountingSource>(),

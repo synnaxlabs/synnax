@@ -111,13 +111,18 @@ struct ForwarderConfig {
         .scale = 1.1f,
         .max_interval = OutageConfig{}.max_reopen_interval,
     };
+    /// @brief how long the forwarder reopens a Core writer that the Core refuses
+    /// because another writer holds its control subject, from the first refusal. Past
+    /// it, the refusal stops the forwarder.
+    x::telem::TimeSpan subject_wait = ::driver::pipeline::SUBJECT_WAIT;
 };
 
 /// @brief delivers a task's frames and authority changes to the Core in order, on its
 /// own thread, so a task never waits on the Core. It opens and reopens the Core writer
-/// after a transient Core error. Any other Core error stops it, drops and counts what
-/// it holds, and its next write returns that error. All methods are safe to call from
-/// one task thread.
+/// after a transient Core error, and for up to ForwarderConfig::subject_wait while the
+/// Core refuses it for its control subject. Any other Core error stops it, drops and
+/// counts what it holds, and its next write returns that error. All methods are safe
+/// to call from one task thread.
 class Forwarder {
     using Op = std::variant<x::telem::Frame, ::driver::pipeline::Authorities>;
 
@@ -137,9 +142,11 @@ class Forwarder {
     /// @brief the description of the warning that the queue lags.
     const std::string lag_description;
     const x::breaker::Config backoff;
+    const x::telem::TimeSpan subject_wait;
 
     // Only the forwarder thread touches these.
     size_t failures = 0;
+    ::driver::pipeline::SubjectRefusals refusals;
     bool lagging = false;
     std::string shown_message;
     std::string shown_description;
@@ -417,15 +424,20 @@ class Forwarder {
         }
     }
 
-    /// @brief backs off after a transient Core error. Any other Core error stops the
-    /// forwarder. Returns false when the forwarder must stop.
+    /// @brief backs off after a transient Core error, or a refusal for the control
+    /// subject within subject_wait. Any other Core error stops the forwarder. Returns
+    /// false when the forwarder must stop.
     bool wait(const x::errors::Error &err) {
         if (this->expired()) {
             this->drop_queue(&Drops::stopped);
             this->settle();
             return false;
         }
-        if (synnax::errors::classify(err) == synnax::errors::Kind::TRANSIENT) {
+        if (this->refusals.record(err)) this->failures = 0;
+        const bool refused = err.matches(x::errors::SUBJECT_TAKEN) &&
+                             this->refusals.within(this->subject_wait);
+        if (refused ||
+            synnax::errors::classify(err) == synnax::errors::Kind::TRANSIENT) {
             this->settle();
             if (this->back_off(err)) return true;
             this->drop_queue(&Drops::stopped);
@@ -491,6 +503,7 @@ class Forwarder {
             }
             this->settle();
             this->failures = 0;
+            this->refusals.record(x::errors::NIL);
             x::errors::Error op_err;
             while (!op_err && this->take()) {
                 op_err = this->send(*writer);
@@ -530,7 +543,8 @@ public:
             "fill the " +
             format_size(this->budget->size()) + " queue that all tasks share."
         ),
-        backoff(cfg.breaker) {
+        backoff(cfg.breaker),
+        subject_wait(cfg.subject_wait) {
         this->thread = std::thread([this] { this->run(); });
     }
 
