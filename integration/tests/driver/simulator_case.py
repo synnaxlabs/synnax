@@ -162,7 +162,13 @@ class SimulatorCase(HardwareCase):
         try:
             existing = self.client.opcua.servers.retrieve(name=server.name)
             # A sim server only exists for its sim, so one found here is a leftover
-            # from a killed teardown; adopt it so this run's teardown reclaims it.
+            # from a killed teardown; adopt it so this run's teardown reclaims it. Its
+            # bindings keep the channels that _reclaim_channels deletes.
+            bindings = [
+                *(("reads", b.key) for b in existing.reads),
+                *(("writes", b.key) for b in existing.writes),
+                *(("unresolved", b.key) for b in existing.unresolved),
+            ]
             self.client.opcua.servers.dispatch(
                 existing.key,
                 [
@@ -174,6 +180,12 @@ class SimulatorCase(HardwareCase):
                             path=["connection"],
                             value=server.connection.model_dump(mode="json"),
                         )
+                    ),
+                    *(
+                        sy.opcua.server.remove(
+                            sy.opcua.server.RemovePayload(path=[path], key=key)
+                        )
+                        for path, key in bindings
                     ),
                 ],
             )

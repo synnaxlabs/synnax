@@ -112,6 +112,13 @@ class HardwareCase(TestCase):
         """Mark existing OPC UA servers for deletion in teardown."""
         self._test_server_keys.extend(keys)
 
+    def delete_test_servers(self) -> None:
+        """Delete the tracked OPC UA servers. A server's bindings keep their channels
+        from deletion, so a teardown that deletes channels calls this first."""
+        if self._test_server_keys:
+            self.client.opcua.servers.delete(self._test_server_keys)
+            self._test_server_keys = []
+
     def track_test_racks(self, racks: list[sy.Rack]) -> None:
         """Mark existing racks for deletion in teardown."""
         self._test_rack_keys.extend(r.key for r in racks)
@@ -162,8 +169,7 @@ class HardwareCase(TestCase):
                 if self._test_ni_device_keys:
                     self.client.ni.devices.delete(self._test_ni_device_keys)
             with self._try_to("delete test OPC UA servers"):
-                if self._test_server_keys:
-                    self.client.opcua.servers.delete(self._test_server_keys)
+                self.delete_test_servers()
             with self._try_to("delete test racks"):
                 if self._test_rack_keys:
                     self.delete_racks(self._test_rack_keys)

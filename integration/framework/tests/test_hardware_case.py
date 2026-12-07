@@ -185,6 +185,30 @@ class TestTrackTestServers:
         assert servers.deleted == [keys]
         assert case._error_message is None
 
+    def test_should_not_delete_a_server_twice(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        servers = Servers()
+        case = create_case(monkeypatch, servers)
+        keys: list[sy.opcua.server.Key] = [uuid4()]
+        case.track_test_servers(keys)
+        case.delete_test_servers()
+        case.teardown()
+        assert servers.deleted == [keys]
+        assert case._error_message is None
+
+    def test_should_keep_the_servers_when_an_early_delete_fails(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        servers = Servers(RuntimeError("refused"))
+        case = create_case(monkeypatch, servers)
+        keys: list[sy.opcua.server.Key] = [uuid4()]
+        case.track_test_servers(keys)
+        with pytest.raises(RuntimeError):
+            case.delete_test_servers()
+        case.teardown()
+        assert servers.deleted == [keys, keys]
+
     def test_should_delete_nothing_with_no_tracked_servers(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
