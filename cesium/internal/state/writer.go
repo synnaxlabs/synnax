@@ -544,7 +544,7 @@ func (r *refusedRequest) run(s *State) {
 		case *log.Reserve:
 			reserve = true
 		case *log.Seal:
-			if seg := s.core.segments[rec.Segment]; seg != nil && !seg.dur.sealed {
+			if seg := s.core.segments[rec.Segment]; seg != nil {
 				seg.sealDue = true
 			}
 		}

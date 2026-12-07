@@ -32,7 +32,10 @@ import (
 // The live log file is whole from its start, so its writes need no new room.
 type fullDiskFS struct {
 	xfs.FS
-	live     string
+	// live is the only log file that takes writes, or "" when each one does.
+	live string
+	// logs fails each write of a log file while it is true.
+	logs     *atomic.Bool
 	segments *atomic.Bool
 }
 
@@ -41,7 +44,7 @@ func (f fullDiskFS) Sub(name string) (xfs.FS, error) {
 	if err != nil {
 		return nil, err
 	}
-	return fullDiskFS{FS: sub, live: f.live, segments: f.segments}, nil
+	return fullDiskFS{FS: sub, live: f.live, logs: f.logs, segments: f.segments}, nil
 }
 
 func (f fullDiskFS) Open(name string, flag int) (xfs.File, error) {
@@ -50,8 +53,12 @@ func (f fullDiskFS) Open(name string, flag int) (xfs.File, error) {
 		return nil, err
 	}
 	switch {
-	case strings.HasSuffix(name, ".log") && path.Base(name) != f.live:
-		return fullDiskFile{File: file, writes: true}, nil
+	case strings.HasSuffix(name, ".log"):
+		return fullDiskFile{
+			File:   file,
+			writes: f.live != "" && path.Base(name) != f.live,
+			logs:   f.logs,
+		}, nil
 	case strings.HasSuffix(name, ".seg"):
 		return fullDiskFile{File: file, syncs: f.segments}, nil
 	}
@@ -61,11 +68,12 @@ func (f fullDiskFS) Open(name string, flag int) (xfs.File, error) {
 type fullDiskFile struct {
 	xfs.File
 	writes bool
+	logs   *atomic.Bool
 	syncs  *atomic.Bool
 }
 
 func (f fullDiskFile) WriteAt(p []byte, off int64) (int, error) {
-	if f.writes {
+	if f.writes || (f.logs != nil && f.logs.Load()) {
 		return 0, syscall.ENOSPC
 	}
 	return f.File.WriteAt(p, off)
@@ -242,6 +250,66 @@ var _ = Describe("Deletes on a full disk", func() {
 			MatchError(ContainSubstring("log file is full"))),
 		Entry("when its segment sync fails", false, MatchError(syscall.ENOSPC)),
 	)
+
+	It("Should log a refused Seal once when a later entry of its writer reaches the "+
+		"log after a failed segment sync", func(ctx SpecContext) {
+		var logsFull, segmentsFull atomic.Bool
+		mem := xfs.NewMem()
+		db := mustOpenDBOnFS(
+			ctx,
+			fullDiskFS{FS: mem, logs: &logsFull, segments: &segmentsFull},
+			cesium.WithPointerLog(),
+		)
+		idx, filler := GenerateChannelKey(), GenerateChannelKey()
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: filler, IsIndex: true, DataType: telem.TimestampT},
+		)).To(Succeed())
+		open := func(key cesium.ChannelKey, i int) *cesium.Writer {
+			GinkgoHelper()
+			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{key},
+				Clock:    key,
+				Start:    telem.TimeStamp(i) * telem.SecondTS,
+			}))
+		}
+		// write writes, commits, and syncs the sample of key at i seconds.
+		write := func(w *cesium.Writer, key cesium.ChannelKey, i int) error {
+			fr := telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(telem.TimeStamp(i)))
+			if _, _, err := w.Write(ctx, fr, nil); err != nil {
+				return err
+			}
+			if _, _, err := w.Commit(ctx, nil); err != nil {
+				return err
+			}
+			return w.Sync()
+		}
+		first := open(idx, 1)
+		Expect(write(first, idx, 1)).To(Succeed())
+		Expect(first.Close()).To(Succeed())
+		// next seals the segment of first that it takes over in its entry, which the
+		// failed segment sync and the failed log write lose. Its close syncs the
+		// segment again, which fails, and its entry reaches the log.
+		next := open(idx, 2)
+		segmentsFull.Store(true)
+		logsFull.Store(true)
+		Expect(write(next, idx, 2)).To(MatchError(syscall.ENOSPC))
+		logsFull.Store(false)
+		Expect(next.Close()).To(MatchError(syscall.ENOSPC))
+		segmentsFull.Store(false)
+		// The switch to log 2 logs each Seal that the state holds, and the log asks for
+		// log 3 after it.
+		w := open(filler, 1)
+		i := 1
+		for ; !MustSucceed(mem.Exists(log.Name(3))); i++ {
+			Expect(i).To(BeNumerically("<", 100_000))
+			Expect(write(w, filler, i)).To(Succeed())
+		}
+		Expect(write(w, filler, i)).To(Succeed())
+		Expect(write(w, filler, i+1)).To(Succeed())
+		Expect(w.Close()).To(Succeed())
+	})
 
 	It("Should leave the delete reserve to deletes when writers past the commit limit "+
 		"take back their samples", func(ctx SpecContext) {
