@@ -336,7 +336,7 @@ var _ = Describe("Calculation", func() {
 
 	Describe("Cycles", func() {
 		// reads creates, as the Core, a calculation of out that reads in.
-		reads := func(ctx SpecContext, out, in channel.Channel) calculation.Calculation {
+		reads := func(ctx SpecContext, out, in channel.Channel) {
 			GinkgoHelper()
 			c := calculation.Calculation{
 				Output:     out.Key(),
@@ -345,7 +345,6 @@ var _ = Describe("Calculation", func() {
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return svc.Calculation.NewWriter(tx).Create(ctx, &c)
 			})).To(Succeed())
-			return c
 		}
 		// hidesCycle matches the denial of a cycle through o, x, and y that names none
 		// of them.
