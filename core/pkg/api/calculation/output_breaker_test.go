@@ -65,7 +65,7 @@ var _ = Describe("Calculation output breaker", func() {
 			Entry(&signal).
 			Exec(ctx, db)).To(Succeed())
 		Expect(signal.Virtual).To(BeTrue())
-		Expect(svc.Channel.IsBuiltIn(signal.Key())).To(BeTrue())
+		Expect(svc.Channel.IsBuiltin(signal.Key())).To(BeTrue())
 		u := createUser(ctx)
 		grant(ctx, access.AllActions, u.ResourceID(), anyCalculation, anyChannel)
 		Expect(create(AuthedCtx(ctx, u), apicalculation.CreateRequest{
