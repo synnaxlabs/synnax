@@ -179,7 +179,7 @@ type gates struct {
 	// dropped holds the leased channels of the running write that lost control while it
 	// waited, and that it no longer sends.
 	dropped channel.Keys
-	// sent holds the keys of each clock that the running write called Cesium for.
+	// sent holds the keys of each clock whose call the running write has begun.
 	sent [][]cesium.ChannelKey
 }
 
@@ -325,7 +325,7 @@ func (g *gates) exclude(fr frame.Frame) (frame.Frame, bool) {
 // channel is in unwritten, the keys of the clock that the write calls Cesium for next,
 // drain returns true at once, and the caller reads control of that clock again. drain
 // adds each other dropped channel, which is leased, to dropped. When drain returns
-// false, the write calls Cesium for unwritten.
+// false, the write begins the call of unwritten.
 func (g *gates) drain(
 	ctx context.Context,
 	unwritten []cesium.ChannelKey,
@@ -365,7 +365,7 @@ func (g *gates) discard(fr frame.Frame) frame.Frame {
 	return fr.ExcludeKeys(g.dropped)
 }
 
-// isSent reports whether the running write called Cesium for the clock of key.
+// isSent reports whether the running write has begun the call of the clock of key.
 func (g *gates) isSent(key channel.Key) bool {
 	for _, keys := range g.sent {
 		if slices.Contains(keys, uint32(key)) {

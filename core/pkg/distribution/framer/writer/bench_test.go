@@ -22,8 +22,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
+	storagetestutil "github.com/synnaxlabs/synnax/pkg/storage/testutil"
 	"github.com/synnaxlabs/x/control"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	xtestutil "github.com/synnaxlabs/x/testutil"
 )
@@ -150,20 +150,16 @@ func openStored(b *testing.B, n int, pointerLog bool) (testutil.Node, channel.Ke
 	gomega.RegisterTestingT(b)
 	var overrides []distribution.LayerConfig
 	if pointerLog {
-		layer := xtestutil.MustSucceed(
-			storage.OpenLayer(b.Context(), storage.LayerConfig{
-				InMemory:          new(true),
-				LogFileSize:       8 << 20,
-				PointerLogEnabled: new(true),
-			}),
+		layer := storagetestutil.OpenLayer(
+			b.Context(),
+			storage.LayerConfig{PointerLogEnabled: new(true)},
 		)
-		stop := xtestutil.GoRun(b.Context(), layer.Run)
 		b.Cleanup(func() {
-			if err := errors.Join(stop(), layer.Close(b.Context())); err != nil {
+			if err := layer.Close(); err != nil {
 				b.Error(err)
 			}
 		})
-		overrides = append(overrides, distribution.LayerConfig{Storage: layer})
+		overrides = append(overrides, distribution.LayerConfig{Storage: layer.Layer})
 	}
 	dist := testutil.OpenNode(b.Context(), overrides...)
 	b.Cleanup(func() {

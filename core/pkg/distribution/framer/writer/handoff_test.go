@@ -46,32 +46,44 @@ var _ = Describe("Writes across a handoff", func() {
 	BeforeEach(func() {
 		idx, data = GenerateChannelKey(), GenerateChannelKey()
 	})
+	// createClock creates the index and the data channel of keys with concurrency.
+	createClock := func(
+		ctx SpecContext,
+		db *testDB,
+		keys channel.Keys,
+		concurrency control.Concurrency,
+	) {
+		GinkgoHelper()
+		index, data := cesium.ChannelKey(keys[0]), cesium.ChannelKey(keys[1])
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{
+				Key:         index,
+				IsIndex:     true,
+				DataType:    telem.TimestampT,
+				Concurrency: cesium.Concurrency(concurrency),
+			},
+			cesium.Channel{
+				Key:         data,
+				Index:       index,
+				DataType:    telem.Int64T,
+				Concurrency: cesium.Concurrency(concurrency),
+			},
+		)).To(Succeed())
+	}
 	createChannels := func(ctx SpecContext, db *testDB, l layout) channel.Keys {
 		GinkgoHelper()
 		if l.virtual {
 			Expect(db.CreateChannel(ctx, virtualChannel(data))).To(Succeed())
 			return channel.Keys{channel.Key(data)}
 		}
-		var concurrency cesium.Concurrency
+		concurrency := control.ConcurrencyExclusive
 		if l.shared {
-			concurrency = cesium.Concurrency(control.ConcurrencyShared)
+			concurrency = control.ConcurrencyShared
 		}
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:         idx,
-				IsIndex:     true,
-				DataType:    telem.TimestampT,
-				Concurrency: concurrency,
-			},
-			cesium.Channel{
-				Key:         data,
-				Index:       idx,
-				DataType:    telem.Int64T,
-				Concurrency: concurrency,
-			},
-		)).To(Succeed())
-		return channel.Keys{channel.Key(idx), channel.Key(data)}
+		keys := channel.Keys{channel.Key(idx), channel.Key(data)}
+		createClock(ctx, db, keys, concurrency)
+		return keys
 	}
 	// open opens a writer of name on keys in ctx, which bounds the writer's life.
 	open := func(
@@ -90,8 +102,9 @@ var _ = Describe("Writes across a handoff", func() {
 			Sync:             new(true),
 		})
 	}
-	// frameOf returns a frame of keys that writes value to the data channel at second s
-	// of the index.
+	// frameOf returns a frame of keys that writes value to each data channel at second
+	// s of its index. keys holds one virtual channel, or pairs of an index and its data
+	// channel.
 	frameOf := func(keys channel.Keys, s telem.TimeStamp, value int64) frame.Frame {
 		if len(keys) == 1 {
 			return frame.NewMulti(keys, []telem.Series{telem.NewSeriesV(value)})
@@ -139,12 +152,12 @@ var _ = Describe("Writes across a handoff", func() {
 		})
 		return held, sync.OnceFunc(func() { close(released) })
 	}
-	// openAutoCommit opens a writer at second start, which commits each write.
+	// openAutoCommit opens a writer of name on keys at second 10, with auths for keys.
+	// It commits each write, and closes when the spec ends.
 	openAutoCommit := func(
 		ctx SpecContext,
 		db *testDB,
 		name string,
-		start telem.TimeStamp,
 		keys channel.Keys,
 		auths ...control.Authority,
 	) *writer.Writer {
@@ -152,38 +165,12 @@ var _ = Describe("Writes across a handoff", func() {
 		return DeferClose(MustSucceed(db.svc.Open(ctx, writer.Config{
 			ControlSubject:   control.Subject{Key: name, Name: name},
 			Keys:             keys,
-			Start:            start * telem.SecondTS,
+			Start:            10 * telem.SecondTS,
 			Authorities:      auths,
 			EnableAutoCommit: new(true),
 			Sync:             new(true),
 		})))
 	}
-	// createClock creates the index and the data channel of keys with concurrency.
-	createClock := func(
-		ctx SpecContext,
-		db *testDB,
-		keys channel.Keys,
-		concurrency control.Concurrency,
-	) {
-		GinkgoHelper()
-		index, data := cesium.ChannelKey(keys[0]), cesium.ChannelKey(keys[1])
-		Expect(db.CreateChannel(
-			ctx,
-			cesium.Channel{
-				Key:         index,
-				IsIndex:     true,
-				DataType:    telem.TimestampT,
-				Concurrency: cesium.Concurrency(concurrency),
-			},
-			cesium.Channel{
-				Key:         data,
-				Index:       index,
-				DataType:    telem.Int64T,
-				Concurrency: cesium.Concurrency(concurrency),
-			},
-		)).To(Succeed())
-	}
-	exclusive, shared := control.ConcurrencyExclusive, control.ConcurrencyShared
 	// raise sets the authority of w on keys to auth.
 	raise := func(w *writer.Writer, keys channel.Keys, auth control.Authority) {
 		GinkgoHelper()
@@ -211,9 +198,10 @@ var _ = Describe("Writes across a handoff", func() {
 	// storedValues returns the samples that db stores for key, in order.
 	storedValues := func(ctx SpecContext, db *testDB, key channel.Key) []int64 {
 		GinkgoHelper()
-		var values []int64
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, cesium.ChannelKey(key)))
-		for _, series := range fr.Get(cesium.ChannelKey(key)).Series {
+		stored := fr.Get(cesium.ChannelKey(key))
+		values := make([]int64, 0, stored.Len())
+		for _, series := range stored.Series {
 			values = append(values, series.Unmarshal[int64]()...)
 		}
 		return values
@@ -498,10 +486,10 @@ var _ = Describe("Writes across a handoff", func() {
 			fs := newWriteHoldFS(dirOf(y))
 			DeferCleanup(fs.free)
 			db := openTestDBOn(ctx, fs, pointerLog, alamos.Instrumentation{}, r)
-			createClock(ctx, db, x, exclusive)
-			createClock(ctx, db, y, exclusive)
+			createClock(ctx, db, x, control.ConcurrencyExclusive)
+			createClock(ctx, db, y, control.ConcurrencyExclusive)
 			xy := slices.Concat(x, y)
-			z := openAutoCommit(ctx, db, "z", 10, y, 1, 1)
+			z := openAutoCommit(ctx, db, "z", y, 1, 1)
 			held, release := fs.entered, fs.free
 			if heldInCesium {
 				fs.armed.Store(true)
@@ -511,11 +499,11 @@ var _ = Describe("Writes across a handoff", func() {
 			zWrites := write(z, frameOf(y, 10, 1))
 			Eventually(held).Should(BeClosed())
 			// a takes y from the held write, so a stores x, then waits before y.
-			a := openAutoCommit(ctx, db, "a", 10, xy, 2, 2, 2, 2)
+			a := openAutoCommit(ctx, db, "a", xy, 2, 2, 2, 2)
 			aWrites := write(a, frameOf(xy, 11, 2))
 			Consistently(aWrites).ShouldNot(Receive())
 			// c takes x from a while a waits.
-			c := openAutoCommit(ctx, db, "c", 10, x, 3, 3)
+			c := openAutoCommit(ctx, db, "c", x, 3, 3)
 			cWrites := write(c, frameOf(x, 12, 3))
 			Consistently(cWrites).ShouldNot(Receive())
 			release()
@@ -538,11 +526,11 @@ var _ = Describe("Writes across a handoff", func() {
 			fs := newWriteHoldFS(dirOf(y))
 			DeferCleanup(fs.free)
 			db := openTestDBOn(ctx, fs, false, alamos.Instrumentation{}, r)
-			createClock(ctx, db, x, shared)
-			createClock(ctx, db, y, shared)
+			createClock(ctx, db, x, control.ConcurrencyShared)
+			createClock(ctx, db, y, control.ConcurrencyShared)
 			xy, yx := slices.Concat(x, y), slices.Concat(y, x)
-			a := openAutoCommit(ctx, db, "a", 10, xy, 1, 1, 1, 1)
-			b := openAutoCommit(ctx, db, "b", 10, yx, 1, 1, 1, 1)
+			a := openAutoCommit(ctx, db, "a", xy, 1, 1, 1, 1)
+			b := openAutoCommit(ctx, db, "b", yx, 1, 1, 1, 1)
 			fs.armed.Store(true)
 			bWrites := write(b, frameOf(yx, 10, 1))
 			Eventually(fs.entered).Should(BeClosed())
@@ -572,13 +560,13 @@ var _ = Describe("Writes across a handoff", func() {
 			fs := newWriteHoldFS(dirOf(m))
 			DeferCleanup(fs.free)
 			db := openTestDBOn(ctx, fs, true, alamos.Instrumentation{}, r)
-			createClock(ctx, db, p, exclusive)
-			createClock(ctx, db, m, exclusive)
-			createClock(ctx, db, q, shared)
+			createClock(ctx, db, p, control.ConcurrencyExclusive)
+			createClock(ctx, db, m, control.ConcurrencyExclusive)
+			createClock(ctx, db, q, control.ConcurrencyShared)
 			pq, pmq := slices.Concat(p, q), slices.Concat(p, m, q)
 			// b holds q at the same authority as a, and leads it, so only b stores q.
-			b := openAutoCommit(ctx, db, "b", 10, pmq, 2, 2, 1, 1, 1, 1)
-			a := openAutoCommit(ctx, db, "a", 10, pq, 1, 1, 1, 1)
+			b := openAutoCommit(ctx, db, "b", pmq, 2, 2, 1, 1, 1, 1)
+			a := openAutoCommit(ctx, db, "a", pq, 1, 1, 1, 1)
 			fs.armed.Store(true)
 			bWrites := write(b, frameOf(pmq, 11, 1))
 			// b stores p, then Cesium holds its call on m.
@@ -586,7 +574,7 @@ var _ = Describe("Writes across a handoff", func() {
 			raise(a, p, 3)
 			aWrites := write(a, frameOf(pq, 12, 2))
 			Consistently(aWrites).ShouldNot(Receive())
-			// a write that stored q before it waits would make b wait for it at q.
+			// If a read q before its wait at p, b and a would wait for each other.
 			takeover(ctx, db, q)
 			fs.free()
 			Eventually(bWrites).Should(Receive(BeTrue()))
@@ -648,12 +636,8 @@ var _ = Describe("Writes across a handoff", func() {
 			}))
 			// Cesium holds the first write while its sample of v is in flight.
 			Eventually(fs.entered).Should(BeClosed())
-			takeover := func(name string, keys channel.Keys) {
-				GinkgoHelper()
-				Expect(MustSucceed(open(ctx, db, name, 2, keys)).Close()).To(Succeed())
-			}
 			// v changes hands and comes back, so the second write waits for the first.
-			takeover("v", channel.Keys{channel.Key(v)})
+			takeover(ctx, db, channel.Keys{channel.Key(v)})
 			secondWrites := write(second, frame.NewMulti(secondKeys, []telem.Series{
 				telem.NewSeriesV[int64](2),
 				telem.NewSeriesSecondsTSV(22),
@@ -661,7 +645,7 @@ var _ = Describe("Writes across a handoff", func() {
 			}))
 			Consistently(secondWrites).ShouldNot(Receive())
 			// The second write then loses y in flight, and the first reads y next.
-			takeover("y", y)
+			takeover(ctx, db, y)
 			fs.free()
 			// Whether each write keeps all its channels depends on when it reads
 			// control against the takeovers, so only the end of both writes is fixed.
