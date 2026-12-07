@@ -420,7 +420,8 @@ var _ = Describe("MustGenerateMulti", func() {
 		p := &reqCapturingPlugin{files: []plugin.File{{Path: "out/user.go"}}}
 		resp := MustGenerateMulti(loader, p)
 		Expect(resp.Files).To(HaveLen(1))
-		Expect(p.lastReq.Resolutions).NotTo(BeNil())
+		Expect(fieldNames(p.lastReq, "user.User")).
+			To(Equal([]string{"key", "name", "age", "active"}))
 	})
 
 	It("should fail the spec when a file does not analyze", func() {
@@ -469,7 +470,8 @@ var _ = Describe("MustGenerate", func() {
 		}}
 		source := fmt.Sprintf(simpleStructTemplate, domainDirectives["go"])
 		MustGenerate(source, "user", loader, p)
-		Expect(p.lastReq.Resolutions).NotTo(BeNil())
+		Expect(fieldNames(p.lastReq, "user.User")).
+			To(Equal([]string{"key", "name", "age", "active"}))
 	})
 
 	It(
