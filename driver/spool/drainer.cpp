@@ -107,7 +107,8 @@ void Drainer::run() {
             reported_bad = bad.size();
             this->cfg.on_loss(lost, bad);
         }
-        if (!err) failures = 0;
+        if (!err)
+            failures = 0;
         else if (!this->canceler->is_cancelled()) {
             failures++;
             LOG(WARNING) << "[spool.drainer] retry " << failures << " in "
@@ -126,11 +127,12 @@ Drainer::open(const Header &header, const x::telem::TimeStamp start) const {
         {
             .channels = header.channels,
             .start = start,
-            .subject = {
-                .key = x::uuid::create().to_string(),
-                .name = header.subject.name + " (spool)",
-                .group = header.subject.group,
-            },
+            .subject =
+                {
+                    .key = x::uuid::create().to_string(),
+                    .name = header.subject.name + " (spool)",
+                    .group = header.subject.group,
+                },
             .mode = synnax::framer::PersistOnly,
             .enable_auto_commit = false,
         },
@@ -138,10 +140,8 @@ Drainer::open(const Header &header, const x::telem::TimeStamp start) const {
     );
 }
 
-x::errors::Error Drainer::flush_each(
-    const Header &header,
-    std::vector<x::telem::Frame> &frames
-) {
+x::errors::Error
+Drainer::flush_each(const Header &header, std::vector<x::telem::Frame> &frames) {
     for (const auto &fr: frames) {
         const auto start = first_timestamp(header, fr);
         if (!start) {
@@ -170,26 +170,27 @@ x::errors::Error Drainer::flush(
     std::vector<x::telem::Frame> &frames
 ) {
     if (frames.empty()) return x::errors::NIL;
-    x::errors::Error err;
     if (!writer) {
         const auto start = first_timestamp(header, frames.front());
         if (!start) return this->flush_each(header, frames);
         auto [opened, open_err] = this->open(header, *start);
-        if (open_err) err = open_err;
-        else
-            writer = std::move(opened);
+        if (open_err) {
+            if (retries(open_err)) return open_err;
+            return this->flush_each(header, frames);
+        }
+        writer = std::move(opened);
     }
+    auto &w = writer.value();
+    x::errors::Error err;
     for (std::size_t i = 0; !err && i < frames.size(); i++)
-        err = writer->write(frames[i]);
-    if (!err) err = writer->commit().second;
+        err = w.write(frames[i]);
+    if (!err) err = w.commit().second;
     if (!err) {
         frames.clear();
         return x::errors::NIL;
     }
-    if (writer) {
-        static_cast<void>(writer->close());
-        writer.reset();
-    }
+    static_cast<void>(w.close());
+    writer.reset();
     if (retries(err)) return err;
     return this->flush_each(header, frames);
 }
@@ -201,9 +202,9 @@ x::errors::Error Drainer::drain(const std::uint64_t key) {
         return this->cfg.spool->set_aside(key, err);
     }
     if (reader->header.cluster != this->cfg.cluster) {
-        LOG(WARNING) << "[spool.drainer] deleting a segment of " << reader->header.subject.name
-                     << " for cluster " << reader->header.cluster << ", not "
-                     << this->cfg.cluster;
+        LOG(WARNING) << "[spool.drainer] deleting a segment of "
+                     << reader->header.subject.name << " for cluster "
+                     << reader->header.cluster << ", not " << this->cfg.cluster;
         reader.reset();
         if (const auto rm_err = this->cfg.spool->remove(key)) return rm_err;
         this->count(&Losses::segments, 1);
@@ -214,7 +215,8 @@ x::errors::Error Drainer::drain(const std::uint64_t key) {
     std::vector<x::telem::Frame> frames;
     std::uint64_t bytes = 0;
     const auto commit = [&]() -> x::errors::Error {
-        if (const auto flush_err = this->flush(header, writer, frames)) return flush_err;
+        if (const auto flush_err = this->flush(header, writer, frames))
+            return flush_err;
         bytes = 0;
         return reader->commit();
     };
