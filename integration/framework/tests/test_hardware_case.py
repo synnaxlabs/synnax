@@ -200,7 +200,7 @@ class TestTrackTestOPCUAServers:
         servers = Servers()
         case = create_case(monkeypatch, servers)
         keys: list[sy.opcua.server.Key] = [uuid4()]
-        case.track_test_servers(keys)
+        case.track_test_opcua_servers(keys)
         case.delete_test_servers()
         case.teardown()
         assert servers.deleted == [keys]
@@ -212,7 +212,7 @@ class TestTrackTestOPCUAServers:
         servers = Servers(RuntimeError("refused"))
         case = create_case(monkeypatch, servers)
         keys: list[sy.opcua.server.Key] = [uuid4()]
-        case.track_test_servers(keys)
+        case.track_test_opcua_servers(keys)
         with pytest.raises(RuntimeError):
             case.delete_test_servers()
         case.teardown()
