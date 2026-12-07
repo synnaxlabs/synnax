@@ -64,9 +64,9 @@ describe("Serial port", async () => {
       ]);
       const p = await create();
       const reads = {
-        "entry#message": { index: index.key, channels: { "/lat": lat.key } },
+        "entry#message": { index: index.key, channels: { "/lat_deg": lat.key } },
       };
-      const writes = { "target#cmd": { channel: cmd.key } };
+      const writes = { "target#cmd_v": { channel: cmd.key } };
       await client.serial.ports.dispatch(p.key, [
         serial.port.set({ path: ["reads"], value: reads }),
         serial.port.set({ path: ["writes"], value: writes }),

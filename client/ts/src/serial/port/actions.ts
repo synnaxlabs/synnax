@@ -19,20 +19,15 @@ import {
   type HandlerResult,
   type Handlers,
 } from "@/serial/port/actions.gen";
-import {
-  lineZ,
-  type Port,
-  readChannelsZ,
-  writeChannelZ,
-} from "@/serial/port/types.gen";
+import { lineZ, type Port, portZ } from "@/serial/port/types.gen";
 
 const documentZ = z.object({
   rack: rack.keyZ,
   name: z.string(),
   path: z.string(),
   line: lineZ,
-  reads: z.record(z.string(), readChannelsZ),
-  writes: z.record(z.string(), writeChannelZ),
+  reads: portZ.shape.reads,
+  writes: portZ.shape.writes,
 });
 
 const applyPath = (state: Draft<Port>, action: patch.Action): HandlerResult =>
