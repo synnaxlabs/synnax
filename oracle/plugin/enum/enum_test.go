@@ -35,6 +35,7 @@ func enumType(namespace, name, value string) resolution.Type {
 }
 
 func addTaskStruct(table *resolution.Table) {
+	GinkgoHelper()
 	Expect(table.Add(resolution.Type{
 		Name:          "Task",
 		QualifiedName: "task.Task",
@@ -49,6 +50,7 @@ func addTaskStruct(table *resolution.Table) {
 // addTaskAndTelemEnums adds task.TaskState and telem.DataType, each in the schema file
 // of its namespace.
 func addTaskAndTelemEnums(table *resolution.Table) {
+	GinkgoHelper()
 	taskState := enumType("task", "TaskState", "active")
 	taskState.FilePath = "schemas/task.oracle"
 	Expect(table.Add(taskState)).To(Succeed())
