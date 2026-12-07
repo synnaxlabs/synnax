@@ -69,16 +69,19 @@ describe("UDP socket", async () => {
       ]);
       const s = await create();
       const reads = {
-        "entry#message": { index: index.key, channels: { "/lat": lat.key } },
+        "entry_1#message": { index: index.key, channels: { "/lat_deg": lat.key } },
       };
-      const writes = { "target#cmd": { channel: cmd.key } };
+      const writes = { "target_1#cmd_value": { channel: cmd.key } };
       await client.udp.sockets.dispatch(s.key, [
         udp.socket.set({ path: ["reads"], value: reads }),
         udp.socket.set({ path: ["writes"], value: writes }),
       ]);
-      const retrieved = await client.udp.sockets.retrieve({ key: s.key });
-      expect(retrieved.reads).toEqual(reads);
-      expect(retrieved.writes).toEqual(writes);
+      const cached = await client.udp.sockets.retrieve({ key: s.key });
+      expect(cached.reads).toEqual(reads);
+      expect(cached.writes).toEqual(writes);
+      const stored = await createTestClient().udp.sockets.retrieve({ key: s.key });
+      expect(stored.reads).toEqual(reads);
+      expect(stored.writes).toEqual(writes);
     });
 
     it("should create several sockets", async () => {
