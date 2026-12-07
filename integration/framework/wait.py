@@ -10,18 +10,34 @@
 
 """Polls a Core for an effect that a test waits on: a rack status, a task status, or a
 sample count newer than a time. Each wait fails at its timeout, so a test sleeps only to
-hold an outage open. A wait retries an error from the Core or its transport until the
-timeout, as the Core can be down while a test waits."""
+hold an outage open. A wait retries a connection or transport error until the timeout,
+as the Core can be down while a test waits. Any other error, such as a key or channel
+that the Core does not find, raises at once."""
 
 from collections.abc import Callable
 
+import urllib3.exceptions
+import websockets.exceptions
+
+import freighter
 import synnax as sy
 from x.timing import SYSTEM_CLOCK, Clock
 
 _INTERVAL = 100 * sy.TimeSpan.MILLISECOND
 
-# x.exceptions.Error is the base of every error that the Core or Freighter raises.
-_CORE_ERRORS = (sy.Error, ConnectionError)
+# Freighter wraps the errors of a request, but not those of a WebSocket or of an HTTP
+# body that streams.
+_OUTAGE_ERRORS = (
+    ConnectionError,
+    TimeoutError,
+    freighter.StreamClosed,
+    freighter.Timeout,
+    freighter.Unreachable,
+    urllib3.exceptions.ProtocolError,
+    urllib3.exceptions.TimeoutError,
+    websockets.exceptions.ConnectionClosed,
+    websockets.exceptions.InvalidHandshake,
+)
 
 
 def _poll[T](
@@ -37,7 +53,7 @@ def _poll[T](
         nonlocal error
         try:
             found = find()
-        except _CORE_ERRORS as e:
+        except _OUTAGE_ERRORS as e:
             error = e
             return None
         error = None
@@ -64,7 +80,7 @@ def rack(
         Core.
     :param clock: The clock to time out and sleep on. Defaults to the host's clock.
     :raises TimeoutError: If no rack has such a status within timeout, from the last
-        error of the Core when the last poll failed.
+        error when the last poll failed.
     """
     last: list[sy.rack.Status | None] = []
 
@@ -101,7 +117,7 @@ def task(
     """Returns the status of the task once one written after since passes accept.
 
     :raises TimeoutError: If no such status arrives within timeout, from the last
-        error of the Core when the last poll failed.
+        error when the last poll failed.
     """
     last: sy.task.Status | None = None
 
@@ -135,7 +151,7 @@ def samples(
     count.
 
     :raises TimeoutError: If fewer than count arrive within timeout, from the last
-        error of the Core when the last poll failed.
+        error when the last poll failed.
     """
     got = 0
 

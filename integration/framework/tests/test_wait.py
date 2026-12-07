@@ -13,7 +13,11 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import urllib3
+import urllib3.exceptions
+import websockets.exceptions
 
+import freighter
 import synnax as sy
 from framework import wait
 
@@ -115,6 +119,17 @@ class TestRack:
                 clock=Clock(),
             )
 
+    def test_should_not_count_a_status_at_since(self) -> None:
+        racks = Racks(repeat([SimpleNamespace(key=1, status=status(SINCE))]))
+        with pytest.raises(TimeoutError):
+            wait.rack(
+                fake(racks=racks),
+                lambda _: True,
+                since=SINCE,
+                timeout=TIMEOUT,
+                clock=Clock(),
+            )
+
 
 class TestTask:
     def test_should_return_a_new_passing_status(self) -> None:
@@ -143,10 +158,76 @@ class TestTask:
             )
 
 
-class TestCoreErrors:
-    def test_should_retry_a_core_error_until_a_status_passes(self) -> None:
+OUTAGE_ERRORS = [
+    ConnectionError("refused"),
+    TimeoutError("connect timed out"),
+    freighter.StreamClosed(),
+    freighter.Timeout(),
+    freighter.Unreachable(target="core", message="down"),
+    urllib3.exceptions.ProtocolError("Connection broken"),
+    urllib3.exceptions.ReadTimeoutError(
+        urllib3.HTTPConnectionPool("localhost"), "/", "read timed out"
+    ),
+    websockets.exceptions.ConnectionClosedError(None, None),
+    websockets.exceptions.InvalidMessage("bad handshake"),
+]
+
+
+def reads(*items: Any) -> Any:
+    """Returns a read that yields each count of items as samples and raises each
+    error."""
+    polls = repeat(*items)
+
+    def read(tr: sy.TimeRange, channel: str) -> list[int]:
+        item = next(polls)
+        if isinstance(item, Exception):
+            raise item
+        return [0] * item
+
+    return read
+
+
+class TestSince:
+    def test_should_not_count_a_task_status_at_since(self) -> None:
+        with pytest.raises(TimeoutError):
+            wait.task(
+                fake(tasks=Tasks(repeat(status(SINCE)))),
+                TASK,
+                lambda _: True,
+                since=SINCE,
+                timeout=TIMEOUT,
+                clock=Clock(),
+            )
+
+    def test_should_count_samples_from_since(self) -> None:
+        ranges: list[sy.TimeRange] = []
+
+        def read(tr: sy.TimeRange, channel: str) -> list[int]:
+            ranges.append(tr)
+            return [0]
+
+        wait.samples(
+            fake(read=read), "count", 1, since=SINCE, timeout=TIMEOUT, clock=Clock()
+        )
+        assert ranges[0].start == SINCE
+
+
+class TestErrors:
+    @pytest.mark.parametrize("error", OUTAGE_ERRORS, ids=lambda e: type(e).__name__)
+    def test_should_retry_an_outage_error(self, error: Exception) -> None:
+        got = wait.samples(
+            fake(read=reads(error, 3)),
+            "count",
+            3,
+            since=SINCE,
+            timeout=TIMEOUT,
+            clock=Clock(),
+        )
+        assert got == 3
+
+    def test_should_retry_an_outage_error_of_a_status(self) -> None:
         fresh = status(NEW)
-        tasks = Tasks(repeat(ConnectionError("refused"), sy.UnexpectedError(), fresh))
+        tasks = Tasks(repeat(ConnectionError("refused"), fresh))
         got = wait.task(
             fake(tasks=tasks),
             TASK,
@@ -157,28 +238,35 @@ class TestCoreErrors:
         )
         assert got is fresh
 
-    def test_should_raise_from_the_last_core_error_on_timeout(self) -> None:
-        error = sy.UnexpectedError("the Core is down")
-        tasks = Tasks(repeat(ConnectionError("refused"), error))
-        with pytest.raises(TimeoutError, match="no status of task") as raised:
-            wait.task(
-                fake(tasks=tasks),
-                TASK,
-                lambda _: True,
+    def test_should_raise_from_the_last_outage_error_on_timeout(self) -> None:
+        error = freighter.Unreachable(target="core", message="down")
+        with pytest.raises(TimeoutError, match="0 of 3 samples") as raised:
+            wait.samples(
+                fake(read=reads(ConnectionError("refused"), error)),
+                "count",
+                3,
                 since=SINCE,
                 timeout=TIMEOUT,
                 clock=Clock(),
             )
         assert raised.value.__cause__ is error
 
-    def test_should_raise_a_programming_error_at_once(self) -> None:
+    @pytest.mark.parametrize(
+        "error",
+        [
+            sy.NotFoundError("no channel named count"),
+            sy.ValidationError("bad key"),
+            TypeError("bug"),
+        ],
+        ids=lambda e: type(e).__name__,
+    )
+    def test_should_raise_any_other_error_at_once(self, error: Exception) -> None:
         clock = Clock()
-        tasks = Tasks(repeat(TypeError("bug")))
-        with pytest.raises(TypeError, match="bug"):
-            wait.task(
-                fake(tasks=tasks),
-                TASK,
-                lambda _: True,
+        with pytest.raises(type(error)):
+            wait.samples(
+                fake(read=reads(error)),
+                "count",
+                3,
                 since=SINCE,
                 timeout=TIMEOUT,
                 clock=clock,
