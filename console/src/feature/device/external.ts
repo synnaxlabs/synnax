@@ -40,7 +40,7 @@ export const COMMANDS: Command.Command[] = [
   ...(FLAGS.typedOPCUAServers ? OPCUA.Server.COMMANDS : OPCUA.Device.COMMANDS),
   ...Sift.Device.COMMANDS,
   ...Serial.Device.COMMANDS,
-  ...TCP.Device.COMMANDS,
+  ...(FLAGS.typedTCPServers ? TCP.Server.COMMANDS : TCP.Device.COMMANDS),
   ...UDP.Device.COMMANDS,
   ...CAN.Device.COMMANDS,
 ];

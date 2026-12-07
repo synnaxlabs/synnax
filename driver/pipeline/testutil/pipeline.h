@@ -146,8 +146,10 @@ public:
     ):
         open_errors(std::move(open_errors)), configs(std::move(configs)) {}
 
-    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
-    open_streamer(const synnax::framer::StreamerConfig config) override {
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        const synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         this->open_calls.fetch_add(1);
         if (this->open_gate.valid()) this->open_gate.wait();
         this->config = config;
@@ -291,8 +293,10 @@ public:
         config(),
         writer_opens(0) {}
 
-    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error>
-    open_writer(const synnax::framer::WriterConfig &config) override {
+    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         if (this->open_gate.valid()) this->open_gate.wait();
         this->config = config;
         this->writer_opens.fetch_add(1, std::memory_order_release);
@@ -337,9 +341,11 @@ public:
     explicit CoreWriterFactory(std::shared_ptr<synnax::Synnax> client):
         internal(std::move(client)) {}
 
-    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error>
-    open_writer(const synnax::framer::WriterConfig &config) override {
-        auto res = this->internal.open_writer(config);
+    std::pair<std::unique_ptr<pipeline::Writer>, x::errors::Error> open_writer(
+        const synnax::framer::WriterConfig &config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        auto res = this->internal.open_writer(config, canceler);
         if (!res.second) this->writers_open.fetch_add(1, std::memory_order_release);
         return res;
     }

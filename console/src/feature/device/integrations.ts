@@ -111,11 +111,15 @@ const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
   ...(FLAGS.typedModbusServers
     ? { [Modbus.Device.INTEGRATION_KEY]: Modbus.Server.Connect }
     : {}),
+  ...(FLAGS.typedTCPServers
+    ? { [TCP.Device.INTEGRATION_KEY]: TCP.Server.Connect }
+    : {}),
 };
 
 /**
  * The integrations that the connect picker connects by address. With
- * `typedModbusServers` on, a new Modbus server goes to its typed server table.
+ * `typedModbusServers` or `typedTCPServers` on, a new Modbus or TCP server goes to its
+ * typed server table.
  */
 export const CONNECT_NETWORK: Network[] = NETWORK.map((n) => {
   const Connect = TYPED_CONNECTS[n.key];

@@ -88,8 +88,8 @@ class TestConfigClient:
         )
         assert loaded.__name__ == "GenericCase"
 
-    def test_same_file_name_in_two_directories(self, cases_dir: Path) -> None:
-        """Should keep apart cases that share a file name in different directories."""
+    def test_same_filename_in_two_directories(self, cases_dir: Path) -> None:
+        """Should keep apart cases that share a filename in different directories."""
         write_case(
             cases_dir, case="config_client_spec/a/case", source=named_case("CaseA")
         )

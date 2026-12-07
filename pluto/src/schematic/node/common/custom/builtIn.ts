@@ -169,7 +169,7 @@ const createBehavior = (key: FamilyKey): Behavior => {
   };
 };
 
-export interface BuiltInParams
+export interface BuiltinParams
   extends
     Pick<schematic.symbol.Spec, "handles">,
     Partial<Pick<schematic.symbol.Spec, "parts" | "looks" | "interactions">> {
@@ -191,14 +191,14 @@ export interface BuiltInParams
  * unless family says otherwise. Its scale is the shrink Primitive.SVG gives a built-in
  * drawing, times the scale in the params.
  */
-export const createBuiltIn = ({
+export const createBuiltin = ({
   svg,
   handles,
   family,
   parts = [],
   scale = 1,
   ...overrides
-}: BuiltInParams): schematic.symbol.Spec => ({
+}: BuiltinParams): schematic.symbol.Spec => ({
   drawing: {
     type: "svg",
     markup: svg.replace(/<svg\b/, `<svg stroke-width="${STROKE_WIDTH}"`),

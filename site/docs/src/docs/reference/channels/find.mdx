@@ -173,7 +173,7 @@ floats = client.channels.retrieve(data_types=[sy.DataType.FLOAT32], is_index=Fal
 ```
 
 The filters are `search_term`, `data_types`, `not_data_types`, `is_index`, `virtual`,
-`built_in`, `node_key`, and `limit`. Results match all the filters. Set
+`builtin`, `node_key`, and `limit`. Results match all the filters. Set
 `include_status=True` to attach each channel's status; a channel with no status gets
 `None`.
 
@@ -216,7 +216,7 @@ const floats = await client.channels.retrieve({
 | `after`      | Come after this position in the order.   |
 
 A `where` filter matches the properties of a channel: `key`, `name`, `dataType`,
-`isIndex`, `virtual`, `builtIn`, and `leaseholder`. Use `and`, `or`, and `not` to
+`isIndex`, `virtual`, `builtin`, and `leaseholder`. Use `and`, `or`, and `not` to
 combine filters. Synnax returns only the channels that match all of the filters.
 
   </Fragment>

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, labjack, serial, task } from "@synnaxlabs/client";
+import { device, labjack, serial, task, udp } from "@synnaxlabs/client";
 import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -168,6 +168,27 @@ describe("Notifications.useForward", () => {
     const dev = await createTestDevice(client);
     await renderForward();
     const message = await writeStatus(client, device.resourceID(dev.key), "warning");
+    await settleWrites(client);
+    expect(screen.queryByText(message)).toBeNull();
+    act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));
+    expect(await screen.findByText(message)).toBeTruthy();
+  });
+
+  it("should notify a UDP socket warning only after 5 s", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    await renderForward();
+    const r = await client.racks.create({ name: uniqueName("rack") });
+    const s = await client.udp.sockets.create({
+      rack: r.key,
+      name: uniqueName("socket"),
+      local: { port: 5032 },
+    });
+    await settleWrites(client);
+    expect(screen.queryByText("Connection not monitored")).toBeNull();
+    const message = await writeStatus(client, udp.socket.resourceID(s.key), "warning");
     await settleWrites(client);
     expect(screen.queryByText(message)).toBeNull();
     act(() => void vi.advanceTimersByTime(TimeSpan.seconds(5).milliseconds));

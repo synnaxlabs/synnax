@@ -77,7 +77,8 @@ bool Control::run_once() {
         std::lock_guard lock{this->streamer_mu};
         config = this->config;
     }
-    auto [s, open_err] = this->factory->open_streamer(config);
+    auto [s, open_err] = this->factory->open_streamer(config, this->start_open());
+    const bool cancelled = this->end_open();
     x::errors::Error set_err;
     {
         std::lock_guard lock{this->streamer_mu};
@@ -86,6 +87,7 @@ bool Control::run_once() {
         if (this->streamer != nullptr && this->config.channels != config.channels)
             set_err = this->streamer->set_channels(this->config.channels);
     }
+    if (cancelled && open_err.matches(x::errors::CANCELLED)) return false;
     if (open_err) {
         if (this->wait_for_core(open_err, true)) return true;
         this->sink->stopped_with_err(open_err);
@@ -126,6 +128,9 @@ bool Control::run_once() {
         // channels of the next open.
         this->streamer = nullptr;
     }
+    // A stop that came as the streamer opened cancels the streamer as well.
+    if (cancelled && close_err.matches(x::errors::CANCELLED))
+        close_err = x::errors::NIL;
     if (this->wait_for_core(close_err, true)) return true;
     if (sink_err)
         this->sink->stopped_with_err(sink_err);
@@ -160,8 +165,11 @@ SynnaxStreamerFactory::SynnaxStreamerFactory(
     client(client) {}
 
 std::pair<std::unique_ptr<Streamer>, x::errors::Error>
-SynnaxStreamerFactory::open_streamer(synnax::framer::StreamerConfig config) {
-    auto [ss, err] = client->telem.open_streamer(config);
+SynnaxStreamerFactory::open_streamer(
+    synnax::framer::StreamerConfig config,
+    const std::shared_ptr<freighter::Canceler> &canceler
+) {
+    auto [ss, err] = client->telem.open_streamer(config, canceler);
     if (err) return {nullptr, err};
     return {std::make_unique<SynnaxStreamer>(std::move(ss)), x::errors::NIL};
 }

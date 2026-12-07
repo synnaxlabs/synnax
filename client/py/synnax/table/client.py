@@ -21,7 +21,7 @@ from synnax.table.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -34,10 +34,6 @@ class _CreateResponse(BaseModel):
     tables: list[Table]
 
 
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
 class _SetPayload(BaseModel):
     path: list[str]
     value: Any
@@ -46,12 +42,6 @@ class _SetPayload(BaseModel):
 class _SetAction(BaseModel):
     type: Literal["set"] = "set"
     set: _SetPayload
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[_SetAction]
 
 
 class Client:
@@ -189,7 +179,7 @@ class Client:
         :param name: The new name for the table.
         """
         action = _SetAction(set=_SetPayload(path=["name"], value=name))
-        req = _DispatchRequest(key=key, actions=[action])
+        req = DispatchRequest[Key, _SetAction](key=key, actions=[action])
         self._client.send("/table/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -197,4 +187,6 @@ class Client:
 
         :param keys: A single table key or a list of keys to delete.
         """
-        self._client.send("/table/delete", _DeleteRequest(keys=normalize(keys)), Empty)
+        self._client.send(
+            "/table/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )

@@ -1170,8 +1170,10 @@ public:
     ):
         idx(idx), ch(ch) {}
 
-    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig) override {
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         return {std::make_unique<TriggerStreamer>(this->idx, this->ch), x::errors::NIL};
     }
 };
@@ -3736,9 +3738,10 @@ TEST(ArcTests, ReadsItsOwnFirstWrite) {
                 bus,
                 std::make_shared<control::States>(),
                 0,
-                [client](const std::vector<synnax::channel::Key> &keys) {
-                    return client->channels.retrieve(keys);
-                }
+                [client](
+                    const std::vector<synnax::channel::Key> &keys,
+                    const std::shared_ptr<freighter::Canceler> &canceler
+                ) { return client->channels.retrieve(keys, canceler); }
             ),
             std::make_shared<bypass::pipeline::StreamerFactory>(
                 mock_streamer,
@@ -3788,8 +3791,10 @@ class HeldFailureFactory final : public pipeline::StreamerFactory {
 public:
     explicit HeldFailureFactory(std::shared_ptr<Hold> hold): hold(std::move(hold)) {}
 
-    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig) override {
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         throw HeldFailure(this->hold);
     }
 };
@@ -4625,9 +4630,10 @@ void start(
                 std::make_shared<bypass::Bus>(),
                 r.states,
                 0,
-                [client = r.client](const std::vector<synnax::channel::Key> &keys) {
-                    return client->channels.retrieve(keys);
-                }
+                [client = r.client](
+                    const std::vector<synnax::channel::Key> &keys,
+                    const std::shared_ptr<freighter::Canceler> &canceler
+                ) { return client->channels.retrieve(keys, canceler); }
             ),
             pipeline::testutil::simple_streamer_factory(
                 {},
@@ -4803,10 +4809,12 @@ public:
     ):
         factory(std::move(factory)) {}
 
-    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
-    open_streamer(const synnax::framer::StreamerConfig config) override {
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        const synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
         if (this->down) return {nullptr, freighter::UNREACHABLE};
-        return this->factory->open_streamer(config);
+        return this->factory->open_streamer(config, canceler);
     }
 };
 
@@ -4864,8 +4872,10 @@ public:
     std::shared_ptr<pipeline::testutil::ChannelSets>
         sets = std::make_shared<pipeline::testutil::ChannelSets>();
 
-    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig) override {
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         return {std::make_unique<Streamer>(*this, ++this->opens == 1), x::errors::NIL};
     }
 };
@@ -4948,8 +4958,10 @@ public:
         return std::ranges::find(this->sets, channels) != this->sets.end();
     }
 
-    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
-    open_streamer(synnax::framer::StreamerConfig) override {
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         return {std::make_unique<Streamer>(*this), x::errors::NIL};
     }
 };
@@ -5057,8 +5069,9 @@ protected:
                     std::make_shared<control::States>(),
                     0,
                     [client = this->client](
-                        const std::vector<synnax::channel::Key> &keys
-                    ) { return client->channels.retrieve(keys); }
+                        const std::vector<synnax::channel::Key> &keys,
+                        const std::shared_ptr<freighter::Canceler> &canceler
+                    ) { return client->channels.retrieve(keys, canceler); }
                 ),
                 std::move(control_factory),
                 nullptr,
