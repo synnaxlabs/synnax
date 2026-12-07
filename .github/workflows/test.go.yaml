@@ -102,15 +102,16 @@ jobs:
   # limit, a hung lint holds the runner for up to 6 hours.
   lint:
     name:
-      Lint (${{ matrix.goos }}${{ inputs.shards > 1 && format(', {0}/{1}', matrix.shard,
+      Lint (${{ matrix.runner }}, ${{ matrix.goos }}${{ inputs.shards > 1 && format(', {0}/{1}', matrix.shard,
       inputs.shards) || '' }})
-    runs-on: ubuntu-build-bot
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
-      GOFLAGS: -p=4
+      GOFLAGS: -p=4 -gcflags=all=-dwarf=false
     strategy:
       fail-fast: false
       matrix:
+        runner: [ubuntu-latest, ubuntu-build-bot]
         goos:
           ${{ fromJSON((inputs.windows || inputs.macos) && '["linux", "windows",
           "darwin"]' || '["linux"]') }}
@@ -153,6 +154,13 @@ jobs:
       # The Ubuntu image ships toolchains lint never uses, and the restored cache plus a
       # compile overflows the disk they leave free.
       - name: Free disk space
+        if: matrix.runner == 'ubuntu-latest'
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
+
+      - name: Free disk space on the bot
+        if: matrix.runner != 'ubuntu-latest'
         run: |
           integration/scripts/clean_build_caches.sh 25
           du -sh ~/.cache/go-build ~/.cache/golangci-lint || true
@@ -277,18 +285,18 @@ jobs:
         env:
           CGO_ENABLED: "0"
           GOOS: ${{ matrix.goos }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ inputs.shards }}
         run: |
-          for p in pkg/api pkg/service pkg/transport/grpc/rack pkg/service/mqtt; do
-            f=$(go list -export -f '{{.Export}}' "./$p")
-            echo "=== $p $f"
-            ar tv "$f" || true
-            go tool nm -size "$f" > "$RUNNER_TEMP/nm.txt"
-            echo "symbols: $(wc -l < "$RUNNER_TEMP/nm.txt")"
-            echo "--- grouped"
-            awk '{n=$4; sub(/\[.*/,"",n); s[n]+=$2; c[n]++} END {for (k in s) print s[k], c[k], k}' "$RUNNER_TEMP/nm.txt" | sort -rn > "$RUNNER_TEMP/g.txt"; head -30 "$RUNNER_TEMP/g.txt"
-            echo "--- by package"
-            awk '{n=$4; sub(/\..*/,"",n); s[n]+=$2} END {for (k in s) print s[k], k}' "$RUNNER_TEMP/nm.txt" | sort -rn > "$RUNNER_TEMP/p.txt"; head -15 "$RUNNER_TEMP/p.txt"
-          done
+          nproc; free -g
+          packages=$(go list -f '.{{slice .ImportPath (len .Module.Path)}}' ./... |
+            awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
+          read -ra packages <<< "${packages//$'\n'/ }"
+          start=$(date +%s)
+          go list -e -export -compiled -test -deps -json=ImportPath "${packages[@]}" > /dev/null
+          echo "export build seconds: $(( $(date +%s) - start ))"
+          f=$(go list -export -f '{{.Export}}' ./pkg/api)
+          ls -l "$f"
 
       # The config reports only lines changed since the merge base, which the
       # complexity linters need until their old findings are split (SY-6110). Every
