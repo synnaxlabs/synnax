@@ -55,15 +55,32 @@ has:
 A create keeps its list body, since RFC 9110 §9.3.3 lets one `POST` create several
 records. It sets `Location` when it creates one. A delete answers `200` with its
 response, such as the cascaded keys of a channel delete, and `204` when that is empty
-(RFC 9110 §9.3.5). A `GET` sends the request's scalar options in the query string
+(RFC 9110 §9.3.5). Delete-many is `POST :batchDelete`, because content in a `DELETE` has
+no defined semantics and servers and proxies can reject it (RFC 9110 §9.3.5), and a key
+list in the query string runs into URL length limits. Each `GET` route also answers
+`HEAD` with the same header fields and no content (RFC 9110 §9.3.2), because Fiber
+copies each `GET` route to `HEAD` (`DisableHeadAutoRegister` is false). A `GET` sends
+the request's scalar options in the query string
 (`GET /channels/12?include_status=true`). Structured options use `QUERY`. A custom
 method is a `:verb` suffix in camel case (Google AIP-136, AIP-235): `POST` when it
 writes, `GET` or `QUERY` when it only reads. Appendix §6 maps every current route.
 
 `QUERY` (RFC 10008) carries the filter in the body, since filters are structured and
-URLs get logged (RFC 10008 §4). `PUT` fits only a full replace by key:
-`PUT /statuses/{key}`. The `/api/v2` prefix lets old and new paths run together for one
-minor. After that, versions follow the Core minor again.
+URLs get logged (RFC 10008 §4).
+
+`POST /{collection}` creates records with server-assigned or client-assigned keys, and
+fails on a key that exists. Each create uses Gorp `Exclusive()`
+(`core/pkg/service/ranger/writer.go:53`). API keys, OIDC links, and sessions get a new
+UUID on each create, so they cannot collide. A channel create with
+`retrieve_if_name_exists` returns the existing record. Thus a create that a client
+retries after a lost response gets `409`, unless it sends an `Idempotency-Key` (RFC
+0122). Today `Exclusive()` fails with `sy.validation` (`gorp/create.go:55`), so Phase 6
+makes it wrap `query.ErrUniqueViolation`, which the status function maps to `409` (RFC
+9110 §15.5.10). `PUT /{collection}/{key}` is only for a service that upserts by a client
+key, because `PUT` creates or replaces its target and is idempotent (RFC 9110 §9.3.4).
+Only statuses do this (`status.Writer.Set`). §6 lists each upsert. The `/api/v2` prefix
+lets old and new paths run together for one minor. After that, versions follow the Core
+minor again.
 
 ### 2.1 Routes that do not fit
 
@@ -77,6 +94,10 @@ minor. After that, versions follow the Core minor again.
   `GET /arcs:lsp`. A WebSocket opens with a `GET` upgrade (RFC 6455 §4.1), whatever the
   stream writes. Fiber serves HTTP/1.1 only. A Core on HTTP/2 or HTTP/3 needs extended
   `CONNECT` (RFC 8441 §5, RFC 9220). The design sets no HTTP version (RFC 9205 §4.1).
+  Fiber also copies the stream routes to `HEAD`, where a `HEAD` gets `426` from
+  `stream_server.go:142`. So the router binds an explicit `HEAD` on each stream path
+  that fails with `405` and `Allow: GET`. Fiber makes no copy for a path with an
+  explicit `HEAD` (v3.7.0 `router.go:1638`).
 - **`connectivity/check`**: Every client minor sends it to learn the Core version and
   report "incompatible". `POST /api/v1/connectivity/check` stays with no end date,
   beside `GET /connectivity`.
@@ -217,19 +238,19 @@ JSON (rule 176), and `Deprecation` and `Sunset` (rule 189).
 Phases 1 to 4 add machinery that nothing uses yet. Phase 5 binds `/api/v2` beside
 `/api/v1`. Phase 11 merges in the N+1 cycle.
 
-| Phase | Scope                                        | Touches                                                                                                                                                                                   | Depends on |
-| ----- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Add methods and path params to the Go router | `freighter/go/http`                                                                                                                                                                       | -          |
-| 2     | Add methods and path params to the TS client | `freighter/ts/src`                                                                                                                                                                        | -          |
-| 3     | Add methods and path params to the Py client | `freighter/py/freighter`                                                                                                                                                                  | -          |
-| 4     | Add the Oracle routes declaration            | `oracle`                                                                                                                                                                                  | -          |
-| 5     | Declare and bind the v2 routes on the Core   | `schemas/synnax`, `core/pkg/transport/http`, `core/pkg/server`                                                                                                                            | 1, 4       |
-| 6     | Send problem details and status codes on v2  | `x/go/errors`, `freighter/go/http`, `freighter/integration`, `core/pkg/api`, `core/pkg/transport`, `core/pkg/server`, `core/pkg/console`, `core/cmd/start`, `site/docs`, `.golangci.yaml` | 5          |
-| 7     | Accept JSON Merge Patch on v2 records        | `core/pkg/api`, `oracle`                                                                                                                                                                  | 5          |
-| 8     | Send Deprecation and Sunset on v1 routes     | `core/pkg/transport/http`                                                                                                                                                                 | 5          |
-| 9     | Move the TS client and Console to v2 routes  | `client/ts/src`, `freighter/ts/src`, `console/src`                                                                                                                                        | 2, 6       |
-| 10    | Move the Py client to v2 routes              | `client/py/synnax`, `freighter/py/freighter`                                                                                                                                              | 3, 6       |
-| 11    | Remove the v1 routes from the Core           | `core/pkg/transport/http`, `core/pkg/api`                                                                                                                                                 | 8, 9, 10   |
+| Phase | Scope                                        | Touches                                                                                                                                                                                           | Depends on |
+| ----- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Add methods and path params to the Go router | `freighter/go/http`                                                                                                                                                                               | -          |
+| 2     | Add methods and path params to the TS client | `freighter/ts/src`                                                                                                                                                                                | -          |
+| 3     | Add methods and path params to the Py client | `freighter/py/freighter`                                                                                                                                                                          | -          |
+| 4     | Add the Oracle routes declaration            | `oracle`                                                                                                                                                                                          | -          |
+| 5     | Declare and bind the v2 routes on the Core   | `schemas/synnax`, `core/pkg/transport/http`, `core/pkg/server`                                                                                                                                    | 1, 4       |
+| 6     | Send problem details and status codes on v2  | `x/go/errors`, `gorp`, `freighter/go/http`, `freighter/integration`, `core/pkg/api`, `core/pkg/transport`, `core/pkg/server`, `core/pkg/console`, `core/cmd/start`, `site/docs`, `.golangci.yaml` | 5          |
+| 7     | Accept JSON Merge Patch on v2 records        | `core/pkg/api`, `oracle`                                                                                                                                                                          | 5          |
+| 8     | Send Deprecation and Sunset on v1 routes     | `core/pkg/transport/http`                                                                                                                                                                         | 5          |
+| 9     | Move the TS client and Console to v2 routes  | `client/ts/src`, `freighter/ts/src`, `console/src`                                                                                                                                                | 2, 6       |
+| 10    | Move the Py client to v2 routes              | `client/py/synnax`, `freighter/py/freighter`                                                                                                                                                      | 3, 6       |
+| 11    | Remove the v1 routes from the Core           | `core/pkg/transport/http`, `core/pkg/api`                                                                                                                                                         | 8, 9, 10   |
 
 Phase 5 also sets `Cache-Control`, `Accept-Query`, `OPTIONS`, and the CORS settings. It
 adds `QUERY` and `PATCH` to each `cmux.HTTP1Fast` matcher
@@ -279,7 +300,9 @@ response with an HTML or empty body becomes a transport error with its status.
 ## 6 Appendix: route map
 
 `/api/v2` replaces `/api/v1`. "CRUD" is the §2.0 set: create, get, retrieve, and both
-deletes. "Dispatch" adds `PATCH` and `:dispatch`.
+deletes. "Dispatch" adds `PATCH` and `:dispatch`. Two services upsert: statuses by key
+(`PUT /{key}`, `POST :batchSet`), and passwords by subject (`POST :set`). A password's
+key is not the subject, so its upsert is not a `PUT`.
 
 | Today (`/api/v1/...`)                                                                                                                                                                | `/api/v2` collection                        | Standard                         | Other routes                                                                    |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------- |
