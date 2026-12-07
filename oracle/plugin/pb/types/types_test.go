@@ -502,6 +502,28 @@ var _ = Describe("Plugin", func() {
 					}`),
 			)
 
+			It("Should fail a legacy string enum that removes an unreserved member",
+				func() {
+					req := MustGenerateRequest(`
+					@go output "core/pkg/service/status"
+					@pb
+
+					Variant enum {
+						success = "success"
+						@pb legacy_numbers
+						@removed error "v1_drop_error_statuses"
+					}
+
+					Status struct {
+						variant Variant
+					}
+				`, "test", loader)
+					Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+						"removes 1 members but reserves 0 protobuf numbers",
+					)))
+				},
+			)
+
 			It("Should keep an enum's own unspecified first member at zero", func() {
 				resp := MustGenerate(`
 					@go output "core/pkg/service/arc"

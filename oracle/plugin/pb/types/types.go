@@ -390,6 +390,14 @@ func processEnum(e resolution.Type) (enumData, error) {
 			"@pb reserved on an enum needs @pb legacy_numbers and string members",
 		)
 	}
+	if removed := len(resolution.RemovedMembers(e)); legacy && !form.IsIntEnum &&
+		removed != len(reserved) {
+		return enumData{}, errors.Newf(
+			"removes %d members but reserves %d protobuf numbers",
+			removed,
+			len(reserved),
+		)
+	}
 	slices.Sort(reserved)
 	ed.Reserved = strings.Join(lo.Map(reserved, func(n, _ int) string {
 		return strconv.Itoa(n)
