@@ -65,9 +65,7 @@ const renderEntries = async ({
   device = uniqueName("port"),
   stored = {},
 }: RenderEntriesOptions = {}): Promise<Rendered> => {
-  const Form = () => (
-    <ICD.Entries device={{ name: device, properties: { read: stored } }} />
-  );
+  const Form = () => <ICD.Entries device={{ name: device, read: stored }} />;
   const Renderer = Task.wrapForm<typeof schemas>({
     Form,
     schemas,
