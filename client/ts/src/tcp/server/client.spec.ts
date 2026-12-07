@@ -251,6 +251,41 @@ describe("TCP server", async () => {
       expect(retrieved.rack).toBe(rack.key);
     });
 
+    it("should replace the reads and writes that deploys made", async () => {
+      const s = await create();
+      const reads = { "a#m": { index: 3, channels: { "/y": 4 } } };
+      const writes = { "t#f": 9 };
+      await client.tcp.servers.retrieve({ key: s.key });
+      const sent = client.tcp.servers.dispatch(s.key, [
+        tcp.server.set({ path: ["reads"], value: reads }),
+        tcp.server.set({ path: ["writes"], value: writes }),
+      ]);
+      expect(expectLive(client.tcp.servers.watch(s.key).getCached())).toMatchObject({
+        reads,
+        writes,
+      });
+      await sent;
+      expect(await other.tcp.servers.retrieve({ key: s.key })).toMatchObject({
+        reads,
+        writes,
+      });
+    });
+
+    it("should refuse a read whose channel is not a channel key", async () => {
+      const s = await create();
+      await client.tcp.servers.retrieve({ key: s.key });
+      await expect(
+        client.tcp.servers.dispatch(
+          s.key,
+          tcp.server.set({
+            path: ["reads"],
+            value: { "a#m": { index: 3, channels: { "/y": "x" } } },
+          }),
+        ),
+      ).rejects.toThrow();
+      expect(expectLive(client.tcp.servers.watch(s.key).getCached()).reads).toEqual({});
+    });
+
     it("should throw a NotFoundError for a missing server", async () => {
       await expect(
         client.tcp.servers.dispatch(

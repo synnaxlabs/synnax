@@ -9,9 +9,10 @@
 
 
 import pytest
+from pydantic import JsonValue
 
 import synnax as sy
-from synnax import tcp
+from synnax import bus, tcp
 from tests.bus import new_server
 from x import net
 
@@ -33,3 +34,32 @@ class TestServerClient:
         stored = client.tcp.servers.retrieve(created.key)
         assert stored.name == "R"
         assert stored.address == net.Endpoint(host="10.0.0.2", port=503)
+
+    def test_dispatch_reads_and_writes(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should store the channels that deploys made, with their keys as they are."""
+        created = client.tcp.servers.create(new_server(rack))
+        reads: dict[str, JsonValue] = {"a#m": {"index": 3, "channels": {"/y": 4}}}
+        client.tcp.servers.dispatch(
+            created.key,
+            [
+                tcp.server.set(tcp.server.SetPayload(path=["reads"], value=reads)),
+                tcp.server.set(
+                    tcp.server.SetPayload(path=["writes"], value={"t#f": 9})
+                ),
+            ],
+        )
+        stored = client.tcp.servers.retrieve(created.key)
+        assert stored.reads == {"a#m": bus.ReadChannels(index=3, channels={"/y": 4})}
+        assert stored.writes == {"t#f": 9}
+
+
+class TestServer:
+    def test_defaults(self) -> None:
+        """Should hold no reads or writes and a disconnected status by default."""
+        server = tcp.server.Server(
+            rack=1, name="PLC", address=net.Endpoint(host="10.0.0.2", port=502)
+        )
+        assert server.reads == {}
+        assert server.writes == {}
+        details = tcp.server.StatusDetails(rack=1, server=server.key)
+        assert details.connected is False
