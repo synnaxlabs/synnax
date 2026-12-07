@@ -55,6 +55,10 @@ const client = new Synnax();
 The arguments and the [environment variables](#connect-with-environment-variables) that
 you set come first.
 
+The TypeScript client does not read the Core that
+[`sy login`](#log-in-once-with-sy-login) saves. With no host from the arguments or the
+variables, it looks for Synnax Desktop.
+
 This works in Node.js, Bun, and Deno. In Deno, give these flags:
 
 ```bash
