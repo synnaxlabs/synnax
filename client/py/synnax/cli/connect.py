@@ -30,7 +30,7 @@ def _prompt_client_options(prompt: Prompt) -> Options:
     port = prompt.ask_int("Port", default=9090)
     username = prompt.ask("Username", default="synnax")
     password = prompt.secret("Password")
-    secure = prompt.confirm("Secure connection?")
+    secure = not prompt.confirm("Connect without TLS?")
     ca_cert = None
     if secure:
         path = prompt.ask("CA certificate path (empty for system roots)")
@@ -99,8 +99,8 @@ def _save_api_key(
 def _connect(prompt: Prompt, *, opts: Options) -> Synnax | None:
     try:
         client = Synnax(**opts.model_dump())
-    except Unreachable:
-        prompt.error(f"Cannot reach Core at {host_port(opts.host, opts.port)}")
+    except Unreachable as e:
+        prompt.error(f"Cannot reach Core at {host_port(opts.host, opts.port)}: {e}")
         return None
     except Timeout:
         prompt.error(f"No response from Core at {host_port(opts.host, opts.port)}")

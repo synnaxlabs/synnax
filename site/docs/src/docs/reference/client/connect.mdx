@@ -241,12 +241,13 @@ Host [localhost]: core.example.com
 Port [9090]:
 Username [synnax]: operator
 Password:
-Secure connection? [y/N]:
+Connect without TLS? [y/N]:
 ```
 
-When you answer `y` to the secure prompt, the command also asks for the "CA certificate
-path". Enter the path to the `ca.crt` file of the Core. Leave it empty when the
-operating system trusts the certificate of the Core.
+Answer `y` to the TLS prompt for a Core that runs with `--insecure`. When you keep the
+default, the command uses TLS and also asks for the "CA certificate path". Enter the
+path to the `ca.crt` file of the Core. Leave it empty when the operating system trusts
+the certificate of the Core.
 
 The command connects to the Core and prints "Connection successful!". Then it makes an
 API key named "Python CLI on" and the name of your computer, saves the key, and prints
