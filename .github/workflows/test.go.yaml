@@ -277,48 +277,17 @@ jobs:
         env:
           CGO_ENABLED: "0"
           GOOS: ${{ matrix.goos }}
-          SHARD: ${{ matrix.shard }}
-          SHARDS: ${{ inputs.shards }}
         run: |
-          nproc; free -g
-          packages=$(go list -f '.{{slice .ImportPath (len .Module.Path)}}' ./... |
-            awk -v n="$SHARDS" -v s="$SHARD" 'NF && ++i % n == s % n')
-          read -ra packages <<< "${packages//$'\n'/ }"
-          start=$(date +%s)
-          go list -debug-trace="$RUNNER_TEMP/trace.json" -e -export -compiled -test \
-            -deps -json=ImportPath "${packages[@]}" > /dev/null
-          echo "export build seconds: $(( $(date +%s) - start ))"
-          cat > "$RUNNER_TEMP/summary.py" <<'PY'
-          import json, sys, collections
-          d = json.load(open(sys.argv[1]))
-          open_ = {}
-          durs = collections.Counter()
-          for e in d:
-              if not e["name"].startswith("Executing action"):
-                  continue
-              k = (e["name"], e.get("tid"))
-              if e["ph"] == "B":
-                  open_[k] = e["ts"]
-              elif e["ph"] == "E" and k in open_:
-                  durs[e["name"][len("Executing action "):]] += e["ts"] - open_.pop(k)
-          total = sum(durs.values()) / 1e6
-          print(f"actions={len(durs)} cpu_seconds={total:.0f}")
-          syn = sum(v for k, v in durs.items() if "synnaxlabs" in k) / 1e6
-          print(f"synnaxlabs_seconds={syn:.0f}")
-          for k, v in durs.most_common(40):
-              print(f"{v/1e6:8.1f}s {k}")
-          PY
-          python3 "$RUNNER_TEMP/summary.py" "$RUNNER_TEMP/trace.json" || true
-          go list -export -deps -f '{{.ImportPath}} {{.Export}}' ./pkg/transport/grpc/rack |
-            while read -r p f; do
-              if [ -n "$f" ]; then echo "$(stat -c %s "$f") $p"; fi
-            done | sort -rn | head -15
-          rack=github.com/synnaxlabs/synnax/pkg/transport/grpc/rack
-          go build -gcflags="$rack=-bench=$RUNNER_TEMP/bench.txt" ./pkg/transport/grpc/rack
-          cat "$RUNNER_TEMP/bench.txt"
-          api=github.com/synnaxlabs/synnax/pkg/api
-          go build -gcflags="$api=-bench=$RUNNER_TEMP/bench2.txt" ./pkg/api
-          cat "$RUNNER_TEMP/bench2.txt"
+          for p in pkg/api pkg/service pkg/transport/grpc/rack pkg/service/mqtt; do
+            f=$(go list -export -f '{{.Export}}' "./$p")
+            echo "=== $p $f"
+            ar tv "$f" || true
+            go tool nm -size -sort size "$f" | head -25
+            echo "--- grouped"
+            go tool nm -size "$f" | awk '{n=$4; sub(/\[.*/,"",n); s[n]+=$2; c[n]++} END {for (k in s) print s[k], c[k], k}' | sort -rn | head -25
+            echo "--- by package"
+            go tool nm -size "$f" | awk '{n=$4; sub(/\..*/,"",n); s[n]+=$2} END {for (k in s) print s[k], k}' | sort -rn | head -15
+          done
 
       # The config reports only lines changed since the merge base, which the
       # complexity linters need until their old findings are split (SY-6110). Every
