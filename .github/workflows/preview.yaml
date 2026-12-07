@@ -151,12 +151,14 @@ jobs:
           cache: false
 
       # Go keys its cache on the sources and flags of each package. -trimpath keeps the
-      # checkout path out of the key.
+      # checkout path out of the key. The link strips DWARF (-w), so compiling without
+      # it gives the same binary from smaller archives, which the link reads faster.
       - name: Build the Core
         if: steps.copy.outcome != 'success'
         env:
           GOOS: linux
           GOARCH: amd64
+          GOFLAGS: -gcflags=all=-dwarf=false
           CONSOLE_ENABLED: true
           GIT_COMMIT: ${{ github.event.pull_request.head.sha }}
         run: |
