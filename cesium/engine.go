@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/synnaxlabs/cesium/internal/checkpoint"
 	"github.com/synnaxlabs/cesium/internal/log"
@@ -28,6 +29,7 @@ import (
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
+	xtime "github.com/synnaxlabs/x/time"
 )
 
 const (
@@ -37,6 +39,9 @@ const (
 	handleLimit = 1024
 	// syncWidth is the most segment and directory syncs that run at once.
 	syncWidth = 32
+	// logSwitchInterval is how old the last switch gets before a log that holds an
+	// entry switches, so that the seals of a switch run on a log that fills slowly.
+	logSwitchInterval = 24 * time.Hour
 )
 
 // engine is the pointer log layout of a DB: the state owner, the log owner, the
@@ -47,14 +52,15 @@ type engine struct {
 	// logFailed reports the first storage fault of the log once.
 	logFailed sync.Once
 	fs        xfs.FS
+	clock     xtime.Clock
 	db        uint64
 	exec      func(f func())
 	state     *state.State
 	log       *log.Log
 	ckpt      *checkpoint.Owner
 	budget    *segment.Budget
-	// fileSize is the stream length at which a commit seals the segment of a key.
-	fileSize int64
+	// bounds are the bounds at which an open segment seals.
+	bounds state.Bounds
 	// cursors and readers pool the *logCursor and *logReader values that a Close gave
 	// back, for the reads of every key. A Close clears each value first, so a pooled
 	// value holds nothing of its key, and no value that a cursor or a reader returned
@@ -123,7 +129,7 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 	e := &engine{
 		errorHandler: o.errorHandler,
 		fs:           o.fs,
-		fileSize:     int64(o.fileSize),
+		clock:        o.clock,
 		exec:         o.executor,
 		ready:        make(chan struct{}),
 		reaps:        make(chan struct{}, 1),
@@ -149,9 +155,12 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		Executor: e.exec,
 		OnHead:   e.onHead,
 		OnDead:   e.askReap,
+		Bounds:   state.Bounds{Length: int64(o.fileSize)},
+		Now:      func() telem.TimeStamp { return telem.NewTimeStamp(o.clock.Now()) },
 	}, snapshot); err != nil {
 		return nil, nil, err
 	}
+	e.bounds = e.state.Bounds()
 	if err = e.recover(r); err != nil {
 		return nil, nil, err
 	}
@@ -238,12 +247,15 @@ func (e *engine) recover(r *recovery) (err error) {
 		return err
 	}
 	e.ckpt, err = checkpoint.New(checkpoint.Config{
-		FS:         e.fs,
-		DB:         r.db,
-		LogSize:    r.logSize,
-		OnPrepared: e.log.Prepared,
-		OnFailed:   func(_ uint64, err error) { e.errorHandler(err) },
-		Executor:   e.exec,
+		FS:             e.fs,
+		DB:             r.db,
+		LogSize:        r.logSize,
+		OnPrepared:     e.log.Prepared,
+		OnFailed:       func(_ uint64, err error) { e.errorHandler(err) },
+		Executor:       e.exec,
+		SwitchInterval: logSwitchInterval,
+		Clock:          e.clock,
+		Switch:         e.log.Switch,
 	})
 	return err
 }

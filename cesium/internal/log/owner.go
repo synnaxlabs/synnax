@@ -197,6 +197,8 @@ type Log struct {
 		// asked is true while the log waits for the answer to a Prepare that it asked
 		// again after a failure.
 		asked bool
+		// switchAsked is true from a Switch until the next switch.
+		switchAsked bool
 	}
 	// The fields below belong to the steps of the owner.
 	step    func()
@@ -209,6 +211,8 @@ type Log struct {
 	prevEnd int64
 	lastEnd int64
 	markDue bool
+	// written is true once a frame with entries went to the live log.
+	written bool
 	// fencedFull is true once a fenced entry did not fit in this log file. The log then
 	// refuses every later fenced entry in this file, so the durable entries stay a
 	// prefix of the queue. The rule holds within one file only.
@@ -322,7 +326,7 @@ func (l *Log) open(generation uint64) error {
 		return errors.Join(err, file.Close())
 	}
 	l.file, l.size, l.gen = file, size, generation
-	l.fencedFull = false
+	l.fencedFull, l.written = false, false
 	l.prevCRC = h.CRC()
 	l.prevEnd, l.lastEnd = FramesStart, FramesStart
 	return nil
@@ -428,6 +432,9 @@ func (l *Log) Run(ctx context.Context) error {
 func (l *Log) run() {
 	queue, closing := l.take()
 	l.write(queue)
+	if !closing {
+		l.switchIfAsked()
+	}
 	if closing {
 		l.mark(true)
 	} else if l.markDue && l.idle() {
@@ -573,6 +580,7 @@ func (l *Log) writeFrame(start int64) error {
 	}
 	l.lastSeq = l.frame.Sequence
 	l.seq += uint64(l.frame.Count)
+	l.written = l.written || l.frame.Count > 0
 	l.prevCRC = l.frame.CRC
 	l.prevEnd, l.lastEnd = l.lastEnd, start+int64(len(b))
 	if l.cfg.OnCovered != nil {

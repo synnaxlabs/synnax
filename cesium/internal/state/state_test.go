@@ -133,6 +133,57 @@ var _ = Describe("Channel", func() {
 	)
 })
 
+var _ = Describe("Open segment", func() {
+	ch := state.NewChannel(
+		5,
+		state.Segment{ID: 1, Sealed: true},
+		state.Segment{ID: 2, Length: 8},
+		state.Segment{ID: 6, Length: 4},
+	)
+
+	It("Should find an open segment by its identity", func() {
+		Expect(MustBeOk(ch.OpenSegment(2))).To(Equal(state.Segment{ID: 2, Length: 8}))
+		Expect(MustBeOk(ch.OpenSegment(6))).To(Equal(state.Segment{ID: 6, Length: 4}))
+	})
+
+	DescribeTable("Should find no open segment", func(id uint64) {
+		Expect(ch.OpenSegment(id)).To(BeZero())
+	},
+		Entry("for a sealed segment", uint64(1)),
+		Entry("for an identity between two open segments", uint64(4)),
+		Entry("for an identity past the last segment", uint64(7)),
+	)
+})
+
+var _ = Describe("Bounds", func() {
+	b := state.Bounds{Length: 200, Pointers: 3, Span: 50}
+	// seg returns a segment of length bytes with one pointer at each stamp of firsts.
+	seg := func(length uint32, firsts ...telem.TimeStamp) state.Segment {
+		s := state.Segment{Length: length}
+		for _, f := range firsts {
+			s.Pointers = append(s.Pointers, state.Pointer{First: f, Last: f})
+		}
+		return s
+	}
+	DescribeTable(
+		"Should tell whether a segment is at a bound at a stamp",
+		func(s state.Segment, at telem.TimeStamp, reached bool) {
+			Expect(b.Reached(s, at)).To(Equal(reached))
+		},
+		Entry("below every bound", seg(100, 10, 20), telem.TimeStamp(59), false),
+		Entry("at the length", seg(200, 10), telem.TimeStamp(10), true),
+		Entry("past the length", seg(201, 10), telem.TimeStamp(10), true),
+		Entry("at the pointer count", seg(100, 10, 20, 30), telem.TimeStamp(30), true),
+		Entry(
+			"at the span from the first stamp",
+			seg(100, 10),
+			telem.TimeStamp(60),
+			true,
+		),
+		Entry("with no pointer, at any stamp", seg(100), telem.TimeStamp(1000), false),
+	)
+})
+
 var _ = Describe("Segment", func() {
 	// The invariant check compares segments field by field, so a new field must join
 	// that compare.

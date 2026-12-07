@@ -46,10 +46,14 @@ var _ = Describe("Writer", func() {
 		s *state.State
 	)
 
-	start := func(h *state.Snapshot) {
+	start := func(h *state.Snapshot, opts ...func(*state.Config)) {
 		GinkgoHelper()
 		a = &appended{}
-		s = MustSucceed(state.Open(config(a), h))
+		cfg := config(a)
+		for _, opt := range opts {
+			opt(&cfg)
+		}
+		s = MustSucceed(state.Open(cfg, h))
 		a.s, a.seq = s, h.Sequence
 		run(s)
 	}
@@ -1008,16 +1012,34 @@ var _ = Describe("Writer", func() {
 			},
 		)
 
-		It("Should seal the open segments that no writer holds at a switch, and log "+
-			"their seals", func() {
+		// unheld commits a segment of key 5 of length 8 and one of key 6 of length 4,
+		// then closes their writer, so no writer holds them.
+		unheld := func() (uint64, uint64) {
+			GinkgoHelper()
 			w := open(clockWriter(100, false, 5, 6))
 			a5, a6 := MustSucceed(w.NewSegment(5)), MustSucceed(w.NewSegment(6))
 			n := MustSucceed(w.NewAlignment())
 			c := commit(1, n, 0, 100, 100, slot(a5, 8), slot(a6, 4))
 			Expect(w.Commit(c)).To(Succeed())
 			durable(create(a5, 5, 5), create(a6, 6, 5), c)
-			Expect(w.Seal(6)).To(Equal(log.Seal{Segment: a6, Length: 4, TailCRC: 12}))
 			Expect(w.Close()).To(Succeed())
+			return a5, a6
+		}
+
+		It("Should keep at a switch the open segments that no writer holds below "+
+			"their bounds", func() {
+			unheld()
+			Expect(s.Switch(4)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(1))
+			Expect(a.seals()).To(BeEmpty())
+			Expect(segments(s.Channel(5))[0].Sealed).To(BeFalse())
+			Expect(segments(s.Channel(6))[0].Sealed).To(BeFalse())
+		})
+
+		It("Should seal at a switch an open segment that no writer holds at a bound, "+
+			"and log its seal", func() {
+			start(head(5, 3), func(c *state.Config) { c.Bounds.Length = 8 })
+			a5, _ := unheld()
 			holder := open(clockWriter(200, false, 7))
 			MustSucceed(holder.NewSegment(7))
 			Expect(s.Switch(4)).To(Succeed())
@@ -1026,10 +1048,82 @@ var _ = Describe("Writer", func() {
 				a.seals(),
 			).To(Equal([]log.Seal{{Segment: a5, Length: 8, TailCRC: 24}}))
 			Expect(segments(s.Channel(5))[0].Sealed).To(BeTrue())
+			Expect(segments(s.Channel(6))[0].Sealed).To(BeFalse())
 			Expect(segments(s.Channel(7))[0].Sealed).To(BeFalse())
 			Expect(segments(a.switched()[0].Channels[0])[0].Sealed).
 				To(BeFalse(), "the seal is not durable at the switch")
 		})
+
+		DescribeTable("Should seal at a switch the open segments that no writer "+
+			"holds whose first stamp lies more than the span from now",
+			func(now telem.TimeStamp, sealed bool) {
+				start(head(5, 3), func(c *state.Config) {
+					c.Now = func() telem.TimeStamp { return now }
+				})
+				a5, a6 := unheld()
+				Expect(s.Switch(4)).To(Succeed())
+				Eventually(a.switched).Should(HaveLen(1))
+				if !sealed {
+					Expect(a.seals()).To(BeEmpty())
+					return
+				}
+				Expect(a.seals()).To(ConsistOf(
+					log.Seal{Segment: a5, Length: 8, TailCRC: 24},
+					log.Seal{Segment: a6, Length: 4, TailCRC: 12},
+				))
+			},
+			Entry("after it", 100+7*telem.DayTS+1, true),
+			Entry("before it", 100-7*telem.DayTS-1, true),
+			Entry("not past the span", 100+7*telem.DayTS, false),
+		)
+
+		It("Should seal at a switch the open segments that no writer holds with the "+
+			"most durable pointers while their pointers pass the open pointer count",
+			func() {
+				start(head(5, 3), func(c *state.Config) { c.OpenPointers = 2 })
+				w5 := open(clockWriter(100, false, 5))
+				a5 := MustSucceed(w5.NewSegment(5))
+				c5 := commit(
+					1,
+					MustSucceed(w5.NewAlignment()),
+					0,
+					100,
+					100,
+					slot(a5, 8),
+				)
+				Expect(w5.Commit(c5)).To(Succeed())
+				w6 := open(clockWriter(100, false, 6))
+				a6 := MustSucceed(w6.NewSegment(6))
+				c61 := commit(
+					1,
+					MustSucceed(w6.NewAlignment()),
+					0,
+					100,
+					100,
+					slot(a6, 4),
+				)
+				Expect(w6.Commit(c61)).To(Succeed())
+				c62 := commit(
+					1,
+					MustSucceed(w6.NewAlignment()),
+					0,
+					200,
+					200,
+					slot(a6, 8),
+				)
+				Expect(w6.Commit(c62)).To(Succeed())
+				durable(create(a5, 5, 5), c5, create(a6, 6, 6), c61, c62)
+				Expect(w5.Close()).To(Succeed())
+				Expect(w6.Close()).To(Succeed())
+				Expect(segments(s.Channel(6))[0].Pointers).To(HaveLen(2))
+				Expect(s.Switch(4)).To(Succeed())
+				Eventually(a.switched).Should(HaveLen(1))
+				Expect(
+					a.seals(),
+				).To(Equal([]log.Seal{{Segment: a6, Length: 8, TailCRC: 24}}))
+				Expect(segments(s.Channel(5))[0].Sealed).To(BeFalse())
+			},
+		)
 
 		It("Should take the snapshot of a switch after every durable entry before it "+
 			"and before any after it", func() {

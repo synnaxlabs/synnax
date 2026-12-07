@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -77,7 +78,39 @@ var _ = Describe("Config", func() {
 		Entry("append", func(c *state.Config) { c.Append = nil }, "append"),
 		Entry("executor", func(c *state.Config) { c.Executor = nil }, "executor"),
 		Entry("on head", func(c *state.Config) { c.OnHead = nil }, "on_head"),
+		Entry(
+			"a negative length bound",
+			func(c *state.Config) { c.Bounds.Length = -1 },
+			"bounds",
+		),
+		Entry(
+			"a negative pointer bound",
+			func(c *state.Config) { c.Bounds.Pointers = -1 },
+			"bounds",
+		),
+		Entry(
+			"a negative span bound",
+			func(c *state.Config) { c.Bounds.Span = -1 },
+			"bounds",
+		),
+		Entry(
+			"a negative open pointer count",
+			func(c *state.Config) { c.OpenPointers = -1 },
+			"open_pointers",
+		),
 	)
+
+	It("Should give the bounds with each zero field set to its default", func() {
+		cfg := config(&appended{})
+		cfg.Bounds = state.Bounds{Length: 8}
+		s := MustSucceed(state.Open(cfg, head(1, 1)))
+		run(s)
+		Expect(s.Bounds()).To(Equal(state.Bounds{
+			Length:   8,
+			Pointers: 4096,
+			Span:     7 * telem.Day,
+		}))
+	})
 })
 
 var _ = Describe("Load", func() {

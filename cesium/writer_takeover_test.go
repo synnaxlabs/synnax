@@ -1,0 +1,324 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package cesium_test
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/cesium/internal/place"
+	. "github.com/synnaxlabs/cesium/internal/testutil"
+	xerrors "github.com/synnaxlabs/x/errors"
+	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+var _ = Describe("Writer takeover on the pointer log", func() {
+	type sample struct {
+		at   telem.TimeStamp
+		size int
+	}
+	const week = 7 * telem.DayTS
+	var (
+		fs               xfs.FS
+		opens            *segmentOpens
+		db               *cesium.DB
+		stop             func()
+		mu               sync.Mutex
+		handled          []error
+		idx, fixed, text cesium.ChannelKey
+		keys             []cesium.ChannelKey
+		written          []sample
+	)
+	errs := func() []error {
+		mu.Lock()
+		defer mu.Unlock()
+		return handled
+	}
+	open := func(ctx context.Context, opts ...cesium.Option) {
+		GinkgoHelper()
+		db = MustOpen(cesium.Open(ctx, "", append([]cesium.Option{
+			cesium.WithFS(fs),
+			cesium.WithPointerLog(),
+			cesium.WithErrorHandler(func(err error) {
+				mu.Lock()
+				defer mu.Unlock()
+				handled = append(handled, err)
+			}),
+		}, opts...)...))
+		stop = StartRun(db.Run)
+	}
+	reopen := func(ctx context.Context, opts ...cesium.Option) {
+		GinkgoHelper()
+		stop()
+		Expect(db.Close()).To(Succeed())
+		open(ctx, opts...)
+	}
+	BeforeEach(func(ctx SpecContext) {
+		opens, written, handled = &segmentOpens{}, nil, nil
+		fs = segmentOpenFS{FS: xfs.NewMem(), opens: opens}
+		open(ctx)
+		DeferCleanup(func() {
+			stop()
+			Expect(db.Close()).To(Succeed())
+		})
+		idx, fixed, text = GenerateChannelKey(), GenerateChannelKey(),
+			GenerateChannelKey()
+		keys = []cesium.ChannelKey{idx, fixed, text}
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{
+				Key: idx, IsIndex: true, DataType: telem.TimestampT,
+			},
+			cesium.Channel{
+				Key: fixed, Index: idx, DataType: telem.Int64T,
+			},
+			cesium.Channel{
+				Key: text, Index: idx, DataType: telem.StringT,
+			},
+		)).To(Succeed())
+	})
+	// textOf returns the variable sample at at, size bytes long.
+	textOf := func(s sample) string {
+		prefix := strconv.Itoa(int(s.at)) + ":"
+		return prefix + strings.Repeat("x", s.size-len(prefix))
+	}
+	openWriter := func(ctx context.Context, start telem.TimeStamp) *cesium.Writer {
+		GinkgoHelper()
+		return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    start,
+		}))
+	}
+	// write writes a sample of each key at each of stamps, with variable samples size
+	// bytes long, and commits.
+	write := func(
+		ctx context.Context,
+		w *cesium.Writer,
+		size int,
+		stamps ...telem.TimeStamp,
+	) {
+		GinkgoHelper()
+		values := make([]int64, 0, len(stamps))
+		texts := make([]string, 0, len(stamps))
+		for _, at := range stamps {
+			s := sample{at: at, size: size}
+			values, texts = append(values, int64(at)), append(texts, textOf(s))
+			written = append(written, s)
+		}
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeries(stamps),
+			telem.NewSeries(values),
+			telem.NewSeriesV(texts...),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+	}
+	// session writes three samples a second apart from start in one writer, then
+	// closes.
+	session := func(ctx context.Context, start telem.TimeStamp, size int) {
+		GinkgoHelper()
+		w := openWriter(ctx, start)
+		write(ctx, w, size, start, start+telem.SecondTS, start+2*telem.SecondTS)
+		Expect(w.Close()).To(Succeed())
+	}
+	segments := func(key cesium.ChannelKey) []string {
+		GinkgoHelper()
+		var names []string
+		for _, info := range MustSucceed(fs.List(strconv.Itoa(int(key)))) {
+			if strings.HasSuffix(info.Name(), ".seg") {
+				names = append(names, info.Name())
+			}
+		}
+		return names
+	}
+	expectSegments := func(n int) {
+		GinkgoHelper()
+		for _, key := range keys {
+			Expect(segments(key)).To(HaveLen(n), "channel %d", key)
+		}
+	}
+	// expectWritten reads each written sample from index from on alone.
+	expectWritten := func(ctx context.Context, from int) {
+		GinkgoHelper()
+		for _, s := range written[from:] {
+			fr := MustSucceed(db.Read(ctx, s.at.Range(s.at+1), fixed, text))
+			Expect(fr.Get(fixed).Series).To(HaveLen(1))
+			Expect(fr.Get(fixed).Series[0]).To(MatchSeriesDataV(int64(s.at)))
+			Expect(fr.Get(text).Series).To(HaveLen(1))
+			Expect(fr.Get(text).Series[0]).To(MatchSeriesDataV(textOf(s)))
+		}
+	}
+
+	It("Should append the sessions of one clock to one segment per key", func(
+		ctx SpecContext,
+	) {
+		for i, start := range []telem.TimeStamp{10, 20, 30} {
+			session(ctx, start*telem.SecondTS, 30_000+7*i)
+		}
+		expectSegments(1)
+		expectWritten(ctx, 0)
+		Expect(errs()).To(BeEmpty())
+	})
+
+	It("Should read back the variable samples of each takeover across a reopen", func(
+		ctx SpecContext,
+	) {
+		for i, start := range []telem.TimeStamp{10, 20, 30, 40} {
+			session(ctx, start*telem.SecondTS, 21_000+4_099*i)
+		}
+		Expect(segments(text)).To(HaveLen(1))
+		reopen(ctx)
+		expectWritten(ctx, 0)
+	})
+
+	// damageTail flips the last byte of the one segment of key.
+	damageTail := func(key cesium.ChannelKey) {
+		GinkgoHelper()
+		names := segments(key)
+		Expect(names).To(HaveLen(1))
+		dir := MustSucceed(fs.Sub(strconv.Itoa(int(key))))
+		f := MustSucceed(dir.Open(names[0], os.O_RDWR))
+		last := MustSucceed(f.Stat()).Size() - 1
+		b := make([]byte, 1)
+		MustSucceed(f.ReadAt(b, last))
+		b[0] ^= 0xFF
+		MustSucceed(f.WriteAt(b, last))
+		Expect(f.Close()).To(Succeed())
+	}
+
+	It("Should seal a segment whose tail fails its check, report the error, and start "+
+		"a new segment", func(ctx SpecContext) {
+		session(ctx, 10*telem.SecondTS, 100)
+		damageTail(fixed)
+		session(ctx, 20*telem.SecondTS, 100)
+		Expect(segments(fixed)).To(HaveLen(2))
+		Expect(segments(idx)).To(HaveLen(1))
+		Expect(segments(text)).To(HaveLen(1))
+		Expect(errs()).To(ConsistOf(SatisfyAll(
+			MatchError(place.ErrCorrupt),
+			MatchError(ContainSubstring(fmt.Sprintf(
+				"of channel %d, whose tail fails its check",
+				fixed,
+			))),
+		)))
+		expectWritten(ctx, 3)
+	})
+
+	It("Should close the segments it took over when a later takeover fails", func(
+		ctx SpecContext,
+	) {
+		session(ctx, 10*telem.SecondTS, 100)
+		before := opens.open.Load()
+		opens.err = xerrors.New("open failed")
+		opens.resumes.Store(0)
+		opens.failAt.Store(int64(len(keys)))
+		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    20 * telem.SecondTS,
+		})).Error().To(MatchError(opens.err))
+		Expect(opens.open.Load()).To(Equal(before))
+	})
+
+	It("Should neither seal nor report a damaged tail when a later takeover of the "+
+		"open fails", func(ctx SpecContext) {
+		session(ctx, 10*telem.SecondTS, 100)
+		damageTail(fixed)
+		opens.err = xerrors.New("open failed")
+		opens.resumes.Store(0)
+		opens.failAt.Store(int64(len(keys)))
+		Expect(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    20 * telem.SecondTS,
+		})).Error().To(MatchError(opens.err))
+		Expect(errs()).To(BeEmpty())
+		opens.failAt.Store(0)
+		session(ctx, 20*telem.SecondTS, 100)
+		Expect(errs()).To(HaveLen(1))
+		Expect(segments(fixed)).To(HaveLen(2))
+		expectWritten(ctx, 3)
+	})
+
+	It("Should roll a segment at the commit that reaches 7 days from its first stamp",
+		func(ctx SpecContext) {
+			start := 10 * telem.SecondTS
+			w := openWriter(ctx, start)
+			counts := make([]int, 0, 4)
+			for _, at := range []telem.TimeStamp{
+				start,
+				start + week - 1,
+				start + week,
+				start + week + telem.SecondTS,
+			} {
+				write(ctx, w, 100, at)
+				counts = append(counts, len(segments(fixed)))
+			}
+			Expect(w.Close()).To(Succeed())
+			Expect(counts).To(Equal([]int{1, 1, 1, 2}))
+			expectWritten(ctx, 0)
+		})
+})
+
+// segmentOpens counts the open segment files of a segmentOpenFS, and the opens of
+// existing segment files, the open numbered failAt of which fails with err.
+type segmentOpens struct {
+	open, resumes, failAt atomic.Int64
+	err                   error
+}
+
+type segmentOpenFS struct {
+	xfs.FS
+	opens *segmentOpens
+}
+
+func (f segmentOpenFS) Sub(name string) (xfs.FS, error) {
+	sub, err := f.FS.Sub(name)
+	if err != nil {
+		return nil, err
+	}
+	return segmentOpenFS{FS: sub, opens: f.opens}, nil
+}
+
+func (f segmentOpenFS) Open(name string, flag int) (xfs.File, error) {
+	if !strings.HasSuffix(name, ".seg") {
+		return f.FS.Open(name, flag)
+	}
+	if flag&os.O_CREATE == 0 && f.opens.resumes.Add(1) == f.opens.failAt.Load() {
+		return nil, f.opens.err
+	}
+	file, err := f.FS.Open(name, flag)
+	if err != nil {
+		return nil, err
+	}
+	f.opens.open.Add(1)
+	return segmentOpenFile{File: file, opens: f.opens}, nil
+}
+
+type segmentOpenFile struct {
+	xfs.File
+	opens *segmentOpens
+}
+
+func (f segmentOpenFile) Close() error {
+	f.opens.open.Add(-1)
+	return f.File.Close()
+}

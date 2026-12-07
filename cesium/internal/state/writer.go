@@ -98,6 +98,8 @@ type Writer struct {
 	claims map[uint32]*claim
 	held   map[uint32]*segEntry
 	types  map[uint32]uint8
+	// sealed holds the segments that w sealed, until their Seals are durable.
+	sealed []*segEntry
 	// stretch is the alignment number of the writer's last commit, or zero before its
 	// first.
 	stretch uint32
@@ -646,6 +648,11 @@ func (s *State) sealVisible(w *Writer, seg *segEntry) log.Seal {
 	s.core.channels[seg.key].seal(seg)
 	seg.holder = nil
 	delete(w.held, seg.key)
+	w.sealed = slices.DeleteFunc(
+		w.sealed,
+		func(o *segEntry) bool { return o.dur.sealed },
+	)
+	w.sealed = append(w.sealed, seg)
 	return log.Seal{
 		Segment: seg.vis.ID,
 		Length:  seg.vis.Length,
@@ -690,7 +697,9 @@ func (r *takeBackRequest) run(s *State) {
 
 // TakeBack takes the samples that no durable record covers out of the visible view of
 // every segment that w holds, seals each at its durable length, and returns their
-// Seals, which the caller logs, and the samples it took, in key order. A segment with
+// Seals, which the caller logs, and the samples it took, in key order. The Seals also
+// hold the segments that w sealed at a durable length with no durable Seal. A segment
+// with
 // no durable Create leaves the state for TakeDead instead. A writer calls it after a
 // failed sync, with no entry of its own in the log queue.
 func (w *Writer) TakeBack() ([]log.Seal, []Taken, error) {
@@ -719,6 +728,10 @@ func (s *State) takeBack(w *Writer, unknown bool) ([]log.Seal, []Taken) {
 		seals = make([]log.Seal, 0, len(w.held))
 		taken []Taken
 	)
+	if !unknown {
+		seals = s.sealedAgain(w, seals)
+	}
+	w.sealed = w.sealed[:0]
 	for _, seg := range w.held {
 		if tr, ok := undurable(seg); ok {
 			taken = append(taken, Taken{Key: seg.key, TimeRange: tr})
@@ -740,6 +753,23 @@ func (s *State) takeBack(w *Writer, unknown bool) ([]log.Seal, []Taken) {
 	sortSeals(seals)
 	slices.SortFunc(taken, func(a, b Taken) int { return cmp.Compare(a.Key, b.Key) })
 	return seals, taken
+}
+
+// sealedAgain appends to seals the Seal of each segment that w sealed at a durable
+// length and whose Seal is not durable, since a failed sync drops the entry that held
+// it.
+func (s *State) sealedAgain(w *Writer, seals []log.Seal) []log.Seal {
+	for _, seg := range w.sealed {
+		if seg.dur.sealed || s.core.segments[seg.vis.ID] != seg {
+			continue
+		}
+		seals = append(seals, log.Seal{
+			Segment: seg.vis.ID,
+			Length:  seg.dur.length,
+			TailCRC: seg.dur.tailCRC,
+		})
+	}
+	return seals
 }
 
 // undurable returns the time range of the visible samples of seg that no durable record
@@ -770,25 +800,41 @@ func sortSeals(seals []log.Seal) {
 
 type switchRequest struct{ generation uint64 }
 
-// run takes each unheld open segment that no durable Create made out of the state
-// instead of sealing it, since it has no durable byte, for the database to unlink.
+// run seals each unheld open segment that is at a bound, then, while the durable
+// pointers of the rest pass the OpenPointers of s, the ones with the most pointers. It
+// takes each unheld open segment that no durable Create made out of the state instead
+// of sealing it, since it has no durable byte, for the database to unlink.
 func (r *switchRequest) run(s *State) {
-	var seals []log.Seal
-	for id, seg := range s.core.segments {
-		if seg.holder != nil || seg.vis.Sealed {
-			continue
-		}
-		if !seg.dur.created {
+	var (
+		seals []log.Seal
+		kept  []*segEntry
+		total int
+	)
+	now := s.cfg.Now()
+	for _, seg := range s.core.segments {
+		switch {
+		case seg.holder != nil || seg.vis.Sealed:
+		case !seg.dur.created:
 			s.discard(seg)
-			continue
+		case s.atBound(seg.vis, now):
+			seals = append(seals, s.sealUnheld(seg))
+		default:
+			kept = append(kept, seg)
+			total += len(seg.dur.pointers)
 		}
-		s.core.channels[seg.key].seal(seg)
-		seals = append(seals, log.Seal{
-			Segment: id,
-			Length:  seg.vis.Length,
-			TailCRC: seg.vis.TailCRC,
-		})
-		s.core.channels[seg.key].publish()
+	}
+	slices.SortFunc(kept, func(a, b *segEntry) int {
+		return cmp.Or(
+			cmp.Compare(len(b.dur.pointers), len(a.dur.pointers)),
+			cmp.Compare(a.vis.ID, b.vis.ID),
+		)
+	})
+	for _, seg := range kept {
+		if total <= s.cfg.OpenPointers {
+			break
+		}
+		seals = append(seals, s.sealUnheld(seg))
+		total -= len(seg.dur.pointers)
 	}
 	sortSeals(seals)
 	snap := s.core.snapshot()
@@ -804,6 +850,31 @@ func (r *switchRequest) run(s *State) {
 
 func (*switchRequest) fail(error) {}
 
+// atBound returns true when seg, which no writer holds, is at a bound of s, or when its
+// first stamp is more than the span bound from now, before or after it.
+func (s *State) atBound(seg Segment, now telem.TimeStamp) bool {
+	n := len(seg.Pointers)
+	if n == 0 {
+		return s.cfg.Bounds.Reached(seg, 0)
+	}
+	away := telem.TimeSpan(now - seg.Pointers[0].First)
+	return s.cfg.Bounds.Reached(seg, seg.Pointers[n-1].Last) ||
+		max(away, -away) > s.cfg.Bounds.Span
+}
+
+// sealUnheld seals seg, which no writer holds, in the visible view, and returns its
+// Seal.
+func (s *State) sealUnheld(seg *segEntry) log.Seal {
+	ch := s.core.channels[seg.key]
+	ch.seal(seg)
+	ch.publish()
+	return log.Seal{
+		Segment: seg.vis.ID,
+		Length:  seg.vis.Length,
+		TailCRC: seg.vis.TailCRC,
+	}
+}
+
 // discard takes seg, which has no durable byte, out of the state, for the database to
 // unlink its file.
 func (s *State) discard(seg *segEntry) {
@@ -817,8 +888,10 @@ func (s *State) discard(seg *segEntry) {
 // Switch queues the switch of the state to the log of generation, which the log owner
 // asks for right after the last entry of the log before it went to Durable. The owner
 // takes the durable snapshot there, so it covers exactly the entries before the switch,
-// and hands it to the OnHead hook. It seals every open segment that no writer holds,
-// and appends their Seals to the new log. Switch returns at once.
+// and hands it to the OnHead hook. It seals the open segments that no writer holds and
+// that are at a bound, or past the OpenPointers of s, and appends their Seals to the
+// new log. Every other open segment stays open for a later writer to take over. Switch
+// returns at once.
 func (s *State) Switch(generation uint64) error {
 	return s.enqueue(&switchRequest{generation: generation})
 }

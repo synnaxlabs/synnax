@@ -160,6 +160,8 @@ func config(a *appended) state.Config {
 		Append:   a.append,
 		Executor: func(f func()) { go f() },
 		OnHead:   a.onHead,
+		Bounds:   state.Bounds{Length: 1 << 30, Pointers: 4096, Span: 7 * telem.Day},
+		Now:      func() telem.TimeStamp { return 0 },
 	}
 }
 

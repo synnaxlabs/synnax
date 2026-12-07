@@ -44,6 +44,12 @@ var _ = Describe("Group commit", func() {
 				Append:   func(e *log.Entry) { l.Append(e) },
 				Executor: goExec,
 				OnHead:   func(g uint64, s *state.Snapshot) { cp.Head(g, s) },
+				Bounds: state.Bounds{
+					Length:   1 << 30,
+					Pointers: 4096,
+					Span:     7 * telem.Day,
+				},
+				Now: func() telem.TimeStamp { return 0 },
 			}, &state.Snapshot{}))
 			cp = MustSucceed(checkpoint.New(checkpoint.Config{
 				FS:      fs,

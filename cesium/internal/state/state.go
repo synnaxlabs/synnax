@@ -135,6 +135,20 @@ func (c *Channel) All() iter.Seq[*Segment] {
 // Len returns how many segments c holds.
 func (c *Channel) Len() int { return len(c.sealed) + len(c.open) }
 
+// OpenSegment returns the open segment of c with identity id, and false when c has
+// none.
+func (c *Channel) OpenSegment(id uint64) (Segment, bool) {
+	i, ok := slices.BinarySearchFunc(
+		c.open,
+		id,
+		func(s Segment, id uint64) int { return cmp.Compare(s.ID, id) },
+	)
+	if !ok {
+		return Segment{}, false
+	}
+	return c.open[i], true
+}
+
 // Range is a pointer of a Channel in time order, with the segment that holds it.
 type Range struct {
 	// Segment holds Pointer. The caller must not change it.

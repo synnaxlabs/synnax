@@ -17,6 +17,7 @@ import (
 
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/log"
+	"github.com/synnaxlabs/cesium/internal/place"
 	"github.com/synnaxlabs/cesium/internal/segment"
 	"github.com/synnaxlabs/cesium/internal/state"
 	"github.com/synnaxlabs/x/errors"
@@ -193,8 +194,7 @@ func (db *DB) readLogChannels(
 }
 
 // openState opens the state writer of w on stateCfg, with the start and bound of cfg,
-// and seals each open segment of its keys that the state hands over, since a writer
-// starts a new segment for each key.
+// and takes over the open segments of its keys that the state hands over.
 func (w *logWriter) openState(
 	ctx context.Context,
 	db *DB,
@@ -211,21 +211,103 @@ func (w *logWriter) openState(
 		return err
 	}
 	w.st = st
+	if err = w.takeOver(stateCfg.Start); err != nil {
+		for _, lk := range w.keys {
+			if lk.h != nil {
+				err = errors.Join(err, lk.h.Close())
+			}
+		}
+		return errors.Join(err, st.Close())
+	}
+	return nil
+}
+
+// takeOver appends to each open segment of the keys of w that the state hands over. It
+// seals a segment that is at a bound at start, and one whose tail fails its check,
+// which it reports. The key then starts a new segment. It seals and reports nothing
+// until every segment opened, so a failed open leaves no Seal that the log lacks.
+func (w *logWriter) takeOver(start telem.TimeStamp) error {
+	type sealing struct {
+		key     ChannelKey
+		seg     uint64
+		tailErr error
+	}
+	var seals []sealing
 	for _, lk := range w.keys {
-		_, held, err := st.Held(lk.ch.Key)
+		seg, held, err := w.st.Held(lk.ch.Key)
 		if err != nil {
-			return errors.Join(err, st.Close())
+			return err
 		}
 		if !held {
 			continue
 		}
-		seal, err := st.Seal(lk.ch.Key)
+		var tailErr error
+		if !w.e.bounds.Reached(seg, start) {
+			if tailErr, err = w.resume(lk, seg); err != nil {
+				return err
+			}
+			if tailErr == nil {
+				continue
+			}
+		}
+		seals = append(seals, sealing{key: lk.ch.Key, seg: seg.ID, tailErr: tailErr})
+	}
+	for _, s := range seals {
+		seal, err := w.st.Seal(s.key)
 		if err != nil {
-			return errors.Join(err, st.Close())
+			return err
 		}
 		w.entry.Add(&seal)
+		if s.tailErr != nil {
+			w.e.errorHandler(errors.Wrapf(
+				s.tailErr,
+				"sealed segment %d of channel %d, whose tail fails its check",
+				s.seg,
+				s.key,
+			))
+		}
 	}
 	return nil
+}
+
+// resume continues seg, the held segment of lk, where its last commit ends, or from the
+// start when it has no commit. It returns as tailErr the error of the check or the read
+// of the tail of seg, and then closes the file. It returns as err the error of the open
+// or the close of the file.
+func (w *logWriter) resume(lk *logKey, seg state.Segment) (tailErr, err error) {
+	h, err := w.e.budget.OpenHeld(w.e.fs, segmentName(lk.ch.Key, seg.ID))
+	if err != nil {
+		return nil, err
+	}
+	cfg := w.segmentConfig(lk, seg.ID)
+	length := int64(seg.Length)
+	if length == 0 {
+		lk.h, lk.w, lk.id, lk.committed = h, segment.NewWriter(h, cfg), seg.ID, 0
+		return nil, nil
+	}
+	_, damaged, _, tailErr := cfg.Damage(h, length, seg.TailCRC)
+	if tailErr == nil && damaged {
+		tailErr = place.ErrCorrupt
+	}
+	var sw *segment.Writer
+	if tailErr == nil {
+		sw, tailErr = segment.Resume(h, cfg, length, seg.TailCRC)
+	}
+	if tailErr != nil {
+		return tailErr, h.Close()
+	}
+	lk.h, lk.w, lk.id, lk.committed = h, sw, seg.ID, length
+	return nil, nil
+}
+
+func (w *logWriter) segmentConfig(lk *logKey, id uint64) segment.Config {
+	return segment.Config{
+		DB:       w.e.db,
+		ID:       id,
+		DataType: uint8(lk.code),
+		Clock:    w.clock,
+		Variable: lk.ch.DataType.IsVariable(),
+	}
 }
 
 func boolOrder(b bool) int {
@@ -434,18 +516,12 @@ func (w *logWriter) append(ctx context.Context, lk *logKey, p []byte) error {
 			Version:  segmentVersion,
 			DataType: uint8(lk.code),
 		})
-		cfg := segment.Config{
-			DB:       w.e.db,
-			ID:       id,
-			DataType: uint8(lk.code),
-			Clock:    w.clock,
-			Variable: lk.ch.DataType.IsVariable(),
-		}
 		h, err := w.e.budget.CreateHeld(w.e.fs, segmentName(lk.ch.Key, id))
 		if err != nil {
 			return err
 		}
-		lk.h, lk.w, lk.id, lk.committed = h, segment.NewWriter(h, cfg), id, 0
+		lk.h, lk.w = h, segment.NewWriter(h, w.segmentConfig(lk, id))
+		lk.id, lk.committed = id, 0
 	}
 	if err := lk.w.Write(p); err != nil {
 		return err
@@ -677,15 +753,16 @@ func (w *logWriter) record(r *keyRange) *logRecord {
 	return rec
 }
 
-// sealFull seals each segment that reached the file size cap, so the next write creates
-// another. It syncs before the first seal, because a take back after a later failed
+// sealFull seals each segment that its last commit took to a bound, so the next write
+// creates another. It syncs before the first seal, because a take back after a later
+// failed
 // sync reaches only the segments that w holds.
 func (w *logWriter) sealFull(ctx context.Context) error {
 	synced := false
 	for _, lk := range w.keys {
 		// A seal ends the segment at its committed length, so a key with uncommitted
 		// samples keeps its segment.
-		if lk.w == nil || len(lk.ranges) > 0 || lk.w.Len() < w.e.fileSize {
+		if lk.w == nil || len(lk.ranges) > 0 || !w.full(lk) {
 			continue
 		}
 		if !synced {
@@ -699,6 +776,23 @@ func (w *logWriter) sealFull(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// full returns true when the segment of lk is at a bound at its last stamp. A Drop of
+// the key can take the segment out of the state at any time, and it is then not full.
+func (w *logWriter) full(lk *logKey) bool {
+	ch := w.e.state.Channel(lk.ch.Key)
+	if ch == nil {
+		return false
+	}
+	seg, ok := ch.OpenSegment(lk.id)
+	if !ok {
+		return false
+	}
+	if len(seg.Pointers) == 0 {
+		return w.e.bounds.Reached(seg, 0)
+	}
+	return w.e.bounds.Reached(seg, seg.Pointers[len(seg.Pointers)-1].Last)
 }
 
 func (w *logWriter) seal(lk *logKey) error {
