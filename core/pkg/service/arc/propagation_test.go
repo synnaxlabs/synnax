@@ -40,8 +40,7 @@ var _ = Describe("Change propagation", Ordered, func() {
 	)
 	var root directory.Key
 	// resynced waits for actual to reach a state that a debounced resync writes. A
-	// loaded
-	// CI runner can take over a second to compile.
+	// loaded CI runner can take over a second to compile.
 	resynced := func(actual any) AsyncAssertion {
 		return Eventually(actual).WithTimeout(5 * time.Second)
 	}
