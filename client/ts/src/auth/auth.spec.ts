@@ -929,6 +929,8 @@ describe("auth", () => {
       });
       await keyed.auth.sessions.retrieve();
       expect(keyed.auth.subject).toEqual(key.subject);
+      // An open client keeps asking the Core, and the delete ends its session.
+      await keyed.close();
       await owner.auth.apiKeys.delete(key.key);
     });
 
