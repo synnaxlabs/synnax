@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 
 import rerun_outage
-from rerun_outage import candidates, main, outage, sweep
+from rerun_outage import TEMPFAIL, candidates, main, outage, sweep
 
 REPO = "synnaxlabs/synnax"
 NOW = datetime(2026, 11, 11, 21, 30, tzinfo=UTC)
@@ -180,6 +180,7 @@ class FakeAPI:
         self.queued: set[int] = set()
         self.heads: dict[int, str] = {}
         self.refused: set[int] = set()
+        self.faulted: set[int] = set()
         self.calls: list[tuple[str, ...]] = []
 
     def __call__(self, *args: str) -> str:
@@ -195,6 +196,8 @@ class FakeAPI:
         if path.endswith("/rerun"):
             if int(path.split("/")[-2]) in self.refused:
                 raise subprocess.CalledProcessError(1, "gh_api.sh")
+            if int(path.split("/")[-2]) in self.faulted:
+                raise subprocess.CalledProcessError(TEMPFAIL, "gh_api.sh")
             return ""
         if "/jobs?" in path:
             id = int(path.split("/")[-2])
@@ -309,6 +312,16 @@ class TestSweep:
         reran, failed = sweep(api, REPO, pulls(OK_QUEUED, OK_FAILED), NOW)
         assert reran == [OK_FAILED["id"]]
         assert failed == [OK_QUEUED["id"]]
+
+    def test_should_leave_a_run_of_a_github_fault_to_the_next_sweep(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        api = fake(OK_QUEUED, OK_FAILED)
+        api.faulted.add(OK_QUEUED["id"])
+        reran, failed = sweep(api, REPO, pulls(OK_QUEUED, OK_FAILED), NOW)
+        assert reran == [OK_FAILED["id"]]
+        assert failed == []
+        assert f"::warning::CI run {OK_QUEUED['id']}" in capsys.readouterr().out
 
 
 class TestMain:
