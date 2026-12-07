@@ -4671,6 +4671,13 @@ protected:
         dispatch(ch, {{"type", "set"}, {"set", std::move(set)}});
     }
 
+    /// @brief waits out the reload that the watch of a task asks for when it opens, so
+    /// that only a later edit can reload. No event shows when that reload ends, so it
+    /// waits ten times the default reload delay.
+    static void wait_out_open_reload() {
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+    }
+
     /// @brief returns the message of the first warning that the task sent, or an
     /// empty string.
     [[nodiscard]] std::string warning() const {
@@ -4830,6 +4837,7 @@ TEST_F(OutageTest, ReloadsEditedExpression) {
     this->publish(start.key, static_cast<uint8_t>(1));
     ASSERT_EVENTUALLY_TRUE(this->wrote(valve.key, int64_t{1}));
     this->publish(pressure.key, 6.0f);
+    wait_out_open_reload();
     this->set_expression(scaled, pressure.name + " * 10");
     // The sequence leaves its first stage only if the runtime kept its state.
     ASSERT_EVENTUALLY_TRUE([&] {
@@ -4851,6 +4859,7 @@ TEST_F(OutageTest, ReloadsEditedNestedCalculation) {
     this->start(*task);
     this->publish(a.key, 1.0f);
     ASSERT_EVENTUALLY_TRUE(this->wrote(out.key, 3.0f));
+    wait_out_open_reload();
     this->set_expression(inner, b.name + " * 3");
     ASSERT_EVENTUALLY_TRUE([&] {
         this->publish(b.key, 2.0f);
