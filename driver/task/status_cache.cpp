@@ -9,8 +9,10 @@
 
 #include <cstdint>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -108,12 +110,38 @@ void StatusCache::claim(const synnax::task::Key &key) {
     this->released.erase(synnax::task::resource_id(key));
 }
 
+namespace {
+/// @returns the lookup of the name and rack of the legacy devices that devices reads.
+StatusOwnerLookup
+legacy_devices(std::shared_ptr<const synnax::device::Client> devices) {
+    return [devices = std::move(devices)](const std::vector<std::string> &keys) {
+        std::unordered_map<std::string, StatusOwner> found;
+        auto [devs, err] = devices->retrieve(keys);
+        if (err) return std::pair{found, err};
+        for (const auto &dev: devs)
+            found[dev.key] = StatusOwner{.name = dev.name, .rack = dev.rack};
+        return std::pair{found, x::errors::NIL};
+    };
+}
+}
+
+DeviceStatusCache::DeviceStatusCache(
+    synnax::status::Client statuses,
+    std::unordered_map<std::string, StatusOwnerLookup> owners,
+    const synnax::rack::Key rack
+):
+    statuses(std::move(statuses)), owners(std::move(owners)), rack(rack) {}
+
 DeviceStatusCache::DeviceStatusCache(
     synnax::status::Client statuses,
     std::shared_ptr<const synnax::device::Client> devices,
     const synnax::rack::Key rack
 ):
-    statuses(std::move(statuses)), devices(std::move(devices)), rack(rack) {}
+    DeviceStatusCache(
+        std::move(statuses),
+        {{synnax::device::resource_id("").type, legacy_devices(std::move(devices))}},
+        rack
+    ) {}
 
 DeviceStatusCache::DeviceStatusCache(
     const std::shared_ptr<synnax::Synnax> &client,
@@ -121,13 +149,22 @@ DeviceStatusCache::DeviceStatusCache(
 ):
     DeviceStatusCache(
         client->statuses,
-        // Keeps client, which holds the device client, alive with the cache.
-        std::shared_ptr<const synnax::device::Client>(client, &client->devices),
+        {
+            {synnax::device::resource_id("").type,
+             // Keeps client, which holds the device client, alive with the cache.
+             legacy_devices(
+                 std::shared_ptr<const synnax::device::Client>(client, &client->devices)
+             )},
+        },
         rack
     ) {}
 
-void DeviceStatusCache::set(synnax::device::Status status) {
+void DeviceStatusCache::set(synnax::status::Status<x::json::json> status) {
     auto owner = status.owner.value();
+    if (!this->owners.contains(owner.type))
+        throw std::invalid_argument(
+            "the device status cache has no lookup for owners of type " + owner.type
+        );
     std::lock_guard lock{this->mu};
     this->entries[std::move(owner)] = Entry{
         .status = std::move(status),
@@ -135,41 +172,54 @@ void DeviceStatusCache::set(synnax::device::Status status) {
     };
 }
 
+void DeviceStatusCache::set(const synnax::device::Status &status) {
+    this->set(
+        synnax::status::Status<x::json::json>::parse(x::json::Parser(status.to_json()))
+    );
+}
+
 x::errors::Error DeviceStatusCache::flush() {
     std::lock_guard flushing{this->flush_mu};
-    std::vector<std::tuple<synnax::resource::ID, std::uint64_t, synnax::device::Status>>
-        pending;
-    std::vector<std::string> keys;
+    using Pending = std::tuple<
+        synnax::resource::ID,
+        std::uint64_t,
+        synnax::status::Status<x::json::json>>;
+    std::unordered_map<std::string, std::vector<Pending>> by_type;
     {
         std::lock_guard lock{this->mu};
-        for (const auto &[owner, entry]: this->entries) {
-            if (!entry.pending) continue;
-            pending.emplace_back(owner, entry.version, entry.status);
-            keys.push_back(owner.key);
-        }
+        for (const auto &[owner, entry]: this->entries)
+            if (entry.pending)
+                by_type[owner.type].emplace_back(owner, entry.version, entry.status);
     }
-    if (pending.empty()) return x::errors::NIL;
-    auto [found, retrieve_err] = this->devices->retrieve(keys);
-    if (retrieve_err) return retrieve_err;
-    const auto by_key = synnax::device::map_device_keys(found);
     x::errors::Error first_err = x::errors::NIL;
-    for (auto &[owner, version, status]: pending) {
-        const auto dev = by_key.find(owner.key);
-        const bool here = dev != by_key.end() && dev->second.rack == this->rack;
-        x::errors::Error err = x::errors::NIL;
-        if (here) {
-            status.name = dev->second.name;
-            status.details.rack = this->rack;
-            err = this->statuses.set<synnax::device::StatusDetails>(status);
-            if (err && !first_err) first_err = err;
+    for (auto &[type, pending]: by_type) {
+        std::vector<std::string> keys;
+        keys.reserve(pending.size());
+        for (const auto &[owner, _, __]: pending)
+            keys.push_back(owner.key);
+        auto [found, retrieve_err] = this->owners.at(type)(keys);
+        if (retrieve_err) {
+            if (!first_err) first_err = retrieve_err;
+            continue;
         }
-        std::lock_guard lock{this->mu};
-        const auto it = this->entries.find(owner);
-        if (it == this->entries.end() || it->second.version != version) continue;
-        if (!here)
-            this->entries.erase(it);
-        else if (!err)
-            it->second.pending = false;
+        for (auto &[owner, version, status]: pending) {
+            const auto dev = found.find(owner.key);
+            const bool here = dev != found.end() && dev->second.rack == this->rack;
+            x::errors::Error err = x::errors::NIL;
+            if (here) {
+                status.name = dev->second.name;
+                status.details["rack"] = this->rack;
+                err = this->statuses.set(status);
+                if (err && !first_err) first_err = err;
+            }
+            std::lock_guard lock{this->mu};
+            const auto it = this->entries.find(owner);
+            if (it == this->entries.end() || it->second.version != version) continue;
+            if (!here)
+                this->entries.erase(it);
+            else if (!err)
+                it->second.pending = false;
+        }
     }
     return first_err;
 }
