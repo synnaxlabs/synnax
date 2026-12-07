@@ -422,7 +422,10 @@ export class Client extends query.Retriever<
   readonly store: query.Table<Key, Omit<Task, "status">>;
   private readonly cfg: ClientConfig;
   private readonly statusesByTask: query.LookupIndex<status.Key, status.Status>;
-  private readonly commandDeadlines = new Map<Key, ReturnType<typeof setTimeout>>();
+  private readonly commandDeadlines = new Map<
+    Key,
+    { cmd: Command; optimistic: Status; timer: ReturnType<typeof setTimeout> }
+  >();
 
   constructor(cfg: ClientConfig) {
     const { cache, statusStore } = cfg;
@@ -477,6 +480,22 @@ export class Client extends query.Retriever<
               this.armCommandDeadline(changed, optimistic);
           }),
         ),
+    });
+    // A reply names its command in details.cmd, and the Driver clears cmd on its next
+    // status, so the reply is matched on arrival. An older Driver's Arc stop reply
+    // lacks cmd, so a status newer than the command also answers it.
+    statusStore.subscribe((event) => {
+      if (event.variant !== "set") return;
+      const [type, task] = event.key.split(":");
+      if (type !== "task") return;
+      const pending = this.commandDeadlines.get(task);
+      if (pending == null || event.value === pending.optimistic) return;
+      const answered =
+        status.detailsOf(event.value)?.cmd === pending.cmd.key ||
+        event.value.time.after(pending.optimistic.time);
+      if (!answered) return;
+      clearTimeout(pending.timer);
+      this.commandDeadlines.delete(task);
     });
     const composed = cache.derive<Key, Omit<Task, "status">, Task>({
       name: "task.composed",
@@ -706,27 +725,25 @@ export class Client extends query.Retriever<
   private armCommandDeadline(cmd: Command, optimistic: Status): void {
     const { statusStore } = this.cfg;
     const key = statusKey(cmd.task);
-    clearTimeout(this.commandDeadlines.get(cmd.task));
-    this.commandDeadlines.set(
-      cmd.task,
-      setTimeout(() => {
-        this.commandDeadlines.delete(cmd.task);
-        // Any later write replaced the exact object this deadline was armed for.
-        if (statusStore.get(key) !== optimistic) return;
-        statusStore.set(
+    clearTimeout(this.commandDeadlines.get(cmd.task)?.timer);
+    // An answer disarms the deadline on arrival, so firing means nothing answered.
+    const timer = setTimeout(() => {
+      this.commandDeadlines.delete(cmd.task);
+      if (statusStore.get(key) == null) return;
+      statusStore.set(
+        key,
+        status.create<StatusDetailsZodObject>({
           key,
-          status.create<StatusDetailsZodObject>({
-            key,
-            name: STATUS_NAME,
-            variant: "warning",
-            message: `No response to the ${cmd.type} command`,
-            description: `The Driver did not respond within ${COMMAND_DEADLINE.toString()}.`,
-            // Nothing answered, so the command is taken to have had no effect.
-            details: { ...optimistic.details, running: cmd.type === "stop" },
-          }),
-        );
-      }, COMMAND_DEADLINE.milliseconds),
-    );
+          name: STATUS_NAME,
+          variant: "warning",
+          message: `No response to the ${cmd.type} command`,
+          description: `The Driver did not respond within ${COMMAND_DEADLINE.toString()}.`,
+          // Nothing answered, so the command is taken to have had no effect.
+          details: { ...optimistic.details, running: cmd.type === "stop" },
+        }),
+      );
+    }, COMMAND_DEADLINE.milliseconds);
+    this.commandDeadlines.set(cmd.task, { cmd, optimistic, timer });
   }
 
   // A task's status may live under the "task:<key>" row or under any status whose
