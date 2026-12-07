@@ -581,7 +581,9 @@ x::errors::Error Reader::commit() {
             BASE_ERROR,
             "segment " + std::to_string(this->key) + " is removed"
         );
-    return this->offset->commit({.segment = this->key, .pos = this->pos});
+    return this->spool.offsets.at(this->key)->commit(
+        {.segment = this->key, .pos = this->pos}
+    );
 }
 
 Spool::Spool(Config cfg, std::unique_ptr<x::fs::Lock> lock):
@@ -830,15 +832,18 @@ Spool::open_reader(const std::uint64_t key) {
     reader->types = types_of(*header);
     reader->header = std::move(*header);
     reader->pos = file->pos();
-    auto [offset_file, o_err] = journal::OffsetFile::open(
-        this->offset_path(key),
-        OFFSET_MAGIC,
-        this->cfg.on_create
-    );
+    auto it = this->offsets.find(key);
+    if (it == this->offsets.end()) {
+        auto [offset_file, o_err] = journal::OffsetFile::open(
+            this->offset_path(key),
+            OFFSET_MAGIC,
+            this->cfg.on_create
+        );
+        if (o_err) return {nullptr, o_err};
+        it = this->offsets.emplace(key, std::move(offset_file)).first;
+    }
+    const auto offset = it->second->offset();
     offset_lock.unlock();
-    if (o_err) return {nullptr, o_err};
-    const auto offset = offset_file->offset();
-    reader->offset = std::move(offset_file);
     if (offset) {
         if (offset->segment != key)
             return {
@@ -873,6 +878,8 @@ x::errors::Error Spool::remove(const std::uint64_t key) {
             BASE_ERROR,
             "segment " + std::to_string(key) + " is not closed"
         );
+    // Windows removes the name of a file only once every handle to it closes.
+    this->offsets.erase(key);
     if (const auto err = this->remove_files(key)) return err;
     this->forget(key);
     return x::errors::NIL;
@@ -895,6 +902,7 @@ Spool::set_aside(const std::uint64_t key, const x::errors::Error &cause) {
             BASE_ERROR,
             "segment " + std::to_string(key) + " is not closed"
         );
+    this->offsets.erase(key);
     if (const auto err = this->set_aside_files(this->segment_path(key), cause))
         return err;
     this->forget(key);

@@ -197,7 +197,6 @@ class Reader {
     std::uint64_t key;
     std::unordered_map<std::uint32_t, x::telem::DataType> types;
     std::unique_ptr<journal::Reader> file;
-    std::unique_ptr<journal::OffsetFile> offset;
     std::uint64_t pos = 0;
     x::errors::Error failed;
 
@@ -234,6 +233,9 @@ class Spool {
     /// removed segment, and a reader never removes the temp file of a commit. Lock it
     /// before mu.
     std::mutex offset_mu;
+    /// @brief the open read offset file of each segment that a reader opened. Requires
+    /// offset_mu.
+    std::map<std::uint64_t, std::unique_ptr<journal::OffsetFile>> offsets;
     mutable std::mutex mu;
     std::uint64_t used = 0;
     /// @brief the most bytes used can grow to, from the free space at the last check.
@@ -289,7 +291,8 @@ public:
     /// @returns the keys of the closed segments, oldest first.
     [[nodiscard]] std::vector<std::uint64_t> segments() const;
 
-    /// @brief opens a reader on a closed segment.
+    /// @brief opens a reader on a closed segment. The readers of a segment share its
+    /// read offset, and the last commit of any of them wins.
     /// @param key a key from segments().
     /// @returns BASE_ERROR when the segment is not closed. CORRUPT when the header or
     /// the read offset of the segment is not valid. A journal error when a file of the

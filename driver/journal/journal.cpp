@@ -541,8 +541,8 @@ std::optional<Slot> decode_slot(const Header &header, const char *data) {
 }
 
 /// @brief reads the offset file in file.
-/// @returns std::nullopt for a file shorter than a file start that holds only zeros,
-/// which a crash during the first commit can leave. The errors of OffsetFile::open.
+/// @returns std::nullopt for a file start of zeros, or a shorter file of zeros. The
+/// errors of OffsetFile::open.
 std::pair<std::optional<Slots>, x::errors::Error> load_slots(
     const x::fs::File &file,
     const std::filesystem::path &path,
@@ -551,10 +551,10 @@ std::pair<std::optional<Slots>, x::errors::Error> load_slots(
     std::array<char, HEADER_SIZE> head{};
     auto [n, err] = file.read(0, head.data(), head.size());
     if (err) return {{}, err};
-    if (n < head.size()) {
-        if (zeros({head.data(), n})) return {std::nullopt, x::errors::NIL};
+    // A crash during the first commit can leave zeros.
+    if (zeros({head.data(), n})) return {std::nullopt, x::errors::NIL};
+    if (n < head.size())
         return {{}, x::errors::Error(CORRUPT, path.string() + " has no full start")};
-    }
     auto [header, h_err] = decode_header(head, magic, 0, path.string());
     if (h_err) return {{}, h_err};
     if (header.max_payload < OFFSET_SIZE || header.max_payload > MAX_PAYLOAD)
@@ -597,7 +597,6 @@ std::pair<std::unique_ptr<OffsetFile>, x::errors::Error> OffsetFile::open(
     const Magic &magic,
     x::fs::OnCreate on_create
 ) {
-    if (auto err = x::fs::remove_temps(path)) return {nullptr, err};
     auto f = std::unique_ptr<OffsetFile>(
         new OffsetFile(std::move(path), magic, std::move(on_create))
     );
@@ -606,19 +605,39 @@ std::pair<std::unique_ptr<OffsetFile>, x::errors::Error> OffsetFile::open(
         if (ec) return {nullptr, fs_error("failed to stat " + f->path.string(), ec)};
         return {std::move(f), x::errors::NIL};
     }
-    auto [file, err] = x::fs::File::open_rw(f->path);
-    if (err) return {nullptr, err};
-    auto [slots, l_err] = load_slots(*file, f->path, magic);
-    if (l_err) return {nullptr, l_err};
-    f->file = std::move(file);
-    if (slots) {
-        f->salt = slots->header.salt;
-        f->slot_bytes = slot_size(slots->header);
-        f->seq = slots->newest.seq;
-        f->index = slots->index;
-        f->committed = slots->newest.offset;
-    }
+    if (auto err = f->open_existing()) return {nullptr, err};
     return {std::move(f), x::errors::NIL};
+}
+
+x::errors::Error OffsetFile::open_existing() {
+    auto [file, err] = x::fs::File::open_rw(this->path);
+    if (err) return err;
+    auto [slots, l_err] = load_slots(*file, this->path, this->magic);
+    if (l_err) return l_err;
+    this->file = std::move(file);
+    if (slots) {
+        this->salt = slots->header.salt;
+        this->slot_bytes = slot_size(slots->header);
+        this->seq = slots->newest.seq;
+        this->index = slots->index;
+        this->committed = slots->newest.offset;
+    }
+    return x::errors::NIL;
+}
+
+x::errors::Error OffsetFile::create() {
+    auto [file, err] = x::fs::File::create_rw(this->path);
+    // A commit that failed after the create left the file.
+    if (err.matches(x::fs::EXISTS)) return this->open_existing();
+    if (err) return err;
+    if (err = this->on_create(this->path); err) {
+        file.reset();
+        std::error_code ec;
+        std::filesystem::remove(this->path, ec);
+        return err;
+    }
+    this->file = std::move(file);
+    return x::errors::NIL;
 }
 
 std::optional<Offset> OffsetFile::offset() const {
@@ -626,6 +645,8 @@ std::optional<Offset> OffsetFile::offset() const {
 }
 
 x::errors::Error OffsetFile::commit(const Offset &offset) {
+    if (this->file == nullptr)
+        if (auto err = this->create()) return err;
     if (this->seq == 0) {
         const Header header{
             .salt = static_cast<std::uint32_t>(std::random_device()()),
@@ -635,30 +656,16 @@ x::errors::Error OffsetFile::commit(const Offset &offset) {
         auto buf = encode_header(this->magic, header);
         encode_slot(buf, header.salt, {.seq = 1, .offset = offset});
         buf.resize(HEADER_SIZE + 2 * slot_size(header), '\0');
-        if (this->file == nullptr) {
-            if (auto err = x::fs::create_new(
-                    this->path,
-                    buf,
-                    FILE_MODE,
-                    this->on_create
-                ))
-                return err;
-        } else {
-            if (auto err = this->file->write_at(0, buf)) return err;
-            if (auto err = this->file->sync()) return err;
-        }
+        if (auto err = this->file->write_at(0, buf)) return err;
+        if (auto err = this->file->sync()) return err;
+        const auto dir = this->path.parent_path();
+        if (auto err = x::fs::sync_dir(dir.empty() ? "." : dir)) return err;
         this->salt = header.salt;
         this->slot_bytes = slot_size(header);
         this->seq = 1;
         this->index = 0;
         this->committed = offset;
         return x::errors::NIL;
-    }
-    // Only a commit that created the file leaves it unopened.
-    if (this->file == nullptr) {
-        auto [file, err] = x::fs::File::open_rw(this->path);
-        if (err) return err;
-        this->file = std::move(file);
     }
     std::string buf;
     encode_slot(buf, this->salt, {.seq = this->seq + 1, .offset = offset});

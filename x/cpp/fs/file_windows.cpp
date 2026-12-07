@@ -154,6 +154,29 @@ File::open_rw(const std::filesystem::path &path) {
     };
 }
 
+std::pair<std::unique_ptr<File>, x::errors::Error>
+File::create_rw(const std::filesystem::path &path) {
+    const HANDLE h = CreateFileW(
+        path.c_str(),
+        GENERIC_READ | GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr,
+        CREATE_NEW,
+        FILE_ATTRIBUTE_NORMAL,
+        nullptr
+    );
+    if (h == INVALID_HANDLE_VALUE) {
+        const auto code = GetLastError();
+        if (code == ERROR_ALREADY_EXISTS || code == ERROR_FILE_EXISTS)
+            return {nullptr, x::errors::Error(EXISTS, path.string())};
+        return {nullptr, last_error("failed to create " + path.string())};
+    }
+    return {
+        std::unique_ptr<File>(new File(reinterpret_cast<std::intptr_t>(h))),
+        x::errors::NIL
+    };
+}
+
 std::pair<std::size_t, x::errors::Error>
 File::read(const std::uint64_t pos, char *dst, const std::size_t size) const {
     std::size_t done = 0;

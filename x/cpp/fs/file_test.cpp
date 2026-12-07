@@ -304,6 +304,18 @@ TEST_F(FileTest, WritesAtPosition) {
     EXPECT_EQ(buf, "abXYeZq");
 }
 
+/// @brief it should create a file for writes in place only when no file is at the
+/// path.
+TEST_F(FileTest, CreatesFileForWritesInPlace) {
+    const auto path = this->dir / "a";
+    const auto file = ASSERT_NIL_P(File::create_rw(path));
+    ASSERT_NIL(file->write_at(0, "ab"));
+    ASSERT_NIL(file->sync());
+    EXPECT_EQ(read_file(path), "ab");
+    ASSERT_OCCURRED_AS_P(File::create_rw(path), EXISTS);
+    EXPECT_EQ(read_file(path), "ab");
+}
+
 /// @brief it should fail to open a file for writes in place when no file is at the
 /// path.
 TEST_F(FileTest, OpenRwFailsWithoutFile) {

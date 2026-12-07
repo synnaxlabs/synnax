@@ -60,6 +60,12 @@ public:
     static std::pair<std::unique_ptr<File>, x::errors::Error>
     open_rw(const std::filesystem::path &path);
 
+    /// @brief creates a file at path, as open_rw opens it, when no file is at path. On
+    /// POSIX, the file gets mode 0644 less the umask.
+    /// @returns EXISTS when a file is at path.
+    static std::pair<std::unique_ptr<File>, x::errors::Error>
+    create_rw(const std::filesystem::path &path);
+
     /// @brief reads up to size bytes at pos into dst.
     /// @returns the number of bytes read, which is less than size only at the end of
     /// the file.

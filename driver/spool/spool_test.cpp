@@ -809,6 +809,31 @@ TEST_F(SpoolTest, ResumesFromCommittedOffset) {
     ASSERT_EQ(value_of(frame.value()), 1);
 }
 
+/// @brief it should keep the last commit of any reader of a segment.
+TEST_F(SpoolTest, KeepsLastCommitOfTwoReaders) {
+    {
+        const auto spool = this->open_spool();
+        this->write_frames(*spool, header_of(1), 3);
+        const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+        ASSERT_NIL_P(reader->read());
+        ASSERT_NIL(reader->commit());
+    }
+    {
+        const auto spool = this->open_spool();
+        const auto ahead = ASSERT_NIL_P(spool->open_reader(0));
+        const auto behind = ASSERT_NIL_P(spool->open_reader(0));
+        for (int i = 0; i < 2; i++) {
+            ASSERT_NIL_P(ahead->read());
+            ASSERT_NIL(ahead->commit());
+        }
+        ASSERT_NIL(behind->commit());
+    }
+    const auto spool = this->open_spool();
+    const auto reader = ASSERT_NIL_P(spool->open_reader(0));
+    const auto frame = ASSERT_NIL_P(reader->read());
+    ASSERT_EQ(value_of(frame.value()), 1);
+}
+
 /// @brief it should read a segment as fully read when its offset is at or past the
 /// close record that recover writes.
 TEST_F(SpoolTest, ReadsOffsetAtCloseRecordAsFullyRead) {

@@ -294,7 +294,7 @@ struct Offset {
 /// a record of a sequence number and an offset. The valid slot with the higher sequence
 /// number holds the offset. A commit writes the other slot in place, so a crash leaves
 /// the old or the new offset. The file stays open, so a commit never opens it again.
-/// Not safe for concurrent use. Open only one OffsetFile for a path at a time.
+/// Not safe for concurrent use. Only one OffsetFile of a path can commit at a time.
 class OffsetFile {
     std::filesystem::path path;
     Magic magic;
@@ -313,12 +313,13 @@ class OffsetFile {
         const Magic &magic,
         x::fs::OnCreate on_create
     );
+    x::errors::Error open_existing();
+    x::errors::Error create();
 
 public:
-    /// @brief opens the offset file at path, and removes the temp files that a crash
-    /// during its creation left. A missing file, or a file shorter than a file start
-    /// that holds only zeros, has no offset. The first commit then creates or fills it,
-    /// and calls on_create with the temp file of a new file.
+    /// @brief opens the offset file at path. A missing file, or a file of zeros, has no
+    /// offset. The first commit then creates the file, calls on_create with it, and
+    /// writes it.
     /// @returns UNKNOWN_MAGIC, UNKNOWN_VERSION, or UNKNOWN_FLAG when the file is not an
     /// offset file for this Driver. CORRUPT when the file start is damaged or no slot
     /// is valid.
@@ -334,6 +335,7 @@ public:
     /// @brief writes offset to the slot that does not hold the newest offset, and
     /// returns after it is on the disk. After an error, the next commit writes the same
     /// slot again, so the newest offset on the disk stays valid.
+    /// @returns the errors of open when a failed commit left a file to open.
     x::errors::Error commit(const Offset &offset);
 };
 }

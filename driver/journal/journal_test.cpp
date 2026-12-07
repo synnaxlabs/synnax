@@ -998,9 +998,7 @@ TEST_F(JournalTest, CommitsAndReopensOffset) {
     EXPECT_FALSE(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).has_value());
     ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 1, .pos = 20}));
     ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 2, .pos = 30}));
-    write_file(this->dir / "0.offset.tmp.9", "partial");
     const auto offset = ASSERT_NIL_P(read_offset(offset_path, OFFSET));
-    EXPECT_FALSE(std::filesystem::exists(this->dir / "0.offset.tmp.9"));
     EXPECT_EQ(offset.value().segment, 2);
     EXPECT_EQ(offset.value().pos, 30);
 }
@@ -1183,18 +1181,42 @@ TEST_F(JournalTest, CommitsOffsetWhileAnotherHandleIsOpen) {
     EXPECT_EQ(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).value().segment, 10);
 }
 
-/// @brief it should keep the last offset when a commit fails.
-TEST_F(JournalTest, FailedCommitKeepsLastOffset) {
+/// @brief it should keep no offset when the first commit fails, and create the file on
+/// a later commit.
+TEST_F(JournalTest, CommitsAfterAFailedCreate) {
     const auto offset_path = this->dir / "0.offset";
     const auto file = ASSERT_NIL_P(OffsetFile::open(offset_path, OFFSET));
-    ASSERT_NIL(file->commit({.segment = 1, .pos = 20}));
-    std::filesystem::remove(offset_path);
     std::filesystem::create_directories(offset_path);
-    ASSERT_OCCURRED_AS(file->commit({.segment = 2, .pos = 30}), x::fs::FS_ERROR);
-    EXPECT_EQ(file->offset().value().segment, 1);
+    ASSERT_OCCURRED_AS(file->commit({.segment = 1, .pos = 20}), x::fs::FS_ERROR);
+    EXPECT_FALSE(file->offset().has_value());
+    std::filesystem::remove(offset_path);
+    ASSERT_NIL(file->commit({.segment = 2, .pos = 30}));
+    EXPECT_EQ(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).value().segment, 2);
 }
 
-/// @brief it should call on_create with the temp file of a new offset file only.
+/// @brief it should commit into an empty file that a failed first commit left.
+TEST_F(JournalTest, CommitsIntoFileOfFailedCommit) {
+    const auto offset_path = this->dir / "0.offset";
+    const auto file = ASSERT_NIL_P(OffsetFile::open(offset_path, OFFSET));
+    write_file(offset_path, "");
+    ASSERT_NIL(file->commit({.segment = 1, .pos = 20}));
+    ASSERT_NIL(file->commit({.segment = 2, .pos = 30}));
+    EXPECT_EQ(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).value().segment, 2);
+}
+
+/// @brief it should remove a new offset file when on_create fails.
+TEST_F(JournalTest, CommitRemovesFileWhenOnCreateFails) {
+    const auto offset_path = this->dir / "0.offset";
+    const auto file = ASSERT_NIL_P(
+        OffsetFile::open(offset_path, OFFSET, [](const std::filesystem::path &) {
+            return x::errors::Error(BASE_ERROR, "no");
+        })
+    );
+    ASSERT_OCCURRED_AS(file->commit({.segment = 1, .pos = 20}), BASE_ERROR);
+    EXPECT_FALSE(std::filesystem::exists(offset_path));
+}
+
+/// @brief it should call on_create with a new offset file only.
 TEST_F(JournalTest, CommitOffsetCallsOnCreate) {
     std::vector<std::filesystem::path> created;
     const auto record = [&](const std::filesystem::path &p) {
@@ -1205,7 +1227,7 @@ TEST_F(JournalTest, CommitOffsetCallsOnCreate) {
     ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 1, .pos = 20}, record));
     ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 2, .pos = 30}, record));
     ASSERT_EQ(created.size(), 1);
-    EXPECT_TRUE(created[0].filename().string().starts_with("0.offset.tmp."));
+    EXPECT_EQ(created[0], offset_path);
 }
 
 /// @brief it should sync when sync_interval passes or sync_bytes are written.

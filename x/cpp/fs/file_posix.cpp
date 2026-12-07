@@ -101,6 +101,16 @@ File::open_rw(const std::filesystem::path &path) {
     return {std::unique_ptr<File>(new File(fd)), x::errors::NIL};
 }
 
+std::pair<std::unique_ptr<File>, x::errors::Error>
+File::create_rw(const std::filesystem::path &path) {
+    const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+    if (fd < 0) {
+        if (errno == EEXIST) return {nullptr, x::errors::Error(EXISTS, path.string())};
+        return {nullptr, errno_error("failed to create " + path.string())};
+    }
+    return {std::unique_ptr<File>(new File(fd)), x::errors::NIL};
+}
+
 std::pair<std::size_t, x::errors::Error>
 File::read(const std::uint64_t pos, char *dst, const std::size_t size) const {
     std::size_t done = 0;
