@@ -59,6 +59,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/schematic"
 	"github.com/synnaxlabs/synnax/pkg/api/schematic/symbol"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
+	serialport "github.com/synnaxlabs/synnax/pkg/api/serial/port"
 	"github.com/synnaxlabs/synnax/pkg/api/sift/environment"
 	"github.com/synnaxlabs/synnax/pkg/api/status"
 	"github.com/synnaxlabs/synnax/pkg/api/table"
@@ -430,6 +431,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 		ICDCheck: unary[icd.CheckRequest, icd.CheckResponse](
 			router,
 			"/api/v1/icd/check",
+		),
+		ICDShapes: unary[icd.ShapesRequest, icd.ShapesResponse](
+			router,
+			"/api/v1/icd/shapes",
 		),
 		ICDDispatch: unary[icd.DispatchRequest, icd.DispatchResponse](
 			router,
@@ -840,6 +845,24 @@ func Bind(layer *api.Layer, router *http.Router) {
 		UDPSocketDelete: unary[udpsocket.DeleteRequest, struct{}](
 			router,
 			"/api/v1/udp/socket/delete",
+		),
+
+		// SERIAL PORT
+		SerialPortCreate: unary[serialport.CreateRequest, serialport.CreateResponse](
+			router,
+			"/api/v1/serial/port/create",
+		),
+		SerialPortRetrieve: unary[
+			serialport.RetrieveRequest,
+			serialport.RetrieveResponse,
+		](router, "/api/v1/serial/port/retrieve"),
+		SerialPortDispatch: unary[serialport.DispatchRequest, struct{}](
+			router,
+			"/api/v1/serial/port/dispatch",
+		),
+		SerialPortDelete: unary[serialport.DeleteRequest, struct{}](
+			router,
+			"/api/v1/serial/port/delete",
 		),
 
 		// ACCESS

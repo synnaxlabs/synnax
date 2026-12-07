@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/tree"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
@@ -30,6 +31,10 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Group *group.Service
+	// Tree applies dispatched actions to channel folders.
+	//
+	// [REQUIRED]
+	Tree *tree.Service
 }
 
 var _ config.Config[ServiceConfig] = ServiceConfig{}
@@ -37,6 +42,7 @@ var _ config.Config[ServiceConfig] = ServiceConfig{}
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.Group = override.Nil(c.Group, other.Group)
+	c.Tree = override.Nil(c.Tree, other.Tree)
 	return c
 }
 
@@ -44,11 +50,13 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 func (c ServiceConfig) Validate() error {
 	v := validate.New("api.group")
 	v.NotNil("group", c.Group)
+	v.NotNil("tree", c.Tree)
 	return v.Error()
 }
 
 type Service struct {
 	internal *group.Service
+	tree     *tree.Service
 }
 
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
@@ -58,6 +66,7 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	}
 	return &Service{
 		internal: cfg.Group,
+		tree:     cfg.Tree,
 	}, nil
 }
 
@@ -101,12 +110,29 @@ type DispatchRequest = actions.DispatchRequest[group.Key, group.Action]
 type DispatchResponse = actions.DispatchResponse[group.Action]
 
 // Dispatch applies the action sequence to the target group atomically. Subscribers to
-// the group action signals receive the sequence after the transaction commits.
+// the group action signals receive the sequence after the transaction commits. A
+// channel folder takes the actions through tree.Service.DispatchGroup.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
+	var g group.Group
+	if err := s.internal.NewRetrieve().
+		Where(group.MatchKeys(req.Key)).
+		Entry(&g).
+		Exec(ctx, tx); err != nil {
+		return DispatchResponse{}, err
+	}
+	if g.Scope == resource.TypeChannel {
+		return actions.NoneAdded[group.Action](s.tree.DispatchGroup(
+			ctx,
+			tx,
+			req.DispatchKey,
+			req.Key,
+			req.Actions...,
+		))
+	}
 	return actions.NoneAdded[group.Action](
 		s.internal.NewWriter(tx).
 			WithDispatchKey(req.DispatchKey).
@@ -144,7 +170,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Groups))
 	if err != nil {
 		return RetrieveResponse{}, err

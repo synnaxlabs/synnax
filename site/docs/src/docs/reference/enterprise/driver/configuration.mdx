@@ -101,9 +101,9 @@ root runs them. A root `start` or `clear` that creates the `state` directory cha
 A root `login` makes the checks above before it makes these changes. It makes the
 changes also when a check fails, and then fails.
 
-On macOS without the service, run `login` without `sudo` if the Driver runs as your
-user: a `sudo` login leaves the state file, and a state directory that it creates, to
-root, and `start` fails until you give them back with `chown`.
+On macOS without the service, run `login` and `start` without `sudo`. A `sudo` command
+that uses the state of your user fails with "Run synnax-driver without sudo. Sudo is
+needed only while the Driver service is installed", and writes nothing.
 
 From Driver 0.61.0 to 0.61.4, `start`, `login`, and `clear` also change the owners and
 modes of existing paths at each run. They set the state file to mode `0600` at any path,

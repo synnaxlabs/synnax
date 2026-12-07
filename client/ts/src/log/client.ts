@@ -104,6 +104,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Lo
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/log/dispatch", dispatchReqZ, dispatchResZ),
       kindOf,
@@ -241,13 +242,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Lo
     return util.onDelete(this.store, handler);
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Log[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Log>> {
     const res = await this.cfg.unary.send(
       "/log/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.logs;
+    return { records: res.logs, seq: res.seq };
   }
 }

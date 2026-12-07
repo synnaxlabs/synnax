@@ -135,6 +135,36 @@ type Float64StartupParameter = versions.Float64StartupParameter
 // WriteBinding is the pair of channels that a slave maps for one output entry.
 type WriteBinding = versions.WriteBinding
 
+// Address is the address of a CoE object of a slave.
+type Address = versions.Address
+
+// Condition is a test of the value of a setting.
+type Condition = versions.Condition
+
+// Option is a value that a setting takes.
+type Option = versions.Option
+
+// Setting is a CoE object of a slave that the user sets by name.
+type Setting = versions.Setting
+
+// Requirement is a rule that rejects a set of setting values.
+type Requirement = versions.Requirement
+
+// Calibration is how the Driver turns the raw counts of an entry into physical values.
+type Calibration = versions.Calibration
+
+// CatalogEntry is an input entry that the catalog of a slave describes.
+type CatalogEntry = versions.CatalogEntry
+
+// CatalogInput is an input of a slave and its settings.
+type CatalogInput = versions.CatalogInput
+
+// CatalogMode is the mode of a slave at the scan, as its catalog describes it.
+type CatalogMode = versions.CatalogMode
+
+// Settings are the settings that the catalog of a slave describes.
+type Settings = versions.Settings
+
 // Slave is an EtherCAT slave: one module on the bus of a master.
 type Slave = versions.Slave
 
@@ -151,7 +181,7 @@ type Where struct {
 	// Name selects by name.
 	Name *filter.String `json:"name,omitzero" msgpack:"name,omitempty"`
 	// Serial selects by serial.
-	Serial *filter.Ordered[uint32] `json:"serial,omitzero" msgpack:"serial,omitempty"`
+	Serial *filter.Ordered[uint64] `json:"serial,omitzero" msgpack:"serial,omitempty"`
 	// VendorID selects by vendor_id.
 	VendorID *filter.Ordered[uint32] `json:"vendor_id,omitzero" msgpack:"vendor_id,omitempty"`
 	// ProductCode selects by product_code.
@@ -167,7 +197,7 @@ type Identity struct {
 	// Rack is the key of the rack the slave is connected to.
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Serial is the serial number of the slave. 0 when the slave reports none.
-	Serial uint32 `json:"serial" msgpack:"serial"`
+	Serial uint64 `json:"serial" msgpack:"serial"`
 	// VendorID is the EtherCAT vendor ID of the slave.
 	VendorID uint32 `json:"vendor_id" msgpack:"vendor_id"`
 	// ProductCode is the product code of the slave.
@@ -180,6 +210,8 @@ type Identity struct {
 	PDOs PDOs `json:"pdos" msgpack:"pdos"`
 	// OpModes are the synchronization modes that the slave lists in its SII.
 	OpModes []OpMode `json:"op_modes" msgpack:"op_modes"`
+	// Settings are the settings that the catalog describes, read at the scan.
+	Settings *Settings `json:"settings,omitzero" msgpack:"settings,omitempty"`
 	// SwitchedAt is when the Driver last switched the slave to Synnax only. Absent when
 	// it never has.
 	SwitchedAt *telem.TimeStamp `json:"switched_at,omitzero" msgpack:"switched_at,omitempty"`
@@ -192,5 +224,8 @@ func (i Identity) Validate() error {
 	v.NonZero("rack", i.Rack)
 	v.NonZero("master", i.Master)
 	v.Exec(func() error { return validate.PathedError(i.PDOs.Validate(), "pdos") })
+	if i.Settings != nil {
+		v.Exec(func() error { return validate.PathedError(i.Settings.Validate(), "settings") })
+	}
 	return v.Error()
 }

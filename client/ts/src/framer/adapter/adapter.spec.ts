@@ -40,6 +40,57 @@ const createInFolder = async (
   return { ch, path: `${folder.name}.${ch.name}` };
 };
 
+interface UpdateContext {
+  adapter: () => { update: (channels: channel.Params) => Promise<boolean> };
+  timeCh: () => channel.Channel;
+  dataCh: () => channel.Channel;
+}
+
+/** Tests whether an adapter's update reports a change to its channels. */
+const itReportsUpdates = ({ adapter, timeCh, dataCh }: UpdateContext): void => {
+  it("should return false when updating with the same channels", async () => {
+    const hasChanged = await adapter().update([timeCh().key, dataCh().key]);
+    expect(hasChanged).toBe(false);
+  });
+
+  it("should return true when adding a new channel", async () => {
+    const newCh = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT32,
+      index: timeCh().key,
+    });
+    const hasChanged = await adapter().update([timeCh().key, dataCh().key, newCh.key]);
+    expect(hasChanged).toBe(true);
+  });
+
+  it("should return true when removing a channel", async () => {
+    const hasChanged = await adapter().update([timeCh().key]);
+    expect(hasChanged).toBe(true);
+  });
+
+  it("should return true when replacing channels", async () => {
+    const newCh = await client.channels.create({
+      name: id.create(),
+      dataType: DataType.FLOAT32,
+      index: timeCh().key,
+    });
+    const hasChanged = await adapter().update([timeCh().key, newCh.key]);
+    expect(hasChanged).toBe(true);
+  });
+
+  it("should return false when updating with same channels in different order", async () => {
+    await adapter().update([timeCh().key, dataCh().key]);
+    const hasChanged = await adapter().update([dataCh().key, timeCh().key]);
+    expect(hasChanged).toBe(false);
+  });
+
+  it("should return false when updating with channel names that resolve to same keys", async () => {
+    await adapter().update([timeCh().key, dataCh().key]);
+    const hasChanged = await adapter().update([timeCh().name, dataCh().name]);
+    expect(hasChanged).toBe(false);
+  });
+};
+
 describe("WriteFrameAdapter", () => {
   let timeCh: channel.Channel;
   let dataCh: channel.Channel;
@@ -236,46 +287,10 @@ describe("WriteFrameAdapter", () => {
   });
 
   describe("update", () => {
-    it("should return false when updating with the same channels", async () => {
-      const hasChanged = await adapter.update([timeCh.key, dataCh.key]);
-      expect(hasChanged).toBe(false);
-    });
-
-    it("should return true when adding a new channel", async () => {
-      const newCh = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        index: timeCh.key,
-      });
-      const hasChanged = await adapter.update([timeCh.key, dataCh.key, newCh.key]);
-      expect(hasChanged).toBe(true);
-    });
-
-    it("should return true when removing a channel", async () => {
-      const hasChanged = await adapter.update([timeCh.key]);
-      expect(hasChanged).toBe(true);
-    });
-
-    it("should return true when replacing channels", async () => {
-      const newCh = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        index: timeCh.key,
-      });
-      const hasChanged = await adapter.update([timeCh.key, newCh.key]);
-      expect(hasChanged).toBe(true);
-    });
-
-    it("should return false when updating with same channels in different order", async () => {
-      await adapter.update([timeCh.key, dataCh.key]);
-      const hasChanged = await adapter.update([dataCh.key, timeCh.key]);
-      expect(hasChanged).toBe(false);
-    });
-
-    it("should return false when updating with channel names that resolve to same keys", async () => {
-      await adapter.update([timeCh.key, dataCh.key]);
-      const hasChanged = await adapter.update([timeCh.name, dataCh.name]);
-      expect(hasChanged).toBe(false);
+    itReportsUpdates({
+      adapter: () => adapter,
+      timeCh: () => timeCh,
+      dataCh: () => dataCh,
     });
   });
 });
@@ -616,46 +631,10 @@ describe("ReadFrameAdapter", () => {
   });
 
   describe("update", () => {
-    it("should return false when updating with the same channels", async () => {
-      const hasChanged = await adapter.update([timeCh.key, dataCh.key]);
-      expect(hasChanged).toBe(false);
-    });
-
-    it("should return true when adding a new channel", async () => {
-      const newCh = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        index: timeCh.key,
-      });
-      const hasChanged = await adapter.update([timeCh.key, dataCh.key, newCh.key]);
-      expect(hasChanged).toBe(true);
-    });
-
-    it("should return true when removing a channel", async () => {
-      const hasChanged = await adapter.update([timeCh.key]);
-      expect(hasChanged).toBe(true);
-    });
-
-    it("should return true when replacing channels", async () => {
-      const newCh = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT32,
-        index: timeCh.key,
-      });
-      const hasChanged = await adapter.update([timeCh.key, newCh.key]);
-      expect(hasChanged).toBe(true);
-    });
-
-    it("should return false when updating with same channels in different order", async () => {
-      await adapter.update([timeCh.key, dataCh.key]);
-      const hasChanged = await adapter.update([dataCh.key, timeCh.key]);
-      expect(hasChanged).toBe(false);
-    });
-
-    it("should return false when updating with channel names that resolve to same keys", async () => {
-      await adapter.update([timeCh.key, dataCh.key]);
-      const hasChanged = await adapter.update([timeCh.name, dataCh.name]);
-      expect(hasChanged).toBe(false);
+    itReportsUpdates({
+      adapter: () => adapter,
+      timeCh: () => timeCh,
+      dataCh: () => dataCh,
     });
 
     it("should throw a NotFoundError when updating with a key that does not exist", async () => {

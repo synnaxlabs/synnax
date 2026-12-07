@@ -28,12 +28,16 @@ import (
 )
 
 // The status keys of the kinds of storage fault. A repeat of a kind updates its status
-// in place. The keys of a metadata and a torn fault end in the key of the channel.
+// in place. The keys of a metadata, a torn, and a truncate fault end in the key of the
+// channel.
 const (
 	removeKey   = "storage_fault/remove"
+	cleanKey    = "storage_fault/clean"
 	deletesKey  = "storage_fault/deletes"
 	metadataKey = "storage_fault/metadata"
 	tornKey     = "storage_fault/torn"
+	truncateKey = "storage_fault/truncate"
+	logSyncKey  = "storage_fault/log_sync"
 	otherKey    = "storage_fault/other"
 )
 
@@ -48,9 +52,10 @@ type Config struct {
 }
 
 // Reporter raises a Core status for each storage error that the Core survives, with one
-// status for each kind of fault, and for each channel of a metadata or torn fault. A
-// repeat updates its status in place. It logs each error, and it raises the statuses
-// once Bind gives it the status service. A Reporter is safe for concurrent use.
+// status for each kind of fault, and for each channel of a metadata, torn, or truncate
+// fault. A repeat updates its status in place. It logs each error, and it raises the
+// statuses once Bind gives it the status service. A Reporter is safe for concurrent
+// use.
 type Reporter struct {
 	ins  alamos.Instrumentation
 	wake chan struct{}
@@ -98,11 +103,12 @@ func (r *Reporter) signal() {
 }
 
 // Run raises the status of each queued error once r is bound, until ctx ends. Storage
-// reports a failed removal, damaged deletes, and a skipped channel again at each open
-// while they last, so in its first pass after Bind, Run also deletes each status of
-// those kinds that this start did not report. A status of any other kind, such as torn
-// domains, stays until a person deletes it. A pass whose write fails keeps its statuses
-// and runs again after retryInterval. It returns nil when ctx ends.
+// reports a failed removal, a failed clean, damaged deletes, a skipped channel, and a
+// failed truncation again at each open while they last, so in its first pass after
+// Bind, Run also deletes each status of those kinds that this start did not report. A
+// status of any other kind, such as torn domains, stays until a person deletes it. A
+// pass whose write fails keeps its statuses and runs again after retryInterval. It
+// returns nil when ctx ends.
 func (r *Reporter) Run(ctx context.Context) error {
 	var (
 		cleared bool
@@ -201,8 +207,25 @@ func build(err error) status.Status[any] {
 	switch {
 	case errors.Is(err, cesium.ErrRemoveFailed):
 		st.Key, st.Message = removeKey, "Failed to delete the data of deleted channels"
+	case errors.Is(err, cesium.ErrCleanFailed):
+		st.Key, st.Message = cleanKey, "Failed to clean unused storage files"
+		st.Description = fmt.Sprintf(
+			"Storage failed to clean the files, or the ends of files, that hold no "+
+				"data. They can take disk space until a later start, or for old logs "+
+				"a later log switch, cleans them. This status clears at the next "+
+				"start that does not report the fault. %s",
+			err.Error(),
+		)
 	case errors.Is(err, cesium.ErrDeletesDamaged):
 		st.Key, st.Message = deletesKey, "Found damaged channel deletes"
+	case errors.Is(err, cesium.ErrLogSyncFailed):
+		st.Key, st.Message = logSyncKey, "Failed to sync the storage log"
+		st.Description = fmt.Sprintf(
+			"Storage failed to sync its log. From then until the next restart of the "+
+				"Core, each write failed. Fix the storage, then restart the Core if it "+
+				"has not restarted since. %s",
+			err.Error(),
+		)
 	case errors.Is(err, cesium.ErrMetaInvalid):
 		// Cesium names the channel of each directory that it skips.
 		key := channelKey(err)
@@ -225,6 +248,17 @@ func build(err error) status.Status[any] {
 			key,
 			err.Error(),
 		)
+	case errors.Is(err, cesium.ErrTruncateFailed):
+		key := channelKey(err)
+		st.Key = truncateKey + "/" + key
+		st.Message = "Failed to truncate a channel to its index"
+		st.Description = fmt.Sprintf(
+			"Storage could not cut channel %s to the samples that its index has "+
+				"timestamps for, and tries again at each start. A crash between the "+
+				"saves of a channel and its index can leave such samples. %s",
+			key,
+			err.Error(),
+		)
 	}
 	return st
 }
@@ -233,8 +267,10 @@ func build(err error) status.Status[any] {
 // at each open while it lasts.
 func isCondition(key string) bool {
 	return key == removeKey ||
+		key == cleanKey ||
 		key == deletesKey ||
-		strings.HasPrefix(key, metadataKey+"/")
+		strings.HasPrefix(key, metadataKey+"/") ||
+		strings.HasPrefix(key, truncateKey+"/")
 }
 
 // channelKey returns the key of the channel that Cesium names in err.

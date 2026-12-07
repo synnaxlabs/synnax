@@ -101,6 +101,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/panel/dispatch", dispatchReqZ, dispatchResZ),
       kindOf,
@@ -262,13 +263,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
     return util.onSet(this.store, (value) => handler(value));
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<Panel[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Panel>> {
     const res = await this.cfg.unary.send(
       "/panel/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.panels;
+    return { records: res.panels, seq: res.seq };
   }
 }

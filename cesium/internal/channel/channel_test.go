@@ -26,6 +26,13 @@ var _ = Describe("Channel", func() {
 		})
 	})
 
+	DescribeTable("Clock", func(ch channel.Channel, clock channel.Key) {
+		Expect(ch.Clock()).To(Equal(clock))
+	},
+		Entry("index", channel.Channel{Key: 1, IsIndex: true}, channel.Key(1)),
+		Entry("data channel", channel.Channel{Key: 2, Index: 1}, channel.Key(1)),
+	)
+
 	Describe("ValidateSeries", func() {
 		It(
 			"Should return an error if the series data type does not match the channel data type",

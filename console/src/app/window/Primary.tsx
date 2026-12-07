@@ -15,10 +15,10 @@ import type { ReactElement } from "react";
 
 import { Command } from "@/app/command";
 import { Link } from "@/app/link";
+import { Menu } from "@/app/menu";
 import { Mosaic } from "@/app/mosaic";
 import { Nav } from "@/app/nav";
 import { Notifications } from "@/app/notifications";
-import { Triggers } from "@/app/triggers";
 import { Guard } from "@/app/window/guard";
 import { Device } from "@/feature/device";
 import { EtherCAT } from "@/feature/ethercat";
@@ -31,28 +31,19 @@ import { FLAGS } from "@/flags";
 import { CSS } from "@/platform/css";
 import { Session } from "@/session";
 
-const useListenForEtherCATSlaves = FLAGS.typedEtherCATDevices
-  ? EtherCAT.Slave.useListenForChanges
-  : () => {};
-
 const useListenForLabJackDevices = FLAGS.typedLabJackDevices
   ? LabJack.Device.useListenForChanges
   : () => {};
 
-const useListenForNIDevices = FLAGS.typedNIDevices
-  ? NI.Device.useListenForChanges
-  : () => {};
-
 const SideEffect = (): null => {
   Device.useListenForChanges();
-  useListenForEtherCATSlaves();
-  useListenForNIDevices();
+  EtherCAT.Slave.useListenForChanges();
+  NI.Device.useListenForChanges();
   useListenForLabJackDevices();
   EtherCAT.Device.useListenForReplacements();
   Notifications.useForward();
   Link.useDeep();
   Persist.useStoreStatus();
-  Triggers.use();
   return null;
 };
 
@@ -72,11 +63,15 @@ const ProjectSideEffect = (): null => {
 export const Primary = (): ReactElement => {
   const os = OS.use();
   const fullWidthTop = os === "macOS" && Session.Runtime.ENGINE === "tauri";
+  const menu = Menu.useCommandKeys();
   return (
     <>
       <SideEffect />
-      <Command.Handlers />
+      <Command.Handlers menu={menu} />
+      <Command.Sheet />
+      <Menu.Bar />
       <Guard.Guard>
+        <Command.WorkspaceHandlers menu={menu} />
         <ProjectSideEffect />
         <div
           className={CSS.cls(

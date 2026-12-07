@@ -81,6 +81,16 @@ bool has_read_default(const Field &f) {
     );
 }
 
+/// @brief returns the error text of a read of msg that reads no fields. It says whether
+/// msg has no fields or the read reads none of them. of names the ICD of msg, or is
+/// empty.
+std::string unbound(const synnax::icd::Message &msg, const std::string &of) {
+    const auto quoted = "message \"" + msg.name + "\"" + of;
+    if (std::visit([](const auto &p) { return p.fields.empty(); }, msg.payload))
+        return quoted + " has no fields";
+    return "the task reads no fields of " + quoted;
+}
+
 /// @brief returns the name of the field of payload with key, or key when payload has no
 /// such field.
 template<typename Payload>
@@ -277,8 +287,7 @@ std::pair<Reader, x::errors::Error> Reader::create(
                     Reader{},
                     x::errors::Error(
                         driver::errors::CONFIGURATION_ERROR,
-                        "message " + rm.message.to_string() +
-                            " does not exist in ICD " + ic.name
+                        "the ICD " + ic.name + " does not have the message"
                     ),
                 };
             const auto name = several ? msg->name + " of ICD " + ic.name : msg->name;
@@ -309,7 +318,7 @@ std::pair<Reader, x::errors::Error> Reader::create(
                     Reader{},
                     x::errors::Error(
                         driver::errors::CONFIGURATION_ERROR,
-                        "message " + name + " binds no fields"
+                        unbound(*msg, several ? " of ICD " + ic.name : "")
                     ),
                 };
             Message m;

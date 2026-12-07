@@ -99,6 +99,11 @@ var _ = Describe("Typed series literals", func() {
 			float32(1.5),
 		),
 		Entry("untyped then a literal", "y := []\ny = [v]\nreturn y[0]", float32(2)),
+		Entry(
+			"stateful with a unit",
+			"y series f32 m $= [1.5]\nreturn f32(y[0])",
+			float32(1.5),
+		),
 	)
 
 	DescribeTable("Should read an untyped f64 element",

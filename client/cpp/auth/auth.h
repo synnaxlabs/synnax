@@ -33,8 +33,7 @@
 #include "core/pkg/transport/grpc/auth/auth.pb.h"
 
 namespace synnax::auth {
-/// @brief auth metadata key. NOTE: This must be lowercase, gRPC will panic on
-/// capitalized or uppercase keys.
+/// @brief auth metadata key. It must be lowercase, as gRPC panics on uppercase keys.
 const std::string HEADER_KEY = "authorization";
 /// @brief auth token prefix that will be parsed by the cluster.
 const std::string HEADER_VALUE_PREFIX = "Bearer ";
@@ -300,7 +299,6 @@ public:
     /// Synnax Core are appropriately authenticated.
     std::pair<freighter::Context, x::errors::Error>
     operator()(freighter::Context context, freighter::Next &next) override {
-        // The login of a request that can be cancelled can be cancelled too.
         if (!this->authenticated)
             if (const auto err = this->authenticate(context.deadline, context.canceler))
                 return {context, err};

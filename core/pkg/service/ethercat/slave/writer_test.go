@@ -44,7 +44,7 @@ var _ = Describe("Writer", func() {
 		m          master.Master
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
+		groups := MustOpen(group.OpenService(
 			ctx,
 			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
 		))
@@ -68,6 +68,7 @@ var _ = Describe("Writer", func() {
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
+			Group:   groups,
 		}))
 		svc = MustOpen(slave.OpenService(ctx, slave.ServiceConfig{
 			DB:     db,
@@ -153,7 +154,7 @@ var _ = Describe("Writer", func() {
 		It("Should mint a key and write a pending status", func(ctx SpecContext) {
 			s := create(ctx)
 			Expect(s.Key).ToNot(Equal(uuid.Nil()))
-			Expect(retrieve(ctx, s.Key).Serial).To(Equal(uint32(1001)))
+			Expect(retrieve(ctx, s.Key).Serial).To(Equal(uint64(1001)))
 			st := statusOf(ctx, s)
 			Expect(st.Message).To(Equal("Waiting for the Driver"))
 			Expect(
@@ -183,6 +184,15 @@ var _ = Describe("Writer", func() {
 			s := newSlave()
 			s.Rack = rack.NewKey(9, 9)
 			Expect(w.Create(ctx, &s)).To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should refuse a serial above 2^53 - 1", func(ctx SpecContext) {
+			s := newSlave()
+			s.Serial = 1 << 53
+			Expect(w.Create(ctx, &s)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("serial")),
+			))
 		})
 
 		It("Should refuse a slave without a name", func(ctx SpecContext) {

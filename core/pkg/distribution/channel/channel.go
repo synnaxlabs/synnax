@@ -64,14 +64,12 @@ func KeysFromChannels(channels []Channel) Keys {
 	return lo.Map(channels, func(ch Channel, _ int) Key { return ch.Key() })
 }
 
-// KeysFromUint32 returns a slice of Keys from a slice of uint32. NOTE: This does not
-// copy the slice, it just reinterprets the memory.
+// KeysFromUint32 reinterprets a slice of uint32 as Keys without a copy.
 func KeysFromUint32(keys []uint32) Keys {
 	return unsafe.ReinterpretSlice[uint32, Key](keys)
 }
 
-// Uint32 converts the Keys to a slice of uint32. NOTE: This does not copy the slice, it
-// just reinterprets the memory.
+// Uint32 reinterprets the Keys as a slice of uint32 without a copy.
 func (k Keys) Uint32() []uint32 { return unsafe.ReinterpretSlice[Key, uint32](k) }
 
 // Contains returns true if the slice contains the given key, false otherwise.

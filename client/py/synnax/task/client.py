@@ -140,6 +140,7 @@ class Task:
             name=self.name,
             type=self.type,
             config=to_jsonable_python(self.config),
+            internal=self.internal,
         )
 
     def set_internal(self, task: Task) -> None:

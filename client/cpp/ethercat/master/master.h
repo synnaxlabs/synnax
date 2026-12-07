@@ -10,6 +10,7 @@
 #pragma once
 
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -26,6 +27,13 @@
 #include "core/pkg/transport/grpc/ethercat/master/master.pb.h"
 
 namespace synnax::ethercat::master {
+/// @brief the channel on which the Core publishes each EtherCAT master that a write
+/// sets.
+const std::string SET_CHANNEL = "sy_ethercat_master_set";
+/// @brief the channel on which the Core publishes the key of each deleted EtherCAT
+/// master.
+const std::string DELETE_CHANNEL = "sy_ethercat_master_delete";
+
 /// @brief the transport that creates EtherCAT masters.
 using CreateClient = freighter::UnaryClient<
     grpc::ethercat_master::CreateRequest,

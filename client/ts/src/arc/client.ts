@@ -165,6 +165,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/arc/dispatch", dispatchReqZ, dispatchResZ),
       encode,
@@ -189,8 +190,10 @@ export class Client extends query.Retriever<
       request: {
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
-        fetch: async (req) =>
-          (await this.execRetrieve(req)).map((a) => this.hydrate(a)),
+        fetch: async (req) => {
+          const { records, seq } = await this.execRetrieve(req);
+          return { records: records.map((a) => this.hydrate(a, seq)), seq };
+        },
         matches: (a, req) => matches(LINES, a, req.where),
         serverComputed: (req) => serverComputed(LINES, req.where),
       },
@@ -248,9 +251,11 @@ export class Client extends query.Retriever<
     opts: query.WriteOptions<Arc[]> = {},
   ): Promise<Arc | Arc[]> {
     const isMany = Array.isArray(arcs);
+    // The Core sets reads and writes at each compile and refuses them at a create. A
+    // restore creates an Arc from its retrieved record, which holds them.
     const optimistic = array
       .toArray(arcs)
-      .map((a) => zod.parse(arcZ, a, { label: "Arc" }));
+      .map((a) => ({ ...zod.parse(arcZ, a, { label: "Arc" }), reads: [], writes: [] }));
     for (const a of optimistic) if (a.type === "module") validateIdentifier(a.name);
     const res = await query.optimistic({
       rollbacks: [this.store.set(optimistic)],
@@ -444,7 +449,7 @@ export class Client extends query.Retriever<
    */
   async retrieveChanges(key: Key): Promise<Change[]> {
     const where = { key: { eq: key } };
-    const arcs = await this.execRetrieve({ where, includeChanges: true });
+    const { records: arcs } = await this.execRetrieve({ where, includeChanges: true });
     util.checkForMultipleOrNoResults("Arc", { where }, arcs, true);
     const a = arcs[0];
     return a.type === "automation" ? a.changes : [];
@@ -452,14 +457,14 @@ export class Client extends query.Retriever<
 
   private async execRetrieve(
     params: SingleRetrieveParams | RetrieveRequest,
-  ): Promise<Arc[]> {
+  ): Promise<query.Answer<Arc>> {
     const res = await this.cfg.unary.send(
       "/arc/retrieve",
       params,
       retrieveParamsZ,
       retrieveResponseZ,
     );
-    return res.arcs;
+    return { records: res.arcs, seq: res.seq };
   }
 
   // Dispatch mutates documents server-side (including materialized text), so a cached
@@ -467,24 +472,23 @@ export class Client extends query.Retriever<
   // server materializes text.
   private async fetchSingle(q: SingleRetrieveParams): Promise<Arc> {
     const { where } = singleRetrieveParamsZ.parse(q);
-    const arcs = await this.execRetrieve({ where });
+    const { records: arcs, seq } = await this.execRetrieve({ where });
     util.checkForMultipleOrNoResults("Arc", { where }, arcs, true);
-    return this.hydrate(arcs[0]);
+    return this.hydrate(arcs[0], seq);
   }
 
   // Answers reuse the identical store doc so selector references stay stable; a fresher
   // network doc replaces it and answers. While a locally replayed dispatch awaits its
   // echo the replayed doc stays, but the network doc answers: it carries the
   // server-materialized text.
-  private hydrate(a: Arc): Arc {
+  private hydrate(a: Arc, seq?: number): Arc {
     if (this.dispatcher.hasPending(a.key)) {
-      this.store.ingest(a);
+      this.store.ingest(a, { seq });
       return a;
     }
     const prev = this.store.get(a.key);
-    if (prev != null && deep.equal(prev, a)) return prev;
-    this.store.ingest(a, { mode: "set" });
-    return a;
+    this.store.ingest(a, { mode: "set", seq });
+    return prev != null && deep.equal(prev, a) ? prev : a;
   }
 
   // The status is parsed because the status table holds every domain's statuses

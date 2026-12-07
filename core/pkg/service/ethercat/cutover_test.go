@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -59,6 +60,10 @@ var _ = Describe("Cutover", func() {
 			// No Driver reports for the rack, so a check would overwrite statuses.
 			HealthCheckInterval: telem.Hour,
 		}))
+		groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        cdb,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		channels = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
 			TS:      node.Storage.TS,
@@ -66,6 +71,7 @@ var _ = Describe("Cutover", func() {
 			DB:      cdb,
 			HostKey: node.Identity.HostKey,
 			Status:  statuses,
+			Group:   groups,
 		}))
 		devices = MustOpen(device.OpenService(ctx, device.ServiceConfig{
 			DB:     cdb,
@@ -79,7 +85,6 @@ var _ = Describe("Cutover", func() {
 		return MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 			DB:     cdb,
 			Status: statuses,
-			Device: devices,
 			Legacy: devices,
 		}))
 	}
@@ -155,7 +160,7 @@ var _ = Describe("Cutover", func() {
 		s := slaveOf(ctx, svc, first)
 		Expect(s.Master).To(Equal(ms[0].Key))
 		Expect(s.Name).To(Equal("EL3104"))
-		Expect(s.Serial).To(Equal(uint32(7)))
+		Expect(s.Serial).To(Equal(uint64(7)))
 		Expect(s.VendorID).To(Equal(uint32(2)))
 		Expect(s.ProductCode).To(Equal(uint32(3)))
 		Expect(s.Revision).To(Equal(uint32(4)))
@@ -197,6 +202,99 @@ var _ = Describe("Cutover", func() {
 		Expect(s.Identifier).To(Equal("pump_1"))
 	})
 
+	It("Should move the catalog settings of a slave", func(ctx SpecContext) {
+		d := create(ctx, "ethercat", map[string]any{
+			"network": "eth0",
+			"settings": map[string]any{
+				"device": []any{},
+				"channels": []any{map[string]any{
+					"entries": []any{map[string]any{
+						"index":     0x6000,
+						"sub_index": 2,
+						"calibration": map[string]any{
+							"data_type":        "int32",
+							"index":            0x8040,
+							"gain_sub_index":   0x15,
+							"offset_sub_index": 0x14,
+							"divisor":          1,
+						},
+					}},
+					"settings": []any{},
+					"requires": []any{},
+				}},
+				"mode": map[string]any{
+					"index":     0x8000,
+					"sub_index": 7,
+					"value":     1,
+					"shared":    true,
+					"bus":       2,
+					"switch": []any{map[string]any{
+						"index":     0x8000,
+						"sub_index": 7,
+						"data_type": "uint16",
+						"value":     0,
+					}},
+				},
+			},
+		})
+		s := slaveOf(ctx, open(ctx), d)
+		Expect(s.Settings).ToNot(BeNil())
+		Expect(s.Settings.Channels).To(HaveLen(1))
+		entry := s.Settings.Channels[0].Entries[0]
+		Expect(entry.Index).To(Equal(uint16(0x6000)))
+		Expect(entry.Calibration).ToNot(BeNil())
+		Expect(entry.Calibration.GainSubIndex).To(Equal(uint8(0x15)))
+		Expect(s.Settings.Mode).ToNot(BeNil())
+		Expect(s.Settings.Mode.Shared).To(BeTrue())
+		Expect(s.Settings.Mode.Bus).To(Equal(new(uint8(2))))
+		Expect(s.Settings.Mode.Switch).To(HaveLen(1))
+	})
+
+	It("Should move catalog settings whose op mode holds zero cycles", func(
+		ctx SpecContext,
+	) {
+		d := create(ctx, "ethercat", map[string]any{
+			"network": "eth0",
+			"settings": map[string]any{
+				"device":   []any{},
+				"channels": []any{},
+				"mode": map[string]any{
+					"index":     0x8000,
+					"sub_index": 7,
+					"value":     1,
+					"switch":    []any{},
+					"op_mode": map[string]any{
+						"index":           1,
+						"assign_activate": 0x300,
+						"sync0_cycle":     0,
+						"sync1_cycle":     0,
+					},
+				},
+			},
+		})
+		s := slaveOf(ctx, open(ctx), d)
+		Expect(s.Settings).ToNot(BeNil())
+		Expect(s.Settings.Mode.OpMode).ToNot(BeNil())
+		Expect(s.Settings.Mode.OpMode.AssignActivate).To(Equal(uint16(0x300)))
+		Expect(s.Settings.Mode.OpMode.Sync0Cycle).To(BeNil())
+		Expect(s.Settings.Mode.OpMode.Sync1Cycle).To(BeNil())
+	})
+
+	It("Should drop catalog settings that are invalid", func(ctx SpecContext) {
+		bad := create(ctx, "ethercat", map[string]any{
+			"network":  "eth0",
+			"settings": map[string]any{"mode": map[string]any{"bus": 3}},
+		})
+		garbled := create(ctx, "ethercat", map[string]any{
+			"network":  "eth0",
+			"position": 1,
+			"settings": "not settings",
+		})
+		svc := open(ctx)
+		Expect(slaveOf(ctx, svc, bad).Settings).To(BeNil())
+		Expect(slaveOf(ctx, svc, garbled).Settings).To(BeNil())
+	})
+
 	It("Should drop each entry outside the PDO range of its direction", func(
 		ctx SpecContext,
 	) {
@@ -225,14 +323,28 @@ var _ = Describe("Cutover", func() {
 		Expect(s.PDOs.Outputs[0].PDOName).To(BeNil())
 	})
 
-	It("Should clear a serial number that does not fit in 32 bits", func(
-		ctx SpecContext,
-	) {
+	It("Should keep a serial number wider than 32 bits", func(ctx SpecContext) {
 		d := create(ctx, "ethercat", map[string]any{
 			"network": "eth0",
 			"serial":  1 << 40,
 		})
-		Expect(slaveOf(ctx, open(ctx), d).Serial).To(BeZero())
+		Expect(slaveOf(ctx, open(ctx), d).Serial).To(Equal(uint64(1 << 40)))
+	})
+
+	It("Should clear a serial number that the slave table cannot hold", func(
+		ctx SpecContext,
+	) {
+		negative := create(ctx, "ethercat", map[string]any{
+			"network": "eth0",
+			"serial":  -1,
+		})
+		wide := create(ctx, "ethercat", map[string]any{
+			"network": "eth0",
+			"serial":  1 << 53,
+		})
+		svc := open(ctx)
+		Expect(slaveOf(ctx, svc, negative).Serial).To(BeZero())
+		Expect(slaveOf(ctx, svc, wide).Serial).To(BeZero())
 	})
 
 	It("Should order slaves with one position by key", func(ctx SpecContext) {

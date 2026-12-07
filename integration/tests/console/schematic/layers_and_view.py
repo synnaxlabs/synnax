@@ -212,6 +212,8 @@ class LayersAndView(ConsoleCase):
             f"Expected the order and parents to stay: before {_stack(before)}, "
             f"after {_stack(schematic.stored())}"
         )
+        # The view fits the symbols on open, so the panel can cover the leftmost one.
+        layers.hide()
         key = Schematic.node_key(symbol)
         symbol.click()
         schematic.wait_for_selection({key})

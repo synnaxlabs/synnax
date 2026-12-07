@@ -146,7 +146,6 @@ struct Config {
     ) const {
         return Sender::create(
             {this->target},
-            {0},
             {this->ic},
             this->channels,
             this->enumerations,
@@ -228,7 +227,6 @@ TEST(Sender, IsPeriodicWhenATargetHasAPeriod) {
     auto s = ASSERT_NIL_P(
         Sender::create(
             {once.target, every.target},
-            {0, 1},
             {once.ic, every.ic},
             {{2, once.channels.at(2)}, {3, once.channels.at(3)}},
             {},
@@ -438,14 +436,7 @@ TEST(Sender, ReturnsTransportErrorOfCommand) {
     const auto a = setpoints();
     const auto b = setpoints();
     auto s = ASSERT_NIL_P(
-        Sender::create(
-            {a.target, b.target},
-            {0, 1},
-            {a.ic, b.ic},
-            a.channels,
-            {},
-            false
-        )
+        Sender::create({a.target, b.target}, {a.ic, b.ic}, a.channels, {}, false)
     );
     Wire t;
     t.err = CLOSED;
@@ -468,7 +459,6 @@ TEST(Sender, StopsSendAtTransportError) {
     auto s = ASSERT_NIL_P(
         Sender::create(
             {a.target, b.target},
-            {0, 1},
             {a.ic, b.ic},
             a.channels,
             {},
@@ -502,7 +492,6 @@ TEST(Sender, AdvancesTargetThatFails) {
     auto s = ASSERT_NIL_P(
         Sender::create(
             {a.target, b.target},
-            {0, 1},
             {a.ic, b.ic},
             b.channels,
             {},
@@ -535,7 +524,7 @@ TEST(Sender, WritesOtherTargetsAfterSizeRefusal) {
     auto channels = a.channels;
     channels.insert(b.channels.begin(), b.channels.end());
     auto s = ASSERT_NIL_P(
-        Sender::create({a.target, b.target}, {0, 1}, {a.ic, b.ic}, channels, {}, false)
+        Sender::create({a.target, b.target}, {a.ic, b.ic}, channels, {}, false)
     );
     Wire t;
     t.limit = 5;
@@ -557,7 +546,6 @@ TEST(Sender, SendsOtherTargetsAfterSizeRefusal) {
     auto s = ASSERT_NIL_P(
         Sender::create(
             {a.target, b.target},
-            {0, 1},
             {a.ic, b.ic},
             b.channels,
             {},
@@ -576,19 +564,27 @@ TEST(Sender, RefusesMissingICD) {
     auto cfg = setpoints();
     const auto key = x::uuid::create();
     cfg.target.icd = key;
-    assert_refuses(cfg, "target 0: ICD " + key.to_string() + " does not exist");
+    assert_refuses(cfg, "ICD " + key.to_string() + " does not exist");
 }
 
 /// @brief it should refuse an ICD with no framing on a stream.
 TEST(Sender, RefusesStreamICDWithNoFraming) {
     auto cfg = setpoints();
     cfg.ic.framing = std::nullopt;
-    assert_refuses(cfg, "target 0: ICD valves has no framing to split the stream with");
+    assert_refuses(cfg, "ICD valves has no framing to split the stream with");
 }
 
-/// @brief it should name the target of a message that the Writer refuses.
-TEST(Sender, NamesTargetOfRefusedMessage) {
+/// @brief it should refuse an ICD whose framing fails to create, and name the ICD.
+TEST(Sender, RefusesICDWhoseFramingFailsToCreate) {
+    auto cfg = setpoints();
+    cfg.ic.framing = synnax::icd::SyncFraming{.length_size = "three"};
+    assert_refuses(cfg, "ICD valves: unknown length size three");
+}
+
+/// @brief it should refuse a target whose message the Writer refuses, with the error
+/// of the Writer.
+TEST(Sender, RefusesMessageThatWriterRefuses) {
     const Config cfg;
-    assert_refuses(cfg, "target 0: message cmd: binds no channels");
+    assert_refuses(cfg, "message \"cmd\" has no fields");
 }
 }

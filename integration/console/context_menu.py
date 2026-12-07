@@ -18,12 +18,12 @@ from playwright.sync_api import (
     TimeoutError as PlaywrightTimeoutError,
 )
 
-# Menu items may carry a keyboard-trigger badge whose letters join the label in
+# Menu items may carry a shortcut badge whose letters join the label in
 # textContent ("Rename" renders as "RenameE"), so label matching must strip it.
 _ITEM_LABELS_JS = """(els) => els.map((el) => {
     const clone = el.cloneNode(true);
     clone
-        .querySelectorAll(".lyra-trigger-indicator")
+        .querySelectorAll(".lyra-btn__shortcut")
         .forEach((badge) => badge.remove());
     return (clone.textContent ?? "").trim();
 })"""
@@ -77,7 +77,6 @@ class ContextMenu:
         menu.get_by_role("menuitem").first.wait_for(state="visible", timeout=2000)
 
     def _visible_menu(self) -> Locator:
-        """Return the first visible context menu locator."""
         return self.page.get_by_role("menu").first
 
     def _find_option(

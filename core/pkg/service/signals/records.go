@@ -32,11 +32,12 @@ type Record struct {
 	Deleted bool
 }
 
-// Records returns the Record of each channel that PublishTable and PublishActions
-// created. The caller must not modify the map.
+// Records returns the Record of each channel that PublishTable, PublishActions, and
+// PublishReferenceChanges created. The caller must not modify the map.
 func (p *Provider) Records() map[channel.Key]Record { return p.records }
 
-// Publishes reports whether PublishTable or PublishActions created the channel.
+// Publishes reports whether PublishTable, PublishActions, or PublishReferenceChanges
+// created the channel.
 func (p *Provider) Publishes(key channel.Key) bool {
 	_, ok := p.records[key]
 	return ok

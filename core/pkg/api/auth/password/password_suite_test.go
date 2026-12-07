@@ -30,6 +30,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
@@ -101,9 +102,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	apiSvc = newService(authSvc)
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: rbacSvc,
-		Held: apiauth.HeldTables(),
+		Holders: taskconfig.NewHolders(),
+		DB:      db,
+		RBAC:    rbacSvc,
+		Held:    apiauth.HeldTables(),
 	}))
 	setPassword = bind.WritePrepared(binder, apiSvc.PrepareSet, apiSvc.Set)
 	createPassword = bind.WritePrepared(binder, apiSvc.PrepareCreate, apiSvc.Create)
@@ -128,7 +130,6 @@ func newService(svc *auth.Service) *apipassword.Service {
 	}))
 }
 
-// logIn opens a session with proof and returns its token.
 func logIn(ctx context.Context, proof auth.Proof) string {
 	GinkgoHelper()
 	_, token := MustSucceed2(authSvc.LogIn(ctx, proof))

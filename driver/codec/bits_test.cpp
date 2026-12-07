@@ -172,7 +172,7 @@ TEST(BitRange, MatchDBCWalk) {
             "start " + std::to_string(start) + ", length " + std::to_string(length) +
             (big ? ", big-endian" : ", little-endian")
         );
-        const auto r = ASSERT_NIL_P(BitRange::create(field(start, length, big)));
+        const auto r = BitRange::create(field(start, length, big));
         ASSERT_EQ(r.end(), ref.end());
         std::vector<std::uint8_t> payload(size);
         for (auto &b: payload)

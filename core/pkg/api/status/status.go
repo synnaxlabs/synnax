@@ -240,7 +240,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	res := RetrieveResponse{Statuses: []status.Status[any]{}}
+	res := RetrieveResponse{Statuses: []status.Status[any]{}, Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve[any]().Entries(&res.Statuses))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -256,7 +256,8 @@ func (s *Service) Retrieve(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[status.Key, status.Action]
 
-// DispatchResponse carries the actions that the Core added to a dispatch.
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as the
+// Core adds none.
 type DispatchResponse = actions.DispatchResponse[status.Action]
 
 // Dispatch applies the action sequence to the target status atomically. Subscribers to
@@ -266,12 +267,11 @@ func (s *Service) Dispatch(
 	tx gorp.Tx,
 	req DispatchRequest,
 ) (DispatchResponse, error) {
-	if err := s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...); err != nil {
-		return DispatchResponse{}, err
-	}
-	return DispatchResponse{Actions: []status.Action{}}, nil
+	return actions.NoneAdded[status.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 type DeleteRequest struct {

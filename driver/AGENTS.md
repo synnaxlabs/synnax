@@ -27,7 +27,7 @@ Modbus TCP/IP) to Synnax.
 4. **Device integrations** — each implements
    `Factory → {Read|Write|Scan}Task → Source/Sink → Device API`.
 
-Shared task bases in `/driver/task/common/`: `sample_clock.h` (hardware/software timed),
+Shared task bases in `/driver/common/`: `sample_clock.h` (hardware/software timed),
 `read_task.h` (`common::Source`), `write_task.h` (`common::Sink`), `scan_task.h`,
 `status.h`, `factory.h`.
 
@@ -38,19 +38,19 @@ Shared task bases in `/driver/task/common/`: `sample_clock.h` (hardware/software
   thermocouples). The Driver converts thermocouples with `LJM_TCVoltsToTemp`.
   Windows/macOS/Linux. **Excluded on NI Linux Real-Time.**
 - **NI** (`/driver/ni/`) — NI-DAQmx + NISysCfg wrappers. Analog/digital read/write +
-  scanner. Scanner discovers CompactDAQ chassis/modules via link properties
-  (`ConnectsToLinkName`/`ProvidesLinkName`) in a two-pass algorithm (collect devices +
-  build link-name→chassis map, then resolve module parents; chassis sorted before
-  modules). Error codes: `DEVICE_DISCONNECTED`, `REQUIRES_RESTART`,
+  scanner. The scanner saves typed NI chassis and devices through `ni::Resources`
+  (chassis first), and puts each module under its chassis by link properties
+  (`ConnectsToLinkName`/`ProvidesLinkName`). Each scan stores the NI MAX `alias` that
+  tasks name DAQmx channels by. Error codes: `DEVICE_DISCONNECTED`, `REQUIRES_RESTART`,
   `APPLICATION_TOO_SLOW`. Windows/Linux/NI Linux Real-Time. **Excluded on macOS.**
 - **Modbus** (`/driver/modbus/`) — vendored libmodbus. `device::Device` (RAII around
   `modbus_t*`), `device::Manager` (connection pooling via weak_ptr cache), byte/word
   swap config. Readers: `RegisterReader` (holding/input registers), `BitReader`
   (coils/discrete inputs). Channel types: `holding_register`, `input_register`, `coil`,
   `discrete_input`. **Excluded on NI Linux Real-Time.**
-- **OPC UA** (`/driver/opcua/`) — vendored open62541 on BCR mbedtls.
-  `util::ConnectionPool` shared clients; ReadTask modes for array vs scalar reads;
-  NodeId-based writes; security policy support. Windows/Linux/macOS.
+- **OPC UA** (`/driver/opcua/`) — vendored open62541 on BCR mbedtls. `connection::Pool`
+  shared clients; ReadTask modes for array vs scalar reads; NodeId-based writes;
+  security policy support. Windows/Linux/macOS.
 - **EtherCAT** (`/driver/ethercat/`): SOEM and IgH masters. Read `ethercat/DEWESOFT.md`
   before work on Dewesoft modules: it holds hardware facts the code does not show.
 
@@ -62,13 +62,13 @@ for unrecognized types) and `configure_initial_tasks`; registered in
 
 ## Device hierarchy
 
-A device's optional `parent` field holds the key of the device that holds it (e.g. an NI
-chassis); with no parent the device sits directly on its rack
+A device's optional `parent` field holds the key of the device that holds it; with no
+parent the device sits directly on its rack
 (`core/pkg/service/legacy/device/writer.go`). The Core writes `parent` as sent, so the
 common scan task (`driver/common/scan_task.h`) keeps the stored parent of a device
 scanned with none, and updates the device when the parent changes. Console decides node
-expandability via make-based dispatch (`console/src/feature/device/make.tsx`, e.g. NI
-`is_chassis`). Used today by NI (cDAQ chassis + modules).
+expandability via make-based dispatch (`console/src/feature/device/make.tsx`). Typed
+resources replace `parent` with their own reference, such as `ni.Device.chassis`.
 
 ## Tests
 

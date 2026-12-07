@@ -21,6 +21,7 @@ cc_library(
     srcs = ["factory.cpp"],
     hdrs = [
         "arc.h",
+        "blocked.h",
         "task.h",
     ],
     visibility = ["//visibility:public"],
@@ -36,6 +37,7 @@ cc_library(
         "//driver/arc/status",
         "//driver/bypass",
         "//driver/common",
+        "//driver/control",
         "//driver/pipeline",
         "//driver/task",
         "//x/cpp/breaker",
@@ -43,6 +45,17 @@ cc_library(
         "//x/cpp/strings",
         "//x/cpp/telem",
         "//x/cpp/uuid",
+    ],
+)
+
+cc_test(
+    name = "blocked_test",
+    srcs = ["blocked_test.cpp"],
+    deps = [
+        "//driver/arc",
+        "//driver/control",
+        "//x/cpp/control",
+        "@googletest//:gtest_main",
     ],
 )
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	slave "github.com/synnaxlabs/synnax/pkg/service/ethercat/slave/versions/v0"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v2"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 )
@@ -24,16 +25,16 @@ import (
 func ResolveReadConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	slaves v2.Slaves,
+	slaves v2.Slaves[slave.Key],
 	cfg *ReadConfig,
 ) error {
 	found, err := v2.ReadSlaves(
 		ctx,
 		snap,
 		slaves,
-		lo.FilterMap(cfg.Channels, func(ch ReadChannel, _ int) (string, bool) {
+		lo.FilterMap(cfg.Channels, func(ch ReadChannel, _ int) (slave.Key, bool) {
 			u, ok := ch.Variant.(UnresolvedReadChannel)
-			return u.Device, ok
+			return lo.FromPtr(u.Device), ok && u.Device != nil
 		}),
 	)
 	if err != nil {
@@ -41,10 +42,10 @@ func ResolveReadConfig(
 	}
 	for i, ch := range cfg.Channels {
 		u, ok := ch.Variant.(UnresolvedReadChannel)
-		if !ok {
+		if !ok || u.Device == nil {
 			continue
 		}
-		if e, ok := v2.FindEntry(found[u.Device].Inputs, u.PDO); ok {
+		if e, ok := v2.FindEntry(found[*u.Device].Inputs, u.PDO); ok {
 			cfg.Channels[i].Variant = EntryReadChannel{
 				BaseReadChannel: u.BaseReadChannel,
 				Index:           e.Index,
@@ -63,16 +64,16 @@ func ResolveReadConfig(
 func ResolveWriteConfig(
 	ctx context.Context,
 	snap gorp.Snapshot,
-	slaves v2.Slaves,
+	slaves v2.Slaves[slave.Key],
 	cfg *WriteConfig,
 ) error {
 	found, err := v2.ReadSlaves(
 		ctx,
 		snap,
 		slaves,
-		lo.FilterMap(cfg.Channels, func(ch WriteChannel, _ int) (string, bool) {
+		lo.FilterMap(cfg.Channels, func(ch WriteChannel, _ int) (slave.Key, bool) {
 			u, ok := ch.Variant.(UnresolvedWriteChannel)
-			return u.Device, ok
+			return lo.FromPtr(u.Device), ok && u.Device != nil
 		}),
 	)
 	if err != nil {
@@ -80,10 +81,10 @@ func ResolveWriteConfig(
 	}
 	for i, ch := range cfg.Channels {
 		u, ok := ch.Variant.(UnresolvedWriteChannel)
-		if !ok {
+		if !ok || u.Device == nil {
 			continue
 		}
-		if e, ok := v2.FindEntry(found[u.Device].Outputs, u.PDO); ok {
+		if e, ok := v2.FindEntry(found[*u.Device].Outputs, u.PDO); ok {
 			cfg.Channels[i].Variant = EntryWriteChannel{
 				BaseWriteChannel: u.BaseWriteChannel,
 				Index:            e.Index,

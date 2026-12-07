@@ -52,17 +52,15 @@ const TREE_ITEMS: Tree.Items = {
   ...Arc.TREE_ITEMS,
   ...Channel.TREE_ITEMS,
   ...Device.TREE_ITEMS,
-  ...(FLAGS.typedNIDevices
-    ? { ...NI.Chassis.TREE_ITEMS, ...NI.Device.TREE_ITEMS }
-    : {}),
+  ...NI.Chassis.TREE_ITEMS,
+  ...NI.TREE_ITEMS,
   ...(FLAGS.typedOPCUAServers ? OPCUA.Server.TREE_ITEMS : {}),
   ...(FLAGS.typedMQTTBrokers ? MQTT.Broker.TREE_ITEMS : {}),
   ...(FLAGS.typedKafkaClusters ? Kafka.Cluster.TREE_ITEMS : {}),
   ...(FLAGS.typedSiftEnvironments ? Sift.Environment.TREE_ITEMS : {}),
   ...(FLAGS.typedHTTPServers ? HTTP.Server.TREE_ITEMS : {}),
-  ...(FLAGS.typedEtherCATDevices
-    ? { ...EtherCAT.Master.TREE_ITEMS, ...EtherCAT.Slave.TREE_ITEMS }
-    : {}),
+  ...EtherCAT.Master.TREE_ITEMS,
+  ...EtherCAT.Slave.TREE_ITEMS,
   ...(FLAGS.typedLabJackDevices ? LabJack.Device.TREE_ITEMS : {}),
   ...(FLAGS.typedModbusServers ? Modbus.Server.TREE_ITEMS : {}),
   ...Group.createTreeItems(GROUP_MEMBERS),

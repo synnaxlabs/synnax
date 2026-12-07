@@ -30,13 +30,7 @@ import { Task } from "@/feature/task";
 import { FLAGS } from "@/flags";
 import { Session } from "@/session";
 
-const useTypedEtherCATLinks = () => ({ ethercat_slave: EtherCAT.Slave.useLink() });
 const useNoLinks = () => ({});
-const useEtherCATLinks = FLAGS.typedEtherCATDevices
-  ? useTypedEtherCATLinks
-  : useNoLinks;
-const useTypedNIDeviceLinks = () => ({ ni_device: NI.Device.useLink() });
-const useNIDeviceLinks = FLAGS.typedNIDevices ? useTypedNIDeviceLinks : useNoLinks;
 const useTypedLabJackDeviceLinks = () => ({ labjack_device: LabJack.Device.useLink() });
 const useLabJackDeviceLinks = FLAGS.typedLabJackDevices
   ? useTypedLabJackDeviceLinks
@@ -51,7 +45,6 @@ const DEPS =
     ? Link.createTauriDeps({ getCurrent, onOpenUrl })
     : Link.createWebDeps();
 
-// Keyed by the resource type a link names.
 const useLinks = (): void => {
   Link.useDeep(
     Core.useLink(),
@@ -59,14 +52,14 @@ const useLinks = (): void => {
       arc: Arc.useLink(),
       channel: Channel.useLink(),
       device: Device.useLink(),
-      ...useEtherCATLinks(),
+      ethercat_slave: EtherCAT.Slave.useLink(),
       ...useHTTPLinks(),
       icd: ICD.useLink(),
       ...useLabJackDeviceLinks(),
       lineplot: LinePlot.useLink(),
       log: Log.useLink(),
       ...useModbusLinks(),
-      ...useNIDeviceLinks(),
+      ni_device: NI.Device.useLink(),
       project: Project.useLink(),
       range: Range.useLink(),
       schematic: Schematic.useLink(),

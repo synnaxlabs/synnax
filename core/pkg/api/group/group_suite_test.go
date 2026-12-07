@@ -63,8 +63,10 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc = MustSucceed(apigroup.NewService(apigroup.ServiceConfig{
 		Group: svc.Group,
+		Tree:  svc.Tree,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
+		Holders: svc.TaskHolders,
 		DB:      db,
 		RBAC:    svc.RBAC,
 		Held:    apiauth.HeldTables(),

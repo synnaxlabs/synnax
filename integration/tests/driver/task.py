@@ -122,6 +122,55 @@ def create_states(client: sy.Synnax, name: str, words: list[str]) -> sy.icd.Stat
     )
 
 
+def create_json_read(
+    client: sy.Synnax,
+    name: str,
+    bindings: list[tuple[sy.icd.JSONField, int]],
+    index: sy.icd.JSONField | None = None,
+) -> tuple[sy.icd.Key, sy.icd.ReadMessage]:
+    """Create an ICD named name with one JSON message that holds the fields of
+    bindings. Return its key and a read message that writes each field to its channels.
+
+    :param bindings: Each field of the message, with the channel it writes to. A field
+        can write to several channels.
+    :param index: The field of bindings whose channel indexes the others. None stamps
+        each sample with the time it arrives.
+    """
+    fields = list({f.key: f for f, _ in bindings}.values())
+    message = sy.icd.Message(name=name, payload=sy.icd.JSONPayload(fields=fields))
+    ic = client.icds.create(name=name, messages=[message])
+    return ic.key, sy.icd.ReadMessage(
+        message=message.key,
+        index=None if index is None else index.key,
+        bindings=[sy.icd.ReadBinding(field=f.key, channel=ch) for f, ch in bindings],
+    )
+
+
+def create_json_write(
+    client: sy.Synnax,
+    name: str,
+    bindings: list[tuple[sy.icd.JSONField, int]],
+    fields: list[sy.icd.JSONField] | None = None,
+) -> tuple[sy.icd.Key, sy.icd.WriteMessage]:
+    """Create an ICD named name with one JSON message that holds the fields of
+    bindings and fields. Return its key and a write message that fills each field of
+    bindings from its channel.
+
+    :param fields: The other fields of the message. Each sends its default.
+    """
+    message = sy.icd.Message(
+        name=name,
+        payload=sy.icd.JSONPayload(fields=[f for f, _ in bindings] + (fields or [])),
+    )
+    ic = client.icds.create(name=name, messages=[message])
+    return ic.key, sy.icd.WriteMessage(
+        message=message.key,
+        bindings=[
+            sy.icd.ChannelWriteBinding(field=f.key, channel=ch) for f, ch in bindings
+        ],
+    )
+
+
 # ── Helpers (module-level for use by any test case) ──────────────
 
 
@@ -699,7 +748,8 @@ class TaskCase[TaskT: Task](TestCase):
 
     Provides setup/cleanup, channel key extraction, and generic assertions.
     Subclasses must set task_name, and device_name unless they override
-    retrieve_device.
+    retrieve_device. They implement create, or create_task when the task reads no
+    device.
     """
 
     task_name: str
@@ -711,7 +761,6 @@ class TaskCase[TaskT: Task](TestCase):
     COMMAND_TIMEOUT: sy.TimeSpan = 5 * sy.TimeSpan.SECOND
     """How long a start or stop waits for the Driver to acknowledge it."""
 
-    @abstractmethod
     def create(
         self,
         *,
@@ -720,7 +769,19 @@ class TaskCase[TaskT: Task](TestCase):
         sample_rate: sy.Rate,
         stream_rate: sy.Rate,
     ) -> TaskT:
-        """Factory method to create protocol-specific task."""
+        """Create the protocol-specific task on device. A subclass overrides this or
+        create_task."""
+        raise NotImplementedError
+
+    def create_task(self) -> TaskT:
+        """Create the task that the test runs, through create with the device that
+        retrieve_device returns."""
+        return self.create(
+            device=self.retrieve_device(),
+            task_name=self.task_name,
+            sample_rate=self.SAMPLE_RATE,
+            stream_rate=self.STREAM_RATE,
+        )
 
     def retrieve_device(self) -> sy.Device:
         """Return the device that the task reads from or writes to."""
@@ -728,13 +789,7 @@ class TaskCase[TaskT: Task](TestCase):
 
     def setup(self) -> None:
         """Create and configure task."""
-        # Create task using child implementation
-        self.tsk = self.create(
-            device=self.retrieve_device(),
-            task_name=self.task_name,
-            sample_rate=self.SAMPLE_RATE,
-            stream_rate=self.STREAM_RATE,
-        )
+        self.tsk = self.create_task()
 
         # Configure task in Synnax
         try:

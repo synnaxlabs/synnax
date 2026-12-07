@@ -90,33 +90,50 @@ std::string error_data(const std::string &go) {
 }
 
 template<typename Message>
-Message parse_message(const nlohmann::json &m) {
+std::pair<Message, std::vector<std::string>>
+parse_message(const nlohmann::json &m, const std::string &path) {
     x::json::Parser parser(m["payload"]);
     Message msg{
         .name = m["name"].get<std::string>(),
         .payload = decltype(Message::payload)::parse(parser),
     };
-    // A fixture may hold a bit length, name, or delimiter that the schema refuses, to
-    // test the codec's own check of it.
-    for (const auto &err:
-         parser.error_json().value("errors", nlohmann::json::array())) {
-        const auto path = err["path"].get<std::string>();
-        EXPECT_TRUE(
-            path.ends_with("bit_length") || path.ends_with("name") ||
-            path == "delimiter"
-        ) << err.dump();
+    std::vector<std::string> errors;
+    const auto parsed = parser.error_json();
+    for (const auto &e: parsed["errors"]) {
+        const auto at = e["path"].get<std::string>();
+        errors.push_back(path + ".payload" + (at.empty() ? "" : "." + at));
     }
+    if (!errors.empty()) return {std::move(msg), std::move(errors)};
     for (const auto &b: m["bindings"])
         msg.bindings.push_back({
             .field = ASSERT_NIL_P(x::uuid::UUID::parse(b["field"].get<std::string>())),
             .data_type = x::telem::DataType(b["data_type"].get<std::string>()),
         });
-    return msg;
+    return {std::move(msg), std::move(errors)};
 }
 
-template JSONMessage parse_message<JSONMessage>(const nlohmann::json &m);
-template TextMessage parse_message<TextMessage>(const nlohmann::json &m);
-template BinaryMessage parse_message<BinaryMessage>(const nlohmann::json &m);
+template std::pair<JSONMessage, std::vector<std::string>>
+parse_message<JSONMessage>(const nlohmann::json &m, const std::string &path);
+template std::pair<TextMessage, std::vector<std::string>>
+parse_message<TextMessage>(const nlohmann::json &m, const std::string &path);
+template std::pair<BinaryMessage, std::vector<std::string>>
+parse_message<BinaryMessage>(const nlohmann::json &m, const std::string &path);
+
+bool parse_rejects(
+    const std::vector<std::string> &errors,
+    const std::vector<std::string> &expected
+) {
+    for (const auto &e: errors)
+        if (std::ranges::find(expected, e) == expected.end())
+            ADD_FAILURE() << "a message does not parse at " << e
+                          << ", which the fixture does not name";
+    return !errors.empty();
+}
+
+std::vector<std::string> parse_rejects_at(const std::string &doc) {
+    if (!raw_at(doc, "/parse_rejects_at").has_value()) return {};
+    return {string_at(doc, "/parse_rejects_at")};
+}
 
 Enumerations enumerations_of(const std::string &doc) {
     Enumerations out;

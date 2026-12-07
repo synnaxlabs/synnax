@@ -67,6 +67,7 @@ const withIconTab =
         {
           value: {
             created: {
+              title: "Created",
               Content: () => null,
               Name: () => null,
               Icon: () => null,

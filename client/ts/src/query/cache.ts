@@ -106,7 +106,7 @@ interface RegisteredTable {
   listeners: Listener[];
   reconcile?: () => Promise<void>;
   reset: () => void;
-  clearPendingDeletes: () => void;
+  streamOpened: () => void;
   close: () => void;
 }
 
@@ -187,7 +187,7 @@ export class Cache {
       listeners: (listen ?? []).map((spec) => spec.bind(table)),
       reconcile: config.fetch == null ? undefined : async () => await table.reconcile(),
       reset: () => table.reset(),
-      clearPendingDeletes: () => table.clearPendingDeletes(),
+      streamOpened: () => table.streamOpened(),
       close: () => table.close(),
     });
     return table;
@@ -214,7 +214,7 @@ export class Cache {
       name,
       listeners: [],
       reset: () => table.reset(),
-      clearPendingDeletes: () => table.clearPendingDeletes(),
+      streamOpened: () => table.streamOpened(),
       close: () => table.close(),
     });
     return table;
@@ -422,6 +422,14 @@ export class Cache {
   }
 
   /**
+   * Resolves once the listeners have handled each change that the stream received so
+   * far, so a change that arrived with another is in the cache too.
+   */
+  async applied(): Promise<void> {
+    await this.streamer?.applied();
+  }
+
+  /**
    * Subscribes to the change stream going down: a drop that starts a reconnect, a
    * failure that ends it, a reset, or a close. No change made while it is down ever
    * arrives. Returns a destructor that unsubscribes.
@@ -486,8 +494,8 @@ export class Cache {
     this.epochObserver.notify(0);
   }
 
-  private clearPendingDeletes(): void {
-    this.tables.forEach(({ clearPendingDeletes }) => clearPendingDeletes());
+  private streamOpened(): void {
+    this.tables.forEach(({ streamOpened }) => streamOpened());
   }
 
   /**
@@ -495,7 +503,7 @@ export class Cache {
    * live, or while it was down, may have missed a change.
    */
   private goLive(): void {
-    this.clearPendingDeletes();
+    this.streamOpened();
     this._live = true;
     this.behind = true;
     this.reconcileRetries.reset();

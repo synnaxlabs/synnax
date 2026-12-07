@@ -121,6 +121,43 @@ export const writeBindingZ = z.object({
 });
 export interface WriteBinding extends z.infer<typeof writeBindingZ> {}
 
+/** Address is the address of a CoE object of a slave. */
+export const addressZ = z.object({
+  /** index is the CoE object dictionary index of the object. */
+  index: zod.uint16,
+  /** subIndex is the CoE object dictionary sub-index of the object. */
+  subIndex: zod.uint8,
+});
+export interface Address extends z.infer<typeof addressZ> {}
+
+/** Option is a value that a setting takes. */
+export const optionZ = z.object({
+  /** value is the value of the option. */
+  value: z.number(),
+  /** name is the name of the option, for display. */
+  name: z.string(),
+});
+export interface Option extends z.infer<typeof optionZ> {}
+
+/**
+ * Calibration is how the Driver turns the raw counts of an entry into physical values.
+ */
+export const calibrationZ = z.object({
+  /** dataType is the data type of the gain and offset. */
+  dataType: z.string(),
+  /** index is the CoE object dictionary index of the gain and offset. */
+  index: zod.uint16,
+  /** gainSubIndex is the CoE object dictionary sub-index of the gain. */
+  gainSubIndex: zod.uint8,
+  /** offsetSubIndex is the CoE object dictionary sub-index of the offset. */
+  offsetSubIndex: zod.uint8,
+  /** divisor divides the gain. */
+  divisor: z.number(),
+  /** rawOffset is true when the offset adds to raw counts, before the gain. */
+  rawOffset: z.boolean().default(false),
+});
+export interface Calibration extends z.infer<typeof calibrationZ> {}
+
 /** Order is a sort of slaves. */
 export const orderZ = z.object({
   /** field is the field to sort by. Records with equal values sort in storage order. */
@@ -292,6 +329,18 @@ export const STARTUP_PARAMETER_SCHEMAS: {
   float64: float64StartupParameterZ,
 };
 
+export const conditionZ = addressZ.extend({
+  values: zod.nullToUndefined(z.number().array()),
+  above: z.number().optional(),
+});
+export interface Condition extends z.infer<typeof conditionZ> {}
+
+export const catalogEntryZ = addressZ.extend({
+  onlyReadBy: z.string().optional(),
+  calibration: calibrationZ.optional(),
+});
+export interface CatalogEntry extends z.infer<typeof catalogEntryZ> {}
+
 /** StatusDetails identifies the slave and rack that a status pertains to. */
 export const statusDetailsZ = z.object({
   /** rack is the key of the rack the slave belongs to. */
@@ -334,7 +383,7 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
   /** name selects by name. */
   name: filter.stringZ.optional(),
   /** serial selects by serial. */
-  serial: filter.orderedZ(z.uint32()).optional(),
+  serial: filter.orderedZ(z.int().nonnegative()).optional(),
   /** vendorId selects by vendor_id. */
   vendorId: filter.orderedZ(z.uint32()).optional(),
   /** productCode selects by product_code. */
@@ -365,6 +414,43 @@ export const pdOsZ = z.object({
 });
 export interface PDOs extends z.infer<typeof pdOsZ> {}
 
+export const catalogModeZ = addressZ.extend({
+  value: z.number(),
+  unlisted: z.boolean().default(false),
+  shared: z.boolean().default(false),
+  sharedWith: z.string().optional(),
+  onlyReadBy: z.string().optional(),
+  bus: zod.uint8.min(1).max(2).optional(),
+  opMode: opModeChoiceZ.optional(),
+  unlistedAssignActivate: zod.uint16.optional(),
+  switch: startupParameterZ.array().default(() => []),
+});
+export interface CatalogMode extends z.infer<typeof catalogModeZ> {}
+
+export const settingZ = addressZ.extend({
+  name: z.string(),
+  dataType: z.string(),
+  default: z.number(),
+  value: z.number().optional(),
+  unit: z.string().default(""),
+  options: zod.nullToUndefined(optionZ.array()),
+  min: z.number().optional(),
+  max: z.number().optional(),
+  visibleWhen: conditionZ.array().default(() => []),
+});
+export interface Setting extends z.infer<typeof settingZ> {}
+
+/** Requirement is a rule that rejects a set of setting values. */
+export const requirementZ = z.object({
+  /** when are the conditions that make the rule apply. */
+  when: conditionZ.array().default(() => []),
+  /** then must hold when each condition in when holds. */
+  then: conditionZ,
+  /** message tells the user why the rule rejects a value. */
+  message: z.string(),
+});
+export interface Requirement extends z.infer<typeof requirementZ> {}
+
 export const statusZ = status.statusZ({ details: statusDetailsZ });
 export type Status = z.infer<typeof statusZ>;
 
@@ -385,33 +471,27 @@ export const retrieveRequestZ = z.strictObject({
 });
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
-/** Identity holds the slave fields that the scanner owns. */
-export const identityZ = z.object({
-  /** rack is the key of the rack the slave is connected to. */
-  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
-  /** serial is the serial number of the slave. 0 when the slave reports none. */
-  serial: z.uint32().default(0),
-  /** vendorId is the EtherCAT vendor ID of the slave. */
-  vendorId: z.uint32(),
-  /** productCode is the product code of the slave. */
-  productCode: z.uint32(),
-  /** revision is the revision number of the slave. */
-  revision: z.uint32(),
-  /** master is the master on whose bus the slave sits. */
-  master: etherCATMaster.keyZ
-    .min(1, "Master is required")
-    .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Master is required"),
-  /** pdos are the PDO entries that the scan found on the slave. */
-  pdos: pdOsZ.prefault({}),
-  /** opModes are the synchronization modes that the slave lists in its SII. */
-  opModes: opModeZ.array().default(() => []),
-  /**
-   * switchedAt is when the Driver last switched the slave to Synnax only. Absent when
-   * it never has.
-   */
-  switchedAt: telem.timeStampZ.optional(),
+/** CatalogInput is an input of a slave and its settings. */
+export const catalogInputZ = z.object({
+  /** entries are the entries that read the input, in every PDO layout. */
+  entries: catalogEntryZ.array().default(() => []),
+  /** settings are the settings of the input. */
+  settings: settingZ.array().default(() => []),
+  /** requires are the rules on the settings of the input. */
+  requires: requirementZ.array().default(() => []),
 });
-export interface Identity extends z.infer<typeof identityZ> {}
+export interface CatalogInput extends z.infer<typeof catalogInputZ> {}
+
+/** Settings are the settings that the catalog of a slave describes. */
+export const settingsZ = z.object({
+  /** device are the settings of the whole slave. */
+  device: settingZ.array().default(() => []),
+  /** channels are the inputs of the slave and their settings. */
+  channels: catalogInputZ.array().default(() => []),
+  /** mode is the mode of the slave, if its catalog describes one. */
+  mode: catalogModeZ.optional(),
+});
+export interface Settings extends z.infer<typeof settingsZ> {}
 
 /** Slave is an EtherCAT slave: one module on the bus of a master. */
 export const slaveZ = z.object({
@@ -421,8 +501,11 @@ export const slaveZ = z.object({
   rack: rack.keyZ,
   /** name is a human-readable name for the slave. */
   name: z.string().min(1, "Name is required"),
-  /** serial is the serial number of the slave. 0 when the slave reports none. */
-  serial: z.uint32().default(0),
+  /**
+   * serial is the serial number of the slave. 0 when the slave reports none. At most
+   * 2^53 - 1, so that TypeScript reads it exactly.
+   */
+  serial: z.int().nonnegative().max(9007199254740991).default(0),
   /** vendorId is the EtherCAT vendor ID of the slave. */
   vendorId: z.uint32(),
   /** productCode is the product code of the slave. */
@@ -440,6 +523,8 @@ export const slaveZ = z.object({
    * it never has.
    */
   switchedAt: telem.timeStampZ.optional(),
+  /** settings are the settings that the catalog describes, read at the last scan. */
+  settings: settingsZ.optional(),
   /**
    * identifier is the prefix of the slave's channel names. The slave is unconfigured
    * while it is empty.
@@ -468,12 +553,47 @@ export const slaveZ = z.object({
   status: statusZ.optional(),
 });
 export interface Slave extends z.infer<typeof slaveZ> {}
+
+/** Identity holds the slave fields that the scanner owns. */
+export const identityZ = z.object({
+  /** rack is the key of the rack the slave is connected to. */
+  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
+  /** serial is the serial number of the slave. 0 when the slave reports none. */
+  serial: z.int().nonnegative().default(0),
+  /** vendorId is the EtherCAT vendor ID of the slave. */
+  vendorId: z.uint32(),
+  /** productCode is the product code of the slave. */
+  productCode: z.uint32(),
+  /** revision is the revision number of the slave. */
+  revision: z.uint32(),
+  /** master is the master on whose bus the slave sits. */
+  master: etherCATMaster.keyZ
+    .min(1, "Master is required")
+    .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Master is required"),
+  /** pdos are the PDO entries that the scan found on the slave. */
+  pdos: pdOsZ.prefault({}),
+  /** opModes are the synchronization modes that the slave lists in its SII. */
+  opModes: opModeZ.array().default(() => []),
+  /** settings are the settings that the catalog describes, read at the scan. */
+  settings: settingsZ.optional(),
+  /**
+   * switchedAt is when the Driver last switched the slave to Synnax only. Absent when
+   * it never has.
+   */
+  switchedAt: telem.timeStampZ.optional(),
+});
+export interface Identity extends z.infer<typeof identityZ> {}
 export interface New extends z.input<typeof slaveZ> {}
 
 /** RetrieveResponse holds the slaves a RetrieveRequest selects. */
 export const retrieveResponseZ = z.object({
   /** slaves are the slaves the request selects. */
   slaves: slaveZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
