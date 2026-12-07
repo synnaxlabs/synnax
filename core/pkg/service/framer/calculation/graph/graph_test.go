@@ -1656,7 +1656,7 @@ var _ = Describe("Graph", func() {
 						copy(origWASM, mod.WASM)
 					}
 				}
-				Expect(origWASM).ToNot(BeEmpty())
+				Expect(origWASM).To(HavePrefix("\x00asm"))
 
 				// Change calc1 from f64 to i64. This triggers cascade:
 				// calc2 recompiles successfully (explicit cast handles i64),
