@@ -48,8 +48,8 @@ const diff = (base: Edited, next: Edited): opcua.server.Action[] =>
 
 /** @returns the trust actions that change a server trust of from into to. */
 const trustActions = (
-  from: opcua.server.ServerTrust,
-  to: opcua.server.ServerTrust,
+  from: opcua.server.Trust,
+  to: opcua.server.Trust,
   { endpoint, policy }: Omit<opcua.server.PinPayload, "certificate">,
 ): opcua.server.Action[] => {
   if (deep.equal(from, to)) return [];
@@ -95,7 +95,7 @@ export const useForm = Flux.createForm<FormQuery, typeof formSchema>({
     // The Core changes a stored trust only through a trust action, and starts a newly
     // secured connection at first use.
     const prev = base.connection.security;
-    const from: opcua.server.ServerTrust =
+    const from: opcua.server.Trust =
       prev.mode === "none" ? { type: "first_use" } : prev.serverTrust;
     const kept = {
       ...next,

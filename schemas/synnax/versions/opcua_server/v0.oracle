@@ -68,7 +68,7 @@ Auth union on type {
     @go marshal
 }
 
-ServerTrust union on type {
+Trust union on type {
     first_use {
         @doc value """
             trusts the first certificate that the server presents, which the scanner
@@ -100,7 +100,7 @@ SecuredChannel struct {
             certificate.
         """
     }
-    server_trust       ServerTrust = first_use {
+    server_trust       Trust = first_use {
         @doc value "is which server certificates the Driver trusts."
     }
 
