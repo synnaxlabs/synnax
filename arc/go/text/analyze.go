@@ -125,6 +125,8 @@ type shellBuilder struct {
 	run *run
 	// lines maps the key of each top-level scope to the source line that starts it.
 	lines map[string]int
+	// names maps the key of a top-level scope to the variable that names its copy.
+	names map[string]string
 	// runs holds the key of each scope that holds the copies of one top-level line.
 	runs set.Set[string]
 	// synthByAST maps each anonymous-body declaration to its synth scope, keyed by
@@ -187,6 +189,7 @@ func newShellBuilder(
 		synthByAST:  synthByAST,
 		varNodes:    map[*symbol.Symbol]varEntry{},
 		lines:       map[string]int{},
+		names:       map[string]string{},
 		runs:        set.Set[string]{},
 	}
 }
@@ -469,7 +472,11 @@ func labelScopes(members ir.Members, shell *shellBuilder) {
 		}
 		m.Scope.Label = name
 		if starts[name] > 1 {
-			m.Scope.Label = fmt.Sprintf("%s[%d]", name, shell.lines[m.Scope.Key])
+			tag := fmt.Sprint(shell.lines[m.Scope.Key])
+			if variable, named := shell.names[m.Scope.Key]; named {
+				tag = variable
+			}
+			m.Scope.Label = fmt.Sprintf("%s[%s]", name, tag)
 		}
 	}
 	for _, m := range members {
@@ -1543,6 +1550,7 @@ func lowerBodyCopy(
 		return varEntry{}, false
 	}
 	scope.Liveness = ir.LivenessGated
+	shell.names[scope.Key] = sym.Name
 	e := varEntry{scope: &scope}
 	shell.varNodes[sym] = e
 	return e, true

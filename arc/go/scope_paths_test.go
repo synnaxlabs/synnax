@@ -179,6 +179,56 @@ b == 1 => main`,
 				{{"main[9]", "second"}, {"main[10]", "second"}},
 			},
 		),
+		Entry("one variable with no name", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+x := main
+a == 1 => x`,
+			[]write{{a, 1}, {g, 1}},
+			[][][]string{{{"main", "first"}}, {{"main", "second"}}},
+		),
+		Entry("two variables with the name of each", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+x := main
+y := main
+a == 1 => x
+b == 1 => y`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"main[x]", "first"}},
+				{{"main[x]", "first"}, {"main[y]", "first"}},
+				{{"main[x]", "second"}, {"main[y]", "second"}},
+			},
+		),
+		Entry("a variable with its name and a line with its line", `sequence main {
+    stage first {
+        go == 1 => next
+    }
+    stage second {
+        go == 2 => next
+    }
+}
+x := main
+a == 1 => x
+b == 1 => main`,
+			[]write{{a, 1}, {b, 1}, {g, 1}},
+			[][][]string{
+				{{"main[x]", "first"}},
+				{{"main[x]", "first"}, {"main[11]", "first"}},
+				{{"main[x]", "second"}, {"main[11]", "second"}},
+			},
+		),
 		Entry("one line that exits and comes back", `sequence main {
     stage first {
         go == 1 => abort
