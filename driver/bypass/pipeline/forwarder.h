@@ -100,9 +100,6 @@ struct ForwarderConfig {
     /// @brief the bytes of queued frames that go to the Core before forward_interval
     /// passes.
     size_t forward_size = OutageConfig{}.forward_size;
-    /// @brief the frames that earlier forwarders of the same run dropped. The drop
-    /// counts start from them.
-    Drops dropped;
     /// @brief warns when the budget passes half its size, until it drains below a
     /// quarter. Once a frame drops, it reports the drop count instead, and leaves the
     /// final count when the forwarder closes. Called from the forwarder thread only.
@@ -533,9 +530,7 @@ public:
             "fill the " +
             format_size(this->budget->size()) + " queue that all tasks share."
         ),
-        backoff(cfg.breaker),
-        drops(cfg.dropped),
-        dropped_total(cfg.dropped.total()) {
+        backoff(cfg.breaker) {
         this->thread = std::thread([this] { this->run(); });
     }
 
@@ -644,7 +639,7 @@ public:
         return this->err;
     }
 
-    /// @brief the frames dropped, ForwarderConfig::dropped included.
+    /// @brief the frames dropped.
     [[nodiscard]] Drops dropped() {
         std::lock_guard lock(this->mu);
         return this->drops;
