@@ -29,7 +29,8 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/telem/data_type.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/time_span.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/ethercat/slave/pb/ethercat_slave.pb.h"
