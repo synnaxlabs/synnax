@@ -91,7 +91,7 @@ var _ = Describe("Tombstone", func() {
 				pointer(1, 2, 30, 30, 8, 4, 1),
 			}),
 		Entry("the whole pointer, which keeps its open segment",
-			&log.Tombstone{Key: 6, Start: 0, End: 100}, []state.Pointer{}),
+			&log.Tombstone{Key: 6, Start: 0, End: 100}, nil),
 		Entry("the samples past a left cut of a pointer that the range holds whole",
 			&log.Tombstone{Key: 6, Start: 0, End: 100, Left: cutOf(1, 10)},
 			[]state.Pointer{pointer(1, 0, 10, 10, 0, 4, 1)}),
@@ -376,7 +376,7 @@ var _ = Describe("Tombstone", func() {
 				{Key: 5, Start: 0, End: 35},
 			}}))
 			Expect(segments(s.Channel(6))).
-				To(HaveEach(HaveField("Pointers", BeEmpty())))
+				To(HaveEach(HaveField("Pointers.Len()", BeZero())))
 			Expect(a.seals()).
 				To(Equal([]log.Seal{{Segment: 3, Length: 12, TailCRC: 3}}))
 			Expect(segments(s.Channel(5))).To(HaveExactElements(HaveField("ID",
