@@ -17,7 +17,6 @@ class UserLogoutBadge(ConsoleCase):
     """Test logging out via the user badge dropdown menu."""
 
     def run(self) -> None:
-        # Create a new user
         username = f"testuser_{random_name()}"
         password = "testpassword123"
         name = "BadgeTest User"
@@ -34,13 +33,11 @@ class UserLogoutBadge(ConsoleCase):
 
         self.log("User registered, now logging out via badge...")
 
-        # Log out via user badge
-        self.console.access.logout_via_badge()
+        self.console.access.log_out_via_badge()
         self.log("Logged out via badge successfully")
 
-        # Log back in as the new user
         self.log(f"Logging in as {username}...")
-        self.console.access.login(username=username, password=password)
+        self.console.access.log_in(username=username, password=password)
 
         # Verify we're logged in by checking for the name in the user badge
         user_badge = self.page.get_by_text(name, exact=True)

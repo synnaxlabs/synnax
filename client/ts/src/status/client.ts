@@ -15,6 +15,7 @@ import {
   type record,
   scheduler,
   TimeSpan,
+  unique,
   uuid,
 } from "@synnaxlabs/x";
 import z from "zod";
@@ -23,6 +24,14 @@ import type { batch } from "@/batch";
 import type { label } from "@/label";
 import { query } from "@/query";
 import { resource } from "@/resource";
+import {
+  type Action,
+  dispatchReqZ,
+  dispatchResZ,
+  insert,
+  remove,
+  set,
+} from "@/status/actions.gen";
 import { DELETE_CHANNEL_NAME, SET_CHANNEL_NAME } from "@/status/payload";
 import {
   type Key,
@@ -41,7 +50,7 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/status/where.gen";
-import { checkForMultipleOrNoResults } from "@/util/retrieve";
+import { util } from "@/util";
 
 const setReqZ = <DetailsSchema extends z.ZodType = z.ZodNever>(
   detailsSchema?: DetailsSchema,
@@ -49,7 +58,6 @@ const setReqZ = <DetailsSchema extends z.ZodType = z.ZodNever>(
 const setResZ = setReqZ;
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
-const renameReqZ = z.object({ key: keyZ, name: z.string() });
 
 export type RetrieveMultipleParams = RetrieveRequest;
 
@@ -182,7 +190,7 @@ export class Client extends query.Retriever<
     if (detailsSchema != null) {
       const request = query.dropOne(rest);
       const statuses = await this.execRetrieve(request, detailsSchema);
-      checkForMultipleOrNoResults(
+      util.checkForMultipleOrNoResults(
         "status",
         retrieveParamsZ.parse(request),
         statuses,
@@ -197,7 +205,7 @@ export class Client extends query.Retriever<
   /**
    * Writes statuses to the Core. The Core writes an owned status to the status its
    * owner holds, whatever key it carries. A create stores the labels a status carries,
-   * and an update keeps the stored labels: change them with the label client.
+   * and an update keeps the stored labels: change them with {@link editLabels}.
    * @returns each status as the Core stores it.
    */
   async set<DetailsSchema extends z.ZodType>(
@@ -263,27 +271,74 @@ export class Client extends query.Retriever<
     };
   }
 
+  /**
+   * Applies path actions to the status with the key in one transaction. The Core
+   * accepts actions on the name and labels of a status.
+   */
+  async dispatch(key: Key, actions: Action | Action[]): Promise<void> {
+    await this.cfg.unary.send(
+      "/status/dispatch",
+      { key, dispatchKey: uuid.create(), actions: array.toArray(actions) },
+      dispatchReqZ,
+      dispatchResZ,
+    );
+  }
+
   async rename(key: Key, name: string, opts: query.WriteOptions = {}): Promise<void> {
     const rename = () => [query.partialUpdate(this.store, key, { name })];
     await query.optimistic({
       rollbacks: rename(),
       onOptimistic: opts.onOptimistic,
       commit: async () =>
-        await this.cfg.unary.send(
-          "/status/rename",
-          { key, name },
-          renameReqZ,
-          emptyResZ,
-        ),
+        await this.dispatch(key, set({ path: ["name"], value: name })),
     });
     rename();
   }
 
   /**
-   * Changes the labels of the cached status under the key with update, and returns the
-   * rollback. It skips a status the cache does not hold.
+   * Adds and removes labels on the status in one dispatch. The labels it holds that the
+   * edit does not name stay in place.
    */
-  relabel(
+  async editLabels(
+    key: Key,
+    { added = [], removed = [] }: EditLabelsParams,
+    opts: query.WriteOptions = {},
+  ): Promise<void> {
+    if (added.length === 0 && removed.length === 0) return;
+    const edit = () => [
+      this.relabel(key, (prev) =>
+        unique.unique([...prev, ...added]).filter((k) => !removed.includes(k)),
+      ),
+    ];
+    await query.optimistic({
+      rollbacks: edit(),
+      onOptimistic: opts.onOptimistic,
+      commit: async () =>
+        await this.dispatch(key, [
+          ...added.map((value) => insert({ path: ["labels"], value })),
+          ...removed.map((k) => remove({ path: ["labels"], key: k })),
+        ]),
+    });
+    edit();
+  }
+
+  /** Builds a request that makes the labels the only labels of the status. */
+  setLabelsRequest(
+    key: Key,
+    labels: label.Key[],
+  ): batch.Request<z.input<typeof dispatchReqZ>> {
+    return {
+      endpoint: "/status/dispatch",
+      payload: {
+        key,
+        dispatchKey: uuid.create(),
+        actions: [set({ path: ["labels"], value: labels })],
+      },
+      apply: () => this.relabel(key, () => labels),
+    };
+  }
+
+  private relabel(
     key: Key,
     update: (labels: label.Key[]) => label.Key[],
   ): destructor.Destructor {
@@ -427,6 +482,11 @@ export class Client extends query.Retriever<
 }
 
 export interface SetOptions extends query.WriteOptions {}
+
+export interface EditLabelsParams {
+  added?: label.Key[];
+  removed?: label.Key[];
+}
 
 /** Where a status that reaches the {@link Client.onWrite} handlers comes from. */
 export interface WriteOrigin {

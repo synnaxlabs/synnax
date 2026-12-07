@@ -12,6 +12,8 @@
 package pagerduty
 
 import (
+	"context"
+	"strconv"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -30,10 +32,21 @@ func taskConfigReferences() []gorp.Reference[uuid.UUID, TaskConfig] {
 				var targets []status.Key
 				for _, v1 := range e.Alerts {
 					if v1.Status != "" {
+						if targets == nil {
+							targets = make([]status.Key, 0, len(e.Alerts))
+						}
 						targets = append(targets, v1.Status)
 					}
 				}
 				return targets
+			},
+			Locate: func(e *TaskConfig, t status.Key) []string {
+				for i4, v5 := range e.Alerts {
+					if v5.Status == t {
+						return []string{"alerts", strconv.Itoa(i4), "status"}
+					}
+				}
+				return nil
 			},
 			Detach: func(e *TaskConfig, t status.Key) {
 				for i2 := range e.Alerts {
@@ -41,6 +54,19 @@ func taskConfigReferences() []gorp.Reference[uuid.UUID, TaskConfig] {
 						e.Alerts[i2].Status = ""
 					}
 				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *TaskConfig,
+				to map[status.Key]status.Key,
+			) error {
+				for i3 := range e.Alerts {
+					if t, ok := to[e.Alerts[i3].Status]; ok {
+						e.Alerts[i3].Status = t
+					}
+				}
+				return nil
 			},
 		}),
 	}

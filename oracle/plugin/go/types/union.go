@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/doc"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin/domain"
@@ -310,12 +311,12 @@ func processVariant(
 		data,
 		validateRule,
 	)
-	vd.Receiver = receiverName(vd.TypeName, hasSliceRecurse(vd.ValidateRecurse))
+	vd.Receiver = receiverName(
+		vd.TypeName, hasLoops(vd.ValidateRecurse, vd.ConstraintChecks),
+	)
 	vd.NeedsValidate = len(vd.ValidateRecurse) > 0 ||
 		len(vd.EnumChecks) > 0 || len(vd.ConstraintChecks) > 0
-	if hasSliceRecurse(vd.ValidateRecurse) {
-		data.AddExternal(strconvImportPath)
-	}
+	addRecurseImports(vd.ValidateRecurse, data)
 	return nil
 }
 
@@ -335,6 +336,13 @@ func processInlineVariant(
 	// A field that only restates an inherited default keeps the embedded parent's
 	// declaration and contributes a fill alone.
 	defaultOnly := resolver.DefaultOnlyOverrides(inherited, pform.Fields, data.table)
+	parents := resolution.InheritedFields(inherited, data.table)
+	siblings := slices.Clone(inlineFields)
+	for _, ref := range inherited {
+		if base, _, ok := resolution.Dealias(ref, data.table); ok {
+			siblings = append(siblings, resolution.UnifiedFields(base, data.table)...)
+		}
+	}
 	for _, f := range inlineFields {
 		if err := checkHeldEmbedded(vd.TypeName, f, data); err != nil {
 			return nil, nil, err
@@ -358,8 +366,17 @@ func processInlineVariant(
 		}
 		vd.ConstraintChecks = append(
 			vd.ConstraintChecks,
-			goConstraintChecks(f, defaultOnly.Contains(f.Name), fd)...,
+			fieldConstraintChecks(
+				f,
+				defaultOnly.Contains(f.Name),
+				siblings,
+				restated(f, defaultOnly, parents),
+				data,
+			)...,
 		)
+		if !defaultOnly.Contains(f.Name) {
+			vd.ConstraintChecks = append(vd.ConstraintChecks, itemChecks(f, data)...)
+		}
 	}
 	vd.DefaultGroups = goDefaultGroups(inlineFields, data)
 	return embeds, inlineFields, nil
@@ -393,9 +410,14 @@ func embedRecurseSteps(
 			)
 		}
 	}
+	refs := lo.Map(embeds, func(e embeddedType, _ int) resolution.TypeRef {
+		return e.ref
+	})
+	// The embedded parent already reaches a field that only restates its default.
+	defaultOnly := resolver.DefaultOnlyOverrides(refs, inlineFields, data.table)
 	for _, f := range inlineFields {
 		fd := data.forField(f)
-		if rule.skip(f, fd) {
+		if rule.skip(f, fd) || defaultOnly.Contains(f.Name) {
 			continue
 		}
 		if step, ok := goRecurseStep(f, fd, rule); ok {
@@ -425,7 +447,7 @@ func enumConstName(enumType resolution.Type, value string) string {
 	form := resolution.MustForm[resolution.EnumForm](enumType)
 	for _, m := range form.Values {
 		if m.StringValue() == value {
-			return naming.GetGoName(enumType) + naming.ToPascalCase(m.Name)
+			return naming.GetGoName(enumType) + naming.GetEnumValueName(m)
 		}
 	}
 	panic(fmt.Sprintf("enum %s has no member with value %q", enumType.Name, value))

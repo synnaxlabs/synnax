@@ -30,7 +30,7 @@ class EtherCATRefusedStartupParameter(TestCase):
     tsk: sy.ethercat.ReadTask | None = None
 
     def setup(self) -> None:
-        self.stg = prepare_bus(self.client)[STGS[0]]
+        self.stg = prepare_bus(self)[STGS[0]]
 
     def run(self) -> None:
         self.tsk = create_read_task(

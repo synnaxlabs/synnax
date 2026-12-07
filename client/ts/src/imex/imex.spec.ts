@@ -82,7 +82,7 @@ describe("Imex", () => {
       expect(parsed.name).toEqual(fileName);
     });
 
-    it("should prefer the envelope's name over the file name", async () => {
+    it("should prefer the envelope's name over the filename", async () => {
       const name = `imex-${id.create()}`;
       const oid = await client.imex.import(toBlob(logEnvelope(name)), {
         encoding: "JSON",
@@ -145,7 +145,7 @@ describe("Imex", () => {
       expect(created.config.autoStart).toBe(true);
     });
 
-    it("should reject an empty file name before the request is sent", async () => {
+    it("should reject an empty filename before the request is sent", async () => {
       const { name: _, ...nameless } = logEnvelope("unused");
       await expect(
         client.imex.import(toBlob(nameless), {

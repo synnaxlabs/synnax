@@ -9,8 +9,10 @@
 
 import { Unreachable } from "@synnaxlabs/freighter";
 import { id, TimeRange, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
+import { z } from "zod";
 
+import type { channel } from "@/channel";
 import { framer } from "@/framer";
 import { UnsupportedError } from "@/index";
 import { createTestClient, secondsLinspace, testCoreAddress } from "@/testutil";
@@ -21,7 +23,10 @@ const client = createTestClient();
 describe("Client", () => {
   describe("openFeed", () => {
     it("should report each failed stream reconnect to onRetry", async () => {
-      const transport = new Transport({ url: new url.URL(testCoreAddress()) });
+      const transport = new Transport({
+        url: new url.URL(testCoreAddress()),
+        secure: false,
+      });
       const retries: Error[] = [];
       const unreachable = new framer.Client({
         stream: transport.stream,
@@ -64,6 +69,54 @@ describe("Client", () => {
       expect(Array.from(frame.get(time.key))).toEqual([start.valueOf()]);
       expect(Array.from(frame.get(data.key))).toEqual([1]);
     });
+    /** Creates an index at the top and a data channel on it in a new folder. */
+    const createInFolder = async (): Promise<{
+      time: channel.Channel;
+      data: channel.Channel;
+      path: string;
+    }> => {
+      const folder = await client.groups.create({
+        name: id.create(),
+        scope: "channel",
+      });
+      const time = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const data = await client.channels.create({
+        name: id.create(),
+        dataType: "float32",
+        index: time.key,
+        group: folder.key,
+      });
+      return { time, data, path: `${folder.name}.${data.name}` };
+    };
+
+    it("should key each column of a read by key when the first lookup is a key", async () => {
+      const { time, data } = await createInFolder();
+      const start = TimeStamp.now();
+      await client.write(start, { [time.key]: [start], [data.key]: [1] });
+      const frame = await client.read({ start, end: start.add(TimeSpan.seconds(1)) }, [
+        String(data.key),
+        time.name,
+      ]);
+      expect(Array.from(frame.get(data.key))).toEqual([1]);
+      expect(Array.from(frame.get(time.key))).toEqual([start.valueOf()]);
+    });
+
+    it("should label each column of a read by text when the first lookup is a path, and a key lookup by its channel's path", async () => {
+      const { time, data, path } = await createInFolder();
+      const start = TimeStamp.now();
+      await client.write(start, { [time.key]: [start], [data.key]: [1] });
+      const frame = await client.read({ start, end: start.add(TimeSpan.seconds(1)) }, [
+        time.name,
+        String(data.key),
+      ]);
+      expect(Array.from(frame.get(path))).toEqual([1]);
+      expect(Array.from(frame.get(time.name))).toEqual([start.valueOf()]);
+    });
+
     it("should read under a reduction", async () => {
       const time = await client.channels.create({
         name: id.create(),
@@ -87,6 +140,31 @@ describe("Client", () => {
       expect(series.alignmentMultiple).toEqual(2n);
       expect(frame.get(time.key).series[0].alignment).toEqual(series.alignment);
     });
+    it("should read the samples of several time ranges in time order", async () => {
+      const time = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const data = await client.channels.create({
+        name: id.create(),
+        dataType: "float64",
+        index: time.key,
+      });
+      await client.write(TimeStamp.seconds(1), {
+        [time.key]: secondsLinspace(1, 8),
+        [data.key]: new Float64Array([1, 2, 3, 4, 5, 6, 7, 8]),
+      });
+      const series = await client.read(
+        [
+          new TimeRange(TimeStamp.seconds(6), TimeStamp.seconds(8)),
+          new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(3)),
+          new TimeRange(TimeStamp.seconds(2), TimeStamp.seconds(3)),
+        ],
+        data.key,
+      );
+      expect(Array.from(series)).toEqual([1, 2, 6, 7]);
+    });
     it("should correctly write a single series of data", async () => {
       const time = await client.channels.create({
         name: id.create(),
@@ -102,6 +180,23 @@ describe("Client", () => {
       await client.write(start, time.key, start);
       await client.write(start, data.key, 1);
     });
+    it("should release control of the channels when a write fails", async () => {
+      const time = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const data = await client.channels.create({
+        name: id.create(),
+        dataType: "float32",
+        index: time.key,
+      });
+      const start = TimeStamp.now();
+      await expect(
+        client.write(start, [time.key, data.key], [[start]]),
+      ).rejects.toThrow();
+      await client.write(start, { [time.key]: [start], [data.key]: [1] });
+    });
     it("should reject a read of a calculation over a virtual channel", async () => {
       const source = await client.channels.create({
         name: id.create(),
@@ -116,7 +211,9 @@ describe("Client", () => {
       });
       const read = client.read(TimeRange.MAX, calc.key);
       await expect(read).rejects.toThrow(UnsupportedError);
-      await expect(read).rejects.toThrow(/cannot open iterator on virtual channel/);
+      await expect(read).rejects.toThrow(
+        `channel "${source.name}": cannot open iterator on virtual channel`,
+      );
     });
   });
   describe("readLatestN", () => {
@@ -236,6 +333,64 @@ describe("Client", () => {
 
       const result = await client.readLatest(data.key, 10);
       expect(Array.from(result)).toEqual([1, 2, 3]);
+    });
+  });
+
+  describe("untimed keys", () => {
+    const readBodyZ = z.object({ untimed_keys: z.array(z.number()).optional() });
+
+    // untimedKeysOf returns the untimed keys of the read request that read sends.
+    const untimedKeysOf = async (
+      read: () => Promise<unknown>,
+    ): Promise<number[] | undefined> => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch");
+      onTestFinished(() => fetchSpy.mockRestore());
+      await read();
+      const call = fetchSpy.mock.calls.find(
+        ([input]) => typeof input === "string" && input.includes("frame/read"),
+      );
+      const body = call?.[1]?.body;
+      if (!(body instanceof Uint8Array)) throw new Error("no read request");
+      return readBodyZ.parse(JSON.parse(new TextDecoder().decode(body))).untimed_keys;
+    };
+
+    const createTimed = async (): Promise<[channel.Key, channel.Key]> => {
+      const time = await client.channels.create({
+        name: id.create(),
+        dataType: "timestamp",
+        isIndex: true,
+      });
+      const data = await client.channels.create({
+        name: id.create(),
+        dataType: "float32",
+        index: time.key,
+      });
+      await client.write(TimeStamp.now(), {
+        [time.key]: [TimeStamp.now()],
+        [data.key]: [1],
+      });
+      return [time.key, data.key];
+    };
+
+    it("should send the key of a single channel read as untimed", async () => {
+      const [, data] = await createTimed();
+      expect(
+        await untimedKeysOf(async () => await client.read(TimeRange.MAX, data)),
+      ).toEqual([data]);
+    });
+
+    it("should send the key of a single channel latest read as untimed", async () => {
+      const [, data] = await createTimed();
+      expect(await untimedKeysOf(async () => await client.readLatest(data, 1))).toEqual(
+        [data],
+      );
+    });
+
+    it("should send no untimed keys for a read of several channels", async () => {
+      const [time, data] = await createTimed();
+      expect(
+        await untimedKeysOf(async () => await client.read(TimeRange.MAX, [time, data])),
+      ).toBeUndefined();
     });
   });
 });

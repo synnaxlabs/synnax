@@ -108,15 +108,15 @@ func (s *Sorted[S, K, V]) Wait(ctx context.Context) error {
 	return s.population.wait(ctx)
 }
 
-// Set maps key to value in committed state, replacing any prior value of key.
-func (s *Sorted[S, K, V]) Set(key K, value V) {
+// setCommitted maps key to value in committed state, replacing any prior value of key.
+func (s *Sorted[S, K, V]) setCommitted(key K, value V) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.put(key, value)
 }
 
-// Delete removes key from committed state.
-func (s *Sorted[S, K, V]) Delete(key K) {
+// deleteCommitted removes key from committed state.
+func (s *Sorted[S, K, V]) deleteCommitted(key K) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.remove(key)
@@ -126,25 +126,25 @@ func (s *Sorted[S, K, V]) Delete(key K) {
 // state when scope commits.
 func (s *Sorted[S, K, V]) Stage(scope S, key K, value V) {
 	if isNone(scope) {
-		s.Set(key, value)
+		s.setCommitted(key, value)
 		return
 	}
-	s.overlay.load(scope).set(key, []V{value})
+	s.overlay.load(scope).setOne(key, value)
 }
 
 // StageDelete removes key in the changes of scope. The removal applies to committed
 // state when scope commits.
 func (s *Sorted[S, K, V]) StageDelete(scope S, key K) {
 	if isNone(scope) {
-		s.Delete(key)
+		s.deleteCommitted(key)
 		return
 	}
 	s.overlay.load(scope).delete(key)
 }
 
-// Get returns the keys mapped to any of values, with the changes of scope applied. It
-// blocks until the bulk load finishes. The caller owns the returned slice, which is
-// never nil.
+// Get returns the keys mapped to any of values, with the changes of scope applied, in
+// the order of values. It blocks until the bulk load finishes. The caller owns the
+// returned slice, which is never nil.
 func (s *Sorted[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if len(values) == 0 {
 		return []K{}, nil
@@ -155,13 +155,12 @@ func (s *Sorted[S, K, V]) Get(scope S, values ...V) ([]K, error) {
 	if err := s.population.err; err != nil {
 		return nil, err
 	}
-	committed := set.New[K]()
-	for _, v := range values {
+	return orderedKeys(&s.overlay, scope, values, func(keys []K, v V) []K {
 		for i, hi := s.lowerBound(v), s.upperBound(v); i < hi; i++ {
-			committed.Add(s.entries[i].Key)
+			keys = append(keys, s.entries[i].Key)
 		}
-	}
-	return mergeValues(&s.overlay, scope, committed, values), nil
+		return keys
+	}), nil
 }
 
 // Committing returns the keys that a transaction in its commit maps to any of values.
@@ -201,13 +200,11 @@ func (s *Sorted[S, K, V]) Range(scope S, lower, upper *Bound[V]) ([]K, error) {
 func (s *Sorted[S, K, V]) CommittingRange(lower, upper *Bound[V]) []K {
 	s.overlay.mu.RLock()
 	defer s.overlay.mu.RUnlock()
-	var keys []K
-	for scope, d := range s.overlay.deltas {
-		if scope.Committing() {
-			keys = appendInRange(keys, d, lower, upper)
-		}
+	d, ok := s.overlay.committing()
+	if !ok {
+		return nil
 	}
-	return keys
+	return appendInRange(nil, d, lower, upper)
 }
 
 // Count returns the number of committed entries whose values lie between lower and

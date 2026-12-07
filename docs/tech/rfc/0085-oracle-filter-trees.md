@@ -61,7 +61,9 @@ Where filter Range {
 - **Typed line**: Calls a matcher written by hand in the target's service package. The
   generated Go calls `MatchOverlaps(telem.TimeRange)`, and a `T[]` line calls a variadic
   matcher: `MatchLabels(...label.Key)`. A missing or mistyped function fails the Core
-  build.
+  build. _(Amended by RFC 0119 §4.0: a typed line whose type is a filter operator type,
+  such as `internal filter.Bool`, generates like a bare line in every client, with the
+  same shorthand input, and only its Go matcher is written by hand.)_
 - **Target**: A struct or a union in the same schema (`Where filter View`). A schema
   declares at most one filter.
 
@@ -472,7 +474,7 @@ and its flat fields go away together, since a client must match the Core's versi
    from a lookup inside a matcher, which is a real fault. The retrieve drops missing
    keys instead (§2.3).
 9. **Requests in the service package, rejected**: Only the API uses them, and the API
-   owns envelopes (`core/CLAUDE.md`).
+   owns envelopes (`core/AGENTS.md`).
 10. **A lenient key matcher, rejected**: A flag on one matcher spreads through `and` and
     `or`, so a strict sibling drops its missing keys too. One retrieve option states the
     rule once.

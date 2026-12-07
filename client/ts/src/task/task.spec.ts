@@ -7,15 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import {
+  errors,
+  id,
+  sleep,
+  type timer,
+  TimeSpan,
+  TimeStamp,
+  uuid,
+} from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 
 import { channel } from "@/channel";
 import { framer } from "@/framer";
+import type { icd } from "@/icd";
 import {
   DisconnectedError,
   MultipleFoundError,
+  NotCachedError,
   NotFoundError,
   type Synnax,
   ValidationError,
@@ -33,6 +43,7 @@ import {
   expectLive,
   holdResponses,
   recordResponses,
+  requestsTo,
   spyOnSend,
   waitForStreamLive,
 } from "@/testutil";
@@ -48,13 +59,51 @@ const statusKeyOf = (owner: resource.ID): status.Key => {
 
 // A routing key is the key of a secret, which must exist when a config names it.
 const createRoutingKey = async (): Promise<secret.Key> =>
-  (await client.secrets.set({ name: "Routing key", source: "stored", value: "rk" }))
+  (await client.secrets.create({ name: "Routing key", source: "stored", value: "rk" }))
     .key;
 const ROUTING_KEY = await createRoutingKey();
 const OTHER_ROUTING_KEY = await createRoutingKey();
 
 // Mirrors the deadline the task client gives an unanswered command.
 const COMMAND_DEADLINE = TimeSpan.seconds(10);
+
+interface ManualTimer extends timer.Timer {
+  span: TimeSpan;
+  /** Expires the timer, unless it was cancelled. */
+  expire: () => void;
+}
+
+/** Starts timers that expire only when a spec expires them. */
+const createManualTimer = () => {
+  const timers: ManualTimer[] = [];
+  const pending: Array<() => void> = [];
+  const start: timer.Start = (span) => {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    let cancelled = false;
+    timers.push({
+      span: new TimeSpan(span),
+      expired: promise,
+      cancel: () => {
+        cancelled = true;
+      },
+      expire: () => {
+        if (!cancelled) resolve();
+      },
+    });
+    pending.splice(0).forEach((notify) => notify());
+    return timers[timers.length - 1];
+  };
+  /** Resolves with the timer started at the index, once it starts. */
+  const started = async (index: number): Promise<ManualTimer> => {
+    while (timers.length <= index) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      pending.push(resolve);
+      await promise;
+    }
+    return timers[index];
+  };
+  return { start, started };
+};
 
 describe("Task", async () => {
   const testRack = await client.racks.create({ name: "test" });
@@ -232,7 +281,7 @@ describe("Task", async () => {
         }),
       ];
       const local = createTestClient();
-      await local.connect();
+      await waitForStreamLive(local.connection);
       const send = spyOnSend(local);
       const res = await Promise.all(
         created.map(async ({ key }) => await local.tasks.retrieve(key)),
@@ -271,6 +320,37 @@ describe("Task", async () => {
         key: [created.key, uuid.create()],
       });
       expect(retrieved.map(({ key }) => key)).toEqual([created.key]);
+    });
+
+    it("should retrieve the tasks whose config uses an ICD", async () => {
+      const createICD = async () =>
+        await client.icds.create({
+          name: "Plant",
+          messages: [{ name: "Setpoint", payload: { format: "json", fields: [] } }],
+        });
+      const createUsing = async (ic: icd.ICD) =>
+        await testRack.createTask({
+          name: "Setpoints",
+          type: "kafka_write",
+          config: {
+            targets: [
+              {
+                key: "plant",
+                topic: "plant",
+                icd: ic.key,
+                message: { message: ic.messages[0].key },
+              },
+            ],
+          },
+        });
+      const used = await createICD();
+      const first = await createUsing(used);
+      const second = await createUsing(used);
+      await createUsing(await createICD());
+      const retrieved = await client.tasks.retrieve({ icds: [used.key] });
+      expect(retrieved.map(({ key }) => key).sort()).toEqual(
+        [first.key, second.key].sort(),
+      );
     });
 
     it("should retrieve a task by its key", async () => {
@@ -373,12 +453,8 @@ describe("Task", async () => {
           testRack.createTask({ name, config: {}, type: "pagerduty_alert" }),
         ),
       );
-      await expect
-        .poll(async () => {
-          const results = await client.tasks.retrieve({ searchTerm: prefix });
-          return results.map((t) => t.name).sort();
-        })
-        .toEqual(names);
+      const results = await client.tasks.retrieve({ searchTerm: prefix });
+      expect(results.map((t) => t.name).sort()).toEqual(names);
     });
 
     describe("status", () => {
@@ -569,19 +645,6 @@ describe("Task", async () => {
     });
   });
 
-  describe("copy", () => {
-    it("should correctly copy the task", async () => {
-      const m = await testRack.createTask({
-        name: "test",
-        config: { routingKey: ROUTING_KEY },
-        type: "pagerduty_alert",
-      });
-      const copy = await client.tasks.copy(m.key, "New Name");
-      expect(copy.name).toBe("New Name");
-      expect(copy.config).toMatchObject({ routingKey: ROUTING_KEY });
-    });
-  });
-
   describe("dispatch", () => {
     const routingKey = (value: string) =>
       task.set({ path: ["config", "routingKey"], value });
@@ -633,7 +696,7 @@ describe("Task", async () => {
       ]);
     });
 
-    it("should return false without a send when the task is not cached", async () => {
+    it("should throw without a send when the task is not cached", async () => {
       const t = await testRack.createTask({
         name: `dispatch-uncached-${id.create()}`,
         config: { routingKey: ROUTING_KEY },
@@ -641,10 +704,10 @@ describe("Task", async () => {
       });
       const fresh = createTestClient();
       const send = spyOnSend(fresh);
-      expect(await fresh.tasks.dispatch(t.key, routingKey(OTHER_ROUTING_KEY))).toBe(
-        false,
-      );
-      expect(send).not.toHaveBeenCalled();
+      await expect(
+        fresh.tasks.dispatch(t.key, routingKey(OTHER_ROUTING_KEY)),
+      ).rejects.toThrow(NotCachedError);
+      expect(requestsTo(send, "/task/dispatch")).toEqual([]);
     });
 
     it("should adopt the config the Core stores when it fills a default", async () => {
@@ -909,6 +972,32 @@ describe("Task", async () => {
         .toMatchObject({ key, task: t.key, configHash: "seen", pinned: true });
       streamer.close();
     });
+    it("should release the command channel when the write fails", async () => {
+      const t = await testRack.createTask({
+        name: "test",
+        config: { routingKey: ROUTING_KEY },
+        type: "pagerduty_alert",
+      });
+      const cmd = await client.channels.retrieve(task.COMMAND_CHANNEL_NAME);
+      const subject = { key: id.create(), name: "holder" };
+      // Cyclic args fail to encode after the writer opens.
+      const args: Record<string, unknown> = {};
+      args.self = args;
+      await expect(t.executeCommand({ type: "start", args })).rejects.toThrow(
+        RangeError,
+      );
+      const w = await client.openWriter({
+        channels: [cmd.key],
+        controlSubject: subject,
+      });
+      try {
+        await expect
+          .poll(async () => (await client.control.retrieve(cmd.key)).subject)
+          .toMatchObject(subject);
+      } finally {
+        await w.close();
+      }
+    });
     it("should timeout on a synchronously executed command", async () => {
       const t = await testRack.createTask({
         name: "test",
@@ -1121,6 +1210,53 @@ describe("Task", async () => {
     });
   });
 
+  const stopHeartbeat = new Map<rack.Key, () => Promise<void>>();
+
+  // The change stream can deliver a status written before the wait began, so each
+  // rack starts with the status of a running Driver. The Core takes a rack with no
+  // status for 5 s as down, so the rack reports each second until its spec ends or
+  // takes it down.
+  const createRunningRack = async (c: Synnax): Promise<rack.Rack> => {
+    const running = {
+      variant: "success",
+      message: "Driver running",
+      details: { running: true },
+    } as const;
+    const r = await c.racks.create({
+      name: `running-${id.create()}`,
+      status: running,
+    });
+    const stopped = Promise.withResolvers<void>();
+    let beating = true;
+    let failure: Error | null = null;
+    const heartbeat = (async () => {
+      while (true) {
+        await Promise.race([sleep.sleep(TimeSpan.seconds(1)), stopped.promise]);
+        if (!beating) return;
+        // A failed beat fails the spec when it ends, and the rack keeps beating.
+        await writer.statuses
+          .set({
+            ...running,
+            owner: rack.resourceID(r.key),
+            name: "Rack Status",
+            time: TimeStamp.now(),
+          })
+          .catch((e: unknown) => {
+            failure ??= errors.fromUnknown(e);
+          });
+      }
+    })();
+    const stop = async () => {
+      beating = false;
+      stopped.resolve();
+      await heartbeat;
+      if (failure != null) throw failure;
+    };
+    stopHeartbeat.set(r.key, stop);
+    onTestFinished(stop);
+    return r;
+  };
+
   // A rack with no Driver goes down within seconds of its creation, and the client
   // reads that state, so tests that need one state or the other must say which.
   const setRackStatus = async (
@@ -1141,21 +1277,28 @@ describe("Task", async () => {
 
   // A task's creation placeholder echoes back over the status stream at its own pace.
   // Statuses stream in write order, so once a later write by another client lands here,
-  // the echo cannot overwrite a status the spec sets after this returns.
+  // the echo cannot overwrite a status the spec sets after this returns. A heartbeat
+  // can replace the write in the cache before a read, so this waits for its set.
   const setRackAliveAfterEcho = async (key: rack.Key) => {
     await waitForStreamLive(client.connection);
     const message = `alive-${id.create()}`;
-    await writer.statuses.set({
-      owner: rack.resourceID(key),
-      name: "Rack Status",
-      variant: "success",
-      message,
-      time: TimeStamp.now(),
-      details: { running: true },
+    const { promise: landed, resolve: land } = Promise.withResolvers<void>();
+    const off = client.statuses.onSet((s) => {
+      if (s.message === message) land();
     });
-    await expect
-      .poll(() => client.statuses.ownedBy(rack.resourceID(key))?.message)
-      .toBe(message);
+    try {
+      await writer.statuses.set({
+        owner: rack.resourceID(key),
+        name: "Rack Status",
+        variant: "success",
+        message,
+        time: TimeStamp.now(),
+        details: { running: true },
+      });
+      await landed;
+    } finally {
+      off();
+    }
   };
 
   // A Driver writes its statuses to the Core. A status set only in the local store
@@ -1182,7 +1325,8 @@ describe("Task", async () => {
       }
     };
 
-    const setDriverNotRunning = async (key: rack.Key) =>
+    const setDriverNotRunning = async (key: rack.Key) => {
+      await stopHeartbeat.get(key)?.();
       await writer.statuses.set({
         owner: rack.resourceID(key),
         name: "Rack Status",
@@ -1192,9 +1336,10 @@ describe("Task", async () => {
         time: TimeStamp.now(),
         details: { running: false },
       });
+    };
 
     it("should end the wait when the Driver of the task goes down", async () => {
-      const dying = await client.racks.create({ name: `dying-${id.create()}` });
+      const dying = await createRunningRack(client);
       const t = await dying.createTask({
         name: `dying-${id.create()}`,
         config: {},
@@ -1214,7 +1359,7 @@ describe("Task", async () => {
     });
 
     it("should end the wait of a command sent through the client", async () => {
-      const dying = await client.racks.create({ name: `dying-${id.create()}` });
+      const dying = await createRunningRack(client);
       const t = await dying.createTask({
         name: `dying-${id.create()}`,
         config: {},
@@ -1234,7 +1379,7 @@ describe("Task", async () => {
     });
 
     it("should end the wait of a batch that holds a deleted task", async () => {
-      const dying = await client.racks.create({ name: `dying-${id.create()}` });
+      const dying = await createRunningRack(client);
       const live = await dying.createTask({
         name: `live-${id.create()}`,
         config: {},
@@ -1265,7 +1410,7 @@ describe("Task", async () => {
     it.each(["success", "warning"] as const)(
       "should keep waiting through a %s status from a running Driver",
       async (variant) => {
-        const alive = await client.racks.create({ name: `alive-${id.create()}` });
+        const alive = await createRunningRack(client);
         const t = await alive.createTask({
           name: `alive-${id.create()}`,
           config: {},
@@ -1323,14 +1468,15 @@ describe("Task", async () => {
           running: variant === "success",
           cmd: cmd.key,
           configHash: "",
-          rack: testRack.key,
+          rack: t.rack,
           data: {},
         },
       });
     };
 
     it("should wait past the timeout for the final status after a loading reply", async () => {
-      const t = await testRack.createTask({
+      const r = await createRunningRack(client);
+      const t = await r.createTask({
         name: `slow-start-${id.create()}`,
         config: {},
         type: "pagerduty_alert",
@@ -1347,95 +1493,57 @@ describe("Task", async () => {
     });
 
     it("should give up two minutes after a loading reply with no final status", async () => {
-      const t = await testRack.createTask({
+      const r = await createRunningRack(client);
+      const t = await r.createTask({
         name: `lost-start-${id.create()}`,
         config: {},
         type: "pagerduty_alert",
       });
       const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
       onTestFinished(() => streamer.close());
+      const timers = createManualTimer();
       const wait = t.executeCommandSync({
         type: "start",
         timeout: TimeSpan.minutes(1),
+        timer: timers.start,
       });
-      let settled = false;
-      const markSettled = (): void => {
-        settled = true;
-      };
-      wait.then(markSettled, markSettled);
       const cmd = await readCommand(streamer, t.key);
-      vi.useFakeTimers({
-        toFake: ["setTimeout", "clearTimeout"],
-        shouldClearNativeTimers: true,
-      });
-      onTestFinished(() => {
-        vi.useRealTimers();
-      });
+      // The write timer starts only when the write ends before the first reply.
+      await timers.started(0);
       await setReply(t, cmd, "loading", "Starting task");
-      await expect
-        .poll(() => client.statuses.ownedBy(task.resourceID(t.key))?.message)
-        .toBe("Starting task");
-      // The wait gets the reply at about the time the store does. Steps shorter than
-      // the 1 minute acknowledgment limit cover the gap.
-      await vi.waitFor(async () => {
-        await vi.advanceTimersByTimeAsync(TimeSpan.seconds(30).milliseconds);
-        expect(settled).toBe(true);
-      });
+      const final = await timers.started(1);
+      expect(final.span).toEqual(TimeSpan.minutes(2));
+      final.expire();
       await expect(wait).rejects.toThrow(
-        new Error(`Command to ${t.name} timed out after 2min`),
+        new Error(`Command to ${t.name} timed out after ${final.span.toString()}`),
       );
     });
 
     it("should restart the wait for the final status on each loading reply", async () => {
-      const t = await testRack.createTask({
+      const r = await createRunningRack(client);
+      const t = await r.createTask({
         name: `long-start-${id.create()}`,
         config: {},
         type: "pagerduty_alert",
       });
       const streamer = await client.openStreamer(task.COMMAND_CHANNEL_NAME);
       onTestFinished(() => streamer.close());
+      const timers = createManualTimer();
       const wait = t.executeCommandSync({
         type: "start",
         timeout: TimeSpan.minutes(1),
+        timer: timers.start,
       });
       const cmd = await readCommand(streamer, t.key);
-      const realSetTimeout = globalThis.setTimeout;
-      // Lets the wait read a reply that the store already holds.
-      const settle = async (): Promise<void> =>
-        await new Promise((resolve) => realSetTimeout(resolve, 200));
-      vi.useFakeTimers({
-        toFake: ["setTimeout", "clearTimeout"],
-        shouldClearNativeTimers: true,
-      });
-      onTestFinished(() => {
-        vi.useRealTimers();
-      });
-      const loading = async (message: string): Promise<void> => {
-        await setReply(t, cmd, "loading", message);
-        await expect
-          .poll(() => client.statuses.ownedBy(task.resourceID(t.key))?.message)
-          .toBe(message);
-        await settle();
-      };
-      await loading("Starting task");
-      await vi.advanceTimersByTimeAsync(TimeSpan.seconds(90).milliseconds);
-      await loading("Still starting task");
-      await vi.advanceTimersByTimeAsync(TimeSpan.seconds(90).milliseconds);
+      await timers.started(0);
+      await setReply(t, cmd, "loading", "Starting task");
+      const first = await timers.started(1);
+      await setReply(t, cmd, "loading", "Still starting task");
+      await timers.started(2);
+      first.expire();
       await setReply(t, cmd, "success", "Started task");
       expect(await wait).toMatchObject({ variant: "success", message: "Started task" });
     });
-
-    // The change stream can deliver a status written before the wait began, so each
-    // rack starts with the status of a running Driver.
-    const createRunningRack = async (c: Synnax): Promise<rack.Rack> =>
-      await c.racks.create({
-        name: `running-${id.create()}`,
-        status: {
-          variant: "success",
-          message: "Driver running",
-          details: { running: true },
-        },
-      });
 
     describe.each([
       { replies: "the change stream", cache: true, streamers: 0 },
@@ -1948,7 +2056,7 @@ describe("Task", async () => {
     });
 
     it("gives up on a command no Driver answers", async () => {
-      const alive = await client.racks.create({ name: `alive-${id.create()}` });
+      const alive = await createRunningRack(client);
       const t = await alive.createTask({
         name: `deadline-${id.create()}`,
         config: {},
@@ -2017,7 +2125,7 @@ describe("Task", async () => {
     });
 
     it("hands the loading status of a command to write handlers", async () => {
-      const alive = await client.racks.create({ name: `alive-${id.create()}` });
+      const alive = await createRunningRack(client);
       const t = await alive.createTask({
         name: `loading-${id.create()}`,
         config: {},
@@ -2040,7 +2148,7 @@ describe("Task", async () => {
     });
 
     it("hands the no-response warning to write handlers as the reply", async () => {
-      const alive = await client.racks.create({ name: `alive-${id.create()}` });
+      const alive = await createRunningRack(client);
       const t = await alive.createTask({
         name: `deadline-${id.create()}`,
         config: {},
@@ -2078,7 +2186,7 @@ describe("Task", async () => {
     });
 
     it("keeps a reply stamped by a Driver clock behind this client's", async () => {
-      const alive = await client.racks.create({ name: `alive-${id.create()}` });
+      const alive = await createRunningRack(client);
       const t = await alive.createTask({
         name: `skew-${id.create()}`,
         config: {},
@@ -2134,7 +2242,7 @@ describe("Task", async () => {
     });
 
     it("keeps a status that follows the reply before the deadline", async () => {
-      const alive = await client.racks.create({ name: `alive-${id.create()}` });
+      const alive = await createRunningRack(client);
       const t = await alive.createTask({
         name: `follow-up-${id.create()}`,
         config: {},

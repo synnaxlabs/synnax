@@ -11,6 +11,7 @@ package mqtt_test
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -105,7 +107,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
 					Should(BeEquivalentTo(1))
 				Expect(stored(ctx, data[0])).
-					To(telem.MatchSeriesData(telem.NewSeriesV(23.5)))
+					To(MatchSeriesData(telem.NewSeriesV(23.5)))
 				Expect(stored(ctx, idx).ValueAt[telem.TimeStamp](0)).
 					To(Equal(1700000000000 * telem.MillisecondTS))
 				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
@@ -125,7 +127,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 			Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
 				Should(BeEquivalentTo(3))
 			Expect(stored(ctx, data[0])).
-				To(telem.MatchSeriesData(telem.NewSeriesV(1.0, 2.0, 3.0)))
+				To(MatchSeriesData(telem.NewSeriesV(1.0, 2.0, 3.0)))
 		})
 
 		It("Should give each tag of one message its own index", func(ctx SpecContext) {
@@ -149,9 +151,9 @@ var _ = Describe("Sparkplug B read entries", func() {
 			// Each index commits on its own, so the two channels can fill in any order.
 			Eventually(func(g Gomega) {
 				g.Expect(stored(ctx, first[0])).
-					To(telem.MatchSeriesData(telem.NewSeriesV(1.0)))
+					To(MatchSeriesData(telem.NewSeriesV(1.0)))
 				g.Expect(stored(ctx, second[0])).
-					To(telem.MatchSeriesData(telem.NewSeriesV[int32](-4)))
+					To(MatchSeriesData(telem.NewSeriesV[int32](-4)))
 			}).Should(Succeed())
 		})
 
@@ -167,7 +169,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 			Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
 				Should(BeEquivalentTo(2))
 			Expect(stored(ctx, data[0])).
-				To(telem.MatchSeriesData(telem.NewSeriesV[uint8](0, 1)))
+				To(MatchSeriesData(telem.NewSeriesV[uint8](0, 1)))
 		})
 
 		It("Should write a string tag to a virtual channel", func(ctx SpecContext) {
@@ -225,7 +227,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 		expectStored := func(ctx context.Context, ch channel.Channel, values ...float64) {
 			GinkgoHelper()
 			Eventually(func() telem.Series { return stored(ctx, ch) }, timeout).
-				Should(telem.MatchSeriesData(telem.NewSeriesV(values...)))
+				Should(MatchSeriesData(telem.NewSeriesV(values...)))
 		}
 		expectWarning := func(ctx context.Context, t task.Task, description any) {
 			GinkgoHelper()
@@ -296,7 +298,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				stamp := func(seconds telem.TimeStamp) telem.TimeStamp {
 					return baseMillis*telem.MillisecondTS + seconds*telem.SecondTS
 				}
-				Expect(stored(ctx, idx)).To(telem.MatchSeriesData(telem.NewSeriesV(
+				Expect(stored(ctx, idx)).To(MatchSeriesData(telem.NewSeriesV(
 					stamp(1), stamp(2), stamp(3), stamp(4),
 				)))
 				Expect(taskStatus(ctx, t).Variant).To(Equal(status.VariantSuccess))
@@ -334,7 +336,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 					"its timestamp is not inside an outage",
 			))
 			Expect(stored(ctx, data)).
-				To(telem.MatchSeriesData(telem.NewSeriesV(1.0, 3.0)))
+				To(MatchSeriesData(telem.NewSeriesV(1.0, 3.0)))
 		})
 
 		It("Should not take a rebirth as an outage", func(ctx SpecContext) {
@@ -345,7 +347,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				"rejected a historical value of tag plant/line1/temperature: "+
 					"its timestamp is not inside an outage",
 			))
-			Expect(stored(ctx, data)).To(telem.MatchSeriesData(telem.NewSeriesV(1.0)))
+			Expect(stored(ctx, data)).To(MatchSeriesData(telem.NewSeriesV(1.0)))
 		})
 
 		It("Should write a burst in time order and write each timestamp once",
@@ -479,9 +481,10 @@ var _ = Describe("Sparkplug B read entries", func() {
 			keys := channel.Keys{idx.Key(), data[0].Key()}
 			at := baseMillis*telem.MillisecondTS + 2*telem.SecondTS
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  keys,
-				Start: at,
-				Mode:  framer.WriterModePersistOnly,
+				Keys:           keys,
+				Start:          at,
+				Mode:           framer.WriterModePersistOnly,
+				ControlSubject: testSubject,
 			}))
 			Expect(w.Write(frame.NewMulti(keys, []telem.Series{
 				telem.NewSeriesV(at), telem.NewSeriesV(9.0),
@@ -510,8 +513,9 @@ var _ = Describe("Sparkplug B read entries", func() {
 			node.birth()
 			expectStored(ctx, data[0], 1, 4)
 			w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-				Keys:  channel.Keys{idx.Key(), data[0].Key()},
-				Start: baseMillis*telem.MillisecondTS + 2*telem.SecondTS,
+				Keys:           channel.Keys{idx.Key(), data[0].Key()},
+				Start:          baseMillis*telem.MillisecondTS + 2*telem.SecondTS,
+				ControlSubject: testSubject,
 			}))
 			defer func() { Expect(w.Close()).To(Succeed()) }()
 			node.data("", past(3))
@@ -519,7 +523,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				"failed to write historical values of tag plant/line1/temperature",
 			))
 			Expect(stored(ctx, data[0])).
-				To(telem.MatchSeriesData(telem.NewSeriesV(1.0, 4.0)))
+				To(MatchSeriesData(telem.NewSeriesV(1.0, 4.0)))
 		})
 
 		It("Should write a value once a writer leaves its outage",
@@ -535,9 +539,10 @@ var _ = Describe("Sparkplug B read entries", func() {
 				node.birth()
 				expectStored(ctx, data[0], 1, 4)
 				w := MustSucceed(framerSvc.OpenWriter(ctx, framer.WriterConfig{
-					Keys:  channel.Keys{idx.Key(), data[0].Key()},
-					Start: baseMillis*telem.MillisecondTS + 2*telem.SecondTS,
-					Mode:  framer.WriterModePersistOnly,
+					Keys:           channel.Keys{idx.Key(), data[0].Key()},
+					Start:          baseMillis*telem.MillisecondTS + 2*telem.SecondTS,
+					Mode:           framer.WriterModePersistOnly,
+					ControlSubject: testSubject,
 				}))
 				node.data("", past(2))
 				Consistently(
@@ -604,7 +609,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
 					Should(BeEquivalentTo(2))
 				Expect(stored(ctx, data[0])).
-					To(telem.MatchSeriesData(telem.NewSeriesV(1.0, 2.0)))
+					To(MatchSeriesData(telem.NewSeriesV(1.0, 2.0)))
 			},
 		)
 
@@ -784,7 +789,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 				))
 				Eventually(func() int64 { return stored(ctx, data[0]).Len() }).
 					Should(BeEquivalentTo(1))
-				Expect(stored(ctx, data[0])).To(telem.MatchSeriesData(expected))
+				Expect(stored(ctx, data[0])).To(MatchSeriesData(expected))
 			},
 			Entry("NaN into float64", nan, telem.NewSeriesV(nan)),
 			Entry("+Inf into float64", math.Inf(1), telem.NewSeriesV(math.Inf(1))),
@@ -836,7 +841,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 					_, data := createIndexed(ctx, telem.Float64T)
 					return readConfig(
 						ctx, dev, tagEntry("plant", "", "", "temperature", data[0]),
-					), "edge_node: required"
+					), "the edge node ID is empty"
 				},
 			),
 			Entry("a group with a topic separator",
@@ -846,7 +851,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 						ctx,
 						dev,
 						tagEntry("plant/a", "line1", "", "temperature", data[0]),
-					), "group: plant/a must not hold /, +, or #"
+					), "group ID plant/a must not hold /, +, or #"
 				},
 			),
 			Entry("an entry with no tag",
@@ -857,7 +862,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 							dev,
 							tagEntry("plant", "line1", "", "", data[0]),
 						),
-						"tag: required"
+						"the tag name is empty"
 				},
 			),
 			Entry("a tag that appears two times",
@@ -875,12 +880,14 @@ var _ = Describe("Sparkplug B read entries", func() {
 			),
 			Entry("two tags that share an index",
 				func(ctx context.Context) (msgpack.EncodedJSON, string) {
-					_, data := createIndexed(ctx, telem.Float64T, telem.Float64T)
+					idx, data := createIndexed(ctx, telem.Float64T, telem.Float64T)
 					a := tagEntry("plant", "line1", "", "a", data[0])
 					b := tagEntry("plant", "line1", "", "b", data[1])
-					return readConfig(ctx, dev, a, b),
-						"tag plant/line1/a and tag plant/line1/b " +
-							"write to the same channel"
+					return readConfig(ctx, dev, a, b), fmt.Sprintf(
+						"entries.1.channel: channel %d is also written by "+
+							"entries.0.channel",
+						idx.Key(),
+					)
 				},
 			),
 			Entry("an index channel as the channel of a tag",
@@ -891,7 +898,7 @@ var _ = Describe("Sparkplug B read entries", func() {
 							dev,
 							tagEntry("plant", "line1", "", "time", idx),
 						),
-						"cannot take the values of a tag"
+						"entries.0.channel: channel " + idx.Name + " is an index channel"
 				},
 			),
 			Entry("a json channel as the channel of a tag",
@@ -902,8 +909,8 @@ var _ = Describe("Sparkplug B read entries", func() {
 							dev,
 							tagEntry("plant", "line1", "", "doc", ch),
 						),
-						"tag plant/line1/doc: channel " + ch.Name +
-							" cannot take the values of a tag"
+						"entries.0.channel: channel " + ch.Name +
+							" of data type json cannot take the values of a tag"
 				},
 			),
 			Entry("a channel that does not exist",
@@ -912,7 +919,8 @@ var _ = Describe("Sparkplug B read entries", func() {
 						"plant", "line1", "", "temperature", channel.Channel{},
 					)
 					entry["channel"] = 999999
-					return readConfig(ctx, dev, entry), "channel 999999 does not exist"
+					return readConfig(ctx, dev, entry),
+						"entries.0.channel: channel 999999 does not exist"
 				},
 			),
 		)

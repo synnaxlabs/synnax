@@ -12,6 +12,7 @@ finding on a pull request, with a reply of `@sedosaur dismiss` on the thread of 
 finding, or with a dispatch that names its title."""
 
 import re
+from pathlib import Path
 
 from review.post import (
     GH,
@@ -51,8 +52,18 @@ PASSED = (
     " Every finding of the review of the head is dismissed or withdrawn, so the head "
     "scores 5/5."
 )
+UNUSED = "Could not use the input of this dispatch."
+BOTH = "Give a comment or a finding, not both."
+NOT_ID = (
+    "`{comment}` is not the ID of a comment. Give the number after `discussion_r` in "
+    "the link of the reply."
+)
 _QUOTES = "\"'\u201c\u201d\u2018\u2019"
 _PATH = re.compile(r"(?:^|\s)path:(\S+)")
+
+
+class Refusal(Exception):
+    """The input of a dismissal is wrong. The message tells the requester why."""
 
 
 def dismiss(t: Target, gh: GH, *, comment: int | None, key: str) -> bool:
@@ -67,14 +78,18 @@ def dismiss(t: Target, gh: GH, *, comment: int | None, key: str) -> bool:
 
     :param comment: The database ID of the reply, or None.
     :param key: The external ID of the review's check run, `<pr>:<base ref>`.
-    :raises ValueError: If the comment is not a reply to a finding of the bot.
+    :raises Refusal: If the comment is not a reply to a finding of the bot.
     """
     found = threads(t, gh)
     replies = {c["databaseId"] for th in found for c in th.replies}
     if comment is not None and comment not in replies:
-        raise ValueError(
-            f"comment {comment} is not on a finding of pull request {t.pr}"
-        )
+        finding = next((th for th in found if th.comment == comment), None)
+        if finding is not None:
+            raise Refusal(
+                f"Comment {comment} is the finding {finding.title!r}, not a reply. "
+                "Give a reply on its thread, or its title as the finding."
+            )
+        raise Refusal(f"Comment {comment} is not on a finding of pull request {t.pr}.")
     can = authority(t, gh)
     _sweep_threads(t, gh, found, can)
     if rescore(t, gh, found, key, can):
@@ -93,21 +108,21 @@ def dismiss_by_title(
         findings share the title. Case, backticks, and quotes do not count.
     :param reason: Why the finding does not apply. The comment of the bot shows it.
     :param actor: The login that asked for the dismissal.
-    :raises ValueError: If the reason is empty, if no one open finding has the title, or
+    :raises Refusal: If the reason is empty, if no one open finding has the title, or
         if the actor is not a person with write access.
     """
     reason = reason.strip()
     if not reason:
-        raise ValueError(UNREASONED)
+        raise Refusal(UNREASONED)
     found = threads(t, gh)
     can = authority(t, gh)
     kind = "Bot" if actor.endswith("[bot]") else "User"
     if not can({"author": {"__typename": kind, "login": actor}}):
-        raise ValueError(REFUSED)
+        raise Refusal(REFUSED)
     still = {(th.path, th.title): th for th in found if not th.resolved}
     hit = _named(finding, outside_findings(t, gh) | still.keys())
     if hit is None or hit[1]:
-        raise ValueError(UNNAMED)
+        raise Refusal(UNNAMED)
     path, title = hit[0]
     record = {"actor": actor, "path": path, "title": title, "reason": reason}
     _comment(
@@ -119,6 +134,15 @@ def dismiss_by_title(
     )
     if (th := still.get((path, title))) is not None:
         resolve(gh, th)
+
+
+def refuse(t: Target, gh: GH, refusal: Refusal, *, summary: Path) -> None:
+    """Tells the requester why the bot refused a dismissal, on the pull request and in
+    the step summary at `summary`."""
+    text = f"{UNUSED} {refusal}"
+    _comment(t, gh, text)
+    with summary.open("a") as f:
+        f.write(f"{text}\n")
 
 
 def _sentence(text: str) -> str:

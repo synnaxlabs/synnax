@@ -77,7 +77,7 @@ exist.
 
 1. Put the certificate and its private key, both in PEM format, in one folder. The
    certificate must cover the `--listen` host.
-2. Start the Core with the folder and the two file names:
+2. Start the Core with the folder and the two filenames:
 
    ```bash
    synnax start --listen=synnax.example.com:9090 \
@@ -180,6 +180,13 @@ the first 8 hex digits of the CA's SHA-256 fingerprint, and a listener status is
 certificate expires, then "Certificate expires soon", and then "Certificate expired".
 The description gives the date. The certificates that `--auto-cert` makes are valid for
 one year.
+
+When a CA in the CA file, or a CA in the chain that a listener serves, has an ECDSA
+P-256 key, the status is "CA uses a P-256 key". From March 15, 2027, Chrome intends to
+stop trusting these CAs. Google has not said if this applies to a CA that your
+organization installs. Before then, get a certificate from a CA that does not use a
+P-256 key. When the certificate also expires soon or has expired, the status keeps that
+message, and the description tells about both problems.
 
 <Divider.Divider x />
 

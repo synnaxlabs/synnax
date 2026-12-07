@@ -11,7 +11,8 @@
 
 import {
   border,
-  color,
+  color as xcolor,
+  control,
   filter,
   notation,
   spatial,
@@ -23,6 +24,8 @@ import {
 import { z } from "zod";
 
 import { channel } from "@/channel";
+import { color } from "@/color";
+import { enumeration } from "@/enumeration";
 import { group } from "@/group";
 import { project } from "@/project";
 import { resource } from "@/resource";
@@ -97,7 +100,7 @@ export const controlStateConfigZ = z.object({
    * authority is the control authority requested when the symbol acquires its command
    * channel. Defaults to absolute authority when unset.
    */
-  authority: zod.uint8.optional(),
+  authority: control.authorityZ.optional(),
   /** hidden hides the control state widget. */
   hidden: z.boolean().default(false),
   /** chipHidden hides the authority chip. */
@@ -110,19 +113,6 @@ export const controlStateConfigZ = z.object({
   orientation: spatial.locationZ.default("bottom"),
 });
 export interface ControlStateConfig extends z.infer<typeof controlStateConfigZ> {}
-
-/** StateMapping maps a numeric channel value to a named, colored state. */
-export const stateMappingZ = z.object({
-  /** key is the unique identifier for the mapping entry. */
-  key: z.string(),
-  /** name is the display name for this state. */
-  name: z.string(),
-  /** value is the channel value this state corresponds to. */
-  value: z.number(),
-  /** color is the display color associated with this state. */
-  color: color.colorZ.optional(),
-});
-export interface StateMapping extends z.infer<typeof stateMappingZ> {}
 
 /** Page identifies a page an off-page reference links to. */
 export const pageZ = z.object({
@@ -142,8 +132,6 @@ export const stalenessConfigZ = z.object({
   stalenessTimeout: telem.numericTimeSpanZ
     .check(z.gte(1000000000), z.lte(9007199254740991))
     .default(5000000000),
-  /** stalenessColor is the color applied when the value is stale. */
-  stalenessColor: color.colorZ.optional(),
 });
 export interface StalenessConfig extends z.infer<typeof stalenessConfigZ> {}
 
@@ -174,9 +162,44 @@ export const scaledConfigZ = z.object({
 });
 export interface ScaledConfig extends z.infer<typeof scaledConfigZ> {}
 
+/** FormatConfig is how a node shows a number. */
+export const formatConfigZ = z.object({
+  /** units is the unit suffix shown after the value. Absent shows none. */
+  units: z.string().optional(),
+  /** precision is the number of decimal places shown, from 0 to 17. Absent shows 2. */
+  precision: zod.uint8.max(17).optional(),
+  /** notation is the notation of the value. Absent shows standard notation. */
+  notation: notation.notationZ.optional(),
+});
+export interface FormatConfig extends z.infer<typeof formatConfigZ> {}
+
+/** CommandBinding is the channel of a command that has no state. */
+export const commandBindingZ = z.object({
+  /** key is the key of the command of the symbol. */
+  key: z.string(),
+  /** channel is the channel that the command writes to. */
+  channel: channel.keyZ,
+});
+export interface CommandBinding extends z.infer<typeof commandBindingZ> {}
+
+/** EdgeLabelPosition is where one copy of an edge's label sits. */
+export const edgeLabelPositionZ = z.object({
+  /**
+   * along is where the copy sits along the edge, from 0 at the source to 1 at the
+   * target.
+   */
+  along: z.number().min(0).max(1),
+  /**
+   * below is true when the copy sits below the edge as its text reads, which is the
+   * right side of a vertical edge.
+   */
+  below: z.boolean().default(false),
+});
+export interface EdgeLabelPosition extends z.infer<typeof edgeLabelPositionZ> {}
+
 /** Order is a sort of schematics. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -186,19 +209,38 @@ export interface Order extends z.infer<typeof orderZ> {}
 export const keyZ = z.uuid();
 export type Key = z.infer<typeof keyZ>;
 
-/** SegmentedEdgeConfig is the configuration shared by every segmented edge variant. */
-export const segmentedEdgeConfigZ = z.object({
-  /** strokeColor is the stroke color of the edge. */
-  strokeColor: color.colorZ.optional(),
-  /**
-   * segments is the ordered list of orthogonal runs that trace the connector path from
-   * the source handle to the target handle.
-   */
-  segments: segmentZ.array().default(() => []),
-  /** strokeWidth is the stroke width of the edge in pixels. */
-  strokeWidth: zod.uint8.min(1).max(20).default(2),
+/** ChannelSource reads a channel. */
+export const channelSourceZ = z.object({
+  type: z.literal("channel"),
+  /** key is the channel that the state reads. */
+  key: channel.keyZ.optional(),
+  /** command is the channel that the commands of the state write to. */
+  command: channel.keyZ.optional(),
 });
-export interface SegmentedEdgeConfig extends z.infer<typeof segmentedEdgeConfigZ> {}
+export interface ChannelSource extends z.infer<typeof channelSourceZ> {}
+
+/** LocalSource holds a value in the node. */
+export const localSourceZ = z.object({
+  type: z.literal("local"),
+  /** value is the value that the state reads and its commands write. */
+  value: z.number(),
+});
+export interface LocalSource extends z.infer<typeof localSourceZ> {}
+
+export const SOURCE_TYPES = ["channel", "local"] as const;
+export const sourceTypeZ = z.enum(SOURCE_TYPES);
+export type SourceType = z.infer<typeof sourceTypeZ>;
+
+/** Source is where a state reads its value. */
+export const sourceZ = z.discriminatedUnion("type", [channelSourceZ, localSourceZ]);
+export type Source = ChannelSource | LocalSource;
+
+export const SOURCE_SCHEMAS: {
+  [K in SourceType]: z.ZodType<Extract<Source, { type: K }>>;
+} = {
+  channel: channelSourceZ,
+  local: localSourceZ,
+};
 
 /** LabeledConfig is the base configuration for any symbol that carries a label. */
 export const labeledConfigZ = z.object({
@@ -212,10 +254,10 @@ export interface LabeledConfig extends z.infer<typeof labeledConfigZ> {}
 export const scaleIndicatorConfigZ = numericTelemConfigZ
   .extend(stalenessConfigZ.shape)
   .extend({
-    bounds: spatial.boundsZ().prefault({ lower: 0, upper: 100 }),
-    levelColor: color.colorZ.optional(),
-    axisColor: color.colorZ.optional(),
-    textColor: color.colorZ.optional(),
+    bounds: spatial.endpointsZ.prefault({ lower: 0, upper: 100 }),
+    levelColor: zod.nullToUndefined(color.refZ),
+    axisColor: zod.nullToUndefined(color.refZ),
+    textColor: zod.nullToUndefined(color.refZ),
     units: z.string().default(""),
     levelHidden: z.boolean().default(false),
     caretHidden: z.boolean().default(false),
@@ -225,6 +267,20 @@ export const scaleIndicatorConfigZ = numericTelemConfigZ
     level: text.levelZ.default("small"),
   });
 export interface ScaleIndicatorConfig extends z.infer<typeof scaleIndicatorConfigZ> {}
+
+/** EdgeLabel is the text written along an edge. */
+export const edgeLabelZ = z.object({
+  /** text is the text of the label. Empty shows no label. */
+  text: z.string().default(""),
+  /** level is the typography level, and so the size, of the label text. */
+  level: text.levelZ.default("small"),
+  /**
+   * positions are the copies of the label that a person placed. Empty places one copy
+   * automatically.
+   */
+  positions: edgeLabelPositionZ.array().default(() => []),
+});
+export interface EdgeLabel extends z.infer<typeof edgeLabelZ> {}
 
 /** Where is a filter that selects schematics. */
 export type Where = {
@@ -271,115 +327,37 @@ export const cursorZ = z.object({
 });
 export interface Cursor extends z.infer<typeof cursorZ> {}
 
-export const pipeEdgeConfigZ = segmentedEdgeConfigZ.extend({
-  variant: z.literal("pipe"),
+export const stateBindingZ = formatConfigZ.extend({
+  key: z.string(),
+  source: zod.nullToUndefined(sourceZ),
+  enumeration: enumeration.keyZ.optional(),
+  match: zod.nullToUndefined(symbol.matcherZ),
+  bounds: spatial.closedBoundsZ().optional(),
+  default: z.number().optional(),
 });
-export interface PipeEdgeConfig extends z.infer<typeof pipeEdgeConfigZ> {}
+export interface StateBinding extends z.infer<typeof stateBindingZ> {}
 
-export const electricEdgeConfigZ = segmentedEdgeConfigZ.extend({
-  variant: z.literal("electric"),
+/** SegmentedEdgeConfig is the configuration shared by every segmented edge variant. */
+export const segmentedEdgeConfigZ = z.object({
+  /** strokeColor is the stroke color of the edge, a named color or a fixed color. */
+  strokeColor: zod.nullToUndefined(color.refZ),
+  /**
+   * segments is a path dragged before bends existed, as orthogonal runs from the source
+   * handle to the target handle. It draws only when bends is empty.
+   */
+  segments: segmentZ.array().default(() => []),
+  /** strokeWidth is the stroke width of the edge in pixels. */
+  strokeWidth: zod.uint8.min(1).max(20).default(2),
+  /**
+   * bends are the corners of a path a person drew, in order, in schematic space. The
+   * legs from each handle to its nearest corner are routed. Empty means the edge
+   * follows segments, or the router draws the whole edge when segments is empty too.
+   */
+  bends: spatial.xyZ.array().default(() => []),
+  /** label is the text written along the edge. */
+  label: edgeLabelZ.prefault({}),
 });
-export interface ElectricEdgeConfig extends z.infer<typeof electricEdgeConfigZ> {}
-
-export const secondaryEdgeConfigZ = segmentedEdgeConfigZ.extend({
-  variant: z.literal("secondary"),
-});
-export interface SecondaryEdgeConfig extends z.infer<typeof secondaryEdgeConfigZ> {}
-
-export const jacketedEdgeConfigZ = segmentedEdgeConfigZ.extend({
-  variant: z.literal("jacketed"),
-});
-export interface JacketedEdgeConfig extends z.infer<typeof jacketedEdgeConfigZ> {}
-
-export const hydraulicEdgeConfigZ = segmentedEdgeConfigZ.extend({
-  variant: z.literal("hydraulic"),
-});
-export interface HydraulicEdgeConfig extends z.infer<typeof hydraulicEdgeConfigZ> {}
-
-export const pneumaticEdgeConfigZ = segmentedEdgeConfigZ.extend({
-  variant: z.literal("pneumatic"),
-});
-export interface PneumaticEdgeConfig extends z.infer<typeof pneumaticEdgeConfigZ> {}
-
-export const dataEdgeConfigZ = segmentedEdgeConfigZ.extend({
-  variant: z.literal("data"),
-});
-export interface DataEdgeConfig extends z.infer<typeof dataEdgeConfigZ> {}
-
-export const EDGE_CONFIG_TYPES = [
-  "pipe",
-  "electric",
-  "secondary",
-  "jacketed",
-  "hydraulic",
-  "pneumatic",
-  "data",
-] as const;
-export const edgeConfigTypeZ = z.enum(EDGE_CONFIG_TYPES);
-export type EdgeConfigType = z.infer<typeof edgeConfigTypeZ>;
-
-/**
- * EdgeConfig is the configuration of one edge. The variant selects the visual style of
- * the connection.
- */
-export const edgeConfigZ = z.discriminatedUnion("variant", [
-  pipeEdgeConfigZ,
-  electricEdgeConfigZ,
-  secondaryEdgeConfigZ,
-  jacketedEdgeConfigZ,
-  hydraulicEdgeConfigZ,
-  pneumaticEdgeConfigZ,
-  dataEdgeConfigZ,
-]);
-export type EdgeConfig =
-  | PipeEdgeConfig
-  | ElectricEdgeConfig
-  | SecondaryEdgeConfig
-  | JacketedEdgeConfig
-  | HydraulicEdgeConfig
-  | PneumaticEdgeConfig
-  | DataEdgeConfig;
-
-export const EDGE_CONFIG_SCHEMAS: {
-  [K in EdgeConfigType]: z.ZodType<Extract<EdgeConfig, { variant: K }>>;
-} = {
-  pipe: pipeEdgeConfigZ,
-  electric: electricEdgeConfigZ,
-  secondary: secondaryEdgeConfigZ,
-  jacketed: jacketedEdgeConfigZ,
-  hydraulic: hydraulicEdgeConfigZ,
-  pneumatic: pneumaticEdgeConfigZ,
-  data: dataEdgeConfigZ,
-};
-
-export const toggleConfigZ = labeledConfigZ
-  .extend(scaledConfigZ.shape)
-  .extend(stalenessConfigZ.shape)
-  .extend({
-    stateChannel: channel.keyZ.default(0),
-    commandChannel: channel.keyZ.default(0),
-    control: controlStateConfigZ.prefault({}),
-    onClickDelay: telem.numericTimeSpanZ
-      .check(z.gte(0), z.lte(2147483647000000))
-      .default(0),
-  });
-export interface ToggleConfig extends z.infer<typeof toggleConfigZ> {}
-
-export const staticSymbolConfigZ = labeledConfigZ.extend(scaledConfigZ.shape).extend({
-  strokeColor: color.colorZ.optional(),
-});
-export interface StaticSymbolConfig extends z.infer<typeof staticSymbolConfigZ> {}
-
-export const dummyToggleSymbolConfigZ = labeledConfigZ
-  .extend(scaledConfigZ.shape)
-  .extend({
-    enabled: z.boolean().default(false),
-    clickable: z.boolean().default(false),
-    strokeColor: color.colorZ.optional(),
-  });
-export interface DummyToggleSymbolConfig extends z.infer<
-  typeof dummyToggleSymbolConfigZ
-> {}
+export interface SegmentedEdgeConfig extends z.infer<typeof segmentedEdgeConfigZ> {}
 
 /** RetrieveRequest is a request to retrieve schematics. */
 export const retrieveRequestZ = z.strictObject({
@@ -387,7 +365,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the schematics that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the schematics. An absent order sorts them by key. */
+  /** order sorts the schematics. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the schematics strictly past this position in their order. */
   after: cursorZ.optional(),
@@ -396,188 +374,13 @@ export const retrieveRequestZ = z.strictObject({
 });
 export type RetrieveRequest = z.infer<typeof retrieveRequestZ>;
 
-/** Edge is a connection between two nodes in the schematic. */
-export const edgeZ = z.object({
-  /** key is the unique edge identifier within the schematic. */
-  key: z.string(),
-  /** source is the source endpoint of the edge. */
-  source: handleZ,
-  /** target is the target endpoint of the edge. */
-  target: handleZ,
-  /** config is the style of the connection and the path it traces. */
-  config: edgeConfigZ,
-});
-export interface Edge extends z.infer<typeof edgeZ> {}
-
-export const toggleSymbolConfigZ = toggleConfigZ.extend({
-  strokeColor: color.colorZ.optional(),
-});
-export interface ToggleSymbolConfig extends z.infer<typeof toggleSymbolConfigZ> {}
-
-export const capNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("cap"),
-});
-export interface CapNodeConfig extends z.infer<typeof capNodeConfigZ> {}
-
-export const filterNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("filter"),
-});
-export interface FilterNodeConfig extends z.infer<typeof filterNodeConfigZ> {}
-
-export const flowStraightenerNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("flow_straightener"),
-});
-export interface FlowStraightenerNodeConfig extends z.infer<
-  typeof flowStraightenerNodeConfigZ
-> {}
-
-export const heaterElementNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("heater_element"),
-});
-export interface HeaterElementNodeConfig extends z.infer<
-  typeof heaterElementNodeConfigZ
-> {}
-
-export const isoCapNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("iso_cap"),
-});
-export interface IsoCapNodeConfig extends z.infer<typeof isoCapNodeConfigZ> {}
-
-export const isoFilterNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("iso_filter"),
-});
-export interface IsoFilterNodeConfig extends z.infer<typeof isoFilterNodeConfigZ> {}
-
-export const nozzleNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("nozzle"),
-});
-export interface NozzleNodeConfig extends z.infer<typeof nozzleNodeConfigZ> {}
-
-export const orificeNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("orifice"),
-});
-export interface OrificeNodeConfig extends z.infer<typeof orificeNodeConfigZ> {}
-
-export const orificePlateNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("orifice_plate"),
-});
-export interface OrificePlateNodeConfig extends z.infer<
-  typeof orificePlateNodeConfigZ
-> {}
-
-export const strainerNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("strainer"),
-});
-export interface StrainerNodeConfig extends z.infer<typeof strainerNodeConfigZ> {}
-
-export const strainerConeNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("strainer_cone"),
-});
-export interface StrainerConeNodeConfig extends z.infer<
-  typeof strainerConeNodeConfigZ
-> {}
-
-export const thrusterNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("thruster"),
-});
-export interface ThrusterNodeConfig extends z.infer<typeof thrusterNodeConfigZ> {}
-
-export const ventNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("vent"),
-});
-export interface VentNodeConfig extends z.infer<typeof ventNodeConfigZ> {}
-
-export const flowmeterGeneralNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("flowmeter_general"),
-});
-export interface FlowmeterGeneralNodeConfig extends z.infer<
-  typeof flowmeterGeneralNodeConfigZ
-> {}
-
-export const flowmeterElectromagneticNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("flowmeter_electromagnetic"),
-});
-export interface FlowmeterElectromagneticNodeConfig extends z.infer<
-  typeof flowmeterElectromagneticNodeConfigZ
-> {}
-
-export const flowmeterVariableAreaNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("flowmeter_variable_area"),
-});
-export interface FlowmeterVariableAreaNodeConfig extends z.infer<
-  typeof flowmeterVariableAreaNodeConfigZ
-> {}
-
-export const flowmeterCoriolisNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("flowmeter_coriolis"),
-});
-export interface FlowmeterCoriolisNodeConfig extends z.infer<
-  typeof flowmeterCoriolisNodeConfigZ
-> {}
-
-export const flowmeterNozzleNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("flowmeter_nozzle"),
-});
-export interface FlowmeterNozzleNodeConfig extends z.infer<
-  typeof flowmeterNozzleNodeConfigZ
-> {}
-
-export const flowmeterVenturiNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("flowmeter_venturi"),
-});
-export interface FlowmeterVenturiNodeConfig extends z.infer<
-  typeof flowmeterVenturiNodeConfigZ
-> {}
-
-export const flowmeterRingPistonNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("flowmeter_ring_piston"),
-});
-export interface FlowmeterRingPistonNodeConfig extends z.infer<
-  typeof flowmeterRingPistonNodeConfigZ
-> {}
-
-export const flowmeterPositiveDisplacementNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("flowmeter_positive_displacement"),
-});
-export interface FlowmeterPositiveDisplacementNodeConfig extends z.infer<
-  typeof flowmeterPositiveDisplacementNodeConfigZ
-> {}
-
-export const flowmeterTurbineNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("flowmeter_turbine"),
-});
-export interface FlowmeterTurbineNodeConfig extends z.infer<
-  typeof flowmeterTurbineNodeConfigZ
-> {}
-
-export const flowmeterPulseNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("flowmeter_pulse"),
-});
-export interface FlowmeterPulseNodeConfig extends z.infer<
-  typeof flowmeterPulseNodeConfigZ
-> {}
-
-export const flowmeterFloatSensorNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("flowmeter_float_sensor"),
-});
-export interface FlowmeterFloatSensorNodeConfig extends z.infer<
-  typeof flowmeterFloatSensorNodeConfigZ
-> {}
-
-export const flowmeterOrificeNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("flowmeter_orifice"),
-});
-export interface FlowmeterOrificeNodeConfig extends z.infer<
-  typeof flowmeterOrificeNodeConfigZ
-> {}
-
 /** BoxNodeConfig is the configuration for box annotation symbols. */
 export const boxNodeConfigZ = labeledConfigZ.extend({
   variant: z.literal("box"),
-  /** strokeColor is the border color of the box. */
-  strokeColor: color.colorZ.optional(),
-  /** fillColor is the fill color of the box. */
-  fillColor: color.colorZ.optional(),
+  /** strokeColor is the border color of the box, a named color or a fixed color. */
+  strokeColor: zod.nullToUndefined(color.refZ),
+  /** fillColor is the fill color of the box, a named color or a fixed color. */
+  fillColor: zod.nullToUndefined(color.refZ),
   /** dimensions is the rendered size of the box in pixels. */
   dimensions: spatial.dimensionsZ.prefault({ width: 125, height: 200 }),
   /** borderRadius is the uniform corner radius of the box in pixels. Absent draws 3. */
@@ -603,8 +406,11 @@ export const buttonNodeConfigZ = labeledConfigZ.extend({
   commandChannel: channel.keyZ.default(0),
   /** mode is the actuation behavior of the button. */
   mode: buttonModeZ.default("fire"),
-  /** fillColor is the fill color of the button, which its border follows. */
-  fillColor: color.colorZ.optional(),
+  /**
+   * fillColor is the fill color of the button, which its border follows, a named color
+   * or a fixed color.
+   */
+  fillColor: zod.nullToUndefined(color.refZ),
   /** control is the control state display configuration. */
   control: controlStateConfigZ.prefault({}),
 });
@@ -615,10 +421,10 @@ export const circleNodeConfigZ = labeledConfigZ.extend({
   variant: z.literal("circle"),
   /** radius is the radius of the circle in pixels. */
   radius: zod.uint16.min(1).default(20),
-  /** strokeColor is the border color of the circle. */
-  strokeColor: color.colorZ.optional(),
-  /** fillColor is the fill color of the circle. */
-  fillColor: color.colorZ.optional(),
+  /** strokeColor is the border color of the circle, a named color or a fixed color. */
+  strokeColor: zod.nullToUndefined(color.refZ),
+  /** fillColor is the fill color of the circle, a named color or a fixed color. */
+  fillColor: zod.nullToUndefined(color.refZ),
   /** strokeWidth is the border stroke width in pixels. Absent draws 2. */
   strokeWidth: zod.uint8.max(20).optional(),
 });
@@ -632,10 +438,10 @@ export const gaugeNodeConfigZ = labeledConfigZ
     variant: z.literal("gauge"),
     /** position is the offset of the gauge contents within the symbol. */
     position: spatial.xyZ.prefault({ x: 0, y: 0 }),
-    /** strokeColor is the color of the gauge arc. */
-    strokeColor: color.colorZ.optional(),
+    /** strokeColor is the color of the gauge arc, a named color or a fixed color. */
+    strokeColor: zod.nullToUndefined(color.refZ),
     /** bounds is the numeric range displayed by the gauge. */
-    bounds: spatial.boundsZ().prefault({ lower: 0, upper: 100 }),
+    bounds: spatial.endpointsZ.prefault({ lower: 0, upper: 100 }),
     /** barWidth is the thickness of the gauge arc in pixels. */
     barWidth: zod.uint16.min(1).default(10),
     /** location is the anchor of the value within the gauge. */
@@ -667,8 +473,11 @@ export const inputNodeConfigZ = labeledConfigZ.extend(stalenessConfigZ.shape).ex
    * content.
    */
   dimensions: spatial.dimensionsZ.prefault({ width: 0, height: 0 }),
-  /** fillColor is the fill color of the Set button, which the input border follows. */
-  fillColor: color.colorZ.optional(),
+  /**
+   * fillColor is the fill color of the Set button, which the input border follows, a
+   * named color or a fixed color.
+   */
+  fillColor: zod.nullToUndefined(color.refZ),
   /** disabled indicates whether the input rejects interaction. */
   disabled: z.boolean().default(false),
   /** inlineSize is the width of the field in pixels, not counting the Set button. */
@@ -682,31 +491,11 @@ export const inputNodeConfigZ = labeledConfigZ.extend(stalenessConfigZ.shape).ex
 });
 export interface InputNodeConfig extends z.infer<typeof inputNodeConfigZ> {}
 
-/** LightNodeConfig is the configuration for indicator light symbols. */
-export const lightNodeConfigZ = labeledConfigZ
-  .extend(scaledConfigZ.shape)
-  .extend(stalenessConfigZ.shape)
-  .extend({
-    variant: z.literal("light"),
-    /**
-     * channel is the channel whose value drives the light's on state, or 0 when none
-     * does.
-     */
-    channel: channel.keyZ.default(0),
-    /** threshold is the value range within which the light is considered on. */
-    threshold: spatial.boundsZ().optional(),
-    /** strokeColor is the outline color of the light. */
-    strokeColor: color.colorZ.optional(),
-    /** onColor is the fill color of the light while it is on. */
-    onColor: color.colorZ.optional(),
-  });
-export interface LightNodeConfig extends z.infer<typeof lightNodeConfigZ> {}
-
 /** LineNodeConfig is the configuration for straight line symbols. */
 export const lineNodeConfigZ = z.object({
   variant: z.literal("line"),
-  /** strokeColor is the stroke color of the line. */
-  strokeColor: color.colorZ.optional(),
+  /** strokeColor is the stroke color of the line, a named color or a fixed color. */
+  strokeColor: zod.nullToUndefined(color.refZ),
   /** start is the first endpoint, offset from the node position. */
   start: spatial.xyZ.prefault({ x: 0, y: 0 }),
   /** end is the second endpoint, offset from the node position. */
@@ -722,10 +511,10 @@ export const offPageReferenceNodeConfigZ = labeledConfigZ.extend({
   /** orientation is the direction the reference arrow points. */
   orientation: spatial.outerLocationZ.default("right"),
   /**
-   * fillColor is the fill color of a linked reference. An unlinked reference draws its
-   * outline in this color.
+   * fillColor is the fill color of a linked reference, a named color or a fixed color.
+   * An unlinked reference draws its outline in this color.
    */
-  fillColor: color.colorZ.optional(),
+  fillColor: zod.nullToUndefined(color.refZ),
   /** page is the page this reference links to. An empty key links to no page. */
   page: pageZ.prefault({ type: "schematic", key: "" }),
   /**
@@ -749,10 +538,10 @@ export const polygonNodeConfigZ = labeledConfigZ.extend({
   rotation: z.number().default(0),
   /** borderRadius is the corner radius of the polygon in pixels. */
   borderRadius: zod.uint16.default(0),
-  /** strokeColor is the border color of the polygon. */
-  strokeColor: color.colorZ.optional(),
-  /** fillColor is the fill color of the polygon. */
-  fillColor: color.colorZ.optional(),
+  /** strokeColor is the border color of the polygon, a named color or a fixed color. */
+  strokeColor: zod.nullToUndefined(color.refZ),
+  /** fillColor is the fill color of the polygon, a named color or a fixed color. */
+  fillColor: zod.nullToUndefined(color.refZ),
   /** strokeWidth is the border stroke width in pixels. Absent draws 2. */
   strokeWidth: zod.uint8.max(20).optional(),
 });
@@ -773,12 +562,15 @@ export const selectNodeConfigZ = labeledConfigZ.extend(stalenessConfigZ.shape).e
    * does.
    */
   stateChannel: channel.keyZ.default(0),
-  /** fillColor is the fill color of the Set button, which the select border follows. */
-  fillColor: color.colorZ.optional(),
+  /**
+   * fillColor is the fill color of the Set button, which the select border follows, a
+   * named color or a fixed color.
+   */
+  fillColor: zod.nullToUndefined(color.refZ),
+  /** enumeration is the enumeration whose entries the select offers. */
+  enumeration: enumeration.keyZ.optional(),
   /** inlineSize is the width of the field in pixels, not counting the Set button. */
   inlineSize: zod.uint16.min(1).default(100),
-  /** options is the set of selectable states. */
-  options: stateMappingZ.array().default(() => []),
   /** disabled indicates whether the select rejects interaction. */
   disabled: z.boolean().default(false),
   /** onClickDelay is the debounce delay applied to clicks. */
@@ -833,9 +625,10 @@ export const setpointNodeConfigZ = labeledConfigZ
      */
     dimensions: spatial.dimensionsZ.prefault({ width: 0, height: 0 }),
     /**
-     * fillColor is the fill color of the Set button, which the setpoint border follows.
+     * fillColor is the fill color of the Set button, which the setpoint border follows, a
+     * named color or a fixed color.
      */
-    fillColor: color.colorZ.optional(),
+    fillColor: zod.nullToUndefined(color.refZ),
     /** units is the unit suffix displayed after the value. */
     units: z.string().default(""),
     /** disabled indicates whether the setpoint rejects interaction. */
@@ -861,12 +654,14 @@ export const stateIndicatorNodeConfigZ = labeledConfigZ
      * does.
      */
     channel: channel.keyZ.default(0),
-    /** strokeColor is the border color of the indicator. */
-    strokeColor: color.colorZ.optional(),
+    /**
+     * strokeColor is the border color of the indicator, a named color or a fixed color.
+     */
+    strokeColor: zod.nullToUndefined(color.refZ),
+    /** enumeration is the enumeration whose entries the indicator shows. */
+    enumeration: enumeration.keyZ.optional(),
     /** inlineSize is the inline size of the indicator in pixels. */
     inlineSize: zod.uint16.min(1).default(100),
-    /** options is the set of displayable states. */
-    options: stateMappingZ.array().default(() => []),
     /** size is the rendered size preset of the indicator. */
     size: componentSizeZ.default("medium"),
   });
@@ -879,10 +674,10 @@ export const stringDisplayNodeConfigZ = labeledConfigZ
   .extend(stalenessConfigZ.shape)
   .extend({
     variant: z.literal("string_display"),
-    /** strokeColor is the border color of the display. */
-    strokeColor: color.colorZ.optional(),
-    /** textColor is the color of the displayed text. */
-    textColor: color.colorZ.optional(),
+    /** strokeColor is the border color of the display, a named color or a fixed color. */
+    strokeColor: zod.nullToUndefined(color.refZ),
+    /** textColor is the color of the displayed text, a named color or a fixed color. */
+    textColor: zod.nullToUndefined(color.refZ),
     /** tooltip is the list of tooltip lines shown on hover. */
     tooltip: z
       .string()
@@ -902,16 +697,11 @@ export interface StringDisplayNodeConfig extends z.infer<
   typeof stringDisplayNodeConfigZ
 > {}
 
-export const switchNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("switch"),
-});
-export interface SwitchNodeConfig extends z.infer<typeof switchNodeConfigZ> {}
-
 /** TextBoxNodeConfig is the configuration for text box annotation symbols. */
 export const textBoxNodeConfigZ = labeledConfigZ.extend({
   variant: z.literal("text_box"),
-  /** textColor is the text color. */
-  textColor: color.colorZ.optional(),
+  /** textColor is the text color, a named color or a fixed color. */
+  textColor: zod.nullToUndefined(color.refZ),
   /** inlineSize is the rendered inline size of the text box in pixels. */
   inlineSize: zod.uint16.min(1).default(75),
   /** align is the alignment of the text within the box. */
@@ -933,22 +723,25 @@ export const valueNodeConfigZ = labeledConfigZ
     variant: z.literal("value"),
     /** position is the offset of the value contents within the symbol. */
     position: spatial.xyZ.prefault({ x: 0, y: 0 }),
-    /** strokeColor is the color of the value's border and units divider. */
-    strokeColor: color.colorZ.optional(),
-    /** textColor is the color of the displayed value. */
-    textColor: color.colorZ.optional(),
     /**
-     * fillColor is the fill behind the value where no redline band paints. When absent
-     * the value paints no fill.
+     * strokeColor is the color of the value's border and units divider, a named color or
+     * a fixed color.
      */
-    fillColor: color.colorZ.optional(),
+    strokeColor: zod.nullToUndefined(color.refZ),
+    /** textColor is the color of the displayed value, a named color or a fixed color. */
+    textColor: zod.nullToUndefined(color.refZ),
+    /**
+     * fillColor is the fill behind the value where no redline band paints, a named color
+     * or a fixed color. When absent the value paints no fill.
+     */
+    fillColor: zod.nullToUndefined(color.refZ),
     /** tooltip is the list of tooltip lines shown on hover. */
     tooltip: z
       .string()
       .array()
       .default(() => []),
     /** redline is the threshold band mapping applied to the background. */
-    redline: color.scaleZ.prefault({}),
+    redline: xcolor.scaleZ.prefault({}),
     /** units is the unit suffix displayed after the value. */
     units: z.string().default(""),
     /** inlineSize is the inline size of the value in pixels. */
@@ -960,365 +753,6 @@ export const valueNodeConfigZ = labeledConfigZ
   });
 export interface ValueNodeConfig extends z.infer<typeof valueNodeConfigZ> {}
 
-export const agitatorNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("agitator"),
-});
-export interface AgitatorNodeConfig extends z.infer<typeof agitatorNodeConfigZ> {}
-
-export const crossBeamAgitatorNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("cross_beam_agitator"),
-});
-export interface CrossBeamAgitatorNodeConfig extends z.infer<
-  typeof crossBeamAgitatorNodeConfigZ
-> {}
-
-export const flatBladeAgitatorNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("flat_blade_agitator"),
-});
-export interface FlatBladeAgitatorNodeConfig extends z.infer<
-  typeof flatBladeAgitatorNodeConfigZ
-> {}
-
-export const heatExchangerGeneralNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("heat_exchanger_general"),
-});
-export interface HeatExchangerGeneralNodeConfig extends z.infer<
-  typeof heatExchangerGeneralNodeConfigZ
-> {}
-
-export const heatExchangerMNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("heat_exchanger_m"),
-});
-export interface HeatExchangerMNodeConfig extends z.infer<
-  typeof heatExchangerMNodeConfigZ
-> {}
-
-export const heatExchangerStraightTubeNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("heat_exchanger_straight_tube"),
-});
-export interface HeatExchangerStraightTubeNodeConfig extends z.infer<
-  typeof heatExchangerStraightTubeNodeConfigZ
-> {}
-
-export const helicalAgitatorNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("helical_agitator"),
-});
-export interface HelicalAgitatorNodeConfig extends z.infer<
-  typeof helicalAgitatorNodeConfigZ
-> {}
-
-export const paddleAgitatorNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("paddle_agitator"),
-});
-export interface PaddleAgitatorNodeConfig extends z.infer<
-  typeof paddleAgitatorNodeConfigZ
-> {}
-
-export const propellerAgitatorNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("propeller_agitator"),
-});
-export interface PropellerAgitatorNodeConfig extends z.infer<
-  typeof propellerAgitatorNodeConfigZ
-> {}
-
-export const rotaryMixerNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("rotary_mixer"),
-});
-export interface RotaryMixerNodeConfig extends z.infer<typeof rotaryMixerNodeConfigZ> {}
-
-export const staticMixerNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("static_mixer"),
-});
-export interface StaticMixerNodeConfig extends z.infer<typeof staticMixerNodeConfigZ> {}
-
-export const cavityPumpNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("cavity_pump"),
-});
-export interface CavityPumpNodeConfig extends z.infer<typeof cavityPumpNodeConfigZ> {}
-
-export const centrifugalCompressorNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("centrifugal_compressor"),
-});
-export interface CentrifugalCompressorNodeConfig extends z.infer<
-  typeof centrifugalCompressorNodeConfigZ
-> {}
-
-export const compressorNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("compressor"),
-});
-export interface CompressorNodeConfig extends z.infer<typeof compressorNodeConfigZ> {}
-
-export const diaphragmPumpNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("diaphragm_pump"),
-});
-export interface DiaphragmPumpNodeConfig extends z.infer<
-  typeof diaphragmPumpNodeConfigZ
-> {}
-
-export const ejectionPumpNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("ejection_pump"),
-});
-export interface EjectionPumpNodeConfig extends z.infer<
-  typeof ejectionPumpNodeConfigZ
-> {}
-
-export const ejectorCompressorNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("ejector_compressor"),
-});
-export interface EjectorCompressorNodeConfig extends z.infer<
-  typeof ejectorCompressorNodeConfigZ
-> {}
-
-export const liquidRingCompressorNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("liquid_ring_compressor"),
-});
-export interface LiquidRingCompressorNodeConfig extends z.infer<
-  typeof liquidRingCompressorNodeConfigZ
-> {}
-
-export const pistonPumpNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("piston_pump"),
-});
-export interface PistonPumpNodeConfig extends z.infer<typeof pistonPumpNodeConfigZ> {}
-
-export const pumpNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("pump"),
-});
-export interface PumpNodeConfig extends z.infer<typeof pumpNodeConfigZ> {}
-
-export const rollerVaneCompressorNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("roller_vane_compressor"),
-});
-export interface RollerVaneCompressorNodeConfig extends z.infer<
-  typeof rollerVaneCompressorNodeConfigZ
-> {}
-
-export const screwPumpNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("screw_pump"),
-});
-export interface ScrewPumpNodeConfig extends z.infer<typeof screwPumpNodeConfigZ> {}
-
-export const turboCompressorNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("turbo_compressor"),
-});
-export interface TurboCompressorNodeConfig extends z.infer<
-  typeof turboCompressorNodeConfigZ
-> {}
-
-export const vacuumPumpNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("vacuum_pump"),
-});
-export interface VacuumPumpNodeConfig extends z.infer<typeof vacuumPumpNodeConfigZ> {}
-
-export const burstDiscNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("burst_disc"),
-});
-export interface BurstDiscNodeConfig extends z.infer<typeof burstDiscNodeConfigZ> {}
-
-export const flameArrestorNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("flame_arrestor"),
-});
-export interface FlameArrestorNodeConfig extends z.infer<
-  typeof flameArrestorNodeConfigZ
-> {}
-
-export const flameArrestorDetonationNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("flame_arrestor_detonation"),
-});
-export interface FlameArrestorDetonationNodeConfig extends z.infer<
-  typeof flameArrestorDetonationNodeConfigZ
-> {}
-
-export const flameArrestorExplosionNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("flame_arrestor_explosion"),
-});
-export interface FlameArrestorExplosionNodeConfig extends z.infer<
-  typeof flameArrestorExplosionNodeConfigZ
-> {}
-
-export const flameArrestorFireResNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("flame_arrestor_fire_res"),
-});
-export interface FlameArrestorFireResNodeConfig extends z.infer<
-  typeof flameArrestorFireResNodeConfigZ
-> {}
-
-export const flameArrestorFireResDetonationNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("flame_arrestor_fire_res_detonation"),
-});
-export interface FlameArrestorFireResDetonationNodeConfig extends z.infer<
-  typeof flameArrestorFireResDetonationNodeConfigZ
-> {}
-
-export const isoBurstDiscNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("iso_burst_disc"),
-});
-export interface IsoBurstDiscNodeConfig extends z.infer<
-  typeof isoBurstDiscNodeConfigZ
-> {}
-
-export const angledValveNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("angled_valve"),
-});
-export interface AngledValveNodeConfig extends z.infer<typeof angledValveNodeConfigZ> {}
-
-export const angledReliefValveNodeConfigZ = dummyToggleSymbolConfigZ.extend({
-  variant: z.literal("angled_relief_valve"),
-});
-export interface AngledReliefValveNodeConfig extends z.infer<
-  typeof angledReliefValveNodeConfigZ
-> {}
-
-export const angledSpringLoadedReliefValveNodeConfigZ = dummyToggleSymbolConfigZ.extend(
-  {
-    variant: z.literal("angled_spring_loaded_relief_valve"),
-  },
-);
-export interface AngledSpringLoadedReliefValveNodeConfig extends z.infer<
-  typeof angledSpringLoadedReliefValveNodeConfigZ
-> {}
-
-export const ballValveNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("ball_valve"),
-});
-export interface BallValveNodeConfig extends z.infer<typeof ballValveNodeConfigZ> {}
-
-export const breatherValveNodeConfigZ = dummyToggleSymbolConfigZ.extend({
-  variant: z.literal("breather_valve"),
-});
-export interface BreatherValveNodeConfig extends z.infer<
-  typeof breatherValveNodeConfigZ
-> {}
-
-export const butterflyValveOneNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("butterfly_valve_one"),
-});
-export interface ButterflyValveOneNodeConfig extends z.infer<
-  typeof butterflyValveOneNodeConfigZ
-> {}
-
-export const butterflyValveTwoNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("butterfly_valve_two"),
-});
-export interface ButterflyValveTwoNodeConfig extends z.infer<
-  typeof butterflyValveTwoNodeConfigZ
-> {}
-
-export const checkValveNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("check_valve"),
-});
-export interface CheckValveNodeConfig extends z.infer<typeof checkValveNodeConfigZ> {}
-
-export const checkValveWithArrowNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("check_valve_with_arrow"),
-});
-export interface CheckValveWithArrowNodeConfig extends z.infer<
-  typeof checkValveWithArrowNodeConfigZ
-> {}
-
-export const electricRegulatorNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("electric_regulator"),
-});
-export interface ElectricRegulatorNodeConfig extends z.infer<
-  typeof electricRegulatorNodeConfigZ
-> {}
-
-export const electricRegulatorMotorizedNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("electric_regulator_motorized"),
-});
-export interface ElectricRegulatorMotorizedNodeConfig extends z.infer<
-  typeof electricRegulatorMotorizedNodeConfigZ
-> {}
-
-export const fourWayValveNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("four_way_valve"),
-});
-export interface FourWayValveNodeConfig extends z.infer<
-  typeof fourWayValveNodeConfigZ
-> {}
-
-export const gateValveNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("gate_valve"),
-});
-export interface GateValveNodeConfig extends z.infer<typeof gateValveNodeConfigZ> {}
-
-export const isoCheckValveNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("iso_check_valve"),
-});
-export interface IsoCheckValveNodeConfig extends z.infer<
-  typeof isoCheckValveNodeConfigZ
-> {}
-
-export const manualValveNodeConfigZ = dummyToggleSymbolConfigZ.extend({
-  variant: z.literal("manual_valve"),
-});
-export interface ManualValveNodeConfig extends z.infer<typeof manualValveNodeConfigZ> {}
-
-export const needleValveNodeConfigZ = dummyToggleSymbolConfigZ.extend({
-  variant: z.literal("needle_valve"),
-});
-export interface NeedleValveNodeConfig extends z.infer<typeof needleValveNodeConfigZ> {}
-
-export const regulatorNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("regulator"),
-});
-export interface RegulatorNodeConfig extends z.infer<typeof regulatorNodeConfigZ> {}
-
-export const regulatorManualNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("regulator_manual"),
-});
-export interface RegulatorManualNodeConfig extends z.infer<
-  typeof regulatorManualNodeConfigZ
-> {}
-
-export const reliefValveNodeConfigZ = dummyToggleSymbolConfigZ.extend({
-  variant: z.literal("relief_valve"),
-});
-export interface ReliefValveNodeConfig extends z.infer<typeof reliefValveNodeConfigZ> {}
-
-/** SolenoidValveNodeConfig is the configuration for solenoid valve symbols. */
-export const solenoidValveNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("solenoid_valve"),
-  /** normallyOpen indicates whether the valve is open when unpowered. */
-  normallyOpen: z.boolean().default(false),
-});
-export interface SolenoidValveNodeConfig extends z.infer<
-  typeof solenoidValveNodeConfigZ
-> {}
-
-export const springLoadedReliefValveNodeConfigZ = dummyToggleSymbolConfigZ.extend({
-  variant: z.literal("spring_loaded_relief_valve"),
-});
-export interface SpringLoadedReliefValveNodeConfig extends z.infer<
-  typeof springLoadedReliefValveNodeConfigZ
-> {}
-
-export const threeWayValveNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("three_way_valve"),
-});
-export interface ThreeWayValveNodeConfig extends z.infer<
-  typeof threeWayValveNodeConfigZ
-> {}
-
-export const threeWayBallValveNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("three_way_ball_valve"),
-});
-export interface ThreeWayBallValveNodeConfig extends z.infer<
-  typeof threeWayBallValveNodeConfigZ
-> {}
-
-export const valveNodeConfigZ = toggleSymbolConfigZ.extend({
-  variant: z.literal("valve"),
-});
-export interface ValveNodeConfig extends z.infer<typeof valveNodeConfigZ> {}
-
-export const crossJunctionNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("cross_junction"),
-});
-export interface CrossJunctionNodeConfig extends z.infer<
-  typeof crossJunctionNodeConfigZ
-> {}
-
 /** CylinderNodeConfig is the configuration for cylinder vessel symbols. */
 export const cylinderNodeConfigZ = labeledConfigZ.extend(scaledConfigZ.shape).extend({
   variant: z.literal("cylinder"),
@@ -1326,10 +760,12 @@ export const cylinderNodeConfigZ = labeledConfigZ.extend(scaledConfigZ.shape).ex
   dimensions: spatial.dimensionsZ.prefault({ width: 66, height: 181 }),
   /** borderRadius is the corner radius of the cylinder. */
   borderRadius: border.radiusZ.optional(),
-  /** strokeColor is the border color of the cylinder. */
-  strokeColor: color.colorZ.optional(),
-  /** fillColor is the fill color of the cylinder. */
-  fillColor: color.colorZ.optional(),
+  /**
+   * strokeColor is the border color of the cylinder, a named color or a fixed color.
+   */
+  strokeColor: zod.nullToUndefined(color.refZ),
+  /** fillColor is the fill color of the cylinder, a named color or a fixed color. */
+  fillColor: zod.nullToUndefined(color.refZ),
 });
 export interface CylinderNodeConfig extends z.infer<typeof cylinderNodeConfigZ> {}
 
@@ -1340,10 +776,10 @@ export const tankNodeConfigZ = labeledConfigZ
     variant: z.literal("tank"),
     /** position is the offset of the tank contents within the symbol. */
     position: spatial.xyZ.prefault({ x: 0, y: 0 }),
-    /** strokeColor is the color of the tank's wall. */
-    strokeColor: color.colorZ.optional(),
-    /** fillColor is the fill color of the tank body. */
-    fillColor: color.colorZ.optional(),
+    /** strokeColor is the color of the tank's wall, a named color or a fixed color. */
+    strokeColor: zod.nullToUndefined(color.refZ),
+    /** fillColor is the fill color of the tank body, a named color or a fixed color. */
+    fillColor: zod.nullToUndefined(color.refZ),
     /** dimensions is the rendered size of the tank in pixels. */
     dimensions: spatial.dimensionsZ.prefault({ width: 125, height: 200 }),
     /** borderRadius is the corner radius of the tank. Absent draws 50 by 10 percent. */
@@ -1357,86 +793,55 @@ export const tankNodeConfigZ = labeledConfigZ
   });
 export interface TankNodeConfig extends z.infer<typeof tankNodeConfigZ> {}
 
-export const tJunctionNodeConfigZ = staticSymbolConfigZ.extend({
-  variant: z.literal("t_junction"),
-});
-export interface TJunctionNodeConfig extends z.infer<typeof tJunctionNodeConfigZ> {}
-
-/** CustomActuatorNodeConfig is the configuration for user-defined actuator symbols. */
-export const customActuatorNodeConfigZ = toggleConfigZ.extend({
-  variant: z.literal("custom_actuator"),
-  /** specKey is the key of the custom symbol spec this instance renders. */
-  specKey: z.string(),
-  /**
-   * stateOverrides contains per-instance overrides of the spec's visual states, matched
-   * to the spec's states by key.
-   */
-  stateOverrides: symbol.stateZ.array().default(() => []),
-});
-export interface CustomActuatorNodeConfig extends z.infer<
-  typeof customActuatorNodeConfigZ
-> {}
-
-/** CustomStaticNodeConfig is the configuration for user-defined static symbols. */
-export const customStaticNodeConfigZ = labeledConfigZ
-  .extend(scaledConfigZ.shape)
-  .extend({
-    variant: z.literal("custom_static"),
-    /** specKey is the key of the custom symbol spec this instance renders. */
-    specKey: z.string(),
-    /**
-     * stateOverrides contains per-instance overrides of the spec's visual states, matched
-     * to the spec's states by key.
-     */
-    stateOverrides: symbol.stateZ.array().default(() => []),
-  });
-export interface CustomStaticNodeConfig extends z.infer<
-  typeof customStaticNodeConfigZ
-> {}
-
 /**
  * GroupBoxNodeConfig is the configuration for a group box, the symbol that bounds a set
  * of grouped symbols. Groups nest: a member may itself be a group.
  */
 export const groupBoxNodeConfigZ = z.object({
   variant: z.literal("group_box"),
-  /** locked pins the group and its members in place. */
-  locked: z.boolean().default(false),
+  /** name is the name of the group. Empty shows the default name. */
+  name: z.string().default(""),
 });
 export interface GroupBoxNodeConfig extends z.infer<typeof groupBoxNodeConfigZ> {}
 
+/** SymbolNodeConfig is the configuration for a node that draws a symbol. */
+export const symbolNodeConfigZ = labeledConfigZ
+  .extend(scaledConfigZ.shape)
+  .extend(stalenessConfigZ.shape)
+  .extend({
+    variant: z.literal("symbol"),
+    /** spec is the symbol that the node draws. */
+    spec: symbol.refZ,
+    /** color is the color that node paint reads. */
+    color: zod.nullToUndefined(color.refZ),
+    /** disabled is true when the node takes no clicks. */
+    disabled: z.boolean().default(false),
+    /** motionDisabled is true when the node draws no motion. */
+    motionDisabled: z.boolean().default(false),
+    /** onClickDelay is the debounce delay applied to clicks. */
+    onClickDelay: telem.numericTimeSpanZ
+      .check(z.gte(0), z.lte(2147483647000000))
+      .default(0),
+    /** states are how the node reads the states of its symbol. */
+    states: stateBindingZ.array().default(() => []),
+    /** commands are the channels of the commands that have no state. */
+    commands: commandBindingZ.array().default(() => []),
+    /** control is the control state display configuration. */
+    control: controlStateConfigZ.optional(),
+    /**
+     * mirrored is true when the symbol draws flipped across its vertical axis, before its
+     * orientation turns it.
+     */
+    mirrored: z.boolean().default(false),
+  });
+export interface SymbolNodeConfig extends z.infer<typeof symbolNodeConfigZ> {}
+
 export const NODE_CONFIG_TYPES = [
-  "cap",
-  "filter",
-  "flow_straightener",
-  "heater_element",
-  "iso_cap",
-  "iso_filter",
-  "nozzle",
-  "orifice",
-  "orifice_plate",
-  "strainer",
-  "strainer_cone",
-  "thruster",
-  "vent",
-  "flowmeter_general",
-  "flowmeter_electromagnetic",
-  "flowmeter_variable_area",
-  "flowmeter_coriolis",
-  "flowmeter_nozzle",
-  "flowmeter_venturi",
-  "flowmeter_ring_piston",
-  "flowmeter_positive_displacement",
-  "flowmeter_turbine",
-  "flowmeter_pulse",
-  "flowmeter_float_sensor",
-  "flowmeter_orifice",
   "box",
   "button",
   "circle",
   "gauge",
   "input",
-  "light",
   "line",
   "off_page_reference",
   "polygon",
@@ -1445,71 +850,12 @@ export const NODE_CONFIG_TYPES = [
   "setpoint",
   "state_indicator",
   "string_display",
-  "switch",
   "text_box",
   "value",
-  "agitator",
-  "cross_beam_agitator",
-  "flat_blade_agitator",
-  "heat_exchanger_general",
-  "heat_exchanger_m",
-  "heat_exchanger_straight_tube",
-  "helical_agitator",
-  "paddle_agitator",
-  "propeller_agitator",
-  "rotary_mixer",
-  "static_mixer",
-  "cavity_pump",
-  "centrifugal_compressor",
-  "compressor",
-  "diaphragm_pump",
-  "ejection_pump",
-  "ejector_compressor",
-  "liquid_ring_compressor",
-  "piston_pump",
-  "pump",
-  "roller_vane_compressor",
-  "screw_pump",
-  "turbo_compressor",
-  "vacuum_pump",
-  "burst_disc",
-  "flame_arrestor",
-  "flame_arrestor_detonation",
-  "flame_arrestor_explosion",
-  "flame_arrestor_fire_res",
-  "flame_arrestor_fire_res_detonation",
-  "iso_burst_disc",
-  "angled_valve",
-  "angled_relief_valve",
-  "angled_spring_loaded_relief_valve",
-  "ball_valve",
-  "breather_valve",
-  "butterfly_valve_one",
-  "butterfly_valve_two",
-  "check_valve",
-  "check_valve_with_arrow",
-  "electric_regulator",
-  "electric_regulator_motorized",
-  "four_way_valve",
-  "gate_valve",
-  "iso_check_valve",
-  "manual_valve",
-  "needle_valve",
-  "regulator",
-  "regulator_manual",
-  "relief_valve",
-  "solenoid_valve",
-  "spring_loaded_relief_valve",
-  "three_way_valve",
-  "three_way_ball_valve",
-  "valve",
-  "cross_junction",
   "cylinder",
   "tank",
-  "t_junction",
-  "custom_actuator",
-  "custom_static",
   "group_box",
+  "symbol",
 ] as const;
 export const nodeConfigTypeZ = z.enum(NODE_CONFIG_TYPES);
 export type NodeConfigType = z.infer<typeof nodeConfigTypeZ>;
@@ -1519,37 +865,11 @@ export type NodeConfigType = z.infer<typeof nodeConfigTypeZ>;
  * for the node and the fields that accompany it.
  */
 export const nodeConfigZ = z.discriminatedUnion("variant", [
-  z.lazy(() => capNodeConfigZ),
-  z.lazy(() => filterNodeConfigZ),
-  z.lazy(() => flowStraightenerNodeConfigZ),
-  z.lazy(() => heaterElementNodeConfigZ),
-  z.lazy(() => isoCapNodeConfigZ),
-  z.lazy(() => isoFilterNodeConfigZ),
-  z.lazy(() => nozzleNodeConfigZ),
-  z.lazy(() => orificeNodeConfigZ),
-  z.lazy(() => orificePlateNodeConfigZ),
-  z.lazy(() => strainerNodeConfigZ),
-  z.lazy(() => strainerConeNodeConfigZ),
-  z.lazy(() => thrusterNodeConfigZ),
-  z.lazy(() => ventNodeConfigZ),
-  z.lazy(() => flowmeterGeneralNodeConfigZ),
-  z.lazy(() => flowmeterElectromagneticNodeConfigZ),
-  z.lazy(() => flowmeterVariableAreaNodeConfigZ),
-  z.lazy(() => flowmeterCoriolisNodeConfigZ),
-  z.lazy(() => flowmeterNozzleNodeConfigZ),
-  z.lazy(() => flowmeterVenturiNodeConfigZ),
-  z.lazy(() => flowmeterRingPistonNodeConfigZ),
-  z.lazy(() => flowmeterPositiveDisplacementNodeConfigZ),
-  z.lazy(() => flowmeterTurbineNodeConfigZ),
-  z.lazy(() => flowmeterPulseNodeConfigZ),
-  z.lazy(() => flowmeterFloatSensorNodeConfigZ),
-  z.lazy(() => flowmeterOrificeNodeConfigZ),
   z.lazy(() => boxNodeConfigZ),
   z.lazy(() => buttonNodeConfigZ),
   z.lazy(() => circleNodeConfigZ),
   z.lazy(() => gaugeNodeConfigZ),
   z.lazy(() => inputNodeConfigZ),
-  z.lazy(() => lightNodeConfigZ),
   z.lazy(() => lineNodeConfigZ),
   z.lazy(() => offPageReferenceNodeConfigZ),
   z.lazy(() => polygonNodeConfigZ),
@@ -1558,104 +878,19 @@ export const nodeConfigZ = z.discriminatedUnion("variant", [
   z.lazy(() => setpointNodeConfigZ),
   z.lazy(() => stateIndicatorNodeConfigZ),
   z.lazy(() => stringDisplayNodeConfigZ),
-  z.lazy(() => switchNodeConfigZ),
   z.lazy(() => textBoxNodeConfigZ),
   z.lazy(() => valueNodeConfigZ),
-  z.lazy(() => agitatorNodeConfigZ),
-  z.lazy(() => crossBeamAgitatorNodeConfigZ),
-  z.lazy(() => flatBladeAgitatorNodeConfigZ),
-  z.lazy(() => heatExchangerGeneralNodeConfigZ),
-  z.lazy(() => heatExchangerMNodeConfigZ),
-  z.lazy(() => heatExchangerStraightTubeNodeConfigZ),
-  z.lazy(() => helicalAgitatorNodeConfigZ),
-  z.lazy(() => paddleAgitatorNodeConfigZ),
-  z.lazy(() => propellerAgitatorNodeConfigZ),
-  z.lazy(() => rotaryMixerNodeConfigZ),
-  z.lazy(() => staticMixerNodeConfigZ),
-  z.lazy(() => cavityPumpNodeConfigZ),
-  z.lazy(() => centrifugalCompressorNodeConfigZ),
-  z.lazy(() => compressorNodeConfigZ),
-  z.lazy(() => diaphragmPumpNodeConfigZ),
-  z.lazy(() => ejectionPumpNodeConfigZ),
-  z.lazy(() => ejectorCompressorNodeConfigZ),
-  z.lazy(() => liquidRingCompressorNodeConfigZ),
-  z.lazy(() => pistonPumpNodeConfigZ),
-  z.lazy(() => pumpNodeConfigZ),
-  z.lazy(() => rollerVaneCompressorNodeConfigZ),
-  z.lazy(() => screwPumpNodeConfigZ),
-  z.lazy(() => turboCompressorNodeConfigZ),
-  z.lazy(() => vacuumPumpNodeConfigZ),
-  z.lazy(() => burstDiscNodeConfigZ),
-  z.lazy(() => flameArrestorNodeConfigZ),
-  z.lazy(() => flameArrestorDetonationNodeConfigZ),
-  z.lazy(() => flameArrestorExplosionNodeConfigZ),
-  z.lazy(() => flameArrestorFireResNodeConfigZ),
-  z.lazy(() => flameArrestorFireResDetonationNodeConfigZ),
-  z.lazy(() => isoBurstDiscNodeConfigZ),
-  z.lazy(() => angledValveNodeConfigZ),
-  z.lazy(() => angledReliefValveNodeConfigZ),
-  z.lazy(() => angledSpringLoadedReliefValveNodeConfigZ),
-  z.lazy(() => ballValveNodeConfigZ),
-  z.lazy(() => breatherValveNodeConfigZ),
-  z.lazy(() => butterflyValveOneNodeConfigZ),
-  z.lazy(() => butterflyValveTwoNodeConfigZ),
-  z.lazy(() => checkValveNodeConfigZ),
-  z.lazy(() => checkValveWithArrowNodeConfigZ),
-  z.lazy(() => electricRegulatorNodeConfigZ),
-  z.lazy(() => electricRegulatorMotorizedNodeConfigZ),
-  z.lazy(() => fourWayValveNodeConfigZ),
-  z.lazy(() => gateValveNodeConfigZ),
-  z.lazy(() => isoCheckValveNodeConfigZ),
-  z.lazy(() => manualValveNodeConfigZ),
-  z.lazy(() => needleValveNodeConfigZ),
-  z.lazy(() => regulatorNodeConfigZ),
-  z.lazy(() => regulatorManualNodeConfigZ),
-  z.lazy(() => reliefValveNodeConfigZ),
-  z.lazy(() => solenoidValveNodeConfigZ),
-  z.lazy(() => springLoadedReliefValveNodeConfigZ),
-  z.lazy(() => threeWayValveNodeConfigZ),
-  z.lazy(() => threeWayBallValveNodeConfigZ),
-  z.lazy(() => valveNodeConfigZ),
-  z.lazy(() => crossJunctionNodeConfigZ),
   z.lazy(() => cylinderNodeConfigZ),
   z.lazy(() => tankNodeConfigZ),
-  z.lazy(() => tJunctionNodeConfigZ),
-  z.lazy(() => customActuatorNodeConfigZ),
-  z.lazy(() => customStaticNodeConfigZ),
   z.lazy(() => groupBoxNodeConfigZ),
+  z.lazy(() => symbolNodeConfigZ),
 ]);
 export type NodeConfig =
-  | CapNodeConfig
-  | FilterNodeConfig
-  | FlowStraightenerNodeConfig
-  | HeaterElementNodeConfig
-  | IsoCapNodeConfig
-  | IsoFilterNodeConfig
-  | NozzleNodeConfig
-  | OrificeNodeConfig
-  | OrificePlateNodeConfig
-  | StrainerNodeConfig
-  | StrainerConeNodeConfig
-  | ThrusterNodeConfig
-  | VentNodeConfig
-  | FlowmeterGeneralNodeConfig
-  | FlowmeterElectromagneticNodeConfig
-  | FlowmeterVariableAreaNodeConfig
-  | FlowmeterCoriolisNodeConfig
-  | FlowmeterNozzleNodeConfig
-  | FlowmeterVenturiNodeConfig
-  | FlowmeterRingPistonNodeConfig
-  | FlowmeterPositiveDisplacementNodeConfig
-  | FlowmeterTurbineNodeConfig
-  | FlowmeterPulseNodeConfig
-  | FlowmeterFloatSensorNodeConfig
-  | FlowmeterOrificeNodeConfig
   | BoxNodeConfig
   | ButtonNodeConfig
   | CircleNodeConfig
   | GaugeNodeConfig
   | InputNodeConfig
-  | LightNodeConfig
   | LineNodeConfig
   | OffPageReferenceNodeConfig
   | PolygonNodeConfig
@@ -1664,106 +899,21 @@ export type NodeConfig =
   | SetpointNodeConfig
   | StateIndicatorNodeConfig
   | StringDisplayNodeConfig
-  | SwitchNodeConfig
   | TextBoxNodeConfig
   | ValueNodeConfig
-  | AgitatorNodeConfig
-  | CrossBeamAgitatorNodeConfig
-  | FlatBladeAgitatorNodeConfig
-  | HeatExchangerGeneralNodeConfig
-  | HeatExchangerMNodeConfig
-  | HeatExchangerStraightTubeNodeConfig
-  | HelicalAgitatorNodeConfig
-  | PaddleAgitatorNodeConfig
-  | PropellerAgitatorNodeConfig
-  | RotaryMixerNodeConfig
-  | StaticMixerNodeConfig
-  | CavityPumpNodeConfig
-  | CentrifugalCompressorNodeConfig
-  | CompressorNodeConfig
-  | DiaphragmPumpNodeConfig
-  | EjectionPumpNodeConfig
-  | EjectorCompressorNodeConfig
-  | LiquidRingCompressorNodeConfig
-  | PistonPumpNodeConfig
-  | PumpNodeConfig
-  | RollerVaneCompressorNodeConfig
-  | ScrewPumpNodeConfig
-  | TurboCompressorNodeConfig
-  | VacuumPumpNodeConfig
-  | BurstDiscNodeConfig
-  | FlameArrestorNodeConfig
-  | FlameArrestorDetonationNodeConfig
-  | FlameArrestorExplosionNodeConfig
-  | FlameArrestorFireResNodeConfig
-  | FlameArrestorFireResDetonationNodeConfig
-  | IsoBurstDiscNodeConfig
-  | AngledValveNodeConfig
-  | AngledReliefValveNodeConfig
-  | AngledSpringLoadedReliefValveNodeConfig
-  | BallValveNodeConfig
-  | BreatherValveNodeConfig
-  | ButterflyValveOneNodeConfig
-  | ButterflyValveTwoNodeConfig
-  | CheckValveNodeConfig
-  | CheckValveWithArrowNodeConfig
-  | ElectricRegulatorNodeConfig
-  | ElectricRegulatorMotorizedNodeConfig
-  | FourWayValveNodeConfig
-  | GateValveNodeConfig
-  | IsoCheckValveNodeConfig
-  | ManualValveNodeConfig
-  | NeedleValveNodeConfig
-  | RegulatorNodeConfig
-  | RegulatorManualNodeConfig
-  | ReliefValveNodeConfig
-  | SolenoidValveNodeConfig
-  | SpringLoadedReliefValveNodeConfig
-  | ThreeWayValveNodeConfig
-  | ThreeWayBallValveNodeConfig
-  | ValveNodeConfig
-  | CrossJunctionNodeConfig
   | CylinderNodeConfig
   | TankNodeConfig
-  | TJunctionNodeConfig
-  | CustomActuatorNodeConfig
-  | CustomStaticNodeConfig
-  | GroupBoxNodeConfig;
+  | GroupBoxNodeConfig
+  | SymbolNodeConfig;
 
 export const NODE_CONFIG_SCHEMAS: {
   [K in NodeConfigType]: z.ZodType<Extract<NodeConfig, { variant: K }>>;
 } = {
-  cap: capNodeConfigZ,
-  filter: filterNodeConfigZ,
-  flow_straightener: flowStraightenerNodeConfigZ,
-  heater_element: heaterElementNodeConfigZ,
-  iso_cap: isoCapNodeConfigZ,
-  iso_filter: isoFilterNodeConfigZ,
-  nozzle: nozzleNodeConfigZ,
-  orifice: orificeNodeConfigZ,
-  orifice_plate: orificePlateNodeConfigZ,
-  strainer: strainerNodeConfigZ,
-  strainer_cone: strainerConeNodeConfigZ,
-  thruster: thrusterNodeConfigZ,
-  vent: ventNodeConfigZ,
-  flowmeter_general: flowmeterGeneralNodeConfigZ,
-  flowmeter_electromagnetic: flowmeterElectromagneticNodeConfigZ,
-  flowmeter_variable_area: flowmeterVariableAreaNodeConfigZ,
-  flowmeter_coriolis: flowmeterCoriolisNodeConfigZ,
-  flowmeter_nozzle: flowmeterNozzleNodeConfigZ,
-  flowmeter_venturi: flowmeterVenturiNodeConfigZ,
-  flowmeter_ring_piston: flowmeterRingPistonNodeConfigZ,
-  flowmeter_positive_displacement: flowmeterPositiveDisplacementNodeConfigZ,
-  flowmeter_turbine: flowmeterTurbineNodeConfigZ,
-  flowmeter_pulse: flowmeterPulseNodeConfigZ,
-  flowmeter_float_sensor: flowmeterFloatSensorNodeConfigZ,
-  flowmeter_orifice: flowmeterOrificeNodeConfigZ,
   box: boxNodeConfigZ,
   button: buttonNodeConfigZ,
   circle: circleNodeConfigZ,
   gauge: gaugeNodeConfigZ,
   input: inputNodeConfigZ,
-  light: lightNodeConfigZ,
   line: lineNodeConfigZ,
   off_page_reference: offPageReferenceNodeConfigZ,
   polygon: polygonNodeConfigZ,
@@ -1772,82 +922,140 @@ export const NODE_CONFIG_SCHEMAS: {
   setpoint: setpointNodeConfigZ,
   state_indicator: stateIndicatorNodeConfigZ,
   string_display: stringDisplayNodeConfigZ,
-  switch: switchNodeConfigZ,
   text_box: textBoxNodeConfigZ,
   value: valueNodeConfigZ,
-  agitator: agitatorNodeConfigZ,
-  cross_beam_agitator: crossBeamAgitatorNodeConfigZ,
-  flat_blade_agitator: flatBladeAgitatorNodeConfigZ,
-  heat_exchanger_general: heatExchangerGeneralNodeConfigZ,
-  heat_exchanger_m: heatExchangerMNodeConfigZ,
-  heat_exchanger_straight_tube: heatExchangerStraightTubeNodeConfigZ,
-  helical_agitator: helicalAgitatorNodeConfigZ,
-  paddle_agitator: paddleAgitatorNodeConfigZ,
-  propeller_agitator: propellerAgitatorNodeConfigZ,
-  rotary_mixer: rotaryMixerNodeConfigZ,
-  static_mixer: staticMixerNodeConfigZ,
-  cavity_pump: cavityPumpNodeConfigZ,
-  centrifugal_compressor: centrifugalCompressorNodeConfigZ,
-  compressor: compressorNodeConfigZ,
-  diaphragm_pump: diaphragmPumpNodeConfigZ,
-  ejection_pump: ejectionPumpNodeConfigZ,
-  ejector_compressor: ejectorCompressorNodeConfigZ,
-  liquid_ring_compressor: liquidRingCompressorNodeConfigZ,
-  piston_pump: pistonPumpNodeConfigZ,
-  pump: pumpNodeConfigZ,
-  roller_vane_compressor: rollerVaneCompressorNodeConfigZ,
-  screw_pump: screwPumpNodeConfigZ,
-  turbo_compressor: turboCompressorNodeConfigZ,
-  vacuum_pump: vacuumPumpNodeConfigZ,
-  burst_disc: burstDiscNodeConfigZ,
-  flame_arrestor: flameArrestorNodeConfigZ,
-  flame_arrestor_detonation: flameArrestorDetonationNodeConfigZ,
-  flame_arrestor_explosion: flameArrestorExplosionNodeConfigZ,
-  flame_arrestor_fire_res: flameArrestorFireResNodeConfigZ,
-  flame_arrestor_fire_res_detonation: flameArrestorFireResDetonationNodeConfigZ,
-  iso_burst_disc: isoBurstDiscNodeConfigZ,
-  angled_valve: angledValveNodeConfigZ,
-  angled_relief_valve: angledReliefValveNodeConfigZ,
-  angled_spring_loaded_relief_valve: angledSpringLoadedReliefValveNodeConfigZ,
-  ball_valve: ballValveNodeConfigZ,
-  breather_valve: breatherValveNodeConfigZ,
-  butterfly_valve_one: butterflyValveOneNodeConfigZ,
-  butterfly_valve_two: butterflyValveTwoNodeConfigZ,
-  check_valve: checkValveNodeConfigZ,
-  check_valve_with_arrow: checkValveWithArrowNodeConfigZ,
-  electric_regulator: electricRegulatorNodeConfigZ,
-  electric_regulator_motorized: electricRegulatorMotorizedNodeConfigZ,
-  four_way_valve: fourWayValveNodeConfigZ,
-  gate_valve: gateValveNodeConfigZ,
-  iso_check_valve: isoCheckValveNodeConfigZ,
-  manual_valve: manualValveNodeConfigZ,
-  needle_valve: needleValveNodeConfigZ,
-  regulator: regulatorNodeConfigZ,
-  regulator_manual: regulatorManualNodeConfigZ,
-  relief_valve: reliefValveNodeConfigZ,
-  solenoid_valve: solenoidValveNodeConfigZ,
-  spring_loaded_relief_valve: springLoadedReliefValveNodeConfigZ,
-  three_way_valve: threeWayValveNodeConfigZ,
-  three_way_ball_valve: threeWayBallValveNodeConfigZ,
-  valve: valveNodeConfigZ,
-  cross_junction: crossJunctionNodeConfigZ,
   cylinder: cylinderNodeConfigZ,
   tank: tankNodeConfigZ,
-  t_junction: tJunctionNodeConfigZ,
-  custom_actuator: customActuatorNodeConfigZ,
-  custom_static: customStaticNodeConfigZ,
   group_box: groupBoxNodeConfigZ,
+  symbol: symbolNodeConfigZ,
+};
+
+/** PipeEdgeConfig is the configuration for pipe edges. */
+export const pipeEdgeConfigZ = segmentedEdgeConfigZ.extend({
+  variant: z.literal("pipe"),
+});
+export interface PipeEdgeConfig extends z.infer<typeof pipeEdgeConfigZ> {}
+
+/** ElectricEdgeConfig is the configuration for electrical edges. */
+export const electricEdgeConfigZ = segmentedEdgeConfigZ.extend({
+  variant: z.literal("electric"),
+});
+export interface ElectricEdgeConfig extends z.infer<typeof electricEdgeConfigZ> {}
+
+/** JacketedEdgeConfig is the configuration for jacketed edges. */
+export const jacketedEdgeConfigZ = segmentedEdgeConfigZ.extend({
+  variant: z.literal("jacketed"),
+});
+export interface JacketedEdgeConfig extends z.infer<typeof jacketedEdgeConfigZ> {}
+
+/** HydraulicEdgeConfig is the configuration for hydraulic edges. */
+export const hydraulicEdgeConfigZ = segmentedEdgeConfigZ.extend({
+  variant: z.literal("hydraulic"),
+});
+export interface HydraulicEdgeConfig extends z.infer<typeof hydraulicEdgeConfigZ> {}
+
+/** PneumaticEdgeConfig is the configuration for pneumatic edges. */
+export const pneumaticEdgeConfigZ = segmentedEdgeConfigZ.extend({
+  variant: z.literal("pneumatic"),
+});
+export interface PneumaticEdgeConfig extends z.infer<typeof pneumaticEdgeConfigZ> {}
+
+/** DataEdgeConfig is the configuration for data edges. */
+export const dataEdgeConfigZ = segmentedEdgeConfigZ.extend({
+  variant: z.literal("data"),
+});
+export interface DataEdgeConfig extends z.infer<typeof dataEdgeConfigZ> {}
+
+/**
+ * ConnectionEdgeConfig is the configuration for connection edges, the thin plain lines
+ * that join an instrument to the process it measures.
+ */
+export const connectionEdgeConfigZ = segmentedEdgeConfigZ.extend({
+  variant: z.literal("connection"),
+});
+export interface ConnectionEdgeConfig extends z.infer<typeof connectionEdgeConfigZ> {}
+
+/**
+ * HoseEdgeConfig is the configuration for hose edges, flexible lines that carry fluid.
+ */
+export const hoseEdgeConfigZ = segmentedEdgeConfigZ.extend({
+  variant: z.literal("hose"),
+});
+export interface HoseEdgeConfig extends z.infer<typeof hoseEdgeConfigZ> {}
+
+/**
+ * CapillaryEdgeConfig is the configuration for capillary edges, the filled tubes that
+ * join a remote seal or thermal bulb to its instrument.
+ */
+export const capillaryEdgeConfigZ = segmentedEdgeConfigZ.extend({
+  variant: z.literal("capillary"),
+});
+export interface CapillaryEdgeConfig extends z.infer<typeof capillaryEdgeConfigZ> {}
+
+export const EDGE_CONFIG_TYPES = [
+  "pipe",
+  "electric",
+  "jacketed",
+  "hydraulic",
+  "pneumatic",
+  "data",
+  "connection",
+  "hose",
+  "capillary",
+] as const;
+export const edgeConfigTypeZ = z.enum(EDGE_CONFIG_TYPES);
+export type EdgeConfigType = z.infer<typeof edgeConfigTypeZ>;
+
+/**
+ * EdgeConfig is the configuration of one edge. The variant selects the visual style of
+ * the connection.
+ */
+export const edgeConfigZ = z.discriminatedUnion("variant", [
+  pipeEdgeConfigZ,
+  electricEdgeConfigZ,
+  jacketedEdgeConfigZ,
+  hydraulicEdgeConfigZ,
+  pneumaticEdgeConfigZ,
+  dataEdgeConfigZ,
+  connectionEdgeConfigZ,
+  hoseEdgeConfigZ,
+  capillaryEdgeConfigZ,
+]);
+export type EdgeConfig =
+  | PipeEdgeConfig
+  | ElectricEdgeConfig
+  | JacketedEdgeConfig
+  | HydraulicEdgeConfig
+  | PneumaticEdgeConfig
+  | DataEdgeConfig
+  | ConnectionEdgeConfig
+  | HoseEdgeConfig
+  | CapillaryEdgeConfig;
+
+export const EDGE_CONFIG_SCHEMAS: {
+  [K in EdgeConfigType]: z.ZodType<Extract<EdgeConfig, { variant: K }>>;
+} = {
+  pipe: pipeEdgeConfigZ,
+  electric: electricEdgeConfigZ,
+  jacketed: jacketedEdgeConfigZ,
+  hydraulic: hydraulicEdgeConfigZ,
+  pneumatic: pneumaticEdgeConfigZ,
+  data: dataEdgeConfigZ,
+  connection: connectionEdgeConfigZ,
+  hose: hoseEdgeConfigZ,
+  capillary: capillaryEdgeConfigZ,
 };
 
 /** Node is a diagram node representing a symbol in the schematic. */
 export const nodeZ = z.object({
-  /** key is the unique node identifier within the schematic. */
+  /** key is the key of the node, unique among the nodes and edges of the schematic. */
   key: z.string(),
   /** position is the top-left position of the node. */
   position: spatial.xyZ,
   /**
-   * zIndex is the stacking order of the node within the schematic. Higher values render
-   * above lower values. Set by the user via send-to-back / bring-to-front actions.
+   * zIndex is the level the node draws at. Nodes at 0 and above draw over the edges,
+   * group boxes draw at -1, and nodes at -2 and below draw under the edges. Higher
+   * values draw above lower values.
    */
   zIndex: zod.int16.default(0),
   /** config is the symbol the node draws and its settings. */
@@ -1857,8 +1065,32 @@ export const nodeZ = z.object({
    * node is at the top level.
    */
   parent: z.string().optional(),
+  /**
+   * locked is true when the node stays in place. A locked group box also holds its
+   * members in place.
+   */
+  locked: z.boolean().default(false),
 });
 export interface Node extends z.infer<typeof nodeZ> {}
+
+/** Edge is a connection between two nodes in the schematic. */
+export const edgeZ = z.object({
+  /** key is the key of the edge, unique among the nodes and edges of the schematic. */
+  key: z.string(),
+  /** source is the source endpoint of the edge. */
+  source: handleZ,
+  /** target is the target endpoint of the edge. */
+  target: handleZ,
+  /**
+   * zIndex is the stacking rank of the edge among the other edges. Where two edges
+   * cross, the edge of higher rank passes over. Between edges of equal rank, the wider
+   * edge passes over, then the flatter one.
+   */
+  zIndex: zod.int16.default(0),
+  /** config is the style of the connection and the path it traces. */
+  config: edgeConfigZ,
+});
+export interface Edge extends z.infer<typeof edgeZ> {}
 
 /**
  * Schematic is a visual diagram editor component for drawing system schematics, control
@@ -1869,7 +1101,7 @@ export const schematicZ = z.object({
   /** key is the unique identifier for this schematic. */
   key: keyZ.default(uuid.create),
   /** name is a human-readable name for the schematic. */
-  name: z.string().min(1, "name is required"),
+  name: z.string().min(1, "Name is required"),
   /** nodes contains all diagram nodes in the schematic. */
   nodes: nodeZ.array().default(() => []),
   /** edges contains all connections between nodes. */
@@ -1886,6 +1118,11 @@ export interface New extends z.input<typeof schematicZ> {}
 export const retrieveResponseZ = z.object({
   /** schematics are the schematics the request selects. */
   schematics: schematicZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

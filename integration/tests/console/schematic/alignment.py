@@ -20,8 +20,6 @@ from console.schematic import (
     Setpoint,
     Symbol,
     Valve,
-    ValveThreeWay,
-    ValveThreeWayBall,
 )
 from console.schematic.symbol import (
     box_bottom,
@@ -31,6 +29,7 @@ from console.schematic.symbol import (
     box_right,
     box_top,
 )
+from framework.utils import create_time_index
 from x.spatial import AngularDirection
 
 CHANNEL_NAME = "alignment_command_channel"
@@ -79,16 +78,17 @@ def assert_distribution(
     symbols: list[Symbol],
     distribution: DistributionType,
     *,
-    tolerance: float | None = None,
+    tolerance: float = 7.0,
 ) -> None:
-    """Assert that symbols are evenly distributed along the specified axis."""
+    """Assert that symbols are evenly distributed along the specified axis. Space
+    evenly lands handles on the 6 px grid, so the gaps differ by up to one grid step."""
     if len(symbols) < 3:
         raise ValueError("At least 3 symbols are required for distribution assertion")
 
-    if tolerance is None:
-        tolerance = 3.0 if distribution == "horizontal" else 20.0
-
-    positions = [symbol.position for symbol in symbols]
+    positions = [
+        symbol.position if distribution == "horizontal" else symbol.extent
+        for symbol in symbols
+    ]
 
     if distribution == "horizontal":
         sorted_data = sorted(
@@ -284,7 +284,6 @@ def _assert_group_rotation_transform(
     Uses angular displacement to verify rotation. Each symbol should have
     rotated by approximately ±90 degrees around the group center.
     """
-    # Calculate initial center
     initial_center_x = sum(box_center_x(pos) for pos in initial_positions) / len(
         initial_positions
     )
@@ -292,7 +291,6 @@ def _assert_group_rotation_transform(
         initial_positions
     )
 
-    # Calculate current center
     current_center_x = sum(box_center_x(pos) for pos in current_positions) / len(
         current_positions
     )
@@ -345,11 +343,7 @@ class Alignment(ConsoleCase):
 
     def setup(self) -> None:
         super().setup()
-        index_ch = self.client.channels.create(
-            name=INDEX_NAME,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
+        index_ch = create_time_index(self.client, INDEX_NAME)
         self.client.channels.create(
             name=CHANNEL_NAME,
             data_type=sy.DataType.FLOAT64,
@@ -364,21 +358,22 @@ class Alignment(ConsoleCase):
         schematic = console.pages.create(Schematic, "set_output_schematic")
         self._cleanup_pages.append(schematic.page_name)
 
-        # Set up Symbols
         valve_threeway = schematic.create_symbol(
-            ValveThreeWay(
+            Valve(
                 label=CHANNEL_NAME,
                 state_channel=CHANNEL_NAME,
                 command_channel=CHANNEL_NAME,
+                symbol_type="Three way",
             )
         )
         valve_threeway.move(delta_x=-150, delta_y=0)
 
         valve_threeway_ball = schematic.create_symbol(
-            ValveThreeWayBall(
+            Valve(
                 label=CHANNEL_NAME,
                 state_channel=CHANNEL_NAME,
                 command_channel=CHANNEL_NAME,
+                symbol_type="Three-way ball",
             )
         )
         valve_threeway_ball.move(delta_x=150, delta_y=-20)
@@ -408,8 +403,10 @@ class Alignment(ConsoleCase):
         assert_distribution(symbols, "horizontal")
 
         self.log("Align Horizontal")
+        # Room for the labels and badges, so a neighbor's slot never covers the center
+        # of a symbol that a later step drags. The group rotation needs the room above.
         valve_threeway.move(delta_x=0, delta_y=-100)
-        valve_threeway_ball.move(delta_x=0, delta_y=100)
+        valve_threeway_ball.move(delta_x=0, delta_y=150)
         schematic.align(symbols, "horizontal")
         assert_alignment(symbols, "horizontal")
 

@@ -1,0 +1,57 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/status/v2"
+import "schemas/x/versions/net/v0"
+
+Key = uuid {
+    @doc value "uniquely identifies a TCP server."
+}
+
+StatusDetails struct {
+    rack   rack.Key {
+        @doc value "is the key of the rack the server belongs to."
+    }
+    server Key      {
+        @doc value "is the key of the server."
+    }
+
+    @doc value "identifies the server and rack that a status pertains to."
+}
+
+Status = status.Status<StatusDetails> {
+    @doc value "is the connection status of a server."
+}
+
+Server struct {
+    key     Key = create {
+        @doc value "uniquely identifies the server."
+        @key
+    }
+    rack    rack.Key     {
+        @doc value "is the key of the rack whose Driver connects to the server."
+    }
+    name    string       {
+        @doc value "is a human-readable name for the server."
+    }
+    address net.Endpoint {
+        @doc value "is the host and port of the server."
+    }
+    status  Status?      {
+        @doc value  "is the current connection status of the server."
+        @go marshal omit
+    }
+
+    @doc value     "is a TCP server that a rack's Driver connects to."
+    @go entry      "tcp_server"
+    @go marshal
+    @go migrate
+    @resource type "tcp_server"
+}

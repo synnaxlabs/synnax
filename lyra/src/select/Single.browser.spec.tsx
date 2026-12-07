@@ -7,19 +7,31 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { act, fireEvent, render } from "@testing-library/react";
-import { useState } from "react";
+import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
+import {
+  type CSSProperties,
+  type PropsWithChildren,
+  type ReactElement,
+  useState,
+} from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-import { renderProp } from "@/component/renderProp";
+import { Component } from "@/component";
+import { Dialog } from "@/dialog";
 import { Haul } from "@/haul";
 import { Icon } from "@/icon";
 import { Input } from "@/input";
 import { List } from "@/list";
+import { Menu } from "@/menu";
 import { Select } from "@/select";
-import { mockGeometry } from "@/testutil/dom";
+import { Shortcut } from "@/shortcut";
+import { mockGeometry } from "@/testutil";
 import { Text } from "@/text";
-import { Triggers } from "@/triggers";
+
+// Shortcut closes the dialog and menu on Escape.
+const Providers = ({ children }: PropsWithChildren): ReactElement => (
+  <Shortcut.Provider>{children}</Shortcut.Provider>
+);
 
 describe("Select.Single", () => {
   beforeAll(() => mockGeometry(100, 100));
@@ -35,7 +47,7 @@ describe("Select.Single", () => {
     { key: "3", name: "Third Item" },
   ];
 
-  const listItemRenderProp = renderProp((props: List.ItemProps<string>) => {
+  const listItemRenderProp = Component.renderProp((props: List.ItemProps<string>) => {
     const { itemKey } = props;
     const item = testData.find((i) => i.key === itemKey);
     return (
@@ -45,7 +57,11 @@ describe("Select.Single", () => {
     );
   });
 
-  const createSelectSingle = () => {
+  const createSelectSingle = (
+    initialValue?: string,
+    /** Replaces the keys of the data, as a list that has not loaded every page. */
+    dataKeys?: string[],
+  ) => {
     const onChange = vi.fn();
     const SelectSingle = (
       props: Omit<
@@ -56,7 +72,7 @@ describe("Select.Single", () => {
       const { data, getItem, search } = List.useStaticData<string, TestEntry>({
         data: testData,
       });
-      const [value, setValue] = useState<string | undefined>(undefined);
+      const [value, setValue] = useState<string | undefined>(initialValue);
       const handleChange = (key: string | undefined) => {
         setValue(key);
         onChange(key);
@@ -64,7 +80,7 @@ describe("Select.Single", () => {
       return (
         <Select.Single<string, TestEntry>
           getItem={getItem}
-          data={data}
+          data={dataKeys ?? data}
           value={value}
           onChange={handleChange}
           resourceName="Test Item"
@@ -95,7 +111,7 @@ describe("Select.Single", () => {
 
   it("should close the selection dialog on one Escape from the search field", () => {
     const { SelectSingle } = createSelectSingle();
-    const c = render(<SelectSingle />, { wrapper: Triggers.Provider });
+    const c = render(<SelectSingle />, { wrapper: Providers });
     fireEvent.click(c.getByText("Test Item"));
     fireEvent.keyDown(c.getByRole("textbox"), { key: "Escape", code: "Escape" });
     expect(c.queryByRole("option", { name: "First Item Option" })).toBeNull();
@@ -261,6 +277,22 @@ describe("Select.Single", () => {
     );
   });
 
+  it("should call onReselect and not onChange when the user picks the selected item", () => {
+    const onReselect = vi.fn();
+    const { SelectSingle, onChange } = createSelectSingle("1");
+    const c = render(
+      <SelectSingle
+        allowNone={false}
+        closeDialogOnSelect={false}
+        onReselect={onReselect}
+      />,
+    );
+    fireEvent.click(c.getByText("First Item"));
+    fireEvent.click(c.getByText("First Item Option"));
+    expect(onReselect).toHaveBeenCalledExactlyOnceWith("1");
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it("should keep the selected item clickable when a re-select closes", () => {
     const { SelectSingle } = createSelectSingle();
     const c = render(<SelectSingle allowNone={false} />);
@@ -270,6 +302,92 @@ describe("Select.Single", () => {
     expect(
       c.getByRole("option", { name: "First Item Option" }).classList,
     ).not.toContain("lyra-btn--prevent-click");
+  });
+
+  describe("selected first", () => {
+    const options = (c: RenderResult): string[] =>
+      c.getAllByRole("option").map((option) => option.textContent ?? "");
+    const toggle = (c: RenderResult): void => {
+      fireEvent.click(c.getByRole("button", { name: /^Test Item/ }));
+    };
+
+    it("should list the selected item first when the dialog opens", () => {
+      const { SelectSingle } = createSelectSingle("3");
+      const c = render(<SelectSingle />);
+      toggle(c);
+      expect(options(c)).toEqual([
+        "Third Item Option",
+        "First Item Option",
+        "Second Item Option",
+      ]);
+    });
+
+    it("should keep the order while the dialog stays open", () => {
+      const { SelectSingle, onChange } = createSelectSingle("3");
+      const c = render(<SelectSingle closeDialogOnSelect={false} />);
+      toggle(c);
+      fireEvent.click(c.getByText("Second Item Option"));
+      expect(onChange).toHaveBeenLastCalledWith("2");
+      expect(options(c)).toEqual([
+        "Third Item Option",
+        "First Item Option",
+        "Second Item Option",
+      ]);
+    });
+
+    it("should list the new selection first when the dialog opens again", () => {
+      const { SelectSingle } = createSelectSingle();
+      const c = render(<SelectSingle />);
+      toggle(c);
+      fireEvent.click(c.getByText("Second Item Option"));
+      toggle(c);
+      expect(options(c)).toEqual([
+        "Second Item Option",
+        "First Item Option",
+        "Third Item Option",
+      ]);
+    });
+
+    it("should list the matches of a search in their own order", () => {
+      const { SelectSingle } = createSelectSingle("3");
+      const c = render(<SelectSingle />);
+      toggle(c);
+      const search = c.getByPlaceholderText("Search Test Items...");
+      fireEvent.change(search, { target: { value: "Item" } });
+      expect(options(c)).toEqual([
+        "First Item Option",
+        "Second Item Option",
+        "Third Item Option",
+      ]);
+      fireEvent.change(search, { target: { value: "" } });
+      expect(options(c)).toEqual([
+        "Third Item Option",
+        "First Item Option",
+        "Second Item Option",
+      ]);
+    });
+
+    it("should leave out a selected key that names no item", () => {
+      const { SelectSingle } = createSelectSingle("deleted");
+      const c = render(<SelectSingle />);
+      toggle(c);
+      expect(options(c)).toEqual([
+        "First Item Option",
+        "Second Item Option",
+        "Third Item Option",
+      ]);
+    });
+
+    it("should list a selected item that the data has not loaded", () => {
+      const { SelectSingle } = createSelectSingle("3", ["1", "2"]);
+      const c = render(<SelectSingle />);
+      toggle(c);
+      expect(options(c)).toEqual([
+        "Third Item Option",
+        "First Item Option",
+        "Second Item Option",
+      ]);
+    });
   });
 
   describe("narrow layout", () => {
@@ -341,6 +459,38 @@ describe("Select.Single", () => {
       const end = c.getByText("1 end");
       expect(end.classList).toContain("lyra-select-single-trigger__end");
       expect(end.nextElementSibling?.classList).toContain("lyra-caret-animated");
+    });
+
+    it("should keep end content at its own width at the trailing edge by default", () => {
+      const { SelectSingle } = createSelectSingle();
+      const c = render(<SelectSingle triggerProps={{ renderEndContent }} />);
+      select(c);
+      const endEl = c.getByText("1 end");
+      const end = getComputedStyle(endEl);
+      expect([end.flexGrow, end.flexShrink, end.contain]).toEqual(["0", "0", "none"]);
+      const label = endEl.previousElementSibling as HTMLElement;
+      expect(getComputedStyle(label).flexGrow).toEqual("1");
+    });
+
+    it("should give end content all the room that the name leaves through the end and label properties", () => {
+      const { SelectSingle } = createSelectSingle();
+      const style = {
+        "--pluto-select-label-grow": "0",
+        "--pluto-select-end-flex": "1 1 0",
+        "--pluto-select-end-contain": "inline-size",
+      } as CSSProperties;
+      const c = render(<SelectSingle triggerProps={{ renderEndContent, style }} />);
+      select(c);
+      const endEl = c.getByText("1 end");
+      const end = getComputedStyle(endEl);
+      expect([end.flexGrow, end.flexShrink, end.flexBasis, end.contain]).toEqual([
+        "1",
+        "1",
+        "0px",
+        "inline-size",
+      ]);
+      const label = endEl.previousElementSibling as HTMLElement;
+      expect(getComputedStyle(label).flexGrow).toEqual("0");
     });
 
     it("should render no end content without a selection", () => {
@@ -484,10 +634,12 @@ describe("Select.Single", () => {
 
   describe("drag", () => {
     const HAUL_TYPE = "test-item";
+    const DROP_REGION_CLASS = "lyra-haul-drop-region";
     const MIXED: Haul.Item[] = [
       { type: "foreign", key: "1" },
       { type: HAUL_TYPE, key: "3" },
     ];
+    const refuseThird = ({ key }: Haul.Item): boolean => key !== "3";
 
     const MixedSource = () => {
       const { startDrag } = Haul.useDrag({ type: "foreign", key: "mixed" });
@@ -501,6 +653,7 @@ describe("Select.Single", () => {
 
     const renderPair = (
       singleProps: Partial<Select.SingleProps<string, TestEntry>> = {},
+      multipleProps: Partial<Select.MultipleProps<string, TestEntry>> = {},
     ) => {
       const onSingleChange = vi.fn();
       const onMultipleChange = vi.fn();
@@ -528,6 +681,7 @@ describe("Select.Single", () => {
               onChange={onMultipleChange}
               resourceName="Target"
               haulType={HAUL_TYPE}
+              {...multipleProps}
             >
               {listItemRenderProp}
             </Select.Multiple>
@@ -568,6 +722,29 @@ describe("Select.Single", () => {
       );
     });
 
+    it("should refuse a drag whose entries a single select's canDropItem refuses", () => {
+      const { source, target, mixed, onSingleChange } = renderPair({
+        triggerProps: { canDropItem: refuseThird },
+      });
+      fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
+      expect(target.classList).toContain(DROP_REGION_CLASS);
+      expect(source.classList).not.toContain(DROP_REGION_CLASS);
+      fireEvent.drop(source, { dataTransfer: new DataTransfer() });
+      expect(onSingleChange).not.toHaveBeenCalled();
+    });
+
+    it("should refuse a drag whose entries a multiple select's canDropItem refuses", () => {
+      const { source, target, mixed, onMultipleChange } = renderPair(
+        {},
+        { triggerProps: { canDropItem: refuseThird } },
+      );
+      fireEvent.dragStart(mixed, { dataTransfer: new DataTransfer() });
+      expect(source.classList).toContain(DROP_REGION_CLASS);
+      expect(target.classList).not.toContain(DROP_REGION_CLASS);
+      fireEvent.drop(target, { dataTransfer: new DataTransfer() });
+      expect(onMultipleChange).not.toHaveBeenCalled();
+    });
+
     it("should not be draggable while disabled", () => {
       const { source } = renderPair({ disabled: true });
       expect(source.draggable).toBe(false);
@@ -597,6 +774,179 @@ describe("Select.Single", () => {
       fireEvent.dragStart(source, { dataTransfer: new DataTransfer() });
       fireEvent.drop(target, { dataTransfer: new DataTransfer() });
       expect(onMultipleChange).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("option menu", () => {
+    const menu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => (
+      <Menu.Menu>
+        <Menu.Item itemKey="edit">{`menu for ${keys.join(",")}`}</Menu.Item>
+      </Menu.Menu>
+    );
+
+    const openDialog = (props: Partial<Select.SingleProps<string, TestEntry>> = {}) => {
+      const { SelectSingle, onChange } = createSelectSingle();
+      const c = render(<SelectSingle virtual={false} {...props} />, {
+        wrapper: Providers,
+      });
+      fireEvent.click(c.getByText("Test Item"));
+      return { c, onChange };
+    };
+
+    const SHIFT_F10 = { key: "F10", code: "F10", shiftKey: true };
+    const MENU_KEY = { key: "ContextMenu", code: "ContextMenu" };
+
+    it("should open the menu on a right click of an option, given its key", () => {
+      const { c } = openDialog({ menu });
+      const second = c.getByRole("option", { name: "Second Item Option" });
+      expect(fireEvent.contextMenu(second)).toBe(false);
+      expect(c.getByText("menu for 2")).toBeTruthy();
+    });
+
+    it("should open the menu of the hovered option on a press of Shift+F10", () => {
+      const { c } = openDialog({ menu, initialHover: 1 });
+      expect(fireEvent.keyDown(c.getByRole("textbox"), SHIFT_F10)).toBe(false);
+      expect(c.getByText("menu for 2")).toBeTruthy();
+    });
+
+    it("should open the menu of the hovered option on a release of the Menu key", () => {
+      const { c } = openDialog({ menu, initialHover: 1 });
+      expect(fireEvent.keyDown(c.getByRole("textbox"), MENU_KEY)).toBe(false);
+      expect(c.queryByRole("menu")).toBeNull();
+      fireEvent.keyUp(c.getByRole("textbox"), MENU_KEY);
+      expect(c.getByText("menu for 2")).toBeTruthy();
+    });
+
+    it("should leave the menu keys to the platform while no option holds the hover", () => {
+      const { c } = openDialog({ menu });
+      expect(fireEvent.keyDown(c.getByRole("textbox"), SHIFT_F10)).toBe(true);
+      expect(c.queryByRole("menu")).toBeNull();
+    });
+
+    it("should leave a right click and the menu keys to the platform without a menu", () => {
+      const { c } = openDialog({ initialHover: 1 });
+      const second = c.getByRole("option", { name: "Second Item Option" });
+      expect(fireEvent.contextMenu(second)).toBe(true);
+      expect(fireEvent.keyDown(c.getByRole("textbox"), SHIFT_F10)).toBe(true);
+      expect(c.queryByRole("menu")).toBeNull();
+    });
+
+    it("should open the menu of a fixed option on Shift+F10 and a right click", () => {
+      const { c } = openDialog({
+        menu,
+        initialHover: 0,
+        fixedItems: <Select.Item<string> itemKey="pinned">Pinned</Select.Item>,
+      });
+      expect(fireEvent.keyDown(c.getByRole("textbox"), SHIFT_F10)).toBe(false);
+      expect(c.getByText("menu for pinned")).toBeTruthy();
+      fireEvent.click(c.getByText("menu for pinned"));
+      expect(c.queryByRole("menu")).toBeNull();
+      expect(fireEvent.contextMenu(c.getByRole("option", { name: "Pinned" }))).toBe(
+        false,
+      );
+      expect(c.getByText("menu for pinned")).toBeTruthy();
+    });
+
+    it("should leave a pinned option to the platform", () => {
+      const { c } = openDialog({
+        menu,
+        initialHover: 3,
+        footer: <Select.Item<string> itemKey="pinned">Pinned</Select.Item>,
+      });
+      const pinned = c.getByRole("option", { name: "Pinned" });
+      expect(fireEvent.contextMenu(pinned)).toBe(true);
+      expect(fireEvent.keyDown(c.getByRole("textbox"), SHIFT_F10)).toBe(true);
+      expect(c.queryByRole("menu")).toBeNull();
+    });
+
+    it("should leave an option that hasMenu refuses to the platform", () => {
+      const { c } = openDialog({
+        menu,
+        hasMenu: (key) => key !== "2",
+        initialHover: 1,
+      });
+      const textbox = c.getByRole("textbox");
+      const second = c.getByRole("option", { name: "Second Item Option" });
+      expect(fireEvent.contextMenu(second)).toBe(true);
+      expect(fireEvent.keyDown(textbox, SHIFT_F10)).toBe(true);
+      expect(fireEvent.keyDown(textbox, MENU_KEY)).toBe(true);
+      expect(fireEvent.keyUp(textbox, MENU_KEY)).toBe(true);
+      expect(c.queryByRole("menu")).toBeNull();
+      const first = c.getByRole("option", { name: "First Item Option" });
+      expect(fireEvent.contextMenu(first)).toBe(false);
+      expect(c.getByText("menu for 1")).toBeTruthy();
+    });
+
+    it("should not move the hover on an arrow key in the open menu", () => {
+      const { c, onChange } = openDialog({ menu, initialHover: 1 });
+      fireEvent.keyDown(c.getByRole("textbox"), SHIFT_F10);
+      fireEvent.keyDown(c.getByRole("menu"), { key: "ArrowDown", code: "ArrowDown" });
+      fireEvent.keyDown(c.getByRole("menu"), { key: "Escape", code: "Escape" });
+      fireEvent.keyDown(c.getByRole("textbox"), { key: "Enter", code: "Enter" });
+      expect(onChange).toHaveBeenCalledExactlyOnceWith("2");
+    });
+
+    it("should close only the menu on Escape in the open menu", () => {
+      const { c } = openDialog({ menu, initialHover: 1 });
+      fireEvent.keyDown(c.getByRole("textbox"), SHIFT_F10);
+      fireEvent.keyDown(c.getByRole("menu"), { key: "Escape", code: "Escape" });
+      expect(c.queryByRole("menu")).toBeNull();
+      expect(c.getByRole("option", { name: "Second Item Option" })).toBeTruthy();
+    });
+
+    it("should keep the dialog open when a menu item is clicked", () => {
+      const { c } = openDialog({ menu, initialHover: 1 });
+      fireEvent.keyDown(c.getByRole("textbox"), SHIFT_F10);
+      fireEvent.click(c.getByText("menu for 2"));
+      expect(c.queryByRole("menu")).toBeNull();
+      expect(c.getByRole("option", { name: "Second Item Option" })).toBeTruthy();
+    });
+
+    it("should let a menu item open a view in place of the options", () => {
+      const ViewMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
+        const { open } = Dialog.useViews();
+        return (
+          <Menu.Menu onChange={() => open("Edit", <span>{`editing ${keys[0]}`}</span>)}>
+            <Menu.Item itemKey="edit">Edit</Menu.Item>
+          </Menu.Menu>
+        );
+      };
+      const { c } = openDialog({ menu: (props) => <ViewMenu {...props} /> });
+      fireEvent.contextMenu(c.getByRole("option", { name: "Second Item Option" }));
+      fireEvent.click(c.getByText("Edit"));
+      expect(c.getByText("editing 2")).toBeTruthy();
+    });
+
+    it("should open no menu while a view shows", () => {
+      const ViewMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
+        const { open } = Dialog.useViews();
+        return (
+          <Menu.Menu onChange={() => open("Edit", <span>{`editing ${keys[0]}`}</span>)}>
+            <Menu.Item itemKey="edit">Edit</Menu.Item>
+          </Menu.Menu>
+        );
+      };
+      const { c } = openDialog({
+        menu: (props) => <ViewMenu {...props} />,
+        initialHover: 1,
+      });
+      fireEvent.keyDown(c.getByRole("textbox"), SHIFT_F10);
+      fireEvent.click(c.getByText("Edit"));
+      const view = c.getByText("editing 2");
+      expect(fireEvent.keyDown(view, SHIFT_F10)).toBe(true);
+      const second = c.getByRole("option", {
+        name: "Second Item Option",
+        hidden: true,
+      });
+      expect(fireEvent.contextMenu(second)).toBe(true);
+      expect(c.queryByRole("menu")).toBeNull();
+    });
+
+    it("should not select the hovered option on Enter in the open menu", () => {
+      const { c, onChange } = openDialog({ menu, initialHover: 1 });
+      fireEvent.keyDown(c.getByRole("textbox"), SHIFT_F10);
+      fireEvent.keyDown(c.getByRole("menu"), { key: "Enter", code: "Enter" });
+      expect(onChange).not.toHaveBeenCalled();
     });
   });
 });

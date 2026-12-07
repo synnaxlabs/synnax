@@ -11,7 +11,6 @@ package writer
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/telem"
 )
 
@@ -33,17 +32,26 @@ const (
 	CommandEndDomain
 )
 
-// Mode configures the persistence and streaming behavior of a writer.
-type Mode = ts.WriterMode
+// Mode sets whether a writer persists its frames, streams them, or both.
+type Mode uint8
 
 const (
 	// ModePersistStream persists and streams written frames.
-	ModePersistStream = ts.WriterModePersistStream
-	// ModePersistOnly persists written frames and does not stream them.
-	ModePersistOnly = ts.WriterModePersistOnly
-	// ModeStreamOnly streams written frames and does not persist them.
-	ModeStreamOnly = ts.WriterModeStreamOnly
+	ModePersistStream Mode = iota + 1
+	// ModePersistOnly persists written frames and does not stream them. The writer
+	// holds only the time it has committed, so it can write behind a live writer.
+	ModePersistOnly
+	// ModeStreamOnly streams written frames and does not persist them. The writer opens
+	// unstored Cesium writers, which check and stamp its frames and store no sample.
+	ModeStreamOnly
 )
+
+// stream returns true when the mode streams written frames.
+func (m Mode) stream() bool { return m != ModePersistOnly }
+
+// AlwaysIndexPersistOnAutoCommit is the AutoIndexPersistInterval of a writer that syncs
+// every auto commit.
+const AlwaysIndexPersistOnAutoCommit telem.TimeSpan = -1
 
 // Request represents a streaming call to a Writer.
 type Request struct {

@@ -1,0 +1,158 @@
+{
+  "edges": [
+    {
+      "key": "pipe",
+      "source": {
+        "node": "valve",
+        "param": "1"
+      },
+      "target": {
+        "node": "pump",
+        "param": "1"
+      },
+      "config": {
+        "variant": "pipe",
+        "segments": [],
+        "stroke_width": 2
+      }
+    }
+  ],
+  "name": "Locked groups",
+  "nodes": [
+    {
+      "key": "locked",
+      "position": {
+        "x": 0,
+        "y": 0
+      },
+      "z_index": -1,
+      "config": {
+        "variant": "group_box",
+        "locked": true
+      }
+    },
+    {
+      "key": "valve",
+      "position": {
+        "x": 20,
+        "y": 40
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "solenoid_valve",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "state_channel": 0,
+        "command_channel": 0,
+        "control": {
+          "hidden": false,
+          "chip_hidden": false,
+          "indicator_hidden": false,
+          "orientation": "bottom"
+        },
+        "on_click_delay": "0",
+        "normally_open": false
+      },
+      "parent": "locked"
+    },
+    {
+      "key": "tank",
+      "position": {
+        "x": 120,
+        "y": 40
+      },
+      "z_index": 2,
+      "config": {
+        "variant": "tank",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "channel": 0,
+        "rolling_average": 1,
+        "notation": "standard",
+        "staleness_timeout": "5000000000",
+        "bounds": {
+          "lower": 0,
+          "upper": 100
+        },
+        "units": "",
+        "level_hidden": false,
+        "caret_side": "right",
+        "level": "small",
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "dimensions": {
+          "width": 125,
+          "height": 200
+        },
+        "caret_visible": false,
+        "scale_visible": false,
+        "side": "left"
+      },
+      "parent": "locked"
+    },
+    {
+      "key": "open",
+      "position": {
+        "x": 400,
+        "y": 0
+      },
+      "z_index": -1,
+      "config": {
+        "variant": "group_box",
+        "locked": false
+      }
+    },
+    {
+      "key": "pump",
+      "position": {
+        "x": 420,
+        "y": 40
+      },
+      "z_index": 0,
+      "config": {
+        "variant": "pump",
+        "label": {
+          "label": "",
+          "level": "h5",
+          "orientation": "top",
+          "direction": "x",
+          "max_inline_size": 150,
+          "align": "center"
+        },
+        "orientation": "left",
+        "scale": 1,
+        "staleness_timeout": "5000000000",
+        "state_channel": 0,
+        "command_channel": 0,
+        "control": {
+          "hidden": false,
+          "chip_hidden": false,
+          "indicator_hidden": false,
+          "orientation": "bottom"
+        },
+        "on_click_delay": "0"
+      },
+      "parent": "open"
+    }
+  ],
+  "type": "schematic",
+  "version": 13
+}

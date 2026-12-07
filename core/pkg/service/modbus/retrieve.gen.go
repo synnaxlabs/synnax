@@ -12,6 +12,8 @@
 package modbus
 
 import (
+	"context"
+	"strconv"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -39,51 +41,126 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					e.Device = ""
 				}
 			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[device.Key]device.Key,
+			) error {
+				if t, ok := to[e.Device]; ok {
+					e.Device = t
+				}
+				return nil
+			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, ReadConfig, channel.Key]{
 			Name:     "channels.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      2, // direction write
 			Targets: func(e *ReadConfig) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Channels {
 					switch v2 := v1.Variant.(type) {
 					case CoilReadChannel:
 						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
 							targets = append(targets, v2.Channel)
 						}
 					case DiscreteInputReadChannel:
 						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
 							targets = append(targets, v2.Channel)
 						}
 					case HoldingRegisterReadChannel:
 						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
 							targets = append(targets, v2.Channel)
 						}
 					case InputRegisterReadChannel:
 						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
 							targets = append(targets, v2.Channel)
 						}
 					case HoldingRegisterStringReadChannel:
 						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
 							targets = append(targets, v2.Channel)
 						}
 					case InputRegisterStringReadChannel:
 						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
 							targets = append(targets, v2.Channel)
 						}
 					case HoldingRegisterBitReadChannel:
 						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
 							targets = append(targets, v2.Channel)
 						}
 					case InputRegisterBitReadChannel:
 						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
 							targets = append(targets, v2.Channel)
 						}
 					}
 				}
 				return targets
+			},
+			Locate: func(e *ReadConfig, t channel.Key) []string {
+				for i7, v8 := range e.Channels {
+					switch v9 := v8.Variant.(type) {
+					case CoilReadChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case DiscreteInputReadChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case HoldingRegisterReadChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case InputRegisterReadChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case HoldingRegisterStringReadChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case InputRegisterStringReadChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case HoldingRegisterBitReadChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case InputRegisterBitReadChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					}
+				}
+				return nil
 			},
 			Detach: func(e *ReadConfig, t channel.Key) {
 				for i3 := range e.Channels {
@@ -131,6 +208,58 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					}
 				}
 			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *ReadConfig,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i5 := range e.Channels {
+					switch v6 := e.Channels[i5].Variant.(type) {
+					case CoilReadChannel:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Channels[i5].Variant = v6
+					case DiscreteInputReadChannel:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Channels[i5].Variant = v6
+					case HoldingRegisterReadChannel:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Channels[i5].Variant = v6
+					case InputRegisterReadChannel:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Channels[i5].Variant = v6
+					case HoldingRegisterStringReadChannel:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Channels[i5].Variant = v6
+					case InputRegisterStringReadChannel:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Channels[i5].Variant = v6
+					case HoldingRegisterBitReadChannel:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Channels[i5].Variant = v6
+					case InputRegisterBitReadChannel:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Channels[i5].Variant = v6
+					}
+				}
+				return nil
+			},
 		}),
 	}
 }
@@ -155,31 +284,71 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					e.Device = ""
 				}
 			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *WriteConfig,
+				to map[device.Key]device.Key,
+			) error {
+				if t, ok := to[e.Device]; ok {
+					e.Device = t
+				}
+				return nil
+			},
 		}),
 		gorp.NewKeyReference(gorp.KeyReferenceConfig[uuid.UUID, WriteConfig, channel.Key]{
 			Name:     "channels.channel",
 			Table:    "channel",
 			OnDelete: gorp.Restrict,
 			Kind:     gorp.Use,
+			Tag:      1, // direction read
 			Targets: func(e *WriteConfig) []channel.Key {
 				var targets []channel.Key
 				for _, v1 := range e.Channels {
 					switch v2 := v1.Variant.(type) {
 					case CoilWriteChannel:
 						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
 							targets = append(targets, v2.Channel)
 						}
 					case HoldingRegisterWriteChannel:
 						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
 							targets = append(targets, v2.Channel)
 						}
 					case HoldingRegisterBitWriteChannel:
 						if v2.Channel != 0 {
+							if targets == nil {
+								targets = make([]channel.Key, 0, len(e.Channels))
+							}
 							targets = append(targets, v2.Channel)
 						}
 					}
 				}
 				return targets
+			},
+			Locate: func(e *WriteConfig, t channel.Key) []string {
+				for i7, v8 := range e.Channels {
+					switch v9 := v8.Variant.(type) {
+					case CoilWriteChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case HoldingRegisterWriteChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					case HoldingRegisterBitWriteChannel:
+						if v9.Channel == t {
+							return []string{"channels", strconv.Itoa(i7), "channel"}
+						}
+					}
+				}
+				return nil
 			},
 			Detach: func(e *WriteConfig, t channel.Key) {
 				for i3 := range e.Channels {
@@ -201,6 +370,33 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 						e.Channels[i3].Variant = v4
 					}
 				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *WriteConfig,
+				to map[channel.Key]channel.Key,
+			) error {
+				for i5 := range e.Channels {
+					switch v6 := e.Channels[i5].Variant.(type) {
+					case CoilWriteChannel:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Channels[i5].Variant = v6
+					case HoldingRegisterWriteChannel:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Channels[i5].Variant = v6
+					case HoldingRegisterBitWriteChannel:
+						if t, ok := to[v6.Channel]; ok {
+							v6.Channel = t
+						}
+						e.Channels[i5].Variant = v6
+					}
+				}
+				return nil
 			},
 		}),
 	}

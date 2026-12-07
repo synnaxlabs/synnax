@@ -14,22 +14,28 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/synnaxlabs/synnax/cmd/cert"
+	"github.com/synnaxlabs/synnax/cmd/duration"
 	"github.com/synnaxlabs/synnax/cmd/listener"
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 )
 
 // Flag names used for starting a Synnax Core.
 const (
-	FlagData                         = "data"
-	FlagMem                          = "mem"
-	FlagInsecure                     = "insecure"
-	FlagFIPS                         = "fips"
-	FlagUsername                     = "username"
-	FlagPassword                     = "password"
-	FlagNoDriver                     = "no-driver"
-	FlagSlowConsumerTimeout          = "slow-consumer-timeout"
-	FlagSessionIdleTimeout           = "session-idle-timeout"
-	FlagAuthMethods                  = "auth-methods"
+	FlagData                = "data"
+	FlagMem                 = "mem"
+	FlagInsecure            = "insecure"
+	FlagFIPS                = "fips"
+	FlagUsername            = "username"
+	FlagPassword            = "password"
+	FlagNoDriver            = "no-driver"
+	FlagSlowConsumerTimeout = "slow-consumer-timeout"
+	FlagStreamPartSize      = "stream-part-size"
+	FlagSessionIdleTimeout  = "session-idle-timeout"
+	FlagAuthMethods         = "auth-methods"
+	// FlagOIDCProviders is read from the config file only. It holds a list of
+	// providers, each with a name, issuer, client-id, optional client-secret, and
+	// optional user-creation-disabled.
+	FlagOIDCProviders                = "oidc-providers"
 	FlagEnableIntegrations           = "enable-integrations"
 	FlagDisableIntegrations          = "disable-integrations"
 	FlagTaskOpTimeout                = "task-op-timeout"
@@ -44,6 +50,8 @@ const (
 	FlagNoUpdateBackup               = "no-update-backup"
 )
 
+const defaultStreamPartSize = 1 << 20
+
 // AddFlags adds the start flags to the given command.
 func AddFlags(cmd *cobra.Command) {
 	cert.AddFlags(cmd)
@@ -52,13 +60,13 @@ func AddFlags(cmd *cobra.Command) {
 		FlagEnableIntegrations,
 		nil,
 		"Integrations to enable on the embedded Driver (arc, ethercat, file, "+
-			"http, labjack, modbus, ni, opc)",
+			"http, labjack, modbus, ni, opc, serial, tcp, udp)",
 	)
 	cmd.Flags().StringSlice(
 		FlagDisableIntegrations,
 		nil,
 		"Integrations to disable on the embedded Driver (arc, ethercat, file, "+
-			"http, labjack, modbus, ni, opc)",
+			"http, labjack, modbus, ni, opc, serial, tcp, udp)",
 	)
 	AddDataFlag(cmd)
 	cmd.Flags().BoolP(FlagMem, "m", false, "Use in-memory storage")
@@ -92,32 +100,47 @@ func AddFlags(cmd *cobra.Command) {
 		false,
 		"Stop the Core when its standard input closes. For a parent process that manages the Core through a pipe",
 	)
-	cmd.Flags().Duration(
+	duration.AddFlag(
+		cmd.Flags(),
 		FlagSessionIdleTimeout,
 		auth.DefaultIdleTimeout,
 		"End a session after this long without a request from its client",
 	)
 	cmd.Flags().StringSlice(
 		FlagAuthMethods,
-		[]string{string(auth.MethodPassword), string(auth.MethodAPIKey)},
-		"Login methods the Core accepts (password, api_key)",
+		[]string{
+			string(auth.MethodPassword),
+			string(auth.MethodAPIKey),
+			string(auth.MethodOIDC),
+		},
+		"Login methods the Core accepts (password, api_key, oidc)",
 	)
-	cmd.Flags().Duration(
+	duration.AddFlag(
+		cmd.Flags(),
 		FlagSlowConsumerTimeout,
 		2500*time.Millisecond,
 		"Terminate slow consumers of the relay after this timeout",
 	)
-	cmd.Flags().Duration(
+	cmd.Flags().Int(
+		FlagStreamPartSize,
+		defaultStreamPartSize,
+		"Largest message in bytes that a stream sends to a client that asks for "+
+			"keep-alives. A larger message goes out in parts",
+	)
+	duration.AddFlag(
+		cmd.Flags(),
 		FlagTaskOpTimeout,
 		60*time.Second,
 		"Duration before reporting stuck task operations in the embedded Driver",
 	)
-	cmd.Flags().Duration(
+	duration.AddFlag(
+		cmd.Flags(),
 		FlagTaskPollInterval,
 		1*time.Second,
 		"Interval between task timeout checks in the embedded Driver",
 	)
-	cmd.Flags().Duration(
+	duration.AddFlag(
+		cmd.Flags(),
 		FlagTaskShutdownTimeout,
 		30*time.Second,
 		"Max time to wait for task workers during embedded Driver shutdown",

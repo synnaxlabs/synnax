@@ -20,8 +20,10 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/channel/calculation/graph"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
@@ -31,6 +33,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/signal"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -46,7 +49,12 @@ var _ = Describe("Signals", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		node = testutil.NewNode(ctx)
-		MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: node.DB}))
+		groups := MustOpen(
+			group.OpenService(ctx, group.ServiceConfig{
+				DB:        node.DB,
+				NameRules: channeltestutil.NameRules(),
+			}),
+		)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: node.DB}))
 		stat := MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: node.DB}))
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: node.DB}))
@@ -60,14 +68,18 @@ var _ = Describe("Signals", Ordered, func() {
 		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
+			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
+			Group:   groups,
 		}))
 		graph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 			DB:      node.DB,
 			Channel: channelSvc,
 			Status:  stat,
+			Group:   groups,
 		}))
 		framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 			DB:           node.DB,
@@ -85,7 +97,8 @@ var _ = Describe("Signals", Ordered, func() {
 			Status:  stat,
 			Signals: sigs,
 		}))
-		MustOpen(sigs.Start(ctx))
+		StartRun(sigs.Run)
+		Eventually(sigs.Ready()).Should(BeClosed())
 	})
 
 	openStreamer := func(
@@ -102,8 +115,8 @@ var _ = Describe("Signals", Ordered, func() {
 			Keys:        channel.Keys{ch.Key()},
 			SendOpenAck: true,
 		}))
-		requests, responses := confluence.Attach(streamer, 2)
-		sCtx, cancel := signal.Isolated()
+		requests, responses := confluencetestutil.Attach(streamer, 2)
+		sCtx, cancel := signal.WithCancel(ctx)
 		shutdown := signal.NewHardShutdown(sCtx, cancel)
 		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
 		DeferCleanup(func() {
@@ -145,5 +158,44 @@ var _ = Describe("Signals", Ordered, func() {
 			removed = append(removed, uuid.UUID(sample))
 		}
 		Expect(removed).To(ContainElement(d.Key))
+	})
+
+	It("Should broadcast the create action and each dispatch", func(ctx SpecContext) {
+		acts := openStreamer(ctx, "sy_ni_device_action_set")
+		d := device.Device{
+			Rack:         rackSvc.EmbeddedKey,
+			Name:         "PXI-6255",
+			ResourceName: "Mod2",
+			Model:        "PXI-6255",
+		}
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).Create(ctx, &d)
+		})).To(Succeed())
+		next := func() actions.Scoped[device.Key, device.Action] {
+			GinkgoHelper()
+			var res framer.StreamerResponse
+			Eventually(acts.Outlet(), 5*time.Second).Should(Receive(&res))
+			var scoped actions.Scoped[device.Key, device.Action]
+			for sample := range res.Frame.SeriesAt(0).Samples() {
+				Expect(json.Unmarshal(sample, &scoped)).To(Succeed())
+			}
+			return scoped
+		}
+		created := next()
+		Expect(created.Key).To(Equal(d.Key))
+		Expect(created.Actions).To(HaveLen(1))
+		Expect(created.Actions[0].Create.Device.Name).To(Equal("PXI-6255"))
+		rename := device.NewSetAction(device.SetPayload{
+			Path:  []string{"name"},
+			Value: "Thermocouples",
+		})
+		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).WithDispatchKey("dk").Apply(ctx, d.Key, rename)
+		})).To(Succeed())
+		dispatched := next()
+		Expect(dispatched.Key).To(Equal(d.Key))
+		Expect(dispatched.DispatchKey).To(Equal("dk"))
+		Expect(dispatched.Actions).To(HaveLen(1))
+		Expect(dispatched.Actions[0].Set.Path).To(Equal([]string{"name"}))
 	})
 })

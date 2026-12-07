@@ -8,6 +8,7 @@
 # included in the file licenses/APL.txt.
 
 load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("@rules_cc//cc:cc_test.bzl", "cc_test")
 
 cc_library(
     name = "device",
@@ -20,7 +21,24 @@ cc_library(
         "//client/cpp/errors",
         "//driver/opcua/connection",
         "//driver/opcua/types",
+        "//driver/secret",
         "//x/cpp/errors",
         "//x/cpp/json",
+    ],
+)
+
+cc_test(
+    name = "device_test",
+    srcs = ["device_test.cpp"],
+    tags = ["requires-core"],
+    deps = [
+        ":device",
+        "//client/cpp/testutil",
+        "//driver/errors",
+        "//driver/opcua/testutil",
+        "//freighter/cpp:freighter",
+        "//x/cpp/errors",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
     ],
 )

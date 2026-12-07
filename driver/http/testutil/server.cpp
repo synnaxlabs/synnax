@@ -35,6 +35,7 @@ struct Server::Impl {
     bool secure{};
     std::string cert_path;
     std::string key_path;
+    std::string client_ca_path;
     int port = 0;
     mutable std::mutex mu;
     std::vector<ReceivedRequest> requests;
@@ -49,8 +50,7 @@ struct Server::Impl {
         if (m == "DELETE") return Method::DEL;
         if (m == "PATCH") return Method::PATCH;
         if (m == "OPTIONS") return Method::OPTIONS;
-        if (m == "TRACE") return Method::TRACE;
-        if (m == "CONNECT") return Method::CONNECT;
+        if (m == "QUERY") return Method::QUERY_METHOD;
         throw std::runtime_error("unsupported HTTP method: " + m);
     }
 
@@ -77,7 +77,8 @@ struct Server::Impl {
         if (this->secure) {
             this->svr = std::make_unique<httplib::SSLServer>(
                 this->cert_path.c_str(),
-                this->key_path.c_str()
+                this->key_path.c_str(),
+                this->client_ca_path.empty() ? nullptr : this->client_ca_path.c_str()
             );
         } else {
             this->svr = std::make_unique<httplib::Server>();
@@ -160,10 +161,8 @@ struct Server::Impl {
                 break;
             case Method::HEAD:
                 throw std::runtime_error("httplib does not support HEAD methods");
-            case Method::TRACE:
-                throw std::runtime_error("httplib does not support TRACE methods");
-            case Method::CONNECT:
-                throw std::runtime_error("httplib does not support CONNECT methods");
+            case Method::QUERY_METHOD:
+                throw std::runtime_error("httplib does not support QUERY methods");
         }
     }
 };
@@ -173,6 +172,7 @@ Server::Server(const ServerConfig &config): impl(std::make_unique<Impl>()) {
     this->impl->secure = config.secure;
     this->impl->cert_path = config.cert_path;
     this->impl->key_path = config.key_path;
+    this->impl->client_ca_path = config.client_ca_path;
     this->impl->routes = config.routes;
     this->impl->create_server();
 }

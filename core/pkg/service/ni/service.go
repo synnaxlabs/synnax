@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package ni stores the NI chassis, devices, and task configs that the Driver uses to
+// run NI-DAQmx tasks. It also moves legacy NI devices into its own tables.
 package ni
 
 import (
@@ -14,11 +16,13 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/device"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/versions"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/versions/legacy"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v3"
+	v4 "github.com/synnaxlabs/synnax/pkg/service/ni/versions/v4"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
@@ -32,14 +36,22 @@ import (
 // ServiceConfig is the configuration for opening the NI service.
 type ServiceConfig struct {
 	// DB is the database config records, chassis, and devices are stored in.
+	//
 	// [REQUIRED]
 	DB *gorp.DB
 	// Status stores the status of each chassis and device.
+	//
 	// [REQUIRED]
 	Status *status.Service
 	// Signals publishes chassis and device changes.
+	//
 	// [OPTIONAL]
 	Signals *signals.Provider
+	// Legacy holds the devices that open moves into the chassis and device tables,
+	// before the config migrations run. Nil leaves the legacy devices in place.
+	//
+	// [OPTIONAL]
+	Legacy *legacydevice.Service
 	alamos.Instrumentation
 }
 
@@ -50,6 +62,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.DB = override.Nil(c.DB, other.DB)
 	c.Status = override.Nil(c.Status, other.Status)
 	c.Signals = override.Nil(c.Signals, other.Signals)
+	c.Legacy = override.Nil(c.Legacy, other.Legacy)
 	c.Instrumentation = override.Zero(c.Instrumentation, other.Instrumentation)
 	return c
 }
@@ -84,6 +97,10 @@ type Service struct {
 	closer  xio.MultiCloser
 }
 
+// danglingDevices clears each config reference to a device that did not move into the
+// typed device table, such as a quarantined device.
+const danglingDevices = "v63_ni_config_dangling_devices"
+
 // OpenService opens the NI service with the provided configuration. If error is nil,
 // the service is ready for use and must be closed by calling Close to prevent resource
 // leaks.
@@ -111,11 +128,27 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}); !ok(err, s.Devices) {
 		return nil, err
 	}
+	if cfg.Legacy != nil {
+		if err = gorp.Migrate(ctx, gorp.MigrateConfig{
+			Instrumentation: cfg.Instrumentation,
+			DB:              cfg.DB,
+			Namespace:       "ni_cutover",
+			Migrations: []gorp.Migration{
+				s.legacyMigration(cfg.Legacy, cfg.Status),
+			},
+		}); !ok(err, nil) {
+			return nil, err
+		}
+	}
 	if s.AnalogRead, err = config.OpenService(
 		ctx, config.ServiceConfig[AnalogReadConfig]{
-			DB:              cfg.DB,
-			References:      analogReadConfigReferences(),
-			Migrations:      []gorp.Migration{v3.AnalogReadMigration},
+			DB:         cfg.DB,
+			References: analogReadConfigReferences(),
+			Migrations: []gorp.Migration{
+				v3.AnalogReadMigration,
+				v4.AnalogReadMigration,
+				gorp.DanglingMigration(danglingDevices),
+			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_analog_read",
 			LegacyVersion:   legacy.LastVersion,
@@ -136,9 +169,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	if s.AnalogWrite, err = config.OpenService(
 		ctx, config.ServiceConfig[AnalogWriteConfig]{
-			DB:              cfg.DB,
-			References:      analogWriteConfigReferences(),
-			Migrations:      []gorp.Migration{v3.AnalogWriteMigration},
+			DB:         cfg.DB,
+			References: analogWriteConfigReferences(),
+			Migrations: []gorp.Migration{
+				v3.AnalogWriteMigration,
+				v4.AnalogWriteMigration,
+				gorp.DanglingMigration(danglingDevices),
+			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_analog_write",
 			LegacyVersion:   legacy.LastVersion,
@@ -154,9 +191,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	if s.CounterRead, err = config.OpenService(
 		ctx, config.ServiceConfig[CounterReadConfig]{
-			DB:              cfg.DB,
-			References:      counterReadConfigReferences(),
-			Migrations:      []gorp.Migration{v3.CounterReadMigration},
+			DB:         cfg.DB,
+			References: counterReadConfigReferences(),
+			Migrations: []gorp.Migration{
+				v3.CounterReadMigration,
+				v4.CounterReadMigration,
+				gorp.DanglingMigration(danglingDevices),
+			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_counter_read",
 			LegacyVersion:   legacy.LastVersion,
@@ -177,9 +218,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	if s.DigitalRead, err = config.OpenService(
 		ctx, config.ServiceConfig[DigitalReadConfig]{
-			DB:              cfg.DB,
-			References:      digitalReadConfigReferences(),
-			Migrations:      []gorp.Migration{v3.DigitalReadMigration},
+			DB:         cfg.DB,
+			References: digitalReadConfigReferences(),
+			Migrations: []gorp.Migration{
+				v3.DigitalReadMigration,
+				v4.DigitalReadMigration,
+				gorp.DanglingMigration(danglingDevices),
+			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_digital_read",
 			LegacyVersion:   legacy.LastVersion,
@@ -200,9 +245,13 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	}
 	if s.DigitalWrite, err = config.OpenService(
 		ctx, config.ServiceConfig[DigitalWriteConfig]{
-			DB:              cfg.DB,
-			References:      digitalWriteConfigReferences(),
-			Migrations:      []gorp.Migration{v3.DigitalWriteMigration},
+			DB:         cfg.DB,
+			References: digitalWriteConfigReferences(),
+			Migrations: []gorp.Migration{
+				v3.DigitalWriteMigration,
+				v4.DigitalWriteMigration,
+				gorp.DanglingMigration(danglingDevices),
+			},
 			Instrumentation: cfg.Instrumentation,
 			Type:            "ni_digital_write",
 			LegacyVersion:   legacy.LastVersion,

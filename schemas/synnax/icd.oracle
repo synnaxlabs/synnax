@@ -8,7 +8,10 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
+import "schemas/synnax/enumeration"
+import "schemas/synnax/resource"
 import "schemas/x/filter"
+import "schemas/x/json"
 import "schemas/x/patch"
 import "schemas/x/payload"
 import "schemas/x/telem"
@@ -91,7 +94,7 @@ Identifier union on type {
         field FieldKey {
             @doc value "is the key of the message field that holds the identifier."
         }
-        value int32 = 0 {
+        value RawValue {
             @doc value "is the raw value the field must hold."
         }
 
@@ -107,8 +110,7 @@ BaseField struct {
         @doc value "is the unique identifier for the field within its message."
     }
     name   string   {
-        @doc value           "is the name of the field, unique within its message."
-        @validate min_length 1
+        @doc value "is the name of the field, unique within its message."
     }
     scale  float64 = 1 {
         @doc value "multiplies the raw value on decode."
@@ -136,45 +138,58 @@ BaseField struct {
     @go marshal
 }
 
-BinaryField struct extends BaseField {
-    start_bit        uint16 = 0 {
-        @doc value """
-            is the bit where the field starts, numbered as in a DBC file: the least
-            significant bit for little-endian fields and the most significant bit for
-            big-endian fields.
-        """
+BinaryField union on kind extends BinaryBaseField {
+    float {
+        default payload.Float? {
+            @doc value """
+                is the raw value, before scale and offset, when a read finds none or no
+                channel is bound.
+            """
+        }
+
+        @doc value "is a field whose raw bits are an IEEE 754 float of 32 or 64 bits."
     }
-    bit_length       uint8 = 8 {
-        @doc value    "is the number of bits in the field, from 1 to 64."
-        @validate max 64
-        @validate min 1
+    integer {
+        default payload.Integer? {
+            @doc value """
+                is the raw value, before scale and offset, when a read finds none or no
+                channel is bound.
+            """
+        }
+
+        @doc value "is a field whose raw bits are a two's complement integer."
     }
-    byte_order       ByteOrder = little_endian {
-        @doc value "is the byte order of the field."
-    }
-    kind             payload.Kind = unsigned {
-        @doc value """
-            is the kind of the raw bits: an IEEE 754 float of 32 or 64 bits, a two's
-            complement integer, or an unsigned integer. No other kind is valid.
-        """
-    }
-    multiplexor      FieldKey?    {
-        @doc value """
-            is the key of the field that selects whether this field is present. When
-            absent the field is always present.
-        """
-    }
-    multiplex_values int32[] = [] {
-        @doc value """
-            are the raw values of the multiplexor for which this field is present.
-        """
+    unsigned {
+        default payload.Unsigned? {
+            @doc value """
+                is the raw value, before scale and offset, when a read finds none or no
+                channel is bound.
+            """
+        }
+
+        @doc value "is a field whose raw bits are an unsigned integer."
     }
 
-    @doc value  "is a field read from a bit range of a binary payload."
+    @doc value  """
+        is a field read from a bit range of a binary payload. With no default, a write
+        needs a channel.
+    """
     @go marshal
 }
 
-TextField union on encoding extends BaseField {
+TextBaseField struct extends BaseField {
+    default payload.Float? {
+        @doc value """
+            is the raw number, before scale and offset, when a read finds none or no
+            channel is bound.
+        """
+    }
+
+    @doc value  "carries the parts every text field shares."
+    @go marshal
+}
+
+TextField union on encoding extends TextBaseField {
     delimited {
         position uint32 = 0 {
             @doc value "is the zero-based item index after splitting on the delimiter."
@@ -190,7 +205,41 @@ TextField union on encoding extends BaseField {
         @doc value "is a field read from the text that follows a tag."
     }
 
-    @doc value  "is a field read from a text line."
+    @doc value  """
+        is a field read from a text line. With no default, a write needs a channel.
+    """
+    @go marshal
+}
+
+TimestampDefault union on type {
+    constant {
+        value telem.TimeStamp {
+            @doc value "is the timestamp that the default gives."
+        }
+
+        @doc value "is one fixed timestamp."
+    }
+    now {
+        @doc value "is the time of each write. A read ignores it."
+    }
+
+    @doc value  "is the default of a timestamp field."
+    @go marshal
+}
+
+UUIDDefault union on type {
+    constant {
+        value uuid {
+            @doc value "is the UUID that the default gives."
+        }
+
+        @doc value "is one fixed UUID."
+    }
+    random {
+        @doc value "is a new random UUID for each write. A read ignores it."
+    }
+
+    @doc value  "is the default of a UUID field."
     @go marshal
 }
 
@@ -208,31 +257,43 @@ JSONBaseField struct extends BaseField {
 
 JSONField union on type payload.Kind extends JSONBaseField {
     float {
-        enum_values payload.FloatEntry[] {
-            @doc value "maps text labels in the document to values."
+        states  States?        {
+            @doc value "links the field to an enumeration."
         }
-        default     payload.Float?       {
-            @doc value "is the value when the document has none. Absent requires one."
+        default payload.Float? {
+            @doc value """
+                is the raw value, before scale and offset, when a read finds none or no
+                channel is bound. On a field with words, it is an entry value, which
+                takes no scale or offset.
+            """
         }
 
         @doc value "is a JSON number read as a float."
     }
     integer {
-        enum_values payload.IntegerEntry[] {
-            @doc value "maps text labels in the document to values."
+        states  States?          {
+            @doc value "links the field to an enumeration."
         }
-        default     payload.Integer?       {
-            @doc value "is the value when the document has none. Absent requires one."
+        default payload.Integer? {
+            @doc value """
+                is the raw value, before scale and offset, when a read finds none or no
+                channel is bound. On a field with words, it is an entry value, which
+                takes no scale or offset.
+            """
         }
 
         @doc value "is a JSON number read as a signed integer."
     }
     unsigned {
-        enum_values payload.UnsignedEntry[] {
-            @doc value "maps text labels in the document to values."
+        states  States?           {
+            @doc value "links the field to an enumeration."
         }
-        default     payload.Unsigned?       {
-            @doc value "is the value when the document has none. Absent requires one."
+        default payload.Unsigned? {
+            @doc value """
+                is the raw value, before scale and offset, when a read finds none or no
+                channel is bound. On a field with words, it is an entry value, which
+                takes no scale or offset.
+            """
         }
 
         @doc value "is a JSON number read as an unsigned integer."
@@ -242,17 +303,17 @@ JSONField union on type payload.Kind extends JSONBaseField {
             @doc value "maps text labels in the document to values."
         }
         default     string?               {
-            @doc value "is the value when the document has none. Absent requires one."
+            @doc value "is the value when a read finds none or no channel is bound."
         }
 
         @doc value "is a JSON string."
     }
     boolean {
-        enum_values payload.BooleanEntry[] {
-            @doc value "maps text labels in the document to values."
+        states  States? {
+            @doc value "links the field to an enumeration."
         }
-        default     bool?                  {
-            @doc value "is the value when the document has none. Absent requires one."
+        default bool?   {
+            @doc value "is the value when a read finds none or no channel is bound."
         }
 
         @doc value "is a JSON boolean."
@@ -261,23 +322,44 @@ JSONField union on type payload.Kind extends JSONBaseField {
         time_format payload.TimeFormat {
             @doc value "is the encoding of the timestamp."
         }
-        default     telem.TimeStamp?   {
-            @doc value "is the value when the document has none. Absent requires one."
+        default     TimestampDefault?  {
+            @doc value "is the value when a read finds none or no channel is bound."
         }
 
         @doc value "is a timestamp held in a JSON number or string."
     }
     json {
+        default string? {
+            @doc value """
+                is the JSON text of the value when a read finds none or no channel is
+                bound.
+            """
+        }
+
         @doc value "is any JSON value."
     }
     uuid {
+        default UUIDDefault? {
+            @doc value "is the value when a read finds none or no channel is bound."
+        }
+
         @doc value "is a UUID held in a JSON string."
     }
     bytes {
+        default string? {
+            @doc value """
+                is the base64 text of the value when a read finds none or no channel is
+                bound.
+            """
+        }
+
         @doc value "is base64 text held in a JSON string."
     }
 
-    @doc value  "is a field read from a JSON document."
+    @doc value  """
+        is a field read from a JSON document. With no default, or a now or random
+        default, a read needs its value. With no default, a write needs a channel.
+    """
     @go marshal
 }
 
@@ -326,6 +408,11 @@ JSONMatch union on type extends JSONBaseMatch {
 
         @doc value "matches an equal JSON boolean."
     }
+    present {
+        @doc value """
+            matches a document that holds a value other than null at the pointer.
+        """
+    }
 
     @doc value  "selects the JSON documents that belong to a message."
     @go marshal
@@ -352,8 +439,7 @@ Payload union on format payload.Format {
     }
     text {
         delimiter string = "," {
-            @doc value           "splits the items of the line."
-            @validate min_length 1
+            @doc value "splits the items of the line."
         }
         prefix    string = "" {
             @doc value """
@@ -386,18 +472,132 @@ Payload union on format payload.Format {
 }
 
 Message struct {
-    key     MessageKey = create {
+    key        MessageKey = create {
         @doc value "is the unique identifier for the message within its ICD."
     }
-    name    string     {
-        @doc value           "is the name of the message, unique within its ICD."
-        @validate min_length 1
+    name       string          {
+        @doc value        "is the name of the message, unique within its ICD."
+        @search secondary
     }
-    payload Payload    {
+    payload    Payload         {
         @doc value "is the layout of the message's payload."
+    }
+    cycle_time telem.TimeSpan? {
+        @doc value """
+            is the send cycle that the protocol states for the message. When absent the
+            protocol states none.
+        """
     }
 
     @doc value  "is the layout of one message a system sends or receives."
+    @go marshal
+}
+
+ChecksumAlgorithm enum {
+    crc16_ccitt_false = "crc16_ccitt_false" {
+        @doc value "has polynomial 0x1021 and initial value 0xFFFF, with no reflection."
+    }
+    crc16_modbus      = "crc16_modbus" {
+        @doc value "has polynomial 0x8005 and initial value 0xFFFF, reflected."
+    }
+    crc32             = "crc32" {
+        @doc value "is the CRC of Ethernet and zlib."
+    }
+
+    @doc value "is a CRC that ends a sync frame."
+}
+
+Checksum struct {
+    algorithm  ChecksumAlgorithm {
+        @doc value "is the CRC that the checksum holds."
+    }
+    byte_order ByteOrder = little_endian {
+        @doc value "is the byte order of the checksum."
+    }
+
+    @doc value  "is the CRC that ends a sync frame and covers every byte before it."
+    @go marshal
+}
+
+LengthSize enum {
+    one  = "one" {
+        @doc value "is a 1-byte length field."
+    }
+    two  = "two" {
+        @doc value "is a 2-byte length field."
+    }
+    four = "four" {
+        @doc value "is a 4-byte length field."
+    }
+
+    @doc value "is the number of bytes in the length field of a sync frame."
+}
+
+Framing union on type {
+    delimited {
+        delimiter string = "\n" {
+            @doc value "is the text whose UTF-8 bytes end each frame."
+        }
+
+        @doc value "ends each frame with a delimiter."
+    }
+    fixed {
+        length uint32 = 1 {
+            @doc value "is the number of bytes in each frame, from 1 to 65536."
+        }
+
+        @doc value "splits the stream into frames of one length."
+    }
+    sync {
+        sync              bytes      {
+            @doc value "is the byte sequence that starts each frame."
+        }
+        length_offset     uint32 = 0 {
+            @doc value "is the offset of the length field from the start of the frame."
+        }
+        length_size       LengthSize = one {
+            @doc value "is the number of bytes in the length field."
+        }
+        byte_order        ByteOrder = little_endian {
+            @doc value "is the byte order of the length field."
+        }
+        length_adjustment int32 = 0 {
+            @doc value """
+                is added to the length field to give the number of bytes after the
+                length field, checksum included.
+            """
+        }
+        checksum          Checksum?  {
+            @doc value "is the CRC that ends each frame. Absent when frames have none."
+        }
+        max_length        uint32 = 65536 {
+            @doc value """
+                is the most bytes in a frame, sync included and checksum excluded, from
+                1 to 65536. A length field that gives a longer frame marks a corrupt
+                frame.
+            """
+        }
+
+        @doc value """
+            starts each frame with a sync sequence and a length field. A frame that the
+            task reads starts at the sync sequence and has no checksum, so the message
+            layout of an ICD can hold the header fields.
+        """
+    }
+    cobs {
+        @doc value """
+            stuffs each frame with consistent overhead byte stuffing (COBS) and ends it
+            with a zero byte.
+        """
+    }
+    slip {
+        @doc value """
+            escapes each frame with the serial line internet protocol (SLIP, RFC 1055)
+            and ends it with an END byte.
+        """
+    }
+
+    @doc value  "splits a byte stream into frames. The type field selects how."
     @go marshal
 }
 
@@ -406,13 +606,28 @@ ICD struct {
         @doc value "is the unique identifier for the ICD."
         @key
     }
-    name     string    {
-        @doc value           "is a human-readable name for the ICD."
+    name     string         {
+        @doc value    "is a human-readable name for the ICD."
+        @index sorted
         @search
-        @validate min_length 1
     }
     messages Message[] = [] {
         @doc value "are the messages the ICD holds."
+    }
+    framing  Framing?       {
+        @doc value """
+            is how a byte stream splits into the ICD's messages, or absent when each
+            message arrives whole.
+        """
+    }
+    uses     resource.ID[]? {
+        @doc value     """
+            are the tasks that use the ICD and that the caller can read, filled only
+            when a retrieve request asks for them.
+        """
+        @go marshal    omit
+        @include
+        @validate skip
     }
 
     action Create {
@@ -445,7 +660,8 @@ ICD struct {
         is an interface control document: the messages a system sends and receives, and
         how to parse each one.
     """
-    @go imex
+    @go entry
+    @go imex       hand
     @go marshal
     @go migrate
     @resource type "icd"
@@ -460,17 +676,18 @@ Where filter ICD {
 }
 
 ReadBinding struct {
-    field     FieldKey       {
+    field     FieldKey        {
         @doc value "is the key of the message field to read."
     }
     channel   channel.Key = 0 {
         @doc value     "is the channel the value of the field is written to."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
-    data_type telem.DataType = "" {
+    data_type telem.DataType? {
         @doc value """
-            is the data type of the channel that a client creates for the field. Empty
+            is the data type of the channel that a client creates for the field. Absent
             takes the default of the field's kind. The Core ignores it once the channel
             exists.
         """
@@ -489,14 +706,272 @@ ReadMessage struct {
     index    FieldKey?     {
         @doc value """
             is the key of the field whose channel indexes the others. Absent when the
-            task stamps samples on arrival.
+            task stamps samples on arrival, or with the timestamp of the Kafka record.
         """
     }
     bindings ReadBinding[] = [] {
         @doc value "are the fields the task reads. A field with no binding is not read."
     }
 
-    @doc value  "reads the documents of one ICD message."
+    @doc value  "reads one message of an ICD."
     @go marshal
     @pb omit
+}
+
+WriteValue union on type payload.Kind {
+    float {
+        value payload.Float {
+            @doc value "is the raw value, before scale and offset."
+        }
+
+        @doc value "is a fixed float."
+    }
+    integer {
+        value payload.Integer {
+            @doc value "is the raw value, before scale and offset."
+        }
+
+        @doc value "is a fixed signed integer."
+    }
+    unsigned {
+        value payload.Unsigned {
+            @doc value "is the raw value, before scale and offset."
+        }
+
+        @doc value "is a fixed unsigned integer."
+    }
+    string {
+        value string {
+            @doc value "is the string."
+        }
+
+        @doc value "is a fixed string."
+    }
+    boolean {
+        value bool {
+            @doc value "is the boolean."
+        }
+
+        @doc value "is a fixed boolean."
+    }
+    timestamp {
+        value telem.TimeStamp {
+            @doc value "is the timestamp."
+        }
+
+        @doc value "is a fixed timestamp."
+    }
+    json {
+        value string {
+            @doc value "is the JSON text of the value."
+        }
+
+        @doc value "is a fixed JSON value."
+    }
+    uuid {
+        value uuid {
+            @doc value "is the UUID."
+        }
+
+        @doc value "is a fixed UUID."
+    }
+    bytes {
+        value string {
+            @doc value "is the base64 text of the value."
+        }
+
+        @doc value "is fixed bytes."
+    }
+
+    @doc value  """
+        is a fixed value that a write binding sends as its field. Its type is the kind
+        of the field.
+    """
+    @go marshal
+    @pb omit
+}
+
+WriteBaseBinding struct {
+    field FieldKey {
+        @doc value "is the key of the message field to fill."
+    }
+
+    @doc value  "carries the parts every write binding shares."
+    @go marshal
+    @pb omit
+}
+
+WriteBinding union on type extends WriteBaseBinding {
+    channel {
+        channel   channel.Key = 0 {
+            @doc value     """
+                is the command channel whose values the field sends. 0 means that a
+                client creates the channel on configure.
+            """
+            @ref direction read
+            @ref kind      use
+            @ref on_delete restrict
+        }
+        data_type telem.DataType? {
+            @doc value """
+                is the data type of the command channel that a client creates for the
+                field. Absent takes float64 for a scaled field and the default of the
+                field's kind for any other. The Core ignores it once the channel exists.
+            """
+            @ts type   "string"
+        }
+
+        @doc value "fills a field with the values of a command channel."
+    }
+    value {
+        value WriteValue {
+            @doc value "is the fixed value that the field sends."
+        }
+
+        @doc value "fills a field with a fixed value."
+    }
+
+    @doc value  "fills one message field with a command channel or a fixed value."
+    @go marshal
+    @pb omit
+}
+
+WriteMessage struct {
+    message  MessageKey     {
+        @doc value "is the key of the ICD message to send."
+    }
+    bindings WriteBinding[] = [] {
+        @doc value """
+            are the fields that command channels or fixed values fill. Each other field
+            sends its default.
+        """
+    }
+
+    @doc value  "sends one message of an ICD."
+    @go marshal
+    @pb omit
+}
+
+BinaryBaseField struct extends BaseField {
+    start_bit        uint16 = 0 {
+        @doc value """
+            is the bit where the field starts, numbered as in a DBC file: the least
+            significant bit for little-endian fields and the most significant bit for
+            big-endian fields.
+        """
+    }
+    bit_length       uint8 = 8 {
+        @doc value "is the number of bits in the field, from 1 to 64."
+    }
+    byte_order       ByteOrder = little_endian {
+        @doc value "is the byte order of the field."
+    }
+    multiplexor      FieldKey? {
+        @doc value """
+            is the key of the field that selects whether this field is present. When
+            absent the field is always present.
+        """
+    }
+    multiplex_values int32[] = [] {
+        @doc value """
+            are the raw values of the multiplexor for which this field is present.
+        """
+    }
+
+    @doc value  "carries the parts every binary field shares."
+    @go marshal
+}
+
+RawValue union on type {
+    integer {
+        value payload.Integer {
+            @doc value "is the signed value."
+        }
+
+        @doc value "is a signed integer."
+    }
+    unsigned {
+        value payload.Unsigned {
+            @doc value "is the unsigned value."
+        }
+
+        @doc value "is an unsigned integer."
+    }
+
+    @doc value  """
+        is a raw value of an integer binary field. It matches a decoded value that is
+        the same number, whatever its variant.
+    """
+    @go marshal
+}
+
+Word struct {
+    text  string {
+        @doc value "is the word that the device sends or receives."
+    }
+    entry string {
+        @doc value """
+            is the key of the entry of the enumeration that the word stands for.
+        """
+    }
+
+    @doc value  "maps one device word to one entry of an enumeration."
+    @go marshal
+}
+
+States struct {
+    enumeration enumeration.Key {
+        @doc value "is the enumeration whose entries the field holds."
+    }
+    words       Word[] = [] {
+        @doc value       """
+            are the words of the device. A read takes each word as the value of its
+            entry. A write sends the first word of the entry whose value it writes.
+        """
+        @validate unique text
+    }
+
+    @doc value  "links a field to an enumeration and spells its entries for a device."
+    @go marshal
+}
+
+Sample struct {
+    format    payload.Format {
+        @doc value "is the format of the whole document."
+    }
+    payload   string         {
+        @doc value """
+            is the start of the document, from at most 16 KiB: text when the format is
+            json or text, and hex digits otherwise.
+        """
+    }
+    truncated bool           {
+        @doc value "is true when the Core cut the document at the sample limit."
+    }
+
+    @doc value "is a document that a sample read, as a person reads it."
+    @go output "core/pkg/api/icd"
+}
+
+ShapesRequest struct {
+    documents bytes[] {
+        @doc value "are the documents, such as the bodies of responses, in order."
+    }
+
+    @doc value "asks for the shapes of documents that a client read from a device."
+    @go output "core/pkg/api/icd"
+}
+
+ShapesResponse struct {
+    samples Sample[]     {
+        @doc value """
+            are the documents as a person reads them, in the order of the request.
+        """
+    }
+    shapes  json.Shape[] {
+        @doc value "are the shapes of the JSON documents."
+    }
+
+    @doc value "holds the documents of a request and the shapes of its JSON documents."
+    @go output "core/pkg/api/icd"
 }

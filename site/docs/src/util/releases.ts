@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan } from "@synnaxlabs/x";
+import { breaker, TimeSpan } from "@synnaxlabs/x";
 import { z } from "zod";
 
 export type Product = "console" | "core" | "driver" | "desktop";
@@ -25,6 +25,10 @@ const TAG = /^(console|core|driver|desktop)\/v(\d+)\.(\d+)\.(\d+)(?:-rc\.(\d+))?
 /** Builds the tag a product release carries, such as `console/v0.59.0`. */
 export const tag = (product: Product, version: string): string =>
   `${product}/v${version}`;
+
+/** Returns the train of a version, such as `0.61` for `0.61.4`. */
+export const train = (version: string): string =>
+  version.split(".").slice(0, 2).join(".");
 
 /** Builds the download URL of an asset on a product release. */
 export const assetURL = (product: Product, version: string, asset: string): string =>
@@ -136,9 +140,20 @@ export interface Options {
   ttl?: TimeSpan;
   /** The train the docs describe, such as `0.61`. `documented` keeps to it. */
   train?: string;
+  /**
+   * Paces the retries of a page that fails with a 5xx status. Defaults to three
+   * retries over seven seconds.
+   */
+  retry?: breaker.Config;
   fetch?: typeof fetch;
   now?: () => number;
 }
+
+const DEFAULT_RETRY: breaker.Config = {
+  baseInterval: TimeSpan.seconds(1),
+  maxRetries: 3,
+  scale: 2,
+};
 
 interface Listing {
   releases: Promise<Release[]>;
@@ -150,6 +165,7 @@ export class Releases {
   private readonly token?: () => Promise<string>;
   private readonly ttl: number;
   private readonly train?: string;
+  private readonly retry: breaker.Config;
   private readonly fetcher: typeof fetch;
   private readonly now: () => number;
   private listing: Listing | null = null;
@@ -158,12 +174,14 @@ export class Releases {
     token,
     ttl = TimeSpan.minutes(5),
     train,
+    retry = DEFAULT_RETRY,
     fetch: fetcher = globalThis.fetch,
     now = Date.now,
   }: Options = {}) {
     this.token = token;
     this.ttl = ttl.milliseconds;
     this.train = train;
+    this.retry = retry;
     this.fetcher = fetcher;
     this.now = now;
   }
@@ -188,6 +206,21 @@ export class Releases {
   async documented(product: Product): Promise<string> {
     if (product === "desktop" || this.train == null) return await this.latest(product);
     return await this.onTrain(product, this.train);
+  }
+
+  /**
+   * Returns the newest stable release of a product on the train before the documented
+   * one, such as `0.61.4` when the docs describe `0.62`.
+   * @throws {Error} if the API is unreachable or lists no earlier train.
+   */
+  async previous(product: Product): Promise<string> {
+    const current = train(await this.documented(product));
+    const listed = await this.trains(product);
+    const index = listed.indexOf(current);
+    const earlier = index < 0 ? undefined : listed[index + 1];
+    if (earlier == null)
+      throw new Error(`GitHub lists no stable ${product} release before ${current}`);
+    return await this.onTrain(product, earlier);
   }
 
   /**
@@ -246,7 +279,10 @@ export class Releases {
     const releases: Release[] = [];
     let url: string | null = API_URL;
     for (let page = 0; url != null && page < MAX_PAGES; page++) {
-      const response: Response = await this.fetcher(url, { headers });
+      const retries = new breaker.Breaker(this.retry);
+      let response: Response = await this.fetcher(url, { headers });
+      while (response.status >= 500 && (await retries.wait()))
+        response = await this.fetcher(url, { headers });
       if (!response.ok)
         throw new Error(`GitHub releases API returned ${response.status}`);
       const listed = listingZ.safeParse(await response.json());

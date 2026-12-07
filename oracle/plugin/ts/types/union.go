@@ -109,7 +109,7 @@ func (p *Plugin) processUnion(
 		ud.BorrowsEnum = true
 		ud.TypeName = p.typeRefToTS(&form.Enum, table, data, true)
 		if enumType, ok := form.Enum.Resolve(table); ok &&
-			enumType.FilePath != data.FilePath {
+			!data.declares(enumType) {
 			ns := importNamespace(
 				enumType.Namespace,
 				output.GetPath(enumType, "ts"),
@@ -184,12 +184,20 @@ func variantShape(
 		return form.Extends, nil
 	}
 	bases := append(slices.Clone(form.Extends), pform.Extends...)
+	parents := resolution.InheritedFields(bases, table)
+	fields := make([]resolution.Field, len(pform.Fields))
+	for i, f := range pform.Fields {
+		if pf, ok := parents[f.Name]; ok {
+			f = resolution.MergeOverrideField(pf, f)
+		}
+		fields[i] = f
+	}
 	var declared []resolution.Field
 	// A base absent from TypeScript has no schema to extend.
 	if !resolver.ParentsExist(bases, "ts", table) {
 		bases, declared = resolver.VariantBases(form, v, "ts", table)
 	}
-	return bases, slices.Concat(declared, pform.Fields)
+	return bases, slices.Concat(declared, fields)
 }
 
 // variantOmissions returns the fields a variant drops from its inherited shape.
@@ -225,7 +233,7 @@ func omitClause(
 	var keys []string
 	for _, f := range resolution.UnifiedFields(resolved, table) {
 		if omitted.Contains(f.Name) {
-			keys = append(keys, casing.CamelAcronym(f.Name)+": true")
+			keys = append(keys, FieldName(f.Name)+": true")
 		}
 	}
 	if len(keys) == 0 {

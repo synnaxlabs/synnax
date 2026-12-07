@@ -15,14 +15,16 @@
 #include <unordered_map>
 #include <utility>
 
+#include "client/cpp/color/json.gen.h"
+#include "client/cpp/color/proto.gen.h"
 #include "client/cpp/ranger/json.gen.h"
 #include "client/cpp/ranger/types.gen.h"
-#include "x/cpp/color/json.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/filter/proto.gen.h"
 #include "x/cpp/pb/pb.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/proto.gen.h"
+#include "x/cpp/telem/telem.h"
 
 #include "core/pkg/api/ranger/pb/ranger.pb.h"
 #include "core/pkg/service/ranger/pb/ranger.pb.h"
@@ -52,7 +54,7 @@ stage_from_pb(::service::ranger::pb::Stage pb) {
         case ::service::ranger::pb::STAGE_COMPLETED:
             return {STAGE_COMPLETED, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized Stage protobuf value")};
+            return {{}, x::errors::Error("unrecognized Stage protobuf value")};
     }
 }
 
@@ -79,7 +81,7 @@ order_field_from_pb(::api::ranger::pb::OrderField pb) {
         case ::api::ranger::pb::ORDER_FIELD_TIME_RANGE_END:
             return {ORDER_FIELD_TIME_RANGE_END, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized OrderField protobuf value")};
+            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
     }
 }
 
@@ -125,13 +127,14 @@ Range::to_proto() const {
     ::service::ranger::pb::Range pb;
     pb.set_key(this->key.to_string());
     pb.set_name(this->name);
+    pb.set_has_children(this->has_children);
     {
         auto [v, err] = this->time_range.to_proto();
         if (err) return {{}, err};
         *pb.mutable_time_range() = v;
     }
     if (this->color.has_value()) {
-        auto [v, err] = this->color->to_proto();
+        auto [v, err] = ::synnax::color::to_proto(*this->color);
         if (err) return {{}, err};
         *pb.mutable_color() = v;
     }
@@ -139,7 +142,6 @@ Range::to_proto() const {
         pb.add_labels(item.to_string());
     }
     if (this->parent.has_value()) pb.set_parent(this->parent->to_string());
-    pb.set_has_children(this->has_children);
     return {pb, x::errors::NIL};
 }
 
@@ -152,13 +154,14 @@ Range::from_proto(const ::service::ranger::pb::Range &pb) {
         cpp.key = v;
     }
     cpp.name = pb.name();
+    cpp.has_children = pb.has_children();
     {
         auto [v, err] = ::x::telem::TimeRange::from_proto(pb.time_range());
         if (err) return {{}, err};
         cpp.time_range = v;
     }
     if (pb.has_color()) {
-        auto [v, err] = ::x::color::Color::from_proto(pb.color());
+        auto [v, err] = ::synnax::color::ref_from_proto(pb.color());
         if (err) return {{}, err};
         cpp.color = v;
     }
@@ -172,7 +175,6 @@ Range::from_proto(const ::service::ranger::pb::Range &pb) {
         if (err) return {{}, err};
         cpp.parent = v;
     }
-    cpp.has_children = pb.has_children();
     return {cpp, x::errors::NIL};
 }
 
@@ -424,6 +426,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_ranges() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -432,6 +435,7 @@ RetrieveResponse::from_proto(const ::api::ranger::pb::RetrieveResponse &pb) {
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Range>(cpp.ranges, pb.ranges()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 

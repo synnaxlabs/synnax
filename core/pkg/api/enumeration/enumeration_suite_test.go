@@ -30,11 +30,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIEnumeration(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Enumeration Suite", SuiteConfig())
 }
 
@@ -43,21 +45,18 @@ var _ = ShouldNotLeakGoroutinesPerSpec()
 var (
 	db  *gorp.DB
 	svc *service.Layer
-	// create, del, dispatch, retrieve, and dependents run their routes as the API
-	// layer binds them.
+	// create, del, replace, dispatch, and retrieve run their routes as the API layer
+	// binds them.
 	create freighter.UnaryHandler[
 		apienumeration.CreateRequest,
 		apienumeration.CreateResponse,
 	]
 	del      freighter.UnaryHandler[apienumeration.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apienumeration.DispatchRequest, struct{}]
+	replace  freighter.UnaryHandler[apienumeration.ReplaceRequest, struct{}]
+	dispatch freighter.UnaryHandler[apienumeration.DispatchRequest, apienumeration.DispatchResponse]
 	retrieve freighter.UnaryHandler[
 		apienumeration.RetrieveRequest,
 		apienumeration.RetrieveResponse,
-	]
-	dependents freighter.UnaryHandler[
-		apienumeration.RetrieveDependentsRequest,
-		apienumeration.RetrieveDependentsResponse,
 	]
 	apiSvc *apienumeration.Service
 )
@@ -66,20 +65,21 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc = MustSucceed(apienumeration.NewService(apienumeration.ServiceConfig{
 		Enumeration: svc.Enumeration,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   node.DB,
-		RBAC: svc.RBAC,
-		Held: apiauth.HeldTables(),
+		Holders: svc.TaskHolders,
+		DB:      node.DB,
+		RBAC:    svc.RBAC,
+		Held:    apiauth.HeldTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
 	del = bind.Write(binder, apiSvc.Delete)
+	replace = bind.Write(binder, apiSvc.Replace)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
-	dependents = bind.Read(binder, apiSvc.RetrieveDependents)
 })
 
 // createUser creates a user that can do nothing.

@@ -7,10 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <future>
+
 #include "gtest/gtest.h"
 
 #include "client/cpp/errors/errors.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/bypass/pipeline/streamer.h"
@@ -28,6 +31,15 @@ const x::breaker::Config TEST_BREAKER{
 };
 
 namespace {
+/// @brief returns channels with no index for the given keys.
+std::vector<synnax::channel::Channel>
+unindexed(const std::vector<synnax::channel::Key> &keys) {
+    std::vector<synnax::channel::Channel> channels(keys.size());
+    for (size_t i = 0; i < keys.size(); i++)
+        channels[i].key = keys[i];
+    return channels;
+}
+
 std::shared_ptr<::driver::pipeline::testutil::StreamerFactory> failing_core_factory(
     std::vector<x::errors::Error> open_errors,
     std::vector<::driver::pipeline::testutil::StreamerConfig> configs = {
@@ -42,6 +54,68 @@ std::shared_ptr<::driver::pipeline::testutil::StreamerFactory> failing_core_fact
     );
 }
 
+/// @brief a Core streamer that resolves handled once its first frame is handled, which
+/// is when the bypass Streamer calls read() a second time.
+class HandledStreamer final : public ::driver::pipeline::Streamer {
+    std::unique_ptr<::driver::pipeline::Streamer> inner;
+    std::promise<void> &handled;
+    size_t reads = 0;
+
+public:
+    HandledStreamer(
+        std::unique_ptr<::driver::pipeline::Streamer> inner,
+        std::promise<void> &handled
+    ):
+        inner(std::move(inner)), handled(handled) {}
+
+    std::pair<x::telem::Frame, x::errors::Error> read() override {
+        if (++this->reads == 2) this->handled.set_value();
+        return this->inner->read();
+    }
+
+    x::errors::Error close() override { return this->inner->close(); }
+
+    void close_send() override { this->inner->close_send(); }
+};
+
+/// @brief opens one HandledStreamer over the given factory.
+class HandledStreamerFactory final : public ::driver::pipeline::StreamerFactory {
+    std::shared_ptr<::driver::pipeline::StreamerFactory> inner;
+
+public:
+    std::promise<void> handled;
+
+    explicit HandledStreamerFactory(
+        std::shared_ptr<::driver::pipeline::StreamerFactory> inner
+    ):
+        inner(std::move(inner)) {}
+
+    std::pair<std::unique_ptr<::driver::pipeline::Streamer>, x::errors::Error>
+    open_streamer(synnax::framer::StreamerConfig config) override {
+        auto [streamer, err] = this->inner->open_streamer(std::move(config));
+        if (err) return {nullptr, err};
+        return {
+            std::make_unique<HandledStreamer>(std::move(streamer), this->handled),
+            x::errors::NIL,
+        };
+    }
+};
+
+/// @returns a streamer of channel 1 that reads frames from bus and from a Core that
+/// sends the frames in reads.
+std::unique_ptr<::driver::pipeline::Streamer> open_test_streamer(
+    const std::shared_ptr<Bus> &bus,
+    const std::shared_ptr<std::vector<x::telem::Frame>> &reads
+) {
+    StreamerFactory factory(
+        ::driver::pipeline::testutil::simple_streamer_factory({1}, reads),
+        bus,
+        TEST_SUBJECT,
+        TEST_BREAKER
+    );
+    return ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
+}
+
 x::telem::Frame float_frame(const float value) {
     x::telem::Frame frame;
     frame.emplace(1, x::telem::Series(value));
@@ -52,12 +126,7 @@ x::telem::Frame float_frame(const float value) {
 TEST(StreamerTest, DeliversLocalBusFrames) {
     auto bus = std::make_shared<Bus>();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto mock_factory = ::driver::pipeline::testutil::simple_streamer_factory(
-        {1},
-        reads
-    );
-    StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
-    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
+    auto streamer = open_test_streamer(bus, reads);
     x::telem::Frame local_frame;
     local_frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
     bus->publish(local_frame);
@@ -73,12 +142,7 @@ TEST(StreamerTest, DeliversCoreFrames) {
     x::telem::Frame server_frame;
     server_frame.emplace(1, x::telem::Series(static_cast<float>(99.0)));
     reads->push_back(std::move(server_frame));
-    auto mock_factory = ::driver::pipeline::testutil::simple_streamer_factory(
-        {1},
-        reads
-    );
-    StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
-    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
+    auto streamer = open_test_streamer(bus, reads);
     auto frame = ASSERT_NIL_P(streamer->read());
     ASSERT_EQ(frame.size(), 1);
     streamer->close_send();
@@ -88,12 +152,7 @@ TEST(StreamerTest, DeliversCoreFrames) {
 TEST(StreamerTest, DeliversLocalFramesRegardlessOfAuthority) {
     auto bus = std::make_shared<Bus>();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto mock_factory = ::driver::pipeline::testutil::simple_streamer_factory(
-        {1},
-        reads
-    );
-    StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
-    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
+    auto streamer = open_test_streamer(bus, reads);
     x::telem::Frame local_frame;
     local_frame.emplace(1, x::telem::Series(static_cast<float>(42.0)));
     bus->publish(local_frame);
@@ -106,12 +165,7 @@ TEST(StreamerTest, DeliversLocalFramesRegardlessOfAuthority) {
 TEST(StreamerTest, CloseSendDelegatesToCore) {
     auto bus = std::make_shared<Bus>();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto mock_factory = ::driver::pipeline::testutil::simple_streamer_factory(
-        {1},
-        reads
-    );
-    StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
-    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
+    auto streamer = open_test_streamer(bus, reads);
     streamer->close_send();
     ASSERT_NIL(streamer->close());
 }
@@ -126,10 +180,9 @@ TEST(StreamerTest, OpensCoreBeforeReturning) {
     ASSERT_NIL(streamer->close());
 }
 
-/// @brief it should return a Core open error that is not an outage, without retry.
-TEST(StreamerTest, ReturnsNonOutageOpenError) {
-    for (const auto &open_err:
-         {x::errors::VALIDATION, synnax::errors::LICENSE_MISSING}) {
+/// @brief it should return a Core open error that is not transient, without retry.
+TEST(StreamerTest, ReturnsNonTransientOpenError) {
+    for (const auto &open_err: {x::errors::VALIDATION, x::errors::UNKNOWN}) {
         auto bus = std::make_shared<Bus>();
         auto mock_factory = failing_core_factory({open_err});
         StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
@@ -156,20 +209,20 @@ TEST(StreamerTest, DeliversLocalFramesWhileCoreIsUnreachable) {
     ASSERT_NIL(streamer->close());
 }
 
-/// @brief it should reopen the Core streamer after an unreachable Core, and deliver
-/// Core frames again.
-TEST(StreamerTest, ReopensCoreAfterUnreachable) {
+/// @brief reads Core frames through a Core streamer that fails with read_err, and
+/// checks that the streamer reopens and delivers Core frames again.
+void reopens_core_after(const x::errors::Error &read_err) {
     auto first_reads = std::make_shared<std::vector<x::telem::Frame>>();
     first_reads->push_back(float_frame(1));
     first_reads->emplace_back();
     auto first_errors = std::make_shared<std::vector<x::errors::Error>>(
-        std::vector{x::errors::NIL, freighter::UNREACHABLE}
+        std::vector{x::errors::NIL, read_err}
     );
     auto second_reads = std::make_shared<std::vector<x::telem::Frame>>();
     second_reads->push_back(float_frame(2));
     auto bus = std::make_shared<Bus>();
     auto mock_factory = failing_core_factory(
-        {x::errors::NIL, freighter::UNREACHABLE},
+        {x::errors::NIL, read_err},
         {
             {first_reads, first_errors, x::errors::NIL},
             {second_reads, {}, x::errors::NIL},
@@ -185,23 +238,15 @@ TEST(StreamerTest, ReopensCoreAfterUnreachable) {
     ASSERT_NIL(streamer->close());
 }
 
-/// @brief it should end read at the first license error and leave the retry to the
-/// pipeline.
-TEST(StreamerTest, LicenseReadErrorEndsRead) {
-    auto bus = std::make_shared<Bus>();
-    auto mock_factory = failing_core_factory(
-        {},
-        {{std::make_shared<std::vector<x::telem::Frame>>(),
-          std::make_shared<std::vector<x::errors::Error>>(
-              std::vector{synnax::errors::LICENSE_MISSING}
-          ),
-          x::errors::NIL}}
-    );
-    StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
-    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
-    ASSERT_OCCURRED_AS_P(streamer->read(), synnax::errors::LICENSE_MISSING);
-    ASSERT_EQ(mock_factory->streamer_opens.load(), 1);
-    ASSERT_OCCURRED_AS(streamer->close(), synnax::errors::LICENSE_MISSING);
+/// @brief it should reopen the Core streamer after a transient or interrupted Core
+/// error, and deliver Core frames again.
+TEST(StreamerTest, ReopensCoreAfterTransientError) {
+    for (const auto &read_err:
+         {freighter::UNREACHABLE,
+          freighter::TRANSPORT,
+          synnax::errors::LICENSE_MISSING,
+          synnax::errors::INTERRUPTED})
+        reopens_core_after(read_err);
 }
 
 /// @brief it should let a control pipeline write local frames to its sink while the
@@ -220,6 +265,7 @@ TEST(StreamerTest, ControlPipelineWritesLocalFramesWhileCoreIsUnreachable) {
     auto sink = std::make_shared<::driver::pipeline::testutil::Sink>();
     ::driver::pipeline::Control control(factory, {.channels = {1}}, sink, TEST_BREAKER);
     control.start();
+    x::defer::defer stop([&] { control.stop(); });
     ASSERT_EVENTUALLY_EQ(sink->opens.load(), 1);
     bus->publish(float_frame(1));
     bus->publish(float_frame(2));
@@ -307,12 +353,7 @@ TEST(StreamerTest, NonOutageReadErrorEndsRead) {
 TEST(StreamerTest, ReadWakesOnLocalPushNotification) {
     auto bus = std::make_shared<Bus>();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto mock_factory = ::driver::pipeline::testutil::simple_streamer_factory(
-        {1},
-        reads
-    );
-    StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
-    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
+    auto streamer = open_test_streamer(bus, reads);
     std::thread publisher([&bus] {
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
         x::telem::Frame frame;
@@ -332,12 +373,7 @@ TEST(StreamerTest, LocalFramesTakePriorityOverCoreFrames) {
     x::telem::Frame server_frame;
     server_frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));
     reads->push_back(std::move(server_frame));
-    auto mock_factory = ::driver::pipeline::testutil::simple_streamer_factory(
-        {1},
-        reads
-    );
-    StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
-    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
+    auto streamer = open_test_streamer(bus, reads);
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
     x::telem::Frame local_frame;
     local_frame.emplace(1, x::telem::Series(static_cast<float>(2.0)));
@@ -353,24 +389,14 @@ TEST(StreamerTest, LocalFramesTakePriorityOverCoreFrames) {
 TEST(StreamerTest, CloseWithoutPriorCloseSendShutsDownCleanly) {
     auto bus = std::make_shared<Bus>();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto mock_factory = ::driver::pipeline::testutil::simple_streamer_factory(
-        {1},
-        reads
-    );
-    StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
-    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
+    auto streamer = open_test_streamer(bus, reads);
     ASSERT_NIL(streamer->close());
 }
 
 TEST(StreamerTest, DoubleCloseIsIdempotent) {
     auto bus = std::make_shared<Bus>();
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
-    auto mock_factory = ::driver::pipeline::testutil::simple_streamer_factory(
-        {1},
-        reads
-    );
-    StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
-    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
+    auto streamer = open_test_streamer(bus, reads);
     streamer->close_send();
     ASSERT_NIL(streamer->close());
     ASSERT_NIL(streamer->close());
@@ -378,7 +404,7 @@ TEST(StreamerTest, DoubleCloseIsIdempotent) {
 
 TEST(StreamerTest, ServerFramesAdvanceBusAlignment) {
     auto bus = std::make_shared<Bus>();
-    bus->register_channels({1});
+    bus->register_channels(unindexed({1}));
 
     auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame server_frame;
@@ -386,18 +412,15 @@ TEST(StreamerTest, ServerFramesAdvanceBusAlignment) {
     server_series.alignment = x::telem::Alignment(5000);
     server_frame.emplace(1, std::move(server_series));
     reads->push_back(std::move(server_frame));
-    auto mock_factory = ::driver::pipeline::testutil::simple_streamer_factory(
-        {1},
-        reads
+    auto core_factory = std::make_shared<HandledStreamerFactory>(
+        ::driver::pipeline::testutil::simple_streamer_factory({1}, reads)
     );
-    StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
+    auto handled = core_factory->handled.get_future();
+    StreamerFactory factory(core_factory, bus, TEST_SUBJECT, TEST_BREAKER);
     auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
-
-    // The background thread reads the server frame and advances counters
-    // immediately. Give it a moment to process before publishing a local
-    // frame, verifying that the counter is advanced eagerly (not lazily
-    // when the server frame is consumed via read()).
-    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    // The bus frame must publish after the Core frame arrives but before read()
+    // consumes it.
+    ASSERT_EQ(handled.wait_for(std::chrono::seconds(5)), std::future_status::ready);
 
     x::telem::Frame bus_frame;
     bus_frame.emplace(1, x::telem::Series(static_cast<float>(1.0)));

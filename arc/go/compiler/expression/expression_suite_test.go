@@ -26,6 +26,7 @@ import (
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -149,8 +150,13 @@ func compileWithAnalyzer(
 		}
 	}
 	resolver := resolve.NewResolver()
-	for i, t := range []types.Type{types.I64(), types.U64()} {
-		resolver.RegisterLocal(resolve.IndexFromName(t), uint32(i))
+	for i, name := range []string{
+		resolve.IndexFromName(types.I64()),
+		resolve.IndexFromName(types.U64()),
+		resolve.AbsName(types.I32()),
+		resolve.AbsName(types.I64()),
+	} {
+		resolver.RegisterLocal(name, uint32(i))
 	}
 	compilerCtx := ccontext.NewRoot(
 		bCtx,
@@ -276,6 +282,7 @@ func expectSeriesLiteralWithHint(
 
 func TestExpression(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Compiler Expression Suite", SuiteConfig())
 }
 

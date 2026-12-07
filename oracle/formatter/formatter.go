@@ -114,14 +114,7 @@ func (f *formatter) emitLeadingComments() bool {
 	for _, tok := range allTokens {
 		if tok.GetChannel() == hiddenChan {
 			if tok.GetTokenType() == commentLine || tok.GetTokenType() == commentBlk {
-				// A blank line splitting the leading comments (the copyright
-				// header vs. a following note) is meaningful; keep exactly one.
-				if emitted && tok.GetLine() > prevEndLine+1 {
-					f.newline()
-				}
-				f.writeLine(tok.GetText())
-				prevEndLine = tok.GetLine() + strings.Count(tok.GetText(), "\n")
-				f.emitted.Add(tok.GetTokenIndex())
+				prevEndLine = f.emitLeadingComment(tok, emitted, prevEndLine)
 				emitted = true
 			}
 		} else if tok.GetChannel() == antlr.TokenDefaultChannel {
@@ -134,6 +127,21 @@ func (f *formatter) emitLeadingComments() bool {
 		}
 	}
 	return emitted
+}
+
+// emitLeadingComment emits the leading comment tok and returns its last line. emitted
+// is true when a comment came before tok, which ended on prevEndLine.
+func (f *formatter) emitLeadingComment(
+	tok antlr.Token, emitted bool, prevEndLine int,
+) int {
+	// A blank line splitting the leading comments (the copyright header vs. a following
+	// note) is meaningful; keep exactly one.
+	if emitted && tok.GetLine() > prevEndLine+1 {
+		f.newline()
+	}
+	f.writeLine(tok.GetText())
+	f.emitted.Add(tok.GetTokenIndex())
+	return tok.GetLine() + strings.Count(tok.GetText(), "\n")
 }
 
 // emitCommentsBefore emits any comments that appear before the given token index.
@@ -290,7 +298,7 @@ func (f *formatter) formatExpressionAligned(
 	command := ctx.IDENT().GetText()
 	f.write(command)
 
-	values := ctx.AllExpressionValue()
+	values := expressionValues(ctx)
 	if len(values) > 0 {
 		// Calculate padding needed to align values
 		fullPrefixLen := currentPrefixLen + 1 + len(
@@ -299,17 +307,50 @@ func (f *formatter) formatExpressionAligned(
 		padding := max(maxPrefixLen-fullPrefixLen, 0)
 		f.writePadding(padding)
 		f.write(" ")
-		if len(values) == 1 {
-			f.formatSoleExpressionValue(values[0])
+		if len(values) == 1 && values[0].value != nil {
+			f.formatSoleExpressionValue(values[0].value)
 			return
 		}
 		for i, val := range values {
 			if i > 0 {
 				f.write(" ")
 			}
-			f.formatExpressionValue(val)
+			if val.value == nil {
+				f.write(val.unitLiteral)
+				continue
+			}
+			f.formatExpressionValue(val.value)
 		}
 	}
+}
+
+// expressionValue is one value of an expression: an expression value, or the text of a
+// duration or rate literal.
+type expressionValue struct {
+	value       parser.IExpressionValueContext
+	unitLiteral string
+}
+
+// expressionValues returns the values of ctx in source order.
+func expressionValues(ctx parser.IExpressionContext) []expressionValue {
+	var values []expressionValue
+	for _, child := range ctx.GetChildren()[1:] {
+		switch v := child.(type) {
+		case parser.IExpressionValueContext:
+			values = append(values, expressionValue{value: v})
+		case antlr.TerminalNode:
+			values = append(values, expressionValue{unitLiteral: v.GetText()})
+		}
+	}
+	return values
+}
+
+// expressionValueString renders val on one line.
+func (f *formatter) expressionValueString(val expressionValue) string {
+	if val.value == nil {
+		return val.unitLiteral
+	}
+	return f.formatExpressionValueToString(val.value)
 }
 
 func (f *formatter) formatDefinition(ctx parser.IDefinitionContext) {
@@ -848,9 +889,9 @@ func (f *formatter) formatDomainContentToString(
 func (f *formatter) formatExpressionToString(ctx parser.IExpressionContext) string {
 	var sb strings.Builder
 	sb.WriteString(ctx.IDENT().GetText())
-	for _, val := range ctx.AllExpressionValue() {
+	for _, val := range expressionValues(ctx) {
 		sb.WriteString(" ")
-		sb.WriteString(f.formatExpressionValueToString(val))
+		sb.WriteString(f.expressionValueString(val))
 	}
 	return sb.String()
 }
@@ -904,6 +945,12 @@ func (f *formatter) formatFieldDefaultPretty(
 ) string {
 	if ev := ctx.ExpressionValue(); ev != nil {
 		return f.formatExpressionValueToString(ev)
+	}
+	if d := ctx.DURATION_LIT(); d != nil {
+		return d.GetText()
+	}
+	if r := ctx.RATE_LIT(); r != nil {
+		return r.GetText()
 	}
 	if arr := ctx.ArrayDefault(); arr != nil {
 		return f.formatArrayDefaultPretty(arr, col, indentLevel)
@@ -1049,19 +1096,7 @@ func (f *formatter) formatFieldWithBraces(
 	}
 	domains = f.sortDomainLines(domains)
 
-	// Calculate alignment: max length of "@domain command"
-	maxPrefixLen := 0
-	for _, dom := range domains {
-		prefixLen := 1 + len(dom.IDENT().GetText()) // "@" + domain name
-		if dom.DomainContent() != nil && dom.DomainContent().Expression() != nil {
-			expr := dom.DomainContent().Expression()
-			prefixLen += 1 + len(expr.IDENT().GetText()) // " " + command
-		}
-		if prefixLen > maxPrefixLen {
-			maxPrefixLen = prefixLen
-		}
-	}
-
+	maxPrefixLen := domainPrefixWidth(domains)
 	for _, dom := range domains {
 		if dom.body {
 			f.emitCommentsBefore(dom.GetStart().GetTokenIndex())
@@ -1081,26 +1116,51 @@ func (f *formatter) formatFieldWithBraces(
 		f.newline()
 	}
 
-	// Domain removals (-@name): field-level markers first, then body markers.
+	f.formatFieldOmits(domainOmits, fieldBody)
+	f.currentIndent--
+	f.writeIndent()
+	f.writeLine("}")
+}
+
+// formatFieldOmits writes the domain removals (-@name) of a field: field-level markers
+// first, then body markers.
+func (f *formatter) formatFieldOmits(
+	domainOmits []parser.IDomainOmitContext,
+	fieldBody parser.IFieldBodyContext,
+) {
 	for _, om := range domainOmits {
 		f.writeIndent()
 		f.write("-@")
 		f.write(om.IDENT().GetText())
 		f.newline()
 	}
-	if fieldBody != nil {
-		for _, om := range fieldBody.AllDomainOmit() {
-			f.emitCommentsBefore(om.GetStart().GetTokenIndex())
-			f.writeIndent()
-			f.write("-@")
-			f.write(om.IDENT().GetText())
-			f.newline()
+	if fieldBody == nil {
+		return
+	}
+	for _, om := range fieldBody.AllDomainOmit() {
+		f.emitCommentsBefore(om.GetStart().GetTokenIndex())
+		f.writeIndent()
+		f.write("-@")
+		f.write(om.IDENT().GetText())
+		f.newline()
+	}
+}
+
+// domainPrefixWidth returns the longest "@domain command" prefix of domains, which
+// their values align after.
+func domainPrefixWidth[T domainLine](domains []T) int {
+	maxPrefixLen := 0
+	for _, dom := range domains {
+		prefixLen := 1 + len(dom.IDENT().GetText()) // "@" + domain name
+		if dom.DomainContent() != nil && dom.DomainContent().Expression() != nil {
+			expr := dom.DomainContent().Expression()
+			prefixLen += 1 + len(expr.IDENT().GetText()) // " " + command
+		}
+		if prefixLen > maxPrefixLen {
+			maxPrefixLen = prefixLen
 		}
 	}
-
-	f.currentIndent--
-	f.writeIndent()
-	f.writeLine("}")
+	return maxPrefixLen
 }
 
 // domainLine is the surface shared by the domain context kinds the formatter sorts:
@@ -1215,15 +1275,19 @@ func (f *formatter) formatDomainBlock(ctx parser.IDomainBlockContext) {
 
 func (f *formatter) formatExpression(ctx parser.IExpressionContext) {
 	f.write(ctx.IDENT().GetText())
-	values := ctx.AllExpressionValue()
-	if len(values) == 1 {
+	values := expressionValues(ctx)
+	if len(values) == 1 && values[0].value != nil {
 		f.write(" ")
-		f.formatSoleExpressionValue(values[0])
+		f.formatSoleExpressionValue(values[0].value)
 		return
 	}
 	for _, val := range values {
 		f.write(" ")
-		f.formatExpressionValue(val)
+		if val.value == nil {
+			f.write(val.unitLiteral)
+			continue
+		}
+		f.formatExpressionValue(val.value)
 	}
 }
 
@@ -1278,7 +1342,7 @@ func (f *formatter) writeTripleString(text string) {
 	}
 	dedented := make([]string, len(lines))
 	for i, line := range lines {
-		trimmed := strings.TrimRight(line, " \t")
+		trimmed := strings.TrimRight(line, " \t\r")
 		if trimmed == "" {
 			continue
 		}
@@ -1458,8 +1522,14 @@ func (f *formatter) formatTypeArgs(ctx parser.ITypeArgsContext) {
 func (f *formatter) formatTypeModifiers() { f.write("?") }
 
 func (f *formatter) formatEnumDef(ctx parser.IEnumDefContext) {
-	f.write(ctx.IDENT().GetText())
+	f.write(ctx.IDENT(0).GetText())
 	f.write(" enum")
+	if keyword, ref := ctx.IDENT(1), ctx.TypeRef(); keyword != nil && ref != nil {
+		f.write(" " + keyword.GetText() + " " + ref.GetText())
+		if mode := ctx.IDENT(2); mode != nil {
+			f.write(" " + mode.GetText())
+		}
+	}
 	if ctx.EXTENDS() != nil && ctx.TypeRefList() != nil {
 		f.write(" extends ")
 		refs := ctx.TypeRefList().AllTypeRef()
@@ -1515,13 +1585,9 @@ func (f *formatter) formatEnumValue(ctx parser.IEnumValueContext, alignTo int) {
 	name := ctx.IDENT().GetText()
 	f.write(name)
 
-	// Pad for alignment
-	padding := alignTo - len(name)
-	for range padding {
-		f.write(" ")
+	if ctx.EQUALS() != nil {
+		f.write(strings.Repeat(" ", alignTo-len(name)) + " = ")
 	}
-
-	f.write(" = ")
 	if ctx.INT_LIT() != nil {
 		f.write(ctx.INT_LIT().GetText())
 	} else if ctx.STRING_LIT() != nil {
@@ -1603,12 +1669,22 @@ func (f *formatter) formatUnionDef(ctx parser.IUnionDefContext) {
 
 func isEmptyUnionBody(ctx parser.IUnionBodyContext) bool {
 	return ctx == nil || (len(ctx.AllUnionVariant()) == 0 &&
-		len(ctx.AllActionDef()) == 0 && len(ctx.AllDomain()) == 0)
+		len(ctx.AllVariantOmit()) == 0 && len(ctx.AllActionDef()) == 0 &&
+		len(ctx.AllDomain()) == 0)
 }
 
 func (f *formatter) formatUnionBody(ctx parser.IUnionBodyContext) {
+	omits := ctx.AllVariantOmit()
 	variants := ctx.AllUnionVariant()
 	domains := ctx.AllDomain()
+
+	for _, omit := range omits {
+		f.emitCommentsBefore(omit.GetStart().GetTokenIndex())
+		f.writeIndent()
+		f.write("-")
+		f.write(omit.VariantName().GetText())
+		f.newline()
+	}
 
 	maxNameLen := 0
 	for _, v := range variants {
@@ -1625,7 +1701,8 @@ func (f *formatter) formatUnionBody(ctx parser.IUnionBodyContext) {
 	}
 
 	actions := ctx.AllActionDef()
-	if len(variants) > 0 && len(actions) > 0 {
+	entries := len(omits) + len(variants)
+	if entries > 0 && len(actions) > 0 {
 		f.newline()
 	}
 	for i, action := range actions {
@@ -1636,7 +1713,7 @@ func (f *formatter) formatUnionBody(ctx parser.IUnionBodyContext) {
 		}
 	}
 
-	if (len(variants) > 0 || len(actions) > 0) && len(domains) > 0 {
+	if (entries > 0 || len(actions) > 0) && len(domains) > 0 {
 		f.newline()
 	}
 	f.formatDomains(domains)

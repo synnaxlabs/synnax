@@ -7,11 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package symbol exposes schematic symbols to clients of the Core API. Clients manage
+// custom symbols, retrieve the symbols that the Core ships, and import and export
+// symbol groups through it.
 package symbol
 
 import (
 	"context"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/api/imex"
@@ -33,11 +37,7 @@ type ServiceConfig struct {
 	Symbol *symbol.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the symbol API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -59,7 +59,7 @@ type Service struct {
 
 // NewService opens a Service from the API layer's configuration.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -70,12 +70,15 @@ type (
 	// CreateRequest carries the symbols to create.
 	CreateRequest struct {
 		// Symbols are the symbols to create. The Core mints a key for each.
-		Symbols []symbol.Symbol `json:"symbols" msgpack:"symbols"`
+		Symbols []symbol.Symbol `json:"symbols"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	// CreateResponse carries the created symbols with their keys stamped.
 	CreateResponse struct {
 		// Symbols are the created symbols, carrying the keys the Core minted.
-		Symbols []symbol.Symbol `json:"symbols" msgpack:"symbols"`
+		Symbols []symbol.Symbol `json:"symbols"`
 	}
 )
 
@@ -86,10 +89,12 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	if err := s.internal.NewWriter(tx).CreateMany(ctx, &req.Symbols); err != nil {
+	if err := s.internal.NewWriter(tx).
+		WithDispatchKey(req.DispatchKey).
+		CreateMany(ctx, &req.Symbols); err != nil {
 		return CreateResponse{}, err
 	}
-	return CreateResponse(req), nil
+	return CreateResponse{Symbols: req.Symbols}, nil
 }
 
 // DispatchRequest carries an action sequence to apply to a single symbol. DispatchKey
@@ -97,16 +102,22 @@ func (s *Service) Create(
 // recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[symbol.Key, symbol.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[symbol.Action]
+
 // Dispatch applies the action sequence to the target symbol atomically. Subscribers to
 // the symbol action signals receive the sequence after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[symbol.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -120,13 +131,14 @@ func (r RetrieveRequest) Named() []resource.ID {
 	return bind.Keys(r.Where.Key, symbol.ResourceID)
 }
 
-// Retrieve returns the symbols that req selects and that the subject can retrieve.
+// Retrieve returns the symbols that req selects and that the subject can retrieve,
+// with their uses when the request asks for them.
 func (s *Service) Retrieve(
 	ctx context.Context,
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Symbols))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -134,13 +146,54 @@ func (s *Service) Retrieve(
 	if err = q.Where(bind.Filter(snap, symbol.Match)).Exec(ctx, snap); err != nil {
 		return RetrieveResponse{}, err
 	}
+	if req.IncludeUses {
+		if err = s.fillUses(ctx, snap, res.Symbols); err != nil {
+			return RetrieveResponse{}, err
+		}
+	}
 	return res, nil
+}
+
+// fillUses sets the uses of each symbol, leaving out the schematics that the subject
+// cannot retrieve. A symbol with no readable uses gets empty uses, so the response
+// tells it apart from a symbol whose uses were not asked for.
+func (s *Service) fillUses(
+	ctx context.Context,
+	snap bind.Snapshot,
+	symbols []symbol.Symbol,
+) error {
+	for i := range symbols {
+		uses, err := s.internal.Uses(ctx, snap, symbols[i].Key)
+		if err != nil {
+			return err
+		}
+		symbols[i].Uses = lo.Filter(
+			uses,
+			func(id resource.ID, _ int) bool { return snap.Allowed(id) },
+		)
+	}
+	return nil
+}
+
+// RetrieveBuiltinsResponse holds the built-in symbols.
+type RetrieveBuiltinsResponse struct {
+	// Builtins are the symbols that the Core ships, with their states and commands.
+	Builtins []symbol.Builtin `json:"builtins"`
+}
+
+// RetrieveBuiltins returns the symbols that the Core ships. Any signed-in subject can
+// read them.
+func (s *Service) RetrieveBuiltins(
+	context.Context,
+	struct{},
+) (RetrieveBuiltinsResponse, error) {
+	return RetrieveBuiltinsResponse{Builtins: symbol.Builtins()}, nil
 }
 
 // DeleteRequest carries the keys of the symbols to delete.
 type DeleteRequest struct {
 	// Keys identify the symbols to delete.
-	Keys []symbol.Key `json:"keys" msgpack:"keys"`
+	Keys []symbol.Key `json:"keys"`
 }
 
 // Delete deletes the symbols. A key that matches no symbol is ignored.
@@ -156,12 +209,12 @@ type (
 	// ExportGroupRequest names the group to export.
 	ExportGroupRequest struct {
 		// Key identifies the group to export.
-		Key group.Key `json:"key" msgpack:"key"`
+		Key group.Key `json:"key"`
 		// Encoding names the serialization member files are written in. "JSON" is the
 		// only supported value.
-		Encoding string `json:"encoding" msgpack:"encoding"`
+		Encoding string `json:"encoding"`
 	}
-	// ExportGroupResponse holds the bundle's contents keyed by file name. The HTTP
+	// ExportGroupResponse holds the bundle's contents keyed by filename. The HTTP
 	// transport encodes it as a zip archive.
 	ExportGroupResponse = zip.Files
 )
@@ -195,13 +248,13 @@ func (s *Service) ExportGroup(
 }
 
 type (
-	// ImportGroupRequest holds a bundle's contents keyed by file name. The HTTP
+	// ImportGroupRequest holds a bundle's contents keyed by filename. The HTTP
 	// transport decodes it from a zip archive.
 	ImportGroupRequest = zip.Files
 	// ImportGroupResponse carries the group the import created.
 	ImportGroupResponse struct {
 		// Group is the created group holding the imported symbols.
-		Group group.Group `json:"group" msgpack:"group"`
+		Group group.Group `json:"group"`
 	}
 )
 
@@ -221,7 +274,7 @@ func (s *Service) ImportGroup(
 // DeleteGroupRequest names the group to delete.
 type DeleteGroupRequest struct {
 	// Key identifies the group to delete.
-	Key group.Key `json:"key" msgpack:"key"`
+	Key group.Key `json:"key"`
 }
 
 // DeleteGroup deletes the group and every symbol in it. It returns a validation error

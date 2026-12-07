@@ -9,7 +9,7 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { MAKE } from "@/feature/kafka/device/types";
+import { Device } from "@/feature/kafka/device";
 import {
   READ_SCHEMAS,
   READ_TYPE,
@@ -21,23 +21,27 @@ import {
 import type { Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
 
+const DEFAULT_READ_NAME = "Kafka read task";
+
+const DEFAULT_WRITE_NAME = "Kafka write task";
+
 const getReadInitialValues: Task.GetInitialValues<ReadSchemas> = ({
   deviceKey,
   config,
 }) => {
   const cfg = READ_SCHEMAS.config.parse(config ?? {});
   if (deviceKey != null) cfg.device = deviceKey;
-  return { name: "Kafka read task", type: READ_TYPE, config: cfg };
+  return { name: DEFAULT_READ_NAME, type: READ_TYPE, config: cfg };
 };
 
 export const useCreateRead = Task.createUseCreate({
   getInitialValues: getReadInitialValues,
-  deviceMake: MAKE,
+  deviceMake: Device.MAKE,
 });
 
 export const ReadSelectable: Selector.Selectable = {
   type: READ_TYPE,
-  title: "Kafka read task",
+  title: DEFAULT_READ_NAME,
   label: "Read",
   icon: <Icon.Logo.Kafka />,
   useOnSelect: useCreateRead,
@@ -47,18 +51,14 @@ const getWriteInitialValues: Task.GetInitialValues<WriteSchemas> = ({
   deviceKey,
   config,
 }) => {
-  const cfg = WRITE_SCHEMAS.config.parse(
-    config ?? {
-      record: { channelPointer: "/channel", timestampPointer: "/timestamp" },
-    },
-  );
+  const cfg = WRITE_SCHEMAS.config.parse(config ?? {});
   if (deviceKey != null) cfg.device = deviceKey;
-  return { name: "Kafka write task", type: WRITE_TYPE, config: cfg };
+  return { name: DEFAULT_WRITE_NAME, type: WRITE_TYPE, config: cfg };
 };
 
 export const useCreateWrite = Task.createUseCreate({
   getInitialValues: getWriteInitialValues,
-  deviceMake: MAKE,
+  deviceMake: Device.MAKE,
 });
 
 export const WriteSelectable: Selector.Selectable = {

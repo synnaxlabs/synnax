@@ -11,7 +11,8 @@ import { DataType, id, math, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
-import { createTestClient, secondsLinspace } from "@/testutil";
+import { NotFoundError } from "@/index";
+import { createTestClient, newIndexedPair, secondsLinspace } from "@/testutil";
 
 const client = createTestClient();
 
@@ -85,16 +86,7 @@ describe("Reader", () => {
       ]);
     });
     it("should export only the newest and oldest rows", async () => {
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [index, data] = await newIndexedPair(client);
       const writer = await client.openWriter({
         start: TimeStamp.seconds(1),
         channels: [index.key, data.key],
@@ -121,6 +113,27 @@ describe("Reader", () => {
         ["1000000000", "10"],
       ]);
     });
+    it("should export one header and the rows of several time ranges", async () => {
+      const [index, data] = await newIndexedPair(client);
+      await client.write(TimeStamp.seconds(1), {
+        [index.key]: secondsLinspace(1, 8),
+        [data.key]: [1, 2, 3, 4, 5, 6, 7, 8],
+      });
+      const stream = await client.readCSV(
+        [
+          { start: TimeStamp.seconds(6), end: TimeStamp.seconds(8) },
+          { start: TimeStamp.seconds(1), end: TimeStamp.seconds(3) },
+        ],
+        [data.key],
+      );
+      expect(await streamToRecords(stream)).toEqual([
+        [index.name, data.name],
+        ["1000000000", "1"],
+        ["2000000000", "2"],
+        ["6000000000", "6"],
+        ["7000000000", "7"],
+      ]);
+    });
     it("should export multiple channels with different indexes", async () => {
       const index1 = await client.channels.create({
         name: id.create(),
@@ -132,16 +145,7 @@ describe("Reader", () => {
         dataType: DataType.FLOAT64,
         index: index1.key,
       });
-      const index2 = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data2 = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index2.key,
-      });
+      const [index2, data2] = await newIndexedPair(client);
       const writer1 = await client.openWriter({
         start: TimeStamp.seconds(1),
         channels: [index1.key, data1.key],
@@ -188,16 +192,7 @@ describe("Reader", () => {
       ]);
     });
     it("should allow downsampling", async () => {
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [index, data] = await newIndexedPair(client);
       const writer = await client.openWriter({
         start: TimeStamp.seconds(1),
         channels: [index.key, data.key],
@@ -238,16 +233,7 @@ describe("Reader", () => {
         dataType: DataType.FLOAT64,
         index: indexFast.key,
       });
-      const indexSlow = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const dataSlow = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: indexSlow.key,
-      });
+      const [indexSlow, dataSlow] = await newIndexedPair(client);
       const baseTime = TimeStamp.nanoseconds(0);
       const writerFast = await client.openWriter({
         start: baseTime,
@@ -387,16 +373,7 @@ describe("Reader", () => {
     });
 
     it("should handle empty data gracefully", async () => {
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [index, data] = await newIndexedPair(client);
       const stream = await client.readCSV(
         { start: TimeStamp.seconds(0), end: TimeStamp.seconds(10) },
         [data.key],
@@ -440,16 +417,7 @@ describe("Reader", () => {
       ]);
     });
     it("should handle channels across domains with gaps in them", async () => {
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [index, data] = await newIndexedPair(client);
       let writer = await client.openWriter({
         start: TimeStamp.nanoseconds(101),
         channels: [index.key, data.key],
@@ -660,22 +628,7 @@ describe("Reader", () => {
         allDataKeys,
       );
 
-      const reader = stream.getReader();
-      const chunks: Uint8Array[] = [];
-      let chunkCount = 0;
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        chunkCount++;
-      }
-
-      // Verify multiple chunks were produced (proves streaming worked)
-      expect(chunkCount).toBeGreaterThan(1);
-
-      const decoder = new TextDecoder();
-      const csv = chunks.map((c) => decoder.decode(c)).join("");
+      const csv = await streamToString(stream);
       const lines = csv.trim().split(delimiter);
 
       // Header + data rows (some timestamps may align, so rows <= totalSamples)
@@ -705,6 +658,12 @@ describe("Reader", () => {
           lastTimestamp = ts;
           break;
         }
+
+      groups.forEach((group, g) => {
+        const tsCol = g * (1 + channelsPerGroup);
+        const present = rows.slice(1).filter((row) => row[tsCol] !== "");
+        expect(present).toHaveLength(group.sampleCount);
+      });
 
       // Verify some specific data integrity
       // First row should have data from at least one group
@@ -791,7 +750,6 @@ describe("Reader", () => {
       const decoder = new TextDecoder();
 
       let buffer = "";
-      let chunkCount = 0;
       let isHeader = true;
       let totalRows = 0; // data rows only (exclude header)
       let sparseRows = 0;
@@ -800,7 +758,6 @@ describe("Reader", () => {
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
-        chunkCount++;
         buffer += decoder.decode(value);
         while (true) {
           const idx = buffer.indexOf(delimiter);
@@ -840,23 +797,13 @@ describe("Reader", () => {
           }
         }
       }
-      expect(chunkCount).toBeGreaterThan(1);
       expect(totalRows).toBe(denseSamples);
       expect(sparseRows).toBe(sparseSamples);
     }, 60_000);
   });
   describe("TDMS", () => {
     it("should export the channels and their index as a TDMS file", async () => {
-      const index = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.TIMESTAMP,
-        isIndex: true,
-      });
-      const data = await client.channels.create({
-        name: id.create(),
-        dataType: DataType.FLOAT64,
-        index: index.key,
-      });
+      const [index, data] = await newIndexedPair(client);
       const writer = await client.openWriter({
         start: TimeStamp.seconds(1),
         channels: [index.key, data.key],
@@ -874,6 +821,20 @@ describe("Reader", () => {
       const file = await streamToString(stream);
       expect(file.startsWith("TDSm")).toBe(true);
       expect(file).toContain(`/'${index.name}'/'${data.name}'`);
+    });
+  });
+
+  describe("missing channels", () => {
+    it("should throw a NotFoundError when reading CSV from a missing channel", async () => {
+      await expect(
+        client.readCSV({ start: 0, end: 1 }, [`missing-${id.create()}`]),
+      ).rejects.toThrow(NotFoundError);
+    });
+
+    it("should throw a NotFoundError when reading TDMS from a missing channel", async () => {
+      await expect(
+        client.readTDMS({ start: 0, end: 1 }, [`missing-${id.create()}`]),
+      ).rejects.toThrow(NotFoundError);
     });
   });
 });

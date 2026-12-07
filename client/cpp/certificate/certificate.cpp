@@ -13,6 +13,7 @@
 #include <variant>
 #include <vector>
 
+#include "client/cpp/certificate/actions.gen.h"
 #include "client/cpp/certificate/certificate.h"
 #include "client/cpp/errors/errors.h"
 #include "x/cpp/errors/errors.h"
@@ -49,15 +50,19 @@ to_input(const Certificate &certificate, const std::string &private_key_pem) {
 
 Client::Client(
     std::shared_ptr<RetrieveClient> retrieve_client,
-    std::shared_ptr<SetClient> set_client,
-    std::shared_ptr<RefreshClient> refresh_client
+    std::shared_ptr<CreateClient> create_client,
+    std::shared_ptr<RefreshClient> refresh_client,
+    std::shared_ptr<DispatchClient> dispatch_client,
+    std::shared_ptr<DeleteClient> delete_client
 ):
     retrieve_client(std::move(retrieve_client)),
-    set_client(std::move(set_client)),
-    refresh_client(std::move(refresh_client)) {}
+    create_client(std::move(create_client)),
+    refresh_client(std::move(refresh_client)),
+    dispatch_client(std::move(dispatch_client)),
+    delete_client(std::move(delete_client)) {}
 
 std::pair<Certificate, x::errors::Error> Client::retrieve(const Key &key) const {
-    auto [certificates, err] = this->retrieve(std::vector{key});
+    auto [certificates, err] = this->retrieve(Where{.key = key});
     if (err) return {Certificate{}, err};
     if (const auto one_err = errors::check_one(
             "certificate",
@@ -70,8 +75,8 @@ std::pair<Certificate, x::errors::Error> Client::retrieve(const Key &key) const 
 }
 
 std::pair<std::vector<Certificate>, x::errors::Error>
-Client::retrieve(const std::vector<Key> &keys) const {
-    auto [req, pb_err] = RetrieveRequest::from(Where{.key = keys}).to_proto();
+Client::retrieve(const Where &where, const RetrieveOptions &options) const {
+    auto [req, pb_err] = RetrieveRequest::from(where, options).to_proto();
     if (pb_err) return {{}, pb_err};
     auto [res, err] = this->retrieve_client->send("/certificate/retrieve", req);
     if (err) return {{}, err};
@@ -81,12 +86,12 @@ Client::retrieve(const std::vector<Key> &keys) const {
 }
 
 x::errors::Error
-Client::set(Certificate &certificate, const std::string &private_key_pem) const {
+Client::create(Certificate &certificate, const std::string &private_key_pem) const {
     auto [in, in_err] = to_input(certificate, private_key_pem);
     if (in_err) return in_err;
-    grpc::certificate::SetRequest req;
+    grpc::certificate::CreateRequest req;
     *req.add_certificates() = std::move(in);
-    auto [res, err] = this->set_client->send("/certificate/set", req);
+    auto [res, err] = this->create_client->send("/certificate/create", req);
     if (err) return err;
     if (res.certificates_size() == 0)
         return errors::unexpected_missing_error("certificate");
@@ -96,6 +101,13 @@ Client::set(Certificate &certificate, const std::string &private_key_pem) const 
     return x::errors::NIL;
 }
 
+x::errors::Error Client::rename(const Key &key, const std::string &name) const {
+    grpc::certificate::DispatchRequest req;
+    req.set_key(key.to_string());
+    req.add_actions(to_json(set(SetPayload{.path = {"name"}, .value = name})).dump());
+    return this->dispatch_client->send("/certificate/dispatch", req).second;
+}
+
 x::errors::Error Client::refresh(const Key &key, const Details &details) const {
     grpc::certificate::RefreshRequest req;
     req.set_key(key.to_string());
@@ -103,5 +115,12 @@ x::errors::Error Client::refresh(const Key &key, const Details &details) const {
     if (pb_err) return pb_err;
     *req.mutable_details() = std::move(pb);
     return this->refresh_client->send("/certificate/refresh", req).second;
+}
+
+x::errors::Error Client::del(const std::vector<Key> &keys) const {
+    grpc::certificate::DeleteRequest req;
+    for (const auto &key: keys)
+        req.add_keys(key.to_string());
+    return this->delete_client->send("/certificate/delete", req).second;
 }
 }

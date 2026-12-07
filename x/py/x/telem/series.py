@@ -23,7 +23,6 @@ from types import UnionType
 from typing import (
     Any,
     Final,
-    NoReturn,
     Protocol,
     TypeAlias,
     TypeIs,
@@ -37,22 +36,18 @@ from typing import (
 import numpy as np
 import numpy.typing as npt
 import pandas as pd
-from pydantic import BaseModel, GetCoreSchemaHandler, JsonValue, TypeAdapter
+from pydantic import BaseModel, Field, GetCoreSchemaHandler, JsonValue, TypeAdapter
 from pydantic_core import core_schema
 
 from x.interop import ArrayOperators
 from x.params import deprecate_positional
-from x.telem.telem import (
-    Alignment,
-    Bounds,
-    CrudeAlignment,
-    CrudeDataType,
-    DataType,
-    Size,
-    TimeRange,
-    TimeSpan,
-    TimeStamp,
-)
+from x.telem.alignment import Alignment, CrudeAlignment
+from x.telem.bounds import Bounds
+from x.telem.data_type import CrudeDataType, DataType
+from x.telem.size import Size
+from x.telem.time_range import TimeRange
+from x.telem.time_span import TimeSpan
+from x.telem.timestamp import TimeStamp
 
 _VARIABLE_LENGTH_PREFIX_SIZE = 4
 
@@ -163,14 +158,6 @@ class _VariableCodec[U: SampleValue]:
         return (self._decode(s) for s in _iter_variable(data))
 
 
-class _UnknownCodec:
-    def get(self, data: bytes, index: int) -> NoReturn:
-        raise ValueError("[Series] - a series of unknown data type has no samples")
-
-    def iter(self, data: bytes) -> Iterator[NoReturn]:
-        raise ValueError("[Series] - a series of unknown data type has no samples")
-
-
 def _decode_string(sample: bytes) -> str:
     return sample.decode("utf-8")
 
@@ -194,7 +181,6 @@ _CODECS: dict[DataType, _Codec[SampleValue]] = {
     DataType.STRING: _VariableCodec(_decode_string),
     DataType.JSON: _VariableCodec(_JSON.validate_json),
     DataType.BYTES: _VariableCodec(bytes),
-    DataType.UNKNOWN: _UnknownCodec(),
 }
 
 _SAMPLE_TYPES: dict[DataType, type] = {
@@ -240,6 +226,7 @@ class _Payload(BaseModel):
     data: bytes
     alignment: Alignment = Alignment(0, 0)
     alignment_multiple: int = 1
+    clock: int = Field(default=0, exclude_if=lambda c: c == 0)
 
 
 def _from_payload(p: _Payload) -> Series:
@@ -249,6 +236,7 @@ def _from_payload(p: _Payload) -> Series:
         time_range=p.time_range,
         alignment=p.alignment,
         alignment_multiple=p.alignment_multiple,
+        clock=p.clock,
     )
 
 
@@ -259,6 +247,7 @@ def _to_payload(s: Series) -> _Payload:
         data=s.data,
         alignment=s.alignment,
         alignment_multiple=s.alignment_multiple,
+        clock=s.clock,
     )
 
 
@@ -298,6 +287,8 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
     alignment_multiple: int
     """The number of alignment steps between consecutive samples. Above one when the
     Core reduced the Series from a longer one."""
+    clock: int
+    """The key of the clock that timed the samples. Zero means no clock."""
     _len_cache: int | None
 
     def __len__(self) -> int:
@@ -316,6 +307,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
         time_range: TimeRange | None = None,
         alignment: CrudeAlignment | None = None,
         alignment_multiple: int | None = None,
+        clock: int | None = None,
     ):
         if data_type is not None:
             data_type = DataType(data_type)
@@ -332,6 +324,8 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             align = data.alignment if align is None else align
             if alignment_multiple is None:
                 alignment_multiple = data.alignment_multiple
+            if clock is None:
+                clock = data.clock
         elif isinstance(data, MultiSeries):
             if len(data.series) == 1:
                 data_type = data_type or data.series[0].data_type
@@ -342,12 +336,13 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
                 align = data.series[0].alignment if align is None else align
                 if alignment_multiple is None:
                     alignment_multiple = data.series[0].alignment_multiple
+                if clock is None:
+                    clock = data.series[0].clock
             else:
                 raise ValueError(
                     "[Series] - MultiSeries with more than one series cannot be "
                     "converted to a Series"
                 )
-            data_type = data_type or data.data_type
         elif isinstance(data, np.ndarray) or _is_pandas_series(data):
             if _is_pandas_series(data) and isinstance(data.dtype, pd.DatetimeTZDtype):
                 data = data.dt.tz_convert(None)
@@ -381,6 +376,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
         self.alignment_multiple = (
             1 if alignment_multiple is None else alignment_multiple
         )
+        self.clock = 0 if clock is None else clock
         self._codec: Final[_Codec[T]] = _CODECS[data_type]
         self._len_cache = None
 
@@ -388,7 +384,6 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
     def __get_pydantic_core_schema__(
         cls, source_type: object, handler: GetCoreSchemaHandler
     ) -> core_schema.CoreSchema:
-        """Implemented for pydantic validation. Should not be used externally."""
         payload = handler.generate_schema(_Payload)
         serialization = core_schema.plain_serializer_function_ser_schema(
             _to_payload, return_schema=payload
@@ -551,6 +546,7 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
             time_range=self.time_range,
             alignment=self.alignment,
             alignment_multiple=self.alignment_multiple,
+            clock=self.clock,
         )
 
     def to_datetime(self) -> list[datetime]:
@@ -647,16 +643,10 @@ class MultiSeries[T: SampleValue = SampleValue](ArrayOperators):
     _series: tuple[Series[T], ...]
 
     def __init__(self, series: Sequence[Series[T]]):
+        """:param series: The series to hold, of any data types. A read of one series
+        keeps its exact type, and a read of the whole MultiSeries widens to its
+        data_type."""
         self._series = tuple(series)
-        if len(series) > 0:
-            first_dt = series[0].data_type
-            same_dt = all(s.data_type == first_dt for s in series)
-            if not same_dt:
-                data_types = {s.data_type for s in series}
-                raise ValueError(f"""
-                    [MultiSeries] - All series must have the same data type. Received
-                    {first_dt} and {data_types}.
-                    """)
 
     @property
     def series(self) -> tuple[Series[T], ...]:
@@ -684,7 +674,7 @@ class MultiSeries[T: SampleValue = SampleValue](ArrayOperators):
             return np.empty((0,), dtype=target_dtype)
         if len(self.series) == 1:
             return self.series[0].__array__(dtype=dtype, copy=copy)
-        target_dtype = dtype if dtype is not None else self.series[0].data_type.np
+        target_dtype = dtype if dtype is not None else self._widened_type().np
         pre_alloc = np.empty((len(self),), dtype=target_dtype)
         start = 0
         for s in self.series:
@@ -736,22 +726,37 @@ class MultiSeries[T: SampleValue = SampleValue](ArrayOperators):
         )
 
     @property
-    def data_type(self) -> DataType:
+    def data_type(self) -> DataType | None:
+        """:returns: the one data type that holds every series, widened by
+        DataType.widen, or None when there are no series.
+        :raises TypeError: When no data type holds every series."""
         if len(self.series) == 0:
-            return DataType.UNKNOWN
-        return self.series[0].data_type
+            return None
+        return self._widened_type()
+
+    def _widened_type(self) -> DataType:
+        """:returns: the one data type that holds every series, of which there must be
+        at least one."""
+        dt = self.series[0].data_type
+        for s in self.series[1:]:
+            dt = dt.widen(s.data_type)
+        return dt
 
     def __len__(self) -> int:
         return sum(len(s) for s in self.series)
 
     def __getitem__(self, index: int) -> T:
-        if index < 0:
-            index = len(self) + index
+        length = len(self)
+        if not -length <= index < length:
+            raise IndexError(
+                f"[MultiSeries] - Index {index} out of bounds for {length}"
+            )
+        index %= length
         for s in self.series:
             if index < len(s):
                 return s[index]
             index -= len(s)
-        raise IndexError(f"[MultiSeries] - Index {index} out of bounds for {len(self)}")
+        raise AssertionError("unreachable")
 
     def __iter__(self) -> Iterator[T]:
         for s in self.series:

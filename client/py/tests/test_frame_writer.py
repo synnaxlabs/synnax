@@ -8,7 +8,9 @@
 #  included in the file licenses/APL.txt.
 
 import asyncio
+from collections.abc import Callable
 from types import MappingProxyType
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -31,6 +33,56 @@ from x.codec import Codec
 from x.exceptions import ExceptionPayload
 from x.strings import random_name
 from x.telem import CrudeSeries, seconds_linspace
+
+
+def _write_variable(
+    client: sy.Synnax, data_type: sy.DataType, samples: list[Any]
+) -> sy.MultiSeries:
+    """Writes samples to a new indexed channel of data_type and reads them back."""
+    idx = client.channels.create(
+        name=random_name(), is_index=True, data_type=sy.DataType.TIMESTAMP
+    )
+    data = client.channels.create(
+        name=random_name(), index=idx.key, data_type=data_type
+    )
+    with client.open_writer(
+        start=1 * sy.TimeSpan.SECOND, channels=[idx.key, data.key]
+    ) as w:
+        w.write({idx.key: seconds_linspace(1, count=len(samples)), data.key: samples})
+        w.commit()
+    return client.read(sy.TimeRange.MAX, data.key)
+
+
+def _assert_authority_change(
+    client: sy.Synnax,
+    indexed_pair: tuple[sy.Channel, sy.Channel],
+    change: Callable[[sy.Writer, sy.Channel, sy.Channel], None],
+) -> None:
+    """Asserts a lower-authority writer is blocked until `change` raises w1."""
+    start = sy.TimeSpan.SECOND * 1
+    idx_ch, data_ch = indexed_pair
+    w1 = client.open_writer(start=start, channels=indexed_pair, authorities=100)
+    w2 = client.open_writer(start=start, channels=indexed_pair, authorities=200)
+
+    def write() -> None:
+        w1.write(
+            pd.DataFrame(
+                {
+                    idx_ch.key: seconds_linspace(1, count=10),
+                    data_ch.key: np.random.rand(10).astype(np.float64),
+                }
+            )
+        )
+
+    try:
+        write()
+        assert len(data_ch.read(sy.TimeRange.MAX)) == 0
+        change(w1, idx_ch, data_ch)
+        write()
+        assert len(data_ch.read(sy.TimeRange.MAX)) == 10
+    finally:
+        w1.close()
+        w2.close()
 
 
 @pytest.mark.framer
@@ -571,35 +623,13 @@ class TestWriter:
     def test_set_authority(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
     ) -> None:
-        start = sy.TimeSpan.SECOND * 1
-        idx_ch, data_ch = indexed_pair
-        w1 = client.open_writer(start=start, channels=indexed_pair, authorities=100)
-        w2 = client.open_writer(start=start, channels=indexed_pair, authorities=200)
-        try:
-            w1.write(
-                pd.DataFrame(
-                    {
-                        idx_ch.key: seconds_linspace(1, count=10),
-                        data_ch.key: np.random.rand(10).astype(np.float64),
-                    }
-                )
-            )
-            f = data_ch.read(sy.TimeRange.MAX)
-            assert len(f) == 0
-            w1.set_authority({data_ch.key: 255, idx_ch.key: 255})
-            w1.write(
-                pd.DataFrame(
-                    {
-                        idx_ch.key: seconds_linspace(1, count=10),
-                        data_ch.key: np.random.rand(10).astype(np.float64),
-                    }
-                )
-            )
-            f = data_ch.read(sy.TimeRange.MAX)
-            assert len(f) == 10
-        finally:
-            w1.close()
-            w2.close()
+        _assert_authority_change(
+            client,
+            indexed_pair,
+            lambda w, idx_ch, data_ch: w.set_authority(
+                {data_ch.key: 255, idx_ch.key: 255}
+            ),
+        )
 
     def test_set_authority_data_channel_only(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
@@ -607,172 +637,53 @@ class TestWriter:
         """A per-channel authority change naming only a data channel must also
         cover its index, since a data sample cannot be written without its
         timestamp."""
-        start = sy.TimeSpan.SECOND * 1
-        idx_ch, data_ch = indexed_pair
-        w1 = client.open_writer(start=start, channels=indexed_pair, authorities=100)
-        w2 = client.open_writer(start=start, channels=indexed_pair, authorities=200)
-        try:
-            w1.write(
-                pd.DataFrame(
-                    {
-                        idx_ch.key: seconds_linspace(1, count=10),
-                        data_ch.key: np.random.rand(10).astype(np.float64),
-                    }
-                )
-            )
-            f = data_ch.read(sy.TimeRange.MAX)
-            assert len(f) == 0
-            w1.set_authority({data_ch.key: 255})
-            w1.write(
-                pd.DataFrame(
-                    {
-                        idx_ch.key: seconds_linspace(1, count=10),
-                        data_ch.key: np.random.rand(10).astype(np.float64),
-                    }
-                )
-            )
-            f = data_ch.read(sy.TimeRange.MAX)
-            assert len(f) == 10
-        finally:
-            w1.close()
-            w2.close()
+        _assert_authority_change(
+            client,
+            indexed_pair,
+            lambda w, idx_ch, data_ch: w.set_authority({data_ch.key: 255}),
+        )
 
     def test_set_authority_by_name(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
     ) -> None:
-        start = sy.TimeSpan.SECOND * 1
-        idx_ch, data_ch = indexed_pair
-        w1 = client.open_writer(start=start, channels=indexed_pair, authorities=100)
-        w2 = client.open_writer(start=start, channels=indexed_pair, authorities=200)
-        try:
-            w1.write(
-                pd.DataFrame(
-                    {
-                        idx_ch.key: seconds_linspace(1, count=10),
-                        data_ch.key: np.random.rand(10).astype(np.float64),
-                    }
-                )
-            )
-            f = data_ch.read(sy.TimeRange.MAX)
-            assert len(f) == 0
-            w1.set_authority({data_ch.name: 255, idx_ch.name: 255})
-            w1.write(
-                pd.DataFrame(
-                    {
-                        idx_ch.key: seconds_linspace(1, count=10),
-                        data_ch.key: np.random.rand(10).astype(np.float64),
-                    }
-                )
-            )
-            f = data_ch.read(sy.TimeRange.MAX)
-            assert len(f) == 10
-        finally:
-            w1.close()
-            w2.close()
+        _assert_authority_change(
+            client,
+            indexed_pair,
+            lambda w, idx_ch, data_ch: w.set_authority(
+                {data_ch.name: 255, idx_ch.name: 255}
+            ),
+        )
 
     def test_set_authority_by_name_data_channel_only(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
     ) -> None:
         """The by-name form of a per-channel authority change naming only a
         data channel must also cover its index."""
-        start = sy.TimeSpan.SECOND * 1
-        idx_ch, data_ch = indexed_pair
-        w1 = client.open_writer(start=start, channels=indexed_pair, authorities=100)
-        w2 = client.open_writer(start=start, channels=indexed_pair, authorities=200)
-        try:
-            w1.write(
-                pd.DataFrame(
-                    {
-                        idx_ch.key: seconds_linspace(1, count=10),
-                        data_ch.key: np.random.rand(10).astype(np.float64),
-                    }
-                )
-            )
-            f = data_ch.read(sy.TimeRange.MAX)
-            assert len(f) == 0
-            w1.set_authority({data_ch.name: 255})
-            w1.write(
-                pd.DataFrame(
-                    {
-                        idx_ch.key: seconds_linspace(1, count=10),
-                        data_ch.key: np.random.rand(10).astype(np.float64),
-                    }
-                )
-            )
-            f = data_ch.read(sy.TimeRange.MAX)
-            assert len(f) == 10
-        finally:
-            w1.close()
-            w2.close()
+        _assert_authority_change(
+            client,
+            indexed_pair,
+            lambda w, idx_ch, data_ch: w.set_authority({data_ch.name: 255}),
+        )
 
     def test_set_authority_by_name_value_data_channel_only(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
     ) -> None:
         """The (name, value) form of a per-channel authority change naming only
         a data channel must also cover its index."""
-        start = sy.TimeSpan.SECOND * 1
-        idx_ch, data_ch = indexed_pair
-        w1 = client.open_writer(start=start, channels=indexed_pair, authorities=100)
-        w2 = client.open_writer(start=start, channels=indexed_pair, authorities=200)
-        try:
-            w1.write(
-                pd.DataFrame(
-                    {
-                        idx_ch.key: seconds_linspace(1, count=10),
-                        data_ch.key: np.random.rand(10).astype(np.float64),
-                    }
-                )
-            )
-            f = data_ch.read(sy.TimeRange.MAX)
-            assert len(f) == 0
-            w1.set_authority(data_ch.name, authority=255)
-            w1.write(
-                pd.DataFrame(
-                    {
-                        idx_ch.key: seconds_linspace(1, count=10),
-                        data_ch.key: np.random.rand(10).astype(np.float64),
-                    }
-                )
-            )
-            f = data_ch.read(sy.TimeRange.MAX)
-            assert len(f) == 10
-        finally:
-            w1.close()
-            w2.close()
+        _assert_authority_change(
+            client,
+            indexed_pair,
+            lambda w, idx_ch, data_ch: w.set_authority(data_ch.name, authority=255),
+        )
 
     def test_set_authority_by_name_value(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
     ) -> None:
-        start = sy.TimeSpan.SECOND * 1
-        idx_ch, data_ch = indexed_pair
-        w1 = client.open_writer(start=start, channels=indexed_pair, authorities=100)
-        w2 = client.open_writer(start=start, channels=indexed_pair, authorities=200)
-        try:
-            w1.write(
-                pd.DataFrame(
-                    {
-                        idx_ch.key: seconds_linspace(1, count=10),
-                        data_ch.key: np.random.rand(10).astype(np.float64),
-                    }
-                )
-            )
-            f = data_ch.read(sy.TimeRange.MAX)
-            assert len(f) == 0
-            w1.set_authority(data_ch.name, authority=255)
-            w1.set_authority(idx_ch.name, authority=255)
-            w1.write(
-                pd.DataFrame(
-                    {
-                        idx_ch.key: seconds_linspace(1, count=10),
-                        data_ch.key: np.random.rand(10).astype(np.float64),
-                    }
-                )
-            )
-            f = data_ch.read(sy.TimeRange.MAX)
-            assert len(f) == 10
-        finally:
-            w1.close()
-            w2.close()
+        def change(w: sy.Writer, idx_ch: sy.Channel, data_ch: sy.Channel) -> None:
+            w.set_authority(data_ch.name, authority=255)
+            w.set_authority(idx_ch.name, authority=255)
+
+        _assert_authority_change(client, indexed_pair, change)
 
     def test_writer_overlap_err(
         self,
@@ -800,35 +711,9 @@ class TestWriter:
     def test_set_authority_on_all_channels(
         self, client: sy.Synnax, indexed_pair: tuple[sy.Channel, sy.Channel]
     ) -> None:
-        start = sy.TimeSpan.SECOND * 1
-        idx_ch, data_ch = indexed_pair
-        w1 = client.open_writer(start=start, channels=indexed_pair, authorities=100)
-        w2 = client.open_writer(start=start, channels=indexed_pair, authorities=200)
-        try:
-            w1.write(
-                pd.DataFrame(
-                    {
-                        idx_ch.key: seconds_linspace(1, count=10),
-                        data_ch.key: np.random.rand(10).astype(np.float64),
-                    }
-                )
-            )
-            f = data_ch.read(sy.TimeRange.MAX)
-            assert len(f) == 0
-            w1.set_authority(255)
-            w1.write(
-                pd.DataFrame(
-                    {
-                        idx_ch.key: seconds_linspace(1, count=10),
-                        data_ch.key: np.random.rand(10).astype(np.float64),
-                    }
-                )
-            )
-            f = data_ch.read(sy.TimeRange.MAX)
-            assert len(f) == 10
-        finally:
-            w1.close()
-            w2.close()
+        _assert_authority_change(
+            client, indexed_pair, lambda w, idx_ch, data_ch: w.set_authority(255)
+        )
 
     def test_writer_close_idempotency(
         self, indexed_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
@@ -849,55 +734,13 @@ class TestWriter:
 
     def test_write_string_channel(self, client: sy.Synnax) -> None:
         """Should write and read persisted string data"""
-        idx = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        data = client.channels.create(
-            name=random_name(),
-            index=idx.key,
-            data_type=sy.DataType.STRING,
-        )
-        with client.open_writer(
-            start=1 * sy.TimeSpan.SECOND,
-            channels=[idx.key, data.key],
-        ) as w:
-            w.write(
-                {
-                    idx.key: seconds_linspace(1, count=2),
-                    data.key: ["hello", "world"],
-                }
-            )
-            w.commit()
-        f = client.read(sy.TimeRange.MAX, data.key)
+        f = _write_variable(client, sy.DataType.STRING, ["hello", "world"])
         assert list(f) == ["hello", "world"]
 
     def test_write_json_channel(self, client: sy.Synnax) -> None:
         """Should write and read persisted JSON data"""
-        idx = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        data = client.channels.create(
-            name=random_name(),
-            index=idx.key,
-            data_type=sy.DataType.JSON,
-        )
-        with client.open_writer(
-            start=1 * sy.TimeSpan.SECOND,
-            channels=[idx.key, data.key],
-        ) as w:
-            samples: list[dict[str, str | int]] = [{"key": "value"}, {"num": 42}]
-            w.write(
-                {
-                    idx.key: seconds_linspace(1, count=2),
-                    data.key: samples,
-                }
-            )
-            w.commit()
-        f = client.read(sy.TimeRange.MAX, data.key)
+        samples: list[dict[str, str | int]] = [{"key": "value"}, {"num": 42}]
+        f = _write_variable(client, sy.DataType.JSON, samples)
         assert len(f) == 2
         assert f[0] == {"key": "value"}
         assert f[1] == {"num": 42}
@@ -937,28 +780,8 @@ class TestWriter:
 
     def test_write_string_with_newlines(self, client: sy.Synnax) -> None:
         """Should persist strings containing newlines correctly"""
-        idx = client.channels.create(
-            name=random_name(),
-            is_index=True,
-            data_type=sy.DataType.TIMESTAMP,
-        )
-        data = client.channels.create(
-            name=random_name(),
-            index=idx.key,
-            data_type=sy.DataType.STRING,
-        )
-        with client.open_writer(
-            start=1 * sy.TimeSpan.SECOND,
-            channels=[idx.key, data.key],
-        ) as w:
-            w.write(
-                {
-                    idx.key: seconds_linspace(1, count=2),
-                    data.key: ["line1\nline2", "no newline"],
-                }
-            )
-            w.commit()
-        f = client.read(sy.TimeRange.MAX, data.key)
+        samples = ["line1\nline2", "no newline"]
+        f = _write_variable(client, sy.DataType.STRING, samples)
         assert list(f) == ["line1\nline2", "no newline"]
 
 
@@ -993,6 +816,9 @@ class _EndableStream[RQ: BaseModel, RS: BaseModel]:
 
     def close_send(self) -> None:
         self._end.send_closed = True
+
+    def close(self) -> None:
+        pass
 
 
 class _EndableTransport:

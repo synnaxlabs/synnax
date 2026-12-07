@@ -129,6 +129,25 @@ std::string unique_name(const std::string &prefix) {
     return ir;
 }
 
+/// @brief opens the runtime state of ir.
+std::shared_ptr<::arc::runtime::state::State> open_state(const ::arc::ir::IR &ir) {
+    return ASSERT_NIL_P(
+        ::arc::runtime::state::State::open(
+            ::arc::runtime::state::Config{.ir = ir, .channels = {}},
+            ::arc::runtime::errors::noop_handler
+        )
+    );
+}
+
+/// @brief creates the one node of ir with factory, on its node state in s.
+auto create_node(
+    ::arc::runtime::node::Factory &factory,
+    const ::arc::ir::IR &ir,
+    ::arc::runtime::state::State &s
+) {
+    auto st = ASSERT_NIL_P(s.node("status"));
+    return factory.create(::arc::runtime::node::Config(ir, ir.nodes[0], std::move(st)));
+}
 }
 
 TEST(StatusModuleTest, HandlesSet) {
@@ -149,16 +168,10 @@ TEST(StatusModuleTest, ModuleNameIsStatus) {
 TEST(StatusModuleTest, CreatesSetNodeFromBareType) {
     auto node = make_set_ir_node("test_key", "msg", "warning");
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
-    );
-    auto st = ASSERT_NIL_P(s.node("status"));
+    const auto s = open_state(ir);
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     Module module(client, noopReporter());
-    auto created = ASSERT_NIL_P(
-        module.create(::arc::runtime::node::Config(ir, ir.nodes[0], std::move(st)))
-    );
+    auto created = ASSERT_NIL_P(create_node(module, ir, *s));
     ASSERT_NE(created, nullptr);
     EXPECT_NE(dynamic_cast<SetStatus *>(created.get()), nullptr);
 }
@@ -167,17 +180,11 @@ TEST(StatusModuleTest, CreatesNodeWithQualifiedTypeViaMultiFactory) {
     auto node = make_set_ir_node("test_key", "msg", "warning");
     node.type = "status.set";
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
-    );
-    auto st = ASSERT_NIL_P(s.node("status"));
+    const auto s = open_state(ir);
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto module = std::make_shared<Module>(client, noopReporter());
     ::arc::runtime::node::MultiFactory multi({module});
-    auto created = ASSERT_NIL_P(
-        multi.create(::arc::runtime::node::Config(ir, ir.nodes[0], std::move(st)))
-    );
+    auto created = ASSERT_NIL_P(create_node(multi, ir, *s));
     ASSERT_NE(created, nullptr);
     EXPECT_NE(dynamic_cast<SetStatus *>(created.get()), nullptr);
 }
@@ -186,15 +193,11 @@ TEST(StatusModuleTest, ReturnsNotFoundForUnknownType) {
     auto node = make_set_ir_node("test_key", "msg", "warning");
     node.type = "not_set_or_delete";
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
-    );
-    auto st = ASSERT_NIL_P(s.node("status"));
+    const auto s = open_state(ir);
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     Module module(client, noopReporter());
     const auto created = ASSERT_OCCURRED_AS_P(
-        module.create(::arc::runtime::node::Config(ir, ir.nodes[0], std::move(st))),
+        create_node(module, ir, *s),
         x::errors::NOT_FOUND
     );
     EXPECT_EQ(created, nullptr);
@@ -240,15 +243,9 @@ TEST(SetStatusTest, NextWritesResolvedKeyToOutput) {
 
     auto node = make_set_ir_node(preset_key, "the message", "info");
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
-    );
-    auto st = ASSERT_NIL_P(s.node("status"));
+    const auto s = open_state(ir);
     Module module(client, noopReporter());
-    auto created = ASSERT_NIL_P(
-        module.create(::arc::runtime::node::Config(ir, ir.nodes[0], std::move(st)))
-    );
+    auto created = ASSERT_NIL_P(create_node(module, ir, *s));
 
     auto ctx = make_context();
     ASSERT_NIL(created->next(ctx));
@@ -272,15 +269,9 @@ TEST(SetStatusTest, NextStampsTimeWhenItRuns) {
 
     auto node = make_set_ir_node(preset_key, "the message", "info");
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
-    );
-    auto st = ASSERT_NIL_P(s.node("status"));
+    const auto s = open_state(ir);
     Module module(client, noopReporter());
-    auto created = ASSERT_NIL_P(
-        module.create(::arc::runtime::node::Config(ir, ir.nodes[0], std::move(st)))
-    );
+    auto created = ASSERT_NIL_P(create_node(module, ir, *s));
 
     auto ctx = make_context();
     const auto before = x::telem::TimeStamp::now();
@@ -306,15 +297,9 @@ TEST(SetStatusTest, NextRepeatedCallsKeepWriting) {
 
     auto node = make_set_ir_node(preset_key, "msg", "info");
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
-    );
-    auto st = ASSERT_NIL_P(s.node("status"));
+    const auto s = open_state(ir);
     Module module(client, noopReporter());
-    auto created = ASSERT_NIL_P(
-        module.create(::arc::runtime::node::Config(ir, ir.nodes[0], std::move(st)))
-    );
+    auto created = ASSERT_NIL_P(create_node(module, ir, *s));
 
     auto ctx = make_context();
     ASSERT_NIL(created->next(ctx));
@@ -331,15 +316,9 @@ TEST(SetStatusTest, NextWarnsOnInvalidVariant) {
     std::vector<Report> calls;
     auto node = make_set_ir_node(name, "msg", "bogus");
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
-    );
-    auto st = ASSERT_NIL_P(s.node("status"));
+    const auto s = open_state(ir);
     Module module(client, recordingReporter(&calls));
-    auto created = ASSERT_NIL_P(
-        module.create(::arc::runtime::node::Config(ir, ir.nodes[0], std::move(st)))
-    );
+    auto created = ASSERT_NIL_P(create_node(module, ir, *s));
 
     auto ctx = make_context();
     ASSERT_NIL(created->next(ctx));
@@ -352,15 +331,9 @@ TEST(SetStatusTest, IsOutputTruthyDoesNotThrow) {
     auto client = std::make_shared<synnax::Synnax>(new_test_client());
     auto node = make_set_ir_node("truthy", "msg", "info");
     auto ir = build_ir(node);
-    ::arc::runtime::state::State s(
-        ::arc::runtime::state::Config{.ir = ir, .channels = {}},
-        ::arc::runtime::errors::noop_handler
-    );
-    auto st = ASSERT_NIL_P(s.node("status"));
+    const auto s = open_state(ir);
     Module module(client, noopReporter());
-    auto created = ASSERT_NIL_P(
-        module.create(::arc::runtime::node::Config(ir, ir.nodes[0], std::move(st)))
-    );
+    auto created = ASSERT_NIL_P(create_node(module, ir, *s));
     EXPECT_NO_THROW({ (void) created->is_output_truthy(0); });
 }
 

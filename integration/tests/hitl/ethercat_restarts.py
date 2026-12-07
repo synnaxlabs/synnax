@@ -17,10 +17,8 @@ import re
 import psutil
 
 import synnax as sy
-from framework.test_case import TestCase
 from tests.driver.task import (
     StatusWatch,
-    delete_channels,
     expect_status,
     is_running,
     status_text,
@@ -28,6 +26,7 @@ from tests.driver.task import (
 from tests.hitl.ethercat import (
     START_TIMEOUT,
     STGS,
+    TasksCase,
     create_read_task,
     prepare_bus,
 )
@@ -54,28 +53,16 @@ _BOOT = 10 * sy.TimeSpan.SECOND
 """How long the Driver takes to deploy its tasks after its first status."""
 
 
-class _Restart(TestCase):
+class _Restart(TasksCase):
     """Kills the Driver of the Core under test."""
 
     rack: sy.Rack
     slaves: dict[int, sy.Device]
-    tasks: list[sy.ethercat.ReadTask]
 
     def setup(self) -> None:
-        self.tasks = []
+        super().setup()
         self.rack = self.client.racks.retrieve_embedded_rack()
-        self.slaves = prepare_bus(self.client)
-
-    def teardown(self) -> None:
-        for tsk in self.tasks:
-            with self._try_to(f"delete task {tsk.name}"):
-                self.client.tasks.delete(tsk.key)
-        with self._try_to("delete the task channels"):
-            delete_channels(
-                self.client,
-                [ch.channel for tsk in self.tasks for ch in tsk.config.channels],
-            )
-        super().teardown()
+        self.slaves = prepare_bus(self)
 
     def _create_task(
         self, label: str, *, auto_start: bool = False

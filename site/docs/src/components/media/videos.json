@@ -9,6 +9,26 @@
     "width": 1920,
     "height": 1080
   },
+  "blog/labjack-software/connect": {
+    "version": "f3c04645a5e7",
+    "width": 1920,
+    "height": 1080
+  },
+  "blog/labjack-software/export": {
+    "version": "8d8dd8626453",
+    "width": 1920,
+    "height": 1080
+  },
+  "blog/labjack-software/plot": {
+    "version": "66268ee36ff6",
+    "width": 1920,
+    "height": 1080
+  },
+  "blog/labjack-software/read": {
+    "version": "ab580f0713f2",
+    "width": 1920,
+    "height": 1080
+  },
   "client/calculated-channels/create": {
     "version": "474a8e036bae",
     "width": 1920,
@@ -390,7 +410,7 @@
     "height": 1080
   },
   "hardware/http/write-task": {
-    "version": "7b004ff43591",
+    "version": "62e348c101d8",
     "width": 1920,
     "height": 1080
   },
@@ -506,6 +526,51 @@
   },
   "hardware/opc-ua/write-task": {
     "version": "413440f2d0b9",
+    "width": 1920,
+    "height": 1080
+  },
+  "hardware/serial/connect-port": {
+    "version": "b6c7e23a8bfa",
+    "width": 1920,
+    "height": 1080
+  },
+  "hardware/serial/read-task": {
+    "version": "a689863521da",
+    "width": 1920,
+    "height": 1080
+  },
+  "hardware/serial/write-task": {
+    "version": "3ff93ac665a4",
+    "width": 1920,
+    "height": 1080
+  },
+  "hardware/tcp/connect-server": {
+    "version": "4186d0b29d0e",
+    "width": 1920,
+    "height": 1080
+  },
+  "hardware/tcp/read-task": {
+    "version": "af0fc2b29d94",
+    "width": 1920,
+    "height": 1080
+  },
+  "hardware/tcp/write-task": {
+    "version": "af963aa73f89",
+    "width": 1920,
+    "height": 1080
+  },
+  "hardware/udp/connect-socket": {
+    "version": "94a801ee1f4d",
+    "width": 1920,
+    "height": 1080
+  },
+  "hardware/udp/read-task": {
+    "version": "b875d1ae519f",
+    "width": 1920,
+    "height": 1080
+  },
+  "hardware/udp/write-task": {
+    "version": "82d01136079d",
     "width": 1920,
     "height": 1080
   },

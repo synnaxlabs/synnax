@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package encoding defines the codec interfaces that encode values to bytes and decode
+// them back. It also chains codecs so that decoding falls back to the next codec when
+// one fails.
 package encoding
 
 import (

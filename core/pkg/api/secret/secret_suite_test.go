@@ -27,11 +27,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPISecret(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Secret Suite", SuiteConfig())
 }
 
@@ -41,13 +43,13 @@ var (
 	db  *gorp.DB
 	svc *service.Layer
 	// The handlers run the routes as the API layer binds them.
-	set      freighter.UnaryHandler[apisecret.SetRequest, apisecret.SetResponse]
+	create   freighter.UnaryHandler[apisecret.CreateRequest, apisecret.CreateResponse]
 	retrieve freighter.UnaryHandler[
 		apisecret.RetrieveRequest,
 		apisecret.RetrieveResponse,
 	]
 	del         freighter.UnaryHandler[apisecret.DeleteRequest, struct{}]
-	dispatch    freighter.UnaryHandler[apisecret.DispatchRequest, struct{}]
+	dispatch    freighter.UnaryHandler[apisecret.DispatchRequest, apisecret.DispatchResponse]
 	createGrant freighter.UnaryHandler[
 		apisecret.GrantCreateRequest,
 		apisecret.GrantCreateResponse,
@@ -59,20 +61,23 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc := MustSucceed(apisecret.NewService(apisecret.ServiceConfig{
-		Secret: svc.Secret,
-		RBAC:   svc.RBAC,
-		Task:   svc.Task,
-		Rack:   svc.Rack,
-		DB:     node.DB,
+		Holders:     svc.TaskHolders,
+		Secret:      svc.Secret,
+		RBAC:        svc.RBAC,
+		Task:        svc.Task,
+		Rack:        svc.Rack,
+		Certificate: svc.Certificate,
+		DB:          node.DB,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   node.DB,
-		RBAC: svc.RBAC,
-		Held: apiauth.HeldTables(),
+		Holders: svc.TaskHolders,
+		DB:      node.DB,
+		RBAC:    svc.RBAC,
+		Held:    apiauth.HeldTables(),
 	}))
-	set = bind.Write(binder, apiSvc.Set)
+	create = bind.Write(binder, apiSvc.Create)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)

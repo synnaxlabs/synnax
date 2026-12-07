@@ -11,9 +11,11 @@ package server
 
 import (
 	"crypto/tls"
-	"crypto/x509"
 	"net"
 	"net/http"
+	"strings"
+
+	"github.com/synnaxlabs/synnax/pkg/security/cert"
 )
 
 // NewHTTPRedirectBranch returns a Branch that redirects HTTP requests to HTTPS, keeping
@@ -58,13 +60,13 @@ func reachable(host string) bool {
 	return ip == nil || (!ip.IsLoopback() && !ip.IsUnspecified())
 }
 
-// splitRequestHost returns the host and port of the Host header of r. The port is empty
-// when the header has none.
+// splitRequestHost returns the host and port of the Host header of r, with no brackets
+// around an IPv6 host. The port is empty when the header has none.
 func splitRequestHost(r *http.Request) (host, port string) {
 	if host, port, err := net.SplitHostPort(r.Host); err == nil {
 		return host, port
 	}
-	return r.Host, ""
+	return strings.TrimSuffix(strings.TrimPrefix(r.Host, "["), "]"), ""
 }
 
 func certCovers(cfg *tls.Config, host string) bool {
@@ -72,14 +74,9 @@ func certCovers(cfg *tls.Config, host string) bool {
 		return false
 	}
 	c, err := cfg.GetCertificate(&tls.ClientHelloInfo{ServerName: host})
-	if err != nil || len(c.Certificate) == 0 {
+	if err != nil {
 		return false
 	}
-	leaf := c.Leaf
-	if leaf == nil {
-		if leaf, err = x509.ParseCertificate(c.Certificate[0]); err != nil {
-			return false
-		}
-	}
-	return leaf.VerifyHostname(host) == nil
+	leaf, err := cert.Leaf(c)
+	return err == nil && leaf.VerifyHostname(host) == nil
 }

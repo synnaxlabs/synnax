@@ -24,8 +24,10 @@ import (
 	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -111,7 +113,7 @@ func openMath(
 	g := makeMathGraph(nodeType, dt, inputs)
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-	s := node.New(analyzed)
+	s := MustSucceed(node.New(analyzed))
 	inputNode := s.Node("input")
 	m := MustSucceed(stlmath.NewHost(ctx, nil))
 	n := MustSucceed(m.Create(node.Config{
@@ -127,7 +129,7 @@ func openMathWithReset(ctx SpecContext, nodeType string, dt types.Type) mathSetu
 	g := makeMathGraphWithReset(nodeType, dt, types.Bool())
 	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 	Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-	s := node.New(analyzed)
+	s := MustSucceed(node.New(analyzed))
 	inputNode := s.Node("input")
 	m := MustSucceed(stlmath.NewHost(ctx, nil))
 	n := MustSucceed(m.Create(node.Config{
@@ -166,7 +168,7 @@ func openMathWithVar(
 			mathNode = *n
 		}
 	}
-	s := node.New(analyzed)
+	s := MustSucceed(node.New(analyzed))
 	host := MustSucceed(stlmath.NewHost(ctx, nil))
 	n := MustSucceed(host.Create(node.Config{
 		Node:    mathNode,
@@ -394,6 +396,12 @@ var _ = Describe("Math", func() {
 			Expect(sym.Name).To(Equal("pow"))
 			Expect(sym.Internal).To(BeTrue())
 		})
+		It("Should expose math.abs as a WASM function", func(ctx SpecContext) {
+			sym := math(ctx, "abs")
+			Expect(sym.Name).To(Equal("abs"))
+			Expect(sym.Exec).To(Equal(symbol.ExecWASM))
+			Expect(sym.Internal).To(BeFalse())
+		})
 	})
 
 	Describe("Factory", func() {
@@ -403,11 +411,29 @@ var _ = Describe("Math", func() {
 				g := makeMathGraph("avg", types.F64(), nil)
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue())
-				s := node.New(analyzed)
+				s := MustSucceed(node.New(analyzed))
 				m := MustSucceed(stlmath.NewHost(ctx, nil))
 				compound := node.CompoundFactory{m}
 				cfg := node.Config{
 					Node:    ir.Node{Key: "math", Type: "math.avg"},
+					State:   s.Node("math"),
+					Program: program.Program{IR: analyzed},
+				}
+				n := MustSucceed(compound.Create(cfg))
+				Expect(n).ToNot(BeNil())
+			},
+		)
+		It(
+			"Should create node for the deprecated bare avg via CompoundFactory",
+			func(ctx SpecContext) {
+				g := makeMathGraph("avg", types.F64(), nil)
+				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
+				Expect(diagnostics.Ok()).To(BeTrue())
+				s := MustSucceed(node.New(analyzed))
+				m := MustSucceed(stlmath.NewHost(ctx, nil))
+				compound := node.CompoundFactory{m}
+				cfg := node.Config{
+					Node:    ir.Node{Key: "math", Type: "avg"},
 					State:   s.Node("math"),
 					Program: program.Program{IR: analyzed},
 				}
@@ -421,7 +447,7 @@ var _ = Describe("Math", func() {
 				g := makeMathGraph("derivative", types.F64(), nil)
 				analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue())
-				s := node.New(analyzed)
+				s := MustSucceed(node.New(analyzed))
 				m := MustSucceed(stlmath.NewHost(ctx, nil))
 				compound := node.CompoundFactory{m}
 				cfg := node.Config{
@@ -471,14 +497,14 @@ var _ = Describe("Avg", func() {
 		s.inputNode.MarkFresh(0)
 		Expect(nextChanged(ctx, s.n).Contains(0)).To(BeTrue())
 		Expect(*s.state.Node("math").Output(0)).To(
-			telem.MatchSeries(telem.NewSeriesV(base + 5)),
+			MatchSeries(telem.NewSeriesV(base + 5)),
 		)
 		*s.inputNode.Output(0) = telem.NewSeriesV(base+12, base+14, base+16)
 		*s.inputNode.OutputTime(0) = telem.NewSeriesSecondsTSV(7, 8, 9)
 		s.inputNode.MarkFresh(0)
 		Expect(nextChanged(ctx, s.n).Contains(0)).To(BeTrue())
 		Expect(*s.state.Node("math").Output(0)).To(
-			telem.MatchSeries(telem.NewSeriesV(base + 8)),
+			MatchSeries(telem.NewSeriesV(base + 8)),
 		)
 	})
 
@@ -614,6 +640,50 @@ var _ = Describe("Avg", func() {
 		expectOutput[int32](s.state, 20)
 		expectOutputTime(s.state, 3*telem.SecondTS)
 	})
+
+	It("Should not drift on a running integer average", func(ctx SpecContext) {
+		s := openMath(ctx, "avg", types.I32(), nil)
+		for i := range int32(100) {
+			*s.inputNode.Output(0) = telem.NewSeriesV(i + 1)
+			*s.inputNode.OutputTime(0) = telem.NewSeriesSecondsTSV(
+				telem.TimeStamp(i) + 1,
+			)
+			s.inputNode.MarkFresh(0)
+			nextChanged(ctx, s.n)
+		}
+		expectOutput[int32](s.state, 50)
+	})
+
+	It("Should clear the running sum after a count reset", func(ctx SpecContext) {
+		s := openMath(ctx, "avg", types.I32(), types.Params{
+			{Name: "count", Type: types.I64(), Value: int64(2)},
+		})
+		for i, v := range []int32{1, 2, 10} {
+			*s.inputNode.Output(0) = telem.NewSeriesV(v)
+			*s.inputNode.OutputTime(0) = telem.NewSeriesSecondsTSV(
+				telem.TimeStamp(i) + 1,
+			)
+			s.inputNode.MarkFresh(0)
+			nextChanged(ctx, s.n)
+		}
+		expectOutput[int32](s.state, 10)
+	})
+
+	It("Should clear the running sum after a node reset", func(ctx SpecContext) {
+		s := openMath(ctx, "avg", types.I32(), nil)
+		*s.inputNode.Output(0) = telem.NewSeriesV[int32](1, 2)
+		*s.inputNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2)
+		s.inputNode.MarkFresh(0)
+		nextChanged(ctx, s.n)
+
+		s.n.Reset(node.Context{})
+
+		*s.inputNode.Output(0) = telem.NewSeriesV[int32](10)
+		*s.inputNode.OutputTime(0) = telem.NewSeriesSecondsTSV(3)
+		s.inputNode.MarkFresh(0)
+		nextChanged(ctx, s.n)
+		expectOutput[int32](s.state, 10)
+	})
 })
 
 var _ = Describe("Min", func() {
@@ -635,7 +705,7 @@ var _ = Describe("Min", func() {
 		s.inputNode.MarkFresh(0)
 		Expect(nextChanged(ctx, s.n).Contains(0)).To(BeTrue())
 		Expect(*s.state.Node("math").Output(0)).To(
-			telem.MatchSeries(telem.NewSeriesSecondsTSV(10)),
+			MatchSeries(telem.NewSeriesSecondsTSV(10)),
 		)
 	})
 
@@ -751,7 +821,7 @@ var _ = Describe("Max", func() {
 		s.inputNode.MarkFresh(0)
 		Expect(nextChanged(ctx, s.n).Contains(0)).To(BeTrue())
 		Expect(*s.state.Node("math").Output(0)).To(
-			telem.MatchSeries(telem.NewSeriesSecondsTSV(70)),
+			MatchSeries(telem.NewSeriesSecondsTSV(70)),
 		)
 	})
 
@@ -982,7 +1052,7 @@ var _ = Describe("Derivative", func() {
 		g := makeDerivGraph(dt)
 		analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 		Expect(diagnostics.Ok()).To(BeTrue())
-		s := node.New(analyzed)
+		s := MustSucceed(node.New(analyzed))
 		inputNode := s.Node("input")
 		m := MustSucceed(stlmath.NewHost(ctx, nil))
 		n := MustSucceed(m.Create(node.Config{
@@ -1110,7 +1180,7 @@ var _ = Describe("Literal inputs", func() {
 				},
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
 			}}}
-			s := node.New(prog)
+			s := MustSucceed(node.New(prog))
 			m := MustSucceed(stlmath.NewHost(ctx, nil))
 			n := MustSucceed(m.Create(node.Config{
 				Node:  prog.Nodes[0],
@@ -1122,7 +1192,7 @@ var _ = Describe("Literal inputs", func() {
 				MarkChanged: func(int) {},
 			})
 			Expect(*s.Node("n").OutputTime(0)).
-				To(telem.MatchSeries(telem.NewSeriesSecondsTSV(1234)))
+				To(MatchSeries(telem.NewSeriesSecondsTSV(1234)))
 		},
 		Entry("avg", "avg"),
 		Entry("min", "min"),
@@ -1139,7 +1209,7 @@ var _ = Describe("Construction validation", func() {
 				Type:    nodeType,
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F32()}},
 			}}}
-			s := node.New(prog)
+			s := MustSucceed(node.New(prog))
 			m := MustSucceed(stlmath.NewHost(ctx, nil))
 			cfg := node.Config{
 				Node:    prog.Nodes[0],
@@ -1153,6 +1223,58 @@ var _ = Describe("Construction validation", func() {
 		Entry("max", "max"),
 		Entry("derivative", "derivative"),
 	)
+	createWith := func(
+		ctx SpecContext,
+		nodeType string,
+		input types.Param,
+	) (node.Node, error) {
+		GinkgoHelper()
+		prog := ir.IR{Nodes: ir.Nodes{{
+			Key:     "math",
+			Type:    nodeType,
+			Inputs:  types.Params{input},
+			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
+		}}}
+		s := MustSucceed(node.New(prog))
+		m := MustSucceed(stlmath.NewHost(ctx, nil))
+		return m.Create(node.Config{
+			Node:    prog.Nodes[0],
+			State:   s.Node("math"),
+			Program: program.Program{IR: prog},
+		})
+	}
+	DescribeTable("Should error at construction for a data type that is not numeric",
+		func(ctx SpecContext, nodeType string) {
+			input := types.Param{
+				Name:  ir.DefaultInputParam,
+				Type:  types.String(),
+				Value: "a",
+			}
+			Expect(createWith(ctx, nodeType, input)).Error().
+				To(MatchError(nodeType + " does not support data type string"))
+		},
+		Entry("avg", "avg"),
+		Entry("min", "min"),
+		Entry("max", "max"),
+	)
+	DescribeTable("Should not take the derivative of a series it cannot hold",
+		func(ctx SpecContext, input types.Param) {
+			Expect(createWith(ctx, "derivative", input)).Error().
+				To(MatchError(query.ErrNotFound))
+		},
+		Entry(
+			"string",
+			types.Param{Name: ir.DefaultInputParam, Type: types.String(), Value: "a"},
+		),
+		Entry(
+			"timestamp",
+			types.Param{
+				Name:  ir.DefaultInputParam,
+				Type:  types.TimeStamp(),
+				Value: telem.TimeStamp(0),
+			},
+		),
+	)
 	It(
 		"Should error at construction when the window count value is invalid",
 		func(ctx SpecContext) {
@@ -1165,7 +1287,7 @@ var _ = Describe("Construction validation", func() {
 				},
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F64()}},
 			}}}
-			s := node.New(prog)
+			s := MustSucceed(node.New(prog))
 			m := MustSucceed(stlmath.NewHost(ctx, nil))
 			cfg := node.Config{
 				Node:    prog.Nodes[0],

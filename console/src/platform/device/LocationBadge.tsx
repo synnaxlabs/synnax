@@ -10,12 +10,12 @@
 import "@/platform/device/LocationBadge.css";
 
 import { Badge } from "@synnaxlabs/lyra/badge";
-import { Device } from "@synnaxlabs/pluto";
+import { Location } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 
-export interface LocationBadgeProps extends Omit<Device.LocationProps, "className"> {}
+export interface LocationBadgeProps extends Omit<Location.Props, "className"> {}
 
 /**
  * Shows where a device is, such as "USB" or "cDAQ1Mod1", as the devices toolbar does.
@@ -23,6 +23,6 @@ export interface LocationBadgeProps extends Omit<Device.LocationProps, "classNam
  */
 export const LocationBadge = (props: LocationBadgeProps): ReactElement => (
   <Badge.Badge className={CSS.B("location-badge")}>
-    <Device.Location {...props} className={CSS.BE("location-badge", "text")} />
+    <Location.Location {...props} className={CSS.BE("location-badge", "text")} />
   </Badge.Badge>
 );

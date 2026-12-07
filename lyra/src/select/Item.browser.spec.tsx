@@ -7,7 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { act, fireEvent, render, type RenderResult } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  type RenderResult,
+  waitFor,
+} from "@testing-library/react";
 import { type ReactElement, useState } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -15,9 +21,8 @@ import { page } from "vitest/browser";
 import { Dialog } from "@/dialog";
 import { List } from "@/list";
 import { Select } from "@/select";
-import { mockGeometry } from "@/testutil/dom";
-import { createRenderCounter } from "@/testutil/renders";
-import { Triggers } from "@/triggers";
+import { createRenderCounter, mockGeometry } from "@/testutil";
+import { Text } from "@/text";
 
 interface RenderOptions {
   value?: string;
@@ -38,51 +43,49 @@ const renderSelect = ({
   pinned = false,
 }: RenderOptions = {}): RenderResult =>
   render(
-    <Triggers.Provider>
-      <Dialog.Frame visible={visible}>
-        <Select.Frame<string, undefined>
-          data={data}
-          value={value}
-          onChange={onChange}
-          allowNone
-        >
-          <Select.SingleTrigger placeholder="Pick" />
-          <Select.Dialog>
-            {search && <Select.Search />}
-            <Select.List>
-              <Select.Item itemKey="none">
-                <span>None</span>
-              </Select.Item>
-              <Select.Items<string>>
-                {({ key, ...p }): ReactElement => (
-                  <Select.Item key={key} {...p}>
-                    {p.itemKey}
-                  </Select.Item>
-                )}
-              </Select.Items>
-              <Select.Item itemKey="custom">Custom</Select.Item>
-            </Select.List>
-            {pinned && (
-              <Select.Item itemKey="time" label="Time">
-                <span>Time</span>
-                <span>Uses each channel's time.</span>
-              </Select.Item>
-            )}
-          </Select.Dialog>
-        </Select.Frame>
-      </Dialog.Frame>
-    </Triggers.Provider>,
+    <Dialog.Frame visible={visible}>
+      <Select.Frame<string, undefined>
+        data={data}
+        value={value}
+        onChange={onChange}
+        allowNone
+      >
+        <Select.SingleTrigger placeholder="Pick" />
+        <Select.Dialog>
+          {search && <Select.Search />}
+          <Select.List>
+            <Select.Item itemKey="none">
+              <span>None</span>
+            </Select.Item>
+            <Select.Items<string>>
+              {({ key, ...p }): ReactElement => (
+                <Select.Item key={key} {...p}>
+                  {p.itemKey}
+                </Select.Item>
+              )}
+            </Select.Items>
+            <Select.Item itemKey="custom">Custom</Select.Item>
+          </Select.List>
+          {pinned && (
+            <Select.Item itemKey="time" label="Time">
+              <span>Time</span>
+              <span>Uses each channel's time.</span>
+            </Select.Item>
+          )}
+        </Select.Dialog>
+      </Select.Frame>
+    </Dialog.Frame>,
   );
 
 const hovered = (c: RenderResult): string | undefined =>
   c.baseElement.querySelector(".lyra-list__item.lyra--hovered")?.id;
 
-const keyDown = (code: string): void => {
+const keyDown = (key: string): void => {
   act(() => {
-    fireEvent.keyDown(window, { code });
+    fireEvent.keyDown(window, { key });
   });
   act(() => {
-    fireEvent.keyUp(window, { code });
+    fireEvent.keyUp(window, { key });
   });
 };
 
@@ -279,20 +282,18 @@ describe("Select render isolation", () => {
     const Harness = (): ReactElement => {
       const [value, setValue] = useState<string | null>(null);
       return (
-        <Triggers.Provider>
-          <Dialog.Frame visible>
-            <Select.Frame<string, undefined>
-              data={KEYS}
-              value={value ?? undefined}
-              onChange={(next: string | null) => setValue(next)}
-              allowNone
-            >
-              <Select.List>
-                <Select.Items<string>>{item}</Select.Items>
-              </Select.List>
-            </Select.Frame>
-          </Dialog.Frame>
-        </Triggers.Provider>
+        <Dialog.Frame visible>
+          <Select.Frame<string, undefined>
+            data={KEYS}
+            value={value ?? undefined}
+            onChange={(next: string | null) => setValue(next)}
+            allowNone
+          >
+            <Select.List>
+              <Select.Items<string>>{item}</Select.Items>
+            </Select.List>
+          </Select.Frame>
+        </Dialog.Frame>
       );
     };
     const c = render(<Harness />);
@@ -305,33 +306,31 @@ describe("Select render isolation", () => {
   it("should re-render only the two items an arrow key moves the hover between", () => {
     const { Counted, counts, reset } = createRenderCounter();
     render(
-      <Triggers.Provider>
-        <Dialog.Frame visible>
-          <Select.Frame<string, undefined>
-            data={KEYS}
-            onChange={vi.fn()}
-            allowNone
-            initialHover={3}
-          >
-            <Select.List>
-              <Select.Items<string>>
-                {({ key, ...p }) => (
-                  <Counted key={key} id={p.itemKey}>
-                    <Select.Item {...p}>{p.itemKey}</Select.Item>
-                  </Counted>
-                )}
-              </Select.Items>
-            </Select.List>
-          </Select.Frame>
-        </Dialog.Frame>
-      </Triggers.Provider>,
+      <Dialog.Frame visible>
+        <Select.Frame<string, undefined>
+          data={KEYS}
+          onChange={vi.fn()}
+          allowNone
+          initialHover={3}
+        >
+          <Select.List>
+            <Select.Items<string>>
+              {({ key, ...p }) => (
+                <Counted key={key} id={p.itemKey}>
+                  <Select.Item {...p}>{p.itemKey}</Select.Item>
+                </Counted>
+              )}
+            </Select.Items>
+          </Select.List>
+        </Select.Frame>
+      </Dialog.Frame>,
     );
     reset();
     act(() => {
-      fireEvent.keyDown(window, { code: "ArrowDown" });
+      fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
     });
     act(() => {
-      fireEvent.keyUp(window, { code: "ArrowDown" });
+      fireEvent.keyUp(window, { key: "ArrowDown", code: "ArrowDown" });
     });
     expect([...counts.entries()].sort()).toEqual([
       ["key-3", 1],
@@ -342,22 +341,20 @@ describe("Select render isolation", () => {
   it("should render only the fixed items whose visibility changes on a search", () => {
     const { Counted, counts, reset } = createRenderCounter();
     const c = render(
-      <Triggers.Provider>
-        <Dialog.Frame visible>
-          <Select.Frame<string, undefined> onChange={vi.fn()} allowNone>
-            <Select.Dialog>
-              <Select.Search />
-              <Select.List>
-                {KEYS.map((key) => (
-                  <Counted key={key} id={key}>
-                    <Select.Item itemKey={key}>{key}</Select.Item>
-                  </Counted>
-                ))}
-              </Select.List>
-            </Select.Dialog>
-          </Select.Frame>
-        </Dialog.Frame>
-      </Triggers.Provider>,
+      <Dialog.Frame visible>
+        <Select.Frame<string, undefined> onChange={vi.fn()} allowNone>
+          <Select.Dialog>
+            <Select.Search />
+            <Select.List>
+              {KEYS.map((key) => (
+                <Counted key={key} id={key}>
+                  <Select.Item itemKey={key}>{key}</Select.Item>
+                </Counted>
+              ))}
+            </Select.List>
+          </Select.Dialog>
+        </Select.Frame>
+      </Dialog.Frame>,
     );
     const input = c.getByPlaceholderText("Search...");
     fireEvent.change(input, { target: { value: "key-1" } });
@@ -375,12 +372,15 @@ describe("Select render isolation", () => {
       onActivate?: () => void;
       onChange?: (keys: string[]) => void;
       disabled?: boolean;
+      /** Draws each name as text that can be edited. */
+      editable?: boolean;
     }
 
     const Checkable = ({
       onActivate,
       onChange,
       disabled,
+      editable = false,
     }: CheckableProps): ReactElement => {
       const [value, setValue] = useState<string[]>([]);
       const handleChange = (next: string[]): void => {
@@ -388,30 +388,36 @@ describe("Select render isolation", () => {
         onChange?.(next);
       };
       return (
-        <Triggers.Provider>
-          <Select.Frame<string, undefined>
-            multiple
-            data={["alpha", "bravo"]}
-            value={value}
-            onChange={handleChange}
-          >
-            <List.Scroll>
-              <List.Items<string>>
-                {({ key, ...p }): ReactElement => (
-                  <Select.Item
-                    key={key}
-                    {...p}
-                    checkable
-                    onActivate={onActivate}
-                    disabled={disabled}
-                  >
-                    {p.itemKey}
-                  </Select.Item>
-                )}
-              </List.Items>
-            </List.Scroll>
-          </Select.Frame>
-        </Triggers.Provider>
+        <Select.Frame<string, undefined>
+          multiple
+          data={["alpha", "bravo"]}
+          value={value}
+          onChange={handleChange}
+        >
+          <List.Scroll>
+            <List.Items<string>>
+              {({ key, ...p }): ReactElement => (
+                <Select.Item
+                  key={key}
+                  {...p}
+                  checkable
+                  onActivate={onActivate}
+                  disabled={disabled}
+                >
+                  {editable ? (
+                    <Text.Editable
+                      id={`${p.itemKey}-name`}
+                      value={p.itemKey}
+                      onChange={vi.fn()}
+                    />
+                  ) : (
+                    p.itemKey
+                  )}
+                </Select.Item>
+              )}
+            </List.Items>
+          </List.Scroll>
+        </Select.Frame>
       );
     };
 
@@ -427,6 +433,20 @@ describe("Select render isolation", () => {
       fireEvent.click(item(c, "alpha"));
       expect(onActivate).toHaveBeenCalledTimes(1);
       expect(checkbox(c, "alpha").checked).toBe(false);
+    });
+
+    it("should not activate on a click in a name under edit", async () => {
+      const onActivate = vi.fn();
+      const c = render(<Checkable onActivate={onActivate} editable />);
+      const name = c.baseElement.querySelector<HTMLElement>("#alpha-name")!;
+      act(() => Text.edit("alpha-name"));
+      await waitFor(() => expect(name.isContentEditable).toBe(true));
+      fireEvent.click(name, { metaKey: true });
+      fireEvent.click(name);
+      expect(onActivate).not.toHaveBeenCalled();
+      expect(checkbox(c, "alpha").checked).toBe(false);
+      fireEvent.click(item(c, "alpha"));
+      expect(onActivate).toHaveBeenCalledTimes(1);
     });
 
     it("should select on a click with Command held without activating", () => {
@@ -531,7 +551,7 @@ describe("Select.CreateItem", () => {
   };
 
   const renderCreatable = (props: CreatableProps): RenderResult =>
-    render(<Creatable {...props} />, { wrapper: Triggers.Provider });
+    render(<Creatable {...props} />);
 
   const type = (c: RenderResult, term: string): void => {
     fireEvent.change(c.getByPlaceholderText("Search fruits..."), {
@@ -618,8 +638,8 @@ describe("Select.CreateItem", () => {
     const c = renderCreatable({ onCreate });
     type(c, "Kiwi");
     act(() => {
-      fireEvent.keyDown(window, { code: "ArrowDown" });
-      fireEvent.keyDown(window, { code: "Enter" });
+      fireEvent.keyDown(window, { key: "ArrowDown", code: "ArrowDown" });
+      fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
     });
     expect(onCreate).toHaveBeenCalledWith("Kiwi");
   });

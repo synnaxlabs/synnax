@@ -52,7 +52,7 @@ func (sc *StreamConfig) Patch(c patch.Cursor) error {
 	case "channels":
 		return patch.Value(&sc.Channels, c.Next())
 	case "labels":
-		return patch.Value(&sc.Labels, c.Next())
+		return patch.Values(&sc.Labels, c.Next())
 	default:
 		return c.UnknownField()
 	}

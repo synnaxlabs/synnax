@@ -21,12 +21,20 @@ service CertificateRetrieveService {
   rpc Exec(api.certificate.pb.RetrieveRequest) returns (api.certificate.pb.RetrieveResponse);
 }
 
-service CertificateSetService {
-  rpc Exec(SetRequest) returns (SetResponse);
+service CertificateCreateService {
+  rpc Exec(CreateRequest) returns (CreateResponse);
 }
 
 service CertificateRefreshService {
   rpc Exec(RefreshRequest) returns (google.protobuf.Empty);
+}
+
+service CertificateDispatchService {
+  rpc Exec(DispatchRequest) returns (google.protobuf.Empty);
+}
+
+service CertificateDeleteService {
+  rpc Exec(DeleteRequest) returns (google.protobuf.Empty);
 }
 
 message Input {
@@ -41,15 +49,28 @@ message Input {
   uint32 rack = 9;
 }
 
-message SetRequest {
+message CreateRequest {
   repeated Input certificates = 1;
 }
 
-message SetResponse {
+message CreateResponse {
   repeated service.certificate.pb.Certificate certificates = 1;
 }
 
 message RefreshRequest {
   string key = 1;
   service.certificate.pb.Details details = 2;
+}
+
+message DeleteRequest {
+  repeated string keys = 1;
+}
+
+// DispatchRequest applies actions to one certificate.
+message DispatchRequest {
+  string key = 1;
+  string dispatch_key = 2;
+  // actions holds the JSON encoding of each action, in the shape the HTTP dispatch
+  // route takes, such as {"type": "set", "set": {...}}.
+  repeated bytes actions = 3;
 }

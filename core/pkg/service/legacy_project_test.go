@@ -33,17 +33,17 @@ var _ = Describe("Legacy project bundles", func() {
 	openLayer := func(ctx SpecContext) (*service.Layer, *gorp.DB) {
 		GinkgoHelper()
 		node := testutil.NewNode(ctx)
-		return MustOpen(svctestutil.OpenLayer(ctx, node)), node.DB
+		return MustOpenContext(svctestutil.OpenLayer(ctx, node)), node.DB
 	}
 
 	// importBundle imports the bundle directory at path and returns the layer it landed
 	// in, so a spec can read the records it produced.
 	importBundle := func(
-		ctx SpecContext, path, fileName string,
+		ctx SpecContext, path, filename string,
 	) (*service.Layer, *gorp.DB, project.Project) {
 		GinkgoHelper()
 		l, db := openLayer(ctx)
-		b := MustSucceed(l.Bundle.Decode(ctx, LoadBundle(path), fileName))
+		b := MustSucceed(l.Bundle.Decode(ctx, LoadBundle(path), filename))
 		tx := db.OpenTx()
 		defer func() { Expect(tx.Close()).To(Succeed()) }()
 		p := MustSucceed(l.Bundle.Import(ctx, tx, b))

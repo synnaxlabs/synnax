@@ -7,6 +7,7 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from synnax.mqtt import broker
 from synnax.mqtt.types import (
     INTEGRATION,
     MAKE,
@@ -18,12 +19,9 @@ from synnax.mqtt.types import (
 )
 from synnax.mqtt.types_gen import (
     BaseReadEntry,
-    BaseWriteField,
     BaseWriteTarget,
-    ChannelField,
     EdgeConfig,
     EdgeTag,
-    GeneratedWriteField,
     PlainReadEntry,
     PlainWriteTarget,
     QoS,
@@ -33,9 +31,7 @@ from synnax.mqtt.types_gen import (
     SparkplugDataType,
     SparkplugReadEntry,
     SparkplugWriteTarget,
-    StaticWriteField,
     WriteConfig,
-    WriteField,
     WriteTarget,
 )
 
@@ -44,14 +40,11 @@ __all__ = [
     "MAKE",
     "MODEL",
     "BaseReadEntry",
-    "BaseWriteField",
     "BaseWriteTarget",
-    "ChannelField",
     "Device",
     "EdgeConfig",
     "EdgeTag",
     "EdgeTask",
-    "GeneratedWriteField",
     "PlainReadEntry",
     "PlainWriteTarget",
     "QoS",
@@ -62,9 +55,8 @@ __all__ = [
     "SparkplugDataType",
     "SparkplugReadEntry",
     "SparkplugWriteTarget",
-    "StaticWriteField",
     "WriteConfig",
-    "WriteField",
     "WriteTarget",
     "WriteTask",
+    "broker",
 ]

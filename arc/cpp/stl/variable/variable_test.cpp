@@ -131,15 +131,17 @@ static ir::IR sole_derivation_ir() {
 /// out, so a Program must stay put for the test's duration.
 class Program {
     ir::IR prog;
-    runtime::state::State state;
+    std::shared_ptr<runtime::state::State> state;
 
 public:
     explicit Program(ir::IR prog):
         prog(std::move(prog)),
-        state(
-            runtime::state::Config{.ir = this->prog, .channels = {}},
-            runtime::errors::noop_handler
-        ) {}
+        state(ASSERT_NIL_P(
+            runtime::state::State::open(
+                runtime::state::Config{.ir = this->prog, .channels = {}},
+                runtime::errors::noop_handler
+            )
+        )) {}
 
     Program(const Program &) = delete;
     Program &operator=(const Program &) = delete;
@@ -147,7 +149,7 @@ public:
     [[nodiscard]] const ir::IR &ir() const { return this->prog; }
 
     runtime::state::Node node(const std::string &key) {
-        return ASSERT_NIL_P(this->state.node(key));
+        return ASSERT_NIL_P(this->state->node(key));
     }
 };
 
@@ -185,8 +187,6 @@ make_register(Program &p, const std::string &node_type) {
     );
 }
 
-// ----- NewSymbols -----
-
 class SymbolShapeTest : public ::testing::TestWithParam<std::string> {};
 
 TEST_P(SymbolShapeTest, HandlesTheInternalFlowSymbol) {
@@ -207,8 +207,6 @@ TEST(VariableSymbolsTest, HandlesExactlyTheTwoVariableSymbols) {
     EXPECT_TRUE(module.handles(stateful_symbol_name));
     EXPECT_FALSE(module.handles("constant"));
 }
-
-// ----- Create -----
 
 TEST(VariableModuleTest, ReturnsNotFoundForAnUnknownNodeType) {
     Program p(register_ir(types::Kind::I64, 42));
@@ -291,8 +289,6 @@ TEST(VariableModuleTest, CreatesANodeForAnEdgeFedStatefulVariable) {
     );
 }
 
-// ----- Register -----
-
 TEST(RegisterTest, EmitsItsPendingInitialValueOnFirstNext) {
     Program p(register_ir(types::Kind::I64, 42));
     std::vector<size_t> marked;
@@ -351,8 +347,6 @@ TEST(RegisterTest, DoesNotAliasTheFeedersOutputBuffer) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
 }
 
-// ----- Register with a := variable -----
-
 TEST(RegisterScopedTest, RestoresTheInitialValueOnReset) {
     Program p(register_ir(types::Kind::I64, 42));
     const auto n = make_register(p, "variable");
@@ -407,8 +401,6 @@ TEST(RegisterScopedTest, DoesNotAliasTheInitialValueOnReset) {
     n->reset(ctx);
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{42});
 }
-
-// ----- Register with a $= variable -----
 
 TEST(RegisterStatefulTest, EmitsItsInitialValueOnFirstNext) {
     Program p(register_ir(types::Kind::I64, 42));
@@ -466,8 +458,6 @@ TEST(RegisterStatefulTest, StaysARegisterWhenItsFirstInputHasNoValue) {
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{7});
 }
 
-// ----- Register with a string variable -----
-
 TEST(RegisterStringTest, InitializesAndEmitsStringValues) {
     Program p(register_ir(types::Kind::String, "hello"));
     std::vector<size_t> marked;
@@ -491,8 +481,6 @@ TEST(RegisterStringTest, InitializesAndEmitsStringValues) {
     n->reset(ctx);
     EXPECT_EQ(p.node("v").output(0)->strings(), std::vector<std::string>{"hello"});
 }
-
-// ----- ExprRead -----
 
 /// @brief creates the deref node over "v" for an edge-fed value param.
 static std::unique_ptr<runtime::node::Node> make_expr_read(Program &p) {
@@ -586,8 +574,6 @@ TEST(ExprReadTest, EmitsTheSoleDerivationWhenNoSelInputExists) {
     EXPECT_EQ(marked, std::vector<size_t>{0});
     EXPECT_EQ(p.node("v").output(0)->values<int64_t>(), std::vector<int64_t>{5});
 }
-
-// ----- ExprRead Reset -----
 
 TEST(ExprReadResetTest, FiresTheFirstValueAfterAResetAbsorbedInitialSel) {
     Program p(expr_read_ir());

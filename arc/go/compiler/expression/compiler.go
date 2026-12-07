@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package expression compiles Arc expressions to WebAssembly instructions.
 package expression
 
 import (
@@ -20,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 func validateNonZeroArray[T any](exprs []T, opName string) []T {
@@ -146,9 +148,9 @@ func compilePostfix(
 	if len(ops) > 0 {
 		call, isCall = ops[0].(parser.IFunctionCallSuffixContext)
 	}
-	if isCall && parser.PrimaryName(primary) != "" {
-		head, tail := parser.PrimaryNameParts(primary)
-		currentType, err = CompileCall(ctx, head, tail, symbol.CallArguments(call))
+	if isCall && parser.PrimaryName(primary).Head != "" {
+		n := parser.PrimaryName(primary)
+		currentType, err = CompileCall(ctx, n.Head, n.Tail, symbol.CallArguments(call))
 		ops = ops[1:]
 	} else {
 		currentType, err = compilePrimary(ctx.Child(primary))
@@ -238,6 +240,9 @@ func compileFunctionCallExpr[T antlr.ParserRuleContext](
 	}
 	if check, ok := floatChecks[target.QualifiedName()]; ok {
 		return emitFloatCheck(ctx, check, concreteInputs[0].Type)
+	}
+	if target.QualifiedName() == absName {
+		return emitAbs(ctx, concreteInputs[0].Type)
 	}
 	ctx.Resolver.EmitCall(ctx.Writer, ctx.WriterID, target, concreteType)
 	defaultOutput, hasDefault := concreteOutputs.Get(ir.DefaultOutputParam)
@@ -467,8 +472,8 @@ func compilePrimary(
 	if lit := ctx.AST.Literal(); lit != nil {
 		return compileLiteral(ctx.Child(lit))
 	}
-	if head, tail := parser.PrimaryNameParts(ctx.AST); head != "" {
-		return compileIdentifier(ctx, head, tail)
+	if n := parser.PrimaryName(ctx.AST); n.Head != "" {
+		return compileIdentifier(ctx, n)
 	}
 	if ctx.AST.LPAREN() != nil && ctx.AST.Expression() != nil {
 		return Compile(ctx.Child(ctx.AST.Expression()))
@@ -511,7 +516,7 @@ func emitLiteralValue[T antlr.ParserRuleContext](
 		if !ok {
 			return errors.Newf("unexpected default value type %T for u64", defaultVal)
 		}
-		ctx.Writer.WriteI64Const(int64(v))
+		ctx.Writer.WriteI64Const(xmath.Reinterpret[int64](v))
 	case types.KindF32:
 		v, ok := defaultVal.(float32)
 		if !ok {
@@ -565,8 +570,8 @@ func emitStringValue[T antlr.ParserRuleContext](
 	}
 	strBytes := []byte(str)
 	offset := ctx.Module.AddData(strBytes)
-	ctx.Writer.WriteI32Const(int32(offset))
-	ctx.Writer.WriteI32Const(int32(len(strBytes)))
+	ctx.Writer.WriteI32Const(xmath.Reinterpret[int32](offset))
+	ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](len(strBytes)))
 	ctx.Resolver.EmitStringFromLiteral(ctx.Writer, ctx.WriterID)
 	return nil
 }
@@ -612,6 +617,8 @@ func compileBuiltinLen[T antlr.ParserRuleContext](
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
 		types.KindStage, types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + argType.Kind.String())
 	}
 	return types.Type{}, errors.Newf(
 		"argument 1 of %s: expected series or str, got %s", funcName, argType,

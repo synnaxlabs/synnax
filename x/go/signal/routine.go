@@ -49,8 +49,8 @@ FailureReason: %s,
 type (
 	RoutineState uint8
 	panicPolicy  uint8
-	// contextPolicy is a private enum to keep enabling us to use the CancelOnExit()
-	// and CancelOnFail() options pattern.
+	// contextPolicy is a private enum to keep enabling us to use the CancelOnFail()
+	// option pattern.
 	contextPolicy uint8
 )
 
@@ -138,14 +138,10 @@ func RecoverWithoutErrOnPanic() RoutineOption {
 	}
 }
 
-// WithBaseRetryInterval sets the base interval for the breaker used to restart the
-// goroutine. The base retry interval is how much time the breaker waits before trying
-// to restart for the first time. (Default: 1 second).
-func WithBaseRetryInterval(retryInterval time.Duration) RoutineOption {
-	return func(r *routineOptions) {
-		r.breakerCfg.BaseInterval = retryInterval
-		r.useBreaker = true
-	}
+// WithBaseRetryInterval sets how long the routine waits before its first restart after
+// a panic. It applies with WithRetryOnPanic. (Default: 1 second).
+func WithBaseRetryInterval(interval time.Duration) RoutineOption {
+	return func(r *routineOptions) { r.breakerCfg.BaseInterval = interval }
 }
 
 // WithRetryOnPanic attempts to recover from a panicking goroutine and restarts it.
@@ -165,18 +161,7 @@ func WithRetryOnPanic(maxRetries ...int) RoutineOption {
 	}
 }
 
-// WithRetryScale sets the scale on the breaker used to restart the goroutine. The scale
-// defines the rate by which the interval between two retries grow. (Default: 1).
-func WithRetryScale(scale float64) RoutineOption {
-	return func(r *routineOptions) {
-		r.breakerCfg.Scale = scale
-		r.useBreaker = true
-	}
-}
-
-// CancelOnFail instructs the goroutine to cancel upon failing (error)
-// If CancelOnFail or CancelOnExit is already called, this overrides the previous
-// configuration.
+// CancelOnFail instructs the goroutine to cancel upon failing (error).
 func CancelOnFail() RoutineOption {
 	return func(r *routineOptions) {
 		r.contextPolicy = cancelOnFail
@@ -207,16 +192,14 @@ type routineOptions struct {
 
 type routine struct {
 	// span traces the goroutine's execution.
-	span alamos.Span
-	ctx  *core
-	L    *alamos.Logger
-	// state represents the current state of the routine
+	span  alamos.Span
+	ctx   *core
+	L     *alamos.Logger
 	state struct {
 		// err is the error that cause the routine to exit.
 		err   error
 		state RoutineState
 	}
-	// breaker is the circuit breaker used in the goroutine
 	breaker breaker.Breaker
 	routineOptions
 }
@@ -238,6 +221,7 @@ func (r *routine) runPrelude() (ctx context.Context, err error) {
 	}
 
 	r.ctx.mu.routines = append(r.ctx.mu.routines, r)
+	r.ctx.mu.live++
 	// A routine runs even when the context is already canceled, since it may own
 	// resources that only it releases.
 	r.state.state = RoutineStateStarting
@@ -299,6 +283,7 @@ func (r *routine) runPostlude(err error) error {
 
 	r.span.End()
 
+	r.ctx.mu.live--
 	r.ctx.maybeStop()
 
 	r.ctx.L.Debug("routine stopped", r.zapFields()...)
@@ -339,7 +324,7 @@ func (r *routine) maybeRecover(panicReason any) error {
 	default:
 		msg := fmt.Sprintf("unknown panic policy %v", r.panicPolicy)
 		r.ctx.L.DPanic(msg)
-		return errors.Newf(msg)
+		return errors.New(msg)
 	}
 }
 

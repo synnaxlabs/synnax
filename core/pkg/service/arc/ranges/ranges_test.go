@@ -28,6 +28,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	arcranges "github.com/synnaxlabs/synnax/pkg/service/arc/ranges"
+	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/color"
@@ -98,6 +99,13 @@ var (
 
 func nodeCtx(ctx context.Context) node.Context {
 	return node.Context{Context: ctx, MarkChanged: func(int) {}}
+}
+
+// fixed is the reference that the node stores for a color string.
+func fixed(c string) servicecolor.Ref {
+	GinkgoHelper()
+	v := MustSucceed(color.Parse(c))
+	return servicecolor.Ref{Variant: servicecolor.FixedRef{Value: v}}
 }
 
 // matchesColor reports whether a diagnostic message is a color.Parse rejection.
@@ -284,13 +292,23 @@ var _ = Describe("Module", func() {
 		})
 
 		It(
+			"Should construct a qualified ranges.end node through a CompoundFactory",
+			func() {
+				cfg := end.Config(uuid.New().String())
+				cfg.Node.Type = "ranges.end"
+				n := MustSucceed(node.CompoundFactory{mod}.Create(cfg))
+				Expect(n).ToNot(BeNil())
+			},
+		)
+
+		It(
 			"Should return a clean error when create is missing name",
 			func() {
 				cfg := node.Config{Node: ir.Node{Type: "create", Inputs: types.Params{
 					{Name: "parent", Type: types.String(), Value: ""},
 					{Name: "color", Type: types.String(), Value: ""},
 				}, Outputs: create.Outputs}}
-				state := node.New(ir.IR{Nodes: ir.Nodes{cfg.Node}})
+				state := MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{cfg.Node}}))
 				cfg.State = state.Node("")
 				Expect(mod.Create(cfg)).Error().
 					To(MatchError(ContainSubstring("ranges.create inputs")))
@@ -307,7 +325,7 @@ var _ = Describe("Module", func() {
 						Outputs: end.Outputs,
 					},
 				}
-				state := node.New(ir.IR{Nodes: ir.Nodes{cfg.Node}})
+				state := MustSucceed(node.New(ir.IR{Nodes: ir.Nodes{cfg.Node}}))
 				cfg.State = state.Node("")
 				Expect(mod.Create(cfg)).Error().
 					To(MatchError(ContainSubstring("ranges.end inputs")))
@@ -365,7 +383,7 @@ var _ = Describe("createNode.Next", func() {
 
 			newKey := state.Output(0).Unmarshal[string]()[0]
 			r := MustSucceed(retrieveRange(ctx, newKey))
-			Expect(*r.Color).To(Equal(MustSucceed(color.Parse("#DF6D38"))))
+			Expect(*r.Color).To(Equal(fixed("#DF6D38")))
 			Expect(rep.get()).To(BeEmpty())
 		},
 	)
@@ -376,7 +394,7 @@ var _ = Describe("createNode.Next", func() {
 		n.Next(nodeCtx(ctx))
 		newKey := state.Output(0).Unmarshal[string]()[0]
 		r := MustSucceed(retrieveRange(ctx, newKey))
-		Expect(*r.Color).To(Equal(MustSucceed(color.Parse("rgb(223, 109, 56)"))))
+		Expect(*r.Color).To(Equal(fixed("rgb(223, 109, 56)")))
 		Expect(rep.get()).To(BeEmpty())
 	})
 

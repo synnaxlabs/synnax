@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package config stores the configuration record of each task, with one store for each
+// task type. Integration services open a store for each task type they own.
 package config
 
 import (
@@ -72,12 +74,16 @@ type Store interface {
 	// the referenced records that ServiceConfig.HashReferences reads through snap. It
 	// returns an error wrapping query.ErrNotFound when no record exists.
 	Hash(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) (string, error)
+	// Check returns the error of ServiceConfig.CheckReferences for the record stored
+	// under key, read through snap, or nil when the store sets none. It returns an
+	// error wrapping query.ErrNotFound when no record exists.
+	Check(ctx context.Context, snap gorp.Snapshot, key uuid.UUID) error
+	// Detach runs ServiceConfig.DetachReferences on the record stored under key, read
+	// through tx, and stores the result when it changed. It reports whether it did. It
+	// returns an error wrapping query.ErrNotFound when no record exists.
+	Detach(ctx context.Context, tx gorp.Tx, key uuid.UUID) (bool, error)
 	// Delete removes the records stored under keys. Delete is idempotent.
 	Delete(ctx context.Context, tx gorp.Tx, keys ...uuid.UUID) error
-	// Copy duplicates the record stored under from into a new record stored under to,
-	// which must be the key of a task. It returns an error wrapping query.ErrNotFound
-	// when from does not exist.
-	Copy(ctx context.Context, tx gorp.Tx, from, to uuid.UUID) error
 	// Decode converts a config blob at the given version to the current stored shape
 	// with defaults applied. It reads no stored data. A version that predates the
 	// type's ladder runs the type's legacy rewrite first. It returns a validation error
@@ -87,24 +93,18 @@ type Store interface {
 		version imex.Version,
 		data msgpack.EncodedJSON,
 	) (Decoded, error)
-	// Normalize decodes data as Decode does, then normalizes the result on tx as
-	// Decoded.Normalize does.
-	Normalize(
-		ctx context.Context,
-		tx gorp.Tx,
-		version imex.Version,
-		data msgpack.EncodedJSON,
-	) (msgpack.EncodedJSON, error)
 	// Version returns the current version of the store's config type, stamped on
 	// exported envelopes.
 	Version() imex.Version
-	// OnDetach sets the hook that runs in the transaction of each delete that detaches
-	// a target from a record, with the key of the record. An error from the hook fails
-	// the delete. Set it before the store serves deletes.
-	OnDetach(hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error)
+	// OnRewrite sets the hook that runs in the transaction of each delete or retarget
+	// that rewrites a record, with the key of the record. An error from the hook fails
+	// the delete or retarget. Set it before the store serves either.
+	OnRewrite(hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error)
 	// OnTargetSet sets the hook that runs in the transaction of each write that sets a
-	// record of one of HashedTables that a record uses, with the key of the record. An
-	// error from the hook fails the write. Set it before the store serves writes.
+	// record of one of HashedTables that a record uses through a Use reference, or
+	// through a chain of them, with the key of the record. The hook runs once for each
+	// record that the write sets, so it can run more than once in one write. An error
+	// from the hook fails the write. Set it before the store serves writes.
 	OnTargetSet(hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error)
 }
 
@@ -147,22 +147,28 @@ func (r Record) Write(ctx context.Context, tx gorp.Tx) error { return r.write(ct
 // the service stores.
 type ServiceConfig[E gorp.Entry[uuid.UUID]] struct {
 	// DB is the database config records are stored in.
+	//
 	// [REQUIRED]
 	DB *gorp.DB
 	// Type is the task type whose records the service owns.
+	//
 	// [REQUIRED]
 	Type string
 	// SetEntryKey stamps key onto an entry before it is stored.
+	//
 	// [REQUIRED]
 	SetEntryKey func(e *E, key uuid.UUID)
 	// PatchEntry applies the path action at c, which is not done, to an entry.
+	//
 	// [REQUIRED]
 	PatchEntry func(e *E, c patch.Cursor) error
 	// HashEntry writes the content of an entry to h.
+	//
 	// [REQUIRED]
 	HashEntry func(e *E, h *content.Hash)
 	// HashReferences writes to h the content of the records that e references and that
 	// change what its task runs, read through snap.
+	//
 	// [OPTIONAL] - nil when what the task runs depends on e alone.
 	HashReferences func(
 		ctx context.Context,
@@ -171,17 +177,33 @@ type ServiceConfig[E gorp.Entry[uuid.UUID]] struct {
 		h *content.Hash,
 	) error
 	// HashedTables names the tables of the records that HashReferences reads.
+	//
 	// [REQUIRED] - when HashReferences is set, and empty otherwise.
 	HashedTables []string
+	// CheckReferences returns an error wrapping validate.ErrValidation when e no longer
+	// fits the records of HashedTables that it references, read through snap. It
+	// writes nothing. The task status shows the error without its path, so the error
+	// names what it is about.
+	//
+	// [OPTIONAL] - nil when e fits any record that it references.
+	CheckReferences func(ctx context.Context, snap gorp.Snapshot, e *E) error
+	// DetachReferences removes from e each part that references a part of a record of
+	// HashedTables that no longer exists, read through snap. It reports whether it
+	// changed e.
+	//
+	// [OPTIONAL] - nil when e references no part of a record.
+	DetachReferences func(ctx context.Context, snap gorp.Snapshot, e *E) (bool, error)
 	// Migrations is the stored-shape migration chain for the record type. Empty for a
 	// type whose stored shape has never changed.
 	Migrations []gorp.Migration
 	// References are the references the records hold, besides the one to their task.
 	// Opening the service drops each target that does not exist from stored entries.
+	//
 	// [OPTIONAL]
 	References []gorp.Reference[uuid.UUID, E]
 	// Ladder decodes typed config blobs at every version the type has exported and
 	// migrates them to the current shape. Its Latest is stamped on exports.
+	//
 	// [REQUIRED]
 	Ladder imex.Ladder[E]
 	// LegacyVersion is the newest version released Cores stamped on a shape that needs
@@ -195,6 +217,7 @@ type ServiceConfig[E gorp.Entry[uuid.UUID]] struct {
 	// snap, before the entry is validated. name is the name of the task that owns the
 	// entry. It returns nil, or a write that Record.Write runs in its transaction
 	// before it stores the entry.
+	//
 	// [OPTIONAL] - nil when the entry depends on no other resource.
 	ResolveEntry func(
 		ctx context.Context,
@@ -202,12 +225,15 @@ type ServiceConfig[E gorp.Entry[uuid.UUID]] struct {
 		name string,
 		e *E,
 	) (func(context.Context, gorp.Tx) error, error)
-	// ReconcileEntry changes a normalized entry to agree with other resources, read
-	// through tx, so that a config from an older version or another Core passes
-	// ResolveEntry. Normalize runs it at every version. Prepare and Edit do not.
-	// [OPTIONAL] - nil when the entry depends on no other resource.
+	// ReconcileEntry changes a normalized entry, such as to agree with other resources
+	// read through tx, so that a config from an older version or another Core passes
+	// ResolveEntry and ValidateEntry. Normalize runs it at every version. Prepare and
+	// Edit do not.
+	//
+	// [OPTIONAL] - nil when every such config passes as it is.
 	ReconcileEntry func(ctx context.Context, tx gorp.Tx, e *E) error
 	// ValidateEntry checks a decoded entry before it is stored.
+	//
 	// [OPTIONAL] - nil when the entry type has no validation rules.
 	ValidateEntry func(*E) error
 	alamos.Instrumentation
@@ -222,6 +248,8 @@ func (c ServiceConfig[E]) Override(other ServiceConfig[E]) ServiceConfig[E] {
 	c.HashEntry = override.Nil(c.HashEntry, other.HashEntry)
 	c.HashReferences = override.Nil(c.HashReferences, other.HashReferences)
 	c.HashedTables = override.Slice(c.HashedTables, other.HashedTables)
+	c.CheckReferences = override.Nil(c.CheckReferences, other.CheckReferences)
+	c.DetachReferences = override.Nil(c.DetachReferences, other.DetachReferences)
 	c.Migrations = override.Slice(c.Migrations, other.Migrations)
 	c.References = override.Slice(c.References, other.References)
 	c.Ladder = override.If(c.Ladder, other.Ladder, other.Ladder.Decode != nil)
@@ -247,6 +275,16 @@ func (c ServiceConfig[E]) Validate() error {
 		(c.HashReferences == nil) != (len(c.HashedTables) == 0),
 		"must be set exactly when hash_references is set",
 	)
+	v.Ternary(
+		"check_references",
+		c.CheckReferences != nil && len(c.HashedTables) == 0,
+		"requires hashed_tables",
+	)
+	v.Ternary(
+		"detach_references",
+		c.DetachReferences != nil && len(c.HashedTables) == 0,
+		"requires hashed_tables",
+	)
 	v.NotNil("ladder.decode", c.Ladder.Decode)
 	return v.Error()
 }
@@ -256,8 +294,8 @@ func (c ServiceConfig[E]) Validate() error {
 type Service[E gorp.Entry[uuid.UUID]] struct {
 	cfg   ServiceConfig[E]
 	table *gorp.Table[uuid.UUID, E]
-	// onDetach is nil until OnDetach sets it.
-	onDetach func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error
+	// onRewrite is nil until OnRewrite sets it.
+	onRewrite func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error
 	// onTargetSet is nil until OnTargetSet sets it.
 	onTargetSet func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error
 }
@@ -291,11 +329,11 @@ func OpenService[E gorp.Entry[uuid.UUID]](
 			[]gorp.Reference[uuid.UUID, E]{newTaskReference[E]()},
 			cfg.References...,
 		),
-		OnDetach: func(ctx context.Context, tx gorp.Tx, e E) error {
-			if s.onDetach == nil {
+		OnRewrite: func(ctx context.Context, tx gorp.Tx, e E) error {
+			if s.onRewrite == nil {
 				return nil
 			}
-			return s.onDetach(ctx, tx, e.GorpKey())
+			return s.onRewrite(ctx, tx, e.GorpKey())
 		},
 		OnTargetSet:     onTargetSet,
 		Instrumentation: cfg.Instrumentation,
@@ -311,13 +349,30 @@ const tableSuffix = "_config"
 // TableName returns the name of the table that stores the config records of taskType.
 func TableName(taskType string) string { return taskType + tableSuffix }
 
-// TaskOf returns the ID of the task whose config record target names, and false when
-// the table of target stores no config records.
-func TaskOf(target gorp.Target) (resource.ID, bool) {
-	if !strings.HasSuffix(target.Table, tableSuffix) {
+// Holders names the tables whose records stand for the task that shares their key: the
+// config tables and the tables given to NewHolders.
+type Holders struct{ tables []string }
+
+// NewHolders returns the Holders of the config tables and of tables.
+func NewHolders(tables ...string) *Holders { return &Holders{tables: tables} }
+
+// TaskOf returns the ID of the task whose record target names, and false when the table
+// of target stores no records that stand for a task.
+func (h Holders) TaskOf(target gorp.Target) (resource.ID, bool) {
+	if !strings.HasSuffix(target.Table, tableSuffix) &&
+		!slices.Contains(h.tables, target.Table) {
 		return resource.ID{}, false
 	}
 	return resource.ID{Type: resource.TypeTask, Key: target.Key}, true
+}
+
+// RecordOf returns the record that holder, the holder of a reference, stands for: the
+// task of a record that stands for one, or holder itself.
+func (h Holders) RecordOf(holder gorp.Target) resource.ID {
+	if id, ok := h.TaskOf(holder); ok {
+		return id
+	}
+	return resource.ID{Type: resource.Type(holder.Table), Key: holder.Key}
 }
 
 // newTaskReference returns the reference from a record to the task that shares its key.
@@ -488,6 +543,36 @@ func (s *Service[E]) Hash(
 	return h.Sum(), nil
 }
 
+// Check implements Store.
+func (s *Service[E]) Check(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	key uuid.UUID,
+) error {
+	e, err := s.retrieve(ctx, snap, key)
+	if err != nil || s.cfg.CheckReferences == nil {
+		return err
+	}
+	return s.cfg.CheckReferences(ctx, snap, &e)
+}
+
+// Detach implements Store.
+func (s *Service[E]) Detach(
+	ctx context.Context,
+	tx gorp.Tx,
+	key uuid.UUID,
+) (bool, error) {
+	e, err := s.retrieve(ctx, tx, key)
+	if err != nil || s.cfg.DetachReferences == nil {
+		return false, err
+	}
+	changed, err := s.cfg.DetachReferences(ctx, tx, &e)
+	if err != nil || !changed {
+		return false, err
+	}
+	return true, s.create(ctx, tx, &e)
+}
+
 func encode[E any](e E) (msgpack.EncodedJSON, error) {
 	b, err := json.Marshal(e)
 	if err != nil {
@@ -580,28 +665,14 @@ func (s *Service[E]) Decode(
 	}}, nil
 }
 
-// Normalize implements Store.
-func (s *Service[E]) Normalize(
-	ctx context.Context,
-	tx gorp.Tx,
-	version imex.Version,
-	data msgpack.EncodedJSON,
-) (msgpack.EncodedJSON, error) {
-	d, err := s.Decode(ctx, version, data)
-	if err != nil {
-		return nil, err
-	}
-	return d.Normalize(ctx, tx)
-}
-
 // Version implements Store.
 func (s *Service[E]) Version() imex.Version { return s.cfg.Ladder.Latest }
 
-// OnDetach implements Store.
-func (s *Service[E]) OnDetach(
+// OnRewrite implements Store.
+func (s *Service[E]) OnRewrite(
 	hook func(ctx context.Context, tx gorp.Tx, key uuid.UUID) error,
 ) {
-	s.onDetach = hook
+	s.onRewrite = hook
 }
 
 // OnTargetSet implements Store.
@@ -616,20 +687,6 @@ func (s *Service[E]) targetSet(ctx context.Context, tx gorp.Tx, e E) error {
 		return nil
 	}
 	return s.onTargetSet(ctx, tx, e.GorpKey())
-}
-
-// Copy implements Store.
-func (s *Service[E]) Copy(
-	ctx context.Context,
-	tx gorp.Tx,
-	from, to uuid.UUID,
-) error {
-	e, err := s.retrieve(ctx, tx, from)
-	if err != nil {
-		return err
-	}
-	s.cfg.SetEntryKey(&e, to)
-	return s.create(ctx, tx, &e)
 }
 
 func (s *Service[E]) retrieve(

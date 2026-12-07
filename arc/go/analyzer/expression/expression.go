@@ -13,6 +13,7 @@ package expression
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -570,9 +571,9 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 		return
 	}
 	primary := ctx.AST.PrimaryExpression()
-	head, tail := parser.PrimaryNameParts(primary)
-	funcName := parser.PrimaryName(primary)
-	scope, err := ctx.ResolveQualified(head, tail)
+	name := parser.PrimaryName(primary)
+	funcName := name.String()
+	scope, err := ctx.ResolveQualified(name.Head, name.Tail)
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, primary))
 		return
@@ -602,7 +603,7 @@ func analyzePostfix(ctx context.Context[parser.IPostfixExpressionContext]) {
 func nonFunctionCall(
 	postfix parser.IPostfixExpressionContext,
 ) (parser.IFunctionCallSuffixContext, string) {
-	named := parser.PrimaryName(postfix.PrimaryExpression()) != ""
+	named := parser.PrimaryName(postfix.PrimaryExpression()).Head != ""
 	var callee strings.Builder
 	for i, child := range postfix.GetChildren() {
 		rule, ok := child.(antlr.ParserRuleContext)
@@ -662,7 +663,16 @@ func AnalyzeCallSite[T antlr.ParserRuleContext](
 			),
 		)
 	default:
-		AnalyzeCall(ctx, funcName, fnType, args, callee.AnalyzeArguments, site, "")
+		AnalyzeCall(
+			ctx,
+			funcName,
+			fnType,
+			args,
+			callee.AnalyzeArguments,
+			site,
+			"",
+			callee.ReciprocalInput,
+		)
 	}
 	if callerFn == nil {
 		return
@@ -694,34 +704,48 @@ func inDeclaredFunction(scope *symbol.Symbol) bool {
 	return ok
 }
 
+func analyzeNamedPrimary(
+	ctx context.Context[parser.IPrimaryExpressionContext],
+	n parser.Name,
+) {
+	resolved, err := ctx.ResolveName(n)
+	if err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
+		return
+	}
+	if resolved.Kind == symbol.KindVariable && resolved.AST != nil &&
+		resolved.IsComputed() && inDeclaredFunction(ctx.Scope) {
+		*ctx.VarReads = append(
+			*ctx.VarReads,
+			context.VarRead{Var: resolved, Site: ctx.AST},
+		)
+	}
+	if tracksChannelRead(resolved) {
+		recordChannelRead(ctx.Scope, resolved)
+	}
+}
+
+// recordChannelRead records that the function that encloses scope reads the channel
+// resolved.
+func recordChannelRead(scope, resolved *symbol.Symbol) {
+	fn, fnErr := scope.ClosestAncestorOfKind(symbol.KindFunction)
+	if fnErr != nil && !errors.Is(fnErr, query.ErrNotFound) {
+		panic(fnErr)
+	}
+	if fn == nil {
+		return
+	}
+	// Use SourceID if available, otherwise use symbol's own ID
+	readID := uint32(resolved.ID)
+	if resolved.SourceID != nil {
+		readID = uint32(*resolved.SourceID)
+	}
+	fn.Channels.Read[readID] = resolved.Name
+}
+
 func analyzePrimary(ctx context.Context[parser.IPrimaryExpressionContext]) {
-	if head, tail := parser.PrimaryNameParts(ctx.AST); head != "" {
-		resolved, err := ctx.ResolveQualified(head, tail)
-		if err != nil {
-			ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-			return
-		}
-		if resolved.Kind == symbol.KindVariable && resolved.AST != nil &&
-			resolved.IsComputed() && inDeclaredFunction(ctx.Scope) {
-			*ctx.VarReads = append(
-				*ctx.VarReads,
-				context.VarRead{Var: resolved, Site: ctx.AST},
-			)
-		}
-		if tracksChannelRead(resolved) {
-			fn, fnErr := ctx.Scope.ClosestAncestorOfKind(symbol.KindFunction)
-			if fnErr != nil && !errors.Is(fnErr, query.ErrNotFound) {
-				panic(fnErr)
-			}
-			if fn != nil {
-				// Use SourceID if available, otherwise use symbol's own ID
-				readID := uint32(resolved.ID)
-				if resolved.SourceID != nil {
-					readID = uint32(*resolved.SourceID)
-				}
-				fn.Channels.Read[readID] = resolved.Name
-			}
-		}
+	if n := parser.PrimaryName(ctx.AST); n.Head != "" {
+		analyzeNamedPrimary(ctx, n)
 		return
 	}
 	if lit := ctx.AST.Literal(); lit != nil {
@@ -744,14 +768,30 @@ func analyzePrimary(ctx context.Context[parser.IPrimaryExpressionContext]) {
 		if expr := typeCast.Expression(); expr != nil {
 			Analyze(ctx.Child(expr))
 			// Validate that the cast is allowed
-			sourceType := types.InferFromExpression(ctx.Child(expr)).Unwrap()
+			sourceType := types.InferFromExpression(ctx.Child(expr)).UnwrapChan()
 			if typeCtx := typeCast.Type_(); typeCtx != nil {
 				// bool casting is not allowed. User should explicitly define their
 				// numeric comparison. E.g. `x != 0` or `y == 1.0001`
 				if prim := typeCtx.PrimitiveType(); prim != nil && prim.BOOL() != nil {
-					ctx.Diagnostics.Add(codes.InvalidCast.Atf(ctx.AST,
+					d := codes.InvalidCast.Atf(ctx.AST,
 						"boolean conversions are not supported; define the "+
-							"comparison explicitly, e.g. x != 0 or abs(x - 1) < 0.01"))
+							"comparison explicitly")
+					if sourceType.IsNumeric() {
+						fix := func(text string) diagnostics.Diagnostic {
+							if !wholeExpression(ctx.AST) {
+								text = "(" + text + ")"
+							}
+							return d.WithFix(ctx.AST, text)
+						}
+						d = fix(sourceText(expr) + " != 0")
+						if sourceType.IsFloat() {
+							abs, imports := ctx.ModuleMember("math", "abs")
+							d = fix(abs + "(" + sourceText(expr) + " - 1) < 0.01")
+							last := &d.Fixes[len(d.Fixes)-1]
+							last.Edits = slices.Concat(imports, last.Edits)
+						}
+					}
+					ctx.Diagnostics.Add(d)
 					return
 				}
 				targetType, err := types.InferFromTypeContext(typeCtx)
@@ -835,11 +875,11 @@ func resolveChannelArg[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	expr parser.IExpressionContext,
 ) (uint32, string, bool) {
-	head, tail := parser.ExpressionNameParts(expr)
-	if head == "" {
+	n := parser.ExpressionName(expr)
+	if n.Head == "" {
 		return 0, "", false
 	}
-	sym, err := ctx.Scope.ResolveMember(ctx, head, tail)
+	sym, err := ctx.Scope.ResolveName(ctx, n)
 	if err != nil || sym.Type.Kind != basetypes.KindChan {
 		return 0, "", false
 	}
@@ -894,6 +934,10 @@ func ResolveArgChannels(
 }
 
 func isValidCast(source, target basetypes.Type) bool {
+	if source.Kind == basetypes.KindSeries || target.Kind == basetypes.KindSeries ||
+		target.Kind == basetypes.KindChan {
+		return false
+	}
 	// Constraint unification will handle type variables
 	if source.Kind == basetypes.KindVariable || target.Kind == basetypes.KindVariable {
 		return true
@@ -935,7 +979,20 @@ func TruthyCondition(
 	).WithFix(condition, fix), true
 }
 
-// sourceText returns the source code of node.
+// wholeExpression reports whether node is all of the expression that holds it.
+func wholeExpression(node antlr.Tree) bool {
+	for {
+		parent := node.GetParent()
+		if parent == nil || parent.GetChildCount() != 1 {
+			return false
+		}
+		if _, ok := parent.(parser.IExpressionContext); ok {
+			return true
+		}
+		node = parent
+	}
+}
+
 func sourceText(node antlr.ParserRuleContext) string {
 	start, stop := node.GetStart(), node.GetStop()
 	return start.GetInputStream().GetText(start.GetStart(), stop.GetStop())

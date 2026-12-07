@@ -7,18 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, log } from "@synnaxlabs/client";
-import { Color } from "@synnaxlabs/lyra/color";
+import { type channel, type color, log } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
 import type { Select } from "@synnaxlabs/lyra/select";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { Access, Channel, Log, Notation, Telem } from "@synnaxlabs/pluto";
+import { Access, Channel, Color, Log, Notation, Telem } from "@synnaxlabs/pluto";
 import {
   array,
-  type color,
   DataType,
   notation,
   type TimestampFormat,
@@ -78,7 +76,7 @@ const ChannelRow = ({
     dispatch(log.setChannelTimestampFormat({ channel, format }));
   const handleTimeZoneChange = (timeZone: TimeZone) =>
     dispatch(log.setChannelTimestampTimeZone({ channel, timeZone }));
-  const handleColorChange = (c?: color.Color) =>
+  const handleColorChange = (c?: color.Ref) =>
     dispatch(log.setChannelColor({ channel, color: c }));
   // Clearing the row's channel removes the row.
   const handleChannelChange = (to: channel.Key | null) =>
@@ -96,7 +94,6 @@ const ChannelRow = ({
       index={index}
       selected={false}
       align="center"
-      justify="between"
       gap="large"
       className={CSS.BE("log", "channel-row")}
       role="listitem"
@@ -124,68 +121,66 @@ const ChannelRow = ({
           className={CSS.BE("log", "channel-alias")}
         />
       </Flex.Box>
-      <Flex.Box x align="center">
-        {showNumeric && (
-          <>
-            <Notation.Select
-              value={notation}
-              onChange={handleNotationChange}
-              disabled={disabled}
-            />
-            <Input.Numeric
-              value={precision}
-              onChange={handlePrecisionChange}
-              onClear={() => handlePrecisionChange()}
-              endContent={precision == null ? <Input.AutoBadge /> : undefined}
-              bounds={PRECISION_BOUNDS}
-              integer
-              disabled={disabled}
-              shrink={false}
-              variant="shadow"
-              startContent={<Icon.Decimal />}
-              tooltip="Precision"
-              className={CSS.BE("log", "channel-precision")}
-              showDragHandle={false}
-            >
-              {precision != null && (
-                <Input.AutoButton
-                  disabled={disabled}
-                  onClick={() => handlePrecisionChange()}
-                />
-              )}
-            </Input.Numeric>
-          </>
-        )}
-        {showTimestamp && (
-          <>
-            <Telem.SelectTimestampFormat
-              value={timestampConfig.format}
-              onChange={handleFormatChange}
-              disabled={disabled}
-              triggerProps={SHADOW_TRIGGER_PROPS}
-            />
-            <Telem.SelectTimeZone
-              className={CSS.BE("log", "channel-tz")}
-              value={timestampConfig.timeZone}
-              onChange={handleTimeZoneChange}
-              disabled={disabled}
-            />
-          </>
-        )}
-        <Color.Swatch
-          value={config.color}
-          fallback={defaultColor}
-          onChange={handleColorChange}
-          disabled={disabled}
-          size="small"
-        />
-      </Flex.Box>
+      {showNumeric && (
+        <>
+          <Notation.Select
+            value={notation}
+            onChange={handleNotationChange}
+            disabled={disabled}
+          />
+          <Input.Numeric
+            value={precision}
+            onChange={handlePrecisionChange}
+            onClear={() => handlePrecisionChange()}
+            endContent={precision == null ? <Input.AutoBadge /> : undefined}
+            bounds={PRECISION_BOUNDS}
+            integer
+            disabled={disabled}
+            shrink={false}
+            variant="shadow"
+            startContent={<Icon.Decimal />}
+            tooltip="Precision"
+            className={CSS.BE("log", "channel-precision")}
+            showDragHandle={false}
+          >
+            {precision != null && (
+              <Input.AutoButton
+                disabled={disabled}
+                onClick={() => handlePrecisionChange()}
+              />
+            )}
+          </Input.Numeric>
+        </>
+      )}
+      {showTimestamp && (
+        <>
+          <Telem.SelectTimestampFormat
+            value={timestampConfig.format}
+            onChange={handleFormatChange}
+            disabled={disabled}
+            triggerProps={SHADOW_TRIGGER_PROPS}
+          />
+          <Telem.SelectTimeZone
+            className={CSS.BE("log", "channel-tz")}
+            value={timestampConfig.timeZone}
+            onChange={handleTimeZoneChange}
+            disabled={disabled}
+          />
+        </>
+      )}
+      <Color.Swatch
+        value={config.color}
+        fallback={defaultColor}
+        onChange={handleColorChange}
+        disabled={disabled}
+        size="small"
+      />
     </List.Item>
   );
 };
 
 const SELECT_CHANNEL_INITIAL_QUERY: Channel.ListQuery = {
-  where: { internal: IS_DEV ? undefined : { eq: false } },
+  where: { builtIn: IS_DEV ? undefined : { eq: false } },
 };
 
 const selectQueryExcluding = (keys: channel.Key[]): Channel.ListQuery =>
@@ -207,7 +202,7 @@ const AddChannelRow = ({ disabled }: AddChannelRowProps): ReactElement => {
   const dispatch = Log.useSingleDispatch();
   const handleAdd = (channel: channel.Key) => dispatch(log.addChannel({ channel }));
   return (
-    <Flex.Box x align="center" gap="large" className={CSS.BE("log", "channel-row")}>
+    <Flex.Box x align="center" className={CSS.BE("log", "add-channel-row")}>
       <Channel.SelectSingle
         allowNone
         onChange={handleAdd}

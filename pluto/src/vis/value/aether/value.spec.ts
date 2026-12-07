@@ -12,8 +12,7 @@ import { box, color, TimeSpan, type xy } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { telemTest } from "@/telem/aether/testutil";
-import type { ProviderOptions } from "@/testutil/providers";
-import { renderAether } from "@/testutil/renderAether";
+import { type ProviderOptions, renderAether } from "@/testutil/internal";
 import { canvasTest } from "@/vis/render/testutil";
 import { value } from "@/vis/value/aether";
 
@@ -131,6 +130,15 @@ describe("value/aether/Value", () => {
       recorder.clear();
       component.render({});
       expect(fillTexts(recorder)).toContain("42.5");
+    });
+
+    it("should draw the value with tabular digits at the configured level", () => {
+      const { component, recorder } = setup({ value: "42.5", state: { level: "h2" } });
+      recorder.clear();
+      component.render({});
+      expect(drawCalls(recorder, "set:font").at(-1)?.args[0]).toBe(
+        theme.fontString(THEME, { level: "h2", variant: "numeric" }),
+      );
     });
 
     it("should redraw automatically when the source emits", () => {
@@ -402,32 +410,16 @@ describe("value/aether/Value", () => {
       expect(fillStyles(recorder)).toContain(color.hex(stale));
     });
 
-    it("should keep its own color while the stale color is hidden", () => {
-      const stale = color.construct("#ff0000");
+    it("should keep its own color when no staleness color is set", () => {
       const { component, source, recorder } = setup({
-        state: {
-          stalenessTimeout: TimeSpan.seconds(1).nanoseconds,
-          stalenessColor: stale,
-          staleColorHidden: true,
-        },
+        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
       });
       source.setValue("1");
       vi.advanceTimersByTime(1250);
       expect(component.state.stale).toBe(true);
       recorder.clear();
       component.render({});
-      expect(fillStyles(recorder)).not.toContain(color.hex(stale));
-    });
-
-    it("should fall back to the warning color when no staleness color is set", () => {
-      const { component, source, recorder } = setup({
-        state: { stalenessTimeout: TimeSpan.seconds(1).nanoseconds },
-      });
-      source.setValue("1");
-      vi.advanceTimersByTime(1250);
-      recorder.clear();
-      component.render({});
-      expect(fillStyles(recorder)).toContain(color.hex(THEME.colors.warning.m1));
+      expect(fillStyles(recorder)).not.toContain(color.hex(THEME.colors.warning.m1));
     });
 
     it("should repaint itself when the source goes quiet", () => {

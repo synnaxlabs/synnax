@@ -8,15 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import type { schematic } from "@synnaxlabs/client";
-import { Theming } from "@synnaxlabs/lyra/theming";
 import type { ReactElement } from "react";
 
+import { Color } from "@/color";
 import { Control } from "@/schematic/node/common/control";
+import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Label } from "@/schematic/node/common/label";
-import { Primitive } from "@/schematic/node/common/primitive";
+import { Options } from "@/schematic/node/common/options";
+import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Telem } from "@/schematic/node/common/telem";
-import { optionName, Select } from "@/schematic/node/general/select/Primitive";
+import { Primitive } from "@/schematic/node/general/select/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
 import { Staleness } from "@/vis/staleness";
@@ -33,17 +35,16 @@ export const Symbol = ({
     fillColor,
     commandChannel,
     stateChannel,
-    stalenessColor,
     stalenessTimeout,
-    options,
+    enumeration,
     size,
     disabled,
     inlineSize,
     onClickDelay,
   },
 }: NodeProps<schematic.SelectNodeConfig>): ReactElement => {
-  const theme = Theming.use();
-  const badged = Staleness.useBadged();
+  const resolve = Color.useResolve();
+  const options = Options.use(enumeration);
   const sink = Telem.numberSink(commandChannel);
   const source = Telem.numberSource(commandChannel);
   const { set, value } = BaseSetpoint.use({ aetherKey: nodeKey, sink, source });
@@ -53,6 +54,7 @@ export const Symbol = ({
     options,
     stalenessTimeout,
   });
+  const deleted = Deleted.useEither(stateChannel, commandChannel);
   const readback = options.find((o) => o.key === readbackKey);
   const resize = Grid.useInlineResize(inlineSize, (inlineSize) =>
     onConfigChange({ inlineSize }),
@@ -62,32 +64,29 @@ export const Symbol = ({
     <Grid.Grid nodeKey={nodeKey} allowRotate={false} editable={selected} {...resize}>
       <Control.State
         config={control}
-        channel={commandChannel}
+        channels={[commandChannel]}
         onChange={onConfigChange}
+        deleted={deleted}
       >
-        {stale && badged ? <Staleness.Badge /> : null}
+        {stale ? <Staleness.Badge /> : null}
       </Control.State>
+      {deleted && <Deleted.Item />}
       <Label.Label config={label} onChange={onConfigChange} />
-      <Select
+      <Primitive.Select
         value={target}
         onSend={set}
-        fillColor={fillColor}
+        fillColor={resolve(fillColor)}
         orientation={orientation}
-        disabled={disabled}
+        disabled={disabled || deleted}
         options={options}
         size={size}
         inlineSize={inlineSize}
         onClickDelay={onClickDelay}
         readback={
           stateChannel !== 0 && (
-            <Primitive.Readout
+            <BasePrimitive.Readout
               size={size}
-              value={readback == null ? "-" : optionName(readback)}
-              color={
-                stale && !badged
-                  ? Staleness.resolveColor(stalenessColor, theme)
-                  : undefined
-              }
+              value={readback == null ? "-" : Primitive.optionName(readback)}
             />
           )
         }

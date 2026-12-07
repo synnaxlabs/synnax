@@ -8,22 +8,20 @@
 // included in the file licenses/APL.txt.
 
 import { id } from "@synnaxlabs/x";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { group } from "@/group";
 import { NotFoundError } from "@/index";
 import { query } from "@/query";
 import type { resource } from "@/resource";
 import { schematic } from "@/schematic";
-import { createTestClient, expectLive } from "@/testutil";
+import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
 
 const SYMBOL_DATA: schematic.symbol.New["data"] = {
-  svg: "<svg></svg>",
-  states: [],
+  drawing: { type: "svg", markup: "<svg></svg>" },
   handles: [],
-  variant: "sensor",
 };
 
 const createSymbolGroup = async (parent?: resource.ID): Promise<group.Group> =>
@@ -46,10 +44,8 @@ describe("Symbol Client", () => {
       const symbol = await client.schematics.symbols.create({
         name: "Test Symbol",
         data: {
-          svg: "<svg></svg>",
-          states: [],
+          drawing: { type: "svg", markup: "<svg></svg>" },
           handles: [],
-          variant: "sensor",
         },
         group: symbolGroup.key,
       });
@@ -62,12 +58,18 @@ describe("Symbol Client", () => {
         symbols: [
           {
             name: "Symbol 1",
-            data: { svg: "<svg></svg>", states: [], handles: [], variant: "sensor" },
+            data: {
+              drawing: { type: "svg", markup: "<svg></svg>" },
+              handles: [],
+            },
             group: symbolGroup.key,
           },
           {
             name: "Symbol 2",
-            data: { svg: "<svg></svg>", states: [], handles: [], variant: "sensor" },
+            data: {
+              drawing: { type: "svg", markup: "<svg></svg>" },
+              handles: [],
+            },
             group: symbolGroup.key,
           },
         ],
@@ -82,7 +84,10 @@ describe("Symbol Client", () => {
     it("should retrieve a single symbol by key", async () => {
       const created = await client.schematics.symbols.create({
         name: "Retrieve Test",
-        data: { svg: "<svg></svg>", states: [], handles: [], variant: "sensor" },
+        data: {
+          drawing: { type: "svg", markup: "<svg></svg>" },
+          handles: [],
+        },
         group: symbolGroup.key,
       });
 
@@ -96,12 +101,18 @@ describe("Symbol Client", () => {
         symbols: [
           {
             name: "Multi Test 1",
-            data: { svg: "<svg></svg>", states: [], handles: [], variant: "sensor" },
+            data: {
+              drawing: { type: "svg", markup: "<svg></svg>" },
+              handles: [],
+            },
             group: symbolGroup.key,
           },
           {
             name: "Multi Test 2",
-            data: { svg: "<svg></svg>", states: [], handles: [], variant: "sensor" },
+            data: {
+              drawing: { type: "svg", markup: "<svg></svg>" },
+              handles: [],
+            },
             group: symbolGroup.key,
           },
         ],
@@ -119,18 +130,12 @@ describe("Symbol Client", () => {
       await client.schematics.symbols.create({
         symbols: names.map((name) => ({
           name,
-          data: { svg: "<svg></svg>", states: [], handles: [], variant: "sensor" },
+          data: SYMBOL_DATA,
           group: symbolGroup.key,
         })),
       });
-      await expect
-        .poll(async () => {
-          const results = await client.schematics.symbols.retrieve({
-            searchTerm: prefix,
-          });
-          return results.map((s) => s.name).sort();
-        })
-        .toEqual(names);
+      const results = await client.schematics.symbols.retrieve({ searchTerm: prefix });
+      expect(results.map((s) => s.name).sort()).toEqual(names);
     });
 
     it("should retrieve symbols by where", async () => {
@@ -141,15 +146,11 @@ describe("Symbol Client", () => {
           { name: `${prefix}-2`, data: SYMBOL_DATA, group: symbolGroup.key },
         ],
       });
-      await expect
-        .poll(async () => {
-          const results = await client.schematics.symbols.retrieve({
-            searchTerm: prefix,
-            where: { not: { key: { eq: first.key } } },
-          });
-          return results.map((s) => s.name);
-        })
-        .toEqual([`${prefix}-2`]);
+      const results = await client.schematics.symbols.retrieve({
+        searchTerm: prefix,
+        where: { not: { key: { eq: first.key } } },
+      });
+      expect(results.map((s) => s.name)).toEqual([`${prefix}-2`]);
     });
   });
 
@@ -184,15 +185,11 @@ describe("Symbol Client", () => {
           { name: "pump", data: SYMBOL_DATA, group: g.key },
         ],
       });
-      await expect
-        .poll(async () => {
-          const results = await client.schematics.symbols.retrieve({
-            groups: [g.key],
-            searchTerm: prefix,
-          });
-          return results.map((s) => s.name);
-        })
-        .toEqual([`${prefix}-valve`]);
+      const results = await client.schematics.symbols.retrieve({
+        groups: [g.key],
+        searchTerm: prefix,
+      });
+      expect(results.map((s) => s.name)).toEqual([`${prefix}-valve`]);
     });
 
     it("should combine a group with a where", async () => {
@@ -341,7 +338,10 @@ describe("Symbol Client", () => {
     it("should rename a symbol", async () => {
       const symbol = await client.schematics.symbols.create({
         name: "Original Name",
-        data: { svg: "<svg></svg>", states: [], handles: [], variant: "sensor" },
+        data: {
+          drawing: { type: "svg", markup: "<svg></svg>" },
+          handles: [],
+        },
         group: symbolGroup.key,
       });
 
@@ -362,10 +362,10 @@ describe("Symbol Client", () => {
       const svg = "<svg><g></g></svg>";
       await client.schematics.symbols.dispatch(
         symbol.key,
-        schematic.symbol.set({ path: ["data", "svg"], value: svg }),
+        schematic.symbol.set({ path: ["data", "drawing", "markup"], value: svg }),
       );
       const stored = await createTestClient().schematics.symbols.retrieve(symbol.key);
-      expect(stored.data.svg).toBe(svg);
+      expect(stored.data.drawing.markup).toBe(svg);
     });
   });
 
@@ -373,7 +373,10 @@ describe("Symbol Client", () => {
     it("should delete a single symbol", async () => {
       const symbol = await client.schematics.symbols.create({
         name: "Delete Test",
-        data: { svg: "<svg></svg>", states: [], handles: [], variant: "sensor" },
+        data: {
+          drawing: { type: "svg", markup: "<svg></svg>" },
+          handles: [],
+        },
         group: symbolGroup.key,
       });
 
@@ -587,6 +590,87 @@ describe("Symbol Client", () => {
           stop();
         }
       });
+    });
+  });
+
+  describe("uses", () => {
+    const createSymbol = async (c: typeof client): Promise<schematic.symbol.Symbol> =>
+      await c.schematics.symbols.create({
+        name: id.create(),
+        data: SYMBOL_DATA,
+        group: symbolGroup.key,
+      });
+
+    const createSchematicUsing = async (
+      c: typeof client,
+      key: schematic.symbol.Key,
+    ): Promise<schematic.Schematic> => {
+      const project = await c.projects.create({ name: id.create() });
+      return await c.schematics.create({
+        project: project.key,
+        name: id.create(),
+        nodes: [
+          {
+            key: "symbol",
+            position: { x: 0, y: 0 },
+            zIndex: 0,
+            config: schematic.nodeConfigZ.parse({
+              variant: "symbol",
+              spec: { type: "custom", key },
+            }),
+          },
+        ],
+      });
+    };
+
+    it("should retrieve empty uses for a symbol that nothing uses", async () => {
+      const created = await createSymbol(client);
+      const q = { key: created.key, includeUses: true };
+      expect((await client.schematics.symbols.retrieve(q)).uses).toEqual([]);
+      expect(
+        (await client.schematics.symbols.retrieve(created.key)).uses,
+      ).toBeUndefined();
+    });
+
+    it("should update the uses of a symbol as a schematic draws it", async () => {
+      const c = createTestClient();
+      await waitForStreamLive(c.connection);
+      const created = await createSymbol(c);
+      const q = { key: created.key, includeUses: true };
+      const off = c.schematics.symbols.watch(q).onChange(() => {});
+      try {
+        expect((await c.schematics.symbols.retrieve(q)).uses).toEqual([]);
+        const s = await createSchematicUsing(c, created.key);
+        await vi.waitFor(() =>
+          expect(expectLive(c.schematics.symbols.watch(q).getCached()).uses).toEqual([
+            schematic.resourceID(s.key),
+          ]),
+        );
+        await c.schematics.delete(s.key);
+        await vi.waitFor(() =>
+          expect(expectLive(c.schematics.symbols.watch(q).getCached()).uses).toEqual(
+            [],
+          ),
+        );
+      } finally {
+        off();
+      }
+    });
+  });
+
+  describe("retrieveBuiltins", () => {
+    it("should return the symbols that the Core ships", async () => {
+      const builtins = await client.schematics.symbols.retrieveBuiltins();
+      expect(builtins).toHaveLength(85);
+      const valve = builtins.find((b) => b.name === "valve");
+      expect(valve?.states.map((s) => s.key)).toEqual(["active"]);
+      expect(valve?.commands.map((c) => [c.key, c.name])).toEqual([
+        ["deactivate", "Close"],
+        ["activate", "Open"],
+      ]);
+      const light = builtins.find((b) => b.name === "light");
+      expect(light?.states).toHaveLength(1);
+      expect(light?.commands).toEqual([]);
     });
   });
 });

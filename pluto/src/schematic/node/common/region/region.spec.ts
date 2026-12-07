@@ -9,6 +9,7 @@
 
 import { ValidationError } from "@synnaxlabs/client";
 import { color } from "@synnaxlabs/x";
+import { assertDefined } from "@synnaxlabs/x/testutil";
 import { describe, expect, it } from "vitest";
 
 import { Region } from "@/schematic/node/common/region";
@@ -50,6 +51,14 @@ describe("Region.extract", () => {
     expect(blueYellowRegion).toBeDefined();
     expect(blueYellowRegion?.selectors).toHaveLength(1);
     expect(blueYellowRegion?.selectors).toContain("path:nth-of-type(1)");
+  });
+
+  it("should name the regions Part 1, Part 2, and so on", () => {
+    const svg = createSVG(`
+      <rect style="stroke: #ff0000" />
+      <circle style="stroke: #0000ff" />
+    `);
+    expect(Region.extract(svg).map((r) => r.name)).toEqual(["Part 1", "Part 2"]);
   });
 
   it("should treat 'none', undefined, and null as the same", () => {
@@ -329,6 +338,57 @@ describe("Region.paint", () => {
     });
   });
 
+  it("should return the paint of the first shape inside a group", () => {
+    const grouped =
+      '<svg xmlns="http://www.w3.org/2000/svg"><g id="g" fill="#000000">' +
+      '<rect stroke="#ff0000" fill="#00ff00" /></g></svg>';
+    expect(Region.paint(grouped, ["#g"])).toEqual({
+      stroke: color.construct("#ff0000"),
+      fill: color.construct("#00ff00"),
+    });
+  });
+
+  it("should return the paint of the first shape of a group in document order", () => {
+    const grouped =
+      '<svg xmlns="http://www.w3.org/2000/svg"><g id="g">' +
+      '<rect stroke="#ff0000" fill="#0000ff" /><path fill="#00ff00" /></g></svg>';
+    expect(Region.paint(grouped, ["#g"])).toEqual({
+      stroke: color.construct("#ff0000"),
+      fill: color.construct("#0000ff"),
+    });
+  });
+
+  it("should skip a use at the start of a group", () => {
+    const grouped =
+      '<svg xmlns="http://www.w3.org/2000/svg"><defs><rect id="t"/></defs><g id="g">' +
+      '<use href="#t" /><rect stroke="#ff0000" fill="#0000ff" /></g></svg>';
+    expect(Region.paint(grouped, ["#g"])).toEqual({
+      stroke: color.construct("#ff0000"),
+      fill: color.construct("#0000ff"),
+    });
+  });
+
+  it("should skip a shape in a clip path of a group", () => {
+    const grouped =
+      '<svg xmlns="http://www.w3.org/2000/svg"><g id="g">' +
+      '<clipPath id="c"><rect fill="#000000" /></clipPath>' +
+      '<rect stroke="#ff0000" fill="#0000ff" /></g></svg>';
+    expect(Region.paint(grouped, ["#g"])).toEqual({
+      stroke: color.construct("#ff0000"),
+      fill: color.construct("#0000ff"),
+    });
+  });
+
+  it("should read a use that a selector names", () => {
+    const used =
+      '<svg xmlns="http://www.w3.org/2000/svg"><defs><rect id="t"/></defs>' +
+      '<use id="u" href="#t" stroke="#ff0000" fill="#0000ff" /></svg>';
+    expect(Region.paint(used, ["#u"])).toEqual({
+      stroke: color.construct("#ff0000"),
+      fill: color.construct("#0000ff"),
+    });
+  });
+
   it("should return transparent when no selector matches", () => {
     expect(Region.paint(SVG, ["#missing"])).toEqual({
       stroke: color.TRANSPARENT,
@@ -481,6 +541,25 @@ describe("Region.normalizeElement", () => {
       const svg = parse('<rect id="keep" width="1" height="1"/>');
       Region.normalizeElement(svg, readResolver);
       expect(svg.querySelector("rect")!.hasAttribute("data-region-id")).toBe(false);
+    });
+
+    it("should tag the shapes inside a nested svg, but not the svg", () => {
+      const svg = parse('<svg><rect width="1" height="1"/></svg>');
+      Region.normalizeElement(svg, readResolver);
+      const nested = svg.querySelector("svg")!;
+      expect(nested.hasAttribute("data-region-id")).toBe(false);
+      const rect = nested.querySelector("rect")! as SVGElement;
+      expect(Region.selector(rect)).toMatch(/^\[data-region-id="region-.+"\]$/);
+    });
+
+    it("should skip a region-N that a shape already takes", () => {
+      const svg = parse(
+        '<rect data-region-id="region-1" width="1" height="1"/><circle r="1"/>',
+      );
+      Region.normalizeElement(svg, readResolver);
+      expect(svg.querySelector("circle")!.getAttribute("data-region-id")).toBe(
+        "region-2",
+      );
     });
 
     it("should not overwrite an existing data-region-id", () => {
@@ -671,5 +750,74 @@ describe("Region.selector", () => {
     const svg = doc.documentElement as unknown as SVGElement;
     const rect = svg.querySelector("rect") as SVGElement;
     expect(Region.extract(svg)[0].selectors).toEqual([Region.selector(rect)]);
+  });
+});
+
+describe("Region.nameAll", () => {
+  const svg = (content: string): string =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">${content}</svg>`;
+
+  const regionIDs = (markup: string): (string | null)[] => {
+    const root = Region.parseSVG(markup);
+    assertDefined(root);
+    return Array.from(root.querySelectorAll("*"), (el) =>
+      el.getAttribute("data-region-id"),
+    );
+  };
+
+  it("should give each unnamed shape and group a region-N that no shape takes", () => {
+    const markup = svg(
+      '<rect data-region-id="region-2"/><g><circle r="1"/><rect id="body"/></g>',
+    );
+    expect(regionIDs(Region.nameAll(markup))).toEqual([
+      "region-2",
+      "region-1",
+      "region-3",
+      null,
+    ]);
+  });
+
+  it("should name a shape with an empty data-region-id", () => {
+    const markup = svg('<rect data-region-id=""/>');
+    expect(regionIDs(Region.nameAll(markup))).toEqual(["region-1"]);
+  });
+
+  it("should return the markup as given when every shape has a name", () => {
+    const markup = svg(
+      '<rect id="body"/><g data-region-id="region-1"><circle id="c"/></g>',
+    );
+    expect(Region.nameAll(markup)).toBe(markup);
+  });
+
+  it("should return markup that does not parse as given", () => {
+    expect(Region.nameAll("")).toBe("");
+    expect(Region.nameAll("<not-svg>nope")).toBe("<not-svg>nope");
+  });
+});
+
+describe("Region.nameOf", () => {
+  const shape = (content: string): Element => {
+    const root = Region.parseSVG(
+      `<svg xmlns="http://www.w3.org/2000/svg">${content}</svg>`,
+    );
+    const el = root?.firstElementChild;
+    assertDefined(el);
+    return el;
+  };
+
+  it("should return the selector of the id of a shape", () => {
+    expect(Region.nameOf(shape('<rect id="body" class="seat"/>'))).toBe("#body");
+  });
+
+  it("should return the selector of the data-region-id of a shape", () => {
+    expect(Region.nameOf(shape('<g data-region-id="region-1"/>'))).toBe(
+      '[data-region-id="region-1"]',
+    );
+  });
+
+  it("should throw for a shape with no name", () => {
+    expect(() => Region.nameOf(shape('<rect class="seat"/>'))).toThrow(
+      "the rect has no name",
+    );
   });
 });

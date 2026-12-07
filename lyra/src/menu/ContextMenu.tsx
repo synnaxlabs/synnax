@@ -20,11 +20,11 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import type { RenderProp } from "@/component/renderProp";
+import type { Component } from "@/component";
 import { CSS } from "@/css";
 import { Dialog } from "@/dialog";
 import { Flex } from "@/flex";
-import { useCombinedRefs, useResize, useSyncedRef, useWindowResize } from "@/hooks";
+import { useCombinedRefs, usePopover, useResize, useWindowResize } from "@/hooks";
 import { Filtered, useFilter } from "@/menu/filter";
 import {
   CLOSES_ATTRIBUTE,
@@ -35,7 +35,7 @@ import {
 } from "@/menu/types";
 import { Portal } from "@/portal";
 import { position } from "@/position";
-import { Triggers } from "@/triggers";
+import { Shortcut } from "@/shortcut";
 import { FOCUSABLE } from "@/util";
 
 interface ContextMenuState {
@@ -75,8 +75,6 @@ export interface UseContextMenuReturn extends ContextMenuState {
   className: string;
 }
 
-const ESCAPE_TRIGGERS: Triggers.Trigger[] = [Triggers.ESCAPE];
-
 const INITIAL_STATE: ContextMenuState = {
   visible: false,
   position: xy.ZERO,
@@ -86,8 +84,6 @@ const INITIAL_STATE: ContextMenuState = {
 };
 
 const CONTEXT_MENU_CONTAINER = CSS.BE("menu-context", "container");
-
-const OPEN_DIALOG = `.${CSS.BE("dialog", "frame")}.${CSS.visible(true)}`;
 
 // A click on one of these chooses it: a menu item that opens no submenu, or an element
 // that closes the menu.
@@ -125,9 +121,9 @@ const PREFERENCES: position.LocationPreference[] = [
  * @returns visible - Whether the menu is visible.
  * @returns close - A function to close the menu.
  * @returns open - A function to open the menu. The function accepts an XY coordinate
- * and an optional set of keys to set as the selected menu items. It's important to note
- * that these keys override the default behavior of the menu, which is explained in the
- * documentation for {@link Menu.ContextMenu}.
+ * and an optional set of keys to set as the selected menu items. These keys override
+ * the default behavior of the menu, which the documentation for
+ * {@link Menu.ContextMenu} explains.
  */
 export const useContextMenu = (): UseContextMenuReturn => {
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -261,23 +257,6 @@ export const useContextMenu = (): UseContextMenuReturn => {
   // A click outside leaves the focus where the click puts it.
   Dialog.useClickOutside({ ref: menuRef, onClickOutside: () => hide(false) });
 
-  const visibleRef = useSyncedRef(state.visible);
-  const handleEscape = ({ stage, stopPropagation }: Triggers.UseEvent) => {
-    if (stage !== "start" || !visibleRef.current) return;
-    // A menu with an open submenu leaves Escape to it, so Escape closes one level.
-    if (menuRef.current?.querySelector(OPEN_DIALOG) != null) return;
-    hideMenu();
-    stopPropagation();
-  };
-  // Outranks the dialog Escape handler (priority 100) so a menu opened inside a
-  // dialog closes without also closing the dialog.
-  Triggers.use({
-    triggers: ESCAPE_TRIGGERS,
-    callback: handleEscape,
-    loose: true,
-    priority: 150,
-  });
-
   return {
     ...state,
     close: hideMenu,
@@ -294,10 +273,20 @@ export interface ContextMenuMenuProps extends ContextMenuState {
 
 export interface ContextMenuProps
   extends Omit<UseContextMenuReturn, "className">, Omit<Flex.BoxProps, "ref"> {
-  menu?: RenderProp<ContextMenuMenuProps>;
+  menu?: Component.RenderProp<ContextMenuMenuProps>;
 }
 
-// The surface of an open menu. It mounts only while the menu is open.
+interface CancelProps {
+  onCancel: () => void;
+}
+
+// Provides cancel in the area of the menu, so an open submenu wins Escape over it.
+const Cancel = ({ onCancel }: CancelProps): null => {
+  Shortcut.useCommand(Shortcut.CANCEL_COMMAND, onCancel);
+  return null;
+};
+
+// The surface of an open menu, in the top layer. It mounts only while the menu is open.
 const Surface = ({
   ref,
   menu,
@@ -317,14 +306,17 @@ const Surface = ({
   ...rest
 }: ContextMenuProps): ReactNode => {
   const filter = useFilter();
-  const combinedRef = useCombinedRefs(ref, filter.ref);
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const combinedRef = useCombinedRefs(ref, filter.ref, surfaceRef);
   const portalTarget = Portal.useTarget();
+  usePopover(surfaceRef, true, portalTarget);
   const menuStyle = { ...xy.css(position), ...style };
   return createPortal(
     <Flex.Box
       className={CSS.cls(CONTEXT_MENU_CLASS, CSS.bordered(), className)}
       ref={combinedRef}
       role="menu"
+      popover="manual"
       tabIndex={-1}
       style={menuStyle}
       // The focus goes back before a chosen item acts, so a view or modal that the item
@@ -352,9 +344,12 @@ const Surface = ({
         e.stopPropagation();
       }}
     >
-      <Filtered filter={filter}>
-        {menu?.({ keys, visible, position, cursor, target })}
-      </Filtered>
+      <Shortcut.Area active overlay>
+        <Cancel onCancel={close} />
+        <Filtered filter={filter}>
+          {menu?.({ keys, visible, position, cursor, target })}
+        </Filtered>
+      </Shortcut.Area>
     </Flex.Box>,
     portalTarget ?? document.body,
   );

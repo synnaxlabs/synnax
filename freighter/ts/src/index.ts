@@ -14,15 +14,19 @@ export {
   type FetchInit,
   type FetchResponse,
   type Socket,
+  subprotocols,
   trustCA,
 } from "@/connector";
 export {
   EOF,
   FreighterError,
+  Interrupted,
+  NoTLS,
   ReceiveOverflow,
   StreamClosed,
   Timeout,
   Unreachable,
+  UntrustedCertificate,
 } from "@/errors";
 export type { FileEncoding, FileOptions, FileTransport, UploadBody } from "@/file";
 export { HTTPClient, type HTTPClientConfig } from "@/http";
@@ -32,6 +36,7 @@ export { type UnaryClient, unaryWithBreaker } from "@/unary";
 export type { WebsocketMessage } from "@/websocket";
 export {
   type FlowControl,
+  type KeepAlive,
   WebSocketClient,
   type WebSocketClientConfig,
 } from "@/websocket";

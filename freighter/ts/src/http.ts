@@ -13,17 +13,17 @@ import {
   errors,
   runtime,
   TimeSpan,
-  type url,
+  url,
 } from "@synnaxlabs/x";
 import type { z } from "zod";
 
 import {
   type Connector,
-  DEFAULT_CONNECTOR,
+  defaultConnector,
   type FetchInit,
   type FetchResponse,
 } from "@/connector";
-import { Timeout, Unreachable } from "@/errors";
+import { asTLSFailure, Timeout, Unreachable } from "@/errors";
 import type { FileEncoding, FileOptions, FileTransport, UploadBody } from "@/file";
 import { type Context, MiddlewareCollector } from "@/middleware";
 import type { UnaryClient } from "@/unary";
@@ -32,7 +32,7 @@ export const CONTENT_TYPE_HEADER_KEY = "Content-Type";
 const ACCEPT_HEADER_KEY = "Accept";
 
 /**
- * The prefix freighter servers require on query-string parameters that should be
+ * The prefix Freighter servers require on query-string parameters that should be
  * exposed to handlers as request params. Unprefixed query parameters are ignored so
  * arbitrary query strings never leak into the request context.
  */
@@ -61,6 +61,9 @@ const UNREACHABLE_CODES = new Set([
 
 const DENO_TCP_CONNECT_ERROR = "client error (Connect): tcp connect error";
 
+// Undici's ProxyAgent fails with this when the proxy cannot reach the target.
+const PROXY_TUNNEL_FAILURE = /^Proxy response \(50[234]\) !== 200 when HTTP Tunneling$/;
+
 const shouldCastToUnreachable = (
   err: Error & { code?: unknown; errno?: unknown },
 ): boolean => {
@@ -80,23 +83,34 @@ const shouldCastToUnreachable = (
     err.cause.message.includes(DENO_TCP_CONNECT_ERROR)
   )
     return true;
-
-  // Browser/Safari fallback: detect canonical network-failure TypeError messages
-  if (err.name === "TypeError") {
-    const msg = String(err.message || "").toLowerCase();
-    if (/load failed|failed to fetch|networkerror|network error/.test(msg)) {
-      if (typeof navigator !== "undefined" && navigator.onLine === false) return true;
-      // If you want to be conservative, return false here and treat generically. If you
-      // want parity with Node for user messaging, you can return true.
-      return true;
-    }
-  }
-
-  // Abort should not be "unreachable"
-  if (err.name === "AbortError" || err.code === "ABORT_ERR") return false;
-
-  return false;
+  if (isProxyTunnelFailure(err.cause)) return true;
+  return isBrowserFetchFailure(err);
 };
+
+const isProxyTunnelFailure = (err: unknown): boolean =>
+  err instanceof Error &&
+  (PROXY_TUNNEL_FAILURE.test(err.message) || isProxyTunnelFailure(err.cause));
+
+// Browsers hide the cause of a failed fetch, so a certificate failure looks like this.
+const BROWSER_FETCH_FAILURE = /load failed|failed to fetch|networkerror|network error/i;
+
+const isBrowserFetchFailure = (err: Error): boolean =>
+  err.name === "TypeError" && BROWSER_FETCH_FAILURE.test(err.message);
+
+// A server that closes an HTTP/2 connection with GOAWAY does not process the streams
+// after its last stream ID. Undici sends such a request again only if it can replay
+// the body. It cannot replay a fetch body, so it fails the request with this error.
+const GOAWAY_REFUSAL = /^HTTP\/2: "GOAWAY" frame received with code 0$/;
+
+const isGoAwayRefusal = (err: unknown): boolean =>
+  err instanceof Error &&
+  err.cause instanceof Error &&
+  "code" in err.cause &&
+  err.cause.code === "UND_ERR_INFO" &&
+  GOAWAY_REFUSAL.test(err.cause.message);
+
+const BROWSER_CERTIFICATE_HINT =
+  "The server may be down, or the browser may not trust its certificate";
 
 const HTTP_STATUS_BAD_REQUEST = 400;
 
@@ -106,7 +120,7 @@ const DEFAULT_TIMEOUT = TimeSpan.seconds(60);
 const MAX_TIMEOUT = TimeSpan.milliseconds(2 ** 31 - 1);
 
 /** Returns the timeout as a limit, or null when it sets no limit. */
-const limitOf = (timeout: CrudeTimeSpan): TimeSpan | null => {
+export const limitOf = (timeout: CrudeTimeSpan): TimeSpan | null => {
   if (typeof timeout === "number" && !Number.isFinite(timeout)) return null;
   const span = new TimeSpan(timeout);
   return span.greaterThan(TimeSpan.ZERO) && span.lessThanOrEqual(MAX_TIMEOUT)
@@ -131,9 +145,8 @@ const appendQueryParams = (
   { params, paramsSchema }: FileOptions,
 ): string => {
   if (params == null) return target;
-  const search = new URLSearchParams();
-  search.set(PARAMS_QUERY_KEY, binary.JSON_CODEC.encodeString(params, paramsSchema));
-  return `${target}?${search.toString()}`;
+  const json = binary.JSON_CODEC.encodeString(params, paramsSchema);
+  return `${target}${url.buildQueryString({ [PARAMS_QUERY_KEY]: json })}`;
 };
 
 /* * Reports whether this engine implements streaming request bodies. */
@@ -156,8 +169,12 @@ const detectRequestStreams = (): boolean => {
 
 // Browsers implement streaming request bodies but send them only over HTTP/2 or HTTP/3,
 // and the negotiated protocol is unknowable before the request goes out. Everywhere
-// else a stream rides HTTP/1.1 chunked, which is what the Core speaks.
-const STREAMS_REQUEST_BODIES = runtime.RUNTIME === "node" && detectRequestStreams();
+// else a stream rides HTTP/1.1 chunked, which is what the Core speaks. An Electron
+// renderer sets process.versions.node but sends with the browser's fetch.
+const STREAMS_REQUEST_BODIES =
+  runtime.RUNTIME === "node" &&
+  typeof document === "undefined" &&
+  detectRequestStreams();
 
 const toSendableBody = async (body: UploadBody): Promise<UploadBody> => {
   if (STREAMS_REQUEST_BODIES || !(body instanceof ReadableStream)) return body;
@@ -178,7 +195,7 @@ export interface HTTPClientConfig {
    * sets no limit. File transfers have no limit, since their bodies can take longer.
    */
   timeout?: CrudeTimeSpan;
-  /** Sends the requests. Defaults to the global fetch. */
+  /** Sends the requests. Defaults to {@link defaultConnector}. */
   connector?: Connector;
 }
 
@@ -197,7 +214,7 @@ export class HTTPClient
     codec,
     secure = false,
     timeout = DEFAULT_TIMEOUT,
-    connector = DEFAULT_CONNECTOR,
+    connector = defaultConnector(),
   }: HTTPClientConfig) {
     super();
     this.endpoint = endpoint.replace({ protocol: secure ? "https" : "http" });
@@ -224,6 +241,9 @@ export class HTTPClient
    * Sends a request to the target and waits for its response.
    * @throws {Timeout} if no response arrives within the timeout.
    * @throws {Unreachable} if the target cannot be reached.
+   * @throws {UntrustedCertificate} if the runtime does not trust the certificate of
+   * the target.
+   * @throws {NoTLS} in Node, if the request uses TLS and the target does not.
    */
   async send<RQ extends z.ZodType, RS extends z.ZodType = RQ>(
     target: string,
@@ -364,16 +384,25 @@ export class HTTPClient
   ): Promise<FetchResponse> {
     const cast = (e: unknown, delivered: boolean): Error => {
       const err = errors.fromUnknown(e);
-      return shouldCastToUnreachable(err)
-        ? new Unreachable({ url, cause: err, delivered })
-        : err;
+      const tls = asTLSFailure(err, url);
+      if (tls != null) return tls;
+      if (!shouldCastToUnreachable(err)) return err;
+      // A body read failure comes after the TLS handshake.
+      const hint =
+        url.protocol === "https" && !delivered && isBrowserFetchFailure(err)
+          ? BROWSER_CERTIFICATE_HINT
+          : undefined;
+      return new Unreachable({ url, cause: err, delivered, hint });
     };
-    let res: FetchResponse;
-    try {
-      res = await this.connector.fetch(target, request);
-    } catch (e) {
-      throw cast(e, false);
-    }
+    const send = async (replayable: boolean): Promise<FetchResponse> => {
+      try {
+        return await this.connector.fetch(target, request);
+      } catch (e) {
+        if (replayable && isGoAwayRefusal(e)) return await send(false);
+        throw cast(e, false);
+      }
+    };
+    const res = await send(!(request.body instanceof ReadableStream));
     // The connection can fail after the headers arrive, while the body is read.
     return {
       ok: res.ok,

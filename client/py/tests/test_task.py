@@ -8,14 +8,16 @@
 #  included in the file licenses/APL.txt.
 
 import threading
-from collections.abc import Callable
-from typing import Any, assert_type
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from typing import Any, assert_type, override
 from uuid import UUID, uuid4
 
 import pytest
 from pydantic import BaseModel, Field
 
 import synnax as sy
+from freighter import UnaryClient
 from synnax import task
 from x import filter
 from x.strings import random_name
@@ -29,8 +31,16 @@ def _device(rack: sy.rack.Key) -> sy.Device:
     )
 
 
+def _ni_device(client: sy.Synnax, rack: sy.rack.Key) -> sy.ni.device.Device:
+    return client.ni.devices.create(
+        sy.ni.device.Device(
+            rack=rack, name="NI 9205", resource_name=str(uuid4()), model="9205"
+        )
+    )
+
+
 def _ai_channel(
-    client: sy.Synnax, port: int, *, device: str = ""
+    client: sy.Synnax, port: int, *, device: sy.ni.device.Key
 ) -> sy.ni.AIVoltageChannel:
     idx = client.channels.create(
         name=random_name(), data_type=sy.DataType.TIMESTAMP, is_index=True
@@ -39,6 +49,27 @@ def _ai_channel(
         name=random_name(), data_type=sy.DataType.FLOAT32, index=idx.key
     )
     return sy.ni.AIVoltageChannel(port=port, channel=ch.key, device=device)
+
+
+class _Driver:
+    """Runs a fake Driver on a thread. join raises the error that ended the thread, so
+    an assertion in the Driver fails the test."""
+
+    def __init__(self, target: Callable[..., None], *args: object) -> None:
+        self._error: BaseException | None = None
+        self._thread = threading.Thread(target=self._run, args=(target, *args))
+        self._thread.start()
+
+    def _run(self, target: Callable[..., None], *args: object) -> None:
+        try:
+            target(*args)
+        except BaseException as e:
+            self._error = e
+
+    def join(self) -> None:
+        self._thread.join()
+        if self._error is not None:
+            raise self._error
 
 
 def _reply_to_next_command(
@@ -65,6 +96,87 @@ def _reply_to_next_command(
         )
 
 
+@pytest.fixture(scope="module")
+def silent_rack(client: sy.Synnax) -> sy.Rack:
+    """A rack that no Driver serves, whose outage the Core has already reported. The
+    outage comes 5 to 10 seconds after the create, and it ends any command wait it
+    lands in."""
+    r = client.racks.create(name=random_name())
+    owner = sy.rack.resource_id(r.key)
+    [created] = client.statuses.retrieve(owners=[owner])
+
+    def outage_reported() -> None:
+        [current] = client.statuses.retrieve(owners=[owner])
+        assert current.time != created.time
+
+    assert_eventually(outage_reported, timeout=15)
+    return r
+
+
+class _ManualTimer:
+    """A timer that passes only when a test sets passed."""
+
+    def __init__(self, span: sy.TimeSpan) -> None:
+        self.span = span
+        self.passed = False
+
+    def remaining(self) -> sy.TimeSpan:
+        return sy.TimeSpan.ZERO if self.passed else self.span
+
+
+class _ManualTimers:
+    """Starts manual timers and lets a test wait for each one to start."""
+
+    def __init__(self) -> None:
+        self._timers: list[_ManualTimer] = []
+        self._started = threading.Condition()
+
+    def __call__(self, span: sy.TimeSpan) -> _ManualTimer:
+        with self._started:
+            self._timers.append(_ManualTimer(span))
+            self._started.notify_all()
+            return self._timers[-1]
+
+    def started(self, index: int) -> _ManualTimer:
+        """Returns the timer started at the index, once it starts."""
+        with self._started:
+            assert self._started.wait_for(lambda: len(self._timers) > index, 10)
+            return self._timers[index]
+
+    @contextmanager
+    def released(self, client: sy.Synnax) -> Generator[None]:
+        """Passes every timer when the block raises, so a failed Driver does not leave
+        the command waiting."""
+        try:
+            yield
+        except BaseException:
+            with self._started:
+                for timer in self._timers:
+                    timer.passed = True
+            _wake(client)
+            raise
+
+
+def _wake(client: sy.Synnax) -> None:
+    """Writes a status that no command waits for, so a waiting command reads its
+    timer again."""
+    client.statuses.set(sy.Status(variant=sy.status.VARIANT_INFO, message="Wake"))
+
+
+def _set_reply(
+    client: sy.Synnax, cmd: sy.task.Command, variant: sy.status.Variant
+) -> None:
+    """Writes the status a Driver sends in reply to the command."""
+    client.statuses.set(
+        sy.task.Status(
+            variant=variant,
+            message="Starting task",
+            details=sy.task.StatusDetails(running=False, cmd=cmd.key),
+            owner=sy.task.resource_id(cmd.task),
+        )
+    )
+
+
 @pytest.mark.task
 class TestTaskClient:
     def test_create_single(self, client: sy.Synnax) -> None:
@@ -79,6 +191,14 @@ class TestTaskClient:
         assert len(tasks) == 2
         assert tasks[0].name == "test1"
         assert tasks[1].name == "test2"
+
+    def test_create_internal(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should keep the internal flag of a passed task."""
+        task = client.tasks.create(
+            sy.Task(name="test", type="pagerduty_alert", rack=rack.key, internal=True)
+        )
+        assert task.internal
+        assert client.tasks.retrieve(key=task.key).internal
 
     def test_rename(
         self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
@@ -119,6 +239,33 @@ class TestTaskClient:
         res = client.tasks.retrieve(types=["labjack_scan"])
         assert all(t.type == "labjack_scan" for t in res)
         assert task.key in {t.key for t in res}
+
+    def test_retrieve_by_icds(self, client: sy.Synnax, rack: sy.Rack) -> None:
+        """Should keep only the tasks whose config uses one of the given ICDs."""
+
+        def create_icd() -> sy.icd.ICD:
+            message = sy.icd.Message(name="Setpoint", payload=sy.icd.JSONPayload())
+            return client.icds.create(name=random_name(), messages=[message])
+
+        def create_using(ic: sy.icd.ICD) -> sy.Task:
+            target = {
+                "key": "plant",
+                "topic": "plant",
+                "icd": str(ic.key),
+                "message": {"message": str(ic.messages[0].key)},
+            }
+            return client.tasks.create(
+                name="Setpoints",
+                type="kafka_write",
+                rack=rack.key,
+                config={"targets": [target]},
+            )
+
+        used = create_icd()
+        first, second = create_using(used), create_using(used)
+        create_using(create_icd())
+        res = client.tasks.retrieve(icds=[used.key])
+        assert {t.key for t in res} == {first.key, second.key}
 
     def test_retrieve_without_status(self, client: sy.Synnax) -> None:
         """Should leave the status unset when it is not asked for."""
@@ -291,8 +438,7 @@ class TestTaskClient:
                 )
 
         ev = threading.Event()
-        t = threading.Thread(target=driver, args=(ev,))
-        t.start()
+        t = _Driver(driver, ev)
         tsk = client.tasks.create(name="test", type="pagerduty_alert")
         ev.wait()
         tsk.execute_command_sync("test", args={"key": "value"})
@@ -350,8 +496,7 @@ class TestTaskClient:
                 )
 
         ev = threading.Event()
-        t = threading.Thread(target=driver, args=(ev,))
-        t.start()
+        t = _Driver(driver, ev)
         ev.wait()
         timer = sy.Timer()
         with pytest.raises(RuntimeError) as err:
@@ -398,8 +543,7 @@ class TestTaskClient:
                 )
 
         ev = threading.Event()
-        t = threading.Thread(target=driver, args=(ev,))
-        t.start()
+        t = _Driver(driver, ev)
         ev.wait()
         status = tsk.execute_command_sync("test", timeout=60)
         assert status.message == "Command executed."
@@ -434,8 +578,7 @@ class TestTaskClient:
                     sy.sleep(2)
 
         ev = threading.Event()
-        t = threading.Thread(target=driver, args=(ev,))
-        t.start()
+        t = _Driver(driver, ev)
         ev.wait()
         status = tsk.execute_command_sync("start", timeout=1)
         assert status.variant == sy.status.VARIANT_SUCCESS
@@ -450,11 +593,14 @@ class TestTaskClient:
             client.tasks.create(name="test", type="pagerduty_alert", rack=rack.key)
         )
         ready = threading.Event()
-        t = threading.Thread(
-            target=_reply_to_next_command,
-            args=(client, ready, sy.status.VARIANT_ERROR, "Failed", "slave 1 refused"),
+        t = _Driver(
+            _reply_to_next_command,
+            client,
+            ready,
+            sy.status.VARIANT_ERROR,
+            "Failed",
+            "slave 1 refused",
         )
-        t.start()
         ready.wait()
         with pytest.raises(RuntimeError) as err:
             tsk.start(timeout=5)
@@ -470,11 +616,14 @@ class TestTaskClient:
             client.tasks.create(name="test", type="pagerduty_alert")
         )
         ready = threading.Event()
-        t = threading.Thread(
-            target=_reply_to_next_command,
-            args=(client, ready, sy.status.VARIANT_ERROR, "Failed to read data", ""),
+        t = _Driver(
+            _reply_to_next_command,
+            client,
+            ready,
+            sy.status.VARIANT_ERROR,
+            "Failed to read data",
+            "",
         )
-        t.start()
         ready.wait()
         tsk.stop(timeout=5)
         t.join()
@@ -488,24 +637,22 @@ class TestTaskClient:
             client.tasks.create(name="test", type="pagerduty_alert", rack=rack.key)
         )
         ready = threading.Event()
-        t = threading.Thread(
-            target=_reply_to_next_command,
-            args=(client, ready, sy.status.VARIANT_SUCCESS, "Done", ""),
+        t = _Driver(
+            _reply_to_next_command, client, ready, sy.status.VARIANT_SUCCESS, "Done", ""
         )
-        t.start()
         ready.wait()
         getattr(tsk, command)(timeout=5)
         t.join()
 
     def test_execute_command_sync_ends_when_no_final_status_follows_a_loading_reply(
-        self, client: sy.Synnax, rack: sy.Rack, monkeypatch: pytest.MonkeyPatch
+        self, client: sy.Synnax, silent_rack: sy.Rack
     ) -> None:
         """A Driver that restarts after a loading reply never sends the final status,
-        so the wait ends at its limit."""
-        monkeypatch.setattr(
-            "synnax.task.client._FINAL_STATUS_TIMEOUT", sy.TimeSpan.SECOND
+        so the wait ends two minutes after the reply."""
+        tsk = client.tasks.create(
+            name="test", type="pagerduty_alert", rack=silent_rack.key
         )
-        tsk = client.tasks.create(name="test", type="pagerduty_alert", rack=rack.key)
+        timers = _ManualTimers()
 
         def driver(ev: threading.Event) -> None:
             with client.open_streamer("sy_task_cmd") as s:
@@ -513,35 +660,29 @@ class TestTaskClient:
                 f = s.read(timeout=5)
                 assert f is not None
                 cmd = sy.task.Command.model_validate(f["sy_task_cmd"][0])
-                client.statuses.set(
-                    sy.task.Status(
-                        variant=sy.status.VARIANT_LOADING,
-                        message="Starting task",
-                        details=sy.task.StatusDetails(running=False, cmd=cmd.key),
-                        owner=sy.task.resource_id(cmd.task),
-                    )
-                )
+                _set_reply(client, cmd, sy.status.VARIANT_LOADING)
+                with timers.released(client):
+                    final = timers.started(1)
+                    assert final.span == 2 * sy.TimeSpan.MINUTE
+                    final.passed = True
+                    _wake(client)
 
         ev = threading.Event()
-        t = threading.Thread(target=driver, args=(ev,))
-        t.start()
+        t = _Driver(driver, ev)
         ev.wait()
-        timer = sy.Timer()
         with pytest.raises(TimeoutError) as err:
-            tsk.execute_command_sync("start", timeout=0.5)
+            tsk.execute_command_sync("start", timeout=5, timer=timers)
         assert str(err.value) == "timed out waiting for driver to finish start command"
-        assert timer.elapsed() < 5 * sy.TimeSpan.SECOND
         t.join()
 
-    def test_execute_command_sync_waits_while_loading_statuses_arrive(
-        self, client: sy.Synnax, rack: sy.Rack, monkeypatch: pytest.MonkeyPatch
+    def test_execute_command_sync_restarts_the_wait_on_each_loading_reply(
+        self, client: sy.Synnax, silent_rack: sy.Rack
     ) -> None:
-        """Each loading status restarts the wait, so a command whose loading statuses
-        span more than the limit still gets its final status."""
-        monkeypatch.setattr(
-            "synnax.task.client._FINAL_STATUS_TIMEOUT", sy.TimeSpan.SECOND
+        """Each loading reply restarts the wait for the final status."""
+        tsk = client.tasks.create(
+            name="test", type="pagerduty_alert", rack=silent_rack.key
         )
-        tsk = client.tasks.create(name="test", type="pagerduty_alert", rack=rack.key)
+        timers = _ManualTimers()
 
         def driver(ev: threading.Event) -> None:
             with client.open_streamer("sy_task_cmd") as s:
@@ -549,23 +690,19 @@ class TestTaskClient:
                 f = s.read(timeout=5)
                 assert f is not None
                 cmd = sy.task.Command.model_validate(f["sy_task_cmd"][0])
-                replies = [sy.status.VARIANT_LOADING] * 4 + [sy.status.VARIANT_SUCCESS]
-                for variant in replies:
-                    client.statuses.set(
-                        sy.task.Status(
-                            variant=variant,
-                            message="Starting task",
-                            details=sy.task.StatusDetails(running=False, cmd=cmd.key),
-                            owner=sy.task.resource_id(cmd.task),
-                        )
-                    )
-                    sy.sleep(0.6)
+                _set_reply(client, cmd, sy.status.VARIANT_LOADING)
+                with timers.released(client):
+                    first = timers.started(1)
+                    _set_reply(client, cmd, sy.status.VARIANT_LOADING)
+                    timers.started(2)
+                    first.passed = True
+                    _wake(client)
+                    _set_reply(client, cmd, sy.status.VARIANT_SUCCESS)
 
         ev = threading.Event()
-        t = threading.Thread(target=driver, args=(ev,))
-        t.start()
+        t = _Driver(driver, ev)
         ev.wait()
-        status = tsk.execute_command_sync("start", timeout=0.5)
+        status = tsk.execute_command_sync("start", timeout=5, timer=timers)
         assert status.variant == sy.status.VARIANT_SUCCESS
         t.join()
 
@@ -696,11 +833,13 @@ class TestTaskClient:
     ) -> None:
         """Should configure a task whose channels name its devices onto their rack."""
         rack = client.racks.create(name=str(uuid4()))
-        dev = client.devices.create(_device(rack.key))
+        dev = _ni_device(client, rack.key)
         tsk = sy.ni.AnalogReadTask(
             name="test",
-            device=dev.key,
-            channels=[_ai_channel(client, 0), _ai_channel(client, 1)],
+            channels=[
+                _ai_channel(client, 0, device=dev.key),
+                _ai_channel(client, 1, device=dev.key),
+            ],
         )
         client.tasks.configure(tsk)
         assert client.tasks.retrieve(key=tsk.key).rack == rack.key
@@ -710,11 +849,11 @@ class TestTaskClient:
     ) -> None:
         """Should move a configured task to the rack of the devices that its channels
         name after a change."""
-        a = client.devices.create(_device(client.racks.create(name="a").key))
+        a = _ni_device(client, client.racks.create(name="a").key)
         rack = client.racks.create(name=str(uuid4()))
-        b = client.devices.create(_device(rack.key))
+        b = _ni_device(client, rack.key)
         tsk = sy.ni.AnalogReadTask(
-            name="test", device=a.key, channels=[_ai_channel(client, 0)]
+            name="test", channels=[_ai_channel(client, 0, device=a.key)]
         )
         client.tasks.configure(tsk)
         tsk.config.channels[0].device = b.key
@@ -727,7 +866,7 @@ class TestTaskClient:
         """Should move a task configured with no channels to the rack of the device
         that its first channel names."""
         rack = client.racks.create(name=str(uuid4()))
-        dev = client.devices.create(_device(rack.key))
+        dev = _ni_device(client, rack.key)
         tsk = sy.ni.AnalogReadTask(
             client.tasks.create(
                 name="test",
@@ -745,8 +884,8 @@ class TestTaskClient:
     ) -> None:
         """Should raise when the channels of a task name devices on different
         racks."""
-        a = client.devices.create(_device(client.racks.create(name="a").key))
-        b = client.devices.create(_device(client.racks.create(name="b").key))
+        a = _ni_device(client, client.racks.create(name="a").key)
+        b = _ni_device(client, client.racks.create(name="b").key)
         tsk = sy.ni.AnalogReadTask(
             name="test",
             channels=[
@@ -843,12 +982,31 @@ class TestTaskClient:
         client.tasks.configure(tsk)
         assert client.tasks.retrieve(key=tsk.key).rack == rack.key
 
+    def test_configure_writes_bindings_before_save(
+        self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
+    ) -> None:
+        """Should run the binding hook of the task before it saves the config, on create
+        and on update."""
+        routing_keys = [str(create_routing_key()), str(create_routing_key())]
+
+        class _Bound(sy.Task):
+            @override
+            def write_bindings(self, client: UnaryClient) -> None:
+                self.config = {"routing_key": routing_keys.pop(0)}
+
+        tsk = _Bound(name="test", type="pagerduty_alert")
+        client.tasks.configure(tsk)
+        res = client.tasks.retrieve(key=tsk.key)
+        assert res.config["routing_key"] == tsk.config["routing_key"]
+        client.tasks.configure(tsk)
+        assert not routing_keys
+        res = client.tasks.retrieve(key=tsk.key)
+        assert res.config["routing_key"] == tsk.config["routing_key"]
+
     def test_configure_rejects_missing_device(self, client: sy.Synnax) -> None:
         """Should raise when the config names a device that does not exist."""
         tsk = sy.Task(name="test", type="modbus_read", config={"device": "missing"})
-        with pytest.raises(
-            sy.NotFoundError, match='Found no device where key = "missing"'
-        ):
+        with pytest.raises(sy.PathError, match="device missing does not exist"):
             client.tasks.configure(tsk)
 
     def test_list_tasks(self, client: sy.Synnax) -> None:
@@ -864,31 +1022,6 @@ class TestTaskClient:
         task_keys = [t.key for t in tasks]
         assert task1.key in task_keys
         assert task2.key in task_keys
-
-    def test_copy_task(
-        self, client: sy.Synnax, create_routing_key: Callable[[], UUID]
-    ) -> None:
-        """Should copy a task with a new name."""
-        # Create an original task
-        original_name = str(uuid4())
-        original = client.tasks.create(
-            name=original_name,
-            type="pagerduty_alert",
-            config={"routing_key": str(create_routing_key())},
-        )
-
-        # Copy the task
-        copy_name = str(uuid4())
-        copied = client.tasks.copy(
-            key=original.key,
-            name=copy_name,
-        )
-
-        # Verify the copy
-        assert copied.key != original.key
-        assert copied.name == copy_name
-        assert copied.type == original.type
-        assert copied.config["routing_key"] == original.config["routing_key"]
 
 
 @pytest.mark.task

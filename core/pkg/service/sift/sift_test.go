@@ -118,7 +118,7 @@ var _ = Describe("APIKeyReference", func() {
 				Rack:     r,
 			}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return secretSvc.NewWriter(tx).Set(ctx, &s, nil)
+				return secretSvc.NewWriter(tx).Create(ctx, &s, nil)
 			})).To(Succeed())
 			return s.Base().Key
 		}

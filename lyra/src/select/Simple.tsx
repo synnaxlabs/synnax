@@ -30,7 +30,8 @@ type FrameOmitted =
   | "virtual"
   | "itemHeight"
   | "overscan"
-  | "onFetchMore";
+  | "onFetchMore"
+  | "selectedFirst";
 
 interface BaseSimpleProps
   extends
@@ -69,12 +70,10 @@ export interface SingleSimpleProps<K extends record.Key>
 export interface MultipleSimpleProps<K extends record.Key>
   extends
     BaseSimpleProps,
-    Omit<
-      MultipleFrameProps<K, undefined>,
-      FrameOmitted | "replaceOnSingle" | "selectedFirst"
-    > {
+    Omit<MultipleFrameProps<K, undefined>, FrameOmitted | "replaceOnSingle"> {
   multiple: true;
   triggerProps?: MultipleTriggerProps<K, undefined>;
+  onReselect?: never;
 }
 
 /** Props for {@link Simple}. Set `multiple` to select any number of options. */
@@ -113,8 +112,9 @@ export const Simple = <K extends record.Key>({
   allowNone,
   autoSelectOnNone,
   initialHover,
-  enableTriggers,
+  keysActive,
   closeDialogOnSelect,
+  onReselect,
   children,
   emptyContent,
   footer,
@@ -144,7 +144,7 @@ export const Simple = <K extends record.Key>({
     allowNone,
     autoSelectOnNone,
     initialHover,
-    enableTriggers,
+    keysActive,
     closeDialogOnSelect: closeDialogOnSelect ?? multiple !== true,
   };
   const dialog = (
@@ -164,7 +164,12 @@ export const Simple = <K extends record.Key>({
           {dialog}
         </Frame>
       ) : (
-        <Frame<K, undefined> value={value} onChange={onChange} {...selection}>
+        <Frame<K, undefined>
+          value={value}
+          onChange={onChange}
+          onReselect={onReselect}
+          {...selection}
+        >
           <SingleTrigger {...triggerBase} clearable={allowNone} {...triggerProps} />
           {dialog}
         </Frame>

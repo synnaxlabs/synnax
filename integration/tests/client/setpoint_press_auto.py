@@ -73,7 +73,7 @@ class SetpointPressAuto(TestCase):
                     break
 
         # ------------- Test 2: Basic Control --------------
-        # setpoint_press_user will control setpoint via the console schematic.
+        # setpoint_press_user will control setpoint via the Console schematic.
         # Only open the writer after Test 1 completes to avoid timestamp conflicts.
         with client.control.acquire(
             name="Pressurization Automation",
@@ -87,7 +87,6 @@ class SetpointPressAuto(TestCase):
 
             ctrl.wait_until(lambda c: c.get("test_flag_cmd", 0) == 1, timeout=3)
 
-            # Initialize valves to closed
             ctrl.set({"press_vlv_cmd": 0, "vent_vlv_cmd": 0})
             if not ctrl.wait_until_defined(
                 ["press_pt", "press_setpoint_cmd"], timeout=10
@@ -128,7 +127,6 @@ class SetpointPressAuto(TestCase):
                     mode = "hold"
                     ctrl["vent_vlv_cmd"] = 0
 
-                # Check for test end
                 if end_test_cmd == 1:
                     self.log("End signal received")
                     ctrl["press_vlv_cmd"] = 0

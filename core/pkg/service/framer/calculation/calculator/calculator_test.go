@@ -20,13 +20,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/channel/calculation/compiler"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/framer/calculation/calculator"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
@@ -37,6 +40,7 @@ var _ = Describe("Calculator", Ordered, func() {
 	var (
 		db         *gorp.DB
 		channelSvc *channel.Service
+		creator    calctestutil.Creator
 	)
 
 	BeforeAll(func(ctx SpecContext) {
@@ -49,24 +53,34 @@ var _ = Describe("Calculator", Ordered, func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: node.DB,
 		}))
+		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        node.DB,
+			NameRules: NameRules(),
+		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
+			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
+			Group:   groupSvc,
 		}))
+		creator = calctestutil.Creator{DB: db, Channel: channelSvc}
 	})
 
 	open := func(
 		ctx context.Context,
 		indexes, bases *[]channel.Channel,
-		calc *channel.Channel,
+		calc calctestutil.Calculation,
 		cfgs ...calculator.Config,
-	) *calculator.Calculator {
+	) (*calculator.Calculator, channel.Channel) {
 		GinkgoHelper()
 		if indexes != nil {
+			// Specs share one index between calculators, and a name holds one channel.
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).CreateMany(ctx, indexes)
+				return channelSvc.NewWriter(tx).
+					CreateMany(ctx, indexes, channel.RetrieveIfNameExists())
 			})).To(Succeed())
 		}
 		if bases != nil {
@@ -74,9 +88,9 @@ var _ = Describe("Calculator", Ordered, func() {
 				if channel.Virtual {
 					continue
 				}
-				toGet := i
-				if len(*indexes) == 1 {
-					toGet = 0
+				toGet := 0
+				if len(*indexes) > 1 {
+					toGet = i
 				}
 				channel.LocalIndex = (*indexes)[toGet].LocalKey
 				(*bases)[i] = channel
@@ -85,17 +99,15 @@ var _ = Describe("Calculator", Ordered, func() {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, bases)
 			})).To(Succeed())
 		}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			return channelSvc.NewWriter(tx).Create(ctx, calc)
-		})).To(Succeed())
+		out := MustSucceed(creator.Create(ctx, calc))
 		mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
 			ChannelService: channelSvc,
-			Channel:        *calc,
+			Channel:        out,
 		}))
 		return MustOpen(calculator.Open(
 			ctx,
 			append([]calculator.Config{{Module: mod}}, cfgs...)...,
-		))
+		)), out
 	}
 
 	Describe("Loop budget", func() {
@@ -105,16 +117,14 @@ var _ = Describe("Calculator", Ordered, func() {
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}}
-			calc := channel.Channel{
+			c, _ := open(ctx, nil, &base, calctestutil.Calculation{
 				Name:     UniqueChannelName(),
 				DataType: telem.Int64T,
-				Virtual:  true,
 				Expression: fmt.Sprintf(
 					"for {}\nreturn %s * 2",
 					base[0].Name,
 				),
-			}
-			c := open(ctx, nil, &base, &calc)
+			})
 			fr := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](1))
 			Expect(c.Next(ctx, fr, frame.Frame{})).Error().
 				To(MatchError(fmt.Sprintf(
@@ -130,20 +140,18 @@ var _ = Describe("Calculator", Ordered, func() {
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}}
-			calc := channel.Channel{
+			c, calc := open(ctx, nil, &base, calctestutil.Calculation{
 				Name:     UniqueChannelName(),
 				DataType: telem.Int64T,
-				Virtual:  true,
 				Expression: fmt.Sprintf(
 					"n := 0\nfor n < 1000 {\nn = n + 1\n}\nreturn %s + n",
 					base[0].Name,
 				),
-			}
-			c := open(ctx, nil, &base, &calc)
+			})
 			fr := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](1))
 			of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
 			Expect(changed).To(BeTrue())
-			Expect(of.Get(calc.Key()).Series[0]).To(telem.MatchSeriesDataV[int64](1001))
+			Expect(of.Get(calc.Key()).Series[0]).To(MatchSeriesDataV[int64](1001))
 		})
 	})
 
@@ -154,20 +162,18 @@ var _ = Describe("Calculator", Ordered, func() {
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}}
-			calc := channel.Channel{
+			c, calc := open(ctx, nil, &base, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
-				Virtual:    true,
 				Expression: fmt.Sprintf("return %s * 2", base[0].Name),
-			}
-			c := open(ctx, nil, &base, &calc)
+			})
 			d := telem.NewSeriesV[int64](10, 20, 30)
 			d.Alignment = telem.NewAlignment(100, 50)
 			fr := frame.NewUnary(base[0].Key(), d)
 			of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			od := of.Get(calc.Key()).Series[0]
-			Expect(od).To(telem.MatchSeriesDataV[int64](20, 40, 60))
+			Expect(od).To(MatchSeriesDataV[int64](20, 40, 60))
 			Expect(od.Alignment).To(Equal(telem.NewAlignment(100, 50)))
 		})
 
@@ -184,13 +190,11 @@ var _ = Describe("Calculator", Ordered, func() {
 					Virtual:  true,
 				},
 			}
-			calc := channel.Channel{
+			c, calc := open(ctx, nil, &bases, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
-				Virtual:    true,
 				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
-			}
-			c := open(ctx, nil, &bases, &calc)
+			})
 			d1 := telem.NewSeriesV[int64](1, 2)
 			d1.Alignment = telem.NewAlignment(10, 5)
 			d2 := telem.NewSeriesV[int64](3, 4)
@@ -202,7 +206,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			od := of.Get(calc.Key()).Series[0]
-			Expect(od).To(telem.MatchSeriesDataV[int64](4, 6))
+			Expect(od).To(MatchSeriesDataV[int64](4, 6))
 			Expect(od.Alignment).To(Equal(telem.NewAlignment(30, 8)))
 		})
 
@@ -212,20 +216,18 @@ var _ = Describe("Calculator", Ordered, func() {
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}}
-			calc := channel.Channel{
+			c, calc := open(ctx, nil, &base, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
-				Virtual:    true,
 				Expression: fmt.Sprintf("return %s + 5", base[0].Name),
-			}
-			c := open(ctx, nil, &base, &calc)
+			})
 			d1 := telem.NewSeriesV[int64](1)
 			d1.Alignment = telem.NewAlignment(15, 2)
 			fr1 := frame.NewUnary(base[0].Key(), d1)
 			of, changed := MustSucceed2(c.Next(ctx, fr1, frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			od := of.Get(calc.Key()).Series[0]
-			Expect(od).To(telem.MatchSeriesDataV[int64](6))
+			Expect(od).To(MatchSeriesDataV[int64](6))
 			Expect(od.Alignment).To(Equal(telem.NewAlignment(15, 2)))
 			d2 := telem.NewSeriesV[int64](2)
 			d2.Alignment = telem.NewAlignment(25, 7)
@@ -233,7 +235,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			of, changed = MustSucceed2(c.Next(ctx, fr2, frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			od = of.Get(calc.Key()).Series[0]
-			Expect(od).To(telem.MatchSeriesDataV[int64](7))
+			Expect(od).To(MatchSeriesDataV[int64](7))
 			Expect(od.Alignment).To(Equal(telem.NewAlignment(25, 7)))
 		})
 
@@ -255,18 +257,16 @@ var _ = Describe("Calculator", Ordered, func() {
 					Virtual:  true,
 				},
 			}
-			calc := channel.Channel{
+			c, calc := open(ctx, nil, &bases, calctestutil.Calculation{
 				Name:     UniqueChannelName(),
 				DataType: telem.Int64T,
-				Virtual:  true,
 				Expression: fmt.Sprintf(
 					"return %s + %s + %s",
 					bases[0].Name,
 					bases[1].Name,
 					bases[2].Name,
 				),
-			}
-			c := open(ctx, nil, &bases, &calc)
+			})
 			d1 := telem.NewSeriesV[int64](1)
 			d1.Alignment = telem.NewAlignment(10, 3)
 			d2 := telem.NewSeriesV[int64](2)
@@ -279,7 +279,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
 			Expect(changed).To(BeTrue())
 			od := of.Get(calc.Key()).Series[0]
-			Expect(od).To(telem.MatchSeriesDataV[int64](6))
+			Expect(od).To(MatchSeriesDataV[int64](6))
 			Expect(od.Alignment).To(Equal(telem.NewAlignment(15, 4)))
 		})
 	})
@@ -298,13 +298,11 @@ var _ = Describe("Calculator", Ordered, func() {
 					Virtual:  true,
 				},
 			}
-			calc := channel.Channel{
+			c, calc := open(ctx, nil, &bases, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
-				Virtual:    true,
 				Expression: fmt.Sprintf("return %s - %s", bases[0].Name, bases[1].Name),
-			}
-			c := open(ctx, nil, &bases, &calc)
+			})
 			fr := frame.NewMulti(
 				[]channel.Key{bases[0].Key(), bases[1].Key()},
 				[]telem.Series{
@@ -316,7 +314,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
-			).To(telem.MatchSeriesDataV[float32](10.0, 19.0, 28.0))
+			).To(MatchSeriesDataV[float32](10.0, 19.0, 28.0))
 		})
 
 		Specify("Three virtual channels", func(ctx SpecContext) {
@@ -337,18 +335,16 @@ var _ = Describe("Calculator", Ordered, func() {
 					Virtual:  true,
 				},
 			}
-			calc := channel.Channel{
+			c, calc := open(ctx, nil, &bases, calctestutil.Calculation{
 				Name:     UniqueChannelName(),
 				DataType: telem.Int32T,
-				Virtual:  true,
 				Expression: fmt.Sprintf(
 					"return %s * %s + %s",
 					bases[0].Name,
 					bases[1].Name,
 					bases[2].Name,
 				),
-			}
-			c := open(ctx, nil, &bases, &calc)
+			})
 			fr := frame.NewMulti(
 				[]channel.Key{bases[0].Key(), bases[1].Key(), bases[2].Key()},
 				[]telem.Series{
@@ -361,7 +357,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
-			).To(telem.MatchSeriesDataV[int32](9, 17))
+			).To(MatchSeriesDataV[int32](9, 17))
 		})
 
 		Specify("Single persisted channel", func(ctx SpecContext) {
@@ -374,13 +370,11 @@ var _ = Describe("Calculator", Ordered, func() {
 				Name:     UniqueChannelName(),
 				DataType: telem.Float64T,
 			}}
-			calc := channel.Channel{
+			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float64T,
-				Virtual:    true,
 				Expression: fmt.Sprintf("return %s / 2", bases[0].Name),
-			}
-			c := open(ctx, &indexes, &bases, &calc)
+			})
 			idxData := telem.NewSeriesSecondsTSV(1, 2, 3)
 			idxData.Alignment = telem.NewAlignment(10, 5)
 			valData := telem.NewSeriesV(100.0, 200.0, 300.0)
@@ -393,13 +387,16 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
-			).To(telem.MatchSeriesDataV(50.0, 100.0, 150.0))
-			Expect(of.Get(calc.Index()).Series[0]).To(telem.MatchSeriesDataV(
+			).To(MatchSeriesDataV(50.0, 100.0, 150.0))
+			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesDataV(
 				1*telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
 			))
 			Expect(
 				of.Get(calc.Index()).Series[0].Alignment,
 			).To(Equal(telem.NewAlignment(10, 5)))
+			for _, k := range []channel.Key{calc.Key(), calc.Index()} {
+				Expect(of.Get(k).Series[0].Clock).To(Equal(uint32(calc.Index())))
+			}
 		})
 
 		Specify(
@@ -414,18 +411,16 @@ var _ = Describe("Calculator", Ordered, func() {
 					{Name: UniqueChannelName(), DataType: telem.Int64T},
 					{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
 				}
-				calc := channel.Channel{
+				stepped := 10 * telem.SecondTS
+				c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
 					Name:     UniqueChannelName(),
 					DataType: telem.Int64T,
-					Virtual:  true,
 					Expression: fmt.Sprintf(
 						"return %s + %s",
 						bases[0].Name,
 						bases[1].Name,
 					),
-				}
-				stepped := 10 * telem.SecondTS
-				c := open(ctx, &indexes, &bases, &calc, calculator.Config{
+				}, calculator.Config{
 					Now: func() telem.TimeStamp { return stepped },
 				})
 				var stamps []telem.TimeStamp
@@ -469,13 +464,11 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType: telem.Int64T,
 				},
 			}
-			calc := channel.Channel{
+			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
-				Virtual:    true,
 				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
-			}
-			c := open(ctx, &indexes, &bases, &calc)
+			})
 			idxData := telem.NewSeriesSecondsTSV(10, 20, 30)
 			idxData.Alignment = telem.NewAlignment(5, 2)
 			tempData := telem.NewSeriesV[int64](15, 25, 35)
@@ -490,8 +483,8 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
-			).To(telem.MatchSeriesDataV[int64](20, 35, 50))
-			Expect(of.Get(calc.Index()).Series[0]).To(telem.MatchSeriesDataV(
+			).To(MatchSeriesDataV[int64](20, 35, 50))
+			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesDataV(
 				10*telem.SecondTS, 20*telem.SecondTS, 30*telem.SecondTS,
 			))
 			// Alignment is summed: (5,2) + (5,2) = (10,4)
@@ -510,13 +503,11 @@ var _ = Describe("Calculator", Ordered, func() {
 				{Name: UniqueChannelName(), DataType: telem.Int64T},
 				{Name: UniqueChannelName(), DataType: telem.Int64T},
 			}
-			calc := channel.Channel{
+			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
-				Virtual:    true,
 				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
-			}
-			c := open(ctx, &indexes, &bases, &calc)
+			})
 			idxData := telem.NewSeriesSecondsTSV(10, 20, 30)
 			idxData.Alignment = telem.NewAlignment(5, 0)
 			aData := telem.NewSeriesV[int64](15, 25, 35)
@@ -536,8 +527,8 @@ var _ = Describe("Calculator", Ordered, func() {
 				[]telem.Series{idxData, aData},
 			), frame.Frame{}))
 			Expect(changed).To(BeTrue())
-			Expect(of.Get(calc.Key()).Series[0]).To(telem.MatchSeriesDataV[int64](60))
-			Expect(of.Get(calc.Index()).Series[0]).To(telem.MatchSeriesDataV(
+			Expect(of.Get(calc.Key()).Series[0]).To(MatchSeriesDataV[int64](60))
+			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesDataV(
 				40 * telem.SecondTS,
 			))
 		})
@@ -554,13 +545,11 @@ var _ = Describe("Calculator", Ordered, func() {
 				{Name: UniqueChannelName(), DataType: telem.Int64T},
 				{Name: UniqueChannelName(), DataType: telem.Int64T},
 			}
-			calc := channel.Channel{
+			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
-				Virtual:    true,
 				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
-			}
-			c := open(ctx, &indexes, &bases, &calc)
+			})
 			idxData := telem.NewSeriesSecondsTSV(10)
 			idxData.Alignment = telem.NewAlignment(5, 0)
 			aData := telem.NewSeriesV[int64](15)
@@ -583,13 +572,11 @@ var _ = Describe("Calculator", Ordered, func() {
 				{Name: UniqueChannelName(), DataType: telem.Int64T},
 				{Name: UniqueChannelName(), DataType: telem.Int64T},
 			}
-			calc := channel.Channel{
+			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
-				Virtual:    true,
 				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
-			}
-			c := open(ctx, &indexes, &bases, &calc)
+			})
 			next := func(
 				domain uint32,
 				stamp telem.TimeStamp,
@@ -615,9 +602,9 @@ var _ = Describe("Calculator", Ordered, func() {
 				))
 				Expect(changed).To(BeTrue())
 				Expect(of.Get(calc.Key()).Series[0]).To(
-					telem.MatchSeriesDataV[int64](values[0] + 5),
+					MatchSeriesDataV[int64](values[0] + 5),
 				)
-				Expect(of.Get(calc.Index()).Series[0]).To(telem.MatchSeriesDataV(
+				Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesDataV(
 					stamp * telem.SecondTS,
 				))
 			}
@@ -649,13 +636,11 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType: telem.Float32T,
 				},
 			}
-			calc := channel.Channel{
+			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
-				Virtual:    true,
 				Expression: fmt.Sprintf("return %s * %s", bases[0].Name, bases[1].Name),
-			}
-			c := open(ctx, &indexes, &bases, &calc)
+			})
 			idx1Data := telem.NewSeriesSecondsTSV(1, 2)
 			idx1Data.Alignment = telem.NewAlignment(3, 1)
 			voltageData := telem.NewSeriesV[float32](2.0, 4.0)
@@ -677,7 +662,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
-			).To(telem.MatchSeriesDataV[float32](6.0, 20.0))
+			).To(MatchSeriesDataV[float32](6.0, 20.0))
 			Expect(
 				of.Get(calc.Index()).Series[0].Alignment,
 			).To(Equal(telem.NewAlignment(10, 4)))
@@ -700,13 +685,11 @@ var _ = Describe("Calculator", Ordered, func() {
 					Virtual:  true,
 				},
 			}
-			calc := channel.Channel{
+			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
-				Virtual:    true,
 				Expression: fmt.Sprintf("return %s - %s", bases[0].Name, bases[1].Name),
-			}
-			c := open(ctx, &indexes, &bases, &calc)
+			})
 			idxData := telem.NewSeriesSecondsTSV(5, 10)
 			idxData.Alignment = telem.NewAlignment(8, 4)
 			persistedData := telem.NewSeriesV[int64](100, 200)
@@ -721,7 +704,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
-			).To(telem.MatchSeriesDataV[int64](70, 150))
+			).To(MatchSeriesDataV[int64](70, 150))
 			Expect(
 				of.Get(calc.Index()).Series[0].Alignment,
 			).To(Equal(telem.NewAlignment(20, 6)))
@@ -742,13 +725,11 @@ var _ = Describe("Calculator", Ordered, func() {
 					Virtual:  true,
 				},
 			}
-			calc := channel.Channel{
+			c, calc := open(ctx, nil, &bases, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float32T,
-				Virtual:    true,
 				Expression: fmt.Sprintf("return %s / %s", bases[0].Name, bases[1].Name),
-			}
-			c := open(ctx, nil, &bases, &calc)
+			})
 			fr := frame.NewMulti(
 				[]channel.Key{bases[0].Key(), bases[1].Key()},
 				[]telem.Series{
@@ -760,8 +741,76 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
-			).To(telem.MatchSeriesDataV[float32](5.0, 5.0, 6.0))
+			).To(MatchSeriesDataV[float32](5.0, 5.0, 6.0))
 		})
+	})
+
+	Describe("Input data type changes", func() {
+		// openDoubled opens a calculation that doubles a float32 virtual input.
+		openDoubled := func(
+			ctx SpecContext,
+		) (*calculator.Calculator, channel.Channel, channel.Key) {
+			GinkgoHelper()
+			base := []channel.Channel{{
+				Name:     UniqueChannelName(),
+				DataType: telem.Float32T,
+				Virtual:  true,
+			}}
+			c, calc := open(ctx, nil, &base, calctestutil.Calculation{
+				Name:       UniqueChannelName(),
+				DataType:   telem.Float32T,
+				Expression: "return " + base[0].Name + " * 2",
+			})
+			return c, base[0], calc.Key()
+		}
+
+		// at returns s at sample a of the first domain.
+		at := func(s telem.Series, a uint32) telem.Series {
+			s.Alignment = telem.NewAlignment(0, a)
+			return s
+		}
+
+		It("Should keep calculating when an input changes its data type", func(
+			ctx SpecContext,
+		) {
+			c, in, out := openDoubled(ctx)
+			of, changed := MustSucceed2(c.Next(
+				ctx,
+				frame.NewUnary(in.Key(), telem.NewSeriesV[float32](1.5)),
+				frame.Frame{},
+			))
+			Expect(changed).To(BeTrue())
+			Expect(of.Get(out).Series[0]).To(MatchSeriesDataV[float32](3))
+			of, changed = MustSucceed2(c.Next(
+				ctx,
+				frame.NewUnary(in.Key(), at(telem.NewSeriesV[int16](4), 1)),
+				frame.Frame{},
+			))
+			Expect(changed).To(BeTrue())
+			Expect(of.Get(out).Series[0]).To(MatchSeriesDataV[float32](8))
+		})
+
+		It("Should fail a step whose number input holds text, then keep calculating",
+			func(ctx SpecContext) {
+				c, in, out := openDoubled(ctx)
+				Expect(c.Next(
+					ctx,
+					frame.NewUnary(in.Key(), telem.NewSeriesV("a")),
+					frame.Frame{},
+				)).Error().To(MatchError(fmt.Sprintf(
+					"channel %s (%d): cannot convert a string series to float32",
+					in.Name,
+					in.Key(),
+				)))
+				of, changed := MustSucceed2(c.Next(
+					ctx,
+					frame.NewUnary(in.Key(), at(telem.NewSeriesV[float32](2), 1)),
+					frame.Frame{},
+				))
+				Expect(changed).To(BeTrue())
+				Expect(of.Get(out).Series[0]).To(MatchSeriesDataV[float32](4))
+			},
+		)
 	})
 
 	Describe("Accumulation", func() {
@@ -775,13 +824,11 @@ var _ = Describe("Calculator", Ordered, func() {
 				Name:     UniqueChannelName(),
 				DataType: telem.Int64T,
 			}}
-			calc := channel.Channel{
+			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
-				Virtual:    true,
 				Expression: fmt.Sprintf("return %s * 3", bases[0].Name),
-			}
-			c := open(ctx, &indexes, &bases, &calc)
+			})
 			dataOnly := telem.NewSeriesV[int64](10, 20, 30)
 			dataOnly.Alignment = telem.NewAlignment(5, 2)
 			fr1 := frame.NewUnary(bases[0].Key(), dataOnly)
@@ -794,8 +841,8 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
-			).To(telem.MatchSeriesDataV[int64](30, 60, 90))
-			Expect(of.Get(calc.Index()).Series[0]).To(telem.MatchSeriesDataV(
+			).To(MatchSeriesDataV[int64](30, 60, 90))
+			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesDataV(
 				1*telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
 			))
 			Expect(
@@ -813,13 +860,11 @@ var _ = Describe("Calculator", Ordered, func() {
 				Name:     UniqueChannelName(),
 				DataType: telem.Int64T,
 			}}
-			calc := channel.Channel{
+			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
-				Virtual:    true,
 				Expression: fmt.Sprintf("return %s * 2", bases[0].Name),
-			}
-			c := open(ctx, &indexes, &bases, &calc)
+			})
 			idxData := telem.NewSeriesSecondsTSV(1, 2, 3)
 			idxData.Alignment = telem.NewAlignment(3, 1)
 			fr1 := frame.NewUnary(indexes[0].Key(), idxData)
@@ -832,8 +877,8 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
-			).To(telem.MatchSeriesDataV[int64](30, 50, 70))
-			Expect(of.Get(calc.Index()).Series[0]).To(telem.MatchSeriesDataV(
+			).To(MatchSeriesDataV[int64](30, 50, 70))
+			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesDataV(
 				1*telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
 			))
 			Expect(
@@ -857,13 +902,11 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType: telem.Float64T,
 				},
 			}
-			calc := channel.Channel{
+			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float64T,
-				Virtual:    true,
 				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
-			}
-			c := open(ctx, &indexes, &bases, &calc)
+			})
 			idx := telem.NewSeriesSecondsTSV(1, 2, 3)
 			idx.Alignment = telem.NewAlignment(5, 1)
 			fr1 := frame.NewUnary(indexes[0].Key(), idx)
@@ -883,8 +926,8 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
-			).To(telem.MatchSeriesDataV(11.0, 22.0, 33.0))
-			Expect(of.Get(calc.Index()).Series[0]).To(telem.MatchSeriesDataV(
+			).To(MatchSeriesDataV(11.0, 22.0, 33.0))
+			Expect(of.Get(calc.Index()).Series[0]).To(MatchSeriesDataV(
 				1*telem.SecondTS, 2*telem.SecondTS, 3*telem.SecondTS,
 			))
 			// Alignment is summed: (5,1) + (5,1) = (10,2)
@@ -916,13 +959,11 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType: telem.Float64T,
 				},
 			}
-			calc := channel.Channel{
+			c, calc := open(ctx, &indexes, &bases, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float64T,
-				Virtual:    true,
 				Expression: fmt.Sprintf("return %s + %s", bases[0].Name, bases[1].Name),
-			}
-			c := open(ctx, &indexes, &bases, &calc)
+			})
 
 			// Writer 1 sends idx1 + ch1 — not enough inputs to compute yet
 			idx1 := telem.NewSeriesSecondsTSV(1, 2, 3)
@@ -949,7 +990,7 @@ var _ = Describe("Calculator", Ordered, func() {
 			Expect(changed).To(BeTrue())
 			Expect(
 				of.Get(calc.Key()).Series[0],
-			).To(telem.MatchSeriesDataV(11.0, 22.0, 33.0))
+			).To(MatchSeriesDataV(11.0, 22.0, 33.0))
 		})
 	})
 
@@ -963,10 +1004,9 @@ var _ = Describe("Calculator", Ordered, func() {
 			Name:     UniqueChannelName(),
 			DataType: telem.Int64T,
 		}}
-		calc := channel.Channel{
+		c, calc := open(ctx, &idx, &base, calctestutil.Calculation{
 			Name:       UniqueChannelName(),
 			DataType:   telem.Int64T,
-			Virtual:    true,
 			Expression: "return " + base[0].Name,
 			Operations: []channel.Operation{
 				{
@@ -974,8 +1014,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					Duration: 6 * telem.Second,
 				},
 			},
-		}
-		c := open(ctx, &idx, &base, &calc)
+		})
 		d := telem.NewSeriesV[int64](10, 20, 30)
 		i := telem.NewSeriesSecondsTSV(1, 2, 3)
 		d.Alignment = telem.NewAlignment(1, 0)
@@ -989,8 +1028,8 @@ var _ = Describe("Calculator", Ordered, func() {
 		Expect(o.Len()).To(BeEquivalentTo(1))
 		Expect(
 			o.Get(calc.Index()).Series[0],
-		).To(telem.MatchSeriesData(telem.NewSeriesSecondsTSV(3)))
-		Expect(o.Get(calc.Key()).Series[0]).To(telem.MatchSeriesDataV[int64](20))
+		).To(MatchSeriesData(telem.NewSeriesSecondsTSV(3)))
+		Expect(o.Get(calc.Key()).Series[0]).To(MatchSeriesDataV[int64](20))
 
 		d = telem.NewSeriesV[int64](40, 50, 60)
 		i = telem.NewSeriesSecondsTSV(4, 5, 6)
@@ -1005,8 +1044,8 @@ var _ = Describe("Calculator", Ordered, func() {
 		Expect(o.Len()).To(BeEquivalentTo(1))
 		Expect(
 			o.Get(calc.Index()).Series[0],
-		).To(telem.MatchSeriesData(telem.NewSeriesSecondsTSV(6)))
-		Expect(o.Get(calc.Key()).Series[0]).To(telem.MatchSeriesDataV[int64](35))
+		).To(MatchSeriesData(telem.NewSeriesSecondsTSV(6)))
+		Expect(o.Get(calc.Key()).Series[0]).To(MatchSeriesDataV[int64](35))
 	})
 
 	Describe("Reset channel", func() {
@@ -1029,18 +1068,14 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).CreateMany(ctx, &base)
 				})).To(Succeed())
-				calc := channel.Channel{
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Int64T,
-					Virtual:    true,
 					Expression: "return " + base[0].Name,
 					Operations: []channel.Operation{
 						{Type: "max", ResetChannel: reset.Key()},
 					},
-				}
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &calc)
-				})).To(Succeed())
+				}))
 				Expect(compiler.Compile(ctx, db, compiler.Config{
 					ChannelService: channelSvc,
 					Channel:        calc,
@@ -1061,16 +1096,14 @@ var _ = Describe("Calculator", Ordered, func() {
 				Name:     UniqueChannelName(),
 				DataType: telem.Int64T,
 			}}
-			calc := channel.Channel{
+			c, calc := open(ctx, &idx, &base, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Float64T,
-				Virtual:    true,
 				Expression: "return " + base[0].Name,
 				Operations: []channel.Operation{
 					{Type: "derivative"},
 				},
-			}
-			c := open(ctx, &idx, &base, &calc)
+			})
 			d := telem.NewSeriesV[int64](10, 20, 40)
 			i := telem.NewSeriesSecondsTSV(1, 2, 4)
 			d.Alignment = telem.NewAlignment(1, 0)
@@ -1114,10 +1147,9 @@ var _ = Describe("Calculator", Ordered, func() {
 			Name:     UniqueChannelName(),
 			DataType: telem.Int64T,
 		}}
-		calc := channel.Channel{
+		c, calc := open(ctx, &idx, &base, calctestutil.Calculation{
 			Name:       UniqueChannelName(),
 			DataType:   telem.Int64T,
-			Virtual:    true,
 			Expression: "return " + base[0].Name,
 			Operations: []channel.Operation{
 				{
@@ -1129,8 +1161,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					Duration: 6 * telem.Second,
 				},
 			},
-		}
-		c := open(ctx, &idx, &base, &calc)
+		})
 
 		d := telem.NewSeriesV[int64](10, 20, 30)
 		i := telem.NewSeriesSecondsTSV(1, 2, 3)
@@ -1166,20 +1197,16 @@ var _ = Describe("Calculator", Ordered, func() {
 				b2 := []channel.Channel{
 					{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
 				}
-				c1 := channel.Channel{
+				calc1, _ := open(ctx, &idx, &b1, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Int64T,
-					Virtual:    true,
 					Expression: fmt.Sprintf("return %s + 1", b1[0].Name),
-				}
-				c2 := channel.Channel{
+				})
+				calc2, _ := open(ctx, nil, &b2, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Int64T,
-					Virtual:    true,
 					Expression: fmt.Sprintf("return %s * 2", b2[0].Name),
-				}
-				calc1 := open(ctx, &idx, &b1, &c1)
-				calc2 := open(ctx, nil, &b2, &c2)
+				})
 				g := calculator.Group{calc1, calc2}
 				keys := g.ReadFrom()
 				Expect(keys).To(HaveLen(3))
@@ -1203,20 +1230,16 @@ var _ = Describe("Calculator", Ordered, func() {
 				b2 := []channel.Channel{
 					{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
 				}
-				c1 := channel.Channel{
+				calc1, c1 := open(ctx, &idx, &b1, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Int64T,
-					Virtual:    true,
 					Expression: fmt.Sprintf("return %s + 1", b1[0].Name),
-				}
-				c2 := channel.Channel{
+				})
+				calc2, c2 := open(ctx, nil, &b2, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Int64T,
-					Virtual:    true,
 					Expression: fmt.Sprintf("return %s * 2", b2[0].Name),
-				}
-				calc1 := open(ctx, &idx, &b1, &c1)
-				calc2 := open(ctx, nil, &b2, &c2)
+				})
 				g := calculator.Group{calc1, calc2}
 				d1 := telem.NewSeriesV[int64](10, 20)
 				d2 := telem.NewSeriesV[int64](5, 10)
@@ -1232,10 +1255,10 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expect(output.Get(c2.Key()).Series).ToNot(BeEmpty())
 				Expect(
 					output.Get(c1.Key()).Series[0],
-				).To(telem.MatchSeriesDataV[int64](11, 21))
+				).To(MatchSeriesDataV[int64](11, 21))
 				Expect(
 					output.Get(c2.Key()).Series[0],
-				).To(telem.MatchSeriesDataV[int64](10, 20))
+				).To(MatchSeriesDataV[int64](10, 20))
 			},
 		)
 
@@ -1253,13 +1276,13 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType: telem.Int64T,
 					Virtual:  true,
 				}}
-				calc = channel.Channel{
+				var c *calculator.Calculator
+				c, calc = open(ctx, nil, &base, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
 					DataType:   telem.Int64T,
-					Virtual:    true,
 					Expression: "return 100 / " + base[0].Name,
-				}
-				g = calculator.Group{open(ctx, nil, &base, &calc)}
+				})
+				g = calculator.Group{c}
 				step = 0
 				saved = true
 			})
@@ -1339,13 +1362,12 @@ var _ = Describe("Calculator", Ordered, func() {
 			It(
 				"Should keep the frame of earlier calculators when one fails",
 				func(ctx SpecContext) {
-					doubled := channel.Channel{
+					c, doubled := open(ctx, nil, nil, calctestutil.Calculation{
 						Name:       UniqueChannelName(),
 						DataType:   telem.Int64T,
-						Virtual:    true,
 						Expression: fmt.Sprintf("return %s * 2", base[0].Name),
-					}
-					g = append(g, open(ctx, nil, nil, &doubled))
+					})
+					g = append(g, c)
 					output, changed := g.Next(
 						ctx,
 						frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](0)),
@@ -1354,7 +1376,7 @@ var _ = Describe("Calculator", Ordered, func() {
 					Expect(changed).To(BeTrue())
 					Expect(output.Get(base[0].Key()).Series).To(HaveLen(1))
 					Expect(output.Get(doubled.Key()).Series[0]).
-						To(telem.MatchSeriesDataV[int64](0))
+						To(MatchSeriesDataV[int64](0))
 				},
 			)
 		})
@@ -1367,20 +1389,16 @@ var _ = Describe("Calculator", Ordered, func() {
 			b2 := []channel.Channel{
 				{Name: UniqueChannelName(), DataType: telem.Int64T, Virtual: true},
 			}
-			c1 := channel.Channel{
+			calc1, _ := open(ctx, &idx, &b1, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
-				Virtual:    true,
 				Expression: "return " + b1[0].Name,
-			}
-			c2 := channel.Channel{
+			})
+			calc2, _ := open(ctx, &idx, &b2, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
-				Virtual:    true,
 				Expression: "return " + b2[0].Name,
-			}
-			calc1 := open(ctx, &idx, &b1, &c1)
-			calc2 := open(ctx, &idx, &b2, &c2)
+			})
 			g := calculator.Group{calc1, calc2}
 			Expect(g.Close()).To(Succeed())
 		})
@@ -1391,20 +1409,16 @@ var _ = Describe("Calculator", Ordered, func() {
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}}
-			c1 := channel.Channel{
+			calc1, c1 := open(ctx, nil, &b1, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
-				Virtual:    true,
 				Expression: fmt.Sprintf("return %s + 1", b1[0].Name),
-			}
-			c2 := channel.Channel{
+			})
+			calc2, c2 := open(ctx, nil, nil, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
-				Virtual:    true,
 				Expression: fmt.Sprintf("return %s * 2", c1.Name),
-			}
-			calc1 := open(ctx, nil, &b1, &c1)
-			calc2 := open(ctx, nil, nil, &c2)
+			})
 			g := calculator.Group{calc1, calc2}
 			for i := range 10 {
 				d1 := telem.NewSeriesV[int64](10, 20)
@@ -1417,10 +1431,10 @@ var _ = Describe("Calculator", Ordered, func() {
 				Expect(output.Get(c2.Key()).Series).ToNot(BeEmpty())
 				Expect(
 					output.Get(c1.Key()).Series[0],
-				).To(telem.MatchSeriesDataV[int64](11, 21))
+				).To(MatchSeriesDataV[int64](11, 21))
 				Expect(
 					output.Get(c2.Key()).Series[0],
-				).To(telem.MatchSeriesDataV[int64](22, 42))
+				).To(MatchSeriesDataV[int64](22, 42))
 			}
 		})
 	})
@@ -1432,13 +1446,11 @@ var _ = Describe("Calculator", Ordered, func() {
 				DataType: telem.Int64T,
 				Virtual:  true,
 			}}
-			calc := channel.Channel{
+			c, calc := open(ctx, nil, &base, calctestutil.Calculation{
 				Name:       UniqueChannelName(),
 				DataType:   telem.Int64T,
-				Virtual:    true,
 				Expression: "return 100 / " + base[0].Name,
-			}
-			c := open(ctx, nil, &base, &calc)
+			})
 			fr := frame.NewUnary(base[0].Key(), telem.NewSeriesV[int64](0))
 			Expect(c.Next(ctx, fr, frame.NewUnary(
 				base[0].Key(),
@@ -1455,7 +1467,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				frame.Frame{},
 			))
 			Expect(changed).To(BeTrue())
-			Expect(of.Get(calc.Key()).Series[0]).To(telem.MatchSeriesDataV[int64](20))
+			Expect(of.Get(calc.Key()).Series[0]).To(MatchSeriesDataV[int64](20))
 		})
 	})
 
@@ -1463,25 +1475,27 @@ var _ = Describe("Calculator", Ordered, func() {
 		openWithInferredType := func(
 			ctx context.Context,
 			bases *[]channel.Channel,
-			calc *channel.Channel,
-		) *calculator.Calculator {
+			calc calctestutil.Calculation,
+		) (*calculator.Calculator, channel.Channel) {
 			GinkgoHelper()
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 				return channelSvc.NewWriter(tx).CreateMany(ctx, bases)
 			})).To(Succeed())
 			res := MustSucceed(
 				channel.NewCalculationAnalyzer(channelSvc.NewArcSymbolResolver(db)).
-					Analyze(ctx, *calc),
+					Analyze(ctx, channel.Channel{
+						Name:       calc.Name,
+						Virtual:    true,
+						Expression: calc.Expression,
+					}),
 			)
 			calc.DataType = res.ChanDataType
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, calc)
-			})).To(Succeed())
+			out := MustSucceed(creator.Create(ctx, calc))
 			mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
 				ChannelService: channelSvc,
-				Channel:        *calc,
+				Channel:        out,
 			}))
-			return MustOpen(calculator.Open(ctx, calculator.Config{Module: mod}))
+			return MustOpen(calculator.Open(ctx, calculator.Config{Module: mod})), out
 		}
 
 		Specify(
@@ -1492,12 +1506,10 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}}
-				calc := channel.Channel{
+				c, calc := openWithInferredType(ctx, &base, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
-					Virtual:    true,
 					Expression: "return 2.0 * " + base[0].Name,
-				}
-				c := openWithInferredType(ctx, &base, &calc)
+				})
 				Expect(calc.DataType).To(Equal(telem.Float32T))
 				fr := frame.NewUnary(
 					base[0].Key(),
@@ -1506,7 +1518,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
 				Expect(changed).To(BeTrue())
 				Expect(of.Get(calc.Key()).Series[0]).To(
-					telem.MatchSeriesDataV[float32](20.0, 40.0, 60.0),
+					MatchSeriesDataV[float32](20.0, 40.0, 60.0),
 				)
 			},
 		)
@@ -1519,12 +1531,10 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}}
-				calc := channel.Channel{
+				c, calc := openWithInferredType(ctx, &base, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
-					Virtual:    true,
 					Expression: "return 1000 - " + base[0].Name,
-				}
-				c := openWithInferredType(ctx, &base, &calc)
+				})
 				Expect(calc.DataType).To(Equal(telem.Float32T))
 				fr := frame.NewUnary(
 					base[0].Key(),
@@ -1533,7 +1543,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
 				Expect(changed).To(BeTrue())
 				Expect(of.Get(calc.Key()).Series[0]).To(
-					telem.MatchSeriesDataV[float32](990.0, 980.0),
+					MatchSeriesDataV[float32](990.0, 980.0),
 				)
 			},
 		)
@@ -1546,12 +1556,10 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}}
-				calc := channel.Channel{
+				c, calc := openWithInferredType(ctx, &base, calctestutil.Calculation{
 					Name:       UniqueChannelName(),
-					Virtual:    true,
 					Expression: "return 1000.0 / " + base[0].Name,
-				}
-				c := openWithInferredType(ctx, &base, &calc)
+				})
 				Expect(calc.DataType).To(Equal(telem.Float32T))
 				fr := frame.NewUnary(
 					base[0].Key(),
@@ -1560,7 +1568,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
 				Expect(changed).To(BeTrue())
 				Expect(of.Get(calc.Key()).Series[0]).To(
-					telem.MatchSeriesDataV[float32](100.0, 50.0),
+					MatchSeriesDataV[float32](100.0, 50.0),
 				)
 			},
 		)
@@ -1573,18 +1581,14 @@ var _ = Describe("Calculator", Ordered, func() {
 					DataType: telem.Float32T,
 					Virtual:  true,
 				}}
-				calc := channel.Channel{
-					Name:       UniqueChannelName(),
-					DataType:   telem.Float32T,
-					Virtual:    true,
-					Expression: "return 2.0 * " + base[0].Name,
-				}
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					return channelSvc.NewWriter(tx).CreateMany(ctx, &base)
 				})).To(Succeed())
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return channelSvc.NewWriter(tx).Create(ctx, &calc)
-				})).To(Succeed())
+				calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
+					Name:       UniqueChannelName(),
+					DataType:   telem.Float32T,
+					Expression: "return 2.0 * " + base[0].Name,
+				}))
 				mod := MustSucceed(compiler.Compile(ctx, db, compiler.Config{
 					ChannelService: channelSvc,
 					Channel:        calc,
@@ -1597,7 +1601,7 @@ var _ = Describe("Calculator", Ordered, func() {
 				of, changed := MustSucceed2(c.Next(ctx, fr, frame.Frame{}))
 				Expect(changed).To(BeTrue())
 				Expect(of.Get(calc.Key()).Series[0]).To(
-					telem.MatchSeriesDataV[float32](20.0, 40.0, 60.0),
+					MatchSeriesDataV[float32](20.0, 40.0, 60.0),
 				)
 			},
 		)

@@ -13,9 +13,10 @@ import { box, xy } from "@synnaxlabs/x";
 import { useReactFlowStoreApi } from "@xyflow/react";
 import { type ReactElement, useRef } from "react";
 
+import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Grid } from "@/schematic/node/common/grid";
-import { Line } from "@/schematic/node/general/line/Primitive";
+import { Primitive } from "@/schematic/node/general/line/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 
 // Absolute endpoints when the drag began, and which one is moving.
@@ -36,18 +37,19 @@ export const Symbol = ({
   position = xy.ZERO,
   config: { strokeColor, start, end, strokeWidth },
 }: NodeProps<schematic.LineNodeConfig>): ReactElement => {
+  const resolve = Color.useResolve();
   const { optionsStore, viewportStore } = useReactFlowStoreApi();
   const dragRef = useRef<Drag | null>(null);
   const points = [start, end];
 
   const startDrag = Cursor.useDrag({
-    onStart: (_, __, el) => {
+    onStart: (_, el) => {
       dragRef.current = {
         index: Number(el.dataset.index),
         points: points.map((p) => xy.translate(position, p)),
       };
     },
-    onMove: (b, _, e) => {
+    onMove: (b, e) => {
       const drag = dragRef.current;
       if (drag == null) return;
       const zoom = viewportStore.getState().transform[2];
@@ -71,9 +73,9 @@ export const Symbol = ({
 
   return (
     <>
-      <Line
+      <Primitive.Line
         className={Grid.DRAG_HANDLE_CLASS}
-        strokeColor={strokeColor}
+        strokeColor={resolve(strokeColor)}
         start={start}
         end={end}
         strokeWidth={strokeWidth}
@@ -91,4 +93,15 @@ export const Symbol = ({
         ))}
     </>
   );
+};
+
+/** Renders the line in the symbol list, with its colors resolved for the theme. */
+export const Preview = ({
+  strokeColor,
+  start: _start,
+  end: _end,
+  ...rest
+}: schematic.LineNodeConfig): ReactElement => {
+  const resolve = Color.useResolve();
+  return <Primitive.Line {...rest} strokeColor={resolve(strokeColor)} />;
 };

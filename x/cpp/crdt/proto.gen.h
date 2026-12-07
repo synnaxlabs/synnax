@@ -17,6 +17,8 @@
 #include "x/cpp/crdt/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/pb/pb.h"
+#include "x/cpp/spatial/json.gen.h"
+#include "x/cpp/spatial/proto.gen.h"
 
 #include "x/go/crdt/pb/crdt.pb.h"
 

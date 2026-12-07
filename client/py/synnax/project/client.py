@@ -247,7 +247,7 @@ class Client:
         :param keys: Keeps projects with one of these keys.
         :param search_term: A fuzzy search term matched against project names.
         :param limit: The maximum number of projects to retrieve.
-        :param order: The order of the projects. Defaults to key order.
+        :param order: The order of the projects. Defaults to no set order.
         :param after: Retrieves the projects past this position in the order: the key of
             the last project of the page before, and its value of the order field.
         :param one: Returns one project for any filter.

@@ -22,7 +22,6 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/payload"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/xuri/excelize/v2"
 )
@@ -56,7 +55,7 @@ func tableMessage(
 
 func canID(id uint32, extended bool) *icd.Identifier {
 	return &icd.Identifier{
-		Variant: icd.CanIdentifier{ID: id, Extended: extended},
+		Variant: icd.CANIdentifier{ID: id, Extended: extended},
 	}
 }
 
@@ -66,13 +65,12 @@ var tableMessages = []icd.Message{
 		"Engine",
 		canID(0x100, false),
 		new(uint16(8)),
-		icd.BinaryField{
+		icd.BinaryField{Variant: icd.UnsignedBinaryField{
 			Name: "rpm", Scale: 0.25, Units: "rpm",
 			BitLength: 16,
 			ByteOrder: icd.ByteOrderLittleEndian,
-			Kind:      payload.KindUnsigned,
-		},
-		icd.BinaryField{
+		}},
+		icd.BinaryField{Variant: icd.IntegerBinaryField{
 			Name:      "temp",
 			Scale:     1,
 			Offset:    -40,
@@ -82,31 +80,28 @@ var tableMessages = []icd.Message{
 			StartBit:  16,
 			BitLength: 8,
 			ByteOrder: icd.ByteOrderLittleEndian,
-			Kind:      payload.KindInteger,
-		},
+		}},
 	),
 	tableMessage(
 		"Battery",
 		canID(0x18FEF100, true),
 		nil,
-		icd.BinaryField{
+		icd.BinaryField{Variant: icd.UnsignedBinaryField{
 			Name: "voltage", Scale: 0.01, Units: "V",
 			StartBit:  7,
 			BitLength: 16,
 			ByteOrder: icd.ByteOrderBigEndian,
-			Kind:      payload.KindUnsigned,
-		},
+		}},
 	),
 	tableMessage(
 		"Raw",
 		nil,
 		nil,
-		icd.BinaryField{
+		icd.BinaryField{Variant: icd.FloatBinaryField{
 			Name: "value", Scale: 1,
 			BitLength: 32,
 			ByteOrder: icd.ByteOrderLittleEndian,
-			Kind:      payload.KindFloat,
-		},
+		}},
 	),
 }
 
@@ -331,11 +326,12 @@ var _ = Describe("Import CSV", func() {
 		Expect(withoutKeys(messages)).To(Equal(tableMessages))
 	})
 
-	It("Should give every message and field a key", func(ctx SpecContext) {
+	It("Should give every message and field a distinct key", func(ctx SpecContext) {
 		messages := MustSucceed(importFile(ctx, icd.ImportFormatCSV, toCSV(tableRows)))
-		m := messages[0]
-		Expect(m.Key).ToNot(Equal(uuid.Nil()))
-		Expect(binaryFields(m)[0].Key).ToNot(Equal(uuid.Nil()))
+		Expect(messageKeys(messages)).To(SatisfyAll(
+			HaveLen(3+4),
+			Not(HaveKey(uuid.Nil())),
+		))
 	})
 
 	It("Should skip a leading byte order mark", func(ctx SpecContext) {
@@ -358,7 +354,7 @@ var _ = Describe("Import CSV", func() {
 			),
 		).
 			Error().
-			To(MatchError(HavePrefix("data: line 2: ")))
+			To(MatchError(HavePrefix("line 2: ")))
 	})
 
 	header := "message,id,extended,length,field,start_bit,bit_length,byte_order," +
@@ -367,15 +363,18 @@ var _ = Describe("Import CSV", func() {
 		"Should reject an invalid table",
 		func(ctx SpecContext, csv, message string) {
 			Expect(importFile(ctx, icd.ImportFormatCSV, []byte(csv))).Error().
-				To(MatchError("data: " + message + ": validation error"))
+				To(MatchError(message + ": validation error"))
 		},
 		Entry("an empty file", "", "missing header row"),
 		Entry("an unknown column", "message,field,start_bit,bit_length,Color\n",
-			`row 1: unknown column "Color"`),
+			`row 1: unknown column "Color": expected message, id, extended, length, `+
+				`field, start_bit, bit_length, byte_order, kind, scale, offset, units, `+
+				`min, or max`),
 		Entry("a duplicate column", "message,field,start_bit,bit_length,Field\n",
 			`row 1: duplicate column "field"`),
 		Entry("a missing required column", "message,field,start_bit\n",
-			`row 1: missing required column "bit_length"`),
+			`row 1: missing required column "bit_length": a table needs message, `+
+				`field, start_bit, and bit_length`),
 		Entry("a missing message", header+",,,,a,0,8\n",
 			"row 2, column message: is required"),
 		Entry("a missing field", header+"m,,,,,0,8\n",
@@ -459,7 +458,7 @@ var _ = Describe("Import XLSX", func() {
 					MustSucceed(f.WriteToBuffer()).Bytes(),
 				),
 			)
-			a := binaryFields(messages[0])[0]
+			a := binaryFields(messages[0])[0].Base()
 			Expect(a.StartBit).To(Equal(uint16(8)))
 			Expect(a.Scale).To(Equal(0.001))
 			Expect(a.Offset).To(Equal(0.125))
@@ -474,7 +473,7 @@ var _ = Describe("Import XLSX", func() {
 		}
 		data := replaceInSheet(toXLSX(rows), `r="B3"`, `r="3B"`)
 		Expect(importFile(ctx, icd.ImportFormatXLSX, data)).Error().
-			To(MatchError(HavePrefix("data: row 3: ")))
+			To(MatchError(HavePrefix("row 3: ")))
 	})
 
 	It("Should report the row of an invalid cell", func(ctx SpecContext) {
@@ -485,12 +484,12 @@ var _ = Describe("Import XLSX", func() {
 		}
 		Expect(importFile(ctx, icd.ImportFormatXLSX, toXLSX(rows))).Error().
 			To(MatchError(
-				`data: row 3, column start_bit: invalid integer "x": validation error`,
+				`row 3, column start_bit: invalid integer "x": validation error`,
 			))
 	})
 
 	It("Should reject data that is not a workbook", func(ctx SpecContext) {
 		Expect(importFile(ctx, icd.ImportFormatXLSX, []byte("message,field"))).Error().
-			To(MatchError(HavePrefix("data: invalid workbook: ")))
+			To(MatchError(HavePrefix("invalid workbook: ")))
 	})
 })

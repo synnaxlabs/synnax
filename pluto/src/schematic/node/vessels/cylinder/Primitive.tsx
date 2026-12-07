@@ -19,14 +19,11 @@ import { Primitive } from "@/schematic/node/common/primitive";
 interface RenderProps extends Partial<
   Pick<
     schematic.CylinderNodeConfig,
-    | "dimensions"
-    | "borderRadius"
-    | "strokeColor"
-    | "fillColor"
-    | "orientation"
-    | "scale"
+    "dimensions" | "borderRadius" | "orientation" | "scale"
   >
 > {
+  strokeColor?: color.Crude;
+  fillColor?: color.Crude;
   className?: string;
 }
 
@@ -41,7 +38,7 @@ export const Cylinder = ({
 }: RenderProps): ReactElement => {
   const radiusCSS = Border.cssRadius(border.constructRadius(borderRadius));
   const refreshDeps = `${dimensions.width} ${dimensions.height} ${radiusCSS}`;
-  const bgColor = fillColor == null ? undefined : color.cssString(fillColor);
+  const bgColor = color.cssString(fillColor) ?? "none";
   const transform = `scale(${dimensions.width / 66},${dimensions.height / 180})`;
 
   return (

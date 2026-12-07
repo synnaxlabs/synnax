@@ -19,7 +19,8 @@ option go_package = "github.com/synnaxlabs/synnax/pkg/api/certificate/pb";
 
 // OrderField is a field that certificates can be sorted by.
 enum OrderField {
-  ORDER_FIELD_NAME = 0;
+  ORDER_FIELD_UNSPECIFIED = 0;
+  ORDER_FIELD_NAME = 1;
 }
 
 // Cursor is a position in an order of certificates: the sort value and the key of a
@@ -33,7 +34,7 @@ message Cursor {
 
 // Order is a sort of certificates.
 message Order {
-  // field is the field to sort by. Records with equal values sort by key.
+  // field is the field to sort by. Records with equal values sort in storage order.
   OrderField field = 1;
   // descending sorts from the greatest value to the least.
   bool descending = 2;
@@ -45,16 +46,21 @@ message RetrieveRequest {
   optional .service.certificate.pb.Where where = 1;
   // search_term keeps the certificates that match the term, closest match first.
   string search_term = 2;
-  // order sorts the certificates. An absent order sorts them by key.
+  // order sorts the certificates. An absent order returns them in no set order.
   optional Order order = 3;
   // after starts the certificates strictly past this position in their order.
   optional Cursor after = 4;
   // limit is the most certificates to return.
   optional uint32 limit = 5;
+  // include_uses includes the uses of each record.
+  bool include_uses = 6;
 }
 
 // RetrieveResponse holds the certificates a RetrieveRequest selects.
 message RetrieveResponse {
   // certificates are the certificates the request selects.
   repeated .service.certificate.pb.Certificate certificates = 1;
+  // seq is the number of the last commit that the retrieve reads. The response holds
+  // each action batch with a seq at or below it.
+  uint64 seq = 2;
 }

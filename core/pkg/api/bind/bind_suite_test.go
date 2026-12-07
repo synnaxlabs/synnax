@@ -17,16 +17,20 @@ import (
 	"github.com/synnaxlabs/gorp"
 	apiauth "github.com/synnaxlabs/synnax/pkg/api/auth"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apicertificate "github.com/synnaxlabs/synnax/pkg/api/certificate"
 	apipanel "github.com/synnaxlabs/synnax/pkg/api/panel"
+	apisecret "github.com/synnaxlabs/synnax/pkg/api/secret"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service"
-	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestBind(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Bind Suite", SuiteConfig())
 }
 
@@ -40,14 +44,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	binder = MustSucceed(bind.NewService(bind.ServiceConfig{
+		Holders:     svc.TaskHolders,
 		DB:          db,
 		RBAC:        svc.RBAC,
 		Held:        apiauth.HeldTables(),
-		Owned:       apipanel.OwnedTables(),
+		Owned:       append(apipanel.OwnedTables(), apicertificate.OwnedTables()...),
 		OwnedPlaces: apipanel.OwnedPlaces(),
-		Vouched:     []resource.Type{resource.TypeSecret},
+		Mirrors:     channel.MirrorTables(),
+		Vouched:     apisecret.Vouched(svc.Certificate),
 	}))
 })
 

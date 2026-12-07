@@ -36,7 +36,8 @@ Four things set the lateness:
   [run timing-critical automations on a Driver](#run-timing-critical-automations-on-a-driver).
 - **The operating system** -> Linux with a real-time kernel, such as Ubuntu Pro
   real-time or NI Linux Real-Time, gives the most precise timing. A Driver on Windows or
-  macOS also holds timing closely, at a higher CPU cost.
+  macOS also holds timing closely, at a higher CPU cost. On a busy Windows 11 computer,
+  some fires come up to 3 ms late.
 - **The performance level** -> A higher level uses more CPU to wake closer to each
   deadline. See [performance levels](#performance-levels).
 - **Other work on the computer** -> A real-time thread runs before other programs. A
@@ -50,30 +51,34 @@ Each automation has a performance level. It sets how hard the automation works t
 on time. To change it, see
 [set the performance level](/reference/control/arc/automations#set-the-performance-level).
 
-| Level  | CPU                | Use when                                                   |
-| ------ | ------------------ | ---------------------------------------------------------- |
-| Auto   | Low                | Most automations. Auto is the default.                     |
-| Low    | Least              | The timing of each fire is not important, or CPU is short. |
-| Medium | Some               | Control loops that must hold timing closely.               |
-| High   | Up to one CPU core | Fast loops, or loops that need the most precise timing.    |
+| Level  | CPU                                                                     | Use when                                                   |
+| ------ | ----------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Auto   | Low. More on Linux for a timer under 1 ms with no real-time permission. | Most automations. Auto is the default.                     |
+| Low    | Least                                                                   | The timing of each fire is not important, or CPU is short. |
+| Medium | Some                                                                    | Control loops that must hold timing closely.               |
+| High   | Up to one CPU core                                                      | Fast loops, or loops that need the most precise timing.    |
 
 Each level waits in a different way on each computer:
 
-| Level  | Driver on Linux                                                                                      | Driver on Windows                                | Driver on macOS                                    | Core                                             |
-| ------ | ---------------------------------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------ |
-| Auto   | Sleeps until each deadline.                                                                          | As Medium.                                       | As Medium for timers under 5 ms. Else, as Low.     | As Low. On Windows, as Medium.                   |
-| Low    | Sleeps until each deadline.                                                                          | Sleeps until each deadline.                      | Sleeps until each deadline.                        | Sleeps until each deadline.                      |
-| Medium | Sleeps, then checks the clock for the last 50 µs.                                                    | Sleeps, then checks the clock for the last 1 ms. | Sleeps, then checks the clock for the last 1.5 ms. | Sleeps, then checks the clock for the last 1 ms. |
-| High   | On a real-time thread, as Medium, and keeps all CPU cores out of deep sleep. Else, checks the clock. | Checks the clock the whole time.                 | Checks the clock the whole time.                   | Checks the clock the whole time.                 |
+| Level  | Driver on Linux                                                                                                 | Driver on Windows                                | Driver on macOS                                    | Core                                             |
+| ------ | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------------------- | ------------------------------------------------ |
+| Auto   | Sleeps until each deadline. For a timer under 1 ms with no real-time permission, sleeps, then checks the clock. | As Medium.                                       | As Medium for timers under 5 ms. Else, as Low.     | As Low. On Windows, as Medium.                   |
+| Low    | Sleeps until each deadline.                                                                                     | Sleeps until each deadline.                      | Sleeps until each deadline.                        | Sleeps until each deadline.                      |
+| Medium | Sleeps, then checks the clock for the last 50 µs.                                                               | Sleeps, then checks the clock for the last 1 ms. | Sleeps, then checks the clock for the last 1.5 ms. | Sleeps, then checks the clock for the last 1 ms. |
+| High   | On a real-time thread, as Medium, and keeps all CPU cores out of deep sleep. Else, checks the clock.            | Checks the clock the whole time.                 | Checks the clock the whole time.                   | Checks the clock the whole time.                 |
 
 A thread that checks the clock keeps one CPU core busy for that time. The CPU cost
 depends on the computer:
 
 - **Linux and the Core** -> The checks take at most half of each wait. At 1 kHz, Medium
-  on the Core keeps half a core busy.
+  on the Core keeps half a core busy. On Linux with no real-time permission, Auto at a
+  timer under 1 ms sleeps in steps of about 100 µs and checks the clock for up to one
+  step of each wait, so it can keep most of a core busy.
 - **Windows** -> At about 1 kHz and faster, the checks fill each period, so Auto,
   Medium, and High each keep one core busy. Low uses almost no CPU, but the Windows
-  timer fires up to 0.5 ms late.
+  timer fires up to 0.5 ms late. On a busy Windows 11 computer, Auto, Medium, and High
+  fire up to 3 ms late on a few percent of fires, and Low stays under 1 ms. There, Low
+  has the smallest worst case.
 - **macOS** -> Each check pauses the thread for about 12 µs, so High uses about 15% of a
   core.
 
@@ -87,7 +92,7 @@ more than a few hundred microseconds.
 
 ## Run timing-critical automations on a Driver
 
-A Driver runs Arc on a high-priority thread, so other programs on the computer do not
+A Driver runs Arc on a high-priority thread, so other programs on the computer rarely
 delay it. On Windows and macOS, it gets this priority with no setup. On Linux, it needs
 real-time permission. See the Linux tab of
 [Get the best timing from a computer](/reference/control/arc/timing?platform=Linux#get-the-best-timing-from-a-computer).
@@ -95,7 +100,8 @@ real-time permission. See the Linux tab of
 The Core runs Arc as a normal program. When the computer is busy, other programs delay
 it. In our tests on fully loaded computers at Auto, 1% of Core timers fired 2 ms late on
 Linux, 6 ms late on macOS, and more than 80 ms late on Windows. A Driver on the same
-computers fired 99% of timers within 15 µs. See [measured timing](#measured-timing).
+computers fired 99% of timers within 15 µs. On a busy Windows 11 computer, 1% of Driver
+timers fired about 2 ms late. See [measured timing](#measured-timing).
 
 Synnax Desktop includes a Driver. To use it, select it when you
 [choose where the automation runs](/reference/control/arc/automations#choose-where-it-runs).
@@ -224,8 +230,8 @@ runs on its own.
 
 ## Measured timing
 
-We measured how late Arc timers fire on three test computers. Your numbers depend on
-your hardware, operating system, and load. To watch the timing on your own computer, see
+We measured how late Arc timers fire on our test computers. Your numbers depend on your
+hardware, operating system, and load. To watch the timing on your own computer, see
 [watch the timing of an automation](#watch-the-timing-of-an-automation).
 
 ### How we measured
@@ -334,6 +340,11 @@ A 100 Hz interval on the idle computer, on the Balanced plan:
 | Low    | 449 µs | 1.2 ms | 0.1% |
 | Medium | 7 µs   | 9 µs   | 6.9% |
 | High   | < 1 µs | 32 µs  | 100% |
+
+On a Windows 11 Pro computer with an Intel Core i9-14900 and a busy process on every
+core, Auto, Medium, and High at 1 kHz came over 1 ms late on 5 to 9% of fires, and up to
+3 ms late. Low came at worst 0.7 ms late, so on that computer, Low has the smallest
+worst case.
 
 ### Driver on macOS
 
@@ -457,7 +468,8 @@ Use High to keep the cores awake.
 
 At High, a Driver without a real-time thread, a Driver on Windows, and the Core check
 the clock the whole time, which keeps one core busy. On Windows, Auto and Medium do the
-same at about 1 kHz and faster.
+same at about 1 kHz and faster. On Linux with no real-time permission, Auto checks the
+clock in each wait for a timer under 1 ms, which can keep most of a core busy.
 
 </Problem.Cause>
 <Problem.Fix>

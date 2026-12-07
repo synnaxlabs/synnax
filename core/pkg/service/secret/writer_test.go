@@ -23,16 +23,16 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-const notFileName = "file_name: must be a file name, not a path"
+const notFilename = "file_name: must be a filename, not a path"
 
 var _ = Describe("Writer", func() {
 	var e *env
 	BeforeEach(func(ctx SpecContext) { e = newEnv(ctx) })
 
-	fileSecret := func(fileName string) secret.Secret {
+	fileSecret := func(filename string) secret.Secret {
 		return secret.Secret{Variant: secret.FileSecret{
 			Base:     secret.Base{Name: "A"},
-			FileName: fileName,
+			FileName: filename,
 			Rack:     coreRack,
 		}}
 	}
@@ -42,7 +42,27 @@ var _ = Describe("Writer", func() {
 		return string(MustSucceed(e.svc.Reveal(ctx, e.db, key))[key])
 	}
 
-	Describe("Set", func() {
+	Describe("Create", func() {
+		It("Should refuse a key that exists", func(ctx SpecContext) {
+			s := e.createStored(ctx, "Password", "hunter2")
+			again := secret.Secret{Variant: secret.StoredSecret{
+				Base: secret.Base{Key: s.Base().Key, Name: "Other"},
+			}}
+			Expect(e.write(ctx, func(w secret.Writer) error {
+				return w.Create(ctx, &again, []byte("other"))
+			})).To(MatchError(validate.ErrValidation))
+			Expect(e.retrieve(ctx, s.Base().Key).Base().Name).To(Equal("Password"))
+			Expect(reveal(ctx, s.Base().Key)).To(Equal("hunter2"))
+		})
+		It("Should give a secret without a key a new one", func(ctx SpecContext) {
+			s := secret.Secret{Variant: secret.StoredSecret{
+				Base: secret.Base{Name: "Token"},
+			}}
+			Expect(e.write(ctx, func(w secret.Writer) error {
+				return w.Create(ctx, &s, []byte("abc"))
+			})).To(Succeed())
+			Expect(reveal(ctx, s.Base().Key)).To(Equal("abc"))
+		})
 		It(
 			"Should give a stored secret a key and encrypt its value",
 			func(ctx SpecContext) {
@@ -58,12 +78,12 @@ var _ = Describe("Writer", func() {
 				Base: secret.Base{Key: key, Name: "Password"},
 			}}
 			Expect(e.write(ctx, func(w secret.Writer) error {
-				return w.Set(ctx, &s, []byte("a"))
+				return w.Create(ctx, &s, []byte("a"))
 			})).To(Succeed())
 			Expect(e.retrieve(ctx, key).Base().Name).To(Equal("Password"))
 		})
 		It(
-			"Should save the file name and rack of a file secret",
+			"Should save the filename and rack of a file secret",
 			func(ctx SpecContext) {
 				s := e.createFile(ctx, "Client key", "key.pem", otherRack)
 				file, ok := e.retrieve(ctx, s.Base().Key).Variant.(secret.FileSecret)
@@ -81,94 +101,13 @@ var _ = Describe("Writer", func() {
 				Rack:     9,
 			}}
 			Expect(e.write(ctx, func(w secret.Writer) error {
-				return w.Set(ctx, &s, nil)
+				return w.Create(ctx, &s, nil)
 			})).To(MatchError(ContainSubstring("rack: rack 9 does not exist")))
 		})
-		It("Should move a file secret that nothing uses to another rack", func(
-			ctx SpecContext,
-		) {
-			s := e.createFile(ctx, "Client key", "key.pem", coreRack)
-			moved := e.fileOn(s, otherRack)
-			Expect(e.write(ctx, func(w secret.Writer) error {
-				return w.Set(ctx, &moved, nil)
-			})).To(Succeed())
-			file, ok := e.retrieve(ctx, s.Base().Key).Variant.(secret.FileSecret)
-			Expect(ok).To(BeTrue())
-			Expect(file.Rack).To(Equal(otherRack))
-		})
-		It("Should refuse to move a file secret that a record uses to another rack",
-			func(ctx SpecContext) {
-				s := e.createFile(ctx, "Client key", "key.pem", coreRack)
-				e.openDevices(ctx)
-				Expect(gorp.NewCreate[string, device]().
-					Entry(&device{Key: "d1", Password: s.Base().Key}).
-					Exec(ctx, e.db)).To(Succeed())
-				moved := e.fileOn(s, otherRack)
-				Expect(e.write(ctx, func(w secret.Writer) error {
-					return w.Set(ctx, &moved, nil)
-				})).To(MatchError(
-					"cannot change the rack of secret " + s.Base().Key.String() +
-						" because device d1 references it through password: " +
-						"validation error",
-				))
-				file, ok := e.retrieve(ctx, s.Base().Key).Variant.(secret.FileSecret)
-				Expect(ok).To(BeTrue())
-				Expect(file.Rack).To(Equal(coreRack))
-			},
-		)
-		It(
-			"Should replace the value of the secret with the same key",
-			func(ctx SpecContext) {
-				s := e.createStored(ctx, "Password", "old")
-				e.now += 10
-				Expect(e.write(ctx, func(w secret.Writer) error {
-					return w.Set(ctx, &s, []byte("new"))
-				})).To(Succeed())
-				Expect(e.retrieve(ctx, s.Base().Key).Base().Updated).To(Equal(e.now))
-				Expect(reveal(ctx, s.Base().Key)).To(Equal("new"))
-			},
-		)
-		DescribeTable("Should refuse a replace that changes the source",
-			func(ctx SpecContext, prev, next secret.Secret, value, msg string) {
-				prevValue := []byte("hunter2")
-				if prev.Source() == secret.SourceFile {
-					prevValue = nil
-				}
-				Expect(e.write(ctx, func(w secret.Writer) error {
-					return w.Set(ctx, &prev, prevValue)
-				})).To(Succeed())
-				base := next.Base()
-				base.Key = prev.Base().Key
-				next.SetBase(base)
-				Expect(e.write(ctx, func(w secret.Writer) error {
-					return w.Set(ctx, &next, []byte(value))
-				})).To(MatchError(msg))
-				Expect(e.retrieve(ctx, prev.Base().Key).Source()).
-					To(Equal(prev.Source()))
-			},
-			Entry(
-				"stored to file",
-				secret.Secret{
-					Variant: secret.StoredSecret{Base: secret.Base{Name: "A"}},
-				},
-				fileSecret("key.pem"),
-				"",
-				"source: cannot change from stored to file",
-			),
-			Entry(
-				"file to stored",
-				fileSecret("key.pem"),
-				secret.Secret{
-					Variant: secret.StoredSecret{Base: secret.Base{Name: "A"}},
-				},
-				"hunter2",
-				"source: cannot change from file to stored",
-			),
-		)
 		DescribeTable("Should reject an invalid secret",
 			func(ctx SpecContext, s secret.Secret, value, msg string) {
 				Expect(e.write(ctx, func(w secret.Writer) error {
-					return w.Set(ctx, &s, []byte(value))
+					return w.Create(ctx, &s, []byte(value))
 				})).
 					To(MatchError(ContainSubstring(msg)))
 			},
@@ -181,7 +120,7 @@ var _ = Describe("Writer", func() {
 				"value: required",
 			),
 			Entry(
-				"a file secret with no file name",
+				"a file secret with no filename",
 				fileSecret(""),
 				"",
 				"file_name: required",
@@ -199,31 +138,31 @@ var _ = Describe("Writer", func() {
 				"a file secret with an absolute path",
 				fileSecret("/etc/synnax/secrets.key"),
 				"",
-				"file_name: must be a file name, not a path",
+				"file_name: must be a filename, not a path",
 			),
 			Entry(
 				"a file secret with a relative path",
 				fileSecret("../secrets.key"),
 				"",
-				"file_name: must be a file name, not a path",
+				"file_name: must be a filename, not a path",
 			),
 			Entry(
 				"a file secret with a Windows path",
 				fileSecret(`C:\synnax\secrets.key`),
 				"",
-				"file_name: must be a file name, not a path",
+				"file_name: must be a filename, not a path",
 			),
 			Entry(
 				"a file secret with a Windows drive",
 				fileSecret("C:secrets.key"),
 				"",
-				"file_name: must be a file name, not a path",
+				"file_name: must be a filename, not a path",
 			),
 			Entry(
 				"a file secret that names the parent folder",
 				fileSecret(".."),
 				"",
-				"file_name: must be a file name, not a path",
+				"file_name: must be a filename, not a path",
 			),
 			Entry(
 				"a file secret with a value",
@@ -265,19 +204,19 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
-	DescribeTable("ValidateFileName",
+	DescribeTable("ValidateFilename",
 		func(name string, matcher types.GomegaMatcher) {
 			v := validate.New("secret")
-			secret.ValidateFileName(v, "file_name", name)
+			secret.ValidateFilename(v, "file_name", name)
 			Expect(v.Error()).To(matcher)
 		},
-		Entry("a file name", "key.pem", Succeed()),
+		Entry("a filename", "key.pem", Succeed()),
 		Entry("an empty name", "", MatchError("file_name: required")),
-		Entry("the folder itself", ".", MatchError(notFileName)),
-		Entry("the parent folder", "..", MatchError(notFileName)),
-		Entry("a forward slash", "a/key.pem", MatchError(notFileName)),
-		Entry("a backslash", `a\key.pem`, MatchError(notFileName)),
-		Entry("a Windows drive", "C:key.pem", MatchError(notFileName)),
+		Entry("the folder itself", ".", MatchError(notFilename)),
+		Entry("the parent folder", "..", MatchError(notFilename)),
+		Entry("a forward slash", "a/key.pem", MatchError(notFilename)),
+		Entry("a backslash", `a\key.pem`, MatchError(notFilename)),
+		Entry("a Windows drive", "C:key.pem", MatchError(notFilename)),
 	)
 
 	Describe("Delete", func() {

@@ -12,6 +12,7 @@ import { Nav } from "@synnaxlabs/lyra/nav";
 import { OS } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
+import { Library } from "@/app/library";
 import { useBottomActions } from "@/app/nav/bar/bottom";
 import { Settings } from "@/app/settings";
 import { Toolbars } from "@/app/toolbars";
@@ -27,7 +28,7 @@ import { Window } from "@/platform/window";
 const BottomToggleButton = (): ReactElement => {
   const { select, toggle, pin, startHover, stopHover } = useBottomActions();
   const { onClick, onMouseEnter, onMouseLeave } = PlatformNav.useItem({
-    trigger: Toolbars.BOTTOM.trigger,
+    command: PlatformNav.toggleCommand(Toolbars.BOTTOM),
     bar: "top",
     onStartHover: startHover,
     onStopHover: stopHover,
@@ -48,7 +49,7 @@ const BottomToggleButton = (): ReactElement => {
       justify="center"
       color={9}
       weight={450}
-      triggerIndicator={Toolbars.BOTTOM.trigger}
+      shortcut={PlatformNav.toggleCommand(Toolbars.BOTTOM)}
     >
       {Toolbars.BOTTOM.icon}
       Controls
@@ -84,6 +85,7 @@ export const Top = ({ secondary = false }: TopProps): ReactElement => {
             <Version.Badge />
             {DESKTOP && <Embedded.ConnectButton />}
             <Docs.OpenButton />
+            <Library.Button />
             <Settings.Button />
             {DESKTOP ? <Embedded.Indicator /> : <Core.Badge />}
           </>

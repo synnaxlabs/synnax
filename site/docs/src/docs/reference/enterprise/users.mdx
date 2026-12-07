@@ -27,11 +27,14 @@ top bar to open Settings, then select **Users**. Synnax Desktop has one user and
 ## Register a user
 
 1. Click **Register user** on the **Users** page, or run the "Register user" command.
-2. Enter the **Name**, **Username**, and **Password**.
-3. Select a **Role**.
+2. Enter the **Name** and select a **Role**.
+3. Optional: enter a **Username** and **Password**. Give both or neither. The Console
+   shows these fields only when the Core accepts passwords.
 4. Click **Register**.
 
-Give the username and password to the person. They can log in at once.
+The **Sign-in** dialog then opens for the new user. Give the username and password to
+the person. To give a password later, see
+[create a first password](#create-a-first-password).
 
 <Video id="console/users/register" label="Register a user on the Users page" />
 
@@ -54,8 +57,7 @@ the root user.
 
 On the **Users** page, right-click the user and select **Rename**. Rename changes the
 name that the Console shows, not the username. To rename yourself, go to the **Profile**
-page of Settings. To change a username, see
-[manage users from code](#manage-users-from-code).
+page of Settings. To change a username, see [manage sign-in](#manage-sign-in).
 
 <Divider.Divider x />
 
@@ -71,7 +73,8 @@ sessions at once.
 
 ## Manage sign-in
 
-The **Sign-in** dialog sets the password of a user and holds the API keys of the user.
+The **Sign-in** dialog sets the username and password of a user and holds the API keys
+of the user. It hides the **Password** section when the Core does not accept passwords.
 An Owner can open it for any user: on the **Users** page, right-click the user and
 select **Manage sign-in**. To set your own password or API keys, go to the **Profile**
 or **API keys** page of Settings.
@@ -80,6 +83,16 @@ or **API keys** page of Settings.
   id="console/users/manage-credentials"
   label="Set a password and create an API key in the sign-in dialog"
 />
+
+### Create a first password
+
+For a user with no password, enter a **Username** and **Password** under **Password** in
+the **Sign-in** dialog, then click **Create password**.
+
+### Change a username
+
+Under **Password** in the **Sign-in** dialog, enter the new **Username** and click **Set
+username**.
 
 ### Set a password
 
@@ -107,7 +120,7 @@ next to it. Deleting a key ends its sessions.
 
 ## Manage users from code
 
-Create a user with a role:
+Create a user with a role, then give it a password:
 
 <Client.Tabs exclude={["console"]}>
 
@@ -115,9 +128,8 @@ Create a user with a role:
 
 ```python
 engineer = next(r for r in client.access.roles.retrieve() if r.name == "Engineer")
-user = client.users.create(
-    username="jdoe", password="secret", name="Jane Doe", role=engineer.key
-)
+user = client.users.create(name="Jane Doe", role=engineer.key)
+client.auth.passwords.create("jdoe", "secret", subject=sy.user.resource_id(user.key))
 ```
 
   </Fragment>
@@ -128,11 +140,11 @@ user = client.users.create(
 const roles = await client.access.roles.retrieve({});
 const engineer = roles.find((r) => r.name === "Engineer");
 if (engineer == null) throw new Error("the Core has no Engineer role");
-const user = await client.users.create({
+const jane = await client.users.create({ name: "Jane Doe", role: engineer.key });
+await client.auth.passwords.create({
+  subject: user.resourceID(jane.key),
   username: "jdoe",
   password: "secret",
-  name: "Jane Doe",
-  role: engineer.key,
 });
 ```
 
@@ -140,16 +152,18 @@ const user = await client.users.create({
 
 </Client.Tabs>
 
-To give users a different role, call `client.users.set_role(keys, role)` in Python or
+A user cannot log in until it has a password, an API key, or a provider link. To give
+users a different role, call `client.users.set_role(keys, role)` in Python or
 `client.users.setRole(keys, role)` in TypeScript. The new role replaces the role of each
 user. To change a username, call `client.users.change_username(key, username)` in Python
 or `client.users.changeUsername(key, username)` in TypeScript. To delete users, call
 `client.users.delete` with their keys.
 
-To set a password in TypeScript, call `client.auth.setPassword({ subject, password })`.
-Leave out `subject` and add `currentPassword` to set your own. To create an API key,
-call `client.auth.create_key(name, subject)` in Python or
-`client.auth.createKey({ name, subject })` in TypeScript.
+To set a password in TypeScript, call
+`client.auth.passwords.set({ subject, password })`. Leave out `subject` and add
+`currentPassword` to set your own. To create an API key, call
+`client.auth.api_keys.create(name, subject)` in Python or
+`client.auth.apiKeys.create({ name, subject })` in TypeScript.
 
 You cannot delete a role that a user holds. First give its users a different role.
 

@@ -9,7 +9,13 @@
 
 # Gates every merge. The ruleset requires only the OK context, so every check a pull
 # request or a merge group must pass runs from here. Nightly and Release call it with
-# full, which runs every job whatever changed, on every OS the job supports.
+# full, which runs every job whatever changed, on every OS the job supports. A pull
+# request and a merge group skip the macOS C++ tests, because the two macOS bots cannot
+# keep up with them. They also skip the WebKit and Firefox tests, which add six minutes
+# to the Console and client jobs. A merge group also skips the Windows C++ tests, which
+# the pull request already ran, because the Windows bots cannot keep up with the queue.
+# A Core change starts the Arc, client, and Driver C++ tests in a merge group, and in a
+# pull request only when it targets a release branch, which has no merge queue.
 
 name: CI
 
@@ -59,10 +65,6 @@ on:
       POSTHOG_CLI_API_KEY:
         required: false
       SYNNAX_LICENSE_TOKEN:
-        required: false
-      TAURI_KEY_PASSWORD:
-        required: false
-      TAURI_PRIVATE_KEY:
         required: false
       TURBO_TOKEN:
         required: false
@@ -127,6 +129,10 @@ jobs:
       core: ${{ steps.filter.outputs.core }}
       core_build: ${{ steps.filter.outputs.core_build }}
       core_image: ${{ steps.filter.outputs.core_image }}
+      cpp_bench: ${{ steps.filter.outputs.cpp_bench }}
+      dead_code_go: ${{ steps.filter.outputs.dead_code_go }}
+      dead_code_py: ${{ steps.filter.outputs.dead_code_py }}
+      desktop_shell: ${{ steps.filter.outputs.desktop_shell }}
       docs: ${{ steps.filter.outputs.docs }}
       drift: ${{ steps.filter.outputs.drift }}
       driver: ${{ steps.filter.outputs.driver }}
@@ -156,8 +162,8 @@ jobs:
       scripts: ${{ steps.filter.outputs.scripts }}
       suppressions_py: ${{ steps.filter.outputs.suppressions_py }}
       runners: ${{ steps.filter.outputs.runners }}
+      tls: ${{ steps.filter.outputs.tls }}
       site_common: ${{ steps.filter.outputs.site_common }}
-      soem: ${{ steps.filter.outputs.soem }}
       studio: ${{ steps.filter.outputs.studio }}
       spec_only: ${{ steps.spec.outputs.spec_only }}
       stylelint: ${{ steps.filter.outputs.stylelint }}
@@ -191,9 +197,7 @@ jobs:
           filters: .github/filters.yaml
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: latest-known
+        uses: ./.github/actions/setup-uv
 
       - name: Find the jobs a CI edit selects
         id: ci
@@ -248,6 +252,7 @@ jobs:
       directory: alamos/py
       macos: *full
       windows: *full
+      windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -287,9 +292,9 @@ jobs:
   arc-cpp:
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.arc_cpp == 'true' ||
-      needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'arc-cpp')
+      inputs.full || needs.changes.outputs.arc_cpp == 'true' || ((github.event_name !=
+      'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
+      'true') || contains(fromJSON(needs.changes.outputs.ci), 'arc-cpp')
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: ${{ inputs.full || needs.changes.outputs.arc_cpp == 'true' }}
@@ -299,7 +304,9 @@ jobs:
       macos: *full
       targets: //arc/cpp/...
       test_flags: --spawn_strategy=local --jobs=1
-      windows: *full
+      windows:
+        ${{ github.event_name != 'merge_group' && (inputs.full ||
+        needs.changes.outputs.arc_cpp == 'true') }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -374,9 +381,9 @@ jobs:
   client-cpp:
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.client_cpp == 'true' ||
-      needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'client-cpp')
+      inputs.full || needs.changes.outputs.client_cpp == 'true' || ((github.event_name
+      != 'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
+      'true') || contains(fromJSON(needs.changes.outputs.ci), 'client-cpp')
     uses: ./.github/workflows/test.cpp.yaml
     with:
       clang_tidy: ${{ inputs.full || needs.changes.outputs.client_cpp == 'true' }}
@@ -386,7 +393,9 @@ jobs:
       macos: *full
       targets: //client/cpp/... //client/clib/...
       test_flags: --nocache_test_results
-      windows: *full
+      windows:
+        ${{ github.event_name != 'merge_group' && (inputs.full ||
+        needs.changes.outputs.client_cpp == 'true') }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -406,7 +415,10 @@ jobs:
       free_threaded: true
       macos: *full
       type_check_dir: ./synnax ./examples ./tests
+      # Not Windows on ARM: cryptography, which asyncua needs, has no wheel for it.
+      ubuntu_arm: *full
       windows: *full
+      windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -435,16 +447,21 @@ jobs:
       contains(fromJSON(needs.changes.outputs.ci), 'client-ts')
     uses: ./.github/workflows/test.ts.yaml
     with:
+      browsers: true
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: client-ts
       directory: client/ts
       examples_package: "@synnaxlabs/client-examples"
       macos: *full
       node_lts: true
+      node_projects: client provided-core
       package: client
       packed: true
       runtimes: true
+      ubuntu_arm: *full
+      webkit: *full
       windows: *full
+      windows_arm: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -463,7 +480,10 @@ jobs:
       coverage_flag: console
       directory: console
       package: console
-      shards: 3
+      shards: 5
+      webkit: *full
+      # A page keeps each file it runs (microsoft/playwright#44290); 4 stay under 2 GB.
+      webkit_files_per_page: 4
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -484,6 +504,7 @@ jobs:
       directory: core
       os_specific: true
       macos: *full
+      # warm.go.yaml saves a go test cache for each shard, so it sets the same count.
       shards: 3
       warmed: true
       windows: *full
@@ -503,6 +524,84 @@ jobs:
       module: core
       repository: ghcr.io/synnaxlabs/synnax
       unused_by_forks: true
+      prebuilt: true
+      # The binary build sits on the merge-queue critical path. The larger runner is
+      # billed, so pull requests keep the free one.
+      runner:
+        ${{ github.event_name == 'merge_group' && 'ubuntu-8-core' || 'ubuntu-latest' }}
+
+  # Pull requests only: a merge group's change already passed it, and a full run has no
+  # base to compare against. The bench/accepted label turns a regression into a warning.
+  cpp-bench:
+    needs: changes
+    if:
+      github.event_name == 'pull_request' && (needs.changes.outputs.cpp_bench == 'true'
+      || contains(fromJSON(needs.changes.outputs.ci), 'cpp-bench'))
+    # The job reads the labels of the pull request.
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/bench.cpp.yaml
+    with:
+      base: ${{ needs.changes.outputs.base }}
+
+  # Fails on a Go function that no main package or test of any module reaches, unless
+  # .github/dead-code-go.json lists it, and on a listed function that is no longer dead.
+  dead-code-go:
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.dead_code_go == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'dead-code-go')
+    runs-on: ubuntu-latest
+    env:
+      # The proxy drops streams at times, so a failed fetch falls back to the source.
+      GOPROXY: https://proxy.golang.org|direct
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # The check compiles only deadcode, and the modules download faster than a cache
+      # restores.
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: x/go/go.mod
+          cache: false
+
+      - name: Download the Go modules
+        run: |
+          .github/scripts/go_mod_download.sh alamos/go arc/go cesium core freighter/go \
+            freighter/integration gorp oracle x/go
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      - name: Check for new Go functions that nothing reaches
+        run: uv run --project scripts scripts/check_dead_code_go.py
+
+  # Fails on dead Python code that vulture finds with high confidence, unless
+  # .github/dead-code-py.json lists it, and on a listed finding that is gone.
+  dead-code-py:
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.dead_code_py == 'true' ||
+      contains(fromJSON(needs.changes.outputs.ci), 'dead-code-py')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: ./.github/actions/setup-uv
+
+      - name: Check for new dead Python code
+        run: uv run --project scripts scripts/check_dead_code_py.py
 
   # Fails a pull request that adds a runtime or development dependency with a high or
   # critical advisory. A merge group has no diff to review, so the job skips it. The
@@ -523,7 +622,7 @@ jobs:
   desktop-shell:
     needs: changes
     if:
-      inputs.full || needs.changes.outputs.console == 'true' ||
+      inputs.full || needs.changes.outputs.desktop_shell == 'true' ||
       contains(fromJSON(needs.changes.outputs.ci), 'desktop-shell')
     name: desktop-shell (${{ matrix.os }})
     strategy:
@@ -540,23 +639,65 @@ jobs:
         with:
           persist-credentials: false
 
+      # The Ubuntu mirror once sent these packages so slowly that the job ran out of
+      # time. A key is immutable, so the date lets main replace the cache each day.
+      - name: Key the apt package cache
+        id: apt-key
+        if: runner.os == 'Linux'
+        run: |
+          echo "prefix=desktop-shell-apt-$ImageOS-$RUNNER_ARCH-" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the apt package cache
+        id: apt-cache
+        if: runner.os == 'Linux'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/apt-archives
+          key: ${{ steps.apt-key.outputs.prefix }}${{ steps.apt-key.outputs.date }}
+          restore-keys: ${{ steps.apt-key.outputs.prefix }}
+
       - name: Install the GTK and WebKit libraries
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev \
-            libayatana-appindicator3-dev
+          mkdir -p ~/.cache/apt-archives
+          find ~/.cache/apt-archives -name '*.deb' \
+            -exec sudo cp -t /var/cache/apt/archives {} +
+          .github/scripts/apt_install.sh libwebkit2gtk-4.1-dev libgtk-3-dev \
+            librsvg2-dev libayatana-appindicator3-dev
+
+      # Only main saves. A save on any other branch helps only reruns of that branch.
+      - name: Collect the apt packages for the cache
+        if:
+          runner.os == 'Linux' && steps.apt-cache.outputs.cache-hit != 'true' &&
+          github.ref == 'refs/heads/main'
+        run: |
+          sudo apt-get autoclean -y
+          rm -rf ~/.cache/apt-archives
+          mkdir -p ~/.cache/apt-archives
+          find /var/cache/apt/archives -maxdepth 1 -name '*.deb' \
+            -exec cp -t ~/.cache/apt-archives {} +
+
+      - name: Save the apt package cache
+        if:
+          runner.os == 'Linux' && steps.apt-cache.outputs.cache-hit != 'true' &&
+          github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cache/apt-archives
+          key: ${{ steps.apt-key.outputs.prefix }}${{ steps.apt-key.outputs.date }}
 
       - name: Install Rust
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2
         with:
           cache-workspaces: console/src-tauri -> target
           cache-shared-key: ${{ runner.os }}-desktop-test
+          cache-save-if: ${{ github.ref == 'refs/heads/main' }}
           components: llvm-tools-preview
           rust-src-dir: console/src-tauri
 
       - name: Install cargo-llvm-cov
-        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: cargo-llvm-cov@0.9.1
 
@@ -584,7 +725,7 @@ jobs:
           CURL_HOME: ${{ github.workspace }}/.github/codecov
         with:
           disable_search: true
-          fail_ci_if_error: true
+          fail_ci_if_error: ${{ github.event_name != 'merge_group' }}
           files: console/src-tauri/lcov.info
           flags: desktop-shell
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -601,7 +742,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Install cargo-audit
-        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        uses: taiki-e/install-action@fe3acb53a98b62c772db35de75ce0e4595e7ca8c # v2.90.8
         with:
           tool: cargo-audit@0.22.2
 
@@ -621,6 +762,7 @@ jobs:
       directory: site/docs
       macos: *full
       package: docs
+      webkit: *full
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -658,12 +800,11 @@ jobs:
   driver:
     needs: [changes, core-image]
     if:
-      inputs.full || needs.changes.outputs.driver == 'true' ||
-      needs.changes.outputs.core == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'driver')
+      inputs.full || needs.changes.outputs.driver == 'true' || ((github.event_name !=
+      'pull_request' || github.base_ref != 'main') && needs.changes.outputs.core ==
+      'true') || contains(fromJSON(needs.changes.outputs.ci), 'driver')
     uses: ./.github/workflows/test.cpp.yaml
     with:
-      apt_packages: libsystemd-dev
       clang_tidy: ${{ inputs.full || needs.changes.outputs.driver == 'true' }}
       core_image: ${{ needs.core-image.outputs.image }}
       coverage_flag: driver
@@ -672,15 +813,17 @@ jobs:
       targets: //driver/... //vendor/open62541:patch_test
       test_flags: --spawn_strategy=local --local_test_jobs=1
       test_tags: -hardware
-      windows: *full
+      windows:
+        ${{ github.event_name != 'merge_group' && (inputs.full ||
+        needs.changes.outputs.driver == 'true') }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
 
-  # The EtherCAT bus runs on its own thread, and a streamer can set its channels
-  # while it reads, so their suites also run under TSan. The GCC TSan runtime on the
-  # build bots aborts on the kernel's address randomization, so the tests run with it
-  # off.
+  # The EtherCAT bus runs on its own thread, a streamer can set its channels while it
+  # reads, and the Arc loop wakes from another thread, so their suites also run under
+  # TSan. The GCC TSan runtime on the build bots aborts on the kernel's address
+  # randomization, so the tests run with it off.
   driver-tsan:
     needs: [changes, core-image]
     if:
@@ -688,10 +831,11 @@ jobs:
       contains(fromJSON(needs.changes.outputs.ci), 'driver-tsan')
     uses: ./.github/workflows/test.cpp.yaml
     with:
-      apt_packages: libsystemd-dev
       core_image: ${{ needs.core-image.outputs.image }}
       sanitizers: false
-      targets: //client/cpp/framer:framer_test //driver/ethercat/...
+      targets: >-
+        //arc/cpp/runtime/loop:race_test //client/cpp/framer:framer_test
+        //driver/ethercat/...
       test_flags: --config=tsan-no-aslr
       test_tags: -hardware
     secrets:
@@ -714,8 +858,9 @@ jobs:
 
   # Fails on the exported identifiers no other package uses that the change adds, and
   # on every one of a module and usage that .github/exports-go.json gates, for Linux. It
-  # checks each changed module and each module that depends on one. Check - Go exports
-  # reports every finding each night.
+  # checks each changed module and each module that depends on one. It counts the module
+  # of each pending entry as changed, so the change that adds its caller fails on the
+  # entry. Check - Go exports reports every finding each night.
   exports-go:
     needs: changes
     if:
@@ -741,9 +886,11 @@ jobs:
         run: |
           git fetch --no-tags --depth=1 origin "$BASE"
           changed=$(git diff --name-only "$BASE" HEAD)
+          pending=$(jq -r '(.pending // [])[].module + "/go.mod"' \
+            .github/exports-go.json)
           # shellcheck disable=SC2086
-          affected=$(python3 .github/scripts/go_affected.py $MODULES <<< "$changed" |
-            xargs)
+          affected=$(printf '%s\n%s\n' "$changed" "$pending" |
+            python3 .github/scripts/go_affected.py $MODULES | xargs)
           if grep -qx .github/exports-go.json <<< "$changed"; then
             affected=$MODULES
           fi
@@ -754,6 +901,8 @@ jobs:
         if: steps.modules.outputs.affected != ''
         env:
           BASE: ${{ needs.changes.outputs.base }}
+          # The check reads only Go code, so the base takes no LFS download.
+          GIT_LFS_SKIP_SMUDGE: 1
         run: git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
 
       # The check compiles nothing, and the modules download faster than a cache
@@ -818,9 +967,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: latest-known
+        uses: ./.github/actions/setup-uv
 
       - name: Check names that are public without need
         run: uv run --project scripts scripts/check_exports_py.py
@@ -841,9 +988,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: latest-known
+        uses: ./.github/actions/setup-uv
 
       - name: Check for Python suppressions
         run: uv run --project scripts scripts/check_suppressions_py.py
@@ -893,7 +1038,7 @@ jobs:
       directories: freighter/cpp
       macos: *full
       targets: //freighter/cpp/...
-      windows: *full
+      windows: &windows ${{ github.event_name != 'merge_group' }}
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -951,6 +1096,9 @@ jobs:
       coverage_module: freighter
       directory: freighter/py
       freighter_image: ${{ needs.freighter-image.outputs.image }}
+      macos: *full
+      windows: *full
+      windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -1036,8 +1184,6 @@ jobs:
       PAGERDUTY_ROUTING_KEY: ${{ secrets.PAGERDUTY_ROUTING_KEY }}
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
-      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-      TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   knip:
@@ -1055,6 +1201,7 @@ jobs:
 
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       - name: Build the Vite plugin
         # Knip loads each Vite configuration, and they import the built plugin.
@@ -1092,6 +1239,7 @@ jobs:
       directory: lyra
       macos: *full
       package: lyra
+      webkit: *full
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -1108,6 +1256,7 @@ jobs:
       coverage_flag: oracle
       directory: oracle
       install_antlr4: true
+      install_pnpm: true
       macos: *full
       windows: *full
     secrets:
@@ -1149,6 +1298,7 @@ jobs:
       coverage_flag: pluto
       directory: pluto
       package: pluto
+      webkit: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -1161,10 +1311,12 @@ jobs:
       contains(fromJSON(needs.changes.outputs.ci), 'portal')
     uses: ./.github/workflows/test.ts.yaml
     with:
+      browsers: true
       coverage_flag: portal
       directory: site/portal
       macos: *full
       package: portal
+      webkit: *full
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -1245,9 +1397,8 @@ jobs:
 
   soem:
     needs: changes
-    if:
-      inputs.full || needs.changes.outputs.soem == 'true' ||
-      contains(fromJSON(needs.changes.outputs.ci), 'soem')
+    # SOEM tests run only on macOS, so only a full run starts the job.
+    if: inputs.full
     uses: ./.github/workflows/test.cpp.yaml
     with:
       macos: true
@@ -1286,6 +1437,7 @@ jobs:
 
       - name: Set up pnpm and Node.js
         uses: ./.github/actions/setup-pnpm
+        timeout-minutes: 10
 
       - name: Lint the styles of every package
         # The rules read the code of every package, so a change to one can break the
@@ -1305,6 +1457,16 @@ jobs:
       package: stylelint-config
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
+      TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
+
+  tls:
+    needs: changes
+    if:
+      inputs.full || needs.changes.outputs.tls == 'true' || needs.changes.outputs.core
+      == 'true' || contains(fromJSON(needs.changes.outputs.ci), 'tls')
+    uses: ./.github/workflows/test.tls.yaml
+    secrets:
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
@@ -1367,7 +1529,7 @@ jobs:
       directories: x/cpp
       macos: *full
       targets: //x/cpp/...
-      windows: *full
+      windows: *windows
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -1383,6 +1545,7 @@ jobs:
       directory: x/go
       os_specific: true
       macos: *full
+      shards: 2
       windows: *full
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
@@ -1400,6 +1563,7 @@ jobs:
       free_threaded: true
       macos: *full
       windows: *full
+      windows_supported: true
     secrets:
       CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
       SYNNAX_LICENSE_TOKEN: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
@@ -1526,6 +1690,9 @@ jobs:
       - copyright
       - core
       - core-image
+      - cpp-bench
+      - dead-code-go
+      - dead-code-py
       - dependency-review
       - desktop-shell
       - desktop-shell-audit
@@ -1568,6 +1735,7 @@ jobs:
       - stylelint
       - stylelint-config
       - suppressions-py
+      - tls
       - vite-plugin
       - www
       - www-site
@@ -1599,6 +1767,8 @@ jobs:
     permissions:
       actions: write
       contents: read
+      issues: read
+      pull-requests: read
     timeout-minutes: 10
     steps:
       - name: Checkout the default branch scripts
@@ -1610,11 +1780,15 @@ jobs:
 
       - name: Start Agent - Shepherd
         env:
+          AGENT_LOGINS: ${{ vars.AGENT_LOGINS }}
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
           REF: ${{ github.event.repository.default_branch }}
         run: |
+          verdict=$(.github/scripts/agent_gate.sh "$PR" shepherd 1)
+          echo "Gate: $verdict"
+          [ "${verdict%% *}" != skip ] || exit 0
           .github/scripts/gh_api.sh \
             "repos/$GH_REPO/actions/workflows/agent.shepherd.yaml/dispatches" \
             -X POST -f ref="$REF" -f "inputs[pr]=$PR"

@@ -10,16 +10,13 @@
 import { channel, mqtt } from "@synnaxlabs/client";
 import { json } from "@synnaxlabs/x";
 
+import type { Device } from "@/feature/mqtt/device";
 import { createLeaves, createRawLeaf, type Leaf } from "@/feature/mqtt/task/leaves";
 import {
   fromSparkplugDataType,
   toSparkplugDataType,
 } from "@/feature/mqtt/task/sparkplug";
-import type {
-  BrowsedTopic,
-  SparkplugReadEntry,
-  SparkplugTag,
-} from "@/feature/mqtt/task/types";
+import type { SparkplugReadEntry, SparkplugTag } from "@/feature/mqtt/task/types";
 
 /** The prefix configure gives the channels of a topic's fields. */
 export const namePrefix = (devName: string, topic: string): string =>
@@ -40,22 +37,55 @@ export const createSparkplugEntry = (tag?: SparkplugTag): SparkplugReadEntry => 
 export const pointerLabel = (pointer: string): string =>
   pointer === "" ? "Whole payload" : json.parsePointer(pointer).join(" › ");
 
-/** @returns the sample of a browsed topic at a pointer, or null when it has none. */
-export const sampleAt = (
-  { payload, fields }: BrowsedTopic,
-  pointer: string,
-): string | null => {
-  const field = fields.find((f) => f.pointer === pointer);
-  if (field != null) return field.sample;
-  return pointer === "" ? payload : null;
-};
+/** The values that the messages of one shape of a browsed topic offer. */
+export interface Shape {
+  /** The sorted pointers of the shape, which stay the same across browses. */
+  key: string;
+  leaves: Leaf[];
+  /**
+   * The containers of the messages: arrays, and objects that hold no field or
+   * container.
+   */
+  containers: json.InferredContainer[];
+  /** The last value heard at each pointer. */
+  samples: Map<string, string>;
+  /** The pointer of the timestamp that indexes the messages. */
+  index?: string;
+  /** The pointer of the field or container that only the messages of the shape hold. */
+  present?: string;
+  /** The number of messages heard. Absent for a payload that is not JSON. */
+  count?: number;
+  /** The browsed shape of the messages. Absent for a payload that is not JSON. */
+  source?: json.Shape;
+}
 
 /**
- * The values a browsed topic offers. A payload that is not JSON offers itself as one
- * string.
+ * @returns the shapes of the messages of a browsed topic. A topic with no JSON message
+ * offers its last payload as one string.
  */
-export const leavesOf = ({ payload, fields }: BrowsedTopic): Leaf[] => {
-  const leaves = createLeaves(fields);
-  if (leaves.length > 0 || payload === "") return leaves;
-  return [createRawLeaf()];
+export const shapesOf = ({ payload, shapes }: Device.BrowsedTopic): Shape[] => {
+  if (shapes.length === 0)
+    return payload === ""
+      ? []
+      : [
+          {
+            key: "",
+            leaves: [createRawLeaf()],
+            containers: [],
+            samples: new Map([["", payload]]),
+          },
+        ];
+  return shapes.map((source) => {
+    const { fields, containers, index, present, count } = source;
+    return {
+      key: json.shapeKey({ fields, containers }),
+      leaves: createLeaves(fields),
+      containers,
+      samples: new Map(fields.map(({ pointer, sample }) => [pointer, sample])),
+      index,
+      present,
+      count,
+      source,
+    };
+  });
 };

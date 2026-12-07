@@ -40,13 +40,28 @@ const STORED: secret.Where = { source: { eq: "stored" } };
 export const whereOnRack = (rack: rack.Key): secret.Where =>
   primitive.isZero(rack) ? STORED : { or: [STORED, { racks: [rack] }] };
 
-interface ControlProps extends Input.Control<secret.Key> {
+export interface SelectProps extends Input.Control<secret.Key> {
+  /** The name a created secret starts with. */
   defaultName: string;
+  /** The rack of the device. The select lists only the file items of this rack. */
   rack: rack.Key;
   preview?: boolean;
+  /** Whether the user may clear the selection. */
+  allowNone: boolean;
 }
 
-const Control = ({ value, defaultName, rack, ...rest }: ControlProps): ReactElement => {
+/**
+ * Selects a secret, or creates one that starts with the default name and selects it.
+ * With allowNone, a cleared selection is the zero key.
+ */
+export const Select = ({
+  value,
+  onChange,
+  defaultName,
+  rack,
+  allowNone,
+  preview,
+}: SelectProps): ReactElement => {
   const list = Secret.useList({ query: { where: whereOnRack(rack) } });
   const result = Secret.useResult(primitive.isZero(value) ? null : { key: value });
   const canCreate = Access.useCreateGranted(secret.TYPE_RESOURCE_ID);
@@ -55,10 +70,17 @@ const Control = ({ value, defaultName, rack, ...rest }: ControlProps): ReactElem
     result.variant === "success" &&
     result.data.source === "file" &&
     result.data.rack !== rack;
+  // A cleared field holds the zero key, as one never set does.
+  const selection = allowNone
+    ? {
+        value,
+        onChange: (key: secret.Key | null) => onChange(key ?? ""),
+        allowNone: true as const,
+      }
+    : { value, onChange, allowNone: false as const };
   return (
     <Flex.Box y gap="small" grow>
-      <Picker.Select<secret.Key, secret.Secret>
-        value={value}
+      <Picker.Select<secret.Secret>
         resourceName="secret"
         icon={Icon.Secret}
         describe={describe}
@@ -69,7 +91,8 @@ const Control = ({ value, defaultName, rack, ...rest }: ControlProps): ReactElem
             ? (name) => openCreate({ name: name === "" ? defaultName : name, rack })
             : undefined
         }
-        {...rest}
+        preview={preview}
+        {...selection}
       />
       {onOtherRack && (
         <Picker.Line>
@@ -87,21 +110,29 @@ export interface FieldProps extends Omit<Form.FieldProps<secret.Key>, "children"
   defaultName: string;
   /** The rack of the device. The field lists only the file items of this rack. */
   rack: rack.Key;
+  /** Whether the user may clear the field, which then holds no secret. */
+  allowNone?: boolean;
 }
 
 /**
  * A form field that holds the key of a secret. It selects a secret, or creates one that
  * starts with the default name and selects it.
  */
-export const Field = ({ defaultName, rack, ...rest }: FieldProps): ReactElement => (
+export const Field = ({
+  defaultName,
+  rack,
+  allowNone = false,
+  ...rest
+}: FieldProps): ReactElement => (
   <Form.Field<secret.Key> {...rest}>
     {({ value, onChange, preview }) => (
-      <Control
+      <Select
         value={value}
         onChange={onChange}
         defaultName={defaultName}
         rack={rack}
         preview={preview}
+        allowNone={allowNone}
       />
     )}
   </Form.Field>

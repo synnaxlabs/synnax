@@ -17,7 +17,9 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
-import { Ranger, Synnax } from "@synnaxlabs/pluto";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import { Theming } from "@synnaxlabs/lyra/theming";
+import { Color, Ranger, Synnax } from "@synnaxlabs/pluto";
 import { primitive, uuid } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 import type { z } from "zod";
@@ -26,7 +28,6 @@ import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Label } from "@/platform/label";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 const path = Ranger.createFormPath;
 
@@ -80,6 +81,7 @@ const Create = ({
     },
   });
   Modals.useBusy(variant === "loading");
+  const { colors } = Theming.use();
 
   return (
     <Modal.Frame className={CSS.B("range-create-layout")}>
@@ -121,6 +123,17 @@ const Create = ({
                   />
                 )}
               </Form.Field>
+              <Form.Field path={path.color} showLabel={false} showHelpText={false}>
+                {(p) => (
+                  <Color.Swatch
+                    variant="shadow"
+                    fallback={colors.gray.l8}
+                    tooltip="Color"
+                    aria-label="Color"
+                    {...p}
+                  />
+                )}
+              </Form.Field>
               <Form.Field path={path.labels} showLabel={false} showHelpText={false}>
                 {(p) => <Label.SelectMultiple {...p} />}
               </Form.Field>
@@ -135,8 +148,8 @@ const Create = ({
             onClick={() => save()}
             disabled={!clientExists}
             status={variant}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
           >
             Create
           </Button.Button>

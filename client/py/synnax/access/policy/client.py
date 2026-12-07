@@ -159,7 +159,7 @@ class Client:
         :param keys: Keeps policies with one of these keys.
         :param search_term: A fuzzy search term matched against policy names.
         :param limit: The maximum number of policies to retrieve.
-        :param order: The order of the policies. Defaults to key order.
+        :param order: The order of the policies. Defaults to no set order.
         :param after: Retrieves the policies past this position in the order: the key of
             the last policy of the page before, and its value of the order field.
         :param one: Returns one policy for any filter.

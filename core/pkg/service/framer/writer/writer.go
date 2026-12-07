@@ -62,6 +62,9 @@ const (
 	// ModeStreamOnly streams written frames and does not persist them. Re-exported
 	// from [writer.ModeStreamOnly].
 	ModeStreamOnly = writer.ModeStreamOnly
+	// AlwaysIndexPersistOnAutoCommit syncs every auto commit. Re-exported from
+	// [writer.AlwaysIndexPersistOnAutoCommit].
+	AlwaysIndexPersistOnAutoCommit = writer.AlwaysIndexPersistOnAutoCommit
 	// CommandEndDomain represents a call to Writer.EndDomain. Re-exported from
 	// [writer.CommandEndDomain].
 	CommandEndDomain = writer.CommandEndDomain
@@ -83,7 +86,9 @@ type Writer struct {
 
 // Write writes the given frame to the cluster, returning whether the write was
 // authorized. When the writer was opened with Sync set to false, authorization failures
-// are only surfaced on Commit or Close.
+// are only surfaced on Commit or Close. The writer sets the alignment of each series in
+// frame and can set its time range, possibly after Write returns, so the caller must
+// not use frame again. Pass a ShallowCopy to keep using it.
 func (w *Writer) Write(frame frame.Frame) (authorized bool, err error) {
 	res, err := w.exec(Request{Frame: frame, Command: CommandWrite}, *w.cfg.Sync)
 	if err != nil {
@@ -96,8 +101,13 @@ func (w *Writer) Write(frame frame.Frame) (authorized bool, err error) {
 // Commit commits all writes since the last commit, returning the end timestamp of the
 // committed region. authorized is false if the writer lacks control of a channel with
 // samples to commit, and the end is then zero. authorized is also false if a write
-// since the last commit was refused for no control, but the commit applies and returns
-// its end. The writer stays open so that it can regain control.
+// since the last commit was refused for no control. The commit then commits nothing in
+// an index group that the refused write reached, unless a later write landed in it, and
+// the other groups commit as usual. The end is the latest across the groups, and a
+// group that commits nothing counts the end of its last commit. When the refused write
+// lacked control of the index, the next commit commits the writes before it, unless
+// another writer already stored them. The writer stays open so that it can regain
+// control.
 func (w *Writer) Commit() (end telem.TimeStamp, authorized bool, err error) {
 	res, err := w.exec(Request{Command: CommandCommit}, true)
 	if err != nil {

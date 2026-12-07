@@ -104,13 +104,13 @@ func rekeyChannels(props map[string]any, dir string, entries []pdoEntry) {
 	}
 	rekeyed := make(map[string]any, len(channels))
 	for _, key := range slices.Sorted(maps.Keys(channels)) {
-		to := key
+		value := channels[key]
 		if addr, ok := renames[caseless(key)]; ok {
 			if _, taken := rekeyed[addr]; !taken {
-				to = addr
+				key = addr
 			}
 		}
-		rekeyed[to] = channels[key]
+		rekeyed[key] = value
 	}
 	section["channels"] = rekeyed
 }

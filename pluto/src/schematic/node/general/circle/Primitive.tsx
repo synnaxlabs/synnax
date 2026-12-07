@@ -18,8 +18,10 @@ import { Primitive } from "@/schematic/node/common/primitive";
 
 interface RenderProps extends Omit<
   schematic.CircleNodeConfig,
-  "variant" | "label" | "scale"
+  "variant" | "label" | "scale" | "strokeColor" | "fillColor"
 > {
+  strokeColor?: color.Crude;
+  fillColor?: color.Crude;
   className?: string;
 }
 
@@ -73,7 +75,7 @@ export const Circle = ({
           cy={height / 2}
           r={radius}
           strokeWidth={strokeWidth}
-          fill={color.cssString(fillColor)}
+          fill={color.cssString(fillColor) ?? "none"}
         />
       </Primitive.SVG>
     </Primitive.Div>

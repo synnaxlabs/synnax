@@ -7,14 +7,23 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { NotFoundError, type project, query, schematic } from "@synnaxlabs/client";
-import { array, map, verbs } from "@synnaxlabs/x";
+import {
+  type color,
+  NotFoundError,
+  type project,
+  query,
+  schematic,
+} from "@synnaxlabs/client";
+import { array, deep, map, verbs, xy } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
 import { Edge } from "@/schematic/edge";
 import { type ElementConfig, elementConfigZ } from "@/schematic/element";
 import { Group } from "@/schematic/group";
+import { Layers } from "@/schematic/layers";
+import { Order } from "@/schematic/order";
 import { Scope } from "@/schematic/scope";
+import { tee } from "@/schematic/tee";
 import { Synnax } from "@/synnax";
 
 const RESOURCE_NAME = "schematic";
@@ -39,7 +48,7 @@ export type RetrieveMultipleQuery = {
   keys: schematic.Key[];
 };
 
-export const { use: useMultiple } = Flux.createRetrieve<
+export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
   RetrieveMultipleQuery,
   schematic.Schematic[]
 >({
@@ -77,6 +86,30 @@ export const useAllConfigs = Scope.bindHook(
 // so consumers memoizing on it re-run only when group membership changes.
 export const useParentOf = Scope.bindHook(
   createSelector(({ nodes }) => Group.buildParentOf(nodes), map.equal),
+);
+
+const setsEqual = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean =>
+  a.size === b.size && [...a].every((k) => b.has(k));
+
+// Value equality keeps the set's reference stable across edits that lock nothing.
+export const useLocked = Scope.bindHook(
+  createSelector<ReadonlySet<string>>(({ nodes }) => Group.lockedOf(nodes), setsEqual),
+);
+
+/** usePinned returns the keys of the pinned items. See {@link Group.pinnedOf}. */
+export const usePinned = Scope.bindHook(
+  createSelector<ReadonlySet<string>>(
+    ({ nodes, edges }) => Group.pinnedOf(nodes, edges),
+    setsEqual,
+  ),
+);
+
+/**
+ * useLayers returns the layers of the schematic: its tree and items. Value equality
+ * keeps the reference stable across edits that change no layer, such as a drag.
+ */
+export const useLayers = Scope.bindHook(
+  createSelector<Layers.Tree>((s) => Layers.build(s), deep.equal),
 );
 
 export interface ConfigParams extends KeyParams {
@@ -173,17 +206,6 @@ export const { useUpdate: useDelete } = Flux.createUpdate<DeleteParams>({
   },
 });
 
-export interface CopyParams extends schematic.CopyParams {}
-
-export const { useUpdate: useCopy } = Flux.createUpdate<
-  CopyParams,
-  schematic.Schematic
->({
-  name: RESOURCE_NAME,
-  verbs: verbs.COPY,
-  update: async ({ client, data }) => await client.schematics.copy(data),
-});
-
 export interface UseCreateParams extends schematic.New {
   project: project.Key;
 }
@@ -200,11 +222,25 @@ export const { useUpdate: useCreate } = Flux.createUpdate<
     }),
 });
 
-const augmentWithEdgeSegments = (
+// A drag ends with a frame that moves nothing. Kept, it records an undo step of its
+// own, so one undo takes back nothing.
+const dropStillMoves = (
   current: schematic.Schematic,
   actions: schematic.Action[],
 ): schematic.Action[] => {
-  const changes: Edge.Segmented.NodePositionChange[] = [];
+  const at = new Map(current.nodes.map((n) => [n.key, n.position]));
+  return actions.filter((a) => {
+    if (a.type !== "set_node_position") return true;
+    const prev = at.get(a.setNodePosition.key);
+    return prev == null || !xy.equals(prev, a.setNodePosition.position);
+  });
+};
+
+const augmentWithEdgePaths = (
+  current: schematic.Schematic,
+  actions: schematic.Action[],
+): schematic.Action[] => {
+  const changes: Edge.Segmented.connector.NodePositionChange[] = [];
   for (const action of actions)
     if (action.type === "set_node_position")
       changes.push({
@@ -212,42 +248,59 @@ const augmentWithEdgeSegments = (
         newPos: action.setNodePosition.position,
       });
   if (changes.length === 0) return actions;
-  const updates = Edge.Segmented.updateSegmentsForPositionChanges({
+  const next = new Map<string, Partial<schematic.EdgeConfig>>();
+  const patch = (key: string, p: Partial<schematic.EdgeConfig>): void => {
+    next.set(key, { ...next.get(key), ...p });
+  };
+  for (const u of Edge.Segmented.connector.updateSegmentsForPositionChanges({
     nodes: current.nodes,
     edges: current.edges,
     changes,
-  });
-  if (updates.length === 0) return actions;
+  }))
+    patch(u.key, { segments: u.segments });
+  const at = new Map(current.nodes.map((n) => [n.key, n.position]));
+  const deltas = new Map<string, xy.XY>();
+  for (const { key, newPos } of changes) {
+    const prev = at.get(key);
+    if (prev != null) deltas.set(key, xy.sub(newPos, prev));
+  }
+  for (const u of Edge.Pen.carry(current.edges, deltas))
+    patch(u.key, { bends: u.bends });
   const edgeByKey = new Map(current.edges.map((e) => [e.key, e]));
-  const extra = updates.flatMap((u) => {
-    const existing = edgeByKey.get(u.key)?.config;
+  const extra = [...next].flatMap(([key, p]) => {
+    const existing = edgeByKey.get(key)?.config;
     if (existing == null) return [];
-    return schematic.setChanged({
-      key: u.key,
-      base: existing,
-      next: { ...existing, segments: u.segments },
-    });
+    return schematic.setChanged({ key, base: existing, next: { ...existing, ...p } });
   });
   return [...actions, ...extra];
 };
 
+/**
+ * inheritedColor returns the color of a pipe drawn out of a symbol with config, or
+ * undefined when the symbol names no stroke.
+ */
+export const inheritedColor = (config?: ElementConfig): color.Ref | undefined =>
+  config != null && "strokeColor" in config ? config.strokeColor : undefined;
+
 // An edge added in this batch whose config names no stroke takes its source symbol's
-// stroke, so a pipe drawn out of a colored symbol matches it.
+// stroke, so a pipe drawn out of a colored symbol matches it. A pipe that the document
+// already holds is not new, so it keeps its own stroke when a flip or a split adds it
+// again.
 const inheritEdgeColor = (
   current: schematic.Schematic,
   actions: schematic.Action[],
 ): schematic.Action[] => {
   if (!actions.some((a) => a.type === "add_edge")) return actions;
   const nodeByKey = new Map(current.nodes.map((n) => [n.key, n]));
+  const held = new Set(current.edges.map((e) => e.key));
   return actions.map((a) => {
     if (a.type !== "add_edge") return a;
     const { edge } = a.addEdge;
-    if (edge.config.strokeColor != null) return a;
-    const source = nodeByKey.get(edge.source.node)?.config;
-    if (source == null || !("strokeColor" in source) || source.strokeColor == null)
-      return a;
+    if (edge.config.strokeColor != null || held.has(edge.key)) return a;
+    const strokeColor = inheritedColor(nodeByKey.get(edge.source.node)?.config);
+    if (strokeColor == null) return a;
     return schematic.addEdge({
-      edge: { ...edge, config: { ...edge.config, strokeColor: source.strokeColor } },
+      edge: { ...edge, config: { ...edge.config, strokeColor } },
     });
   });
 };
@@ -259,11 +312,26 @@ export const {
   useSingleDispatch: useSingleDispatchBase,
 } = Flux.createDispatch<schematic.Key, schematic.Schematic, schematic.Action>({
   domain: (client) => client.schematics,
-  // Group fan-out runs first so member moves also get edge segment updates.
+  // Group fan-out runs before the edge paths so member moves also get edge path
+  // updates, and heal runs last so it sees every pipe the batch removes. Still moves
+  // drop after the fan-out, so a member that the batch holds in place stays there,
+  // and box refits run after them, so a still frame refits nothing.
   preprocess: (current, actions) =>
-    inheritEdgeColor(
+    tee.heal(
       current,
-      augmentWithEdgeSegments(current, Group.fanOutMoves(current, actions)),
+      inheritEdgeColor(
+        current,
+        augmentWithEdgePaths(
+          current,
+          Group.refitBoxes(
+            current,
+            dropStillMoves(
+              current,
+              Group.fanOutMoves(current, Order.stackNew(current, actions)),
+            ),
+          ),
+        ),
+      ),
     ),
 });
 
@@ -320,5 +388,27 @@ export const useUngroup = (): ((selected: readonly string[]) => string[] | null)
     if (result == null) return null;
     dispatch(result.actions);
     return result.freed;
+  };
+};
+
+/**
+ * useMoveLayers returns a callback that drops symbols and groups at a place in the
+ * layers, dispatched as a single undoable step. See {@link Layers.move}. Returns
+ * whether the drop changed the schematic.
+ */
+export const useMoveLayers = (): ((
+  params: Omit<Layers.MoveParams, "nodes">,
+) => boolean) => {
+  const key = Scope.use();
+  const client = Synnax.use();
+  const dispatch = useSingleDispatch();
+  return (params) => {
+    if (client == null) return false;
+    const s = client.schematics.watch({ key }).getCached();
+    if (!query.isLive(s)) return false;
+    const actions = Layers.move({ ...params, nodes: s.nodes });
+    if (actions.length === 0) return false;
+    dispatch(actions);
+    return true;
   };
 };

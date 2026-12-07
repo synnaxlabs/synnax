@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package secret serves the secret API routes that the C++ client calls over gRPC. It
+// translates requests and responses between protobuf and API types.
 package secret
 
 import (
@@ -18,6 +20,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/secret"
 	"github.com/synnaxlabs/synnax/pkg/api/secret/pb"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	taskpb "github.com/synnaxlabs/synnax/pkg/service/task/pb"
 	"github.com/synnaxlabs/x/errors"
 )
@@ -38,32 +41,14 @@ type (
 )
 
 type (
-	retrieveRequestTranslator  struct{}
-	retrieveResponseTranslator struct{}
-	resolveRequestTranslator   struct{}
-	resolveResponseTranslator  struct{}
+	resolveRequestTranslator  struct{}
+	resolveResponseTranslator struct{}
 )
 
 var (
-	_ grpc.BackwardTranslator[secret.RetrieveRequest, *pb.RetrieveRequest]  = retrieveRequestTranslator{}
-	_ grpc.ForwardTranslator[secret.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
-	_ grpc.BackwardTranslator[secret.ResolveRequest, *ResolveRequest]       = resolveRequestTranslator{}
-	_ grpc.ForwardTranslator[secret.ResolveResponse, *ResolveResponse]      = resolveResponseTranslator{}
+	_ grpc.BackwardTranslator[secret.ResolveRequest, *ResolveRequest]  = resolveRequestTranslator{}
+	_ grpc.ForwardTranslator[secret.ResolveResponse, *ResolveResponse] = resolveResponseTranslator{}
 )
-
-func (retrieveRequestTranslator) Backward(
-	_ context.Context,
-	req *pb.RetrieveRequest,
-) (secret.RetrieveRequest, error) {
-	return pb.RetrieveRequestFromPB(req)
-}
-
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	res secret.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(res)
-}
 
 // parseKey parses a UUID, where an empty string is the zero UUID.
 func parseKey(s string) (uuid.UUID, error) {
@@ -109,6 +94,9 @@ func (resolveResponseTranslator) Forward(
 		Secrets: lo.Map(res.Secrets, func(k secret.Key, _ int) string {
 			return k.String()
 		}),
+		Certificates: lo.Map(res.Certificates, func(k certificate.Key, _ int) string {
+			return k.String()
+		}),
 		Values: lo.Map(res.Values, func(v secret.Value, _ int) *Value {
 			return &Value{Key: v.Key.String(), Value: v.Value}
 		}),
@@ -119,10 +107,14 @@ func (resolveResponseTranslator) Forward(
 // transport.
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	retrieve := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &SecretRetrieveService_ServiceDesc,
-		Errors:             errs,
+		RequestTranslator: grpc.BackwardFunc[secret.RetrieveRequest, *pb.RetrieveRequest](
+			pb.RetrieveRequestFromPB,
+		),
+		ResponseTranslator: grpc.ForwardFunc[secret.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &SecretRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	t.SecretRetrieve = retrieve
 	resolve := &resolveServer{

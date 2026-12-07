@@ -49,19 +49,16 @@ func (r ReporterConfig) Override(other ReporterConfig) ReporterConfig {
 // typically used for recording the configuration of a service.
 type Reporter struct {
 	reports map[string]ReportProvider
-	config  ReporterConfig
-	meta    InstrumentationMeta
 }
 
 // NewReporter instantiates a new Reporter using the given configurations. If no
 // configurations are provided, the function will return an error. To use a no-op
-// reporter, simply pass a nil-pointer.
+// reporter, pass a nil pointer.
 func NewReporter(configs ...ReporterConfig) (*Reporter, error) {
-	cfg, err := config.New(ReporterConfig{}, configs...)
-	if err != nil {
+	if _, err := config.New(ReporterConfig{}, configs...); err != nil {
 		return nil, err
 	}
-	return &Reporter{config: cfg}, nil
+	return &Reporter{}, nil
 }
 
 // Report is key-value Metadata that can be attached to an Instrumentation. All values
@@ -84,9 +81,9 @@ func (r Report) zapFields(prefix string) []zap.Field {
 	return args
 }
 
-func (r *Reporter) sub(meta InstrumentationMeta) *Reporter {
+func (r *Reporter) sub() *Reporter {
 	if r == nil {
 		return nil
 	}
-	return &Reporter{meta: meta, reports: r.reports}
+	return &Reporter{reports: r.reports}
 }

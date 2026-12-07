@@ -93,6 +93,10 @@ describe("deepEqual", () => {
       expect(deep.equal(new Date(5), new Date(6))).toBe(false);
     });
 
+    it("should return true for two invalid dates", () => {
+      expect(deep.equal(new Date(NaN), new Date(NaN))).toBe(true);
+    });
+
     it("should compare nested dates by time", () => {
       expect(deep.equal({ at: new Date(5) }, { at: new Date(6) })).toBe(false);
       expect(deep.equal({ at: new Date(5) }, { at: new Date(5) })).toBe(true);
@@ -210,6 +214,24 @@ describe("deepEqual", () => {
 
     it("should not throw on objects with other prototypes", () => {
       expect(() => deep.equal<unknown>(new Error("a"), /a/)).not.toThrow();
+    });
+  });
+
+  describe("partialEqual on null", () => {
+    it("should return false for a null field over an object", () => {
+      expect(deep.partialEqual<unknown>({ a: { b: 1 } }, { a: null })).toBe(false);
+    });
+
+    it("should return true for a null field over null", () => {
+      expect(deep.partialEqual({ a: null }, { a: null })).toBe(true);
+    });
+
+    it("should return false for a primitive partial over an object", () => {
+      expect(deep.partialEqual<unknown>({ a: 1 }, 5)).toBe(false);
+    });
+
+    it("should return false for an undefined partial over an object", () => {
+      expect(deep.partialEqual<unknown>({ a: 1 }, undefined as never)).toBe(false);
     });
   });
 

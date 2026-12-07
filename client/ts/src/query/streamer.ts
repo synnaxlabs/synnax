@@ -11,9 +11,10 @@ import { EOF } from "@synnaxlabs/freighter";
 import { type breaker, caseconv, DataType, errors, zod } from "@synnaxlabs/x";
 import type z from "zod";
 
-import { isConnectionError, NotFoundError } from "@/errors";
+import { NotFoundError } from "@/errors";
 import type { framer } from "@/framer";
 import { HardenedStreamer, ObservableStreamer } from "@/framer/hardened";
+import { isOffline } from "@/query/offline";
 
 /**
  * A raw channel reaction: parses each sample from the channel with the schema and
@@ -67,12 +68,18 @@ export interface StreamerParams {
    */
   onReopen?: () => void;
   /**
-   * Called whenever the stream goes live: after the initial open and before every
-   * onReopen, so reconciliation fetches never race a stale liveness verdict.
+   * Called whenever the stream goes live, before onOpen and every onReopen, so
+   * reconciliation fetches never race a stale liveness verdict.
    */
   onLive?: () => void;
   /** Called when the underlying stream fails and reconnection begins. */
   onDrop?: (error: Error) => void;
+  /**
+   * Called when the stream misses changes, because it fell behind or because the
+   * caller's access changed. The stream stays open, and the missed changes never
+   * arrive.
+   */
+  onMissed?: () => void;
   /** Receives each failed reconnect attempt. Defaults to console.warn. */
   onRetry?: (error: Error) => void;
   /**
@@ -93,8 +100,13 @@ export interface Streamer {
    * once streaming is live. Safe to call concurrently and repeatedly.
    */
   demand: () => Promise<void>;
-  /** Closes the stream. A no-op when the stream was never demanded. */
+  /**
+   * Closes the stream, then waits for the changes it already received to finish
+   * handling. A no-op when the stream was never demanded.
+   */
   close: () => Promise<void>;
+  /** Resolves once the listeners have handled each change received so far. */
+  applied: () => Promise<void>;
 }
 
 /**
@@ -111,17 +123,18 @@ export const createStreamer = ({
   onReopen,
   onLive,
   onDrop,
+  onMissed,
   onRetry,
   onDead,
 }: StreamerParams): Streamer => {
   let opened: Promise<ObservableStreamer> | null = null;
   let hardened: HardenedStreamer | null = null;
   let closed = false;
+  // A listener can await, so each frame waits for the one before it to apply.
+  let applied: Promise<void> = Promise.resolve();
   const report = (exc: unknown, message: string) => {
     if (NotFoundError.matches(exc)) return;
-    // A connectivity failure mid-change is repaired by the reconcile that
-    // follows the stream's reopen, so it is churn, not a defect.
-    if (isConnectionError(exc)) return;
+    if (isOffline(exc)) return;
     onError(new Error(message, { cause: exc }));
   };
   const deliver = async (fn: () => unknown, message: string) => {
@@ -137,11 +150,9 @@ export const createStreamer = ({
     const channels = Array.from(listenersForChannels.keys());
     const h = new HardenedStreamer(
       openStreamer,
-      { channels },
+      { channels, onMissed },
       {
         breaker: breakerConfig,
-        // onLive first: onReopen's reconcile fetches must not hit a stale liveness
-        // short circuit
         onReopen: () => {
           onLive?.();
           onReopen?.();
@@ -155,10 +166,8 @@ export const createStreamer = ({
     hardened = h;
     await h.start();
     // ObservableStreamer construction below starts reads, so onOpen precedes any frame.
-    onOpen?.();
     onLive?.();
-    // A listener can await, so each frame waits for the one before it to apply.
-    let applied: Promise<void> = Promise.resolve();
+    onOpen?.();
     const handleChange = (frame: framer.Frame) => {
       const namesInFrame = frame.uniqueNames.sort(channelNameSort);
       applied = applied.then(async () => {
@@ -166,7 +175,7 @@ export const createStreamer = ({
           const series = frame.get(name);
           const listeners = listenersForChannels.get(name);
           if (listeners == null) continue;
-          const json = series.dataType.equals(DataType.JSON);
+          const json = series.dataType?.equals(DataType.JSON) === true;
           const samples: unknown[] = json ? series.toStrings() : Array.from(series);
           const parseOpts = { label: `${name} sample` };
           for (const { onChange, onInvalid, schema } of listeners) {
@@ -231,11 +240,19 @@ export const createStreamer = ({
     },
     close: async () => {
       closed = true;
-      // Interrupts an in-flight open's retry loop; opened then settles.
-      hardened?.close();
-      if (opened == null) return;
-      const streamer = await opened.catch(() => null);
+      try {
+        // Interrupts an in-flight open's retry loop; opened then settles.
+        hardened?.close();
+      } catch (exc) {
+        // The read loop can wait forever on a socket that failed to close, so only the
+        // changes already received are awaited.
+        await applied;
+        throw errors.fromUnknown(exc);
+      }
+      const streamer = await opened?.catch(() => null);
       if (streamer != null) await streamer.close();
+      await applied;
     },
+    applied: async () => await applied,
   };
 };

@@ -13,7 +13,13 @@ import { useCombinedStateAndRef, useSyncedRef } from "@synnaxlabs/lyra/hooks";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Status } from "@synnaxlabs/lyra/status";
 import { record } from "@synnaxlabs/x";
-import { type PropsWithChildren, type ReactElement, useEffect, useState } from "react";
+import {
+  type PropsWithChildren,
+  type ReactElement,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import z from "zod";
 
 import { Aether } from "@/aether";
@@ -54,11 +60,26 @@ export const clockSkewDetailsSchema = z.object({
   clockSkew: z.number(),
 });
 
+// The Core whose clock this machine's clock disagrees with, or null when in sync.
+const skewedCluster = ({ details }: connection.Status): string | null =>
+  details.clockSkewExceeded ? details.clusterKey : null;
+
 const addClockSkewStatus = (
   addStatus: Status.Adder,
-  status: connection.Status,
+  prev: connection.Status,
+  next: connection.Status,
 ): void => {
-  const skew = status.details.clockSkew;
+  const cluster = skewedCluster(next);
+  if (cluster === skewedCluster(prev)) return;
+  if (cluster == null) {
+    addStatus({
+      variant: "success",
+      message: "Clock skew resolved",
+      description: "This machine's clock is back in sync with the Core.",
+    });
+    return;
+  }
+  const skew = next.details.clockSkew;
   const direction = skew.valueOf() > 0n ? "ahead of" : "behind";
   addStatus<typeof clockSkewDetailsSchema>({
     variant: "warning",
@@ -122,12 +143,12 @@ export const Provider = ({
     connParams != null &&
     pageClient.params.host === connParams.host &&
     Number(pageClient.params.port) === Number(connParams.port) &&
-    pageClient.params.secure === (connParams.secure ?? false);
+    pageClient.params.secure === (connParams.secure ?? true);
   const token =
     current && state.status.details.authenticated ? pageClient.auth.token : undefined;
   let workerParams: SynnaxParams | null = null;
   if (connParams != null && token != null) {
-    const shared = record.omit(connParams, "username", "password", "token");
+    const shared = record.omit(connParams, "username", "password", "oidc", "token");
     workerParams =
       token === "" ? { ...shared, sessionCookie: true } : { ...shared, token };
   }
@@ -140,16 +161,21 @@ export const Provider = ({
   const addStatus = Status.useAdder();
   const handleError = Status.useErrorHandler();
 
+  // Whether the last status added for the current client is not a success. A success
+  // only replaces such a status, so a first connection adds none.
+  const failureShownRef = useRef(false);
+
   const handleChange = (connStatus: connection.Status) => {
     const prev = ref.current.status;
-    if (
+    const changed =
       prev.variant !== connStatus.variant ||
       prev.message !== connStatus.message ||
-      reasonOf(prev) !== reasonOf(connStatus)
-    )
+      reasonOf(prev) !== reasonOf(connStatus);
+    if (changed && (connStatus.variant !== "success" || failureShownRef.current)) {
       addStatus(connStatus);
-    if (connStatus.variant === "success" && connStatus.details.clockSkewExceeded)
-      addClockSkewStatus(addStatus, connStatus);
+      failureShownRef.current = connStatus.variant !== "success";
+    }
+    addClockSkewStatus(addStatus, prev, connStatus);
     if (connStatus.details.epoch !== prev.details.epoch) setResetKey((key) => key + 1);
     setState((prev) => ({ ...prev, status: connStatus }));
   };
@@ -172,6 +198,7 @@ export const Provider = ({
     });
     setState({ client, status: client.connection.status });
     setResetKey((key) => key + 1);
+    failureShownRef.current = false;
     const detach = client.connection.onChange((connStatus) =>
       handleChangeRef.current(connStatus),
     );

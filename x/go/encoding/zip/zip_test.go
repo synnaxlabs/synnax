@@ -125,7 +125,7 @@ var _ = Describe("Codec", func() {
 						MatchError(ContainSubstring(reason)),
 					))
 			},
-			Entry("an empty name", "", "file name is empty"),
+			Entry("an empty name", "", "filename is empty"),
 			Entry("a backslash", `nested\valve.json`, "holds a backslash"),
 			Entry("a leading slash", "/valve.json", "not a valid relative path"),
 			Entry("a trailing slash", "nested/", "not a valid relative path"),
@@ -226,7 +226,7 @@ var _ = Describe("Codec", func() {
 						MatchError(ContainSubstring(reason)),
 					))
 			},
-			Entry("an empty name", "", "file name is empty"),
+			Entry("an empty name", "", "filename is empty"),
 			Entry("a backslash", `nested\valve.json`, "holds a backslash"),
 			Entry("the parent directory", "..", "not a valid relative path"),
 		)

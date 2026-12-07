@@ -9,13 +9,16 @@
 
 import { query, schematic } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { Schematic as Base } from "@synnaxlabs/pluto";
+import { Access, Schematic as Base } from "@synnaxlabs/pluto";
 
 import { Selectable } from "@/feature/schematic/Selectable";
 import { Panel } from "@/platform/panel";
 import type { Selector } from "@/platform/selector";
+import { Vis } from "@/platform/vis";
+import { Session } from "@/session";
 
 export * from "@/feature/schematic/commands";
+export * from "@/feature/schematic/ContextMenu";
 export * from "@/feature/schematic/link";
 export * from "@/feature/schematic/search";
 export * from "@/feature/schematic/symbol";
@@ -26,7 +29,8 @@ const TAB_TYPE = schematic.TYPE_RESOURCE_ID.type;
 
 export const SELECTABLES: Selector.Selectable[] = [Selectable];
 
-const TAB: Panel.Tab = {
+const TAB = {
+  title: "Schematic",
   Content: Panel.lazyComponent(
     () => import("@/feature/schematic/Schematic"),
     "Schematic",
@@ -55,8 +59,15 @@ const TAB: Panel.Tab = {
   },
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
-};
+  gestures: ({ state, client, key }) =>
+    Vis.createDiagramGestures({
+      mode: Session.Schematic.selectViewport({ state, key }).mode,
+      editable:
+        Session.Schematic.selectEditable({ state, key }) &&
+        Access.updateGranted({ client, id: schematic.resourceID(key) }),
+    }),
+} satisfies Panel.Tab;
 
-export const TABS: Panel.Tabs = {
+export const TABS = {
   [TAB_TYPE]: TAB,
-};
+} satisfies Panel.Tabs;

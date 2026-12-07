@@ -29,10 +29,23 @@ interface ControlProps extends Input.Control<certificate.Key> {
   defaultName: string;
   rack: rack.Key;
   preview?: boolean;
+  allowNone: boolean;
+  privateKeyRequired: boolean;
 }
 
-const Control = ({ value, defaultName, rack, ...rest }: ControlProps): ReactElement => {
-  const list = Certificate.useList({ query: { where: Secret.whereOnRack(rack) } });
+const Control = ({
+  value,
+  onChange,
+  defaultName,
+  rack,
+  allowNone,
+  privateKeyRequired,
+  preview,
+}: ControlProps): ReactElement => {
+  const onRack = Secret.whereOnRack(rack);
+  const list = Certificate.useList({
+    query: { where: privateKeyRequired ? { ...onRack, keyed: true } : onRack },
+  });
   const result = Certificate.useResult(primitive.isZero(value) ? null : { key: value });
   const canCreate = Access.useCreateGranted(certificate.TYPE_RESOURCE_ID);
   const openCreate = useCreateModal();
@@ -44,10 +57,17 @@ const Control = ({ value, defaultName, rack, ...rest }: ControlProps): ReactElem
     if (validity == null) return null;
     return <Badge.Badge status={validity.status}>{validity.text}</Badge.Badge>;
   };
+  // A cleared field holds the zero key, as one never set does.
+  const selection = allowNone
+    ? {
+        value,
+        onChange: (key: certificate.Key | null) => onChange(key ?? ""),
+        allowNone: true as const,
+      }
+    : { value, onChange, allowNone: false as const };
   return (
     <Flex.Box y gap="small" grow>
-      <Picker.Select<certificate.Key, certificate.Certificate>
-        value={value}
+      <Picker.Select<certificate.Certificate>
         resourceName="certificate"
         icon={Icon.Certificate}
         describe={describe}
@@ -56,10 +76,16 @@ const Control = ({ value, defaultName, rack, ...rest }: ControlProps): ReactElem
         result={result}
         onCreate={
           canCreate
-            ? (name) => openCreate({ name: name === "" ? defaultName : name, rack })
+            ? (name) =>
+                openCreate({
+                  name: name === "" ? defaultName : name,
+                  rack,
+                  privateKeyRequired,
+                })
             : undefined
         }
-        {...rest}
+        preview={preview}
+        {...selection}
       />
       {result.variant === "success" && (
         <Details certificate={result.data} now={now} rack={rack} />
@@ -73,13 +99,23 @@ export interface FieldProps extends Omit<Form.FieldProps<certificate.Key>, "chil
   defaultName: string;
   /** The rack of the device. The field lists only the file items of this rack. */
   rack: rack.Key;
+  /** Whether the user may clear the field, which then holds no certificate. */
+  allowNone?: boolean;
+  /** Whether the certificate must have a private key, as a client certificate does. */
+  privateKeyRequired?: boolean;
 }
 
 /**
  * A form field that holds the key of a certificate and shows its details. It selects a
  * certificate, or creates one that starts with the default name and selects it.
  */
-export const Field = ({ defaultName, rack, ...rest }: FieldProps): ReactElement => (
+export const Field = ({
+  defaultName,
+  rack,
+  allowNone = false,
+  privateKeyRequired = false,
+  ...rest
+}: FieldProps): ReactElement => (
   <Form.Field<certificate.Key> {...rest}>
     {({ value, onChange, preview }) => (
       <Control
@@ -88,6 +124,8 @@ export const Field = ({ defaultName, rack, ...rest }: FieldProps): ReactElement 
         defaultName={defaultName}
         rack={rack}
         preview={preview}
+        allowNone={allowNone}
+        privateKeyRequired={privateKeyRequired}
       />
     )}
   </Form.Field>

@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/arc/analyzer/context"
 	"github.com/synnaxlabs/arc/analyzer/expression"
 	atypes "github.com/synnaxlabs/arc/analyzer/types"
+	"github.com/synnaxlabs/arc/formatter"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/symbol"
@@ -59,6 +60,7 @@ func AnalyzeSingleFunction(ctx context.Context[parser.IFunctionContext]) {
 		funcType.AnalyzeArguments,
 		ctx.AST,
 		funcType.Trigger.Target,
+		funcType.ReciprocalInput,
 	)
 }
 
@@ -88,11 +90,12 @@ func rejectTransitionIntoBranch[T antlr.ParserRuleContext](ctx context.Context[T
 		if !ok || op.TRANSITION() == nil || i+1 >= len(children) {
 			continue
 		}
+		fix := formatter.ReplaceToken(op.TRANSITION().GetSymbol(), "->")
 		switch next := children[i+1].(type) {
 		case parser.IRoutingTableContext:
 			ctx.Diagnostics.Add(codes.FlowOperator.Atf(op,
 				"'=>' cannot feed a routing table, use '->'",
-			))
+			).WithEdits("Change to `->`", fix))
 		case parser.IFlowNodeContext:
 			fn := next.Function()
 			if fn == nil || parser.FunctionName(fn) != "select" {
@@ -100,7 +103,7 @@ func rejectTransitionIntoBranch[T antlr.ParserRuleContext](ctx context.Context[T
 			}
 			ctx.Diagnostics.Add(codes.FlowOperator.Atf(op,
 				"'=>' cannot feed select(), use '->'",
-			))
+			).WithEdits("Change to `->`", fix))
 		}
 	}
 }
@@ -184,6 +187,7 @@ func parseFunction(
 		funcType.AnalyzeArguments,
 		ctx.AST,
 		funcType.Trigger.Target,
+		funcType.ReciprocalInput,
 		externallySatisfied...,
 	)
 
@@ -232,8 +236,8 @@ func identifierUpstreamType(
 	ctx context.Context[parser.IFunctionContext],
 	prevIDNode parser.IIdentifierContext,
 ) (types.Type, bool) {
-	idName := parser.IdentifierName(prevIDNode)
-	idSym, err := ctx.ResolveQualified(parser.IdentifierParts(prevIDNode))
+	idName := parser.IdentifierName(prevIDNode).String()
+	idSym, err := ctx.ResolveName(parser.IdentifierName(prevIDNode))
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, prevIDNode))
 		return types.Type{}, false
@@ -400,8 +404,8 @@ func analyzeIdentifier(
 	prevNode parser.IFlowNodeContext,
 	isLastNode bool,
 ) {
-	name := parser.IdentifierName(ctx.AST)
-	sym, err := ctx.ResolveQualified(parser.IdentifierParts(ctx.AST))
+	name := parser.IdentifierName(ctx.AST).String()
+	sym, err := ctx.ResolveName(parser.IdentifierName(ctx.AST))
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
 		return
@@ -421,7 +425,9 @@ func analyzeIdentifier(
 	if !isFlowNode {
 		d := codes.ChannelExpected.Atf(ctx.AST, "%s is not a channel", name)
 		if sym.Kind == symbol.KindFunction {
-			d = d.WithNote("use " + name + "() to instantiate the function")
+			call := ctx.AST.GetText() + "()"
+			d = d.WithNote("use "+name+"() to instantiate the function").
+				WithEdits("Change to `"+call+"`", formatter.Replace(ctx.AST, call))
 		}
 		ctx.Diagnostics.Add(d)
 		return
@@ -516,8 +522,8 @@ func flowSourceType(
 		return exprType, fmt.Sprintf("expression type %s", exprType)
 	}
 	if prevID := prevNode.Identifier(); prevID != nil {
-		srcName := parser.IdentifierName(prevID)
-		srcSym, err := ctx.ResolveQualified(parser.IdentifierParts(prevID))
+		srcName := parser.IdentifierName(prevID).String()
+		srcSym, err := ctx.ResolveName(parser.IdentifierName(prevID))
 		if err != nil {
 			return types.Type{}, ""
 		}
@@ -966,7 +972,7 @@ func analyzeInputRoutingTable(
 			continue
 		}
 
-		paramName := parser.IdentifierName(lastNode.Identifier())
+		paramName := parser.IdentifierName(lastNode.Identifier()).String()
 
 		paramType, exists := fnType.Type.Inputs.Get(paramName)
 		if !exists {
@@ -1024,6 +1030,7 @@ func analyzeRoutingTargetWithParam(
 			fnType.AnalyzeArguments,
 			fn,
 			fnType.Trigger.Target,
+			fnType.ReciprocalInput,
 			externallySatisfied...,
 		)
 
@@ -1088,7 +1095,7 @@ func inferFlowNodeOutputType(ctx context.Context[parser.IFlowNodeContext]) types
 			"the next node in the chain expects an input")
 	}
 	if idNode := ctx.AST.Identifier(); idNode != nil {
-		sym, err := ctx.ResolveQualified(parser.IdentifierParts(idNode))
+		sym, err := ctx.ResolveName(parser.IdentifierName(idNode))
 		if err != nil {
 			return types.Type{}
 		}

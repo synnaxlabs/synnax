@@ -77,25 +77,29 @@ BaseField struct {
         @validate min_length 1
     }
     scale  float64 = 1 {
-        @doc value "multiplies the raw value on decode."
+        @doc value       "multiplies the raw value on decode."
+        @validate finite
     }
     offset float64 = 0 {
-        @doc value "is added to the scaled value on decode."
+        @doc value       "is added to the scaled value on decode."
+        @validate finite
     }
     units  string = "" {
         @doc value "is the engineering unit of the decoded value."
     }
     min    float64? {
-        @doc value """
+        @doc value       """
             is the smallest decoded value a write task accepts. When absent the field's
             encoding sets the limit.
         """
+        @validate finite
     }
     max    float64? {
-        @doc value """
+        @doc value       """
             is the largest decoded value a write task accepts. When absent the field's
             encoding sets the limit.
         """
+        @validate finite
     }
 
     @doc value  "carries the parts every message field shares."
@@ -380,13 +384,15 @@ ICD struct {
         @doc value "are the messages the ICD holds."
     }
 
-    @doc value  """
+    @doc value     """
         is an interface control document: the messages a system sends and receives, and
         how to parse each one.
     """
+    @go entry
     @go imex
     @go marshal
     @go migrate
+    @resource type "icd"
 }
 
 ReadBinding struct {
@@ -415,13 +421,13 @@ ReadMessage struct {
     index    FieldKey?     {
         @doc value """
             is the key of the field whose channel indexes the others. Absent when the
-            task stamps samples on arrival.
+            task stamps samples on arrival, or with the timestamp of the Kafka record.
         """
     }
     bindings ReadBinding[] = [] {
         @doc value "are the fields the task reads. A field with no binding is not read."
     }
 
-    @doc value  "reads the documents of one ICD message."
+    @doc value  "reads one message of an ICD."
     @go marshal
 }

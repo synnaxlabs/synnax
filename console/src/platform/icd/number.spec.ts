@@ -15,119 +15,106 @@ import { ICD } from "@/platform/icd";
 const base = { key: "f", name: "f", pointer: "/f", scale: 1, offset: 0, units: "" };
 
 describe("numberOptionsOf", () => {
-  it("should keep the options of a field of the same kind", () => {
-    const field: icd.JSONField = {
-      ...base,
-      type: "integer",
-      enumValues: [{ label: "ON", value: "1" }],
-      default: "-1",
-    };
+  it("should keep the default of a field of the same kind", () => {
+    const field: icd.JSONField = { ...base, type: "integer", default: "-1" };
     expect(ICD.numberOptionsOf(field, "integer")).toEqual({
       type: "integer",
-      enumValues: [{ label: "ON", value: "1" }],
       default: "-1",
     });
   });
 
-  it("should drop a value that parses but does not fit the same kind", () => {
-    const field: icd.JSONField = {
-      ...base,
-      type: "unsigned",
-      enumValues: [
-        { label: "ON", value: "1" },
-        { label: "NEG", value: "-1" },
-        { label: "BIG", value: "18446744073709551616" },
-        { label: "PARTIAL", value: "" },
-      ],
-      default: "-2",
-    };
+  it("should drop a default that parses but does not fit the same kind", () => {
+    const field: icd.JSONField = { ...base, type: "unsigned", default: "-2" };
     expect(ICD.numberOptionsOf(field, "unsigned")).toEqual({
       type: "unsigned",
-      enumValues: [
-        { label: "ON", value: "1" },
-        { label: "PARTIAL", value: "" },
-      ],
       default: undefined,
     });
   });
 
-  it("should carry the entries and default that a new number kind holds", () => {
-    const field: icd.JSONField = {
-      ...base,
-      type: "float",
-      enumValues: [
-        { label: "ON", value: 1 },
-        { label: "HALF", value: 0.5 },
-        { label: "NEG", value: -1 },
-      ],
-      default: 2,
-    };
+  it("should keep a half-typed default on the same kind", () => {
+    const field: icd.JSONField = { ...base, type: "unsigned", default: "" };
     expect(ICD.numberOptionsOf(field, "unsigned")).toEqual({
       type: "unsigned",
-      enumValues: [{ label: "ON", value: "1" }],
+      default: "",
+    });
+  });
+
+  it("should carry the default that a new number kind holds", () => {
+    const field: icd.JSONField = { ...base, type: "float", default: 2 };
+    expect(ICD.numberOptionsOf(field, "unsigned")).toEqual({
+      type: "unsigned",
       default: "2",
     });
   });
 
-  it("should drop an entry and a default outside the range of the new kind", () => {
-    const field: icd.JSONField = {
-      ...base,
-      type: "float",
-      enumValues: [
-        { label: "HIGH", value: 2 ** 62 },
-        { label: "OVER", value: 2 ** 63 },
-      ],
-      default: -(2 ** 64),
-    };
+  it("should drop a default outside the range of the new kind", () => {
+    const field: icd.JSONField = { ...base, type: "float", default: -(2 ** 64) };
     expect(ICD.numberOptionsOf(field, "integer")).toEqual({
       type: "integer",
-      enumValues: [{ label: "HIGH", value: "4611686018427387904" }],
       default: undefined,
     });
   });
 
-  it("should drop an integer entry that a float does not hold exactly", () => {
+  it("should drop an integer default that a float does not hold exactly", () => {
     const field: icd.JSONField = {
       ...base,
       type: "integer",
-      enumValues: [
-        { label: "MAX", value: "9223372036854775807" },
-        { label: "ONE", value: "1" },
-        { label: "PARTIAL", value: "" },
-        { label: "HUGE", value: "9".repeat(400) },
-      ],
       default: "9007199254740993",
     };
     expect(ICD.numberOptionsOf(field, "float")).toEqual({
       type: "float",
-      enumValues: [{ label: "ONE", value: 1 }],
       default: undefined,
     });
   });
 
   it("should drop a NaN default on an integer kind", () => {
-    const field: icd.JSONField = {
-      ...base,
-      type: "float",
-      enumValues: [],
-      default: NaN,
-    };
+    const field: icd.JSONField = { ...base, type: "float", default: NaN };
     expect(ICD.numberOptionsOf(field, "integer")).toEqual({
       type: "integer",
-      enumValues: [],
       default: undefined,
     });
   });
 
-  it("should start a field that holds no number with no options", () => {
+  it("should start a field that holds no number with no default", () => {
     const field: icd.JSONField = {
       ...base,
       type: "string",
       enumValues: [{ label: "ON", value: "on" }],
     };
-    expect(ICD.numberOptionsOf(field, "float")).toEqual({
+    expect(ICD.numberOptionsOf(field, "float")).toEqual({ type: "float" });
+  });
+});
+
+describe("binaryOptionsOf", () => {
+  const binary: icd.BinaryBaseField = {
+    key: "f",
+    name: "f",
+    scale: 1,
+    offset: 0,
+    units: "",
+    startBit: 0,
+    bitLength: 64,
+    byteOrder: "little_endian",
+    multiplexValues: [],
+  };
+
+  it("should carry a default that the new kind holds exactly", () => {
+    const field: icd.BinaryField = { ...binary, kind: "integer", default: "-5" };
+    expect(ICD.binaryOptionsOf(field, "float")).toEqual({
       type: "float",
-      enumValues: [],
+      default: -5,
+    });
+  });
+
+  it("should drop a default that the new kind does not hold exactly", () => {
+    const field: icd.BinaryField = {
+      ...binary,
+      kind: "unsigned",
+      default: "18446744073709551615",
+    };
+    expect(ICD.binaryOptionsOf(field, "float")).toEqual({
+      type: "float",
+      default: undefined,
     });
   });
 });

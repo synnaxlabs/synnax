@@ -7,9 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 format of a compiled Arc program. The Core
+// reads it to decode Arcs in its version 0 storage format.
 package v0
 
-import "github.com/vmihailenco/msgpack/v5"
+import (
+	xmsgpack "github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/vmihailenco/msgpack/v5"
+)
 
 // DecodeMsgpack implements msgpack.CustomDecoder for rows stored before Orc encoding.
 // Released rows nest the compiled output under the embedded compiler.Output field name
@@ -20,7 +25,7 @@ func (p *Program) DecodeMsgpack(dec *msgpack.Decoder) error {
 	if err != nil {
 		return err
 	}
-	if err = msgpack.Unmarshal(raw, (*alias)(p)); err != nil {
+	if err = xmsgpack.Unmarshal(raw, (*alias)(p)); err != nil {
 		return err
 	}
 	if p.WASM != nil {
@@ -32,7 +37,7 @@ func (p *Program) DecodeMsgpack(dec *msgpack.Decoder) error {
 			OutputMemoryBases map[string]uint32 `msgpack:"output_memory_bases"`
 		} `msgpack:"Output"`
 	}
-	if err = msgpack.Unmarshal(raw, &nested); err != nil {
+	if err = xmsgpack.Unmarshal(raw, &nested); err != nil {
 		return err
 	}
 	if nested.Output.WASM == nil {
@@ -42,7 +47,7 @@ func (p *Program) DecodeMsgpack(dec *msgpack.Decoder) error {
 				OutputMemoryBases map[string]uint32
 			} `msgpack:"Output"`
 		}
-		if err = msgpack.Unmarshal(raw, &legacy); err != nil {
+		if err = xmsgpack.Unmarshal(raw, &legacy); err != nil {
 			return err
 		}
 		nested.Output.WASM = legacy.Output.WASM

@@ -9,7 +9,7 @@
 
 import "@/feature/opcua/device/Browser.css";
 
-import { type rack, status, type Synnax as Client } from "@synnaxlabs/client";
+import { status, type Synnax as Client } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
@@ -37,15 +37,18 @@ import {
 import { Details } from "@/feature/opcua/device/Details";
 import { createHaulItem, HAUL_TYPE } from "@/feature/opcua/device/haul";
 import { HaulPreview, resolveIcon } from "@/feature/opcua/device/HaulPreview";
-import { sendScanCommand } from "@/feature/opcua/device/scanCommand";
-import type { ConnectionConfig, Device } from "@/feature/opcua/device/types";
 import {
   BROWSE_COMMAND_TYPE,
   type BrowseResponse,
   browseResponseZ,
   nodeIdentity,
   type ScannedNode,
-} from "@/feature/opcua/task/types";
+} from "@/feature/opcua/device/scan";
+import {
+  type ScanTarget,
+  sendScanCommand,
+  targetParams,
+} from "@/feature/opcua/device/scanCommand";
 import { CSS } from "@/platform/css";
 import { Section } from "@/platform/section";
 
@@ -59,7 +62,8 @@ const nodeKey = (node: ScannedNode, parent?: ScannedNode): string =>
   `${nodeIdentity(node)}---${parent == null ? "" : nodeIdentity(parent)}`;
 
 export interface BrowserProps {
-  device: Device;
+  /** The server to browse. */
+  target: ScanTarget;
 }
 
 const NodeItem = (props: Tree.ItemRenderProps<string>) => {
@@ -111,13 +115,14 @@ interface Browse extends BrowseResponse {
 
 const browseNodes = async (
   client: Client,
-  rack: rack.Key,
-  connection: ConnectionConfig,
+  target: ScanTarget,
   parent?: ScannedNode,
 ): Promise<Browse> => {
-  const res = await sendScanCommand(client, rack, {
+  const { args, ...grant } = await targetParams(client, target);
+  const res = await sendScanCommand(client, target.rack, {
     type: BROWSE_COMMAND_TYPE,
-    args: { connection, node_id: parent?.nodeId ?? "", field: parent?.field ?? "" },
+    args: { ...args, node_id: parent?.nodeId ?? "", field: parent?.field ?? "" },
+    ...grant,
   });
   if (res.variant === "error") throw status.toError(res);
   const warning = res.variant === "warning" ? res.description : undefined;
@@ -149,7 +154,7 @@ interface Selection {
   name?: string;
 }
 
-export const Browser = ({ device }: BrowserProps) => {
+export const Browser = ({ target }: BrowserProps) => {
   const [treeNodes, setTreeNodes, treeNodesRef] = useCombinedStateAndRef<Tree.Node[]>(
     [],
   );
@@ -172,12 +177,7 @@ export const Browser = ({ device }: BrowserProps) => {
       let warning: string | undefined;
       let failure: status.Status | null = null;
       try {
-        ({ channels, truncated, warning } = await browseNodes(
-          client,
-          device.rack,
-          device.properties.connection,
-          parent,
-        ));
+        ({ channels, truncated, warning } = await browseNodes(client, target, parent));
       } catch (e) {
         failure = status.fromException(e, "Failed to browse OPC UA nodes");
       }
@@ -191,7 +191,7 @@ export const Browser = ({ device }: BrowserProps) => {
       if (truncated)
         addStatus({
           variant: "warning",
-          name: parent?.name ?? device.name,
+          name: parent?.name ?? target.name,
           message: `Showing the first ${channels.length.toLocaleString()} nodes`,
           description:
             "The Driver stopped at a limit before it loaded every node. Enter a node ID in the search to open a node that is not shown.",
@@ -345,7 +345,7 @@ export const Browser = ({ device }: BrowserProps) => {
       {content}
       {selection != null && (
         <Details
-          device={device}
+          target={target}
           {...selection}
           collapsed={detailsCollapsed}
           onCollapsedChange={setDetailsCollapsed}

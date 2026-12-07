@@ -157,7 +157,7 @@ describe("secret/validity", () => {
       expect(Validity.describeSecret(s)).toBe("Set on May 4, 2026");
     });
 
-    it("shows the file name of a file secret", () => {
+    it("shows the filename of a file secret", () => {
       const s: secret.Secret = {
         key: "7a6b5c4d-3e2f-4a1b-9c8d-7e6f5a4b3c2d",
         name: "Token",

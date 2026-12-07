@@ -21,8 +21,7 @@ import {
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { Log } from "@/log";
-import { renderHookSuspended } from "@/testutil/render";
-import { createAsyncSynnaxWrapper } from "@/testutil/Synnax";
+import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const client = createTestClient();
 
@@ -275,7 +274,7 @@ describe("log queries", () => {
 
     it("resolves synchronously without suspending when already in the store", async () => {
       const created = await createLog({ name: "fastpath_log" });
-      // Warm the flux store through the production retrieve path.
+      // Warm the Flux store through the production retrieve path.
       const warm = await renderHookSuspended(() => Log.use({ key: created.key }), {
         wrapper,
       });
@@ -301,6 +300,39 @@ describe("log queries", () => {
       });
       expect(utils.queryByTestId("fallback")).toBeNull();
       expect(utils.queryByTestId("name")?.textContent).toBe("fastpath_log");
+    });
+  });
+
+  describe("useMultiple", () => {
+    it("should retrieve the logs with the keys", async () => {
+      const [a, b] = await Promise.all([createLog(), createLog()]);
+      const { result } = await renderHookSuspended(
+        () => Log.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(result.current?.map(({ key }) => key).sort()).toEqual(
+          [a.key, b.key].sort(),
+        ),
+      );
+    });
+
+    it("should update when one of the logs is renamed", async () => {
+      const [a, b] = await Promise.all([createLog(), createLog()]);
+      const { result } = await renderHookSuspended(
+        () => Log.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toHaveLength(2));
+      const name = `renamed_${a.key}`;
+      await act(async () => {
+        await client.logs.rename(a.key, name);
+      });
+      await waitFor(() =>
+        expect(result.current).toContainEqual(
+          expect.objectContaining({ key: a.key, name }),
+        ),
+      );
     });
   });
 

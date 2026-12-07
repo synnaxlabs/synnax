@@ -11,23 +11,29 @@
 
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <variant>
 #include <vector>
 
 #include "client/cpp/channel/json.gen.h"
+#include "client/cpp/enumeration/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/resource/id.h"
 #include "x/cpp/filter/json.gen.h"
+#include "x/cpp/json/json.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/payload/json.gen.h"
 #include "x/cpp/payload/number.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/data_type.h"
+#include "x/cpp/telem/telem.h"
+#include "x/cpp/uuid/uuid.h"
 
 namespace synnax::icd {
 
 inline BaseField BaseField::parse(x::json::Parser parser) {
-    return BaseField{
+    BaseField result{
         .key = parser.field<FieldKey>("key", x::uuid::create()),
         .name = parser.field<std::string>("name"),
         .scale = parser.field<double>("scale", 1),
@@ -36,6 +42,19 @@ inline BaseField BaseField::parse(x::json::Parser parser) {
         .min = parser.field<std::optional<double>>("min"),
         .max = parser.field<std::optional<double>>("max"),
     };
+    if (!parser.field_has_err("scale") && !std::isfinite(result.scale))
+        parser.field_err("scale", "must be finite");
+    if (!parser.field_has_err("offset") && !std::isfinite(result.offset))
+        parser.field_err("offset", "must be finite");
+    if (result.min.has_value() && !parser.field_has_err("min") &&
+        !std::isfinite(*result.min))
+        parser.field_err("min", "must be finite");
+    if (result.max.has_value() && !parser.field_has_err("max") &&
+        !std::isfinite(*result.max))
+        parser.field_err("max", "must be finite");
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
+    return result;
 }
 
 inline x::json::json BaseField::to_json() const {
@@ -50,30 +69,17 @@ inline x::json::json BaseField::to_json() const {
     return j;
 }
 
-inline BinaryField BinaryField::parse(x::json::Parser parser) {
-    BinaryField result;
+inline TextBaseField TextBaseField::parse(x::json::Parser parser) {
+    TextBaseField result;
     static_cast<BaseField &>(result) = BaseField::parse(parser);
-    result.start_bit = parser.field<std::uint16_t>("start_bit", 0);
-    result.bit_length = parser.field<std::uint8_t>("bit_length", 8);
-    result.byte_order = parser.field<std::string>("byte_order", "little_endian");
-    result.kind = parser.field<std::string>("kind", "unsigned");
-    result.multiplexor = parser.field<std::optional<FieldKey>>("multiplexor");
-    result.multiplex_values = parser.field<std::vector<std::int32_t>>(
-        "multiplex_values",
-        std::vector<std::int32_t>{}
-    );
+    result.default_ = parser.field<std::optional<::x::payload::Float>>("default");
     return result;
 }
 
-inline x::json::json BinaryField::to_json() const {
+inline x::json::json TextBaseField::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = BaseField::to_json(); parent.is_object()) j.update(parent);
-    j["start_bit"] = this->start_bit;
-    j["bit_length"] = this->bit_length;
-    j["byte_order"] = this->byte_order;
-    j["kind"] = this->kind;
-    if (this->multiplexor.has_value()) j["multiplexor"] = this->multiplexor->to_json();
-    j["multiplex_values"] = this->multiplex_values;
+    if (this->default_.has_value()) j["default"] = *this->default_;
     return j;
 }
 
@@ -104,11 +110,15 @@ inline x::json::json JSONBaseMatch::to_json() const {
 }
 
 inline Message Message::parse(x::json::Parser parser) {
-    return Message{
+    Message result{
         .key = parser.field<MessageKey>("key", x::uuid::create()),
         .name = parser.field<std::string>("name"),
         .payload = parse_payload(parser.child("payload")),
+        .cycle_time = parser.field<std::optional<::x::telem::TimeSpan>>("cycle_time"),
     };
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
+    return result;
 }
 
 inline x::json::json Message::to_json() const {
@@ -116,18 +126,42 @@ inline x::json::json Message::to_json() const {
     j["key"] = this->key.to_json();
     j["name"] = this->name;
     j["payload"] = ::synnax::icd::to_json(this->payload);
+    if (this->cycle_time.has_value()) j["cycle_time"] = this->cycle_time->nanoseconds();
+    return j;
+}
+
+inline Checksum Checksum::parse(x::json::Parser parser) {
+    return Checksum{
+        .algorithm = parser.field<std::string>("algorithm"),
+        .byte_order = parser.field<std::string>("byte_order", "little_endian"),
+    };
+}
+
+inline x::json::json Checksum::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["algorithm"] = this->algorithm;
+    j["byte_order"] = this->byte_order;
     return j;
 }
 
 inline ICD ICD::parse(x::json::Parser parser) {
-    return ICD{
+    ICD result{
         .key = parser.field<Key>("key", x::uuid::create()),
         .name = parser.field<std::string>("name"),
         .messages = parser.field<std::vector<Message>>(
             "messages",
             std::vector<Message>{}
         ),
+        .framing = parser.has("framing")
+                     ? std::optional<Framing>(parse_framing(parser.child("framing")))
+                     : std::nullopt,
+        .uses = parser.field<std::optional<std::vector<::synnax::resource::ID>>>(
+            "uses"
+        ),
     };
+    if (!parser.field_has_err("name") && result.name.empty())
+        parser.field_err("name", "This field is required");
+    return result;
 }
 
 inline x::json::json ICD::to_json() const {
@@ -135,6 +169,9 @@ inline x::json::json ICD::to_json() const {
     j["key"] = this->key.to_json();
     j["name"] = this->name;
     j["messages"] = x::json::to_array(this->messages);
+    if (this->framing.has_value())
+        j["framing"] = ::synnax::icd::to_json(*this->framing);
+    if (this->uses.has_value()) j["uses"] = x::json::to_array(*this->uses);
     return j;
 }
 
@@ -163,10 +200,7 @@ inline ReadBinding ReadBinding::parse(x::json::Parser parser) {
             "channel",
             ::synnax::channel::Key(0)
         ),
-        .data_type = parser.field<::x::telem::DataType>(
-            "data_type",
-            ::x::telem::DataType("")
-        ),
+        .data_type = parser.field<std::optional<::x::telem::DataType>>("data_type"),
     };
 }
 
@@ -174,7 +208,7 @@ inline x::json::json ReadBinding::to_json() const {
     x::json::json j = x::json::json::object();
     j["field"] = this->field.to_json();
     j["channel"] = this->channel;
-    j["data_type"] = this->data_type;
+    if (this->data_type.has_value()) j["data_type"] = *this->data_type;
     return j;
 }
 
@@ -197,15 +231,183 @@ inline x::json::json ReadMessage::to_json() const {
     return j;
 }
 
+inline WriteBaseBinding WriteBaseBinding::parse(x::json::Parser parser) {
+    return WriteBaseBinding{
+        .field = parser.field<FieldKey>("field"),
+    };
+}
+
+inline x::json::json WriteBaseBinding::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["field"] = this->field.to_json();
+    return j;
+}
+
+inline WriteMessage WriteMessage::parse(x::json::Parser parser) {
+    return WriteMessage{
+        .message = parser.field<MessageKey>("message"),
+        .bindings = [&] {
+            std::vector<WriteBinding> result;
+            if (parser.has("bindings"))
+                parser.iter("bindings", [&result](x::json::Parser &p) {
+                    result.push_back(parse_write_binding(p));
+                });
+            return result;
+        }(),
+    };
+}
+
+inline x::json::json WriteMessage::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["message"] = this->message.to_json();
+    {
+        auto arr = x::json::json::array();
+        for (const auto &item: this->bindings)
+            arr.push_back(::synnax::icd::to_json(item));
+        j["bindings"] = arr;
+    }
+    return j;
+}
+
+inline BinaryBaseField BinaryBaseField::parse(x::json::Parser parser) {
+    BinaryBaseField result;
+    static_cast<BaseField &>(result) = BaseField::parse(parser);
+    result.start_bit = parser.field<std::uint16_t>("start_bit", 0);
+    result.bit_length = parser.field<std::uint8_t>("bit_length", 8);
+    result.byte_order = parser.field<std::string>("byte_order", "little_endian");
+    result.multiplexor = parser.field<std::optional<FieldKey>>("multiplexor");
+    result.multiplex_values = parser.field<std::vector<std::int32_t>>(
+        "multiplex_values",
+        std::vector<std::int32_t>{}
+    );
+    if (!parser.field_has_err("bit_length") && result.bit_length < 1)
+        parser.field_err("bit_length", "must be greater than or equal to 1");
+    if (!parser.field_has_err("bit_length") && result.bit_length > 64)
+        parser.field_err("bit_length", "must be less than or equal to 64");
+    return result;
+}
+
+inline x::json::json BinaryBaseField::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = BaseField::to_json(); parent.is_object()) j.update(parent);
+    j["start_bit"] = this->start_bit;
+    j["bit_length"] = this->bit_length;
+    j["byte_order"] = this->byte_order;
+    if (this->multiplexor.has_value()) j["multiplexor"] = this->multiplexor->to_json();
+    j["multiplex_values"] = this->multiplex_values;
+    return j;
+}
+
+inline Word Word::parse(x::json::Parser parser) {
+    return Word{
+        .text = parser.field<std::string>("text"),
+        .entry = parser.field<std::string>("entry"),
+    };
+}
+
+inline x::json::json Word::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["text"] = this->text;
+    j["entry"] = this->entry;
+    return j;
+}
+
+inline States States::parse(x::json::Parser parser) {
+    States result{
+        .enumeration = parser.field<::synnax::enumeration::Key>("enumeration"),
+        .words = parser.field<std::vector<Word>>("words", std::vector<Word>{}),
+    };
+    if (!parser.field_has_err("words"))
+        x::json::check_unique(
+            parser,
+            "words",
+            "text",
+            result.words,
+            [](const auto &item) { return item.text; }
+        );
+    return result;
+}
+
+inline x::json::json States::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["enumeration"] = this->enumeration.to_json();
+    j["words"] = x::json::to_array(this->words);
+    return j;
+}
+
+inline Sample Sample::parse(x::json::Parser parser) {
+    return Sample{
+        .format = parser.field<std::string>("format"),
+        .payload = parser.field<std::string>("payload"),
+        .truncated = parser.field<bool>("truncated"),
+    };
+}
+
+inline x::json::json Sample::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["format"] = this->format;
+    j["payload"] = this->payload;
+    j["truncated"] = this->truncated;
+    return j;
+}
+
+inline ShapesRequest ShapesRequest::parse(x::json::Parser parser) {
+    return ShapesRequest{
+        .documents = parser.field<std::vector<std::vector<std::uint8_t>>>(
+            "documents",
+            std::vector<std::vector<std::uint8_t>>{}
+        ),
+    };
+}
+
+inline x::json::json ShapesRequest::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["documents"] = x::json::to_array(this->documents);
+    return j;
+}
+
+inline ShapesResponse ShapesResponse::parse(x::json::Parser parser) {
+    return ShapesResponse{
+        .samples = parser.field<std::vector<Sample>>("samples", std::vector<Sample>{}),
+        .shapes = parser.field<std::vector<::x::json::Shape>>(
+            "shapes",
+            std::vector<::x::json::Shape>{}
+        ),
+    };
+}
+
+inline x::json::json ShapesResponse::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["samples"] = x::json::to_array(this->samples);
+    j["shapes"] = x::json::to_array(this->shapes);
+    return j;
+}
+
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
+        .name = parser.field<std::optional<std::string>>("name"),
     };
 }
 
 inline x::json::json Cursor::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
+    if (this->name.has_value()) j["name"] = *this->name;
+    return j;
+}
+
+inline Order Order::parse(x::json::Parser parser) {
+    return Order{
+        .field = parser.field<std::string>("field"),
+        .descending = parser.field<bool>("descending", false),
+    };
+}
+
+inline x::json::json Order::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["field"] = this->field;
+    j["descending"] = this->descending;
     return j;
 }
 
@@ -213,8 +415,10 @@ inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
     return RetrieveRequest{
         .where = parser.field<std::optional<Where>>("where"),
         .search_term = parser.field<std::string>("search_term", ""),
+        .order = parser.field<std::optional<Order>>("order"),
         .after = parser.field<std::optional<Cursor>>("after"),
         .limit = parser.field<std::optional<std::uint32_t>>("limit"),
+        .include_uses = parser.field<bool>("include_uses", false),
     };
 }
 
@@ -222,25 +426,29 @@ inline x::json::json RetrieveRequest::to_json() const {
     x::json::json j = x::json::json::object();
     if (this->where.has_value()) j["where"] = this->where->to_json();
     j["search_term"] = this->search_term;
+    if (this->order.has_value()) j["order"] = this->order->to_json();
     if (this->after.has_value()) j["after"] = this->after->to_json();
     if (this->limit.has_value()) j["limit"] = *this->limit;
+    j["include_uses"] = this->include_uses;
     return j;
 }
 
 inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
         .icds = parser.field<std::vector<ICD>>("icds", std::vector<ICD>{}),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["icds"] = x::json::to_array(this->icds);
+    j["seq"] = this->seq;
     return j;
 }
 
-inline CanIdentifier CanIdentifier::parse(x::json::Parser parser) {
-    CanIdentifier result;
+inline CANIdentifier CANIdentifier::parse(x::json::Parser parser) {
+    CANIdentifier result;
     result.id = parser.field<std::uint32_t>("id", 0);
     result.extended = parser.field<bool>("extended", false);
     result.fd = parser.field<bool>("fd", false);
@@ -250,7 +458,7 @@ inline CanIdentifier CanIdentifier::parse(x::json::Parser parser) {
     return result;
 }
 
-inline x::json::json CanIdentifier::to_json() const {
+inline x::json::json CANIdentifier::to_json() const {
     x::json::json j = x::json::json::object();
     j["id"] = this->id;
     j["extended"] = this->extended;
@@ -264,7 +472,7 @@ inline x::json::json CanIdentifier::to_json() const {
 inline FieldIdentifier FieldIdentifier::parse(x::json::Parser parser) {
     FieldIdentifier result;
     result.field = parser.field<FieldKey>("field");
-    result.value = parser.field<std::int32_t>("value", 0);
+    result.value = parse_raw_value(parser.child("value"));
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -272,14 +480,65 @@ inline FieldIdentifier FieldIdentifier::parse(x::json::Parser parser) {
 inline x::json::json FieldIdentifier::to_json() const {
     x::json::json j = x::json::json::object();
     j["field"] = this->field.to_json();
-    j["value"] = this->value;
+    j["value"] = ::synnax::icd::to_json(this->value);
     j["type"] = this->type;
+    return j;
+}
+
+inline FloatBinaryField FloatBinaryField::parse(x::json::Parser parser) {
+    FloatBinaryField result;
+    static_cast<BinaryBaseField &>(result) = BinaryBaseField::parse(parser);
+    result.default_ = parser.field<std::optional<::x::payload::Float>>("default");
+    result.kind = parser.field<std::string>("kind");
+    return result;
+}
+
+inline x::json::json FloatBinaryField::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = BinaryBaseField::to_json(); parent.is_object())
+        j.update(parent);
+    if (this->default_.has_value()) j["default"] = *this->default_;
+    j["kind"] = this->kind;
+    return j;
+}
+
+inline IntegerBinaryField IntegerBinaryField::parse(x::json::Parser parser) {
+    IntegerBinaryField result;
+    static_cast<BinaryBaseField &>(result) = BinaryBaseField::parse(parser);
+    result.default_ = parser.field<std::optional<::x::payload::Integer>>("default");
+    result.kind = parser.field<std::string>("kind");
+    return result;
+}
+
+inline x::json::json IntegerBinaryField::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = BinaryBaseField::to_json(); parent.is_object())
+        j.update(parent);
+    if (this->default_.has_value()) j["default"] = *this->default_;
+    j["kind"] = this->kind;
+    return j;
+}
+
+inline UnsignedBinaryField UnsignedBinaryField::parse(x::json::Parser parser) {
+    UnsignedBinaryField result;
+    static_cast<BinaryBaseField &>(result) = BinaryBaseField::parse(parser);
+    result.default_ = parser.field<std::optional<::x::payload::Unsigned>>("default");
+    result.kind = parser.field<std::string>("kind");
+    return result;
+}
+
+inline x::json::json UnsignedBinaryField::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = BinaryBaseField::to_json(); parent.is_object())
+        j.update(parent);
+    if (this->default_.has_value()) j["default"] = *this->default_;
+    j["kind"] = this->kind;
     return j;
 }
 
 inline DelimitedTextField DelimitedTextField::parse(x::json::Parser parser) {
     DelimitedTextField result;
-    static_cast<BaseField &>(result) = BaseField::parse(parser);
+    static_cast<TextBaseField &>(result) = TextBaseField::parse(parser);
     result.position = parser.field<std::uint32_t>("position", 0);
     result.encoding = parser.field<std::string>("encoding");
     return result;
@@ -287,7 +546,8 @@ inline DelimitedTextField DelimitedTextField::parse(x::json::Parser parser) {
 
 inline x::json::json DelimitedTextField::to_json() const {
     x::json::json j = x::json::json::object();
-    if (const auto parent = BaseField::to_json(); parent.is_object()) j.update(parent);
+    if (const auto parent = TextBaseField::to_json(); parent.is_object())
+        j.update(parent);
     j["position"] = this->position;
     j["encoding"] = this->encoding;
     return j;
@@ -295,7 +555,7 @@ inline x::json::json DelimitedTextField::to_json() const {
 
 inline TaggedTextField TaggedTextField::parse(x::json::Parser parser) {
     TaggedTextField result;
-    static_cast<BaseField &>(result) = BaseField::parse(parser);
+    static_cast<TextBaseField &>(result) = TextBaseField::parse(parser);
     result.tag = parser.field<std::string>("tag");
     result.encoding = parser.field<std::string>("encoding");
     return result;
@@ -303,19 +563,70 @@ inline TaggedTextField TaggedTextField::parse(x::json::Parser parser) {
 
 inline x::json::json TaggedTextField::to_json() const {
     x::json::json j = x::json::json::object();
-    if (const auto parent = BaseField::to_json(); parent.is_object()) j.update(parent);
+    if (const auto parent = TextBaseField::to_json(); parent.is_object())
+        j.update(parent);
     j["tag"] = this->tag;
     j["encoding"] = this->encoding;
+    return j;
+}
+
+inline ConstantTimestampDefault
+ConstantTimestampDefault::parse(x::json::Parser parser) {
+    ConstantTimestampDefault result;
+    result.value = parser.field<::x::telem::TimeStamp>("value");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json ConstantTimestampDefault::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value.nanoseconds();
+    j["type"] = this->type;
+    return j;
+}
+
+inline NowTimestampDefault NowTimestampDefault::parse(x::json::Parser parser) {
+    NowTimestampDefault result;
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json NowTimestampDefault::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["type"] = this->type;
+    return j;
+}
+
+inline ConstantUUIDDefault ConstantUUIDDefault::parse(x::json::Parser parser) {
+    ConstantUUIDDefault result;
+    result.value = parser.field<x::uuid::UUID>("value");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json ConstantUUIDDefault::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value.to_json();
+    j["type"] = this->type;
+    return j;
+}
+
+inline RandomUUIDDefault RandomUUIDDefault::parse(x::json::Parser parser) {
+    RandomUUIDDefault result;
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json RandomUUIDDefault::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["type"] = this->type;
     return j;
 }
 
 inline FloatJSONField FloatJSONField::parse(x::json::Parser parser) {
     FloatJSONField result;
     static_cast<JSONBaseField &>(result) = JSONBaseField::parse(parser);
-    result.enum_values = parser.field<std::vector<::x::payload::FloatEntry>>(
-        "enum_values",
-        std::vector<::x::payload::FloatEntry>{}
-    );
+    result.states = parser.field<std::optional<States>>("states");
     result.default_ = parser.field<std::optional<::x::payload::Float>>("default");
     result.type = parser.field<std::string>("type");
     return result;
@@ -325,7 +636,7 @@ inline x::json::json FloatJSONField::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
-    j["enum_values"] = x::json::to_array(this->enum_values);
+    if (this->states.has_value()) j["states"] = this->states->to_json();
     if (this->default_.has_value()) j["default"] = *this->default_;
     j["type"] = this->type;
     return j;
@@ -334,10 +645,7 @@ inline x::json::json FloatJSONField::to_json() const {
 inline IntegerJSONField IntegerJSONField::parse(x::json::Parser parser) {
     IntegerJSONField result;
     static_cast<JSONBaseField &>(result) = JSONBaseField::parse(parser);
-    result.enum_values = parser.field<std::vector<::x::payload::IntegerEntry>>(
-        "enum_values",
-        std::vector<::x::payload::IntegerEntry>{}
-    );
+    result.states = parser.field<std::optional<States>>("states");
     result.default_ = parser.field<std::optional<::x::payload::Integer>>("default");
     result.type = parser.field<std::string>("type");
     return result;
@@ -347,7 +655,7 @@ inline x::json::json IntegerJSONField::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
-    j["enum_values"] = x::json::to_array(this->enum_values);
+    if (this->states.has_value()) j["states"] = this->states->to_json();
     if (this->default_.has_value()) j["default"] = *this->default_;
     j["type"] = this->type;
     return j;
@@ -356,10 +664,7 @@ inline x::json::json IntegerJSONField::to_json() const {
 inline UnsignedJSONField UnsignedJSONField::parse(x::json::Parser parser) {
     UnsignedJSONField result;
     static_cast<JSONBaseField &>(result) = JSONBaseField::parse(parser);
-    result.enum_values = parser.field<std::vector<::x::payload::UnsignedEntry>>(
-        "enum_values",
-        std::vector<::x::payload::UnsignedEntry>{}
-    );
+    result.states = parser.field<std::optional<States>>("states");
     result.default_ = parser.field<std::optional<::x::payload::Unsigned>>("default");
     result.type = parser.field<std::string>("type");
     return result;
@@ -369,7 +674,7 @@ inline x::json::json UnsignedJSONField::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
-    j["enum_values"] = x::json::to_array(this->enum_values);
+    if (this->states.has_value()) j["states"] = this->states->to_json();
     if (this->default_.has_value()) j["default"] = *this->default_;
     j["type"] = this->type;
     return j;
@@ -400,10 +705,7 @@ inline x::json::json StringJSONField::to_json() const {
 inline BooleanJSONField BooleanJSONField::parse(x::json::Parser parser) {
     BooleanJSONField result;
     static_cast<JSONBaseField &>(result) = JSONBaseField::parse(parser);
-    result.enum_values = parser.field<std::vector<::x::payload::BooleanEntry>>(
-        "enum_values",
-        std::vector<::x::payload::BooleanEntry>{}
-    );
+    result.states = parser.field<std::optional<States>>("states");
     result.default_ = parser.field<std::optional<bool>>("default");
     result.type = parser.field<std::string>("type");
     return result;
@@ -413,7 +715,7 @@ inline x::json::json BooleanJSONField::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
-    j["enum_values"] = x::json::to_array(this->enum_values);
+    if (this->states.has_value()) j["states"] = this->states->to_json();
     if (this->default_.has_value()) j["default"] = *this->default_;
     j["type"] = this->type;
     return j;
@@ -423,7 +725,11 @@ inline TimestampJSONField TimestampJSONField::parse(x::json::Parser parser) {
     TimestampJSONField result;
     static_cast<JSONBaseField &>(result) = JSONBaseField::parse(parser);
     result.time_format = parser.field<std::string>("time_format");
-    result.default_ = parser.field<std::optional<::x::telem::TimeStamp>>("default");
+    result.default_ = parser.has("default")
+                        ? std::optional<TimestampDefault>(
+                              parse_timestamp_default(parser.child("default"))
+                          )
+                        : std::nullopt;
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -433,7 +739,8 @@ inline x::json::json TimestampJSONField::to_json() const {
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
     j["time_format"] = this->time_format;
-    if (this->default_.has_value()) j["default"] = this->default_->nanoseconds();
+    if (this->default_.has_value())
+        j["default"] = ::synnax::icd::to_json(*this->default_);
     j["type"] = this->type;
     return j;
 }
@@ -441,6 +748,7 @@ inline x::json::json TimestampJSONField::to_json() const {
 inline JSONJSONField JSONJSONField::parse(x::json::Parser parser) {
     JSONJSONField result;
     static_cast<JSONBaseField &>(result) = JSONBaseField::parse(parser);
+    result.default_ = parser.field<std::optional<std::string>>("default");
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -449,21 +757,29 @@ inline x::json::json JSONJSONField::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
+    if (this->default_.has_value()) j["default"] = *this->default_;
     j["type"] = this->type;
     return j;
 }
 
-inline UuidJSONField UuidJSONField::parse(x::json::Parser parser) {
-    UuidJSONField result;
+inline UUIDJSONField UUIDJSONField::parse(x::json::Parser parser) {
+    UUIDJSONField result;
     static_cast<JSONBaseField &>(result) = JSONBaseField::parse(parser);
+    result.default_ = parser.has("default")
+                        ? std::optional<UUIDDefault>(
+                              parse_uuid_default(parser.child("default"))
+                          )
+                        : std::nullopt;
     result.type = parser.field<std::string>("type");
     return result;
 }
 
-inline x::json::json UuidJSONField::to_json() const {
+inline x::json::json UUIDJSONField::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
+    if (this->default_.has_value())
+        j["default"] = ::synnax::icd::to_json(*this->default_);
     j["type"] = this->type;
     return j;
 }
@@ -471,6 +787,7 @@ inline x::json::json UuidJSONField::to_json() const {
 inline BytesJSONField BytesJSONField::parse(x::json::Parser parser) {
     BytesJSONField result;
     static_cast<JSONBaseField &>(result) = JSONBaseField::parse(parser);
+    result.default_ = parser.field<std::optional<std::string>>("default");
     result.type = parser.field<std::string>("type");
     return result;
 }
@@ -479,6 +796,7 @@ inline x::json::json BytesJSONField::to_json() const {
     x::json::json j = x::json::json::object();
     if (const auto parent = JSONBaseField::to_json(); parent.is_object())
         j.update(parent);
+    if (this->default_.has_value()) j["default"] = *this->default_;
     j["type"] = this->type;
     return j;
 }
@@ -568,6 +886,21 @@ inline x::json::json BooleanJSONMatch::to_json() const {
     return j;
 }
 
+inline PresentJSONMatch PresentJSONMatch::parse(x::json::Parser parser) {
+    PresentJSONMatch result;
+    static_cast<JSONBaseMatch &>(result) = JSONBaseMatch::parse(parser);
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json PresentJSONMatch::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = JSONBaseMatch::to_json(); parent.is_object())
+        j.update(parent);
+    j["type"] = this->type;
+    return j;
+}
+
 inline BinaryPayload BinaryPayload::parse(x::json::Parser parser) {
     BinaryPayload result;
     result.length = parser.field<std::optional<std::uint16_t>>("length");
@@ -576,10 +909,14 @@ inline BinaryPayload BinaryPayload::parse(x::json::Parser parser) {
                                 parse_identifier(parser.child("identifier"))
                             )
                           : std::nullopt;
-    result.fields = parser.field<std::vector<BinaryField>>(
-        "fields",
-        std::vector<BinaryField>{}
-    );
+    result.fields = [&] {
+        std::vector<BinaryField> result;
+        if (parser.has("fields"))
+            parser.iter("fields", [&result](x::json::Parser &p) {
+                result.push_back(parse_binary_field(p));
+            });
+        return result;
+    }();
     result.format = parser.field<std::string>("format");
     return result;
 }
@@ -589,7 +926,12 @@ inline x::json::json BinaryPayload::to_json() const {
     if (this->length.has_value()) j["length"] = *this->length;
     if (this->identifier.has_value())
         j["identifier"] = ::synnax::icd::to_json(*this->identifier);
-    j["fields"] = x::json::to_array(this->fields);
+    {
+        auto arr = x::json::json::array();
+        for (const auto &item: this->fields)
+            arr.push_back(::synnax::icd::to_json(item));
+        j["fields"] = arr;
+    }
     j["format"] = this->format;
     return j;
 }
@@ -607,6 +949,8 @@ inline TextPayload TextPayload::parse(x::json::Parser parser) {
         return result;
     }();
     result.format = parser.field<std::string>("format");
+    if (!parser.field_has_err("delimiter") && result.delimiter.empty())
+        parser.field_err("delimiter", "This field is required");
     return result;
 }
 
@@ -654,15 +998,311 @@ inline x::json::json JSONPayload::to_json() const {
     return j;
 }
 
+inline DelimitedFraming DelimitedFraming::parse(x::json::Parser parser) {
+    DelimitedFraming result;
+    result.delimiter = parser.field<std::string>("delimiter", "\n");
+    result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("delimiter") && result.delimiter.empty())
+        parser.field_err("delimiter", "This field is required");
+    return result;
+}
+
+inline x::json::json DelimitedFraming::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["delimiter"] = this->delimiter;
+    j["type"] = this->type;
+    return j;
+}
+
+inline FixedFraming FixedFraming::parse(x::json::Parser parser) {
+    FixedFraming result;
+    result.length = parser.field<std::uint32_t>("length", 1);
+    result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("length") && result.length < 1)
+        parser.field_err("length", "must be greater than or equal to 1");
+    if (!parser.field_has_err("length") && result.length > 65536)
+        parser.field_err("length", "must be less than or equal to 65536");
+    return result;
+}
+
+inline x::json::json FixedFraming::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["length"] = this->length;
+    j["type"] = this->type;
+    return j;
+}
+
+inline SyncFraming SyncFraming::parse(x::json::Parser parser) {
+    SyncFraming result;
+    result.sync = parser.field<std::vector<std::uint8_t>>("sync");
+    result.length_offset = parser.field<std::uint32_t>("length_offset", 0);
+    result.length_size = parser.field<std::string>("length_size", "one");
+    result.byte_order = parser.field<std::string>("byte_order", "little_endian");
+    result.length_adjustment = parser.field<std::int32_t>("length_adjustment", 0);
+    result.checksum = parser.field<std::optional<Checksum>>("checksum");
+    result.max_length = parser.field<std::uint32_t>("max_length", 65536);
+    result.type = parser.field<std::string>("type");
+    if (!parser.field_has_err("max_length") && result.max_length < 1)
+        parser.field_err("max_length", "must be greater than or equal to 1");
+    if (!parser.field_has_err("max_length") && result.max_length > 65536)
+        parser.field_err("max_length", "must be less than or equal to 65536");
+    if (!parser.field_has_err("sync") && result.sync.size() < 1)
+        parser.field_err("sync", "must be at least 1 bytes long");
+    return result;
+}
+
+inline x::json::json SyncFraming::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["sync"] = x::json::to_json(this->sync);
+    j["length_offset"] = this->length_offset;
+    j["length_size"] = this->length_size;
+    j["byte_order"] = this->byte_order;
+    j["length_adjustment"] = this->length_adjustment;
+    if (this->checksum.has_value()) j["checksum"] = this->checksum->to_json();
+    j["max_length"] = this->max_length;
+    j["type"] = this->type;
+    return j;
+}
+
+inline CobsFraming CobsFraming::parse(x::json::Parser parser) {
+    CobsFraming result;
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json CobsFraming::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["type"] = this->type;
+    return j;
+}
+
+inline SlipFraming SlipFraming::parse(x::json::Parser parser) {
+    SlipFraming result;
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json SlipFraming::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["type"] = this->type;
+    return j;
+}
+
+inline FloatWriteValue FloatWriteValue::parse(x::json::Parser parser) {
+    FloatWriteValue result;
+    result.value = parser.field<::x::payload::Float>("value");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json FloatWriteValue::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value;
+    j["type"] = this->type;
+    return j;
+}
+
+inline IntegerWriteValue IntegerWriteValue::parse(x::json::Parser parser) {
+    IntegerWriteValue result;
+    result.value = parser.field<::x::payload::Integer>("value");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json IntegerWriteValue::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value;
+    j["type"] = this->type;
+    return j;
+}
+
+inline UnsignedWriteValue UnsignedWriteValue::parse(x::json::Parser parser) {
+    UnsignedWriteValue result;
+    result.value = parser.field<::x::payload::Unsigned>("value");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json UnsignedWriteValue::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value;
+    j["type"] = this->type;
+    return j;
+}
+
+inline StringWriteValue StringWriteValue::parse(x::json::Parser parser) {
+    StringWriteValue result;
+    result.value = parser.field<std::string>("value");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json StringWriteValue::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value;
+    j["type"] = this->type;
+    return j;
+}
+
+inline BooleanWriteValue BooleanWriteValue::parse(x::json::Parser parser) {
+    BooleanWriteValue result;
+    result.value = parser.field<bool>("value");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json BooleanWriteValue::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value;
+    j["type"] = this->type;
+    return j;
+}
+
+inline TimestampWriteValue TimestampWriteValue::parse(x::json::Parser parser) {
+    TimestampWriteValue result;
+    result.value = parser.field<::x::telem::TimeStamp>("value");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json TimestampWriteValue::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value.nanoseconds();
+    j["type"] = this->type;
+    return j;
+}
+
+inline JSONWriteValue JSONWriteValue::parse(x::json::Parser parser) {
+    JSONWriteValue result;
+    result.value = parser.field<std::string>("value");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json JSONWriteValue::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value;
+    j["type"] = this->type;
+    return j;
+}
+
+inline UUIDWriteValue UUIDWriteValue::parse(x::json::Parser parser) {
+    UUIDWriteValue result;
+    result.value = parser.field<x::uuid::UUID>("value");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json UUIDWriteValue::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value.to_json();
+    j["type"] = this->type;
+    return j;
+}
+
+inline BytesWriteValue BytesWriteValue::parse(x::json::Parser parser) {
+    BytesWriteValue result;
+    result.value = parser.field<std::string>("value");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json BytesWriteValue::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value;
+    j["type"] = this->type;
+    return j;
+}
+
+inline ChannelWriteBinding ChannelWriteBinding::parse(x::json::Parser parser) {
+    ChannelWriteBinding result;
+    static_cast<WriteBaseBinding &>(result) = WriteBaseBinding::parse(parser);
+    result.channel = parser.field<::synnax::channel::Key>(
+        "channel",
+        ::synnax::channel::Key(0)
+    );
+    result.data_type = parser.field<std::optional<::x::telem::DataType>>("data_type");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json ChannelWriteBinding::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = WriteBaseBinding::to_json(); parent.is_object())
+        j.update(parent);
+    j["channel"] = this->channel;
+    if (this->data_type.has_value()) j["data_type"] = *this->data_type;
+    j["type"] = this->type;
+    return j;
+}
+
+inline ValueWriteBinding ValueWriteBinding::parse(x::json::Parser parser) {
+    ValueWriteBinding result;
+    static_cast<WriteBaseBinding &>(result) = WriteBaseBinding::parse(parser);
+    result.value = parse_write_value(parser.child("value"));
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json ValueWriteBinding::to_json() const {
+    x::json::json j = x::json::json::object();
+    if (const auto parent = WriteBaseBinding::to_json(); parent.is_object())
+        j.update(parent);
+    j["value"] = ::synnax::icd::to_json(this->value);
+    j["type"] = this->type;
+    return j;
+}
+
+inline IntegerRawValue IntegerRawValue::parse(x::json::Parser parser) {
+    IntegerRawValue result;
+    result.value = parser.field<::x::payload::Integer>("value");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json IntegerRawValue::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value;
+    j["type"] = this->type;
+    return j;
+}
+
+inline UnsignedRawValue UnsignedRawValue::parse(x::json::Parser parser) {
+    UnsignedRawValue result;
+    result.value = parser.field<::x::payload::Unsigned>("value");
+    result.type = parser.field<std::string>("type");
+    return result;
+}
+
+inline x::json::json UnsignedRawValue::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value;
+    j["type"] = this->type;
+    return j;
+}
+
 inline Identifier parse_identifier(x::json::Parser parser) {
     const auto discriminator = parser.field<std::string>("type");
-    if (discriminator == "can") return CanIdentifier::parse(parser);
+    if (discriminator == "can") return CANIdentifier::parse(parser);
     if (discriminator == "field") return FieldIdentifier::parse(parser);
     parser.field_err("type", "unknown Identifier type: " + discriminator);
     return {};
 }
 
 inline x::json::json to_json(const Identifier &value) {
+    return std::visit([](const auto &v) { return v.to_json(); }, value);
+}
+
+inline BinaryField parse_binary_field(x::json::Parser parser) {
+    const auto discriminator = parser.field<std::string>("kind");
+    if (discriminator == "float") return FloatBinaryField::parse(parser);
+    if (discriminator == "integer") return IntegerBinaryField::parse(parser);
+    if (discriminator == "unsigned") return UnsignedBinaryField::parse(parser);
+    parser.field_err("kind", "unknown BinaryField kind: " + discriminator);
+    return {};
+}
+
+inline x::json::json to_json(const BinaryField &value) {
     return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 
@@ -678,6 +1318,30 @@ inline x::json::json to_json(const TextField &value) {
     return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 
+inline TimestampDefault parse_timestamp_default(x::json::Parser parser) {
+    const auto discriminator = parser.field<std::string>("type");
+    if (discriminator == "constant") return ConstantTimestampDefault::parse(parser);
+    if (discriminator == "now") return NowTimestampDefault::parse(parser);
+    parser.field_err("type", "unknown TimestampDefault type: " + discriminator);
+    return {};
+}
+
+inline x::json::json to_json(const TimestampDefault &value) {
+    return std::visit([](const auto &v) { return v.to_json(); }, value);
+}
+
+inline UUIDDefault parse_uuid_default(x::json::Parser parser) {
+    const auto discriminator = parser.field<std::string>("type");
+    if (discriminator == "constant") return ConstantUUIDDefault::parse(parser);
+    if (discriminator == "random") return RandomUUIDDefault::parse(parser);
+    parser.field_err("type", "unknown UUIDDefault type: " + discriminator);
+    return {};
+}
+
+inline x::json::json to_json(const UUIDDefault &value) {
+    return std::visit([](const auto &v) { return v.to_json(); }, value);
+}
+
 inline JSONField parse_json_field(x::json::Parser parser) {
     const auto discriminator = parser.field<std::string>("type");
     if (discriminator == "float") return FloatJSONField::parse(parser);
@@ -687,7 +1351,7 @@ inline JSONField parse_json_field(x::json::Parser parser) {
     if (discriminator == "boolean") return BooleanJSONField::parse(parser);
     if (discriminator == "timestamp") return TimestampJSONField::parse(parser);
     if (discriminator == "json") return JSONJSONField::parse(parser);
-    if (discriminator == "uuid") return UuidJSONField::parse(parser);
+    if (discriminator == "uuid") return UUIDJSONField::parse(parser);
     if (discriminator == "bytes") return BytesJSONField::parse(parser);
     parser.field_err("type", "unknown JSONField type: " + discriminator);
     return {};
@@ -704,6 +1368,7 @@ inline JSONMatch parse_json_match(x::json::Parser parser) {
     if (discriminator == "unsigned") return UnsignedJSONMatch::parse(parser);
     if (discriminator == "string") return StringJSONMatch::parse(parser);
     if (discriminator == "boolean") return BooleanJSONMatch::parse(parser);
+    if (discriminator == "present") return PresentJSONMatch::parse(parser);
     parser.field_err("type", "unknown JSONMatch type: " + discriminator);
     return {};
 }
@@ -722,6 +1387,64 @@ inline Payload parse_payload(x::json::Parser parser) {
 }
 
 inline x::json::json to_json(const Payload &value) {
+    return std::visit([](const auto &v) { return v.to_json(); }, value);
+}
+
+inline Framing parse_framing(x::json::Parser parser) {
+    const auto discriminator = parser.field<std::string>("type");
+    if (discriminator == "delimited") return DelimitedFraming::parse(parser);
+    if (discriminator == "fixed") return FixedFraming::parse(parser);
+    if (discriminator == "sync") return SyncFraming::parse(parser);
+    if (discriminator == "cobs") return CobsFraming::parse(parser);
+    if (discriminator == "slip") return SlipFraming::parse(parser);
+    parser.field_err("type", "unknown Framing type: " + discriminator);
+    return {};
+}
+
+inline x::json::json to_json(const Framing &value) {
+    return std::visit([](const auto &v) { return v.to_json(); }, value);
+}
+
+inline WriteValue parse_write_value(x::json::Parser parser) {
+    const auto discriminator = parser.field<std::string>("type");
+    if (discriminator == "float") return FloatWriteValue::parse(parser);
+    if (discriminator == "integer") return IntegerWriteValue::parse(parser);
+    if (discriminator == "unsigned") return UnsignedWriteValue::parse(parser);
+    if (discriminator == "string") return StringWriteValue::parse(parser);
+    if (discriminator == "boolean") return BooleanWriteValue::parse(parser);
+    if (discriminator == "timestamp") return TimestampWriteValue::parse(parser);
+    if (discriminator == "json") return JSONWriteValue::parse(parser);
+    if (discriminator == "uuid") return UUIDWriteValue::parse(parser);
+    if (discriminator == "bytes") return BytesWriteValue::parse(parser);
+    parser.field_err("type", "unknown WriteValue type: " + discriminator);
+    return {};
+}
+
+inline x::json::json to_json(const WriteValue &value) {
+    return std::visit([](const auto &v) { return v.to_json(); }, value);
+}
+
+inline WriteBinding parse_write_binding(x::json::Parser parser) {
+    const auto discriminator = parser.field<std::string>("type");
+    if (discriminator == "channel") return ChannelWriteBinding::parse(parser);
+    if (discriminator == "value") return ValueWriteBinding::parse(parser);
+    parser.field_err("type", "unknown WriteBinding type: " + discriminator);
+    return {};
+}
+
+inline x::json::json to_json(const WriteBinding &value) {
+    return std::visit([](const auto &v) { return v.to_json(); }, value);
+}
+
+inline RawValue parse_raw_value(x::json::Parser parser) {
+    const auto discriminator = parser.field<std::string>("type");
+    if (discriminator == "integer") return IntegerRawValue::parse(parser);
+    if (discriminator == "unsigned") return UnsignedRawValue::parse(parser);
+    parser.field_err("type", "unknown RawValue type: " + discriminator);
+    return {};
+}
+
+inline x::json::json to_json(const RawValue &value) {
     return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 

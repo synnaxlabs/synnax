@@ -96,6 +96,70 @@ class TestStatusClient:
         assert renamed.name == "After Rename"
         assert renamed.message == "Renamed status"
 
+    def test_dispatch_labels(self, client: sy.Synnax) -> None:
+        """Should set the labels of a status through a dispatch."""
+        created = client.statuses.set(
+            sy.Status(variant=sy.status.VARIANT_INFO, message="Labeled status")
+        )
+        lbl = client.labels.create(name=str(uuid4()), color="#FF0000")
+        client.statuses.dispatch(
+            created.key,
+            sy.status.set(sy.status.SetPayload(path=["labels"], value=[str(lbl.key)])),
+        )
+        assert client.statuses.retrieve(key=created.key).labels == [lbl.key]
+
+    @pytest.mark.parametrize(
+        ("held", "added", "removed", "expected"),
+        [
+            (["a"], ["b"], [], ["a", "b"]),
+            (["a", "b"], [], ["a"], ["b"]),
+            (["a"], ["b"], ["a"], ["b"]),
+        ],
+        ids=["add", "remove", "add_and_remove"],
+    )
+    def test_edit_labels(
+        self,
+        client: sy.Synnax,
+        held: list[str],
+        added: list[str],
+        removed: list[str],
+        expected: list[str],
+    ) -> None:
+        """Should add and remove labels, and keep the others the status holds."""
+        labels = {
+            n: client.labels.create(name=str(uuid4()), color="#FF0000").key
+            for n in ("a", "b")
+        }
+        created = client.statuses.set(
+            sy.Status(
+                variant=sy.status.VARIANT_INFO,
+                message="Labeled",
+                labels=[labels[n] for n in held],
+            )
+        )
+        client.statuses.edit_labels(
+            created.key,
+            added=[labels[n] for n in added],
+            removed=[labels[n] for n in removed],
+        )
+        stored = client.statuses.retrieve(key=created.key).labels
+        assert sorted(stored) == sorted(labels[n] for n in expected)
+
+    def test_edit_labels_empty(self, client: sy.Synnax) -> None:
+        """Should send nothing for an empty edit."""
+        client.statuses.edit_labels(str(uuid4()))
+
+    def test_dispatch_unpatched_path(self, client: sy.Synnax) -> None:
+        """Should reject a set on a field that a dispatch cannot change."""
+        created = client.statuses.set(
+            sy.Status(variant=sy.status.VARIANT_INFO, message="Kept")
+        )
+        with pytest.raises(sy.ValidationError):
+            client.statuses.dispatch(
+                created.key,
+                sy.status.set(sy.status.SetPayload(path=["message"], value="New")),
+            )
+
     def test_retrieve_multiple_by_keys(self, client: sy.Synnax) -> None:
         """Should retrieve multiple statuses by keys."""
         statuses: list[sy.Status[None]] = [
@@ -293,7 +357,7 @@ class TestStatusClient:
                 sy.Status(variant=sy.status.VARIANT_INFO, message="Unlabeled"),
             ]
         )
-        client.labels.label(sy.status.resource_id(created[0].key), lbl.key)
+        client.statuses.edit_labels(created[0].key, added=[lbl.key])
         res = client.statuses.retrieve(labels=lbl.key)
         assert [s.key for s in res] == [created[0].key]
 

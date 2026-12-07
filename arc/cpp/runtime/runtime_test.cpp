@@ -7,10 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <atomic>
+#include <functional>
 #include <mutex>
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/series.h"
 #include "x/cpp/testutil/testutil.h"
@@ -60,12 +63,14 @@ std::shared_ptr<Runtime> create_test_runtime(
 /// @brief Creates a Runtime for lifecycle testing with MockLoop and minimal components.
 /// @param loop Unique pointer to the MockLoop (ownership transferred).
 /// @returns Pair of (runtime, raw pointer to loop for inspection).
-std::pair<std::shared_ptr<Runtime>, testutil::MockLoop *>
-create_lifecycle_runtime(std::unique_ptr<testutil::MockLoop> loop) {
+std::pair<std::shared_ptr<Runtime>, testutil::MockLoop *> create_lifecycle_runtime(
+    std::unique_ptr<testutil::MockLoop> loop,
+    std::function<bool()> exited = nullptr
+) {
     auto *loop_ptr = loop.get();
 
     state::Config state_cfg{.ir = arc::ir::IR{}, .channels = {}};
-    auto state = std::make_shared<state::State>(state_cfg);
+    const auto state = ASSERT_NIL_P(state::State::open(state_cfg));
 
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
     auto scheduler = std::make_unique<scheduler::Scheduler>(arc::ir::IR{}, node_impls);
@@ -77,6 +82,7 @@ create_lifecycle_runtime(std::unique_ptr<testutil::MockLoop> loop) {
         .input_queue_capacity = 256,
         .output_queue_capacity = 256,
         .loop = {},
+        .exited = std::move(exited),
     };
 
     auto runtime = std::make_shared<Runtime>(
@@ -107,7 +113,7 @@ TEST(RuntimeTest, LoadRejectsAnActivationWithNoKind) {
     cfg.program.root.strata.push_back({ir::scope_member(std::move(stage))});
     const auto result = load(cfg);
     ASSERT_OCCURRED_AS_P(result, x::errors::VALIDATION);
-    EXPECT_EQ(result.second.data, "scope stage has an activation with no kind");
+    EXPECT_EQ(result.second.data(), "scope stage has an activation with no kind");
     EXPECT_EQ(result.first, nullptr);
 }
 
@@ -115,7 +121,7 @@ TEST(RuntimeTest, LoadRejectsAnActivationWithNoKind) {
 TEST(RuntimeTest, LoadRejectsAConfigWithoutAReporter) {
     const auto result = load(Config{.program = {}});
     ASSERT_OCCURRED_AS_P(result, x::errors::VALIDATION);
-    EXPECT_EQ(result.second.data, "The runtime needs a reporter.");
+    EXPECT_EQ(result.second.data(), "The runtime needs a reporter.");
     EXPECT_EQ(result.first, nullptr);
 }
 
@@ -287,6 +293,7 @@ TEST(RuntimeLifecycleTest, LoopWatchCalled) {
         std::make_unique<testutil::MockLoop>()
     );
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(loop->watch_count.load(), 1);
     ASSERT_TRUE(runtime->stop());
 }
@@ -297,6 +304,7 @@ TEST(RuntimeLifecycleTest, LoopWaitCalled) {
         std::make_unique<testutil::MockLoop>()
     );
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 1);
     ASSERT_TRUE(runtime->stop());
 }
@@ -327,6 +335,26 @@ TEST(RuntimeLifecycleTest, ReadReturnsFalseAfterStop) {
     EXPECT_FALSE(runtime->read(out)) << "Read should return false when stopped";
 }
 
+/// @brief it should close its queues and end its thread once exited returns true,
+/// and stay running until a stop.
+TEST(RuntimeLifecycleTest, ExitedClosesQueuesWithoutStop) {
+    std::atomic<int> calls = 0;
+    auto [runtime, loop] = create_lifecycle_runtime(
+        std::make_unique<testutil::MockLoop>(),
+        [&calls] {
+            ++calls;
+            return true;
+        }
+    );
+    ASSERT_TRUE(runtime->start());
+    ASSERT_EVENTUALLY_GE(calls.load(), 1);
+    Output out;
+    EXPECT_FALSE(runtime->read(out));
+    EXPECT_TRUE(runtime->running());
+    ASSERT_TRUE(runtime->stop());
+    EXPECT_EQ(calls.load(), 1);
+}
+
 /// @brief Test that double stop returns false on second call.
 TEST(RuntimeLifecycleTest, DoubleStopReturnsFalse) {
     auto [runtime, loop] = create_lifecycle_runtime(
@@ -343,7 +371,7 @@ TEST(RuntimeLifecycleTest, LoopStartFailureCallsErrorHandler) {
     auto *loop_ptr = mock.get();
 
     state::Config state_cfg{.ir = arc::ir::IR{}, .channels = {}};
-    auto state = std::make_shared<state::State>(state_cfg);
+    const auto state = ASSERT_NIL_P(state::State::open(state_cfg));
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
     auto scheduler = std::make_unique<scheduler::Scheduler>(arc::ir::IR{}, node_impls);
 
@@ -485,7 +513,7 @@ struct DeadlineRuntimeFixture {
                         .build();
 
         state::Config state_cfg{.ir = prog, .channels = {}};
-        auto state = std::make_shared<state::State>(state_cfg);
+        const auto state = ASSERT_NIL_P(state::State::open(state_cfg));
 
         std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
         node_impls["deadline"] = std::move(deadline_node);
@@ -549,8 +577,8 @@ TEST(RuntimeClockTest, ResumesAboveReservedStamps) {
                     .node("reserve")
                     .strata({{"reserve"}})
                     .build();
-    auto state = std::make_shared<state::State>(
-        state::Config{.ir = prog, .channels = {}}
+    const auto state = ASSERT_NIL_P(
+        state::State::open(state::Config{.ir = prog, .channels = {}})
     );
     std::unordered_map<std::string, std::unique_ptr<node::Node>> node_impls;
     node_impls["reserve"] = std::move(reserve_node);
@@ -577,6 +605,7 @@ TEST(RuntimeClockTest, ResumesAboveReservedStamps) {
         arc::runtime::errors::noop_handler
     );
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(node_ptr->cycles(), 2);
     ASSERT_TRUE(runtime->stop());
     std::lock_guard lock(node_ptr->mu);
@@ -589,6 +618,7 @@ TEST(RuntimeDeadlineTest, DueTimerFiresOnAnInputWake) {
     auto [runtime, loop, node] = DeadlineRuntimeFixture::create(x::telem::TimeSpan(0));
     loop->wake_reason = loop::WakeReason::Input;
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(node->timer_ticks.load(), 3);
     ASSERT_TRUE(runtime->stop());
 }
@@ -616,6 +646,7 @@ TEST(RuntimeDeadlineTest, NoDeadlineInputWakeIsNotATimerTick) {
     );
     loop->wake_reason = loop::WakeReason::Input;
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 5);
     ASSERT_TRUE(runtime->stop());
     EXPECT_EQ(node->timer_ticks.load(), 1);
@@ -628,6 +659,7 @@ TEST(RuntimeDeadlineTest, NoDeadlinePassesZeroTimeout) {
         x::telem::TimeSpan::max()
     );
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 3);
     ASSERT_TRUE(runtime->stop());
 
@@ -647,6 +679,7 @@ TEST(RuntimeDeadlineTest, FutureDeadlinePassesItsSpan) {
         x::telem::SECOND * 3
     );
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 3);
     ASSERT_TRUE(runtime->stop());
 
@@ -665,6 +698,7 @@ TEST(RuntimeDeadlineTest, TimeoutExcludesTheWorkOfTheCycle) {
         work
     );
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 2);
     ASSERT_TRUE(runtime->stop());
 
@@ -679,6 +713,7 @@ TEST(RuntimeDeadlineTest, TimeoutExcludesTheWorkOfTheCycle) {
 TEST(RuntimeDeadlineTest, FutureDeadlinePassesDecreasingTimeout) {
     auto [runtime, loop, node] = DeadlineRuntimeFixture::create(x::telem::SECOND * 10);
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 3);
     ASSERT_TRUE(runtime->stop());
 
@@ -695,6 +730,7 @@ TEST(RuntimeDeadlineTest, FutureDeadlinePassesDecreasingTimeout) {
 TEST(RuntimeDeadlineTest, PastDeadlinePassesMinimalTimeout) {
     auto [runtime, loop, node] = DeadlineRuntimeFixture::create(x::telem::TimeSpan(1));
     ASSERT_TRUE(runtime->start());
+    x::defer::defer stop([&] { runtime->stop(); });
     ASSERT_EVENTUALLY_GE(loop->wait_count.load(), 3);
     ASSERT_TRUE(runtime->stop());
 

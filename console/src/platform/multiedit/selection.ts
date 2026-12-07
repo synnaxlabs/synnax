@@ -25,6 +25,15 @@ const patch = <C>(config: C, entries: Array<[string, unknown]>): C => {
   return next;
 };
 
+/**
+ * @returns the value that every entry holds, compared deeply, or undefined when two
+ * entries differ or there are none.
+ */
+export const common = <V>(values: V[]): V | undefined =>
+  values.length > 0 && values.every((v) => deep.equal<unknown>(v, values[0]))
+    ? values[0]
+    : undefined;
+
 /** A top-level field that any variant of the config union declares. */
 export type Field<C> = C extends unknown ? keyof C & string : never;
 
@@ -35,14 +44,14 @@ export type Value<C, F extends string> = C extends unknown
     : never
   : never;
 
-/** A field that holds a color or a color reference on each variant that declares it. */
+/** A field that holds a color reference on each variant that declares it. */
 export type ColorKey<C> = {
-  [F in Field<C>]: Value<C, F> extends xcolor.Color | color.Ref | undefined ? F : never;
+  [F in Field<C>]: Value<C, F> extends color.Ref | undefined ? F : never;
 }[Field<C>];
 
 /** One element's stored color, and the color it paints while the value is absent. */
-export interface ColorValue<V = color.Ref> {
-  value?: V;
+export interface ColorValue {
+  value?: color.Ref;
   fallback: xcolor.Crude;
 }
 
@@ -68,11 +77,10 @@ export interface Selection<C> {
   has: (field: Field<C>) => boolean;
   /** @returns the value of the field on the first element that declares it. */
   first: <F extends Field<C>>(field: F) => Value<C, F> | undefined;
+  /** @returns the value of the field on each element that declares it. */
+  values: <F extends Field<C>>(field: F) => Array<Value<C, F> | undefined>;
   /** @returns the stored color of each element that declares the field. */
-  colors: <F extends ColorKey<C>>(
-    field: F,
-    fallback: (config: C) => xcolor.Crude,
-  ) => Array<ColorValue<NonNullable<Value<C, F>>>>;
+  colors: (field: ColorKey<C>, fallback: (config: C) => xcolor.Crude) => ColorValue[];
   /** Sets the field on every element that declares it. Undefined removes it. */
   set: <F extends Field<C>>(field: F, value: Value<C, F> | undefined) => void;
   /** Sets the field on every element that declares it to fn of its current value. */
@@ -80,11 +88,13 @@ export interface Selection<C> {
     field: F,
     fn: (value: Value<C, F> | undefined) => Value<C, F> | undefined,
   ) => void;
+  /** Sets the color field on every element that declares it. Undefined removes it. */
+  setColor: (field: ColorKey<C>, value?: color.Ref) => void;
   /**
    * Sets every referenced color to the value.
    * @throws if a reference names an element outside the selection.
    */
-  setColors: (refs: ColorRef[], value: color.Ref | xcolor.Color) => void;
+  setColors: (refs: ColorRef[], value: color.Ref) => void;
 }
 
 /**
@@ -123,13 +133,22 @@ export const selection = <C extends { variant: string }>({
       const [entry] = withField(field);
       return entry == null ? undefined : read(entry[1], field);
     },
+    values: (field) => withField(field).map(([, config]) => read(config, field)),
     colors: (field, fallback) =>
       withField(field).map(([, config]) => ({
-        value: read(config, field),
+        value: read<color.Ref>(config, field),
         fallback: fallback(config),
       })),
     set: (field, value) => update(field, () => value),
     update,
+    setColor: (field, value) =>
+      apply(
+        withField(field).map(([key, base]) => ({
+          key,
+          base,
+          next: patch(base, [[field, value]]),
+        })),
+      ),
     setColors: (refs, value) =>
       apply(
         Array.from(

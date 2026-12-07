@@ -42,6 +42,15 @@ void Operation::set_task(const std::string &name, const std::string &config_hash
     this->config_hash = config_hash;
 }
 
+std::vector<synnax::task::Command>
+Operation::change_config(const std::string &name, const std::string &config_hash) {
+    std::lock_guard lock{this->mu};
+    this->name = name;
+    this->config_hash = config_hash;
+    this->unanswered.clear();
+    return std::exchange(this->joined, {});
+}
+
 std::pair<std::string, std::string> Operation::task_info() {
     std::lock_guard lock{this->mu};
     return {this->name, this->config_hash};
@@ -188,7 +197,7 @@ void Operation::check(const x::telem::TimeStamp now) {
     }
 }
 
-std::vector<synnax::task::Command> Operation::close() {
+std::vector<synnax::task::Command> Operation::close(const std::string &deployed_hash) {
     std::lock_guard write_lock{this->write_mu};
     synnax::task::Status status;
     std::vector<std::string> keys;
@@ -206,7 +215,7 @@ std::vector<synnax::task::Command> Operation::close() {
         status.owner = synnax::task::resource_id(this->task);
         status.name = this->name;
         status.details.running = false;
-        status.details.config_hash = this->config_hash;
+        status.details.config_hash = deployed_hash;
         if (this->stopped) {
             this->stop_answered = true;
             status.variant = synnax::status::VARIANT_SUCCESS;

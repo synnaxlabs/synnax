@@ -7,16 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { device, Synnax } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { MAKE } from "@/feature/ni/device/types";
-import {
-  createNextAIChannel,
-  createNextAOChannel,
-  createNextCIChannel,
-  createNextDIChannel,
-  createNextDOChannel,
-} from "@/feature/ni/task/createChannel";
+import { Device } from "@/feature/ni/device";
+import { Channel } from "@/feature/ni/task/channel";
 import {
   ANALOG_READ_TYPE,
   ANALOG_WRITE_TYPE,
@@ -29,6 +24,7 @@ import {
   type CounterReadSchemas,
   DIGITAL_READ_TYPE,
   DIGITAL_WRITE_TYPE,
+  type DigitalChannel,
   digitalReadConfigZ,
   type DigitalReadSchemas,
   digitalWriteConfigZ,
@@ -37,23 +33,35 @@ import {
 import type { Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
 
-const getAnalogReadInitialValues: Task.GetInitialValues<AnalogReadSchemas> = ({
+const retrieveDevices: Task.CreateUseCreateParams["retrieveDevices"] = async (
+  client,
+  { rack, limit },
+) =>
+  (await client.ni.devices.retrieve(rack == null ? { limit } : { rack, limit })).map(
+    ({ key, identifier }) => ({ key, configured: identifier != null }),
+  );
+
+const getAnalogReadInitialValues: Task.GetInitialValues<AnalogReadSchemas> = async ({
+  client,
   deviceKeys,
   config,
 }) => {
   const cfg = analogReadConfigZ.parse(config ?? {});
-  if (config == null) {
-    cfg.channels = [];
-    if (deviceKeys.length === 0) cfg.channels.push(createNextAIChannel([]));
-    for (const device of deviceKeys)
-      cfg.channels.push(createNextAIChannel(cfg.channels, { device }));
+  if (config == null && deviceKeys.length === 0)
+    cfg.channels = [Channel.createNextAI([])];
+  else if (config == null) {
+    const devices = await Device.retrieveViews(client, deviceKeys);
+    // No channel copies another, so each takes the voltage range of its own device.
+    cfg.channels = deviceKeys.map((device) =>
+      Channel.createNextAI([], { device }, devices),
+    );
   }
   return { name: "NI analog read task", type: ANALOG_READ_TYPE, config: cfg };
 };
 
 export const useCreateAnalogRead = Task.createUseCreate({
   getInitialValues: getAnalogReadInitialValues,
-  deviceMake: MAKE,
+  retrieveDevices,
 });
 
 export const AnalogReadSelectable: Selector.Selectable = {
@@ -69,14 +77,13 @@ const getAnalogWriteInitialValues: Task.GetInitialValues<AnalogWriteSchemas> = (
   config,
 }) => {
   const cfg = analogWriteConfigZ.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
-  if (config == null) cfg.channels = [createNextAOChannel([])];
+  if (config == null) cfg.channels = [Channel.createNextAO([], { device: deviceKey })];
   return { name: "NI analog write task", type: ANALOG_WRITE_TYPE, config: cfg };
 };
 
 export const useCreateAnalogWrite = Task.createUseCreate({
   getInitialValues: getAnalogWriteInitialValues,
-  deviceMake: MAKE,
+  retrieveDevices,
 });
 
 export const AnalogWriteSelectable: Selector.Selectable = {
@@ -94,16 +101,16 @@ const getCounterReadInitialValues: Task.GetInitialValues<CounterReadSchemas> = (
   const cfg = counterReadConfigZ.parse(config ?? {});
   if (config == null) {
     cfg.channels = [];
-    if (deviceKeys.length === 0) cfg.channels.push(createNextCIChannel([]));
+    if (deviceKeys.length === 0) cfg.channels.push(Channel.createNextCI([]));
     for (const device of deviceKeys)
-      cfg.channels.push(createNextCIChannel(cfg.channels, { device }));
+      cfg.channels.push(Channel.createNextCI(cfg.channels, { device }));
   }
   return { name: "NI counter read task", type: COUNTER_READ_TYPE, config: cfg };
 };
 
 export const useCreateCounterRead = Task.createUseCreate({
   getInitialValues: getCounterReadInitialValues,
-  deviceMake: MAKE,
+  retrieveDevices,
 });
 
 export const CounterReadSelectable: Selector.Selectable = {
@@ -114,19 +121,38 @@ export const CounterReadSelectable: Selector.Selectable = {
   useOnSelect: useCreateCounterRead,
 };
 
-const getDigitalReadInitialValues: Task.GetInitialValues<DigitalReadSchemas> = ({
-  deviceKey,
+// One channel on each device the task is created for, so later rows copy its device.
+const createFirstChannels = async <C extends DigitalChannel>(
+  client: Synnax,
+  deviceKeys: device.Key[],
+  createNext: (
+    channels: C[],
+    placement: Channel.LinePlacement,
+    devices: Device.View[],
+  ) => C,
+): Promise<C[]> => {
+  if (deviceKeys.length === 0) return [createNext([], {}, [])];
+  const devices = await Device.retrieveViews(client, deviceKeys);
+  const channels: C[] = [];
+  for (const device of deviceKeys)
+    channels.push(createNext(channels, { device }, devices));
+  return channels;
+};
+
+const getDigitalReadInitialValues: Task.GetInitialValues<DigitalReadSchemas> = async ({
+  client,
+  deviceKeys,
   config,
 }) => {
   const cfg = digitalReadConfigZ.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
-  if (config == null) cfg.channels = [createNextDIChannel([])];
+  if (config == null)
+    cfg.channels = await createFirstChannels(client, deviceKeys, Channel.createNextDI);
   return { name: "NI digital read task", type: DIGITAL_READ_TYPE, config: cfg };
 };
 
 export const useCreateDigitalRead = Task.createUseCreate({
   getInitialValues: getDigitalReadInitialValues,
-  deviceMake: MAKE,
+  retrieveDevices,
 });
 
 export const DigitalReadSelectable: Selector.Selectable = {
@@ -137,19 +163,18 @@ export const DigitalReadSelectable: Selector.Selectable = {
   useOnSelect: useCreateDigitalRead,
 };
 
-const getDigitalWriteInitialValues: Task.GetInitialValues<DigitalWriteSchemas> = ({
-  deviceKey,
-  config,
-}) => {
+const getDigitalWriteInitialValues: Task.GetInitialValues<
+  DigitalWriteSchemas
+> = async ({ client, deviceKeys, config }) => {
   const cfg = digitalWriteConfigZ.parse(config ?? {});
-  if (deviceKey != null) cfg.device = deviceKey;
-  if (config == null) cfg.channels = [createNextDOChannel([])];
+  if (config == null)
+    cfg.channels = await createFirstChannels(client, deviceKeys, Channel.createNextDO);
   return { name: "NI digital write task", type: DIGITAL_WRITE_TYPE, config: cfg };
 };
 
 export const useCreateDigitalWrite = Task.createUseCreate({
   getInitialValues: getDigitalWriteInitialValues,
-  deviceMake: MAKE,
+  retrieveDevices,
 });
 
 export const DigitalWriteSelectable: Selector.Selectable = {

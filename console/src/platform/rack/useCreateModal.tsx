@@ -15,13 +15,13 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Note } from "@synnaxlabs/lyra/note";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Rack, Synnax } from "@synnaxlabs/pluto";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 
 import { Code } from "@/platform/code";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 interface NameProps {
   onCreated: (created: Rack.CreateResult) => void;
@@ -41,7 +41,7 @@ const Name = ({ onCreated }: NameProps): ReactElement => {
     afterSuccess: async ({ data }) => {
       if (mounted.current) return onCreated(data);
       // unmounted before the key could be shown, so nobody holds its secret
-      await client?.auth.deleteKeys(data.key.key);
+      await client?.auth.apiKeys.delete(data.key.key);
     },
   });
   // a user who cannot delete keys could not clean up a key created after a close
@@ -67,8 +67,8 @@ const Name = ({ onCreated }: NameProps): ReactElement => {
             status={status.keepVariants(create.variant, "loading")}
             disabled={client == null || name.trim() === ""}
             onClick={() => create.update({ name: name.trim() })}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
           >
             Create
           </Button.Button>

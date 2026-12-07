@@ -37,16 +37,19 @@ const (
 type OrderField int32
 
 const (
-	OrderField_ORDER_FIELD_NAME OrderField = 0
+	OrderField_ORDER_FIELD_UNSPECIFIED OrderField = 0
+	OrderField_ORDER_FIELD_NAME        OrderField = 1
 )
 
 // Enum value maps for OrderField.
 var (
 	OrderField_name = map[int32]string{
-		0: "ORDER_FIELD_NAME",
+		0: "ORDER_FIELD_UNSPECIFIED",
+		1: "ORDER_FIELD_NAME",
 	}
 	OrderField_value = map[string]int32{
-		"ORDER_FIELD_NAME": 0,
+		"ORDER_FIELD_UNSPECIFIED": 0,
+		"ORDER_FIELD_NAME":        1,
 	}
 )
 
@@ -136,7 +139,7 @@ func (x *Cursor) GetName() string {
 // Order is a sort of certificates.
 type Order struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// field is the field to sort by. Records with equal values sort by key.
+	// field is the field to sort by. Records with equal values sort in storage order.
 	Field OrderField `protobuf:"varint,1,opt,name=field,proto3,enum=api.certificate.pb.OrderField" json:"field,omitempty"`
 	// descending sorts from the greatest value to the least.
 	Descending    bool `protobuf:"varint,2,opt,name=descending,proto3" json:"descending,omitempty"`
@@ -178,7 +181,7 @@ func (x *Order) GetField() OrderField {
 	if x != nil {
 		return x.Field
 	}
-	return OrderField_ORDER_FIELD_NAME
+	return OrderField_ORDER_FIELD_UNSPECIFIED
 }
 
 func (x *Order) GetDescending() bool {
@@ -195,12 +198,14 @@ type RetrieveRequest struct {
 	Where *pb.Where `protobuf:"bytes,1,opt,name=where,proto3,oneof" json:"where,omitempty"`
 	// search_term keeps the certificates that match the term, closest match first.
 	SearchTerm string `protobuf:"bytes,2,opt,name=search_term,json=searchTerm,proto3" json:"search_term,omitempty"`
-	// order sorts the certificates. An absent order sorts them by key.
+	// order sorts the certificates. An absent order returns them in no set order.
 	Order *Order `protobuf:"bytes,3,opt,name=order,proto3,oneof" json:"order,omitempty"`
 	// after starts the certificates strictly past this position in their order.
 	After *Cursor `protobuf:"bytes,4,opt,name=after,proto3,oneof" json:"after,omitempty"`
 	// limit is the most certificates to return.
-	Limit         *uint32 `protobuf:"varint,5,opt,name=limit,proto3,oneof" json:"limit,omitempty"`
+	Limit *uint32 `protobuf:"varint,5,opt,name=limit,proto3,oneof" json:"limit,omitempty"`
+	// include_uses includes the uses of each record.
+	IncludeUses   bool `protobuf:"varint,6,opt,name=include_uses,json=includeUses,proto3" json:"include_uses,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -270,11 +275,21 @@ func (x *RetrieveRequest) GetLimit() uint32 {
 	return 0
 }
 
+func (x *RetrieveRequest) GetIncludeUses() bool {
+	if x != nil {
+		return x.IncludeUses
+	}
+	return false
+}
+
 // RetrieveResponse holds the certificates a RetrieveRequest selects.
 type RetrieveResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// certificates are the certificates the request selects.
-	Certificates  []*pb.Certificate `protobuf:"bytes,1,rep,name=certificates,proto3" json:"certificates,omitempty"`
+	Certificates []*pb.Certificate `protobuf:"bytes,1,rep,name=certificates,proto3" json:"certificates,omitempty"`
+	// seq is the number of the last commit that the retrieve reads. The response holds
+	// each action batch with a seq at or below it.
+	Seq           uint64 `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -316,6 +331,13 @@ func (x *RetrieveResponse) GetCertificates() []*pb.Certificate {
 	return nil
 }
 
+func (x *RetrieveResponse) GetSeq() uint64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
 var File_core_pkg_api_certificate_pb_certificate_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_certificate_pb_certificate_proto_rawDesc = "" +
@@ -329,23 +351,26 @@ const file_core_pkg_api_certificate_pb_certificate_proto_rawDesc = "" +
 	"\x05field\x18\x01 \x01(\x0e2\x1e.api.certificate.pb.OrderFieldR\x05field\x12\x1e\n" +
 	"\n" +
 	"descending\x18\x02 \x01(\bR\n" +
-	"descending\"\x9c\x02\n" +
+	"descending\"\xbf\x02\n" +
 	"\x0fRetrieveRequest\x128\n" +
 	"\x05where\x18\x01 \x01(\v2\x1d.service.certificate.pb.WhereH\x00R\x05where\x88\x01\x01\x12\x1f\n" +
 	"\vsearch_term\x18\x02 \x01(\tR\n" +
 	"searchTerm\x124\n" +
 	"\x05order\x18\x03 \x01(\v2\x19.api.certificate.pb.OrderH\x01R\x05order\x88\x01\x01\x125\n" +
 	"\x05after\x18\x04 \x01(\v2\x1a.api.certificate.pb.CursorH\x02R\x05after\x88\x01\x01\x12\x19\n" +
-	"\x05limit\x18\x05 \x01(\rH\x03R\x05limit\x88\x01\x01B\b\n" +
+	"\x05limit\x18\x05 \x01(\rH\x03R\x05limit\x88\x01\x01\x12!\n" +
+	"\finclude_uses\x18\x06 \x01(\bR\vincludeUsesB\b\n" +
 	"\x06_whereB\b\n" +
 	"\x06_orderB\b\n" +
 	"\x06_afterB\b\n" +
-	"\x06_limit\"[\n" +
+	"\x06_limit\"m\n" +
 	"\x10RetrieveResponse\x12G\n" +
-	"\fcertificates\x18\x01 \x03(\v2#.service.certificate.pb.CertificateR\fcertificates*\"\n" +
+	"\fcertificates\x18\x01 \x03(\v2#.service.certificate.pb.CertificateR\fcertificates\x12\x10\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq*?\n" +
 	"\n" +
-	"OrderField\x12\x14\n" +
-	"\x10ORDER_FIELD_NAME\x10\x00B\xc9\x01\n" +
+	"OrderField\x12\x1b\n" +
+	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10ORDER_FIELD_NAME\x10\x01B\xc9\x01\n" +
 	"\x16com.api.certificate.pbB\x10CertificateProtoP\x01Z3github.com/synnaxlabs/synnax/pkg/api/certificate/pb\xa2\x02\x03ACP\xaa\x02\x12Api.Certificate.Pb\xca\x02\x12Api\\Certificate\\Pb\xe2\x02\x1eApi\\Certificate\\Pb\\GPBMetadata\xea\x02\x14Api::Certificate::Pbb\x06proto3"
 
 var (

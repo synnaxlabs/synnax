@@ -23,6 +23,7 @@ dependencies = [
     "numpy>=2.5.5,<3",
     "pandas>=3.1.1,<4",
     "pydantic>=2.14.4,<3",
+    "truststore>=0.10.5,<1",
     "urllib3>=2.8.0,<3",
 ]
 
@@ -36,11 +37,13 @@ Repository = "https://github.com/synnaxlabs/synnax"
 [dependency-groups]
 dev = [
     "asyncua>=2.1.0,<3",
+    "confluent-kafka>=2.16.1,<3",
     "flask>=3.1.3,<4",
     "mypy>=2.4.1,<3",
     "ruff>=0.17.6,<1",
     "pandas-stubs>=3.1.0.261029,<4",
     "pymodbus[serial]>=3.16.2,<4",
+    "pyserial>=3.5,<4",
     "pytest>=9.2.0,<10",
     "pytest-asyncio>=1.5.0,<2",
     "pytest-cov>=7.1.0,<8",
@@ -51,13 +54,20 @@ dev = [
     "protobuf>=7.36.2,<8",
     "types-protobuf>=7.35.1.20260906,<8",
     "nptdms>=1.14.0,<2",
+    "trustme>=1.2.1,<2",
 ]
+# Only the CI dependency check installs it: it has no free-threaded wheel.
+deptry = ["deptry>=0.25.1,<1"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["synnax"]
 
 [tool.hatch.build.targets.sdist]
 exclude = ["examples"]
+
+[tool.hatch.build.hooks.version]
+path = "synnax/version.py"
+pattern = true
 
 [tool.ruff]
 extend = "../../pyproject.toml"
@@ -74,6 +84,14 @@ known-first-party = ["synnax", "alamos", "freighter", "x"]
 # Tests block and poll the event loop on purpose.
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["ASYNC"]
+
+[tool.deptry]
+package_module_name_map = { synnax-freighter = "freighter", synnax-x = "x" }
+# The examples are not part of the package. The dev group holds their dependencies.
+extend_exclude = ["examples"]
+# pydantic pins the exact pydantic-core release, so a range of our own could only
+# conflict with it.
+per_rule_ignores = { DEP003 = ["pydantic_core"] }
 
 [tool.mypy]
 python_version = "3.13"
@@ -126,11 +144,13 @@ markers = [
     "http: mark test as an http test",
     "group: mark test as a group test",
     "imex: mark test as an imex test",
+    "impact: mark test as an impact test",
     "frame_codec: mark test as a frame codec test",
     "iterator: mark test as a reader test",
     "internal: mark test as an internal test",
     "icd: mark test as an ICD test",
     "label: mark test as a label test",
+    "kafka: mark test as a kafka test",
     "labjack: mark test as a labjack test",
     "lineplot: mark test as a line plot test",
     "log: mark test as a log test",
@@ -150,13 +170,16 @@ markers = [
     "sequence: mark test as a sequence test",
     "schematic: mark test as a schematic test",
     "secret: mark test as a secret test",
+    "serial: mark test as a serial test",
     "series: mark test as a series test",
     "signals: mark test as a signals test",
     "status: mark test as a status test",
     "table: mark test as a table test",
     "task: mark test as a task test",
+    "tcp: mark test as a tcp test",
     "telem: mark test as a telem test",
     "timing: mark test as a timing test",
+    "udp: mark test as a udp test",
     "reader: mark test as a frame reader test",
     "writer: mark test as a frame writer test",
     "streamer: mark test as a frame streamer test",

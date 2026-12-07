@@ -17,8 +17,8 @@
 #include <utility>
 #include <variant>
 
+#include "client/cpp/resource/id.h"
 #include "client/cpp/resource/proto.gen.h"
-#include "client/cpp/resource/types.gen.h"
 #include "client/cpp/secret/json.gen.h"
 #include "client/cpp/secret/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -51,7 +51,7 @@ source_from_pb(::service::secret::pb::Source pb) {
         case ::service::secret::pb::SOURCE_FILE:
             return {SOURCE_FILE, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized Source protobuf value")};
+            return {{}, x::errors::Error("unrecognized Source protobuf value")};
     }
 }
 
@@ -72,7 +72,7 @@ order_field_from_pb(::api::secret::pb::OrderField pb) {
         case ::api::secret::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized OrderField protobuf value")};
+            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
     }
 }
 
@@ -381,6 +381,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_secrets() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -392,6 +393,7 @@ RetrieveResponse::from_proto(const ::api::secret::pb::RetrieveResponse &pb) {
         if (err) return {{}, err};
         cpp.secrets.push_back(v);
     }
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 

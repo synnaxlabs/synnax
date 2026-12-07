@@ -32,7 +32,7 @@ on:
         required: true
         type: string
       free_threaded:
-        description: Whether to also test on free-threaded Python 3.14t, on Ubuntu
+        description: Whether to also test on free-threaded Python 3.14t
         required: false
         type: boolean
         default: false
@@ -69,8 +69,25 @@ on:
         required: false
         type: boolean
         default: true
+      ubuntu_arm:
+        description: Whether to test on Ubuntu on ARM
+        required: false
+        type: boolean
+        default: false
       windows:
         description: Whether to test on Windows
+        required: false
+        type: boolean
+        default: false
+      windows_arm:
+        description: Whether to test on Windows on ARM
+        required: false
+        type: boolean
+        default: false
+      windows_supported:
+        description:
+          Whether the package runs on Windows, so Linux runs also check its types
+          against the Windows stubs
         required: false
         type: boolean
         default: false
@@ -102,20 +119,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, ubuntu-latest, windows-latest]
-        # The versions follow SPEC 0. oldest is the lower bound of requires-python. Only
-        # Ubuntu runs 3.14t.
+        os:
+          [
+            macos-latest,
+            ubuntu-latest,
+            ubuntu-24.04-arm,
+            windows-latest,
+            windows-11-arm,
+          ]
+        # The versions follow SPEC 0. oldest is the lower bound of requires-python.
         python:
           ${{ fromJSON(inputs.lowest && '["oldest"]' || inputs.free_threaded &&
           '["oldest", "3.14", "3.15", "3.14t"]' || '["oldest", "3.14", "3.15"]') }}
         exclude:
           - os: ${{ !inputs.macos && 'macos-latest' }}
           - os: ${{ !inputs.ubuntu && 'ubuntu-latest' }}
+          - os: ${{ !inputs.ubuntu_arm && 'ubuntu-24.04-arm' }}
           - os: ${{ !inputs.windows && 'windows-latest' }}
-          - os: macos-latest
-            python: 3.14t
-          - os: windows-latest
-            python: 3.14t
+          - os: ${{ !inputs.windows_arm && 'windows-11-arm' }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -127,8 +148,11 @@ jobs:
         with:
           persist-credentials: false
 
+      # The service images are only for linux/amd64.
       - name: Start Core
-        if: runner.os == 'Linux' && inputs.core_image != '' && env.FORK != 'true'
+        if:
+          runner.os == 'Linux' && runner.arch == 'X64' && inputs.core_image != '' &&
+          env.FORK != 'true'
         uses: ./.github/actions/start-service
         env:
           SYNNAX_VERBOSE: true
@@ -143,7 +167,7 @@ jobs:
           variables: SYNNAX_VERBOSE SYNNAX_INSECURE SYNNAX_MEM SYNNAX_LICENSE_KEY
 
       - name: Start the Freighter server
-        if: runner.os == 'Linux' && inputs.freighter_image != ''
+        if: runner.os == 'Linux' && runner.arch == 'X64' && inputs.freighter_image != ''
         uses: ./.github/actions/start-service
         with:
           name: freighter
@@ -152,12 +176,16 @@ jobs:
           token: ${{ github.token }}
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: ./.github/actions/setup-uv
         with:
-          version: latest-known
+          # A project outside the workspace, such as scripts/runners, has its own lock.
+          cache-dependency-glob: |
+            uv.lock
+            ${{ inputs.directory }}/uv.lock
 
       # A locked run fails on a stale uv.lock instead of rewriting it. A lowest-direct
-      # resolution does not match uv.lock, so it relocks instead.
+      # resolution does not match uv.lock, so it relocks instead, and skips releases
+      # under a week old: one still uploading its wheels breaks the install.
       - name: Configure uv
         shell: bash
         env:
@@ -174,6 +202,7 @@ jobs:
           echo "UV_PYTHON=$PYTHON" >> "$GITHUB_ENV"
           if [ "$LOWEST" = true ]; then
             echo "UV_RESOLUTION=lowest-direct" >> "$GITHUB_ENV"
+            echo "UV_EXCLUDE_NEWER=7 days" >> "$GITHUB_ENV"
           else
             echo "UV_LOCKED=1" >> "$GITHUB_ENV"
           fi
@@ -182,6 +211,13 @@ jobs:
       - name: Lint
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
         run: uv run ruff check .
+
+      # Fails on an import that pyproject.toml does not list, a listed dependency that
+      # nothing imports, and a dev dependency that shipped code imports. deptry is in
+      # its own group, because it has no free-threaded wheel to install on 3.14t.
+      - name: Check dependencies
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
+        run: uv run --group deptry deptry .
 
       - name: Check docstrings
         if: matrix.os == 'ubuntu-latest' && matrix.python == '3.15' && !inputs.lowest
@@ -194,7 +230,7 @@ jobs:
             { echo "::error::Run scripts/fix.sh to format the changed files."; exit 1; }
 
       # Windows and macOS rows exist only in full runs (nightly and release), so mypy
-      # checks each OS's stubs there and only Linux on other runs.
+      # checks each OS's stubs there and the Linux stubs on other runs.
       - name: Check types
         shell: bash
         env:
@@ -203,12 +239,33 @@ jobs:
           read -ra directories <<< "$TYPE_CHECK_DIR"
           uv run mypy "${directories[@]}"
 
-      # Only the Linux runners start a Core, and not for a fork, so the others skip the
-      # tests that need one.
+      # A run with no Windows rows checks the Windows stubs on Linux, so an error that
+      # only Windows shows fails the PR and not the nightly run.
+      - name: Check types for Windows
+        if: inputs.windows_supported && !inputs.windows && runner.os == 'Linux'
+        shell: bash
+        env:
+          TYPE_CHECK_DIR: ${{ inputs.type_check_dir }}
+        run: |
+          read -ra directories <<< "$TYPE_CHECK_DIR"
+          uv run mypy --platform win32 "${directories[@]}"
+
+      # Only the x86 Linux runners start a Core, and not for a fork, so the others skip
+      # the tests that need one.
       - name: Skip the tests that need a Core
-        if: inputs.core_image != '' && (runner.os != 'Linux' || env.FORK == 'true')
+        if:
+          inputs.core_image != '' && (runner.os != 'Linux' || runner.arch != 'X64' ||
+          env.FORK == 'true')
         shell: bash
         run: echo 'PYTEST_ADDOPTS=-m "not core"' >> "$GITHUB_ENV"
+
+      # Only the x86 Linux runners start the Freighter server, so the others skip the
+      # tests that need it.
+      - name: Skip the tests that need the Freighter server
+        if:
+          inputs.freighter_image != '' && (runner.os != 'Linux' || runner.arch != 'X64')
+        shell: bash
+        run: echo 'PYTEST_ADDOPTS=-m "not http and not ws"' >> "$GITHUB_ENV"
 
       # Without a limit, a hung test run holds the job for up to 6 hours. Only Python
       # 3.15 measures coverage.
@@ -231,7 +288,7 @@ jobs:
         env:
           CURL_HOME: ${{ github.workspace }}/.github/codecov
         with:
-          fail_ci_if_error: true
+          fail_ci_if_error: ${{ github.event_name != 'merge_group' }}
           flags: ${{ inputs.coverage_flag }}
           directory: ${{ inputs.directory }}
 

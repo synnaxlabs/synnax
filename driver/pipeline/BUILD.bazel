@@ -29,7 +29,9 @@ cc_library(
         "//driver/task",
         "//x/cpp/breaker",
         "//x/cpp/errors",
+        "//x/cpp/telem",
         "//x/cpp/thread",
+        "@abseil-cpp//absl/log",
         "@nlohmann_json//:json",
     ],
 )

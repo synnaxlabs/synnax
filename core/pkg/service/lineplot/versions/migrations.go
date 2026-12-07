@@ -7,12 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package versions connects the format versions of a line plot. It gives the Gorp
+// migrations that upgrade stored line plots, and it decodes imported line plots of any
+// version to the current format.
 package versions
 
 import (
 	"github.com/synnaxlabs/gorp"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v0"
 	v10 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v10"
+	v11 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v11"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v5"
 	v6 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v6"
 	v7 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v7"
@@ -35,4 +39,5 @@ var Migrations = []gorp.Migration{
 	v9.Migration,
 	v10.Migration,
 	v10.NameMigration,
+	v11.Migration,
 }

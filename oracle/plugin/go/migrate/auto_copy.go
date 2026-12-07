@@ -66,9 +66,6 @@ func generateAutoCopy(
 	}
 	c := newCollector(nil)
 	data := c.collect(types)
-	if err := errors.Join(c.errs...); err != nil {
-		return nil, err
-	}
 	if len(data.Funcs) == 0 {
 		return nil, nil
 	}
@@ -301,8 +298,6 @@ type collector struct {
 	usesLo bool
 	// aliases forces the alias of each import path it holds.
 	aliases map[string]string
-	// errs collects the fields no generated or hand-written step can carry.
-	errs []error
 	// valueSteps holds the hand-written steps that return a value and no error.
 	valueSteps set.Set[string]
 }
@@ -400,7 +395,10 @@ func (c *collector) ensureFunc(typ resolution.Type) {
 
 func (c *collector) structFunc(typ resolution.Type, sf resolution.StructForm) funcData {
 	newType, _ := c.newCounterpart(typ)
-	newSF, _ := newType.Form.(resolution.StructForm)
+	var newSF resolution.StructForm
+	if form, ok := newType.Form.(resolution.StructForm); ok {
+		newSF = form
+	}
 	// Substitute defaulted type params (e.g., V extends Variant = Variant) so
 	// fields referencing them resolve to concrete types. The types plugin
 	// performs the same substitution for the struct definition; matching it
@@ -430,33 +428,49 @@ func (c *collector) aliasFunc(typ resolution.Type, form resolution.AliasForm) fu
 		targetRef = form.Target
 		targetResolved, ok = c.oldTable.Lookup(typ.Namespace, form.Target.Name)
 	}
-	if ok {
-		if sf, isStruct := targetResolved.Form.(resolution.StructForm); isStruct {
-			newTarget, _ := c.newCounterpart(targetResolved)
-			newSF, _ := newTarget.Form.(resolution.StructForm)
-			oldSF := substituteTypeParams(sf, targetRef.TypeArgs)
-			if newAlias, ok := c.newCounterpart(typ); ok {
-				if af, ok := newAlias.Form.(resolution.AliasForm); ok {
-					if _, newTargetRef, ok := resolution.Dealias(
-						af.Target, c.newTable,
-					); ok {
-						newSF = substituteTypeParams(newSF, newTargetRef.TypeArgs)
-					}
-				}
-			}
-			return decorateWithTypeParams(
-				c.structFuncFromForms(goName, oldName, newName, "old", oldSF, newSF),
-				form.TypeParams,
-			)
+	if !ok {
+		return decorateWithTypeParams(c.castFunc(typ), form.TypeParams)
+	}
+	if sf, isStruct := targetResolved.Form.(resolution.StructForm); isStruct {
+		newTarget, _ := c.newCounterpart(targetResolved)
+		var newSF resolution.StructForm
+		if form, ok := newTarget.Form.(resolution.StructForm); ok {
+			newSF = form
 		}
-		// A Go alias is its target's type, so the variants keep the union's names.
-		if uf, isUnion := targetResolved.Form.(resolution.UnionForm); isUnion {
-			fn := c.unionFunc(targetResolved, uf)
-			fn.GoName, fn.OldTypeName, fn.NewTypeName = goName, oldName, newName
-			return fn
-		}
+		oldSF := substituteTypeParams(sf, targetRef.TypeArgs)
+		return decorateWithTypeParams(
+			c.structFuncFromForms(
+				goName, oldName, newName, "old", oldSF, c.newAliasForm(typ, newSF),
+			),
+			form.TypeParams,
+		)
+	}
+	// A Go alias is its target's type, so the variants keep the union's names.
+	if uf, isUnion := targetResolved.Form.(resolution.UnionForm); isUnion {
+		fn := c.unionFunc(targetResolved, uf)
+		fn.GoName, fn.OldTypeName, fn.NewTypeName = goName, oldName, newName
+		return fn
 	}
 	return decorateWithTypeParams(c.castFunc(typ), form.TypeParams)
+}
+
+// newAliasForm returns newSF with the type arguments of the new alias of typ, or newSF
+// itself when the new alias has none to apply.
+func (c *collector) newAliasForm(
+	typ resolution.Type, newSF resolution.StructForm,
+) resolution.StructForm {
+	newAlias, ok := c.newCounterpart(typ)
+	if !ok {
+		return newSF
+	}
+	af, ok := newAlias.Form.(resolution.AliasForm)
+	if !ok {
+		return newSF
+	}
+	if _, newTargetRef, ok := resolution.Dealias(af.Target, c.newTable); ok {
+		return substituteTypeParams(newSF, newTargetRef.TypeArgs)
+	}
+	return newSF
 }
 
 func (c *collector) distinctFunc(
@@ -493,25 +507,7 @@ func (c *collector) structFuncFromForms(
 		GoName: goName, OldTypeName: oldTypeName, NewTypeName: newTypeName,
 		ZeroValue: newTypeName + "{}", Kind: "struct", recv: recv,
 	}
-	newExtends := make(set.Set[string], len(newSF.Extends))
-	for _, ext := range newSF.Extends {
-		if newParent, ok := ext.Resolve(c.newTable); ok {
-			newExtends.Add(naming.GetGoName(newParent))
-		}
-	}
-	var copied []resolution.TypeRef
-	for _, ext := range oldSF.Extends {
-		oldParent, ok := c.resolveRef(ext)
-		if !ok {
-			continue
-		}
-		name := naming.GetGoName(oldParent)
-		if !newExtends.Contains(name) {
-			continue
-		}
-		c.addField(&fn, ext, recv+"."+name, name, false)
-		copied = append(copied, ext)
-	}
+	copied := c.addParents(&fn, recv, oldSF, newSF)
 	// A field that overrides only the default of a copied parent's field is that
 	// parent's field in Go, so the parent's copy carries it.
 	carried := resolver.DefaultOnlyOverrides(copied, oldSF.Fields, c.oldTable)
@@ -542,7 +538,7 @@ func (c *collector) structFuncFromForms(
 				c.addMovedField(&fn, oldField.Type, newField.Type, recv+"."+name, name,
 					oldField.Optional)
 			} else {
-				c.addHandField(&fn, goName, *newField, recv+"."+name, name)
+				c.addHandField(&fn, goName, recv+"."+name, name)
 			}
 			continue
 		}
@@ -561,6 +557,33 @@ func (c *collector) structFuncFromForms(
 	return fn
 }
 
+// addParents adds a copy to fn of each parent that oldSF and newSF both extend, reading
+// it through recv, and returns the copied parents.
+func (c *collector) addParents(
+	fn *funcData, recv string, oldSF, newSF resolution.StructForm,
+) []resolution.TypeRef {
+	newExtends := make(set.Set[string], len(newSF.Extends))
+	for _, ext := range newSF.Extends {
+		if newParent, ok := ext.Resolve(c.newTable); ok {
+			newExtends.Add(naming.GetGoName(newParent))
+		}
+	}
+	var copied []resolution.TypeRef
+	for _, ext := range oldSF.Extends {
+		oldParent, ok := c.resolveRef(ext)
+		if !ok {
+			continue
+		}
+		name := naming.GetGoName(oldParent)
+		if !newExtends.Contains(name) {
+			continue
+		}
+		c.addField(fn, ext, recv+"."+name, name, false)
+		copied = append(copied, ext)
+	}
+	return copied
+}
+
 // unionFunc converts a union variant by variant. A variant the incoming version drops
 // or reshapes between inline and named has no case, so the generated default returns
 // an error naming it until the hand-written migration handles it.
@@ -577,7 +600,10 @@ func (c *collector) unionFunc(
 	}
 	c.imports[errorsImportPath] = importEntry{Path: errorsImportPath}
 	newType, _ := c.newCounterpart(typ)
-	newUF, _ := newType.Form.(resolution.UnionForm)
+	var newUF resolution.UnionForm
+	if form, ok := newType.Form.(resolution.UnionForm); ok {
+		newUF = form
+	}
 	oldPrefix := strings.TrimSuffix(oldName, goName)
 	newPrefix := strings.TrimSuffix(newName, goName)
 	for _, ov := range oldUF.Variants {
@@ -585,13 +611,13 @@ func (c *collector) unionFunc(
 		if !ok || nv.Inline != ov.Inline {
 			continue
 		}
+		variantName := casing.VariantTypeName(goName, ov.Name)
 		vf := c.structFuncFromForms(
-			"", "", "", "variant",
+			variantName, "", "", "variant",
 			variantForm(oldUF, ov, c.oldTable),
 			variantForm(newUF, nv, c.newTable),
 		)
 		fn.UsesCtx = fn.UsesCtx || vf.UsesCtx
-		variantName := casing.VariantTypeName(goName, ov.Name)
 		fn.Cases = append(fn.Cases, unionCase{
 			OldType:   oldPrefix + variantName,
 			NewType:   newPrefix + variantName,
@@ -618,7 +644,10 @@ func variantForm(
 	if !ok {
 		return resolution.StructForm{}
 	}
-	pform, _ := payload.Form.(resolution.StructForm)
+	var pform resolution.StructForm
+	if form, ok := payload.Form.(resolution.StructForm); ok {
+		pform = form
+	}
 	inherited, declared := resolver.VariantBases(uf, v, "go", table)
 	defaultOnly := resolver.DefaultOnlyOverrides(inherited, pform.Fields, table)
 	fields := slices.Clone(declared)
@@ -862,22 +891,13 @@ func (fn *funcData) varName(goName string) string {
 
 // addHandField reads a field whose type moved to another resource with a new shape
 // through a hand-written step, migrate<Type><Field>, that the build requires. The step
-// returns (T, error), or only T when the package declares it that way. A field of an
-// anonymous variant has no name to give the step, so it fails generation.
+// returns (T, error), or only T when the package declares it that way. The type of an
+// inline variant's field is the variant's Go type, such as AITempBuiltinChannel.
 func (c *collector) addHandField(
 	fn *funcData,
 	owner string,
-	newField resolution.Field,
 	accessor, goName string,
 ) {
-	if owner == "" {
-		c.errs = append(c.errs, errors.Newf(
-			"variant field %s moves to another resource with a new shape, which "+
-				"no migration step can carry",
-			newField.Name,
-		))
-		return
-	}
 	varName := fn.varName(goName)
 	fn.UsesCtx = true
 	name := "migrate" + owner + goName
@@ -915,8 +935,13 @@ func (c *collector) requireMovedFunc(oldT, newT resolution.Type) string {
 		return name
 	}
 	c.generated.Add(key)
-	oldSF, _ := oldT.Form.(resolution.StructForm)
-	newSF, _ := newT.Form.(resolution.StructForm)
+	var oldSF, newSF resolution.StructForm
+	if form, ok := oldT.Form.(resolution.StructForm); ok {
+		oldSF = form
+	}
+	if form, ok := newT.Form.(resolution.StructForm); ok {
+		newSF = form
+	}
 	c.funcs = append(c.funcs, c.structFuncFromForms(
 		goName,
 		oldName,

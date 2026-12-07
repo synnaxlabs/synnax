@@ -8,14 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import { channel, type icd, type Synnax, ValidationError } from "@synnaxlabs/client";
-import { DataType } from "@synnaxlabs/x";
+import { DataType, primitive } from "@synnaxlabs/x";
 
-import { bindingDataType, converts, DEFAULT_DATA_TYPES } from "@/platform/icd/dataType";
+import { bindingDataType, converts, defaultDataType } from "@/platform/icd/dataType";
+import { kindOf } from "@/platform/icd/inferred";
 import {
+  type Field,
   isIndexable,
   type Messages,
   readFields,
   type ReadSource,
+  storedKey,
 } from "@/platform/icd/read";
 import { Task } from "@/platform/task";
 
@@ -35,7 +38,7 @@ export interface BoundMessage<S extends ReadSource> {
   /** The index of the message in the source's reads. */
   read: number;
   message: icd.Message;
-  fields: icd.JSONField[];
+  fields: Field[];
 }
 
 /**
@@ -50,20 +53,35 @@ export const boundMessage = <S extends ReadSource>(
   name: string,
 ): BoundMessage<S> => {
   const message = messageOf(messages, source, read);
-  const where =
-    message != null && source.messages.length > 1 ? `${message.name} of ${name}` : name;
-  if (message?.payload.format !== "json")
-    throw new ValidationError(`The message format of ${where} is missing or not JSON`);
+  if (message == null) throw new ValidationError(`The message of ${name} is missing`);
+  const where = source.messages.length > 1 ? `${message.name} of ${name}` : name;
   const readMessage = source.messages[read];
-  const fields = readFields(message.payload.fields, readMessage);
+  const fields = readFields<Field>(message.payload.fields, readMessage);
   const index = fields.find(({ key }) => key === readMessage.index);
   if (index != null && !isIndexable(index))
     throw new ValidationError(
-      `In ${where}, the index field ${index.name} must be a timestamp field with no default`,
+      `In ${where}, the index field ${index.name} must be a timestamp field with no constant default`,
     );
   if (fields.length === 0)
     throw new ValidationError(`The task reads no fields of ${where}`);
   return { source, read, message, fields };
+};
+
+/**
+ * @returns the name of the channel of each field that a message reads, after its
+ * prefix, and the name of a new index of arrival times when it has no index field.
+ */
+const channelNames = ({ source, read, fields }: BoundMessage<ReadSource>): string[] => {
+  const names = fields.map(({ name }) => channel.escapeInvalidName(name));
+  const indexed = fields.some(({ key }) => key === source.messages[read].index);
+  return indexed ? names : [...names, Task.ARRIVAL_NAME];
+};
+
+// A JSON message tells its kind by the field that only it holds. A text or binary
+// message has no such field, so its name tells it.
+const kindOfMessage = ({ name, payload }: icd.Message): string | undefined => {
+  if (payload.format !== "json") return name;
+  return payload.match?.type === "present" ? kindOf(payload.match.pointer) : undefined;
 };
 
 /** A field that a message reads, with the binding that deploying writes for it. */
@@ -81,38 +99,86 @@ export interface MessagePlan {
 
 /**
  * Plans the channel of each field that a message reads: the one it has, the one stored
- * for its pointer, or a new one of the binding's data type. A channel that no longer
- * suits its field is replaced, and leaves the stored channels. Reads from the Core, and
- * changes neither bound nor props.
+ * for the field, or a new one of the binding's data type. A channel that is gone or no
+ * longer suits its field is replaced, and leaves the stored channels. Changes neither
+ * bound nor props.
  *
- * @param namer - Names the new channels of every source that the task plans.
+ * @param planner - Reads for every source that the task plans, and names their new
+ * channels.
  * @param prefix - The prefix of the names of the channels it creates.
  * @param props - What the device stores for the message.
+ * @param written - The channels that bindings write. When another message writes one,
+ * its index and every channel on it are replaced. A channel that props store on an
+ * index that the message's own bindings write is lent: the message keeps the index,
+ * and its field takes the channel back.
+ * @param reads - The messages that the task reads. When another message of the source
+ * names a channel the same, a new channel takes the kind of its message, such as
+ * `plant_pump_code_ts`, or the name of a text or binary message.
  */
-export const planMessage = async (
-  client: Synnax,
-  namer: Task.Namer,
-  { source, read: r, fields }: BoundMessage<ReadSource>,
+const planMessage = (
+  planner: Task.Planner,
+  { source, read: r, message, fields }: BoundMessage<ReadSource>,
   prefix: string,
   props?: Task.ReadChannelProps,
-): Promise<MessagePlan> => {
+  written: ReadonlySet<channel.Key> = new Set(),
+  reads: readonly BoundMessage<ReadSource>[] = [],
+): MessagePlan => {
   const read = source.messages[r];
   const index = fields.find(({ key }) => key === read.index)?.key;
-  const held = { ...props?.channels };
-  const bindingOf = (f: icd.JSONField): icd.ReadBinding =>
-    read.bindings.find(({ field }) => field === f.key) ?? {
-      field: f.key,
-      channel: 0,
-      dataType: "",
-    };
-  const reused = fields.map((f) => bindingOf(f).channel || (held[f.pointer] ?? 0));
-  const storedKeys = fields.map(({ pointer }) => held[pointer] ?? 0);
-  const live = new Map(
-    (await client.channels.retrieve([...reused, ...storedKeys])).map((ch) => [
-      ch.key,
-      ch,
-    ]),
+  const clashes = new Set(
+    reads.filter((b) => b.source === source && b.read !== r).flatMap(channelNames),
   );
+  const kind = kindOfMessage(message);
+  const kindPrefix =
+    kind == null ? prefix : `${prefix}_${channel.escapeInvalidName(kind)}`;
+  const prefixOf = (name: string): string => (clashes.has(name) ? kindPrefix : prefix);
+  const held = { ...props?.channels };
+  const bindingOf = (f: Field): icd.ReadBinding =>
+    read.bindings.find(({ field }) => field === f.key) ?? { field: f.key, channel: 0 };
+  const own = new Set(read.bindings.map(({ channel }) => channel));
+  const elsewhere = [...written].filter((key) => !own.has(key));
+  const retrieve = (keys: channel.Key[]): channel.Channel[] =>
+    keys.map((key) => planner.retrieve(key)).filter((ch) => ch != null);
+  const bound = elsewhere.length === 0 ? [] : retrieve([...elsewhere, ...own]);
+  const live = new Map(
+    retrieve([...own, ...Object.values(held)]).map((ch) => [ch.key, ch]),
+  );
+  const indexOf = (ch: channel.Channel): channel.Key =>
+    ch.isIndex ? ch.key : ch.index;
+  const ownIndexes = new Set(
+    bound
+      .filter((ch) => own.has(ch.key))
+      .map(indexOf)
+      .filter(primitive.isNonZero),
+  );
+  const stored = new Set(Object.values(props?.channels ?? {}));
+  const lent = (ch: channel.Channel): boolean =>
+    !own.has(ch.key) && stored.has(ch.key) && ownIndexes.has(indexOf(ch));
+  // The message that wrote the index keeps it, and the one that borrowed its channel
+  // moves.
+  const taken = new Set(
+    bound
+      .filter((ch) => !own.has(ch.key) && !lent(ch))
+      .map(indexOf)
+      .filter(primitive.isNonZero),
+  );
+  const lentKeys = new Set(bound.filter(lent).map(({ key }) => key));
+  // The Core refuses a channel that two bindings write, and an index that two messages
+  // write.
+  for (const f of fields) {
+    const key = held[storedKey(f)];
+    if (bindingOf(f).channel === 0 && written.has(key) && !lentKeys.has(key))
+      delete held[storedKey(f)];
+  }
+  const reused = fields.map((f) => bindingOf(f).channel || (held[storedKey(f)] ?? 0));
+  const storedKeys = fields.map((f) => held[storedKey(f)] ?? 0);
+  const onTaken = (ch: channel.Channel): boolean =>
+    taken.has(ch.key) || taken.has(ch.index);
+  for (const [at, key] of Object.entries(held)) {
+    const ch = live.get(key);
+    if (ch != null && onTaken(ch)) delete held[at];
+  }
+  const storedIndex = props == null || taken.has(props.index) ? 0 : props.index;
   // A message stores every field on one index when it has an index field, a stored
   // channel, or a fixed-density field that needs a new channel. Else it streams them.
   const indexed =
@@ -120,42 +186,45 @@ export const planMessage = async (
     fields.some((f, i) => {
       const ch = live.get(reused[i]);
       if (ch != null && !ch.virtual) return true;
-      if (ch != null && converts(f.type, ch.dataType.toString())) return false;
-      return !new DataType(DEFAULT_DATA_TYPES[f.type]).isVariable;
+      if (ch != null && converts(f, ch.dataType.toString())) return false;
+      return !new DataType(defaultDataType(f)).isVariable;
     });
   // An edit of the field's kind or index role since the last deploy, or a streamed
   // field that the message now stores, needs a new channel.
-  const stale = (f: icd.JSONField, ch?: channel.Channel): ch is channel.Channel =>
+  const stale = (f: Field, ch?: channel.Channel): ch is channel.Channel =>
     ch != null &&
-    (!converts(f.type, ch.dataType.toString()) ||
+    (!converts(f, ch.dataType.toString()) ||
       ch.isIndex !== (f.key === index) ||
       (indexed && ch.virtual));
   const planned = fields.map((f, i): MessageField => {
     const binding = bindingOf(f);
     const isIndex = f.key === index;
-    const suited = binding.dataType !== "" && converts(f.type, binding.dataType);
-    const dataType = suited ? binding.dataType : "";
+    const { dataType: stored, ...unTyped } = binding;
+    const dataType =
+      stored != null && stored !== "" && converts(f, stored) ? stored : undefined;
     const ch = live.get(reused[i]);
-    const replaced = stale(f, ch);
-    if (stale(f, live.get(storedKeys[i]))) delete held[f.pointer];
+    // A deleted channel, or one on an index that another message writes, needs a new
+    // channel too.
+    const replaced = ch == null ? reused[i] !== 0 : stale(f, ch) || onTaken(ch);
+    if (stale(f, live.get(storedKeys[i]))) delete held[storedKey(f)];
+    const name = channel.escapeInvalidName(f.name);
     return {
       key: f.key,
-      pointer: f.pointer,
-      name: `${prefix}_${channel.escapeInvalidName(f.name)}`,
+      pointer: storedKey(f),
+      name: `${prefixOf(name)}_${name}`,
       dataType: isIndex
         ? DataType.TIMESTAMP.toString()
-        : bindingDataType({ dataType }, f.type),
+        : bindingDataType({ dataType }, f),
       channel: replaced ? 0 : binding.channel,
-      replaces: replaced ? ch.key : 0,
-      binding: { ...binding, dataType },
+      replaces: replaced && ch != null ? ch.key : 0,
+      binding: dataType == null ? unTyped : { ...unTyped, dataType },
     };
   });
-  const channels = await Task.planReadChannels({
-    client,
-    namer,
-    props: props == null ? undefined : { ...props, channels: held },
+  const channels = Task.planReadChannels({
+    planner,
+    props: props == null ? undefined : { index: storedIndex, channels: held },
     fields: planned,
-    namePrefix: prefix,
+    namePrefix: prefixOf(Task.ARRIVAL_NAME),
     indexKey: index ?? "",
     indexed: () => indexed,
   });
@@ -163,15 +232,55 @@ export const planMessage = async (
 };
 
 /**
- * @returns the channels that a message binds once deployed, other than the ones that
- * deploying creates.
+ * @returns the channel that each field of a message binds once deployed, by field key,
+ * other than the ones that deploying creates.
  */
-export const keptChannels = ({ channels: plan }: MessagePlan): channel.Key[] => {
-  const kept = Object.values(plan.channels);
-  if (plan.indexField != null && plan.newIndex == null && plan.props != null)
-    kept.push(plan.props.index);
-  return kept;
+export const keptChannels = ({
+  channels: plan,
+}: MessagePlan): Record<string, channel.Key> =>
+  plan.indexField != null && plan.newIndex == null && plan.props != null
+    ? { ...plan.channels, [plan.indexField]: plan.props.index }
+    : plan.channels;
+
+/**
+ * @returns the channels that the bindings of sources write, and also. A disabled source
+ * counts: it keeps its bindings for when it is enabled again, and the Core refuses a
+ * channel that two enabled bindings write.
+ */
+export const writtenChannels = (
+  sources: readonly Pick<ReadSource, "messages">[],
+  also: readonly channel.Key[] = [],
+): Set<channel.Key> => {
+  const written = new Set([
+    ...sources.flatMap(({ messages }) =>
+      messages.flatMap(({ bindings }) => bindings.map((b) => b.channel)),
+    ),
+    ...also,
+  ]);
+  written.delete(0);
+  return written;
 };
+
+/**
+ * Plans the channels of each message of bound, in deploy order with one planner. A
+ * message plans with the channels that earlier ones keep added to written, so no two
+ * messages write one channel.
+ *
+ * @param prefixOf - Returns the prefix of the names of the channels of a message.
+ * @param propsOf - Returns what the device stores for a message.
+ */
+export const planMessages = <B extends BoundMessage<ReadSource>>(
+  planner: Task.Planner,
+  bound: B[],
+  written: Set<channel.Key>,
+  prefixOf: (b: B) => string,
+  propsOf: (b: B) => Task.ReadChannelProps | undefined,
+): MessagePlan[] =>
+  bound.map((b) => {
+    const plan = planMessage(planner, b, prefixOf(b), propsOf(b), written, bound);
+    Object.values(keptChannels(plan)).forEach((ch) => written.add(ch));
+    return plan;
+  });
 
 /**
  * Gives each field that a message reads its channel, as plan plans it. Rewrites the

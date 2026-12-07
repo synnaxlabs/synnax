@@ -11,12 +11,14 @@ package arc
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/synnaxlabs/gorp"
 	apidirectory "github.com/synnaxlabs/synnax/pkg/api/arc/directory"
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // RetrieveDirectories returns the Arc directories that req selects and that the subject
@@ -26,7 +28,7 @@ func (s *Service) RetrieveDirectories(
 	snap bind.Snapshot,
 	req apidirectory.RetrieveRequest,
 ) (apidirectory.RetrieveResponse, error) {
-	var res apidirectory.RetrieveResponse
+	res := apidirectory.RetrieveResponse{Seq: snap.Seq()}
 	q, err := apidirectory.ApplyRetrieve(
 		req,
 		s.internal.NewDirectoryRetrieve().Entries(&res.Directories),
@@ -41,47 +43,68 @@ func (s *Service) RetrieveDirectories(
 }
 
 type (
-	// CreateDirectoryRequest creates Directory in the directory Parent.
+	// CreateDirectoryRequest holds the directories to create. Each directory names the
+	// directory that holds it in Parent. A directory with a zero key gets a new one.
 	CreateDirectoryRequest struct {
-		Parent    directory.Key       `json:"parent"    msgpack:"parent"`
-		Directory directory.Directory `json:"directory" msgpack:"directory"`
+		Directories []directory.Directory `json:"directories"`
 	}
-	// CreateDirectoryResponse carries the created directory with its key.
+	// CreateDirectoryResponse carries the created directories with their keys.
 	CreateDirectoryResponse struct {
-		Directory directory.Directory `json:"directory" msgpack:"directory"`
+		Directories []directory.Directory `json:"directories"`
 	}
 )
 
-// CreateDirectory creates a directory of Arcs.
+// CreateDirectory creates the directories, in order, so a directory may go in one
+// created before it. It returns an error wrapping validate.ErrValidation when the
+// request holds no directories or a directory has no parent.
 func (s *Service) CreateDirectory(
 	ctx context.Context,
 	tx gorp.Tx,
 	req CreateDirectoryRequest,
 ) (CreateDirectoryResponse, error) {
-	if err := s.internal.NewWriter(tx).
-		CreateDirectory(ctx, &req.Directory, req.Parent); err != nil {
-		return CreateDirectoryResponse{}, err
+	if len(req.Directories) == 0 {
+		return CreateDirectoryResponse{}, validate.PathedError(
+			validate.ErrRequired, "directories",
+		)
 	}
-	return CreateDirectoryResponse{Directory: req.Directory}, nil
+	w := s.internal.NewWriter(tx)
+	for i := range req.Directories {
+		d := &req.Directories[i]
+		if d.Parent == nil {
+			return CreateDirectoryResponse{}, validate.PathedError(
+				validate.ErrRequired, "directories", strconv.Itoa(i), "parent",
+			)
+		}
+		if err := w.CreateDirectory(ctx, d, *d.Parent); err != nil {
+			return CreateDirectoryResponse{}, err
+		}
+	}
+	return CreateDirectoryResponse(req), nil
 }
 
 // DispatchDirectoryRequest carries a sequence of actions to apply to one directory.
 type DispatchDirectoryRequest = actions.DispatchRequest[directory.Key, directory.Action]
+
+// DispatchDirectoryResponse is the response to a directory dispatch. Its actions are
+// always empty, as the Core adds none.
+type DispatchDirectoryResponse = actions.DispatchResponse[directory.Action]
 
 // DispatchDirectory applies the action sequence to the directory in tx.
 func (s *Service) DispatchDirectory(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchDirectoryRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		ApplyDirectory(ctx, req.Key, req.Actions...)
+) (DispatchDirectoryResponse, error) {
+	return actions.NoneAdded[directory.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			ApplyDirectory(ctx, req.Key, req.Actions...),
+	)
 }
 
 // DeleteDirectoryRequest deletes the directories with Keys.
 type DeleteDirectoryRequest struct {
-	Keys []directory.Key `json:"keys" msgpack:"keys"`
+	Keys []directory.Key `json:"keys"`
 }
 
 // DeleteDirectory deletes empty directories.

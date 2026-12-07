@@ -17,6 +17,7 @@ import (
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	resourcepb "github.com/synnaxlabs/synnax/pkg/service/resource/pb"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	secretpb "github.com/synnaxlabs/synnax/pkg/service/secret/pb"
 	"github.com/synnaxlabs/x/defaults"
@@ -25,6 +26,7 @@ import (
 	filterpb "github.com/synnaxlabs/x/filter/pb"
 	xpb "github.com/synnaxlabs/x/pb"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // DetailsToPB converts Details to Details.
@@ -87,6 +89,13 @@ func BaseToPB(r certificate.Base) (*Base, error) {
 		Name: r.Name,
 		Key:  r.Key.String(),
 	}
+	if r.Uses != nil {
+		vals, err := resourcepb.IDSToPB(r.Uses)
+		if err != nil {
+			return nil, err
+		}
+		pb.Uses = &ResourceIdList{Values: vals}
+	}
 	return pb, nil
 }
 
@@ -106,6 +115,13 @@ func BaseFromPB(pb *Base) (certificate.Base, error) {
 		return certificate.Base{}, err
 	}
 	r.Name = pb.Name
+	if pb.Uses != nil {
+		vals, err := resourcepb.IDSFromPB(pb.Uses.Values)
+		if err != nil {
+			return certificate.Base{}, err
+		}
+		r.Uses = xpb.ListValues(vals)
+	}
 	defaults.FillGroups(&r)
 	return r, nil
 }
@@ -325,6 +341,9 @@ func WhereToPB(r certificate.Where) (*Where, error) {
 	if r.Racks != nil {
 		pb.Racks = &RackKeyList{Values: lo.Map(r.Racks, func(v rack.Key, _ int) uint32 { return uint32(v) })}
 	}
+	if r.Keyed != nil {
+		pb.Keyed = r.Keyed
+	}
 	return pb, nil
 }
 
@@ -378,6 +397,9 @@ func WhereFromPB(pb *Where) (certificate.Where, error) {
 	}
 	if pb.Racks != nil {
 		r.Racks = xpb.ListValues(lo.Map(pb.Racks.Values, func(v uint32, _ int) rack.Key { return rack.Key(v) }))
+	}
+	if pb.Keyed != nil {
+		r.Keyed = pb.Keyed
 	}
 	return r, nil
 }
@@ -605,6 +627,8 @@ func CertificateFromPB(pb *Certificate) (certificate.Certificate, error) {
 			}
 		}
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Certificate: no variant set")
 	}
 	return r, nil
 }

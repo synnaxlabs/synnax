@@ -22,6 +22,25 @@ std::mt19937 gen_rand_device = random_generator("Device Tests");
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
 namespace synnax::device {
+namespace {
+/// @returns device n on the rack, after it creates the device in the Core. Each field
+/// of the device ends in n.
+Device create_numbered_device(const Synnax &client, const rack::Key rack, const int n) {
+    const auto suffix = std::to_string(n);
+    auto dev = Device{
+        .key = "device" + suffix + "_key_" + std::to_string(gen_rand_device()),
+        .rack = rack,
+        .location = "location_" + suffix,
+        .make = "make_" + suffix,
+        .model = "model_" + suffix,
+        .name = "test_device_" + suffix,
+        .properties = {{"key", "properties_" + suffix}}
+    };
+    EXPECT_NIL(client.devices.create(dev));
+    return dev;
+}
+}
+
 /// @brief it should correctly create a device.
 TEST(DeviceTests, testCreateDevice) {
     const auto client = new_test_client();
@@ -141,27 +160,9 @@ TEST(DeviceTests, testRetrieveDevices) {
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
 
-    auto d1 = Device{
-        .key = "device1_key_" + std::to_string(gen_rand_device()),
-        .rack = r.key,
-        .location = "location_1",
-        .make = "make_1",
-        .model = "model_1",
-        .name = "test_device_1",
-        .properties = {{"key", "properties_1"}}
-    };
-    ASSERT_NIL(client.devices.create(d1));
+    auto d1 = create_numbered_device(client, r.key, 1);
 
-    auto d2 = Device{
-        .key = "device2_key_" + std::to_string(gen_rand_device()),
-        .rack = r.key,
-        .location = "location_2",
-        .make = "make_2",
-        .model = "model_2",
-        .name = "test_device_2",
-        .properties = {{"key", "properties_2"}}
-    };
-    ASSERT_NIL(client.devices.create(d2));
+    auto d2 = create_numbered_device(client, r.key, 2);
 
     const std::vector keys = {d1.key, d2.key};
     const auto devices = ASSERT_NIL_P(client.devices.retrieve(keys));
@@ -300,27 +301,9 @@ TEST(DeviceTests, testRetrieveDevicesAfterDeletion) {
     auto r = rack::Rack{.name = "test_rack"};
     ASSERT_NIL(client.racks.create(r));
 
-    auto d1 = Device{
-        .key = "device1_key_" + std::to_string(gen_rand_device()),
-        .rack = r.key,
-        .location = "location_1",
-        .make = "make_1",
-        .model = "model_1",
-        .name = "test_device_1",
-        .properties = {{"key", "properties_1"}}
-    };
-    ASSERT_NIL(client.devices.create(d1));
+    auto d1 = create_numbered_device(client, r.key, 1);
 
-    auto d2 = Device{
-        .key = "device2_key_" + std::to_string(gen_rand_device()),
-        .rack = r.key,
-        .location = "location_2",
-        .make = "make_2",
-        .model = "model_2",
-        .name = "test_device_2",
-        .properties = {{"key", "properties_2"}}
-    };
-    ASSERT_NIL(client.devices.create(d2));
+    auto d2 = create_numbered_device(client, r.key, 2);
 
     ASSERT_NIL(client.devices.del(d1.key));
 
@@ -581,7 +564,7 @@ TEST(DeviceTests, testRetrieveOneWhereNotFound) {
     const auto make = "none_make_" + std::to_string(gen_rand_device());
     const auto [_, err] = client.devices.retrieve(Where{.make = make}, x::filter::one);
     ASSERT_MATCHES(err, x::errors::NOT_FOUND);
-    ASSERT_EQ(err.data, "Found no device where make = \"" + make + "\"");
+    ASSERT_EQ(err.data(), "Found no device where make = \"" + make + "\"");
 }
 
 /// @brief it should reject a limit or a cursor on a retrieve of one device.
@@ -595,7 +578,7 @@ TEST(DeviceTests, testRetrieveDeviceRejectsPage) {
                   .second}) {
             ASSERT_MATCHES(err, x::errors::VALIDATION);
             ASSERT_EQ(
-                err.data,
+                err.data(),
                 "a query for one record takes no limit or cursor, since a page could "
                 "hide a second match"
             );
@@ -857,9 +840,9 @@ TEST(DeviceTests, testCreateDeviceWithMissingParent) {
     };
     const auto err = client.devices.create(child);
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
-    EXPECT_TRUE(err.data.contains("device missing_" + rand + R"( does not exist")"))
+    EXPECT_TRUE(err.data().contains("device missing_" + rand + R"( does not exist")"))
         << err;
-    EXPECT_TRUE(err.data.contains(R"("path":["parent"])")) << err;
+    EXPECT_TRUE(err.data().contains(R"("path":["parent"])")) << err;
 }
 
 /// @brief it should create a device with no parent when none is given.

@@ -71,11 +71,13 @@ const HiddenList = ({ groupRef }: GroupProps): ReactElement => {
     );
     setHidden(tags.map(describe));
   }, [groupRef]);
+  // When any tag has a dot, a tag with none keeps its room, so the names line up.
+  const dotted = hidden.some(({ color }) => color != null);
   return (
     <div className={CSS.BE("tags", "hidden")}>
       {hidden.map(({ name, color }) => (
         <Text.Text key={name} level="small" gap="small">
-          {color != null && <Icon.Circle color={color} />}
+          {dotted && <Icon.Circle color={color ?? "transparent"} />}
           {name}
         </Text.Text>
       ))}

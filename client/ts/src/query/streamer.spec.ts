@@ -14,9 +14,13 @@ import z from "zod";
 
 import type { channel } from "@/channel";
 import { framer } from "@/framer";
-import { DisconnectedError, NotFoundError } from "@/index";
+import {
+  AccessDeniedError,
+  DisconnectedError,
+  MissingCredentialsError,
+  NotFoundError,
+} from "@/index";
 import { query } from "@/query";
-import { createStreamer, type Streamer, type StreamerParams } from "@/query/streamer";
 
 class MockHardenedStreamer implements framer.Streamer {
   declare [Symbol.dispose]: () => void;
@@ -98,18 +102,28 @@ const createListeners = (
   onChange: Mock,
 ): query.Listener[] => [{ channel, schema, onChange }];
 
-const createStreamerArgs = (overrides?: Partial<StreamerParams>): StreamerParams => ({
+interface CacheArgs extends query.CacheParams {
+  listeners: query.Listener[];
+}
+
+const createCacheArgs = (overrides?: Partial<CacheArgs>): CacheArgs => ({
   onError: vi.fn(),
-  onRetry: vi.fn(),
+  onStreamRetry: vi.fn(),
   listeners: [],
   openStreamer: async () => new MockHardenedStreamer([]),
   ...overrides,
 });
 
-const openStreamer = async (args: StreamerParams): Promise<() => Promise<void>> => {
-  const streamer = createStreamer(args);
-  await streamer.demand();
-  return streamer.close;
+const createCache = ({ listeners, ...params }: CacheArgs): query.Cache => {
+  const cache = new query.Cache(params);
+  listeners.forEach((listener) => cache.listen(listener));
+  return cache;
+};
+
+const openStreamer = async (args: CacheArgs): Promise<() => Promise<void>> => {
+  const cache = createCache(args);
+  await cache.ensureStreaming();
+  return async () => await cache.close();
 };
 
 describe("openStreamer", () => {
@@ -119,7 +133,7 @@ describe("openStreamer", () => {
     const frames = [new framer.Frame({ test: new Series([{ name: "test" }]) })];
 
     const closeStreamer = await openStreamer(
-      createStreamerArgs({
+      createCacheArgs({
         listeners: createListeners("test", schema, onChange),
         openStreamer: createFrameStreamer(frames),
       }),
@@ -146,7 +160,7 @@ describe("openStreamer", () => {
         new framer.Frame({ test: new Series([{ name: "b" }]) }),
       ];
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners: createListeners("test", schema, onChange),
           openStreamer: createFrameStreamer(frames),
         }),
@@ -159,6 +173,30 @@ describe("openStreamer", () => {
       await closeStreamer();
     });
 
+    it("resolves applied once each frame received so far has applied", async () => {
+      const gate = Promise.withResolvers<void>();
+      const onChange = vi.fn(async () => await gate.promise);
+      const cache = createCache(
+        createCacheArgs({
+          listeners: createListeners("test", z.number(), onChange),
+          openStreamer: createFrameStreamer([
+            new framer.Frame({ test: new Series([1]) }),
+          ]),
+        }),
+      );
+      await cache.ensureStreaming();
+      await expect.poll(() => onChange.mock.calls.length).toBe(1);
+      let done = false;
+      const applied = cache.applied().then(() => {
+        done = true;
+      });
+      await sleep.sleep(TimeSpan.milliseconds(20));
+      expect(done).toBe(false);
+      gate.resolve();
+      await applied;
+      await cache.close();
+    });
+
     it("delivers a channel's records from one frame as a single batch", async () => {
       const onChange = vi.fn();
       const schema = z.object({ name: z.string() });
@@ -168,7 +206,7 @@ describe("openStreamer", () => {
         }),
       ];
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners: createListeners("test", schema, onChange),
           openStreamer: createFrameStreamer(frames),
         }),
@@ -194,7 +232,7 @@ describe("openStreamer", () => {
         }),
       ];
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           onError,
           listeners: [{ channel: "test", schema, onChange, onInvalid }],
           openStreamer: createFrameStreamer(frames),
@@ -236,7 +274,7 @@ describe("openStreamer", () => {
         }),
       ];
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners: [listener],
           openStreamer: createFrameStreamer(frames),
         }),
@@ -263,7 +301,7 @@ describe("openStreamer", () => {
         .bind(table);
       const frames = [new framer.Frame({ fetch_ch: new Series(["k1", "k2", "k3"]) })];
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners: [listener],
           openStreamer: createFrameStreamer(frames),
         }),
@@ -282,7 +320,7 @@ describe("openStreamer", () => {
       const schema = z.object({ name: z.string(), age: z.number() });
       const frames = [new framer.Frame({ test: new Series([{ name: "test" }]) })];
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           onError,
           listeners: createListeners("test", schema, onChange),
           openStreamer: createFrameStreamer(frames),
@@ -315,7 +353,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           onError,
           listeners,
           openStreamer: createFrameStreamer(frames),
@@ -334,7 +372,7 @@ describe("openStreamer", () => {
       const schema = z.object({ value: z.number() });
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           onError,
           listeners: createListeners("test", schema, onChange),
           openStreamer: async () => {
@@ -374,7 +412,7 @@ describe("openStreamer", () => {
         new framer.Frame({ test: new Series([{ value: 2 }]) }),
       ];
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners: [
             { channel: "test", schema, onChange: listener1 },
             { channel: "test", schema, onChange: listener2 },
@@ -404,7 +442,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           onError,
           listeners: createListeners("test", schema, onChange),
           openStreamer: createFrameStreamer(frames),
@@ -428,7 +466,7 @@ describe("openStreamer", () => {
       const frames = [new framer.Frame({ test: new Series([{ value: 1 }]) })];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           onError,
           listeners: createListeners("test", schema, onChange),
           openStreamer: createFrameStreamer(frames),
@@ -441,29 +479,31 @@ describe("openStreamer", () => {
       await closeStreamer();
     });
 
-    it("should not report connectivity failures from listeners", async () => {
+    it("should not report offline failures from listeners", async () => {
       let callCount = 0;
       const onChange = vi.fn().mockImplementation(() => {
         callCount++;
         if (callCount === 1) throw new Unreachable({ message: "cannot reach cluster" });
-        throw new DisconnectedError("cluster unreachable");
+        if (callCount === 2) throw new DisconnectedError("cluster unreachable");
+        throw new MissingCredentialsError();
       });
       const onError = vi.fn();
       const schema = z.object({ value: z.number() });
       const frames = [
         new framer.Frame({ test: new Series([{ value: 1 }]) }),
         new framer.Frame({ test: new Series([{ value: 2 }]) }),
+        new framer.Frame({ test: new Series([{ value: 3 }]) }),
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           onError,
           listeners: createListeners("test", schema, onChange),
           openStreamer: createFrameStreamer(frames),
         }),
       );
 
-      await expect.poll(() => onChange.mock.calls.length).toBe(2);
+      await expect.poll(() => onChange.mock.calls.length).toBe(3);
       await sleep.sleep(TimeSpan.milliseconds(50));
       expect(onError).not.toHaveBeenCalled();
       await closeStreamer();
@@ -489,7 +529,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners,
           openStreamer: createFrameStreamer(frames),
         }),
@@ -528,7 +568,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           onError,
           listeners,
           openStreamer: createFrameStreamer(frames),
@@ -578,7 +618,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners,
           openStreamer: createFrameStreamer(frames),
         }),
@@ -624,7 +664,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           onError,
           listeners,
           openStreamer: createFrameStreamer(frames),
@@ -665,7 +705,7 @@ describe("openStreamer", () => {
       const frames = [new framer.Frame({ test: new Series([{ value: 123 }]) })];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           onError,
           listeners,
           openStreamer: createFrameStreamer(frames),
@@ -716,7 +756,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners,
           openStreamer: createFrameStreamer(frames),
         }),
@@ -763,7 +803,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners: channelListeners,
           openStreamer: createFrameStreamer(frames),
         }),
@@ -810,7 +850,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners,
           openStreamer: createFrameStreamer(frames),
         }),
@@ -848,7 +888,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners,
           openStreamer: createFrameStreamer(frames),
         }),
@@ -886,7 +926,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners,
           openStreamer: createFrameStreamer(frames),
         }),
@@ -931,7 +971,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners,
           openStreamer: createFrameStreamer(frames),
         }),
@@ -973,7 +1013,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners: createListeners("test", schema, onChange),
           openStreamer: createFrameStreamer(frames),
         }),
@@ -1000,7 +1040,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners: createListeners("test", schema, onChange),
           openStreamer: createFrameStreamer(frames),
         }),
@@ -1027,7 +1067,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners: createListeners("test", schema, onChange),
           openStreamer: createFrameStreamer(frames),
         }),
@@ -1045,7 +1085,7 @@ describe("openStreamer", () => {
       const schema = z.object({ value: z.number() });
       const frames = [new framer.Frame({ other_channel: new Series([{ value: 42 }]) })];
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners: createListeners("test", schema, onChange),
           openStreamer: createFrameStreamer(frames),
         }),
@@ -1061,7 +1101,7 @@ describe("openStreamer", () => {
       const schema = z.object({ value: z.number() });
       const frames = [new framer.Frame({ test: new Series([{ invalid: "data" }]) })];
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           onError,
           listeners: createListeners("test", schema, onChange),
           openStreamer: createFrameStreamer(frames),
@@ -1103,7 +1143,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           onError,
           listeners,
           openStreamer: createFrameStreamer(frames),
@@ -1133,7 +1173,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           onError,
           listeners: createListeners("test", schema, onChange),
           openStreamer: createFrameStreamer(frames),
@@ -1154,7 +1194,7 @@ describe("openStreamer", () => {
 
       let mockStreamer: MockHardenedStreamer;
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners: createListeners("test", schema, onChange),
           openStreamer: async () => {
             mockStreamer = new MockHardenedStreamer([]);
@@ -1171,6 +1211,90 @@ describe("openStreamer", () => {
       expect(mockStreamer!.closeVi).toHaveBeenCalledTimes(1);
     });
 
+    it("should wait for a change in flight before the close resolves", async () => {
+      const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+      const onChange = vi.fn(async () => await gate);
+      const schema = z.object({ value: z.number() });
+      const frames = [new framer.Frame({ test: new Series([{ value: 1 }]) })];
+      const closeStreamer = await openStreamer(
+        createCacheArgs({
+          listeners: createListeners("test", schema, onChange),
+          openStreamer: createFrameStreamer(frames),
+        }),
+      );
+      await expect.poll(() => onChange.mock.calls.length).toBe(1);
+      let closed = false;
+      const closing = closeStreamer().then(() => (closed = true));
+      await sleep.sleep(TimeSpan.milliseconds(10));
+      expect(closed).toBe(false);
+      release();
+      await closing;
+      expect(closed).toBe(true);
+    });
+
+    it("should wait for a change in flight when the stream already ended", async () => {
+      const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+      const onChange = vi.fn(async () => await gate);
+      const onStreamDenied = vi.fn();
+      const schema = z.object({ value: z.number() });
+      let opens = 0;
+      const cache = createCache(
+        createCacheArgs({
+          onStreamDenied,
+          listeners: createListeners("test", schema, onChange),
+          openStreamer: async () => {
+            if (opens++ > 0) throw new AccessDeniedError("denied");
+            let read = false;
+            return new MockHardenedStreamer([], async () => {
+              if (read) throw new Unreachable();
+              read = true;
+              const frame = new framer.Frame({ test: new Series([{ value: 1 }]) });
+              return { done: false, value: frame };
+            });
+          },
+        }),
+      );
+      await cache.ensureStreaming();
+      await expect.poll(() => onStreamDenied.mock.calls.length).toBe(1);
+      expect(onChange).toHaveBeenCalledTimes(1);
+      let closed = false;
+      const closing = cache.close().then(() => (closed = true));
+      await sleep.sleep(TimeSpan.milliseconds(10));
+      expect(closed).toBe(false);
+      release();
+      await closing;
+      expect(closed).toBe(true);
+    });
+
+    it("should wait for a change in flight when closing the socket throws", async () => {
+      const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+      const onChange = vi.fn(async () => await gate);
+      const schema = z.object({ value: z.number() });
+      const frames = [new framer.Frame({ test: new Series([{ value: 1 }]) })];
+      const closeStreamer = await openStreamer(
+        createCacheArgs({
+          listeners: createListeners("test", schema, onChange),
+          openStreamer: async () => {
+            const streamer = new MockHardenedStreamer([], undefined, frames);
+            streamer.close = () => {
+              throw new Error("socket already dead");
+            };
+            return streamer;
+          },
+        }),
+      );
+      await expect.poll(() => onChange.mock.calls.length).toBe(1);
+      let closed = false;
+      const closing = expect(closeStreamer())
+        .rejects.toThrow("socket already dead")
+        .then(() => (closed = true));
+      await sleep.sleep(TimeSpan.milliseconds(10));
+      expect(closed).toBe(false);
+      release();
+      await closing;
+      expect(closed).toBe(true);
+    });
+
     it("should stop listeners from receiving data after close", async () => {
       const onChange = vi.fn();
       const schema = z.object({ value: z.number() });
@@ -1181,7 +1305,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners: createListeners("test", schema, onChange),
           openStreamer: createFrameStreamer(frames),
         }),
@@ -1205,7 +1329,7 @@ describe("openStreamer", () => {
 
       const frames1 = [new framer.Frame({ test: new Series([{ value: 1 }]) })];
       const closeStreamer1 = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners: createListeners("test", schema, onChange1),
           openStreamer: createFrameStreamer(frames1),
         }),
@@ -1218,7 +1342,7 @@ describe("openStreamer", () => {
 
       const frames2 = [new framer.Frame({ test: new Series([{ value: 2 }]) })];
       const closeStreamer2 = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners: createListeners("test", schema, onChange2),
           openStreamer: createFrameStreamer(frames2),
         }),
@@ -1238,7 +1362,7 @@ describe("openStreamer", () => {
 
       let mockStreamer: MockHardenedStreamer;
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners: createListeners("test", schema, onChange),
           openStreamer: async () => {
             mockStreamer = new MockHardenedStreamer([]);
@@ -1261,7 +1385,7 @@ describe("openStreamer", () => {
       const schema = z.object({ value: z.number() });
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners: createListeners("test", schema, onChange),
           openStreamer: async () => {
             const mockStreamer = new MockHardenedStreamer([]);
@@ -1287,7 +1411,7 @@ describe("openStreamer", () => {
       ];
 
       const closeStreamer = await openStreamer(
-        createStreamerArgs({
+        createCacheArgs({
           listeners: createListeners("test", schema, onChange),
           openStreamer: createFrameStreamer(frames),
         }),
@@ -1304,11 +1428,11 @@ describe("openStreamer", () => {
 
   describe("demand", () => {
     it("retries the open after a failed demand", async () => {
-      const onOpen = vi.fn();
+      const onStreamLive = vi.fn();
       let opens = 0;
-      const streamer = createStreamer(
-        createStreamerArgs({
-          onOpen,
+      const cache = createCache(
+        createCacheArgs({
+          onStreamLive,
           // no reconnect budget: the open failure must reject this demand so
           // the next demand exercises the retry of the memoized open
           breaker: { maxRetries: 0 },
@@ -1319,12 +1443,12 @@ describe("openStreamer", () => {
           },
         }),
       );
-      await expect(streamer.demand()).rejects.toThrow("cluster unreachable");
-      expect(onOpen).not.toHaveBeenCalled();
-      await expect(streamer.demand()).resolves.toBeUndefined();
+      await expect(cache.ensureStreaming()).rejects.toThrow("cluster unreachable");
+      expect(onStreamLive).not.toHaveBeenCalled();
+      await expect(cache.ensureStreaming()).resolves.toBeUndefined();
       expect(opens).toBe(2);
-      expect(onOpen).toHaveBeenCalledTimes(1);
-      await streamer.close();
+      expect(onStreamLive).toHaveBeenCalledTimes(1);
+      await cache.close();
     });
 
     it("joins an open whose opener re-enters demand synchronously", async () => {
@@ -1332,47 +1456,47 @@ describe("openStreamer", () => {
       // channels through the cached read path, which demands the stream again
       // before the first open has resolved.
       let opens = 0;
-      const streamer: Streamer = createStreamer(
-        createStreamerArgs({
+      const cache: query.Cache = createCache(
+        createCacheArgs({
           openStreamer: async () => {
             opens++;
-            void streamer.demand().catch(() => {});
+            void cache.ensureStreaming().catch(() => {});
             return new MockHardenedStreamer([]);
           },
         }),
       );
-      await expect(streamer.demand()).resolves.toBeUndefined();
+      await expect(cache.ensureStreaming()).resolves.toBeUndefined();
       expect(opens).toBe(1);
-      await streamer.close();
+      await cache.close();
     });
 
     it("interrupts a retrying open on close", async () => {
-      const streamer = createStreamer(
-        createStreamerArgs({
+      const cache = createCache(
+        createCacheArgs({
           breaker: { baseInterval: TimeSpan.milliseconds(1) },
           openStreamer: async () => {
             throw new Unreachable({ message: "cluster unreachable" });
           },
         }),
       );
-      const demanded = streamer.demand();
+      const demanded = cache.ensureStreaming();
       await sleep.sleep(5);
-      await streamer.close();
+      await cache.close();
       await expect(demanded).resolves.toBeUndefined();
     });
 
     it("resolves a close that outraces a failing open", async () => {
       let rejectOpen!: (e: Error) => void;
-      const streamer = createStreamer(
-        createStreamerArgs({
+      const cache = createCache(
+        createCacheArgs({
           openStreamer: async () =>
             await new Promise((_, reject) => {
               rejectOpen = reject;
             }),
         }),
       );
-      const demanded = streamer.demand();
-      const closing = streamer.close();
+      const demanded = cache.ensureStreaming();
+      const closing = cache.close();
       rejectOpen(new Error("cluster unreachable"));
       // The close retires the stream, so neither the demand nor the close
       // re-reports the open's failure.

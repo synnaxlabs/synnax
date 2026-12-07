@@ -21,6 +21,7 @@ from synnax.config import Cluster, Clusters
 from synnax.exceptions import AuthError, ConfigurationError
 from synnax.options import Options
 from x.exceptions import Error
+from x.net import host_port
 
 
 def _prompt_client_options(prompt: Prompt) -> Options:
@@ -54,7 +55,9 @@ def _save_api_key(
     owns it. Warns when that last deletion fails, because the login has succeeded.
     """
     previous = clusters.get()
-    token, key = client.auth.create_key(name=f"Python CLI on {socket.gethostname()}")
+    token, key = client.auth.api_keys.create(
+        name=f"Python CLI on {socket.gethostname()}"
+    )
     try:
         clusters.set(
             Cluster(
@@ -74,7 +77,7 @@ def _save_api_key(
             prompt.error(f"Saved the API key, but cannot delete the old password: {e}")
             return
         try:
-            client.auth.delete_keys(key.key)
+            client.auth.api_keys.delete(key.key)
         except Error as cleanup:
             e.add_note(f"The new API key {key.key} is still on the Core: {cleanup}")
         raise
@@ -87,8 +90,8 @@ def _save_api_key(
     previous_key = api_key_id(previous.options.api_key)
     try:
         # A key another account saved is not ours to delete.
-        if any(k.key == previous_key for k in client.auth.retrieve_keys()):
-            client.auth.delete_keys(previous_key)
+        if any(k.key == previous_key for k in client.auth.api_keys.retrieve()):
+            client.auth.api_keys.delete(previous_key)
     except Error as e:
         prompt.error(f"Saved the new API key, but cannot delete the old one: {e}")
 
@@ -97,10 +100,10 @@ def _connect(prompt: Prompt, *, opts: Options) -> Synnax | None:
     try:
         client = Synnax(**opts.model_dump())
     except Unreachable:
-        prompt.error(f"Cannot reach Synnax server at {opts.host}:{opts.port}")
+        prompt.error(f"Cannot reach Core at {host_port(opts.host, opts.port)}")
         return None
     except Timeout:
-        prompt.error(f"No response from Synnax server at {opts.host}:{opts.port}")
+        prompt.error(f"No response from Core at {host_port(opts.host, opts.port)}")
         return None
     except AuthError:
         prompt.error("Invalid credentials")
@@ -114,7 +117,7 @@ def _connect(prompt: Prompt, *, opts: Options) -> Synnax | None:
     return client
 
 
-def login(prompt: Prompt, clusters: Clusters) -> bool:
+def log_in(prompt: Prompt, clusters: Clusters) -> bool:
     """Prompts for connection parameters, connects, and saves an API key for the
     logged-in user to clusters. Prints why a login fails.
 

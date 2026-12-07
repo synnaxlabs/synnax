@@ -25,15 +25,8 @@ import {
 
 import { channel } from "@/channel";
 import { AccessDeniedError, NotFoundError, ValidationError } from "@/errors";
-import type { ChannelRetriever } from "@/framer/adapter";
-import { Feed, type FeedProps } from "@/framer/feed";
-import { Frame } from "@/framer/frame";
-import {
-  type Streamer,
-  type StreamerConfig,
-  streamerConfigZ,
-  type StreamerUpdateOptions,
-} from "@/framer/streamer";
+import { framer } from "@/framer";
+import { query } from "@/query";
 
 // Samples per series in an unreduced read, matching an iterator response.
 const CHUNK = 1e5;
@@ -117,9 +110,18 @@ export class SyntheticCore {
   readonly channels = {
     retrieve: async (key: channel.Key | channel.Name): Promise<channel.Channel> => {
       const ch = this.all().find((c) => c.key === key || c.name === key);
-      if (ch == null) throw new NotFoundError(`channel ${key} not found`);
+      if (ch == null || this.deleted.has(ch.key))
+        throw new NotFoundError(`channel ${key} not found`);
       return ch;
     },
+    /** Watches a channel. Only a {@link SyntheticCore.delete} of it changes it. */
+    watch: (key: channel.Key): Pick<query.Live<channel.Channel>, "onChange"> => ({
+      onChange: (handler) => {
+        const handlers = this.watchers.get(key) ?? new Set();
+        this.watchers.set(key, handlers.add(handler));
+        return () => handlers.delete(handler);
+      },
+    }),
   };
 
   private readonly start: bigint;
@@ -139,6 +141,11 @@ export class SyntheticCore {
   private readonly lag: TimeSpan;
   private end?: TimeStamp;
   private readonly denied = new Set<channel.Key>();
+  private readonly deleted = new Set<channel.Key>();
+  private readonly watchers = new Map<
+    channel.Key,
+    Set<query.ChangeHandler<channel.Channel>>
+  >();
 
   constructor({
     rate,
@@ -217,17 +224,30 @@ export class SyntheticCore {
   /** @returns the time on the Core's clock. */
   now = (): TimeStamp => this.clock;
 
-  /** Retrieves the payloads of the Core's channels with the given keys or names. */
-  retrieveChannels: ChannelRetriever = async (params) => {
-    const keys = array.toArray(params) as unknown[];
-    return this.all()
-      .filter((c) => keys.includes(c.key) || keys.includes(c.name))
-      .map((c) => c.payload);
-  };
+  /**
+   * Looks up the payload of each of the Core's channels with the given keys or names,
+   * in order. A string is the name of a channel.
+   * @throws {NotFoundError} if a lookup finds no channel.
+   */
+  retrieveChannels: framer.ChannelRetriever = async (lookups) =>
+    lookups.map((l) => {
+      const ch = this.all().find((c) => c.key === l || c.name === l);
+      if (ch == null) throw new NotFoundError(`channel ${l} not found`);
+      return ch.payload;
+    });
 
   /** Changes the data type of every sample of a channel, as a recalculation does. */
   retype(key: channel.Key, dataType: DataType): void {
     this.dataTypes.set(key, dataType);
+  }
+
+  /** Deletes a channel. A watch of it receives its corpse, and a retrieve rejects. */
+  delete(key: channel.Key): void {
+    const ch = this.all().find((c) => c.key === key);
+    if (ch == null) throw new NotFoundError(`channel ${key} not found`);
+    this.deleted.add(key);
+    const corpse = new query.Deleted(ch, this.clock);
+    this.watchers.get(key)?.forEach((handler) => handler(corpse));
   }
 
   /** Rejects each stream of the channel, as the Core does for a user without access. */
@@ -245,7 +265,7 @@ export class SyntheticCore {
       data: [[{ key, timeRange: tr }]],
       dataType: DataType.JSON,
     });
-    this.stream(new Frame(this.historyChange.key, signal));
+    this.stream(new framer.Frame(this.historyChange.key, signal));
   }
 
   /** Deletes every index and data sample from the time on, and streams the change. */
@@ -254,11 +274,11 @@ export class SyntheticCore {
     const timeRange = new TimeRange(from, TimeStamp.MAX);
     const changes = [this.index, ...this.data].map(({ key }) => ({ key, timeRange }));
     const signal = new Series({ data: [changes], dataType: DataType.JSON });
-    this.stream(new Frame(this.historyChange.key, signal));
+    this.stream(new framer.Frame(this.historyChange.key, signal));
   }
 
   /** Streams the frame to every open streamer. Reads never return its samples. */
-  stream(frame: Frame): void {
+  stream(frame: framer.Frame): void {
     this.streamers.forEach((s) => s.push(frame));
   }
 
@@ -283,8 +303,8 @@ export class SyntheticCore {
   }
 
   /** Opens a feed that reads and streams from the Core, unless props replace them. */
-  openFeed(props: Partial<FeedProps> = {}): Feed {
-    return new Feed({
+  openFeed(props: Partial<framer.FeedProps> = {}): framer.Feed {
+    return new framer.Feed({
       now: this.now,
       readRemote: async (tr, keys, reduction) => this.read(tr, keys, reduction),
       retrieveChannels: this.retrieveChannels,
@@ -308,14 +328,14 @@ export class SyntheticCore {
     this.checkDomain();
     const to = this.written();
     if (to === from || !streamed) return;
-    const index = new Frame();
+    const index = new framer.Frame();
     this.raw(this.index.key, from, to).forEach((s) =>
       index.push(
         this.index.key,
         new Series({ ...seriesProps(s), alignment: s.alignment + LEADING }),
       ),
     );
-    const data = this.dataFramedApart ? new Frame() : index;
+    const data = this.dataFramedApart ? new framer.Frame() : index;
     this.data.forEach(({ key }) =>
       this.raw(key, from, to).forEach((s) =>
         data.push(
@@ -348,21 +368,21 @@ export class SyntheticCore {
   }
 
   /** Reads the channels over the time range, as the Core's read with a reduction. */
-  read(tr: TimeRange, keys: channel.Key[], reduction?: Reduction): Frame {
+  read(tr: TimeRange, keys: channel.Key[], reduction?: Reduction): framer.Frame {
     this.reads++;
     this.checkConnected();
     if (this.virtual != null && keys.includes(this.virtual.key))
       throw new ValidationError("cannot read from a virtual channel");
     const first = this.samplesBefore(tr.start);
     const last = this.samplesBefore(tr.end);
-    if (last <= first) return new Frame();
+    if (last <= first) return new framer.Frame();
     if (reduction?.variant === "stride")
       throw new Error("synthetic core does not serve stride reductions");
     const size =
       reduction == null
         ? 1
         : groupSize(last - first, reduction.pointLimit, reduction.aggregation);
-    const frame = new Frame();
+    const frame = new framer.Frame();
     for (const key of keys) {
       if (size < 2) {
         for (let c = first; c < last; c += CHUNK) {
@@ -385,21 +405,25 @@ export class SyntheticCore {
   }
 
   /** Reads the first sample of each channel. */
-  readFirst(keys: channel.Key[]): Frame {
+  readFirst(keys: channel.Key[]): framer.Frame {
     this.checkConnected();
-    const frame = new Frame();
+    const frame = new framer.Frame();
     if (this.samplesBefore(TimeStamp.MAX) > 0)
       keys.forEach((key) => this.raw(key, 0, 1).forEach((s) => frame.push(key, s)));
     return frame;
   }
 
   /** Reads the newest count samples of each channel in the time range. */
-  readLatest(keys: channel.Key[], count: number, tr: TimeRange = TimeRange.MAX): Frame {
+  readLatest(
+    keys: channel.Key[],
+    count: number,
+    tr: TimeRange = TimeRange.MAX,
+  ): framer.Frame {
     this.reads++;
     this.checkConnected();
     const last = this.samplesBefore(tr.end);
     const first = Math.max(this.samplesBefore(tr.start), last - count);
-    const frame = new Frame();
+    const frame = new framer.Frame();
     if (last > first)
       keys.forEach((key) =>
         this.raw(key, first, last).forEach((s) => frame.push(key, s)),
@@ -413,7 +437,7 @@ export class SyntheticCore {
   }
 
   /** Opens a stream of the channels in the config, as the Core's streamer. */
-  openStreamer(config: StreamerConfig): Streamer {
+  openStreamer(config: framer.StreamerConfig): framer.Streamer {
     this.checkConnected();
     const streamer = new SyntheticStreamer(
       config,
@@ -530,6 +554,7 @@ export class SyntheticCore {
         dataType: DataType.STRING,
         timeRange,
         alignment,
+        clock: this.clockOf(key),
       });
     let data:
       | BigInt64Array<ArrayBuffer>
@@ -549,7 +574,20 @@ export class SyntheticCore {
       for (let i = 0; i < n; i++) values[i] = this.value(key, from + i);
       data = values;
     }
-    return new Series({ data, dataType, timeRange, alignment });
+    return new Series({
+      data,
+      dataType,
+      timeRange,
+      alignment,
+      clock: this.clockOf(key),
+    });
+  }
+
+  // Returns the clock that the Core stamps the series of key with: its index.
+  private clockOf(key: channel.Key): number {
+    const ch = this.all().find((c) => c.key === key);
+    if (ch == null) return 0;
+    return ch.isIndex ? ch.key : ch.index;
   }
 
   // reduced returns the samples in [first, last) in groups of size samples anchored at
@@ -591,6 +629,7 @@ export class SyntheticCore {
       timeRange: bound(this.range(0, this.written()), tr),
       alignment: DOMAIN + BigInt(head * size),
       alignmentMultiple: BigInt(minMax ? size / 2 : size),
+      clock: this.clockOf(key),
     });
   }
 }
@@ -610,7 +649,7 @@ const groupSize = (count: number, limit: number, aggregation: Aggregation): numb
   return aggregation === "min_max" ? decimated * 2 : decimated;
 };
 
-class SyntheticStreamer implements Streamer {
+class SyntheticStreamer implements framer.Streamer {
   declare [Symbol.dispose]: () => void;
   declare [Symbol.asyncDispose]: () => Promise<void>;
   static {
@@ -618,22 +657,22 @@ class SyntheticStreamer implements Streamer {
   }
 
   keys: channel.Key[];
-  private readonly queue: Frame[] = [];
+  private readonly queue: framer.Frame[] = [];
   // waiting resolves the pending pull with the next frame, or with null on close.
-  private waiting: ((frame: Frame | null) => void) | null = null;
+  private waiting: ((frame: framer.Frame | null) => void) | null = null;
   private closed = false;
 
   constructor(
-    config: StreamerConfig,
+    config: framer.StreamerConfig,
     private readonly ackDelay: TimeSpan,
     private readonly checkAccess: (keys: channel.Key[]) => void,
     private readonly onClose: (s: SyntheticStreamer) => void,
   ) {
-    this.keys = toKeys(streamerConfigZ.parse(config).channels);
+    this.keys = toKeys(framer.streamerConfigZ.parse(config).channels);
     checkAccess(this.keys);
   }
 
-  push(frame: Frame): void {
+  push(frame: framer.Frame): void {
     if (this.closed) return;
     const filtered = frame.get(this.keys);
     if (filtered.series.length === 0) return;
@@ -643,20 +682,23 @@ class SyntheticStreamer implements Streamer {
   }
 
   // The keys apply at once, so frames of new keys can arrive before the ack.
-  async update(channels: channel.Params, _?: StreamerUpdateOptions): Promise<void> {
+  async update(
+    channels: channel.Params,
+    _?: framer.StreamerUpdateOptions,
+  ): Promise<void> {
     const keys = toKeys(channels);
     this.checkAccess(keys);
     this.keys = keys;
     if (!this.ackDelay.isZero) await sleep.sleep(this.ackDelay);
   }
 
-  async read(): Promise<Frame> {
+  async read(): Promise<framer.Frame> {
     const frame = await this.pull();
     if (frame == null) throw new EOF();
     return frame;
   }
 
-  async next(): Promise<IteratorResult<Frame>> {
+  async next(): Promise<IteratorResult<framer.Frame>> {
     const frame = await this.pull();
     if (frame == null) return { done: true, value: undefined };
     return { done: false, value: frame };
@@ -669,11 +711,11 @@ class SyntheticStreamer implements Streamer {
     this.onClose(this);
   }
 
-  [Symbol.asyncIterator](): AsyncIterator<Frame> {
+  [Symbol.asyncIterator](): AsyncIterator<framer.Frame> {
     return this;
   }
 
-  private async pull(): Promise<Frame | null> {
+  private async pull(): Promise<framer.Frame | null> {
     if (this.closed) return null;
     const next = this.queue.shift();
     if (next != null) return next;
@@ -686,6 +728,7 @@ const seriesProps = (s: Series) => ({
   dataType: s.dataType,
   timeRange: s.timeRange,
   alignment: s.alignment,
+  clock: s.clock,
 });
 
 const toKeys = (channels: channel.Params): channel.Key[] =>

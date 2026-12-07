@@ -9,7 +9,7 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 
-import { MAKE } from "@/feature/mqtt/device/types";
+import { Device } from "@/feature/mqtt/device";
 import {
   EDGE_SCHEMAS,
   EDGE_TYPE,
@@ -24,7 +24,8 @@ import {
 import type { Selector } from "@/platform/selector";
 import { Task } from "@/platform/task";
 
-export const DEFAULT_READ_NAME = "MQTT read task";
+const DEFAULT_READ_NAME = "MQTT read task";
+const DEFAULT_WRITE_NAME = "MQTT write task";
 
 const getReadInitialValues: Task.GetInitialValues<ReadSchemas> = ({
   deviceKey,
@@ -37,7 +38,7 @@ const getReadInitialValues: Task.GetInitialValues<ReadSchemas> = ({
 
 export const useCreateRead = Task.createUseCreate({
   getInitialValues: getReadInitialValues,
-  deviceMake: MAKE,
+  deviceMake: Device.MAKE,
 });
 
 export const ReadSelectable: Selector.Selectable = {
@@ -54,17 +55,17 @@ const getWriteInitialValues: Task.GetInitialValues<WriteSchemas> = ({
 }) => {
   const cfg = WRITE_SCHEMAS.config.parse(config ?? {});
   if (deviceKey != null) cfg.device = deviceKey;
-  return { name: "MQTT write task", type: WRITE_TYPE, config: cfg };
+  return { name: DEFAULT_WRITE_NAME, type: WRITE_TYPE, config: cfg };
 };
 
 export const useCreateWrite = Task.createUseCreate({
   getInitialValues: getWriteInitialValues,
-  deviceMake: MAKE,
+  deviceMake: Device.MAKE,
 });
 
 export const WriteSelectable: Selector.Selectable = {
   type: WRITE_TYPE,
-  title: "MQTT write task",
+  title: DEFAULT_WRITE_NAME,
   label: "Write",
   icon: <Icon.Logo.MQTT />,
   useOnSelect: useCreateWrite,
@@ -81,7 +82,7 @@ const getEdgeInitialValues: Task.GetInitialValues<EdgeSchemas> = ({
 
 export const useCreateEdge = Task.createUseCreate({
   getInitialValues: getEdgeInitialValues,
-  deviceMake: MAKE,
+  deviceMake: Device.MAKE,
 });
 
 export const EdgeSelectable: Selector.Selectable = {

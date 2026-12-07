@@ -59,7 +59,7 @@ limit only when they share an index channel.
    **Port** grid.
 5. In **Signal**, select the **Channel type**, then set its fields. See the
    [channel reference](#channel-reference).
-6. Click <Icon.Play /> (**Start**).
+6. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates the channels. For a device with the identifier `dev1`, counter 0
 gives `dev1_ctr_0`, with the index channel `dev1_ctr_time`.
@@ -77,8 +77,9 @@ Python does not create channels. Create them first.
 ```python
 import synnax as sy
 from synnax import ni
+from x import spatial
 
-dev = client.devices.retrieve(key="<device key>")
+dev = client.ni.devices.retrieve(key="<device key>")
 time = client.channels.create(
     name="dev1_ctr_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -88,11 +89,15 @@ flow = client.channels.create(
 
 task = ni.CounterReadTask(
     name="Flow meter",
-    device=dev.key,
     sample_rate=100,
     stream_rate=10,
     channels=[
-        ni.CIFrequencyChannel(port=0, min_val=1, max_val=1000, channel=flow.key)
+        ni.CIFrequencyChannel(
+            port=0,
+            range=spatial.ClosedBounds(lower=1, upper=1000),
+            channel=flow.key,
+            device=dev.key,
+        )
     ],
 )
 client.tasks.configure(task)
@@ -111,7 +116,7 @@ TypeScript does not create channels. Create them first, as in the Python example
 ```typescript
 import { ni } from "@synnaxlabs/client";
 
-const dev = await client.devices.retrieve({ key: "<device key>" });
+const dev = await client.ni.devices.retrieve({ key: "<device key>" });
 const task = await client.tasks.create({
   name: "Flow meter",
   rack: dev.rack,
@@ -124,8 +129,7 @@ const task = await client.tasks.create({
         type: "ci_frequency",
         device: dev.key,
         port: 0,
-        minVal: 1,
-        maxVal: 1000,
+        range: { lower: 1, upper: 1000 },
         channel: flow.key,
       },
     ],
@@ -163,8 +167,7 @@ Tare sets the current value of a channel to zero. The task must be running.
 ## Channel reference
 
 Every channel has a `channel`, the Synnax channel that records the value, a `device`,
-the key of the device (**Device**), and a `port`, the counter number (**Port**). In
-Python, a channel with no `device` uses the `device` of the task.
+the key of the device (**Device**), and a `port`, the counter number (**Port**).
 
 Each table shows the Console label of a setting, with its Python field under it. The
 **Notes** column lists the values that code uses. The Console shows the same values in
@@ -185,12 +188,12 @@ Measures the frequency of a digital signal.
 
 | Setting                                         | Default      | Notes                                                                         |
 | ----------------------------------------------- | ------------ | ----------------------------------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>       | `2` to `100` | In **Units**.                                                                 |
+| Range <small>`range`</small>                    | `2` to `100` | In **Units**.                                                                 |
 | Starting edge <small>`edge`</small>             | `Rising`     | `Rising`, `Falling`.                                                          |
 | Units <small>`units`</small>                    | `Hz`         | `Hz`, `Ticks`.                                                                |
 | Input terminal <small>`terminal`</small>        |              | A PFI terminal of the device. Empty uses the default terminal of the counter. |
 | Measurement method <small>`meas_method`</small> | `DynamicAvg` | `LowFreq1Ctr`, `HighFreq2Ctr`, `LargeRng2Ctr`, `DynamicAvg`.                  |
-| Measurement time <small>`meas_time`</small>     | `0.000006`   | A duration, such as `500ms`. Seconds in code. Shows for `HighFreq2Ctr`.       |
+| Measurement time <small>`meas_time`</small>     | `6µs`        | A duration, such as `500ms`. Nanoseconds in code. Shows for `HighFreq2Ctr`.   |
 | Divisor <small>`divisor`</small>                | `4`          | Shows for `LargeRng2Ctr`.                                                     |
 
 </Channel.Type>
@@ -228,12 +231,12 @@ Measures the period of a digital signal.
 
 | Setting                                         | Default             | Notes                                                                         |
 | ----------------------------------------------- | ------------------- | ----------------------------------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>       | `0.000001` to `0.1` | In **Units**.                                                                 |
+| Range <small>`range`</small>                    | `0.000001` to `0.1` | In **Units**.                                                                 |
 | Starting edge <small>`starting_edge`</small>    | `Rising`            | `Rising`, `Falling`.                                                          |
 | Units <small>`units`</small>                    | `Seconds`           | `Seconds`, `Ticks`.                                                           |
 | Input terminal <small>`terminal`</small>        |                     | A PFI terminal of the device. Empty uses the default terminal of the counter. |
 | Measurement method <small>`meas_method`</small> | `DynamicAvg`        | `LowFreq1Ctr`, `HighFreq2Ctr`, `LargeRng2Ctr`, `DynamicAvg`.                  |
-| Measurement time <small>`meas_time`</small>     | `0.001`             | A duration, such as `500ms`. Seconds in code. Shows for `HighFreq2Ctr`.       |
+| Measurement time <small>`meas_time`</small>     | `1ms`               | A duration, such as `500ms`. Nanoseconds in code. Shows for `HighFreq2Ctr`.   |
 | Divisor <small>`divisor`</small>                | `4`                 | Shows for `LargeRng2Ctr`.                                                     |
 
 </Channel.Type>
@@ -251,7 +254,7 @@ Measures the width of a pulse.
 
 | Setting                                      | Default             | Notes                                                                         |
 | -------------------------------------------- | ------------------- | ----------------------------------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>    | `0.000001` to `0.1` | In **Scaled units**.                                                          |
+| Range <small>`range`</small>                 | `0.000001` to `0.1` | In **Scaled units**.                                                          |
 | Starting edge <small>`starting_edge`</small> | `Rising`            | `Rising`, `Falling`.                                                          |
 | Scaled units <small>`units`</small>          | `Seconds`           | `Seconds`, `Ticks`.                                                           |
 | Input terminal <small>`terminal`</small>     |                     | A PFI terminal of the device. Empty uses the default terminal of the counter. |
@@ -269,11 +272,11 @@ Measures the width of a pulse.
 
 Measures the time between each edge of a digital signal and the next edge.
 
-| Setting                                   | Default             | Notes                                                                         |
-| ----------------------------------------- | ------------------- | ----------------------------------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small> | `0.000001` to `0.1` | In **Scaled units**.                                                          |
-| Scaled units <small>`units`</small>       | `Seconds`           | `Seconds`, `Ticks`.                                                           |
-| <small>`terminal`</small>                 |                     | A PFI terminal of the device. Empty uses the default terminal of the counter. |
+| Setting                             | Default             | Notes                                                                         |
+| ----------------------------------- | ------------------- | ----------------------------------------------------------------------------- |
+| Range <small>`range`</small>        | `0.000001` to `0.1` | In **Scaled units**.                                                          |
+| Scaled units <small>`units`</small> | `Seconds`           | `Seconds`, `Ticks`.                                                           |
+| <small>`terminal`</small>           |                     | A PFI terminal of the device. Empty uses the default terminal of the counter. |
 
 </Channel.Type>
 
@@ -288,14 +291,14 @@ Measures the time between each edge of a digital signal and the next edge.
 
 Measures the time from an edge on one input to an edge on a second input.
 
-| Setting                                   | Default           | Notes                             |
-| ----------------------------------------- | ----------------- | --------------------------------- |
-| Range <small>`min_val`, `max_val`</small> | `0.000001` to `1` | In **Scaled units**.              |
-| Scaled units <small>`units`</small>       | `Seconds`         | `Seconds`, `Ticks`.               |
-| Edge 1 <small>`first_edge`</small>        | `Rising`          | `Rising`, `Falling`.              |
-| Edge 2 <small>`second_edge`</small>       | `Falling`         | `Rising`, `Falling`.              |
-| <small>`first_terminal`</small>           |                   | The terminal of the first input.  |
-| <small>`second_terminal`</small>          |                   | The terminal of the second input. |
+| Setting                             | Default           | Notes                             |
+| ----------------------------------- | ----------------- | --------------------------------- |
+| Range <small>`range`</small>        | `0.000001` to `1` | In **Scaled units**.              |
+| Scaled units <small>`units`</small> | `Seconds`         | `Seconds`, `Ticks`.               |
+| Edge 1 <small>`first_edge`</small>  | `Rising`          | `Rising`, `Falling`.              |
+| Edge 2 <small>`second_edge`</small> | `Falling`         | `Rising`, `Falling`.              |
+| <small>`first_terminal`</small>     |                   | The terminal of the first input.  |
+| <small>`second_terminal`</small>    |                   | The terminal of the second input. |
 
 </Channel.Type>
 
@@ -310,11 +313,11 @@ Measures the time from an edge on one input to an edge on a second input.
 
 Measures the duty cycle of a digital signal.
 
-| Setting                                   | Default        | Notes                                                                         |
-| ----------------------------------------- | -------------- | ----------------------------------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small> | `2` to `10000` | The frequency of the signal, in hertz.                                        |
-| Active edge <small>`active_edge`</small>  | `Rising`       | `Rising`, `Falling`.                                                          |
-| Input terminal <small>`terminal`</small>  |                | A PFI terminal of the device. Empty uses the default terminal of the counter. |
+| Setting                                  | Default        | Notes                                                                         |
+| ---------------------------------------- | -------------- | ----------------------------------------------------------------------------- |
+| Range <small>`range`</small>             | `2` to `10000` | The frequency of the signal, in hertz.                                        |
+| Active edge <small>`active_edge`</small> | `Rising`       | `Rising`, `Falling`.                                                          |
+| Input terminal <small>`terminal`</small> |                | A PFI terminal of the device. Empty uses the default terminal of the counter. |
 
 </Channel.Type>
 
@@ -383,7 +386,7 @@ Measures linear velocity from an encoder.
 
 | Setting                                          | Default    | Notes                                |
 | ------------------------------------------------ | ---------- | ------------------------------------ |
-| Range <small>`min_val`, `max_val`</small>        | `0` to `1` | In **Scaled units**.                 |
+| Range <small>`range`</small>                     | `0` to `1` | In **Scaled units**.                 |
 | Scaled units <small>`units`</small>              | `m/s`      | `m/s`, `in/s`.                       |
 | Distance / pulse <small>`dist_per_pulse`</small> | `0.001`    | The distance for each encoder pulse. |
 | Decoding type <small>`decoding_type`</small>     | `X4`       | `X1`, `X2`, `X4`, `TwoPulse`.        |
@@ -405,7 +408,7 @@ Measures angular velocity from an encoder.
 
 | Setting                                      | Default    | Notes                               |
 | -------------------------------------------- | ---------- | ----------------------------------- |
-| Range <small>`min_val`, `max_val`</small>    | `0` to `1` | In **Scaled units**.                |
+| Range <small>`range`</small>                 | `0` to `1` | In **Scaled units**.                |
 | Scaled units <small>`units`</small>          | `RPM`      | `RPM`, `Radians/s`, `Degrees/s`.    |
 | Pulses / rev <small>`pulses_per_rev`</small> | `24`       | Encoder pulses for each revolution. |
 | Decoding type <small>`decoding_type`</small> | `X4`       | `X1`, `X2`, `X4`, `TwoPulse`.       |
@@ -478,20 +481,20 @@ Select a **Channel type** that the counter takes, or use another counter.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"No device provided for channel ..."}>
+<Problem.Item message={"The device argument of this task is removed..."}>
 <Problem.Cause>
 
-A Python channel has no `device`, and the task has no `device` either.
+A Python task has a `device`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Set one of them.
+Set `device` on each channel.
 
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"Cannot create task with channels from multiple racks"}>
+<Problem.Item message={"the devices of task ... must be on one rack, but they are on racks ..."}>
 <Problem.Cause>
 
 The channels use devices on two Drivers.

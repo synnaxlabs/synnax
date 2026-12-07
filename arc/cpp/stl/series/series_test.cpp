@@ -7,7 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -67,7 +69,6 @@ std::string build_element_ops_wat(const std::string &suffix) {
     const std::vector<std::string> ops =
         {"element_add", "element_mul", "element_sub", "element_div", "element_mod"};
     for (const auto &op: ops) {
-        if (is_float(suffix) && op == "element_mod") continue;
         w << R"(  (import "series" ")" << op << "_" << suffix << "\" (func $" << op
           << " (param i32 " << wt << ") (result i32)))\n";
     }
@@ -93,7 +94,6 @@ std::string build_element_ops_wat(const std::string &suffix) {
     w << "    (call $index (local.get 0) (local.get 1)))\n";
 
     for (const auto &op: ops) {
-        if (is_float(suffix) && op == "element_mod") continue;
         w << "  (func (export \"" << op << "\") (param i32 " << wt
           << ") (result i32)\n";
         w << "    (call $" << op << " (local.get 0) (local.get 1)))\n";
@@ -496,28 +496,54 @@ wasmtime::Val make_wasm_val(const std::string &suffix, double v) {
         EXPECT_EQ(result[0].i32(), 0);                                                 \
     }
 
-#define TEST_ELEMENT_DIV_ZERO(suffix)                                                  \
-    TEST(SeriesModule, element_divByZero_##suffix) {                                   \
-        SETUP_ELEMENT_FIXTURE(suffix, 10, 20)                                          \
+#define TEST_ELEMENT_FLOAT_ZERO_DIVISOR(suffix, cpptype)                               \
+    TEST(SeriesModule, element_divByZeroGivesInfinity_##suffix) {                      \
+        SETUP_ELEMENT_FIXTURE(suffix, 10, -20)                                         \
         auto result = f.get("element_div")                                             \
                           .call(                                                       \
                               f.store,                                                 \
                               {wasmtime::Val(h), make_wasm_val(#suffix, 0)}            \
                           )                                                            \
                           .unwrap();                                                   \
-        EXPECT_EQ(result[0].i32(), 0);                                                 \
-    }
-
-#define TEST_ELEMENT_MOD_ZERO(suffix)                                                  \
-    TEST(SeriesModule, element_modByZero_##suffix) {                                   \
-        SETUP_ELEMENT_FIXTURE(suffix, 10, 20)                                          \
+        const auto *s = f.state->get(static_cast<uint32_t>(result[0].i32()));          \
+        ASSERT_NE(s, nullptr);                                                         \
+        ASSERT_EQ(s->size(), 2);                                                       \
+        EXPECT_EQ(s->at<cpptype>(0), std::numeric_limits<cpptype>::infinity());        \
+        EXPECT_EQ(s->at<cpptype>(1), -std::numeric_limits<cpptype>::infinity());       \
+    }                                                                                  \
+    TEST(SeriesModule, element_modByZeroGivesNaN_##suffix) {                           \
+        SETUP_ELEMENT_FIXTURE(suffix, 10, -20)                                         \
         auto result = f.get("element_mod")                                             \
                           .call(                                                       \
                               f.store,                                                 \
                               {wasmtime::Val(h), make_wasm_val(#suffix, 0)}            \
                           )                                                            \
                           .unwrap();                                                   \
-        EXPECT_EQ(result[0].i32(), 0);                                                 \
+        const auto *s = f.state->get(static_cast<uint32_t>(result[0].i32()));          \
+        ASSERT_NE(s, nullptr);                                                         \
+        ASSERT_EQ(s->size(), 2);                                                       \
+        EXPECT_TRUE(std::isnan(s->at<cpptype>(0)));                                    \
+        EXPECT_TRUE(std::isnan(s->at<cpptype>(1)));                                    \
+    }
+
+#define TEST_ELEMENT_ZERO_DIVISOR_TRAPS(suffix, op_name)                               \
+    TEST(SeriesModule, op_name##ZeroScalarTraps_##suffix) {                            \
+        SETUP_ELEMENT_FIXTURE(suffix, 10, 20)                                          \
+        expect_failure(                                                                \
+            f.get(#op_name)                                                            \
+                .call(f.store, {wasmtime::Val(h), make_wasm_val(#suffix, 0)}),         \
+            "integer divide by zero"                                                   \
+        );                                                                             \
+    }
+
+#define TEST_REVERSE_ZERO_DIVISOR_TRAPS(suffix, op_name)                               \
+    TEST(SeriesModule, op_name##ZeroElementTraps_##suffix) {                           \
+        SETUP_ELEMENT_FIXTURE(suffix, 10, 0)                                           \
+        expect_failure(                                                                \
+            f.get(#op_name)                                                            \
+                .call(f.store, {make_wasm_val(#suffix, 5), wasmtime::Val(h)}),         \
+            "integer divide by zero"                                                   \
+        );                                                                             \
     }
 
 #define ALL_ELEMENT_TESTS(suffix, get_val)                                             \
@@ -525,11 +551,12 @@ wasmtime::Val make_wasm_val(const std::string &suffix, double v) {
     TEST_ELEMENT_OP(suffix, element_sub, 3, 7, get_val)                                \
     TEST_ELEMENT_OP(suffix, element_mul, 2, 20, get_val)                               \
     TEST_ELEMENT_OP(suffix, element_div, 2, 5, get_val)                                \
+    TEST_ELEMENT_OP(suffix, element_mod, 3, 1, get_val)                                \
     TEST_ELEMENT_OP_NULL(suffix, element_add)                                          \
     TEST_ELEMENT_OP_NULL(suffix, element_sub)                                          \
     TEST_ELEMENT_OP_NULL(suffix, element_mul)                                          \
     TEST_ELEMENT_OP_NULL(suffix, element_div)                                          \
-    TEST_ELEMENT_DIV_ZERO(suffix)                                                      \
+    TEST_ELEMENT_OP_NULL(suffix, element_mod)                                          \
     TEST_REVERSE_OP(suffix, element_radd, 5, 15, get_val)                              \
     TEST_REVERSE_OP(suffix, element_rsub, 30, 20, get_val)                             \
     TEST_REVERSE_OP(suffix, element_rmul, 2, 20, get_val)                              \
@@ -541,11 +568,12 @@ wasmtime::Val make_wasm_val(const std::string &suffix, double v) {
 
 #define ALL_ELEMENT_TESTS_INT(suffix, get_val)                                         \
     ALL_ELEMENT_TESTS(suffix, get_val)                                                 \
-    TEST_ELEMENT_OP(suffix, element_mod, 3, 1, get_val)                                \
-    TEST_ELEMENT_OP_NULL(suffix, element_mod)                                          \
-    TEST_ELEMENT_MOD_ZERO(suffix)                                                      \
     TEST_REVERSE_OP(suffix, element_rmod, 23, 3, get_val)                              \
-    TEST_REVERSE_OP_NULL(suffix, element_rmod)
+    TEST_REVERSE_OP_NULL(suffix, element_rmod)                                         \
+    TEST_ELEMENT_ZERO_DIVISOR_TRAPS(suffix, element_div)                               \
+    TEST_ELEMENT_ZERO_DIVISOR_TRAPS(suffix, element_mod)                               \
+    TEST_REVERSE_ZERO_DIVISOR_TRAPS(suffix, element_rdiv)                              \
+    TEST_REVERSE_ZERO_DIVISOR_TRAPS(suffix, element_rmod)
 
 ALL_ELEMENT_TESTS_INT(u8, i32)
 ALL_ELEMENT_TESTS_INT(u16, i32)
@@ -557,14 +585,79 @@ ALL_ELEMENT_TESTS_INT(i32, i32)
 ALL_ELEMENT_TESTS_INT(i64, i64)
 ALL_ELEMENT_TESTS(f32, f32)
 ALL_ELEMENT_TESTS(f64, f64)
+TEST_ELEMENT_FLOAT_ZERO_DIVISOR(f32, float)
+TEST_ELEMENT_FLOAT_ZERO_DIVISOR(f64, double)
+
+#define TEST_ELEMENT_SIGNED_OVERFLOW(suffix, cpptype, get_val)                         \
+    TEST(SeriesModule, element_divSignedMinByNegativeOneWraps_##suffix) {              \
+        constexpr auto min = std::numeric_limits<cpptype>::min();                      \
+        SETUP_ELEMENT_FIXTURE(suffix, static_cast<double>(min), 4)                     \
+        auto rh = f.get("element_div")                                                 \
+                      .call(f.store, {wasmtime::Val(h), make_wasm_val(#suffix, -1)})   \
+                      .unwrap()[0]                                                     \
+                      .i32();                                                          \
+        auto val = f.get("index")                                                      \
+                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
+                       .unwrap();                                                      \
+        EXPECT_EQ(val[0].get_val(), min);                                              \
+    }                                                                                  \
+    TEST(SeriesModule, element_modSignedMinByNegativeOneIsZero_##suffix) {             \
+        constexpr auto min = std::numeric_limits<cpptype>::min();                      \
+        SETUP_ELEMENT_FIXTURE(suffix, static_cast<double>(min), 4)                     \
+        auto rh = f.get("element_mod")                                                 \
+                      .call(f.store, {wasmtime::Val(h), make_wasm_val(#suffix, -1)})   \
+                      .unwrap()[0]                                                     \
+                      .i32();                                                          \
+        auto val = f.get("index")                                                      \
+                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
+                       .unwrap();                                                      \
+        EXPECT_EQ(val[0].get_val(), 0);                                                \
+    }                                                                                  \
+    TEST(SeriesModule, element_rdivSignedMinByNegativeOneWraps_##suffix) {             \
+        constexpr auto min = std::numeric_limits<cpptype>::min();                      \
+        SETUP_ELEMENT_FIXTURE(suffix, -1, 1)                                           \
+        auto rh = f.get("element_rdiv")                                                \
+                      .call(                                                           \
+                          f.store,                                                     \
+                          {make_wasm_val(#suffix, static_cast<double>(min)),           \
+                           wasmtime::Val(h)}                                           \
+                      )                                                                \
+                      .unwrap()[0]                                                     \
+                      .i32();                                                          \
+        auto val = f.get("index")                                                      \
+                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
+                       .unwrap();                                                      \
+        EXPECT_EQ(val[0].get_val(), min);                                              \
+    }                                                                                  \
+    TEST(SeriesModule, element_rmodSignedMinByNegativeOneIsZero_##suffix) {            \
+        constexpr auto min = std::numeric_limits<cpptype>::min();                      \
+        SETUP_ELEMENT_FIXTURE(suffix, -1, 1)                                           \
+        auto rh = f.get("element_rmod")                                                \
+                      .call(                                                           \
+                          f.store,                                                     \
+                          {make_wasm_val(#suffix, static_cast<double>(min)),           \
+                           wasmtime::Val(h)}                                           \
+                      )                                                                \
+                      .unwrap()[0]                                                     \
+                      .i32();                                                          \
+        auto val = f.get("index")                                                      \
+                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
+                       .unwrap();                                                      \
+        EXPECT_EQ(val[0].get_val(), 0);                                                \
+    }
+
+TEST_ELEMENT_SIGNED_OVERFLOW(i32, int32_t, i32)
+TEST_ELEMENT_SIGNED_OVERFLOW(i64, int64_t, i64)
 
 #undef SETUP_ELEMENT_FIXTURE
 #undef TEST_ELEMENT_OP
 #undef TEST_ELEMENT_OP_NULL
 #undef TEST_REVERSE_OP
 #undef TEST_REVERSE_OP_NULL
-#undef TEST_ELEMENT_DIV_ZERO
-#undef TEST_ELEMENT_MOD_ZERO
+#undef TEST_REVERSE_ZERO_DIVISOR_TRAPS
+#undef TEST_ELEMENT_ZERO_DIVISOR_TRAPS
+#undef TEST_ELEMENT_SIGNED_OVERFLOW
+#undef TEST_ELEMENT_FLOAT_ZERO_DIVISOR
 #undef ALL_ELEMENT_TESTS
 #undef ALL_ELEMENT_TESTS_INT
 
@@ -632,6 +725,15 @@ ALL_ELEMENT_TESTS(f64, f64)
         EXPECT_EQ(result[0].i32(), 0);                                                 \
     }
 
+#define TEST_SERIES_ZERO_DIVISOR_TRAPS(suffix, op_name)                                \
+    TEST(SeriesModule, op_name##ZeroElementTraps_##suffix) {                           \
+        SETUP_TWO_SERIES(suffix, 10, 20, 2, 0)                                         \
+        expect_failure(                                                                \
+            f.get(#op_name).call(f.store, {wasmtime::Val(ha), wasmtime::Val(hb)}),     \
+            "integer divide by zero"                                                   \
+        );                                                                             \
+    }
+
 #define ALL_SERIES_OPS(suffix, get_val)                                                \
     TEST_SERIES_OP(suffix, series_add, 10, 20, 3, 4, 13, get_val)                      \
     TEST_SERIES_OP(suffix, series_sub, 10, 20, 3, 4, 7, get_val)                       \
@@ -645,7 +747,9 @@ ALL_ELEMENT_TESTS(f64, f64)
 #define ALL_SERIES_OPS_INT(suffix, get_val)                                            \
     ALL_SERIES_OPS(suffix, get_val)                                                    \
     TEST_SERIES_OP(suffix, series_mod, 10, 20, 3, 7, 1, get_val)                       \
-    TEST_SERIES_OP_NULL(suffix, series_mod)
+    TEST_SERIES_OP_NULL(suffix, series_mod)                                            \
+    TEST_SERIES_ZERO_DIVISOR_TRAPS(suffix, series_div)                                 \
+    TEST_SERIES_ZERO_DIVISOR_TRAPS(suffix, series_mod)
 
 ALL_SERIES_OPS_INT(u8, i32)
 ALL_SERIES_OPS_INT(u16, i32)
@@ -658,51 +762,119 @@ ALL_SERIES_OPS_INT(i64, i64)
 ALL_SERIES_OPS(f32, f32)
 ALL_SERIES_OPS(f64, f64)
 
+#define TEST_SERIES_SIGNED_OVERFLOW(suffix, cpptype, get_val)                          \
+    TEST(SeriesModule, series_divSignedMinByNegativeOneWraps_##suffix) {               \
+        constexpr auto min = std::numeric_limits<cpptype>::min();                      \
+        SETUP_TWO_SERIES(suffix, static_cast<double>(min), 4, -1, 2)                   \
+        auto rh = f.get("series_div")                                                  \
+                      .call(f.store, {wasmtime::Val(ha), wasmtime::Val(hb)})           \
+                      .unwrap()[0]                                                     \
+                      .i32();                                                          \
+        auto val = f.get("index")                                                      \
+                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
+                       .unwrap();                                                      \
+        EXPECT_EQ(val[0].get_val(), min);                                              \
+    }                                                                                  \
+    TEST(SeriesModule, series_modSignedMinByNegativeOneIsZero_##suffix) {              \
+        constexpr auto min = std::numeric_limits<cpptype>::min();                      \
+        SETUP_TWO_SERIES(suffix, static_cast<double>(min), 4, -1, 2)                   \
+        auto rh = f.get("series_mod")                                                  \
+                      .call(f.store, {wasmtime::Val(ha), wasmtime::Val(hb)})           \
+                      .unwrap()[0]                                                     \
+                      .i32();                                                          \
+        auto val = f.get("index")                                                      \
+                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
+                       .unwrap();                                                      \
+        EXPECT_EQ(val[0].get_val(), 0);                                                \
+    }
+
+TEST_SERIES_SIGNED_OVERFLOW(i32, int32_t, i32)
+TEST_SERIES_SIGNED_OVERFLOW(i64, int64_t, i64)
+
 #undef SETUP_TWO_SERIES
 #undef TEST_SERIES_OP
 #undef TEST_SERIES_OP_NULL
+#undef TEST_SERIES_ZERO_DIVISOR_TRAPS
+#undef TEST_SERIES_SIGNED_OVERFLOW
 #undef ALL_SERIES_OPS
 #undef ALL_SERIES_OPS_INT
 
 ////////////////////// Chunk 4: comparisons (series and scalar) ////////////////////////
 
-#define SETUP_CMP_SERIES(suffix, a0, b0)                                               \
-    Fixture f(build_compare_wat(#suffix));                                             \
-    auto ha_r = f.get("create_empty")                                                  \
-                    .call(f.store, {wasmtime::Val(int32_t{1})})                        \
-                    .unwrap();                                                         \
-    auto ha = ha_r[0].i32();                                                           \
-    (void) f.get("set_element")                                                        \
-        .call(                                                                         \
-            f.store,                                                                   \
-            {wasmtime::Val(ha), wasmtime::Val(int32_t{0}), make_wasm_val(#suffix, a0)} \
-        )                                                                              \
-        .unwrap();                                                                     \
-    auto hb_r = f.get("create_empty")                                                  \
-                    .call(f.store, {wasmtime::Val(int32_t{1})})                        \
-                    .unwrap();                                                         \
-    auto hb = hb_r[0].i32();                                                           \
-    (void) f.get("set_element")                                                        \
-        .call(                                                                         \
-            f.store,                                                                   \
-            {wasmtime::Val(hb), wasmtime::Val(int32_t{0}), make_wasm_val(#suffix, b0)} \
-        )                                                                              \
-        .unwrap();
+/// @brief checks that the handle holds a one-element boolean series equal to expected.
+void expect_boolean_result(Fixture &f, const int32_t handle, const int32_t expected) {
+    EXPECT_GT(handle, 0);
+    EXPECT_EQ(f.state->get(handle)->data_type(), x::telem::BOOLEAN_T);
+    auto val = f.get("index_u8")
+                   .call(f.store, {wasmtime::Val(handle), wasmtime::Val(int32_t{0})})
+                   .unwrap();
+    EXPECT_EQ(val[0].i32(), expected);
+}
 
-#define TEST_CMP(suffix, op_name, a, b, expected)                                      \
-    TEST(SeriesModule, op_name##_##suffix) {                                           \
-        SETUP_CMP_SERIES(suffix, a, b)                                                 \
-        auto result = f.get(#op_name)                                                  \
-                          .call(f.store, {wasmtime::Val(ha), wasmtime::Val(hb)})       \
-                          .unwrap();                                                   \
-        auto rh = result[0].i32();                                                     \
-        EXPECT_GT(rh, 0);                                                              \
-        EXPECT_EQ(f.state->get(rh)->data_type(), x::telem::BOOLEAN_T);                 \
-        auto val = f.get("index_u8")                                                   \
-                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
-                       .unwrap();                                                      \
-        EXPECT_EQ(val[0].i32(), expected);                                             \
-    }
+/// @brief compares two one-element series with the wasm op and checks the boolean
+/// result.
+void expect_compare(
+    const std::string &suffix,
+    const std::string &op,
+    const double a,
+    const double b,
+    const int32_t expected
+) {
+    Fixture f(build_compare_wat(suffix));
+    auto ha = f.get("create_empty").call(f.store, {wasmtime::Val(int32_t{1})}).unwrap();
+    (void) f.get("set_element")
+        .call(
+            f.store,
+            {wasmtime::Val(ha[0].i32()),
+             wasmtime::Val(int32_t{0}),
+             make_wasm_val(suffix, a)}
+        )
+        .unwrap();
+    auto hb = f.get("create_empty").call(f.store, {wasmtime::Val(int32_t{1})}).unwrap();
+    (void) f.get("set_element")
+        .call(
+            f.store,
+            {wasmtime::Val(hb[0].i32()),
+             wasmtime::Val(int32_t{0}),
+             make_wasm_val(suffix, b)}
+        )
+        .unwrap();
+    auto result = f.get(op)
+                      .call(
+                          f.store,
+                          {wasmtime::Val(ha[0].i32()), wasmtime::Val(hb[0].i32())}
+                      )
+                      .unwrap();
+    expect_boolean_result(f, result[0].i32(), expected);
+}
+
+/// @brief compares a one-element series with a scalar with the wasm op and checks the
+/// boolean result.
+void expect_scalar_compare(
+    const std::string &suffix,
+    const std::string &op,
+    const double a,
+    const double scalar,
+    const int32_t expected
+) {
+    Fixture f(build_compare_wat(suffix));
+    auto ha = f.get("create_empty").call(f.store, {wasmtime::Val(int32_t{1})}).unwrap();
+    (void) f.get("set_element")
+        .call(
+            f.store,
+            {wasmtime::Val(ha[0].i32()),
+             wasmtime::Val(int32_t{0}),
+             make_wasm_val(suffix, a)}
+        )
+        .unwrap();
+    auto result = f.get(op)
+                      .call(
+                          f.store,
+                          {wasmtime::Val(ha[0].i32()), make_wasm_val(suffix, scalar)}
+                      )
+                      .unwrap();
+    expect_boolean_result(f, result[0].i32(), expected);
+}
 
 #define TEST_CMP_NULL(suffix, op_name)                                                 \
     TEST(SeriesModule, op_name##NullHandle_##suffix) {                                 \
@@ -717,36 +889,6 @@ ALL_SERIES_OPS(f64, f64)
         EXPECT_EQ(result[0].i32(), 0);                                                 \
     }
 
-#define TEST_SCMP(suffix, op_name, a, scalar, expected)                                \
-    TEST(SeriesModule, op_name##_##suffix) {                                           \
-        Fixture f(build_compare_wat(#suffix));                                         \
-        auto ha_r = f.get("create_empty")                                              \
-                        .call(f.store, {wasmtime::Val(int32_t{1})})                    \
-                        .unwrap();                                                     \
-        auto ha = ha_r[0].i32();                                                       \
-        (void) f.get("set_element")                                                    \
-            .call(                                                                     \
-                f.store,                                                               \
-                {wasmtime::Val(ha),                                                    \
-                 wasmtime::Val(int32_t{0}),                                            \
-                 make_wasm_val(#suffix, a)}                                            \
-            )                                                                          \
-            .unwrap();                                                                 \
-        auto result = f.get(#op_name)                                                  \
-                          .call(                                                       \
-                              f.store,                                                 \
-                              {wasmtime::Val(ha), make_wasm_val(#suffix, scalar)}      \
-                          )                                                            \
-                          .unwrap();                                                   \
-        auto rh = result[0].i32();                                                     \
-        EXPECT_GT(rh, 0);                                                              \
-        EXPECT_EQ(f.state->get(rh)->data_type(), x::telem::BOOLEAN_T);                 \
-        auto val = f.get("index_u8")                                                   \
-                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
-                       .unwrap();                                                      \
-        EXPECT_EQ(val[0].i32(), expected);                                             \
-    }
-
 #define TEST_SCMP_NULL(suffix, op_name)                                                \
     TEST(SeriesModule, op_name##NullHandle_##suffix) {                                 \
         Fixture f(build_compare_wat(#suffix));                                         \
@@ -759,103 +901,24 @@ ALL_SERIES_OPS(f64, f64)
         EXPECT_EQ(result[0].i32(), 0);                                                 \
     }
 
-#define ALL_CMP_TESTS(suffix)                                                          \
-    TEST_CMP(suffix, compare_gt, 10, 5, 1)                                             \
-    TEST_CMP(suffix, compare_gt, 5, 10, 0)
-
-// Can't reuse TEST_CMP with same (op, suffix) since test names collide.
-// Use separate true/false macros:
-
-#undef ALL_CMP_TESTS
-
 #define TEST_CMP_TRUE(suffix, op_name, a, b)                                           \
     TEST(SeriesModule, op_name##True_##suffix) {                                       \
-        SETUP_CMP_SERIES(suffix, a, b)                                                 \
-        auto result = f.get(#op_name)                                                  \
-                          .call(f.store, {wasmtime::Val(ha), wasmtime::Val(hb)})       \
-                          .unwrap();                                                   \
-        auto rh = result[0].i32();                                                     \
-        EXPECT_GT(rh, 0);                                                              \
-        EXPECT_EQ(f.state->get(rh)->data_type(), x::telem::BOOLEAN_T);                 \
-        auto val = f.get("index_u8")                                                   \
-                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
-                       .unwrap();                                                      \
-        EXPECT_EQ(val[0].i32(), 1);                                                    \
+        expect_compare(#suffix, #op_name, a, b, 1);                                    \
     }
 
 #define TEST_CMP_FALSE(suffix, op_name, a, b)                                          \
     TEST(SeriesModule, op_name##False_##suffix) {                                      \
-        SETUP_CMP_SERIES(suffix, a, b)                                                 \
-        auto result = f.get(#op_name)                                                  \
-                          .call(f.store, {wasmtime::Val(ha), wasmtime::Val(hb)})       \
-                          .unwrap();                                                   \
-        auto rh = result[0].i32();                                                     \
-        EXPECT_GT(rh, 0);                                                              \
-        EXPECT_EQ(f.state->get(rh)->data_type(), x::telem::BOOLEAN_T);                 \
-        auto val = f.get("index_u8")                                                   \
-                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
-                       .unwrap();                                                      \
-        EXPECT_EQ(val[0].i32(), 0);                                                    \
+        expect_compare(#suffix, #op_name, a, b, 0);                                    \
     }
 
 #define TEST_SCMP_TRUE(suffix, op_name, a, scalar)                                     \
     TEST(SeriesModule, op_name##True_##suffix) {                                       \
-        Fixture f(build_compare_wat(#suffix));                                         \
-        auto ha_r = f.get("create_empty")                                              \
-                        .call(f.store, {wasmtime::Val(int32_t{1})})                    \
-                        .unwrap();                                                     \
-        auto ha = ha_r[0].i32();                                                       \
-        (void) f.get("set_element")                                                    \
-            .call(                                                                     \
-                f.store,                                                               \
-                {wasmtime::Val(ha),                                                    \
-                 wasmtime::Val(int32_t{0}),                                            \
-                 make_wasm_val(#suffix, a)}                                            \
-            )                                                                          \
-            .unwrap();                                                                 \
-        auto result = f.get(#op_name)                                                  \
-                          .call(                                                       \
-                              f.store,                                                 \
-                              {wasmtime::Val(ha), make_wasm_val(#suffix, scalar)}      \
-                          )                                                            \
-                          .unwrap();                                                   \
-        auto rh = result[0].i32();                                                     \
-        EXPECT_GT(rh, 0);                                                              \
-        EXPECT_EQ(f.state->get(rh)->data_type(), x::telem::BOOLEAN_T);                 \
-        auto val = f.get("index_u8")                                                   \
-                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
-                       .unwrap();                                                      \
-        EXPECT_EQ(val[0].i32(), 1);                                                    \
+        expect_scalar_compare(#suffix, #op_name, a, scalar, 1);                        \
     }
 
 #define TEST_SCMP_FALSE(suffix, op_name, a, scalar)                                    \
     TEST(SeriesModule, op_name##False_##suffix) {                                      \
-        Fixture f(build_compare_wat(#suffix));                                         \
-        auto ha_r = f.get("create_empty")                                              \
-                        .call(f.store, {wasmtime::Val(int32_t{1})})                    \
-                        .unwrap();                                                     \
-        auto ha = ha_r[0].i32();                                                       \
-        (void) f.get("set_element")                                                    \
-            .call(                                                                     \
-                f.store,                                                               \
-                {wasmtime::Val(ha),                                                    \
-                 wasmtime::Val(int32_t{0}),                                            \
-                 make_wasm_val(#suffix, a)}                                            \
-            )                                                                          \
-            .unwrap();                                                                 \
-        auto result = f.get(#op_name)                                                  \
-                          .call(                                                       \
-                              f.store,                                                 \
-                              {wasmtime::Val(ha), make_wasm_val(#suffix, scalar)}      \
-                          )                                                            \
-                          .unwrap();                                                   \
-        auto rh = result[0].i32();                                                     \
-        EXPECT_GT(rh, 0);                                                              \
-        EXPECT_EQ(f.state->get(rh)->data_type(), x::telem::BOOLEAN_T);                 \
-        auto val = f.get("index_u8")                                                   \
-                       .call(f.store, {wasmtime::Val(rh), wasmtime::Val(int32_t{0})})  \
-                       .unwrap();                                                      \
-        EXPECT_EQ(val[0].i32(), 0);                                                    \
+        expect_scalar_compare(#suffix, #op_name, a, scalar, 0);                        \
     }
 
 #define ALL_CMP_TESTS(suffix)                                                          \
@@ -907,7 +970,6 @@ ALL_CMP_TESTS(i64)
 ALL_CMP_TESTS(f32)
 ALL_CMP_TESTS(f64)
 
-#undef SETUP_CMP_SERIES
 #undef TEST_CMP_TRUE
 #undef TEST_CMP_FALSE
 #undef TEST_CMP_NULL

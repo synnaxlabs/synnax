@@ -7,8 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { EOF, type WebSocketClient } from "@synnaxlabs/freighter";
 import {
   type Aggregation,
+  DataType,
   type Series,
   TimeRange,
   TimeSpan,
@@ -16,7 +18,9 @@ import {
 } from "@synnaxlabs/x";
 import { describe, expect, test, vi } from "vitest";
 
+import { channel } from "@/channel";
 import { framer } from "@/framer";
+import { ValidationError } from "@/index";
 import {
   createTestClient,
   newIndexedPair,
@@ -124,6 +128,60 @@ describe("Iterator", () => {
 
     expect(await iter.next(framer.AUTO_SPAN)).toBe(false);
   });
+  test("should give the time of a channel that it reads", async () => {
+    const [index, data] = await newIndexedPair(client);
+    const start = TimeStamp.seconds(1);
+    await using writer = await client.openWriter({ start, channels: [index, data] });
+    await writer.write({
+      [index.key]: secondsLinspace(1, 3),
+      [data.key]: randomSeries(3, data.dataType),
+    });
+    await writer.commit();
+    await using iter = await client.openIterator(TimeRange.MAX, [data.key]);
+    expect(await iter.seekFirst()).toBe(true);
+    expect(await iter.next(framer.AUTO_SPAN)).toBe(true);
+    expect(Array.from(iter.value.time(data.key))).toEqual(
+      secondsLinspace(1, 3).map((s) => s.valueOf()),
+    );
+  });
+
+  describe("next after the Core closes the iterator with an error", () => {
+    const time = new channel.Channel({
+      key: 1,
+      name: "time",
+      dataType: DataType.TIMESTAMP,
+      isIndex: true,
+    });
+
+    test("should throw the error the Core closed the iterator with", async () => {
+      const state = { opened: false };
+      const stream = {
+        send: () => {
+          if (state.opened) throw new EOF();
+        },
+        closeSend: () => {},
+        received: () => false,
+        receive: async () => {
+          if (state.opened) throw new ValidationError("invalid read");
+          state.opened = true;
+          return {
+            variant: framer.IteratorResponseVariant.Ack,
+            ack: true,
+            command: framer.IteratorCommand.Open,
+          };
+        },
+      };
+      const transport = { withCodec: () => transport, stream: async () => stream };
+      const iter = await framer.Iterator._open(
+        TimeRange.MAX,
+        [time.key],
+        async () => [time.payload],
+        transport as unknown as WebSocketClient,
+      );
+      await expect(iter.next(framer.AUTO_SPAN)).rejects.toThrow(ValidationError);
+    });
+  });
+
   describe("stride", () => {
     test("should keep every second sample under a factor of 2", async () => {
       const channels = await newIndexedPair(client);

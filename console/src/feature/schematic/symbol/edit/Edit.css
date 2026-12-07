@@ -9,44 +9,229 @@
  * included in the file licenses/APL.txt.
  */
 
-/* Fixed dimensions matching the original symbol-create window (1200x800). The 2-class
- * selector overrides pluto's global modal min-width floor, which is wider than 1200px. */
-.lyra-modal.console-schematic__symbol-create-layout {
-    min-width: 0;
-    width: 1200px;
-    height: 800px;
+/* Each filter stays on the shape that sets it, so a group does not pass its filter to
+   the shapes inside it. */
+@property --console-schematic-selected-filter {
+    syntax: "*";
+    inherits: false;
 }
 
-.console-schematic__symbol-create-layout {
+@property --console-schematic-hover-filter {
+    syntax: "*";
+    inherits: false;
+}
+
+@property --console-schematic-own-filter {
+    syntax: "*";
+    inherits: false;
+}
+
+/* A list holds the focus for its items, so the selected item carries the ring. With no
+   selected item, the list carries it. */
+.console-schematic__list:focus-visible {
+    outline: none;
+
+    &:not(:has([role="option"][aria-selected="true"])) {
+        outline: 1px solid var(--pluto-primary-z);
+        outline-offset: -1px;
+    }
+
+    & [role="option"][aria-selected="true"]::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border: 1px solid var(--pluto-primary-z);
+        border-radius: inherit;
+        pointer-events: none;
+    }
+}
+
+/* The editor fills most of the window, so the drawing and both panels have room. */
+.console-symbol-editor {
+    --console-symbol-editor-bar: 8rem;
+    --pluto-dialog-min-width: 0;
+
     overflow: hidden;
+    width: min(236rem, calc(100vw - 8rem));
+    height: min(152rem, calc(100vh - 8rem));
 
-    .console-schematic__sidebar {
-        box-shadow: var(--pluto-shadow-overlay);
-        min-width: 300px;
-        max-width: 300px;
-        overflow-y: scroll;
+    /* The title bar takes the height of the bars under it. */
+    .console-symbol-editor__header {
+        min-height: var(--console-symbol-editor-bar);
+        padding-block: 0;
     }
 
-    .console-schematic__name {
-        padding: 2rem 2rem 0;
+    .console-symbol-editor__body {
+        min-height: 0;
+        border-top: var(--pluto-border);
     }
 
-    .console-schematic__states,
-    .console-schematic__properties {
-        padding: 0 2rem;
+    .console-symbol-editor__footer {
+        padding-top: var(--pluto-modal-inset);
     }
 
-    .lyra-modal__body {
-        padding: 2rem;
+    .console-symbol-editor__layers {
+        flex: none;
+        width: 46rem;
+        min-height: 0;
+        background: var(--pluto-gray-l1);
+        border-right: var(--pluto-border);
+    }
+
+    /* The tabs share their edges with the group headings under them, and split the
+       width of the panel, as the tabs of the color picker do. */
+    .console-symbol-editor__tabs {
+        --pluto-tabs-tab-width: 50%;
+
+        flex: none;
+        min-height: var(--console-symbol-editor-bar);
+        align-items: center;
+        padding: 0 1rem;
+        border-bottom: var(--pluto-border);
+    }
+
+    /* The panel is l1, so a group heading rests on l3, two steps up, as it rests on l2
+       on an l0 page. */
+    .console-symbol-editor__group {
+        --pluto-bg: var(--pluto-gray-l3);
+    }
+
+    .console-symbol-editor__lists {
+        flex: 1 1 0;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 1rem 1rem 3rem;
+        gap: 2.5rem;
+    }
+
+    /* The tree is as tall as its items until the panel is full, then it scrolls, so the
+       handles sit under it. */
+    .console-schematic-part-list,
+    .console-schematic-part-list__tree {
+        flex: 0 1 auto;
+        min-height: 0;
+    }
+
+    .console-schematic-part-list__tree {
+        height: auto;
+    }
+
+    .console-symbol-editor__canvas {
+        position: relative;
+        min-width: 0;
+        background: var(--pluto-gray-l0);
+    }
+
+    .console-symbol-editor__strip {
+        flex: none;
+        min-height: var(--console-symbol-editor-bar);
+        padding: 1rem 2rem;
+        border-bottom: var(--pluto-border);
+        background: var(--pluto-gray-l1);
+        overflow-x: auto;
+    }
+
+    .console-symbol-editor__states {
+        flex: none;
+    }
+
+    .console-schematic-preview-theme-container {
+        position: relative;
+        width: 100%;
+        height: 100%;
         overflow: hidden;
-        max-height: 100%;
-        max-width: 100%;
+        display: flex;
 
-        & > div {
-            height: 100%;
-            max-width: 100%;
-            overflow: hidden;
+        &.console--hidden {
+            display: none;
         }
+    }
+
+    /* The canvas and the empty editor draw one dot grid, which follows the view. */
+    .console-schematic-preview-theme-container,
+    .console-file-drop.console--enabled {
+        background-color: var(--pluto-gray-l0);
+        background-image: radial-gradient(
+            circle,
+            var(--pluto-gray-l5) 1px,
+            transparent 1px
+        );
+        background-size: var(--console-grid-size) var(--console-grid-size);
+        background-position: var(--console-grid-x) var(--console-grid-y);
+    }
+
+    .console-symbol-editor__hit-boxes {
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        pointer-events: none;
+    }
+
+    /* A box zooms with the drawing, so it scales back to its size on screen. */
+    .console-symbol-editor__hit-box {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: var(--console-symbol-editor-hit-size);
+        height: var(--console-symbol-editor-hit-size);
+        border: 2px solid transparent;
+        border-radius: var(--pluto-border-radius-tiny);
+        pointer-events: auto;
+        transform: translate(
+                var(--console-symbol-editor-hit-x),
+                var(--console-symbol-editor-hit-y)
+            )
+            translate(-50%, -50%) scale(calc(1 / var(--console-symbol-editor-zoom)));
+
+        &:hover,
+        &.console--focused {
+            border-color: var(--pluto-primary-z);
+        }
+    }
+
+    /* The label of the shape under the pointer follows the pointer, as a tooltip. */
+    .console-symbol-editor__shape-label {
+        position: absolute;
+        top: 0;
+        left: 0;
+        z-index: 10;
+        width: max-content;
+        max-width: 70rem;
+        padding: 1rem 1.5rem;
+        pointer-events: none;
+        background: var(--pluto-gray-l2);
+        border: var(--pluto-border);
+        border-color: var(--pluto-gray-l6);
+        border-radius: var(--pluto-border-radius-small);
+        box-shadow: var(--pluto-shadow-overlay);
+        transform: translate(
+            var(--console-symbol-editor-label-x),
+            var(--console-symbol-editor-label-y)
+        );
+
+        &.console--hidden {
+            display: none;
+        }
+    }
+
+    .console-symbol-editor__controls {
+        position: absolute;
+        top: 2rem;
+        right: 2rem;
+        z-index: 20;
+    }
+
+    .console-symbol-editor__zoom {
+        min-width: 6rem;
+        text-align: right;
+    }
+
+    .console-schematic-preview-svg-wrapper {
+        transform-origin: center;
+    }
+
+    .console-schematic-preview-svg-wrapper-inner {
+        position: relative;
     }
 
     .console-file-drop {
@@ -54,20 +239,21 @@
         max-height: 100%;
         overflow: hidden;
         position: relative;
-        transition:
-            border-color 0.2s ease-in,
-            background-color 0.2s ease-in;
+    }
 
-        &.console--dragging-over {
-            background-color: var(--pluto-gray-l4);
+    .console-file-drop__card {
+        width: min(72rem, 100% - 8rem);
+        padding: 8rem 6rem;
+        text-align: center;
+        border: 1px dashed var(--pluto-gray-l6);
+        border-radius: var(--pluto-border-radius-medium);
+        background: var(--pluto-gray-l1);
+        transition: var(--pluto-btn-transition);
+
+        .console-file-drop.console--dragging-over & {
+            border-style: solid;
             border-color: var(--pluto-primary-z);
-            border-width: 1px;
-        }
-
-        &.console--enabled:hover {
-            background-color: var(--pluto-gray-l4);
-            border-color: var(--pluto-gray-l7);
-            cursor: pointer;
+            background: var(--pluto-primary-z-15);
         }
     }
 
@@ -89,8 +275,63 @@
         transition: all 0.2s ease;
     }
 
-    .console-schematic__svg-region--hover {
-        cursor: pointer;
+    /* A shape at rest draws the filter of the drawing. */
+    :where(.console-schematic__svg-region--hoverable) {
+        filter: var(--console-schematic-own-filter, none);
+    }
+
+    /* This rule owns the filter on hover and selection, so the filter of the drawing,
+       the hover, and the selected mark all show. */
+    :is(
+        .console-schematic__svg-region--hoverable:hover,
+        .console-schematic__svg-region--hovered,
+        .console-schematic__svg-region--selected
+    ) {
+        filter: var(--console-schematic-own-filter, brightness(1))
+            var(--console-schematic-selected-filter, brightness(1))
+            var(--console-schematic-hover-filter, brightness(1));
+    }
+
+    .console-schematic__svg-region--hoverable:hover {
+        --console-schematic-hover-filter: brightness(1.3);
+    }
+
+    :is(line, polyline).console-schematic__svg-region--hoverable:hover {
+        --console-schematic-hover-filter: drop-shadow(0 0 3px var(--pluto-primary-z));
+    }
+
+    /* A shape with no fill of its own takes a tint on hover. */
+    .console-schematic__svg-region--hoverable:hover:not(line, polyline):is(
+            :not([fill]),
+            [fill="none"],
+            [fill="transparent"]
+        ) {
+        --console-schematic-hover-filter: brightness(1);
+
+        fill: var(--pluto-primary-z-20);
+        fill-opacity: 1;
+    }
+
+    .console-schematic__svg-region--hovered {
+        --console-schematic-hover-filter: drop-shadow(
+            0 0 3px var(--pluto-primary-z-60)
+        );
+    }
+
+    .console-schematic__svg-region--selected {
+        --console-schematic-selected-filter: drop-shadow(
+            0 0 2px var(--pluto-primary-z)
+        );
+    }
+
+    /* A part in focus dims the shapes outside it. Groups keep their opacity, since it
+       would dim the shapes of the part inside them. */
+    .console-schematic__drawing--focused
+        :not(g).console-schematic__svg-region--hoverable:not(
+            .console-schematic__svg-region--focus,
+            .console-schematic__svg-region--focus *
+        ) {
+        opacity: 0.25;
     }
 
     .console-schematic__handle-preview {
@@ -162,66 +403,116 @@
         }
     }
 
+    /* The panels around the canvas draw its edges. */
     .console-schematic-file-drop {
-        box-shadow: var(--pluto-shadow-overlay);
+        border: none;
+        border-radius: 0;
+
+        &.console--dragging-over:not(.console--enabled) {
+            box-shadow: inset 0 0 0 1px var(--pluto-primary-z);
+        }
     }
 
     .console-schematic-file-drop-overlay {
         position: absolute;
     }
 
-    .console-schematic-handle-list-item {
-        padding-right: 0.5rem;
-    }
-
-    .console-schematic-handle-list {
-        max-height: 200px;
-    }
-
     .console-schematic-handle {
         position: absolute;
     }
 
-    .console-schematic-preview-theme-container {
-        position: relative;
+    .console-symbol-editor__inspector {
+        flex: none;
+        width: 58rem;
+        min-height: 0;
+        overflow-y: auto;
+        background: var(--pluto-gray-l1);
+        border-left: var(--pluto-border);
+    }
+
+    .console-symbol-inspector__header {
+        flex: none;
+        height: var(--console-symbol-editor-bar);
+        gap: 1rem;
+        padding: 0 2rem 0 3rem;
+        border-bottom: var(--pluto-border);
+    }
+
+    .console-symbol-inspector__body {
+        --pluto-form-label-column: 12rem;
+
+        padding: 3rem 3rem 6rem;
+    }
+
+    /* The icons of the actions line up with the name over them. */
+    .console-symbol-inspector__actions {
+        padding: 2rem 1rem 0;
+    }
+
+    .console-symbol-inspector__detail {
+        flex: none;
+        padding: 2rem 3rem 0;
+    }
+
+    .console-symbol-inspector__name input {
+        padding-left: 0;
+    }
+
+    .console-symbol-editor__paint-frame {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+
+    .console-symbol-editor__paint {
         width: 100%;
-        height: 100%;
-        overflow: hidden;
-        display: flex;
-
-        &.console--hidden {
-            display: none;
-        }
     }
 
-    .console-schematic-preview-controls {
-        position: absolute;
-        top: 16px;
-        right: 16px;
-        z-index: 1000;
-    }
+    .console-symbol-editor__swatch {
+        flex: none;
+        width: 2rem;
+        height: 2rem;
+        border-radius: var(--pluto-border-radius-tiny);
+        border: var(--pluto-border-width) solid var(--pluto-gray-l6);
 
-    .console-schematic-preview-svg-wrapper {
-        transform-origin: center;
+        /* A swatch with no color shows a checkerboard. */
+        background: var(
+            --console-symbol-editor-swatch,
+            repeating-conic-gradient(
+                    var(--pluto-gray-l3) 0 25%,
+                    var(--pluto-gray-l6) 0 50%
+                )
+                50% / 1rem 1rem
+        );
     }
+}
 
-    .console-schematic-preview-svg-wrapper-inner {
-        position: relative;
-    }
+/* The dialog takes the height the window leaves, so only the color library scrolls. A
+   window too short for the custom color picker scrolls the dialog, not cuts it. It
+   keeps the width of a color picker for every kind, so it holds still as the kind
+   changes. */
+.console-symbol-editor__paint-dialog {
+    --pluto-dialog-max-height: 100vh;
 
-    .console-schematic-region-list-item {
-        padding-right: 0.5rem;
-    }
+    display: flex;
+    flex-direction: column;
+    width: 44rem;
+    overflow-y: auto;
+}
 
-    .console-schematic-region-name {
-        min-width: 80px;
-    }
+/* The kinds share the inset of the color picker, and the note lines up with their
+   icons. */
+.console-symbol-editor__paint-kinds {
+    flex: none;
+    padding: 1rem 1.5rem;
+}
 
-    .console-schematic-region-list {
-        max-height: 200px;
-    }
+.console-symbol-editor__paint-picker {
+    width: auto;
+    min-height: 0;
+    border-top: var(--pluto-border);
+}
 
-    .console-schematic-state-list-item {
-        min-width: 80px;
-    }
+.console-symbol-editor__paint-note {
+    padding: 1.5rem 3.5rem 2rem;
+    border-top: var(--pluto-border);
 }

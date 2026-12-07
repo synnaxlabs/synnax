@@ -19,11 +19,20 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Tabs } from "@synnaxlabs/lyra/tabs";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Errors, type Flux, Mosaic, Panel, Synnax } from "@synnaxlabs/pluto";
+import {
+  Access,
+  Color,
+  Errors,
+  type Flux,
+  Mosaic,
+  Panel,
+  Synnax,
+} from "@synnaxlabs/pluto";
 import { array } from "@synnaxlabs/x";
 import { type DragEvent, type ReactElement, useState } from "react";
 import { useDispatch } from "react-redux";
 
+import { OPEN_WINDOW_COMMAND } from "@/feature/panel/commands";
 import {
   createPillHaulItem,
   isPillHaulItem,
@@ -37,7 +46,7 @@ import {
   useMoveTab,
   useMoveTabToNewPanel,
 } from "@/feature/panel/useMoveTab";
-import { OPEN_WINDOW_TRIGGER, useOpenWindow } from "@/feature/panel/useOpenWindow";
+import { useOpenWindow } from "@/feature/panel/useOpenWindow";
 import { Appearance } from "@/platform/appearance";
 import { ContextMenu as CMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
@@ -88,7 +97,7 @@ const ContextMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement | null =
         <Menu.Item
           itemKey="open-in-new-window"
           onClick={() => openWindow(key)}
-          triggerIndicator={key === selected ? OPEN_WINDOW_TRIGGER : undefined}
+          shortcut={key === selected ? OPEN_WINDOW_COMMAND : undefined}
         >
           <Icon.OpenInNewWindow />
           Open in new window
@@ -171,7 +180,9 @@ const TabContent = ({ tabKey, dwell, onAnchorChange }: TabProps): ReactElement =
   Panel.useEnsure({ key: tabKey });
   const name = Panel.useName({ key: tabKey });
   const icon = Panel.useIcon({ key: tabKey });
-  const color = Panel.useColor({ key: tabKey });
+  const resolve = Color.useResolve();
+  const ref = Panel.useColor({ key: tabKey });
+  const color = resolve(ref);
   const draft = Panel.useDraft({ key: tabKey });
   const canEdit = Panel.useCanEdit({ key: tabKey });
   const { update: rename } = Panel.useRename();

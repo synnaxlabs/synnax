@@ -91,9 +91,28 @@ abort stage, right after one of those steps.
 
 ### When a sequence stops
 
-A sequence stops when its last step finishes, if that step is a write, a wait, or a
-gate. Then the next new true value of its start condition starts it again, at the first
-step. A sequence that ends with a stage never stops by itself.
+A sequence stops when its last step finishes: a write, a wait, a gate, or a stage that
+leaves through `=> next`. Then the next new true value of its start condition starts it
+again, at the first step. The automation keeps running and keeps its control authority.
+When a sequence that is a step of a parent sequence stops, that step finishes. A
+sequence declared inside a stage does not move the stage.
+
+```arc channels="press_vlv_cmd, tank_pt, start_cmd" bodies="fill, pressurize, hold"
+import time
+
+sequence fill {
+    stage pressurize {
+        1 -> press_vlv_cmd
+        tank_pt > 300 => next
+    }
+    stage hold {
+        0 -> press_vlv_cmd
+        time.wait(duration=10s) => next
+    }
+}
+
+start_cmd == 1 => fill
+```
 
 Starting a sequence that runs has no effect, except when a transition inside that
 sequence targets the sequence itself. That transition leaves and restarts the sequence.
@@ -106,8 +125,8 @@ Several top-level sequences and flows can run at the same time.
 When a stage starts:
 
 - **Writes** -> a flow with no upstream trigger, such as `1 -> press_vlv_cmd`, runs once
-  each time the stage starts. A function call with no trigger that reads a channel in
-  its body is different: it runs in every cycle while the stage is active.
+  each time the stage starts. A function call with no trigger that reads a channel is
+  different: it runs each time that channel has a new value.
 - **Earlier values** -> the stage reacts only to samples taken after it starts. A
   condition such as `tank_pt > 300` waits for the next `tank_pt` value, even when the
   last value was 400. The stage drops samples stamped before it started, so the clocks

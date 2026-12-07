@@ -9,7 +9,7 @@
 
 import { scheduler } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement, ReactNode } from "react";
-import { afterEach } from "vitest";
+import { afterEach, beforeEach } from "vitest";
 import { userEvent } from "vitest/browser";
 import { render, type RenderResult } from "vitest-browser-react";
 
@@ -36,17 +36,37 @@ export const setupBrowser = (): void => {
   motion.textContent = MOTION_RULES;
   document.head.append(host, motion);
   // The pointer stays where a spec left it, so the next spec's element would render
-  // hovered.
+  // hovered. WebKit answers a hover only after its next frame and can draw none for
+  // seconds, so the pointer moves only when a spec moved it.
+  let pointerMoved = true;
+  const onPointer = (e: Event): void => {
+    if (e.isTrusted) pointerMoved = true;
+  };
+  for (const type of ["pointermove", "pointerdown", "pointerout"])
+    window.addEventListener(type, onPointer, { capture: true });
+  let spec = 0;
+  beforeEach(() => {
+    spec++;
+  });
   afterEach(async () => {
+    if (!pointerMoved) return;
+    const parked = spec;
     const corner = document.createElement("div");
+    // The id keeps the selector of the hover unique while a late render adds elements.
+    corner.id = "styletest-corner";
     corner.style.cssText =
       "position: fixed; right: 0; bottom: 0; width: 1px; height: 1px";
     document.body.appendChild(corner);
-    await userEvent.hover(corner, { force: true });
-    corner.remove();
+    try {
+      await userEvent.hover(corner, { force: true });
+    } finally {
+      corner.remove();
+    }
     // WebKit can draw no frames for seconds after the first pointer move, and a forced
     // hover does not wait for them. The next spec then waits on a frame that is late.
     await scheduler.nextFrame();
+    // A park that outlives its hook timeout ends during a later spec.
+    if (spec === parked) pointerMoved = false;
   });
 };
 
@@ -79,8 +99,34 @@ export const resolve = (value: string, property: string = "color"): string => {
 export const computed = (el: Element, property: string): string =>
   getComputedStyle(el).getPropertyValue(property);
 
+/** A text treatment: Inter, Inter with tabular digits, or monospace. */
+export type Treatment = "prose" | "numeric" | "code";
+
+/**
+ * @returns the text treatment the element renders with.
+ * @throws {Error} if the theme sets one font for prose and code, or if the element
+ * uses neither.
+ */
+export const treatment = (el: Element): Treatment => {
+  const prose = resolve("var(--pluto-font-family)", "font-family");
+  const code = resolve("var(--pluto-code-font-family)", "font-family");
+  if (prose === code) throw new Error("The theme sets one font for prose and code");
+  const family = computed(el, "font-family");
+  if (family === code) return "code";
+  if (family !== prose) throw new Error(`Unknown font family ${family}`);
+  return computed(el, "font-variant-numeric") === "tabular-nums" ? "numeric" : "prose";
+};
+
 /** @returns the rendered height of the element in pixels. */
 export const height = (el: Element): number => el.getBoundingClientRect().height;
+
+const motionSheet = (): CSSStyleSheet => {
+  const sheet = document.head.querySelector<HTMLStyleElement>(
+    `style[${MOTION_ATTRIBUTE}]`,
+  )?.sheet;
+  if (sheet == null) throw new Error("setupBrowser has not run");
+  return sheet;
+};
 
 /**
  * Runs fn with transitions and animations on, so that it can read the motion an element
@@ -88,13 +134,25 @@ export const height = (el: Element): number => el.getBoundingClientRect().height
  * @throws {Error} if {@link setupBrowser} has not run.
  */
 export const withMotion = <T,>(fn: () => T): T => {
-  const sheet = document.head.querySelector<HTMLStyleElement>(
-    `style[${MOTION_ATTRIBUTE}]`,
-  )?.sheet;
-  if (sheet == null) throw new Error("setupBrowser has not run");
+  const sheet = motionSheet();
   sheet.disabled = true;
   try {
     return fn();
+  } finally {
+    sheet.disabled = false;
+  }
+};
+
+/**
+ * Runs fn with transitions and animations on until the promise it returns settles, so
+ * that it can read motion across frames.
+ * @throws {Error} if {@link setupBrowser} has not run.
+ */
+export const withMotionAsync = async <T,>(fn: () => Promise<T>): Promise<T> => {
+  const sheet = motionSheet();
+  sheet.disabled = true;
+  try {
+    return await fn();
   } finally {
     sheet.disabled = false;
   }

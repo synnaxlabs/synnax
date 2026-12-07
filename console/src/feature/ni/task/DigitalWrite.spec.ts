@@ -23,10 +23,13 @@ import {
   createWithHook,
   deployAndAwaitTask,
   findChannelListItem,
+  preloadForms,
 } from "@/platform/task/testutil";
 import { awaitTextEditing, commitTextEdit } from "@/testutil";
 
 const client = createTestClient();
+
+preloadForms(NI.Task.FORMS);
 
 interface CreateChannelOverrides extends Partial<NI.Task.DOChannel> {}
 
@@ -65,10 +68,10 @@ const renderDigitalWrite = async (
   return { ...rendered, draft };
 };
 
-const createConfig = (channels: NI.Task.DOChannel[], device = "") => ({
+// Channels without a device of their own take the given one.
+const createConfig = (channels: NI.Task.DOChannel[], device?: string) => ({
   ...NI.Task.DIGITAL_WRITE_SCHEMAS.config.parse({}),
-  device,
-  channels,
+  channels: channels.map((c) => ({ ...c, device: c.device ?? device })),
 });
 
 describe("DigitalWrite", () => {
@@ -107,23 +110,50 @@ describe("DigitalWrite", () => {
     const state = await client.channels.retrieve(c1.stateChannel);
     expect(state.name).toBe(`${identifier}_do_0_1_state`);
 
-    const updated = await client.devices.retrieve({
-      key: dev.key,
-      schemas: NI.Device.SCHEMAS,
-    });
-    expect(updated.properties.digitalOutput.channels["0l0"]).toEqual({
+    const [updated] = await NI.Device.retrieveTargets(
+      client,
+      [dev.key],
+      "digitalOutput",
+    );
+    expect(updated.channels.channels["0l0"]).toEqual({
       command: c0.cmdChannel,
       state: c0.stateChannel,
     });
-    expect(updated.properties.digitalOutput.channels["0l1"]).toEqual({
+    expect(updated.channels.channels["0l1"]).toEqual({
       command: c1.cmdChannel,
       state: c1.stateChannel,
     });
-    const stateIndex = await client.channels.retrieve(
-      updated.properties.digitalOutput.stateIndex,
-    );
+    const stateIndex = await client.channels.retrieve(updated.channels.stateIndex);
     expect(stateIndex.name).toBe(`${identifier}_do_state_time`);
     expect(stateIndex.isIndex).toBe(true);
+  });
+
+  it("should create the command and state channels of each device on deploy", async () => {
+    const a = await createNIDevice(client);
+    const b = await createNIDevice(client, { rack: a.rack });
+    const rendered = await renderDigitalWrite(
+      createConfig([
+        createChannel(0, 0, { device: a.key }),
+        createChannel(0, 0, { device: b.key }),
+      ]),
+    );
+    const { config } = await deployAndAwaitTask(
+      client,
+      rendered.container,
+      rendered.draft.key,
+      NI.Task.DIGITAL_WRITE_SCHEMAS,
+    );
+    const [onA, onB] = config.channels;
+    expect(onA.cmdChannel).not.toBe(onB.cmdChannel);
+    const targets = await NI.Device.retrieveTargets(
+      client,
+      [a.key, b.key],
+      "digitalOutput",
+    );
+    const mapped = (key: string) =>
+      targets.find((t) => t.key === key)?.channels.channels["0l0"];
+    expect(mapped(a.key)).toEqual({ command: onA.cmdChannel, state: onA.stateChannel });
+    expect(mapped(b.key)).toEqual({ command: onB.cmdChannel, state: onB.stateChannel });
   });
 
   // A row still showing the channel its old line mapped would rename that channel

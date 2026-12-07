@@ -13,13 +13,13 @@ import (
 	"context"
 	"io"
 	"math"
-	"slices"
 	"testing"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/x/errors"
@@ -59,15 +59,14 @@ func importFile(
 	return res.Messages, err
 }
 
-// checkImport fails t unless err is a validation error at the data path, or the
-// messages have unique keys, references that resolve, and finite numbers.
+// checkImport fails t unless err is a validation error with no path, or the messages
+// have unique keys, references that resolve, and finite numbers.
 func checkImport(t *testing.T, messages []icd.Message, err error) {
 	t.Helper()
 	if err != nil {
-		pathErr, ok := errors.AsType[validate.PathError](err)
-		if !ok || !slices.Equal(pathErr.Path, []string{"data"}) ||
-			!errors.Is(pathErr.Err, validate.ErrValidation) {
-			t.Fatalf("not a validation error at the data path: %v", err)
+		_, pathed := errors.AsType[validate.PathError](err)
+		if pathed || !errors.Is(err, validate.ErrValidation) {
+			t.Fatalf("not a validation error with no path: %v", err)
 		}
 		return
 	}
@@ -82,13 +81,15 @@ func checkImport(t *testing.T, messages []icd.Message, err error) {
 			t.Fatalf("message %s has payload %T", m.Name, m.Payload.Variant)
 		}
 		fields := make(set.Set[icd.FieldKey], len(p.Fields))
-		for _, f := range p.Fields {
+		for _, field := range p.Fields {
+			f := field.Base()
 			if fields.Contains(f.Key) {
 				t.Fatalf("message %s has duplicate field key %s", m.Name, f.Key)
 			}
 			fields.Add(f.Key)
 		}
-		for _, f := range p.Fields {
+		for _, field := range p.Fields {
+			f := field.Base()
 			for _, v := range []*float64{&f.Scale, &f.Offset, f.Min, f.Max} {
 				if v != nil && (math.IsNaN(*v) || math.IsInf(*v, 0)) {
 					t.Fatalf(
@@ -125,9 +126,18 @@ func fuzzImport(f *testing.F, format icd.ImportFormat) func(*testing.T, []byte) 
 			f.Error(err)
 		}
 	})
+	enums, err := enumeration.OpenService(
+		f.Context(),
+		enumeration.ServiceConfig{DB: db},
+	)
+	if err != nil {
+		f.Fatal(err)
+	}
+	closeOnCleanup(enums)
 	s, err := icd.OpenService(f.Context(), icd.ServiceConfig{
-		DB:   db,
-		ImEx: imex.NewService(),
+		DB:          db,
+		ImEx:        imex.NewService(),
+		Enumeration: enums,
 	})
 	if err != nil {
 		f.Fatal(err)
@@ -183,24 +193,6 @@ var _ = Describe("Import", func() {
 		return svc.NewWriter(tx).Import(ctx, key, format, []byte(data))
 	}
 
-	DescribeTable(
-		"Should import each format",
-		func(ctx SpecContext, format icd.ImportFormat, data func() []byte, count int) {
-			Expect(MustSucceed(importFile(ctx, format, data()))).To(HaveLen(count))
-		},
-		Entry("DBC", icd.ImportFormatDBC, func() []byte {
-			data, _ := readFixture("basic")
-			return data
-		}, 5),
-		Entry("CSV", icd.ImportFormatCSV, func() []byte { return toCSV(tableRows) }, 3),
-		Entry(
-			"XLSX",
-			icd.ImportFormatXLSX,
-			func() []byte { return toXLSX(tableRows) },
-			3,
-		),
-	)
-
 	It("Should reject an unknown format", func(ctx SpecContext) {
 		Expect(importICD(ctx, ic.Key, "arxml", "")).Error().To(MatchError(
 			`format: unsupported format "arxml": validation error`,
@@ -214,8 +206,8 @@ var _ = Describe("Import", func() {
 		Expect(res.Messages).To(HaveLen(1))
 		m := res.Messages[0]
 		Expect(m.Name).To(Equal("Engine"))
-		Expect(binaryFieldOf(m, 1).Name).To(Equal("Gear"))
-		Expect(retrieveICD(ctx, ic.Key)).To(Equal(res))
+		Expect(binaryFieldOf(m, 1).Base().Name).To(Equal("Gear"))
+		Expect(retrieveICD(ctx, svc, tx, ic.Key)).To(Equal(res))
 	})
 
 	DescribeTable("Should keep every key when a file is imported again",
@@ -286,15 +278,15 @@ var _ = Describe("Import", func() {
 
 	It("Should reject data that does not parse", func(ctx SpecContext) {
 		Expect(importICD(ctx, ic.Key, icd.ImportFormatCSV, "color\n")).Error().To(
-			MatchError(`data: row 1: unknown column "color": validation error`),
+			MatchError(HavePrefix(`row 1: unknown column "color": expected `)),
 		)
 	})
 
 	It("Should store an import that Check finds problems in", func(ctx SpecContext) {
 		csv := "message,field,start_bit,bit_length\nm,a,0,8\nm,a,8,8\n"
 		res := MustSucceed(importICD(ctx, ic.Key, icd.ImportFormatCSV, csv))
-		Expect(retrieveICD(ctx, ic.Key)).To(Equal(res))
-		Expect(icd.Check(res)).To(ConsistOf(validate.Problem{
+		Expect(retrieveICD(ctx, svc, tx, ic.Key)).To(Equal(res))
+		Expect(problemsOf(res)).To(ConsistOf(problem{
 			Path:    "messages.0.payload.fields.1.name",
 			Message: `duplicate field name "a"`,
 		}))
@@ -303,5 +295,42 @@ var _ = Describe("Import", func() {
 	It("Should return not found for a missing ICD", func(ctx SpecContext) {
 		Expect(importICD(ctx, uuid.New(), icd.ImportFormatDBC, importDBC)).Error().
 			To(MatchError(query.ErrNotFound))
+	})
+})
+
+var _ = Describe("ImportNew", func() {
+	It("Should create an ICD with the key and the name that holds the messages", func(
+		ctx SpecContext,
+	) {
+		key := uuid.New()
+		res := MustSucceed(svc.NewWriter(tx).
+			ImportNew(ctx, key, "Bus", icd.ImportFormatDBC, []byte(importDBC)))
+		Expect(res.Key).To(Equal(key))
+		Expect(res.Name).To(Equal("Bus"))
+		Expect(res.Messages).ToNot(BeEmpty())
+		Expect(retrieveICD(ctx, svc, tx, key)).To(Equal(res))
+	})
+
+	It("Should refuse a key that exists and keep its ICD", func(ctx SpecContext) {
+		ic := icd.ICD{Name: "Stored"}
+		w := svc.NewWriter(tx)
+		Expect(w.Create(ctx, &ic)).To(Succeed())
+		data := []byte(importDBC)
+		Expect(w.ImportNew(ctx, ic.Key, "Replaced", icd.ImportFormatDBC, data)).
+			Error().To(MatchError(ContainSubstring("icd %s already exists", ic.Key)))
+		Expect(retrieveICD(ctx, svc, tx, ic.Key)).To(Equal(ic))
+	})
+
+	It("Should create nothing when the data does not parse", func(ctx SpecContext) {
+		key := uuid.New()
+		Expect(svc.NewWriter(tx).
+			ImportNew(ctx, key, "Bus", icd.ImportFormatCSV, []byte("color\n"))).
+			Error().
+			To(MatchError(HavePrefix(`row 1: unknown column "color": expected `)))
+		var res icd.ICD
+		Expect(svc.NewRetrieve().
+			Where(icd.MatchKeys(key)).
+			Entry(&res).
+			Exec(ctx, tx)).To(MatchError(query.ErrNotFound))
 	})
 })

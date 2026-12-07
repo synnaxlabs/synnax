@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package device serves the device API routes over gRPC. It translates requests and
+// responses between protobuf and API types.
 package device
 
 import (
@@ -48,7 +50,7 @@ type (
 	dispatchServer = grpc.UnaryServer[
 		device.DispatchRequest,
 		*DispatchRequest,
-		struct{},
+		device.DispatchResponse,
 		*emptypb.Empty,
 	]
 )
@@ -190,7 +192,7 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	t.DeviceDelete = del
 	dispatch := &dispatchServer{
 		RequestTranslator:  dispatchRequestTranslator{},
-		ResponseTranslator: grpc.EmptyTranslator{},
+		ResponseTranslator: grpc.DropTranslator[device.DispatchResponse]{},
 		ServiceDesc:        &DeviceDispatchService_ServiceDesc,
 		Errors:             errs,
 	}

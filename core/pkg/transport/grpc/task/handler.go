@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package task serves the task API routes over gRPC. It translates requests and
+// responses between protobuf and API types.
 package task
 
 import (
@@ -47,12 +49,6 @@ type (
 		struct{},
 		*emptypb.Empty,
 	]
-	copyServer = grpc.UnaryServer[
-		task.CopyRequest,
-		*CopyRequest,
-		task.CopyResponse,
-		*CopyResponse,
-	]
 	dispatchServer = grpc.UnaryServer[
 		task.DispatchRequest,
 		*DispatchRequest,
@@ -67,8 +63,6 @@ type (
 	retrieveRequestTranslator  struct{}
 	retrieveResponseTranslator struct{}
 	deleteRequestTranslator    struct{}
-	copyRequestTranslator      struct{}
-	copyResponseTranslator     struct{}
 	dispatchRequestTranslator  struct{}
 	dispatchResponseTranslator struct{}
 )
@@ -79,8 +73,6 @@ var (
 	_ grpc.Translator[task.RetrieveRequest, *RetrieveRequest]      = retrieveRequestTranslator{}
 	_ grpc.Translator[task.RetrieveResponse, *pb.RetrieveResponse] = retrieveResponseTranslator{}
 	_ grpc.Translator[task.DeleteRequest, *DeleteRequest]          = deleteRequestTranslator{}
-	_ grpc.Translator[task.CopyRequest, *CopyRequest]              = copyRequestTranslator{}
-	_ grpc.Translator[task.CopyResponse, *CopyResponse]            = copyResponseTranslator{}
 	_ grpc.Translator[task.DispatchRequest, *DispatchRequest]      = dispatchRequestTranslator{}
 	_ grpc.Translator[task.DispatchResponse, *emptypb.Empty]       = dispatchResponseTranslator{}
 )
@@ -188,46 +180,6 @@ func (deleteRequestTranslator) Backward(
 	return task.DeleteRequest{Keys: keys}, nil
 }
 
-func (copyRequestTranslator) Forward(
-	_ context.Context,
-	req task.CopyRequest,
-) (*CopyRequest, error) {
-	return &CopyRequest{Key: req.Key.String(), Name: req.Name}, nil
-}
-
-func (copyRequestTranslator) Backward(
-	_ context.Context,
-	req *CopyRequest,
-) (task.CopyRequest, error) {
-	key, err := uuid.Parse(req.Key)
-	if err != nil {
-		return task.CopyRequest{}, err
-	}
-	return task.CopyRequest{Key: key, Name: req.Name}, nil
-}
-
-func (copyResponseTranslator) Forward(
-	_ context.Context,
-	res task.CopyResponse,
-) (*CopyResponse, error) {
-	t, err := taskpb.TaskToPB(res.Task)
-	if err != nil {
-		return nil, err
-	}
-	return &CopyResponse{Task: t}, nil
-}
-
-func (copyResponseTranslator) Backward(
-	_ context.Context,
-	res *CopyResponse,
-) (task.CopyResponse, error) {
-	t, err := taskpb.TaskFromPB(res.Task)
-	if err != nil {
-		return task.CopyResponse{}, err
-	}
-	return task.CopyResponse{Task: t}, nil
-}
-
 func (dispatchRequestTranslator) Forward(
 	ctx context.Context,
 	req task.DispatchRequest,
@@ -309,13 +261,6 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.TaskDelete = del
-	cpy := &copyServer{
-		RequestTranslator:  copyRequestTranslator{},
-		ResponseTranslator: copyResponseTranslator{},
-		ServiceDesc:        &TaskCopyService_ServiceDesc,
-		Errors:             errs,
-	}
-	t.TaskCopy = cpy
 	dispatch := &dispatchServer{
 		RequestTranslator:  dispatchRequestTranslator{},
 		ResponseTranslator: dispatchResponseTranslator{},
@@ -324,5 +269,5 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	}
 	t.TaskDispatch = dispatch
 
-	return grpc.CompoundBindableTransport{create, retrieve, del, cpy, dispatch}
+	return grpc.CompoundBindableTransport{create, retrieve, del, dispatch}
 }

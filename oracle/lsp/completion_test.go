@@ -124,6 +124,15 @@ var _ = Describe("Completion", func() {
 		})
 	})
 
+	Describe("Non-ASCII Lines", func() {
+		It("should read the prefix in UTF-16 code units", func(ctx SpecContext) {
+			openDoc(ctx, "file:///unicode.oracle", "  é in\n")
+			list := completionFor(ctx, "file:///unicode.oracle", 0, 6)
+			Expect(labels(list.Items)).To(ContainElement("int32"))
+			Expect(labels(list.Items)).ToNot(ContainElement("import"))
+		})
+	})
+
 	Describe("Domain Name Completions", func() {
 		It("should return domain names after the @ sigil", func(ctx SpecContext) {
 			openDoc(ctx, "file:///domain.oracle", "  @\n")
@@ -141,7 +150,14 @@ var _ = Describe("Completion", func() {
 			func(ctx SpecContext) {
 				list := completionAt(ctx, 2, 12)
 				Expect(labels(list.Items)).To(ContainElements(
-					"required", "min_length", "max_length", "min", "gt", "max",
+					"required",
+					"min_length",
+					"max_length",
+					"max_bytes",
+					"min",
+					"gt",
+					"max",
+					"unique", "multiple_of",
 				))
 			},
 		)
@@ -394,6 +410,17 @@ var _ = Describe("Hover", func() {
 			To(ContainSubstring("marks a key type"))
 	})
 
+	It("should read the hover column in UTF-16 code units", func(ctx SpecContext) {
+		Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
+			TextDocument: protocol.TextDocumentItem{
+				URI: "file:///utf16.oracle", Version: 1,
+				Text: "°° string\n",
+			},
+		})).To(Succeed())
+		Expect(HoverContents(hoverAt(ctx, "file:///utf16.oracle", 0, 4))).
+			To(HavePrefix("**string**"))
+	})
+
 	It("should return nil for unknown document", func(ctx SpecContext) {
 		hover := hoverAt(ctx, "file:///unknown.oracle", 0, 0)
 		Expect(hover).To(BeNil())
@@ -529,6 +556,51 @@ var _ = Describe("SemanticTokensFull", func() {
 		),
 		Entry("enum member", "Kind enum {\n    uuid = 1\n}\n", uint32(1), uint32(4)),
 	)
+
+	It("should measure tokens in UTF-16 units", func(ctx SpecContext) {
+		openDoc(
+			ctx,
+			"file:///utf16.oracle",
+			"Cfg struct {\n    a string @doc value \"é😀\" @key\n}\n",
+		)
+		data := tokensFor(ctx, "file:///utf16.oracle").Data
+		var line, char uint32
+		lengths := make(map[uint32]uint32)
+		for i := 0; i+4 < len(data); i += 5 {
+			if data[i] > 0 {
+				char = 0
+			}
+			line += data[i]
+			char += data[i+1]
+			if line == 1 {
+				lengths[char] = data[i+2]
+			}
+		}
+		// The string literal is five UTF-16 units: two quotes, é, and a surrogate
+		// pair. The decorator after it starts one unit later.
+		Expect(lengths).To(HaveKeyWithValue(uint32(24), uint32(5)))
+		Expect(lengths).To(HaveKeyWithValue(uint32(30), uint32(1)))
+	})
+
+	It("should color a duration literal as a number", func(ctx SpecContext) {
+		openDoc(
+			ctx,
+			"file:///duration.oracle",
+			"Cfg struct {\n    t telem.TimeSpan = 1m30s\n}\n",
+		)
+		data := tokensFor(ctx, "file:///duration.oracle").Data
+		Expect(tokenTypeAt(ctx, data, 1, 23)).To(Equal("number"))
+	})
+
+	It("should color a rate literal as a number", func(ctx SpecContext) {
+		openDoc(
+			ctx,
+			"file:///rate.oracle",
+			"Cfg struct {\n    r telem.Rate = 1kHz\n}\n",
+		)
+		data := tokensFor(ctx, "file:///rate.oracle").Data
+		Expect(tokenTypeAt(ctx, data, 1, 19)).To(Equal("number"))
+	})
 
 	DescribeTable(
 		"should color the filter soft keyword by position",

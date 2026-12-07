@@ -11,15 +11,17 @@ import type { channel, schematic } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { useResize } from "@synnaxlabs/lyra/hooks";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import { box, type color, xy } from "@synnaxlabs/x";
+import { box, xy } from "@synnaxlabs/x";
 import { type ReactElement, type RefCallback, useState } from "react";
 
+import { Color } from "@/color";
 import { Control } from "@/schematic/node/common/control";
+import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Label } from "@/schematic/node/common/label";
-import { Primitive } from "@/schematic/node/common/primitive";
+import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Telem } from "@/schematic/node/common/telem";
-import { Setpoint } from "@/schematic/node/general/setpoint/Primitive";
+import { Primitive } from "@/schematic/node/general/setpoint/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Setpoint as BaseSetpoint } from "@/vis/setpoint";
 import { Staleness } from "@/vis/staleness";
@@ -33,9 +35,7 @@ interface UseReadbackProps {
   position?: xy.XY;
   channel: channel.Key;
   size: Component.Size;
-  stalenessColor?: color.Color;
   stalenessTimeout?: number;
-  staleColorHidden: boolean;
 }
 
 interface UseReadbackReturn {
@@ -50,12 +50,10 @@ const useReadback = ({
   position,
   channel,
   size,
-  stalenessColor,
   stalenessTimeout,
-  staleColorHidden,
 }: UseReadbackProps): UseReadbackReturn => {
   const theme = Theming.use();
-  const level = Primitive.READOUT_LEVELS[size];
+  const level = BasePrimitive.READOUT_LEVELS[size];
   const fontHeight = theme.typography[level].size * theme.sizes.base;
   const textInset = 6 + fontHeight * 0.75;
   const offset = xy.construct(READOUT_INSET - textInset, Component.HEIGHTS[size]);
@@ -72,15 +70,13 @@ const useReadback = ({
     // The box ends at the value cell's right edge, and the clip keeps a long value
     // inside it.
     box: box.construct(xy.translate(position ?? xy.ZERO, offset), {
-      height: Primitive.readoutHeight(size),
+      height: BasePrimitive.readoutHeight(size),
       width: textInset + cellWidth,
     }),
     clip: true,
     telem,
     minWidth: 0,
-    stalenessColor,
     stalenessTimeout,
-    staleColorHidden,
   });
   return { stale, valueRef };
 };
@@ -97,7 +93,6 @@ export const Symbol = ({
     units,
     commandChannel,
     stateChannel,
-    stalenessColor,
     stalenessTimeout,
     fillColor,
     size,
@@ -106,18 +101,17 @@ export const Symbol = ({
     inlineSize,
   },
 }: NodeProps<schematic.SetpointNodeConfig>): ReactElement => {
+  const resolve = Color.useResolve();
   const sink = Telem.numberSink(commandChannel);
   const source = Telem.numberSource(commandChannel);
   const { set, value } = BaseSetpoint.use({ aetherKey: nodeKey, sink, source });
-  const badged = Staleness.useBadged();
+  const deleted = Deleted.useEither(stateChannel, commandChannel);
   const { stale, valueRef } = useReadback({
     nodeKey,
     position,
     channel: stateChannel,
     size,
-    stalenessColor,
     stalenessTimeout,
-    staleColorHidden: badged,
   });
   const resize = Grid.useInlineResize(inlineSize, (inlineSize) =>
     onConfigChange({ inlineSize }),
@@ -126,25 +120,27 @@ export const Symbol = ({
     <Grid.Grid nodeKey={nodeKey} allowRotate={false} editable={selected} {...resize}>
       <Control.State
         config={control}
-        channel={commandChannel}
+        channels={[commandChannel]}
         onChange={onConfigChange}
+        deleted={deleted}
       >
-        {stale && badged ? <Staleness.Badge /> : null}
+        {stale ? <Staleness.Badge /> : null}
       </Control.State>
+      {deleted && <Deleted.Item />}
       <Label.Label config={label} onChange={onConfigChange} />
-      <Setpoint
+      <Primitive.Setpoint
         onSend={set}
         value={value}
         units={units}
-        fillColor={fillColor}
+        fillColor={resolve(fillColor)}
         orientation={orientation}
-        disabled={disabled}
+        disabled={disabled || deleted}
         size={size}
         onClickDelay={onClickDelay}
         inlineSize={inlineSize}
         readback={
           stateChannel !== 0 && (
-            <Primitive.Readout size={size} units={units} valueRef={valueRef} />
+            <BasePrimitive.Readout size={size} units={units} valueRef={valueRef} />
           )
         }
       />

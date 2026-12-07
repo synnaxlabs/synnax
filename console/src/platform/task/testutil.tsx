@@ -19,12 +19,16 @@ import {
   type Synnax as Client,
   task,
 } from "@synnaxlabs/client";
-import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
+import {
+  createPanelProject,
+  createTestClient,
+  waitForStreamLive,
+} from "@synnaxlabs/client/testutil";
 import { Drift } from "@synnaxlabs/drift";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { Panel as PlutoPanel } from "@synnaxlabs/pluto";
+import { Errors, Panel as PlutoPanel } from "@synnaxlabs/pluto";
 import { id, sync, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -42,15 +46,19 @@ import {
   type ReactElement,
   useImperativeHandle,
 } from "react";
-import { expect, onTestFinished } from "vitest";
+import { beforeAll, expect, onTestFailed, onTestFinished, TestRunner } from "vitest";
 import type { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import { Modals } from "@/platform/modals";
-import type { FormTabProps } from "@/platform/task/Form";
+import type { Notifications } from "@/platform/notifications";
+import { Forward } from "@/platform/notifications/testutil";
+import type { Forms, FormTabProps } from "@/platform/task/Form";
+import type { Integration } from "@/platform/task/integration";
 import type { PlotChannels } from "@/platform/task/plot";
 import { type Registry, RegistryProvider } from "@/platform/task/registry";
 import type { CreateParams, UseCreate } from "@/platform/task/useCreate";
+import { Tree } from "@/platform/tree";
 import { Session } from "@/session";
 import {
   CaptureStatuses,
@@ -58,8 +66,12 @@ import {
   createTestClientWithGrants,
   createTestStore,
   findDialogTriggerByText,
+  getBySelector,
+  getIconButton,
+  getSwitchInput,
   HaulProvider,
   renderHookWithConsole,
+  renderLazy,
   renderSuspended,
   renderWithConsole,
   type RenderWithConsoleOptions,
@@ -101,19 +113,28 @@ export type FormRef = { current: PForm.ContextValue<z.ZodType> | null };
 
 const TASK_ICON = <Icon.Task />;
 
-/** Creates a task registry that plots the channels of the given task types. */
-export const createRegistry = (
-  plotChannels: Record<string, PlotChannels> = {},
-): Registry => ({
+export interface CreateRegistryOptions {
+  /** Finds the channels to plot, by task type. */
+  plotChannels?: Record<string, PlotChannels>;
+  integrations?: Integration[];
+}
+
+/** Creates a task registry of the given plot channels and integrations. */
+export const createRegistry = ({
+  plotChannels = {},
+  integrations = [],
+}: CreateRegistryOptions = {}): Registry => ({
   getIcon: () => TASK_ICON,
   parseType: (type) => type,
   getPlotChannels: (type) => plotChannels[type],
+  getIntegration: (type) =>
+    integrations.find(({ prefix }) => prefix === type.split("_")[0]),
 });
 
 const DEFAULT_REGISTRY = createRegistry();
 
 /**
- * Renders a real pluto Form context seeded with `values` and invokes `useValue` with
+ * Renders a real Pluto Form context seeded with `values` and invokes `useValue` with
  * that context. Lets form-context task hooks (useKey, useStatus, useIsRunning) be
  * exercised in isolation without mounting the full task Form UI.
  */
@@ -166,6 +187,10 @@ export interface CreateTaskStatusOverrides extends Partial<
 > {
   details?: Partial<task.Status["details"]>;
 }
+
+/** Returns the frame of a task controls bar: the area around its status and actions. */
+export const getControlsFrame = (container: HTMLElement): HTMLElement =>
+  getBySelector<HTMLElement>(container, ".console-task-controls");
 
 /** Builds a fully-populated task.Status, merging `overrides` over sane defaults. */
 export const createTaskStatus = (
@@ -314,7 +339,7 @@ interface PanelScopesProps extends PropsWithChildren {
 }
 
 /**
- * Provides the pluto panel and tab scopes the way the panel mosaic does, so
+ * Provides the Pluto panel and tab scopes the way the panel mosaic does, so
  * tab-scoped hooks (Session.Panel.useSelectIsFocused, panel view args) resolve.
  */
 const PanelScopes = ({ panelKey, tabKey, children }: PanelScopesProps) => (
@@ -374,7 +399,7 @@ export interface RenderInTaskFormWithClientResult extends RenderInTaskFormResult
 }
 
 /**
- * Like renderInTaskForm, but backs the console provider stack with the given client so
+ * Like renderInTaskForm, but backs the Console provider stack with the given client so
  * components that reach for Synnax.use() (e.g. Controls issuing task commands) see it.
  */
 export const renderInTaskFormWithClient = async (
@@ -423,9 +448,9 @@ export const renderInTaskFormWithClient = async (
 };
 
 export interface RenderTaskFormTabOptions extends Pick<RenderOptions, "onCaughtError"> {
-  /** Client backing the console wrapper; falls back to a shared test client. */
+  /** Client backing the Console wrapper; falls back to a shared test client. */
   client?: Client | null;
-  /** Client the console renders as; the panel and task are created with `client`. */
+  /** Client the Console renders as; the panel and task are created with `client`. */
   as?: Client;
   /** Key of the task row the form edits. */
   taskKey?: task.Key;
@@ -436,6 +461,11 @@ export interface RenderTaskFormTabOptions extends Pick<RenderOptions, "onCaughtE
    * callback receives the notification list on every change.
    */
   onStatuses?: (statuses: Status.NotificationSpec[]) => void;
+  /**
+   * When provided, the Console notifies the status writes of the Core by these rules,
+   * as the main window does.
+   */
+  forward?: Notifications.Rules;
   /** Receives every event the form reports; discards them by default. */
   analytics?: Analytics.Sink;
 }
@@ -445,22 +475,74 @@ export interface RenderTaskFormTabResult extends RenderResult, CreatedPanel {
   tabKey: panel.TabKey;
 }
 
+interface Step {
+  name: string;
+  start: number;
+  end?: number;
+}
+
+const stepsByTest = new WeakMap<object, Step[]>();
+
+const formatStep = ({ name, start, end }: Step, now: number): string =>
+  end == null
+    ? `${name} still waiting after ${Math.round(now - start)} ms`
+    : `${name} ${Math.round(end - start)} ms`;
+
+/**
+ * Runs a wait of a task form spec and records how long it took, so a test that fails,
+ * a timeout included, reports the step it waited on.
+ */
+const step = async <T,>(name: string, run: () => Promise<T>): Promise<T> => {
+  const test = TestRunner.getCurrentTest();
+  if (test == null) return await run();
+  let steps = stepsByTest.get(test);
+  if (steps == null) {
+    const recorded: Step[] = [];
+    stepsByTest.set(test, recorded);
+    onTestFailed(() => {
+      const now = performance.now();
+      const report = recorded.map((s) => formatStep(s, now)).join("; ");
+      const line = `task form steps of "${test.name}": ${report}`;
+      // The console check fails a test on console output, so under Node the report
+      // writes to stderr. A browser spec has no process, and its test already failed.
+      if (typeof process === "undefined") console.error(line);
+      else process.stderr.write(`${line}\n`);
+    });
+    steps = recorded;
+  }
+  const entry: Step = { name, start: performance.now() };
+  steps.push(entry);
+  try {
+    return await run();
+  } finally {
+    entry.end = performance.now();
+  }
+};
+
 /**
  * Renders a Task.wrapForm tab the way the task panel entry does: seeds a panel doc
  * whose single leaf holds a resource tab for the task, then mounts the form inside the
  * panel and tab scopes within the full console provider stack. The drag and drop
- * provider and a modal stack render around the panel, as in a window.
+ * provider, a resource tree, and a modal stack render around the panel, as in a window.
  */
 export const renderTaskFormTab = async (
   Form: FC<FormTabProps>,
   options: RenderTaskFormTabOptions = {},
+): Promise<RenderTaskFormTabResult> =>
+  await step("form load", async () => await renderTaskFormTabSteps(Form, options));
+
+const renderTaskFormTabSteps = async (
+  Form: FC<FormTabProps>,
+  options: RenderTaskFormTabOptions,
 ): Promise<RenderTaskFormTabResult> => {
-  const { onStatuses, onCaughtError, analytics = Analytics.NOOP } = options;
+  const { onStatuses, forward, onCaughtError, analytics = Analytics.NOOP } = options;
   const client = options.client ?? defaultClient;
   const as = options.as ?? client;
   const taskKey =
     options.taskKey ??
     (options.task == null ? "" : (await client.tasks.create(options.task)).key);
+  // The forwarder misses a status that the Core writes before its stream is live.
+  if (forward != null) await waitForStreamLive(as.connection);
   const store = await createTestStore();
   const { wrapper } = await createConsoleWrapper({ client: as, store });
   const tab: panel.Tab = {
@@ -475,15 +557,18 @@ export const renderTaskFormTab = async (
     onTestFinished(as.panels.watch(created.panelKey).onChange(() => {}));
     await as.panels.retrieve(created.panelKey);
   }
-  const result = await renderSuspended(
+  const result = await renderLazy(
     <Analytics.Provider sink={analytics}>
       <RegistryProvider registry={DEFAULT_REGISTRY}>
         <HaulProvider>
-          <Modals.Stack />
-          <PanelScopes panelKey={created.panelKey} tabKey={tab.key}>
-            <Form taskKey={taskKey} />
-            {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
-          </PanelScopes>
+          <Tree.Provider items={{}}>
+            <Modals.Stack />
+            <PanelScopes panelKey={created.panelKey} tabKey={tab.key}>
+              <Form taskKey={taskKey} />
+              {onStatuses != null && <CaptureStatuses onStatuses={onStatuses} />}
+            </PanelScopes>
+            {forward != null && <Forward rules={forward} />}
+          </Tree.Provider>
         </HaulProvider>
       </RegistryProvider>
     </Analytics.Provider>,
@@ -491,6 +576,29 @@ export const renderTaskFormTab = async (
   );
   return { ...result, ...created, store, tabKey: tab.key };
 };
+
+// The default fallback resolves source maps, which outlasts the warm-up.
+const NoFallback = (): null => null;
+
+/**
+ * Loads the modules of a domain's lazy task forms before the specs of a file run, so a
+ * cold load counts against the hook timeout and not the first spec that renders a form.
+ */
+export const preloadForms = (forms: Forms): void =>
+  beforeAll(async () => {
+    // The forms render outside a panel tab, so each one fails once its module loads.
+    const { unmount } = await renderLazy(
+      <>
+        {Object.entries(forms).map(([type, Form]) => (
+          <Errors.Boundary key={type} FallbackComponent={NoFallback}>
+            <Form taskKey="" />
+          </Errors.Boundary>
+        ))}
+      </>,
+      { onCaughtError: () => {} },
+    );
+    unmount();
+  });
 
 /**
  * Waits for a wrapForm task form to leave preview mode. The form renders read-only
@@ -507,16 +615,17 @@ export const awaitEditableForm = async (): Promise<void> => {
  * clicks it to run the deploy pipeline. Pluto buttons swallow clicks while disabled,
  * so clicking without the wait races the form's initial query.
  */
-export const clickDeploy = async (container: HTMLElement): Promise<void> => {
-  const button = await waitFor(() => {
-    const b = within(container).getByRole("button", { name: "Start" });
-    if (b.getAttribute("aria-disabled") === "true")
-      throw new Error("start button is disabled");
-    return b;
+export const clickDeploy = async (container: HTMLElement): Promise<void> =>
+  await step("clickDeploy", async () => {
+    const button = await waitFor(() => {
+      const b = getIconButton(container, "play");
+      if (b.getAttribute("aria-disabled") === "true")
+        throw new Error("start button is disabled");
+      return b;
+    });
+    // The click can re-render form parts that still suspend on their first query.
+    await act(async () => fireEvent.click(button));
   });
-  // The click can re-render form parts that still suspend on their first query.
-  await act(async () => fireEvent.click(button));
-};
 
 /**
  * Clicks Start on a task that cannot start, then waits until Start is enabled again, so
@@ -525,7 +634,7 @@ export const clickDeploy = async (container: HTMLElement): Promise<void> => {
 export const clickFailedDeploy = async (container: HTMLElement): Promise<void> => {
   await clickDeploy(container);
   await waitFor(() => {
-    const b = within(container).getByRole("button", { name: "Start" });
+    const b = getIconButton(container, "play");
     if (b.getAttribute("aria-disabled") === "true") throw new Error("still starting");
   });
   await act(async () => {});
@@ -535,6 +644,26 @@ export const clickFailedDeploy = async (container: HTMLElement): Promise<void> =
 export const START_FAILURE = expect.objectContaining({
   message: "Failed to start task",
 });
+
+/** @returns how many saves of the task the form reported as failed. */
+export const countFailedSaves = (statuses: Status.NotificationSpec[]): number =>
+  statuses
+    .filter(({ message }) => message === "Failed to save change")
+    .reduce((n, { count }) => n + count, 0);
+
+/**
+ * Toggles the switch labeled label, then waits for the Core to refuse the save, the
+ * form to undo it, and the failure to show. The form sends its edits in order, so each
+ * earlier edit has saved or failed by then.
+ */
+export const toggleRefused = async (label: string): Promise<void> => {
+  const before = getSwitchInput(label).checked;
+  fireEvent.click(getSwitchInput(label));
+  expect(getSwitchInput(label).checked).toBe(!before);
+  await waitFor(() => expect(getSwitchInput(label).checked).toBe(before));
+  // The form undoes the edit before it reports the failure.
+  await act(async () => {});
+};
 
 /**
  * Finds the channel list row showing the text, such as a port or a channel name. The
@@ -549,6 +678,35 @@ export const findChannelListItem = async (text: string): Promise<HTMLElement> =>
     assertDefined(match, `channel list item showing "${text}" not found`);
     return match;
   });
+
+/**
+ * Gets the button under the channel list that adds a channel. The empty details pane
+ * shows an action of the same name.
+ */
+export const getAddChannelButton = (): HTMLElement => {
+  const list = document.querySelector<HTMLElement>(".console-channel-list");
+  assertDefined(list, "channel list not found");
+  return within(list).getByRole("button", { name: "Add channel" });
+};
+
+/**
+ * Finds the button with name under the list of a task form's panes. The empty details
+ * pane shows an action of the same name.
+ */
+export const findListButton = async (name: string): Promise<HTMLElement> => {
+  const list = await waitFor(() =>
+    getBySelector<HTMLElement>(document, ".console-panes__list"),
+  );
+  return await within(list).findByRole("button", { name });
+};
+
+/** Finds the details pane of a task form's panes. */
+export const findDetailsPane = async (): Promise<HTMLElement> =>
+  await waitFor(() => getBySelector<HTMLElement>(document, ".console-panes__details"));
+
+/** Finds the button with name in the details pane of a task form's panes. */
+export const findDetailsButton = async (name: string): Promise<HTMLElement> =>
+  await within(await findDetailsPane()).findByRole("button", { name });
 
 /** Finds the note under the channel list that shows the message, and its variant. */
 export const findChannelListNote = async (
@@ -609,10 +767,14 @@ export const awaitCommand = async (
       }
     }
   };
-  return await sync.withTimeout(
-    read(),
-    TimeSpan.seconds(10),
-    () => new Error(`no command for task ${taskKey} received within 10s`),
+  return await step(
+    "awaitCommand",
+    async () =>
+      await sync.withTimeout(
+        read(),
+        TimeSpan.seconds(10),
+        () => new Error(`no command for task ${taskKey} received within 10s`),
+      ),
   );
 };
 
@@ -673,8 +835,8 @@ export const reportTaskRunning = async (
 };
 
 /**
- * Writes the status a driver reports once a task has stopped. Specs run without a
- * driver, so a start command otherwise leaves the task mid-start forever and the
+ * Writes the status a Driver reports once a task has stopped. Specs run without a
+ * Driver, so a start command otherwise leaves the task mid-start forever and the
  * form offers no way to deploy again.
  */
 export const reportTaskStopped = async (
@@ -807,4 +969,13 @@ export const clickRedeploy = async (): Promise<void> => {
     return b;
   });
   fireEvent.click(button);
+};
+
+/** Hovers Redeploy once it shows, then waits for its tooltip to read text. */
+export const expectRedeployTooltip = async (text: string): Promise<void> => {
+  const button = await waitFor(() => screen.getByRole("button", { name: "Redeploy" }));
+  fireEvent.pointerOver(button, { pointerType: "mouse" });
+  await waitFor(async () =>
+    expect((await screen.findByRole("tooltip")).textContent).toBe(text),
+  );
 };

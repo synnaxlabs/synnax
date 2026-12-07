@@ -19,6 +19,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/patch/json.gen.h"
 #include "x/cpp/patch/types.gen.h"
+#include "x/cpp/telem/telem.h"
 
 namespace synnax::secret {
 
@@ -29,6 +30,27 @@ struct CreatePayload {
     Secret secret;
 
     static CreatePayload parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief ReplaceValuePayload replaces the value of a stored secret. The Core encrypts
+/// the value and broadcasts value_changed in place of this action, so no client
+/// receives it.
+struct ReplaceValuePayload {
+    /// @brief value is the new plain-text value.
+    std::string value;
+
+    static ReplaceValuePayload parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+};
+
+/// @brief ValueChangedPayload reports that the value of a secret changed. Emitted by
+/// the Core in place of replace_value; clients never dispatch it.
+struct ValueChangedPayload {
+    /// @brief updated is when the value changed.
+    ::x::telem::TimeStamp updated = x::telem::TimeStamp(0);
+
+    static ValueChangedPayload parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 };
 
@@ -49,8 +71,14 @@ using MovePayload = ::x::patch::Move;
 
 /// @brief Action is a discriminated union for all Secret mutations. Its JSON form is
 /// {"type": t, t: payload}, where t is the type of the action.
-using Action = std::
-    variant<CreatePayload, SetPayload, RemovePayload, InsertPayload, MovePayload>;
+using Action = std::variant<
+    CreatePayload,
+    ReplaceValuePayload,
+    ValueChangedPayload,
+    SetPayload,
+    RemovePayload,
+    InsertPayload,
+    MovePayload>;
 
 /// @brief parses an Action from its JSON form.
 Action parse_action(x::json::Parser parser);
@@ -59,6 +87,16 @@ Action parse_action(x::json::Parser parser);
 
 /// @brief returns an Action that carries the given payload.
 inline Action create(CreatePayload payload) {
+    return payload;
+}
+
+/// @brief returns an Action that carries the given payload.
+inline Action replace_value(ReplaceValuePayload payload) {
+    return payload;
+}
+
+/// @brief returns an Action that carries the given payload.
+inline Action value_changed(ValueChangedPayload payload) {
     return payload;
 }
 
@@ -94,9 +132,37 @@ inline x::json::json CreatePayload::to_json() const {
     return j;
 }
 
+inline ReplaceValuePayload ReplaceValuePayload::parse(x::json::Parser parser) {
+    return ReplaceValuePayload{
+        .value = parser.field<std::string>("value"),
+    };
+}
+
+inline x::json::json ReplaceValuePayload::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["value"] = this->value;
+    return j;
+}
+
+inline ValueChangedPayload ValueChangedPayload::parse(x::json::Parser parser) {
+    return ValueChangedPayload{
+        .updated = parser.field<::x::telem::TimeStamp>("updated"),
+    };
+}
+
+inline x::json::json ValueChangedPayload::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["updated"] = this->updated.nanoseconds();
+    return j;
+}
+
 inline Action parse_action(x::json::Parser parser) {
     const auto type = parser.field<std::string>("type");
     if (type == "create") return CreatePayload::parse(parser.child("create"));
+    if (type == "replace_value")
+        return ReplaceValuePayload::parse(parser.child("replace_value"));
+    if (type == "value_changed")
+        return ValueChangedPayload::parse(parser.child("value_changed"));
     if (type == "set") return SetPayload::parse(parser.child("set"));
     if (type == "remove") return RemovePayload::parse(parser.child("remove"));
     if (type == "insert") return InsertPayload::parse(parser.child("insert"));
@@ -112,6 +178,10 @@ inline x::json::json to_json(const Action &value) {
             std::string type;
             if constexpr (std::is_same_v<Payload, CreatePayload>)
                 type = "create";
+            else if constexpr (std::is_same_v<Payload, ReplaceValuePayload>)
+                type = "replace_value";
+            else if constexpr (std::is_same_v<Payload, ValueChangedPayload>)
+                type = "value_changed";
             else if constexpr (std::is_same_v<Payload, SetPayload>)
                 type = "set";
             else if constexpr (std::is_same_v<Payload, RemovePayload>)

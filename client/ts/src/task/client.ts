@@ -20,6 +20,7 @@ import {
   primitive,
   type record,
   strings,
+  timer,
   TimeSpan,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -28,12 +29,7 @@ import { actions } from "@/actions";
 import { DisconnectedError } from "@/errors";
 import type { framer } from "@/framer";
 import { query } from "@/query";
-import {
-  type Key as RackKey,
-  resourceID as rackResourceID,
-  statusDetailsZ as rackStatusDetailsZ,
-  statusZ as rackStatusZ,
-} from "@/rack/types.gen";
+import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
 import { createOf, encode, reduceAll } from "@/task/actions";
@@ -56,6 +52,7 @@ import {
   resourceID,
   type RetrieveRequest,
   retrieveRequestZ,
+  retrieveResponseZ,
   type Status,
   type StatusDetailsZodObject,
   statusZ,
@@ -71,7 +68,7 @@ import {
   serverComputed,
   shortcutZ,
 } from "@/task/where.gen";
-import { checkForMultipleOrNoResults, singleQueryError } from "@/util/retrieve";
+import { util } from "@/util";
 
 export type { PayloadSchemas as Schemas } from "@/task/types.gen";
 
@@ -105,7 +102,7 @@ const LOADING_COMMANDS = ["start", "stop"];
 
 // A rack is healthy while its Driver runs and reports no error.
 const isRackHealthy = (stat: status.Status): boolean =>
-  rackStatusDetailsZ.safeParse(status.detailsOf(stat)).data?.running === true &&
+  rack.statusDetailsZ.safeParse(status.detailsOf(stat)).data?.running === true &&
   stat.variant !== "error";
 
 /** How long a command waits for the Driver before the wait is called off. */
@@ -157,6 +154,8 @@ export interface TaskExecuteCommandSyncParams extends TaskExecuteCommandParams {
    * the timeout, whichever is longer.
    */
   timeout?: CrudeTimeSpan;
+  /** Starts each wait for a status. Defaults to a timer on the system clock. */
+  timer?: timer.Start;
 }
 
 export interface ExecuteCommandsSyncParams<StatusData extends z.ZodType> extends Omit<
@@ -175,7 +174,7 @@ export interface ExecuteCommandSyncParams<StatusData extends z.ZodType> extends 
  */
 export class Task<S extends Schemas = Schemas> {
   readonly key: Key;
-  readonly rack: RackKey;
+  readonly rack: rack.Key;
   name: string;
   internal: boolean;
   type: z.infer<S["type"]>;
@@ -352,7 +351,7 @@ interface RetrieveSchemas<S extends Schemas = Schemas> {
 }
 
 const retrieveResZ = <S extends Schemas = Schemas>(schemas?: S) =>
-  z.object({
+  retrieveResponseZ.extend({
     tasks: payloadZ(schemas)
       .array()
       .default(() => []),
@@ -364,9 +363,6 @@ const createResZ = <S extends Schemas = Schemas>(schemas?: S) =>
   z.object({ tasks: payloadZ(schemas).array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
-const copyReqZ = z.object({ key: keyZ, name: z.string() });
-const copyResZ = <S extends Schemas = Schemas>(schemas?: S) =>
-  z.object({ task: payloadZ(schemas) });
 
 const matchesSingle = (t: Omit<Task, "status">, q: SingleRequest): boolean =>
   matches(LINES, t, singleWhere(q));
@@ -423,6 +419,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/task/dispatch", dispatchReqZ, dispatchResZ),
       reduce: (task, acts) => {
         const payload = task.payload;
@@ -594,8 +591,8 @@ export class Client extends query.Retriever<
 
   /**
    * Applies actions to the cached task and sends them to the Core. Paths and values
-   * take the camelCase form of the cached task. Returns false without side effects when
-   * the task is not cached.
+   * take the camelCase form of the cached task.
+   * @throws {NotCachedError} if the task is not cached, before any change.
    * @throws {Error} if the task cannot hold an action, before any send.
    * @throws {Error} if the send fails, after the cached task drops the actions.
    */
@@ -611,7 +608,10 @@ export class Client extends query.Retriever<
     await this.dispatcher.settled(key);
   }
 
-  /** Stages actions that commit atomically as one dispatch. */
+  /**
+   * Stages actions that commit atomically as one dispatch.
+   * @throws {NotCachedError} if the document is not cached.
+   */
   beginTransaction(key: Key): actions.Transaction<Action> {
     return this.dispatcher.transaction(key);
   }
@@ -644,42 +644,28 @@ export class Client extends query.Retriever<
       const request = query.dropOne(params);
       if (isOneParams(request) && !z.validate(retrieveParamsZ, request)) {
         const res = singleQueryZ.safeParse(request);
-        if (!res.success) throw singleQueryError("task", request, res.error);
+        if (!res.success) throw util.singleQueryError("task", request, res.error);
       }
       const req = retrieveParamsZ.parse(request);
-      const sugared = await this.execRetrieve<S>(req, schemas);
-      checkForMultipleOrNoResults("task", req, sugared, isSingle);
+      const { records: sugared } = await this.execRetrieve<S>(req, schemas);
+      util.checkForMultipleOrNoResults("task", req, sugared, isSingle);
       return isSingle ? sugared[0] : sugared;
     }
     if (isSingle) return (await super.retrieve(params)) as Task<S>;
     return (await super.retrieve(params)) as unknown as Task<S>[];
   }
 
-  /** Copies the task with the given key under a new key and name. */
-  async copy(key: Key, name: string): Promise<Task> {
-    const copyRes = copyResZ();
-    const response = await this.cfg.unary.send(
-      "/task/copy",
-      { key, name },
-      copyReqZ,
-      copyRes,
-    );
-    const sugared = this.sugar(response.task);
-    this.writeThrough(sugared);
-    return sugared;
-  }
-
   private async execRetrieve<S extends Schemas = Schemas>(
     params: RetrieveParams | OneParams | FilterParams,
     schemas?: S,
-  ): Promise<Task<S>[]> {
+  ): Promise<query.Answer<Task<S>>> {
     const res = await this.cfg.unary.send(
       "/task/retrieve",
       params,
       retrieveParamsZ,
       retrieveResZ(schemas),
     );
-    return this.sugar(res.tasks as Payload<S>[], schemas);
+    return { records: this.sugar(res.tasks as Payload<S>[], schemas), seq: res.seq };
   }
 
   /** Rebuilds a cached task with its cached status attached. */
@@ -690,9 +676,9 @@ export class Client extends query.Retriever<
     return this.sugar({ ...payload, status: st });
   }
 
-  private downRackStatus(rack: RackKey | undefined): status.Status | undefined {
-    if (rack == null || primitive.isZero(rack)) return undefined;
-    const stat = this.cfg.statuses.ownedBy(rackResourceID(rack));
+  private downRackStatus(key: rack.Key | undefined): status.Status | undefined {
+    if (key == null || primitive.isZero(key)) return undefined;
+    const stat = this.cfg.statuses.ownedBy(rack.resourceID(key));
     if (stat == null || isRackHealthy(stat)) return undefined;
     return stat;
   }
@@ -808,22 +794,27 @@ export class Client extends query.Retriever<
     if (task.status != null) this.cfg.statuses.store.set(task.status);
   }
 
-  private hydrate(task: Task, since: query.Stamp, statusSince: query.Stamp): void {
-    this.store.ingest(task, { since });
+  private hydrate(
+    task: Task,
+    since: query.Stamp,
+    statusSince: query.Stamp,
+    seq?: number,
+  ): void {
+    this.store.ingest(task, { since, seq });
     if (task.status != null && !this.holdsLocal(task.key))
       this.cfg.statuses.store.ingest(task.status, { since: statusSince });
   }
 
-  private async fetchThrough(req: RetrieveRequest): Promise<Task[]> {
+  private async fetchThrough(req: RetrieveRequest): Promise<query.Answer<Task>> {
     const { store: statuses } = this.cfg.statuses;
     // A status that streams in during the fetch is newer than the fetched one.
     return await statuses.track(async (since) => {
-      const tasks = await this.execRetrieve({ ...req, includeStatus: true });
-      tasks.forEach((t) => {
+      const answer = await this.execRetrieve({ ...req, includeStatus: true });
+      answer.records.forEach((t) => {
         if (t.status != null && !this.holdsLocal(t.key))
           statuses.ingest(t.status, { since });
       });
-      return tasks;
+      return answer;
     });
   }
 
@@ -837,7 +828,7 @@ export class Client extends query.Retriever<
     if ("key" in q) {
       // The refresh covers a cached task whose status has not synced.
       const tasks = await this.store.retrieve([q.key], { refresh: true });
-      checkForMultipleOrNoResults(
+      util.checkForMultipleOrNoResults(
         "task",
         { where: { key: { eq: q.key } } },
         tasks,
@@ -849,9 +840,12 @@ export class Client extends query.Retriever<
     return await this.store.track(
       async (since) =>
         await this.cfg.statuses.store.track(async (statusSince) => {
-          const tasks = await this.execRetrieve({ where, includeStatus: true });
-          checkForMultipleOrNoResults("task", { where }, tasks, true);
-          this.hydrate(tasks[0], since, statusSince);
+          const { records: tasks, seq } = await this.execRetrieve({
+            where,
+            includeStatus: true,
+          });
+          util.checkForMultipleOrNoResults("task", { where }, tasks, true);
+          this.hydrate(tasks[0], since, statusSince, seq);
           return tasks[0];
         }),
     );
@@ -1007,7 +1001,7 @@ export class Client extends query.Retriever<
   };
 
   // Reads only cached tasks: a fetch would make a command need read access to its task.
-  private racksOf(tasks: Key[]): RackKey[] {
+  private racksOf(tasks: Key[]): rack.Key[] {
     return tasks.flatMap((t) => this.store.get(t)?.rack ?? []);
   }
 }
@@ -1061,7 +1055,13 @@ const writeCommands = async (
   commands: KeyedCommand[],
 ): Promise<void> => {
   const w = await frameClient.openWriter(COMMAND_CHANNEL_NAME);
-  await w.write(COMMAND_CHANNEL_NAME, commands);
+  try {
+    await w.write(COMMAND_CHANNEL_NAME, commands);
+  } catch (e) {
+    // The write error is the cause; a close error would only hide it.
+    await w.close().catch(() => {});
+    throw errors.fromUnknown(e);
+  }
   await w.close();
 };
 
@@ -1127,6 +1127,7 @@ const executeCommandSync = async <StatusData extends z.ZodType = z.ZodNever>({
   task,
   type,
   timeout,
+  timer,
   name: taskName,
   statusDataZ,
   args,
@@ -1141,6 +1142,7 @@ const executeCommandSync = async <StatusData extends z.ZodType = z.ZodNever>({
       commands: [{ args, task, type, configHash, pinned }],
       racks,
       timeout,
+      timer,
       statusDataZ,
       name: taskName,
     })
@@ -1152,8 +1154,9 @@ interface ExecuteCommandsSyncInternalParams<StatusData extends z.ZodType = z.Zod
   openStatuses: StatusOpener;
   commands: NewCommand[];
   /** The racks of the commanded tasks. The wait fails when one of them goes down. */
-  racks: RackKey[];
+  racks: rack.Key[];
   timeout?: CrudeTimeSpan;
+  timer?: timer.Start;
   statusDataZ: StatusData;
   name: string | string[] | (() => Promise<string | string[]>);
 }
@@ -1164,6 +1167,7 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
   commands,
   racks,
   timeout = COMMAND_DEADLINE,
+  timer: start = timer.start,
   statusDataZ,
   name: taskName,
 }: ExecuteCommandsSyncInternalParams<StatusData>): Promise<Status<StatusData>[]> => {
@@ -1171,7 +1175,7 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
   const rackOwners = new Set(
     racks
       .filter((r) => primitive.isNonZero(r))
-      .map((r) => resource.idToString(rackResourceID(r))),
+      .map((r) => resource.idToString(rack.resourceID(r))),
   );
   const cmds = keyCommands(commands);
   const cmdKeys = cmds.map((c) => c.key);
@@ -1180,16 +1184,17 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
     ? parsedTimeout
     : FINAL_STATUS_TIMEOUT;
   const { promise, resolve, reject } = Promise.withResolvers<Status<StatusData>[]>();
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let current: timer.Timer | undefined;
   const timeOutAfter = (span: TimeSpan): void => {
-    clearTimeout(timer);
-    timer = setTimeout(() => {
+    current?.cancel();
+    current = start(span);
+    void current.expired.then(() => {
       formatTimeoutError(
         taskName,
         span,
         commands.map((c) => c.task),
       ).then(reject, reject);
-    }, span.milliseconds);
+    });
   };
   const acknowledged = new Set<string>();
   // A loading status shows the Driver still works on its command, so once every
@@ -1204,7 +1209,7 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
   // Statuses for other tasks and racks arrive too. Rack details parse as task details,
   // so the owner tells a rack status apart.
   const onStatus = (decoded: unknown): void => {
-    const rackRes = rackStatusZ.safeParse(decoded);
+    const rackRes = rack.statusZ.safeParse(decoded);
     if (
       rackRes.success &&
       rackRes.data.owner != null &&
@@ -1236,7 +1241,7 @@ const executeCommandsSync = async <StatusData extends z.ZodType = z.ZodNever>({
     return replies;
   } finally {
     ended = true;
-    clearTimeout(timer);
+    current?.cancel();
     close();
   }
 };

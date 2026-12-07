@@ -53,7 +53,7 @@ const retrieveMultiParamsZ = z.union([
   ),
 ]);
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
-const createReqZ = z.object({ projects: projectZ.array() });
+const createReqZ = z.object({ projects: projectZ.array(), dispatchKey: z.string() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const exportReqZ = z.object({ key: keyZ, encoding: imex.encodingZ });
 
@@ -99,6 +99,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/project/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -136,17 +137,24 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
     const optimistic = array
       .toArray(projects)
       .map((p) => zod.parse(projectZ, p, { label: "project" }));
-    const res = await query.optimistic({
-      rollbacks: [this.store.set(optimistic)],
-      onOptimistic: () => opts.onOptimistic?.(optimistic),
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/project/create",
-          { projects: optimistic },
-          createReqZ,
-          createResZ,
-        ),
-    });
+    const rollbacks = [this.store.set(optimistic)];
+    // The create holds the dispatch queues before its first await, so a dispatch sent
+    // right after it waits for it.
+    const res = await this.dispatcher.create(
+      optimistic.map(({ key }) => key),
+      async (dispatchKey) =>
+        await query.optimistic({
+          rollbacks,
+          onOptimistic: () => opts.onOptimistic?.(optimistic),
+          commit: async () =>
+            await this.cfg.unary.send(
+              "/project/create",
+              { projects: optimistic, dispatchKey },
+              createReqZ,
+              createResZ,
+            ),
+        }),
+    );
     this.store.set(res.projects);
     return isMany ? res.projects : res.projects[0];
   }
@@ -187,7 +195,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
   /**
    * Exports the project and its contents as a bundle: a zip archive holding one JSON
    * file per document and panel, group children as directories, and a manifest.json
-   * naming the project. Two members of one directory that take the same file name keep
+   * naming the project. Two members of one directory that take the same filename keep
    * distinct names through a numeric suffix. The caller pipes the stream wherever it
    * likes without the client buffering the whole archive.
    * @param options - the export options, including the serialization member files are
@@ -241,13 +249,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pr
       this.store.set(key, { ...prev, ...record.purgeUndefined(changes) });
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<Project[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Project>> {
     const res = await this.cfg.unary.send(
       "/project/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.projects;
+    return { records: res.projects, seq: res.seq };
   }
 }

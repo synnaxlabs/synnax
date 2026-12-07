@@ -14,11 +14,10 @@ import { Form as PForm } from "@synnaxlabs/lyra/form";
 import { deep, errors, primitive, unique } from "@synnaxlabs/x";
 import type { FC } from "react";
 
-import { useByKeys } from "@/feature/ni/device/queries";
-import { type Device, SCHEMAS } from "@/feature/ni/device/types";
+import { Device } from "@/feature/ni/device";
+import { Channel } from "@/feature/ni/task/channel";
 import { counterReadHardwareZ } from "@/feature/ni/task/checks";
 import { CIChannelForm } from "@/feature/ni/task/CIChannelForm";
-import { createNextCIChannel } from "@/feature/ni/task/createChannel";
 import { DetailsTitle as Title } from "@/feature/ni/task/DetailsTitle";
 import { COUNTER_INPUT, holdState } from "@/feature/ni/task/ports";
 import { PortsView } from "@/feature/ni/task/PortsView";
@@ -110,16 +109,19 @@ const listItem = Component.renderProp(ChannelListItem);
 
 const deviceOf = (c: CIChannel) => c.device;
 
-const hasPortList = (devices: Device[]): boolean =>
-  devices.some(({ properties }) => properties.hardware != null);
+const hasPortList = (devices: Device.View[]): boolean =>
+  devices.some(({ hardware }) => hardware != null);
 
 const Form: FC = () => {
-  const devices = useByKeys(Task.useChannelDeviceKeys(root.config.channels));
+  const devices = Device.useTargets(
+    Task.useChannelDeviceKeys(root.config.channels),
+    "counterInput",
+  );
   PForm.useCheck(root.config, counterReadHardwareZ(devices ?? []));
   const resolve = (ch: CIChannel) => {
     const dev = devices?.find(({ key }) => key === ch.device);
     if (dev == null) return null;
-    return { channel: dev.properties.counterInput.channels[ch.port.toString()] ?? 0 };
+    return { channel: dev.channels.channels[ch.port.toString()] ?? 0 };
   };
   const ports =
     devices != null && hasPortList(devices)
@@ -130,7 +132,7 @@ const Form: FC = () => {
             devices={devices}
             deviceOf={deviceOf}
             create={(channels, device, port) =>
-              createNextCIChannel(channels, { device, port }, devices)
+              Channel.createNextCI(channels, { device, port }, devices)
             }
             rack={devices[0].rack}
           />
@@ -143,7 +145,7 @@ const Form: FC = () => {
       details={channelDetails}
       detailsTitle={detailsTitle}
       createChannel={(channels, copy) =>
-        createNextCIChannel(channels, { copy }, devices)
+        Channel.createNextCI(channels, { copy }, devices)
       }
       tareable
       contextMenuItems={Task.readChannelContextMenuItem}
@@ -157,31 +159,28 @@ const onConfigure: Task.OnConfigure<typeof counterReadConfigZ> = async (
   client,
   config,
 ) => {
-  const devices = unique.unique(config.channels.map((c) => c.device));
-  const allDevices = await client.devices.retrieve({
-    key: devices,
-    schemas: SCHEMAS,
-  });
+  const devices = unique.unique(
+    config.channels.map((c) => c.device).filter((key) => key != null),
+  );
+  const allDevices = await Device.retrieveTargets(client, devices, "counterInput");
   PlatformDevice.checkFound(devices, allDevices);
-  const racks = new Set(allDevices.map((d) => d.rack));
-  if (racks.size > 1)
-    throw new Error("Cannot create task with channels from multiple racks");
   const rackKey: rack.Key = allDevices[0].rack;
 
   for (const dev of allDevices) {
     PlatformDevice.checkConfigured(dev);
-    const before = deep.copy(dev.properties);
+    const ci = dev.channels;
+    const before = deep.copy(ci);
     let devModified = false;
 
-    let shouldCreateIndex = primitive.isZero(dev.properties.counterInput.index);
+    let shouldCreateIndex = primitive.isZero(ci.index);
     if (!shouldCreateIndex)
       try {
-        await client.channels.retrieve(dev.properties.counterInput.index);
+        await client.channels.retrieve(ci.index);
       } catch (e) {
         if (NotFoundError.matches(e)) shouldCreateIndex = true;
         else throw errors.fromUnknown(e);
       }
-    const identifier = channel.escapeInvalidName(dev.properties.identifier);
+    const identifier = channel.escapeInvalidName(dev.identifier ?? "");
     try {
       if (shouldCreateIndex) {
         devModified = true;
@@ -190,19 +189,19 @@ const onConfigure: Task.OnConfigure<typeof counterReadConfigZ> = async (
           dataType: "timestamp",
           isIndex: true,
         });
-        dev.properties.counterInput.index = ciIndex.key;
-        dev.properties.counterInput.channels = {};
+        ci.index = ciIndex.key;
+        ci.channels = {};
       }
 
       const deviceChannels = config.channels.filter((c) => c.device === dev.key);
       const toCreate: CIChannel[] = [];
       for (const channel of Task.firstPerPort(deviceChannels, portOf)) {
         const key = channel.port.toString();
-        const exKey = dev.properties.counterInput.channels[key];
+        const exKey = ci.channels[key];
         if (primitive.isZero(exKey)) toCreate.push(channel);
         else
           try {
-            await client.channels.retrieve(exKey.toString());
+            await client.channels.retrieve(exKey);
           } catch (e) {
             if (QueryError.matches(e)) toCreate.push(channel);
             else throw errors.fromUnknown(e);
@@ -215,19 +214,17 @@ const onConfigure: Task.OnConfigure<typeof counterReadConfigZ> = async (
           toCreate.map((c) => ({
             name: COUNTER_INPUT.name(c, dev),
             dataType: "float64",
-            index: dev.properties.counterInput.index,
+            index: ci.index,
           })),
         );
-        channels.forEach(
-          (c, i) =>
-            (dev.properties.counterInput.channels[toCreate[i].port.toString()] = c.key),
-        );
+        channels.forEach((c, i) => (ci.channels[toCreate[i].port.toString()] = c.key));
       }
       deviceChannels.forEach((c) => {
-        c.channel = dev.properties.counterInput.channels[c.port.toString()];
+        c.channel = ci.channels[c.port.toString()];
       });
     } finally {
-      if (devModified) await PlatformDevice.setProperties(client, dev, before, SCHEMAS);
+      if (devModified)
+        await Device.writeChannels(client, dev.key, "counterInput", before, ci);
     }
   }
 

@@ -10,13 +10,15 @@
 package confluence
 
 import (
+	"time"
+
 	"github.com/synnaxlabs/x/address"
 	"github.com/synnaxlabs/x/signal"
 )
 
 type Options struct {
-	// Signal is a slice of signal.RoutineOptions defining the behavior of the goroutine
-	// running the segment.
+	// Signal is a slice of signal.RoutineOption values defining the behavior of the
+	// goroutine running the segment.
 	Signal []signal.RoutineOption
 	// CloseOutputInletsOnExit indicates that the segment should close the inlets to the
 	// output streams when the segment exits.
@@ -79,6 +81,14 @@ func RecoverWithoutErrOnPanic() Option {
 func WithRetryOnPanic(maxRetries ...int) Option {
 	return func(fo *Options) {
 		fo.Signal = append(fo.Signal, signal.WithRetryOnPanic(maxRetries...))
+	}
+}
+
+// WithBaseRetryInterval sets how long a segment that WithRetryOnPanic restarts waits
+// before its first restart.
+func WithBaseRetryInterval(interval time.Duration) Option {
+	return func(fo *Options) {
+		fo.Signal = append(fo.Signal, signal.WithBaseRetryInterval(interval))
 	}
 }
 

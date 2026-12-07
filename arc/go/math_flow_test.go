@@ -10,12 +10,68 @@
 package arc_test
 
 import (
+	"math"
+
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc"
+	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/stl/channels"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/telem"
 )
+
+const (
+	absSensorKey = 100
+	absOutKey    = 200
+)
+
+func absChannels(dt types.Type) []symbol.Symbol {
+	return channelSymbols(map[string]channelDef{
+		"sensor": {dt, absSensorKey},
+		"out":    {dt, absOutKey},
+	})
+}
+
+// runAbs sends each value on sensor in its own cycle, idles once, and returns out.
+func runAbs[T telem.NumericSample](
+	ctx SpecContext,
+	dt types.Type,
+	source string,
+	values ...T,
+) []T {
+	GinkgoHelper()
+	dataType := telem.InferDataType[T]()
+	h := newRuntimeHarness(ctx, "import math\n"+source, absChannels(dt),
+		channels.Digest{Key: absSensorKey, DataType: dataType},
+		channels.Digest{Key: absOutKey, DataType: dataType},
+	)
+	defer h.Close(ctx)
+	for _, v := range values {
+		h.Ingest(absSensorKey, telem.NewSeriesV(v))
+		h.Tick(ctx, telem.Millisecond)
+		h.channelState.ClearReads()
+	}
+	h.Tick(ctx, telem.Millisecond)
+	fr, _ := h.Flush()
+	written := make([]T, 0, len(values))
+	for _, s := range fr.Get(absOutKey).Series {
+		written = append(written, s.Unmarshal[T]()...)
+	}
+	return written
+}
+
+func absTypeEntry[T telem.NumericSample](
+	dt types.Type,
+	values, expected []T,
+) TableEntry {
+	return Entry(dt.String(), func(ctx SpecContext) {
+		source := "func magnitude(x chan " + dt.String() + ") " + dt.String() +
+			" {\n    return math.abs(x)\n}\nmagnitude(sensor) -> out"
+		Expect(runAbs(ctx, dt, source, values...)).To(Equal(expected))
+	})
+}
 
 var _ = Describe("Math Flow Chains", func() {
 	Describe("avg", func() {
@@ -381,5 +437,124 @@ my_sensor -> math.derivative() -> rate_out`, resolver,
 				Expect(vals[2]).To(BeNumerically("~", 10.0, 0.01))
 			},
 		)
+	})
+
+	Describe("abs", func() {
+		DescribeTable(
+			"Should give the absolute value in the type of the argument",
+			func(ctx SpecContext, run func(SpecContext)) { run(ctx) },
+			absTypeEntry(
+				types.I8(),
+				[]int8{-5, 5, 0, math.MinInt8},
+				[]int8{5, 5, 0, math.MinInt8},
+			),
+			absTypeEntry(
+				types.I16(),
+				[]int16{-5, 5, 0, math.MinInt16},
+				[]int16{5, 5, 0, math.MinInt16},
+			),
+			absTypeEntry(
+				types.I32(),
+				[]int32{-5, 5, 0, math.MinInt32},
+				[]int32{5, 5, 0, math.MinInt32},
+			),
+			absTypeEntry(
+				types.I64(),
+				[]int64{-5, 5, 0, math.MinInt64},
+				[]int64{5, 5, 0, math.MinInt64},
+			),
+			absTypeEntry(
+				types.U8(),
+				[]uint8{5, 0, math.MaxUint8},
+				[]uint8{5, 0, math.MaxUint8},
+			),
+			absTypeEntry(
+				types.U16(),
+				[]uint16{5, 0, math.MaxUint16},
+				[]uint16{5, 0, math.MaxUint16},
+			),
+			absTypeEntry(
+				types.U32(),
+				[]uint32{5, 0, math.MaxUint32},
+				[]uint32{5, 0, math.MaxUint32},
+			),
+			absTypeEntry(
+				types.U64(),
+				[]uint64{5, 0, math.MaxUint64},
+				[]uint64{5, 0, math.MaxUint64},
+			),
+			absTypeEntry(
+				types.F32(),
+				[]float32{-1.5, 1.5, 0, float32(math.Inf(-1))},
+				[]float32{1.5, 1.5, 0, float32(math.Inf(1))},
+			),
+			absTypeEntry(
+				types.F64(),
+				[]float64{-1.5, 1.5, 0, math.Inf(-1)},
+				[]float64{1.5, 1.5, 0, math.Inf(1)},
+			),
+		)
+
+		It("Should give NaN for NaN", func(ctx SpecContext) {
+			written := runAbs(ctx, types.F64(), `
+			func magnitude(x chan f64) f64 {
+				return math.abs(x)
+			}
+			magnitude(sensor) -> out`, math.NaN())
+			Expect(written).To(HaveLen(1))
+			Expect(math.IsNaN(written[0])).To(BeTrue())
+		})
+
+		DescribeTable("Should run a function with a channel input on each new value",
+			func(ctx SpecContext, body string, values, expected []float64) {
+				source := "func deviation(x chan f64, target f64) f64 {\n" + body +
+					"\n}\ndeviation(sensor, 100.0) -> out"
+				Expect(runAbs(ctx, types.F64(), source, values...)).To(Equal(expected))
+			},
+			Entry("an expression",
+				"return math.abs(x - target)",
+				[]float64{90, 130, 100}, []float64{10, 30, 0}),
+			Entry("a channel",
+				"return math.abs(x)",
+				[]float64{-90, 130}, []float64{90, 130}),
+			Entry("a variable",
+				"v := x - target\nreturn math.abs(v)",
+				[]float64{90, 130}, []float64{10, 30}),
+			Entry("a float literal",
+				"return x + math.abs(-2.5)",
+				[]float64{1, 2}, []float64{3.5, 4.5}),
+			Entry("an integer literal",
+				"return x + math.abs(-3)",
+				[]float64{1, 2}, []float64{4, 5}),
+			Entry("a nested call",
+				"return math.abs(math.abs(x) - target)",
+				[]float64{-90, 130}, []float64{10, 30}),
+		)
+
+		DescribeTable("Should run a call at the head of a flow on each new value",
+			func(ctx SpecContext, source string, values, expected []float64) {
+				Expect(runAbs(ctx, types.F64(), source, values...)).To(Equal(expected))
+			},
+			Entry("a channel",
+				"math.abs(sensor) -> out",
+				[]float64{-90, 130}, []float64{90, 130}),
+			Entry("a channel expression",
+				"math.abs(sensor + 1.0) -> out",
+				[]float64{-90, 130}, []float64{89, 131}),
+		)
+
+		It("Should not compile a piped call", func(ctx SpecContext) {
+			root := symbol.NewRoot(nil, stl.NewSymbols())
+			for _, s := range absChannels(types.F64()) {
+				root.Parent.AddChild(&s)
+			}
+			t := arc.Text{Raw: "import math\nsensor -> math.abs() -> out"}
+			Expect(
+				arc.CompileText(ctx, t, root),
+			).Error().
+				To(MatchError(ContainSubstring(
+					"missing required argument: parameter 'value' of func 'math.abs'",
+				)))
+		})
 	})
 })

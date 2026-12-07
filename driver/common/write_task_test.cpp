@@ -15,15 +15,27 @@
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/sync/list.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/common/testutil.h"
 #include "driver/common/write_task.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/pipeline/testutil/pipeline.h"
 
 namespace driver::common {
+namespace {
+/// @brief creates a mock task context with no client and an open outbox.
+std::shared_ptr<task::MockContext> create_context() {
+    return std::make_shared<task::MockContext>(
+        nullptr,
+        ::driver::outbox::testutil::open({})
+    );
+}
+}
+
 class MockSink final : public Sink, public pipeline::testutil::Sink {
 public:
     /// @brief number of times start() was called.
@@ -134,7 +146,7 @@ TEST(TestCommonWriteTask, testSetStateUsesLastSample) {
 
     synnax::task::Task task;
     task.key = x::uuid::create();
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = create_context();
 
     WriteTask write_task(
         task,
@@ -147,6 +159,7 @@ TEST(TestCommonWriteTask, testSetStateUsesLastSample) {
 
     std::string cmd_key = "cmd";
     ASSERT_TRUE(write_task.start(cmd_key, cancel));
+    x::defer::defer stop([&] { write_task.stop("", false); });
     ASSERT_EVENTUALLY_GE(mock_writer_factory->writes->size(), 1);
 
     auto check_state = [&]() -> uint8_t {
@@ -299,7 +312,7 @@ TEST(TestCommonWriteTask, testBasicOperation) {
     synnax::task::Task task;
     task.key = x::uuid::create();
 
-    auto ctx = std::make_shared<driver::task::MockContext>(nullptr);
+    auto ctx = create_context();
 
     WriteTask write_task(
         task,
@@ -314,8 +327,9 @@ TEST(TestCommonWriteTask, testBasicOperation) {
 
     std::string cmd_key = "cmd";
     ASSERT_TRUE(write_task.start(cmd_key, cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
-    auto start_state = ctx->statuses[0];
+    x::defer::defer stop([&] { write_task.stop("", false); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    auto start_state = ctx->snapshot()[0];
     EXPECT_EQ(start_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(start_state.details.cmd, cmd_key);
     EXPECT_EQ(start_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -345,8 +359,8 @@ TEST(TestCommonWriteTask, testBasicOperation) {
 
     const std::string stop_cmd_key = "stop_cmd";
     ASSERT_TRUE(write_task.stop(stop_cmd_key, true));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 2);
-    auto stop_state = ctx->statuses[1];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
+    auto stop_state = ctx->snapshot()[1];
     EXPECT_EQ(stop_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(stop_state.details.cmd, stop_cmd_key);
     EXPECT_EQ(stop_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -397,7 +411,7 @@ TEST(TestCommonWriteTask, testStartWhileRunningAcks) {
     );
     synnax::task::Task task;
     task.key = x::uuid::create();
-    auto ctx = std::make_shared<driver::task::MockContext>(nullptr);
+    auto ctx = create_context();
     WriteTask write_task(
         task,
         ctx,
@@ -407,14 +421,15 @@ TEST(TestCommonWriteTask, testStartWhileRunningAcks) {
         mock_streamer_factory
     );
     ASSERT_TRUE(write_task.start("cmd", cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { write_task.stop("", false); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     ASSERT_EVENTUALLY_GE(
         mock_streamer_factory->streamer_opens.load(std::memory_order_acquire),
         1
     );
     ASSERT_FALSE(write_task.start("cmd_2", cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 2);
-    auto ack_state = ctx->statuses[1];
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
+    auto ack_state = ctx->snapshot()[1];
     EXPECT_EQ(ack_state.owner, synnax::task::resource_id(task.key));
     EXPECT_EQ(ack_state.details.cmd, "cmd_2");
     EXPECT_EQ(ack_state.variant, synnax::status::VARIANT_SUCCESS);
@@ -463,14 +478,24 @@ TEST(TestCommonWriteTask, StartAnsweredAfterStreamerOpens) {
     );
     std::promise<void> open;
     streamer_factory->open_gate = open.get_future().share();
-    auto ctx = std::make_shared<driver::task::MockContext>(nullptr);
+    auto ctx = create_context();
     MockSink *sink = nullptr;
     auto write_task = create_write_task(ctx, streamer_factory, sink);
 
+    bool released = false;
+    const auto release = [&] {
+        if (released) return;
+        released = true;
+        open.set_value();
+    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] {
+        release();
+        write_task->stop("", false);
+    });
     ASSERT_FALSE(write_task->start("start_cmd_2", cancel));
     EXPECT_TRUE(ctx->snapshot().empty());
-    open.set_value();
+    release();
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     const auto statuses = ctx->snapshot();
     EXPECT_EQ(statuses[0].details.cmd, "start_cmd");
@@ -483,6 +508,189 @@ TEST(TestCommonWriteTask, StartAnsweredAfterStreamerOpens) {
     ASSERT_TRUE(write_task->stop("stop_cmd", true));
 }
 
+/// @brief it should show a missed commands warning that holds while the task runs.
+TEST(TestCommonWriteTask, MissedCommandsWarningHolds) {
+    x::breaker::Breaker cancel;
+    auto streamer_factory = pipeline::testutil::simple_streamer_factory(
+        std::vector<synnax::channel::Key>{1},
+        std::make_shared<std::vector<x::telem::Frame>>()
+    );
+    auto ctx = create_context();
+    MockSink *sink = nullptr;
+    auto write_task = create_write_task(ctx, streamer_factory, sink);
+    ASSERT_TRUE(write_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] { write_task->stop("", false); });
+    // The start answer comes after the streamer opens, so a miss must follow it.
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] {
+            const auto statuses = ctx->snapshot();
+            return std::ranges::any_of(statuses, [](const auto &st) {
+                return st.message == "Started task";
+            });
+        },
+        true,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    streamer_factory->config.on_missed();
+    const auto last = [&] {
+        const auto statuses = ctx->snapshot();
+        return statuses.empty() ? std::string() : statuses.back().message;
+    };
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        last,
+        std::string("Missed commands"),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+    const auto statuses = ctx->snapshot();
+    EXPECT_EQ(statuses.back().message, "Missed commands");
+    EXPECT_EQ(statuses.back().variant, synnax::status::VARIANT_WARNING);
+    EXPECT_TRUE(statuses.back().details.running);
+    ASSERT_TRUE(write_task->stop("stop_cmd", true));
+}
+
+namespace {
+/// @brief commands that a spec pushes while the task runs.
+struct CommandQueue {
+    std::mutex mu;
+    std::vector<x::telem::Frame> frames;
+    bool closed = false;
+
+    void push(x::telem::Frame fr) {
+        std::lock_guard lock(this->mu);
+        this->frames.push_back(std::move(fr));
+    }
+};
+
+/// @brief reads the commands of a CommandQueue.
+class QueueStreamer final : public pipeline::Streamer {
+    std::shared_ptr<CommandQueue> queue;
+
+public:
+    explicit QueueStreamer(std::shared_ptr<CommandQueue> queue):
+        queue(std::move(queue)) {}
+
+    std::pair<x::telem::Frame, x::errors::Error> read() override {
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        std::lock_guard lock(this->queue->mu);
+        if (this->queue->closed) return {x::telem::Frame(), freighter::STREAM_CLOSED};
+        if (this->queue->frames.empty()) return {x::telem::Frame(0), x::errors::NIL};
+        auto fr = std::move(this->queue->frames.front());
+        this->queue->frames.erase(this->queue->frames.begin());
+        return {std::move(fr), x::errors::NIL};
+    }
+
+    x::errors::Error close() override { return x::errors::NIL; }
+
+    void close_send() override {
+        std::lock_guard lock(this->queue->mu);
+        this->queue->closed = true;
+    }
+};
+
+/// @brief opens QueueStreamers on one queue and keeps the config of the last open.
+class QueueStreamerFactory final : public pipeline::StreamerFactory {
+    std::shared_ptr<CommandQueue> queue;
+
+public:
+    std::mutex mu;
+    synnax::framer::StreamerConfig config;
+    std::atomic<int> opens{0};
+
+    explicit QueueStreamerFactory(std::shared_ptr<CommandQueue> queue):
+        queue(std::move(queue)) {}
+
+    std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
+    open_streamer(const synnax::framer::StreamerConfig cfg) override {
+        {
+            std::lock_guard lock(this->mu);
+            this->config = cfg;
+        }
+        {
+            std::lock_guard lock(this->queue->mu);
+            this->queue->closed = false;
+        }
+        ++this->opens;
+        return {std::make_unique<QueueStreamer>(this->queue), x::errors::NIL};
+    }
+};
+}
+
+/// @brief it should replace a missed commands warning with a later write error, so the
+/// clean write after that error clears the warning status.
+TEST(TestCommonWriteTask, WriteErrorAfterMissClearsOnACleanWrite) {
+    x::breaker::Breaker cancel;
+    const auto queue = std::make_shared<CommandQueue>();
+    const auto streamer_factory = std::make_shared<QueueStreamerFactory>(queue);
+    const auto ctx = create_context();
+    const auto errors = std::make_shared<std::vector<x::errors::Error>>(std::vector{
+        x::errors::Error(driver::errors::TEMPORARY_HARDWARE_ERROR, "busy"),
+        x::errors::NIL,
+    });
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    WriteTask write_task(
+        task,
+        ctx,
+        x::breaker::Config{.name = "test", .base_interval = x::telem::MILLISECOND},
+        std::make_unique<MockSink>(
+            x::telem::Rate(0),
+            std::vector<Sink::Output>{{1, std::nullopt}},
+            false,
+            std::make_shared<x::sync::List<x::telem::Frame>>(),
+            errors
+        ),
+        std::make_shared<pipeline::testutil::WriterFactory>(),
+        streamer_factory
+    );
+    ASSERT_TRUE(write_task.start("start", cancel));
+    x::defer::defer stop([&] { write_task.stop("", false); });
+    // The start answer comes after the streamer opens, so a miss must follow it.
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        [&] {
+            const auto statuses = ctx->snapshot();
+            return std::ranges::any_of(statuses, [](const auto &st) {
+                return st.message == "Started task";
+            });
+        },
+        true,
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    {
+        std::lock_guard lock(streamer_factory->mu);
+        streamer_factory->config.on_missed();
+    }
+    const auto last = [&] {
+        const auto statuses = ctx->snapshot();
+        return statuses.empty() ? std::string() : statuses.back().message;
+    };
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        last,
+        std::string("Missed commands"),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    queue->push(x::telem::Frame(1, x::telem::Series(1.0)));
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        last,
+        std::string("Failed to write commands"),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    queue->push(x::telem::Frame(1, x::telem::Series(1.0)));
+    ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
+        last,
+        std::string("Task running"),
+        std::chrono::seconds(5),
+        std::chrono::milliseconds(10)
+    );
+    EXPECT_EQ(ctx->snapshot().back().variant, synnax::status::VARIANT_SUCCESS);
+    ASSERT_TRUE(write_task.stop("stop", true));
+}
+
 /// @brief it should report a failed start and release the sink when the command
 /// streamer fails to open.
 TEST(TestCommonWriteTask, StreamerOpenErrorFailsStart) {
@@ -491,11 +699,12 @@ TEST(TestCommonWriteTask, StreamerOpenErrorFailsStart) {
         std::vector{x::errors::UNKNOWN},
         std::make_shared<std::vector<pipeline::testutil::StreamerConfig>>()
     );
-    auto ctx = std::make_shared<driver::task::MockContext>(nullptr);
+    auto ctx = create_context();
     MockSink *sink = nullptr;
     auto write_task = create_write_task(ctx, streamer_factory, sink);
 
     write_task->start("start_cmd", cancel);
+    x::defer::defer stop([&] { write_task->stop("", false); });
     // The failed start sends its reply, then a stop status.
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[0];
@@ -517,11 +726,12 @@ TEST(TestCommonWriteTask, StartAfterFailureRestarts) {
         std::make_shared<std::vector<x::telem::Frame>>()
     );
     streamer_factory->open_errors = {x::errors::UNKNOWN};
-    auto ctx = std::make_shared<driver::task::MockContext>(nullptr);
+    auto ctx = create_context();
     MockSink *sink = nullptr;
     auto write_task = create_write_task(ctx, streamer_factory, sink);
 
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] { write_task->stop("", false); });
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 1);
     EXPECT_EQ(ctx->snapshot()[0].message, "Failed to start task");
     ASSERT_TRUE(write_task->start("start_cmd_2", cancel));
@@ -551,11 +761,12 @@ TEST(TestCommonWriteTask, StartAfterCleanExitStopsSink) {
             }}
         )
     );
-    auto ctx = std::make_shared<driver::task::MockContext>(nullptr);
+    auto ctx = create_context();
     MockSink *sink = nullptr;
     auto write_task = create_write_task(ctx, streamer_factory, sink);
 
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] { write_task->stop("", false); });
     // A start while the command pipeline still runs is answered without a restart.
     ASSERT_EVENTUALLY_TRUE(write_task->start("start_cmd_2", cancel));
     EXPECT_EQ(sink->stop_count, 1);
@@ -605,7 +816,7 @@ std::unique_ptr<WriteTask> create_state_write_task(
 /// the command streamer opens.
 TEST(TestCommonWriteTask, StateWriterOpenErrorFailsStart) {
     x::breaker::Breaker cancel;
-    auto ctx = std::make_shared<driver::task::MockContext>(nullptr);
+    auto ctx = create_context();
     std::promise<void> open;
     const auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>(
         std::make_shared<x::sync::List<x::telem::Frame>>(),
@@ -620,22 +831,31 @@ TEST(TestCommonWriteTask, StateWriterOpenErrorFailsStart) {
         std::make_shared<std::vector<x::errors::Error>>()
     );
 
+    bool released = false;
+    const auto release = [&] {
+        if (released) return;
+        released = true;
+        open.set_value();
+    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] {
+        release();
+        write_task->stop("stop_cmd", true);
+    });
     ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     EXPECT_EQ(ctx->snapshot()[0].message, "Started task");
-    open.set_value();
+    release();
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to start task");
     EXPECT_EQ(status.description, "no control authority");
-    write_task->stop("stop_cmd", true);
 }
 
 /// @brief it should report a failed command while the state writer is still opening.
 TEST(TestCommonWriteTask, CommandErrorWhileStateWriterOpens) {
     x::breaker::Breaker cancel;
-    auto ctx = std::make_shared<driver::task::MockContext>(nullptr);
+    auto ctx = create_context();
     std::promise<void> open;
     const auto cmd_reads = std::make_shared<std::vector<x::telem::Frame>>();
     cmd_reads->emplace_back(1, x::telem::Series(static_cast<uint8_t>(1)));
@@ -652,23 +872,32 @@ TEST(TestCommonWriteTask, CommandErrorWhileStateWriterOpens) {
         )
     );
 
+    bool released = false;
+    const auto release = [&] {
+        if (released) return;
+        released = true;
+        open.set_value();
+    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] {
+        release();
+        write_task->stop("stop_cmd", true);
+    });
     ASSERT_EVENTUALLY_GE(writes->size(), 1);
     // The failed command stops the task, which waits for the state writer to open.
-    open.set_value();
+    release();
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to write commands");
     EXPECT_EQ(status.description, "write error");
-    write_task->stop("stop_cmd", true);
 }
 
 /// @brief it should report a failed write when the state writer fails to reopen
 /// after it opened.
 TEST(TestCommonWriteTask, StateWriterReopenErrorFailsWrite) {
     x::breaker::Breaker cancel;
-    auto ctx = std::make_shared<driver::task::MockContext>(nullptr);
+    auto ctx = create_context();
     // The second state write fails, the writer closes as unreachable, and the reopen
     // fails.
     const auto writer_factory = std::make_shared<pipeline::testutil::WriterFactory>(
@@ -677,6 +906,10 @@ TEST(TestCommonWriteTask, StateWriterReopenErrorFailsWrite) {
         std::vector{freighter::UNREACHABLE},
         std::vector{1}
     );
+    // A writer error before the command streamer opens fails the start, so the writer
+    // opens only after the start answer.
+    std::promise<void> open;
+    writer_factory->open_gate = open.get_future().share();
     auto write_task = create_state_write_task(
         ctx,
         writer_factory,
@@ -685,20 +918,32 @@ TEST(TestCommonWriteTask, StateWriterReopenErrorFailsWrite) {
         std::make_shared<std::vector<x::errors::Error>>()
     );
 
+    bool released = false;
+    const auto release = [&] {
+        if (released) return;
+        released = true;
+        open.set_value();
+    };
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] {
+        release();
+        write_task->stop("stop_cmd", true);
+    });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Started task");
+    release();
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     const auto status = ctx->snapshot()[1];
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to write commands");
     EXPECT_EQ(status.description, "no control authority");
-    write_task->stop("stop_cmd", true);
 }
 
 /// @brief it should stop when both pipelines run out of retries while the Core is
 /// unreachable.
 TEST(TestCommonWriteTask, CoreOutageStopsBothPipelines) {
     x::breaker::Breaker cancel;
-    auto ctx = std::make_shared<driver::task::MockContext>(nullptr);
+    auto ctx = create_context();
     const std::vector unreachable(10, freighter::UNREACHABLE);
     synnax::channel::Channel state;
     state.key = 2;
@@ -732,6 +977,7 @@ TEST(TestCommonWriteTask, CoreOutageStopsBothPipelines) {
     );
 
     ASSERT_TRUE(write_task->start("start_cmd", cancel));
+    x::defer::defer stop([&] { write_task->stop("", false); });
     // The failed start sends its reply, then a stop status.
     ASSERT_EVENTUALLY_GE(ctx->snapshot().size(), 2);
     EXPECT_EQ(ctx->snapshot()[0].message, "Failed to start task");
@@ -762,7 +1008,7 @@ TEST(TestCommonWriteTask, testStopReleasesSinkWithoutStateChannels) {
     auto *raw_sink = sink.get();
     synnax::task::Task task;
     task.key = x::uuid::create();
-    auto ctx = std::make_shared<driver::task::MockContext>(nullptr);
+    auto ctx = create_context();
     WriteTask write_task(
         task,
         ctx,
@@ -773,7 +1019,8 @@ TEST(TestCommonWriteTask, testStopReleasesSinkWithoutStateChannels) {
     );
 
     ASSERT_TRUE(write_task.start("start_cmd", cancel));
-    ASSERT_EVENTUALLY_EQ(ctx->statuses.size(), 1);
+    x::defer::defer stop([&] { write_task.stop("", false); });
+    ASSERT_EVENTUALLY_EQ(ctx->snapshot().size(), 1);
     EXPECT_EQ(raw_sink->start_count, 1);
     EXPECT_EQ(raw_sink->stop_count, 0);
 
@@ -808,7 +1055,7 @@ TEST(TestCommonWriteTask, testRunsWithoutCommandChannels) {
     auto *raw_sink = sink.get();
     synnax::task::Task task;
     task.key = x::uuid::create();
-    auto ctx = std::make_shared<driver::task::MockContext>(nullptr);
+    auto ctx = create_context();
     WriteTask write_task(
         task,
         ctx,
@@ -819,16 +1066,16 @@ TEST(TestCommonWriteTask, testRunsWithoutCommandChannels) {
     );
 
     ASSERT_TRUE(write_task.start("start_cmd", cancel));
-    ASSERT_EQ(ctx->statuses.size(), 1);
-    EXPECT_EQ(ctx->statuses[0].message, "Started task");
-    EXPECT_TRUE(ctx->statuses[0].details.running);
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].message, "Started task");
+    EXPECT_TRUE(ctx->snapshot()[0].details.running);
     EXPECT_EQ(raw_sink->start_count, 1);
 
     ASSERT_FALSE(write_task.start("start_cmd_2", cancel));
     EXPECT_EQ(raw_sink->start_count, 1);
 
     ASSERT_TRUE(write_task.stop("stop_cmd", true));
-    EXPECT_EQ(ctx->statuses.back().message, "Stopped task");
+    EXPECT_EQ(ctx->snapshot().back().message, "Stopped task");
     EXPECT_EQ(raw_sink->stop_count, 1);
     ASSERT_FALSE(write_task.stop("stop_cmd_2", true));
     EXPECT_EQ(raw_sink->stop_count, 1);
@@ -850,7 +1097,7 @@ TEST(TestCommonWriteTask, ExecGivesTheSinkTheStartCommand) {
     const auto *raw_sink = sink.get();
     WriteTask write_task(
         synnax::task::Task{.key = x::uuid::create()},
-        std::make_shared<driver::task::MockContext>(nullptr),
+        create_context(),
         x::breaker::default_config("cat"),
         std::move(sink),
         std::make_shared<pipeline::testutil::WriterFactory>(),
@@ -876,7 +1123,7 @@ TEST(TestCommonWriteTask, SkippedCommandWarnsWithoutBreaker) {
     const auto writes = std::make_shared<x::sync::List<x::telem::Frame>>();
     synnax::task::Task task;
     task.key = x::uuid::create();
-    const auto ctx = std::make_shared<driver::task::MockContext>(nullptr);
+    const auto ctx = create_context();
     // A breaker wait would outlast the timeout below.
     WriteTask write_task(
         task,
@@ -887,6 +1134,7 @@ TEST(TestCommonWriteTask, SkippedCommandWarnsWithoutBreaker) {
         pipeline::testutil::simple_streamer_factory({1}, reads)
     );
     ASSERT_TRUE(write_task.start("start", cancel));
+    x::defer::defer stop([&] { write_task.stop("", false); });
     ASSERT_EVENTUALLY_EQ_WITH_TIMEOUT(
         writes->size(),
         1,
@@ -920,8 +1168,7 @@ TEST(TestCommonWriteTask, SkippedCommandWarnsWithoutBreaker) {
 struct SkippingWrite {
     std::shared_ptr<x::sync::List<x::telem::Frame>>
         writes = std::make_shared<x::sync::List<x::telem::Frame>>();
-    std::shared_ptr<driver::task::MockContext>
-        ctx = std::make_shared<driver::task::MockContext>(nullptr);
+    std::shared_ptr<driver::task::MockContext> ctx = create_context();
     std::unique_ptr<WriteTask> task;
 
     explicit SkippingWrite(const std::vector<uint8_t> &commands) {
@@ -946,6 +1193,7 @@ TEST(TestCommonWriteTask, TemporaryErrorTakesPrecedenceOverWarning) {
     x::breaker::Breaker cancel;
     SkippingWrite w({2});
     ASSERT_TRUE(w.task->start("start", cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
     ASSERT_EVENTUALLY_EQ_F(
         [&] {
             const auto statuses = w.ctx->snapshot();
@@ -965,6 +1213,7 @@ TEST(TestCommonWriteTask, RepeatedWarningLogsOnce) {
     WarningSink log;
     SkippingWrite w({0, 0, 1, 0});
     ASSERT_TRUE(w.task->start("start", cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
     ASSERT_EVENTUALLY_EQ(log.count("0 is not valid"), 2);
     EXPECT_EQ(w.writes->size(), 1);
     ASSERT_TRUE(w.task->stop("stop", true));
@@ -1028,8 +1277,7 @@ public:
 /// @brief a write task that runs a HoldingSink on the given commands to channel 1, or
 /// with no command channels when commanded is false.
 struct HoldingWrite {
-    std::shared_ptr<driver::task::MockContext>
-        ctx = std::make_shared<driver::task::MockContext>(nullptr);
+    std::shared_ptr<driver::task::MockContext> ctx = create_context();
     HoldingSink *sink;
     x::breaker::Breaker cancel;
     std::unique_ptr<WriteTask> task;
@@ -1078,6 +1326,7 @@ struct HoldingWrite {
 TEST(TestCommonWriteTask, HeldWarningShowsWithoutAWrite) {
     HoldingWrite w({});
     ASSERT_TRUE(w.task->start("start", w.cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
     ASSERT_EVENTUALLY_EQ_F([&] { return w.message(); }, std::string("Started task"));
     w.sink->hold(
         {.message = "Lost device", .description = "Device 1 is not answering."}
@@ -1104,6 +1353,7 @@ TEST(TestCommonWriteTask, HeldWarningShowsWithoutAWrite) {
 TEST(TestCommonWriteTask, HeldWarningShowsWhenTheTaskStarts) {
     HoldingWrite w({}, {.message = "Lost device"});
     ASSERT_TRUE(w.task->start("start", w.cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] { return w.message(); },
         std::string("Lost device"),
@@ -1118,6 +1368,7 @@ TEST(TestCommonWriteTask, HeldWarningShowsWhenTheTaskStarts) {
 TEST(TestCommonWriteTask, HeldWarningShowsWhenATaskWithNoCommandsStarts) {
     HoldingWrite w({}, {.message = "Lost device"}, false);
     ASSERT_TRUE(w.task->start("start", w.cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
     ASSERT_EVENTUALLY_EQ_F_WITH_TIMEOUT(
         [&] { return w.message(); },
         std::string("Lost device"),
@@ -1133,6 +1384,7 @@ TEST(TestCommonWriteTask, WriteShowsTheHeldWarningAfterItsOwn) {
     WarningSink log;
     HoldingWrite w({0, 1}, {.message = "Lost device"});
     ASSERT_TRUE(w.task->start("start", w.cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
     ASSERT_EVENTUALLY_EQ(w.sink->writes->size(), 1);
     // Each change of the shown warning logs it: at the start, then after each write.
     ASSERT_EVENTUALLY_EQ(log.count("Lost device"), 2);
@@ -1145,6 +1397,7 @@ TEST(TestCommonWriteTask, EndedHeldWarningKeepsTheWarningOfAWrite) {
     WarningSink log;
     HoldingWrite w({0});
     ASSERT_TRUE(w.task->start("start", w.cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
     ASSERT_EVENTUALLY_EQ(log.count("Skipped invalid command"), 1);
     const size_t reads = w.sink->reads;
     w.sink->hold({});
@@ -1159,6 +1412,7 @@ TEST(TestCommonWriteTask, EndedHeldWarningKeepsTheWarningOfAWrite) {
 TEST(TestCommonWriteTask, StoppedSinkGivesNoHeldWarning) {
     HoldingWrite w({});
     ASSERT_TRUE(w.task->start("start", w.cancel));
+    x::defer::defer stop([&] { w.task->stop("", false); });
     ASSERT_TRUE(w.task->stop("stop", true));
     w.sink->hold(
         {.message = "Lost device", .description = "Device 1 is not answering."}

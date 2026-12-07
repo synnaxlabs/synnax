@@ -14,20 +14,21 @@ import { Session } from "@/session";
 
 const TAB_TYPE = "settings";
 
-const TAB: Panel.Tab = {
+const TAB = {
+  title: "Settings",
   Icon: Icon.Settings,
   iconKey: "gear",
   Name: Panel.createStaticTabName({ name: "Settings", icon: <Icon.Settings /> }),
   Content: Panel.lazyComponent(() => import("@/app/settings/Settings"), "Settings"),
-};
+} satisfies Panel.Tab;
 
-export const TABS: Panel.Tabs = { [TAB_TYPE]: TAB };
-
-/** The key of the Labels section. */
-export const LABELS_SECTION = "labels";
+export const TABS = { [TAB_TYPE]: TAB } satisfies Panel.Tabs;
 
 /** The key of the License section. */
 export const LICENSE_SECTION = "license";
+
+/** The key of the Keyboard shortcuts section. */
+export const KEYBOARD_SECTION = "keyboard";
 
 /**
  * Returns a function that opens the Settings tab in a draft of the user, or selects it
@@ -38,7 +39,8 @@ export const useOpen = (section?: string): (() => void) => {
   const openTab = Panel.useOpenTab();
   const dispatch = Session.useDispatch();
   return () => {
-    if (section != null) dispatch(Session.Nav.selectSettingsSection({ section }));
+    if (section != null)
+      dispatch(Session.Nav.selectSection({ page: "settings", section }));
     openTab(
       { variant: "view", type: TAB_TYPE },
       { singleton: true, draft: { name: "Settings" } },

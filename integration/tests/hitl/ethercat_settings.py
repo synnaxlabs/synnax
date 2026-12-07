@@ -14,9 +14,8 @@ checks the values that the card holds after its tasks stop."""
 from pydantic import BaseModel
 
 import synnax as sy
-from framework.test_case import TestCase
-from tests.driver.task import create_channel, create_index, delete_channels
-from tests.hitl.ethercat import START_TIMEOUT, STGS, prepare_bus
+from tests.driver.task import create_channel, create_index
+from tests.hitl.ethercat import START_TIMEOUT, STGS, TasksCase, prepare_bus
 
 CHANGED = ("Range", "Low-pass filter")
 """The settings of an input that each test changes."""
@@ -115,7 +114,7 @@ def _find_standalone(slaves: dict[int, sy.Device]) -> sy.Device:
     )
 
 
-class EtherCATSettings(TestCase):
+class EtherCATSettings(TasksCase):
     """Changes the range and the low-pass filter of input 1 of a 6xSTG from a task that
     starts the bus, and of input 2 from a task that joins the running bus. Then puts
     back the values that the card held."""
@@ -123,12 +122,11 @@ class EtherCATSettings(TestCase):
     stg: sy.Device
     originals: dict[int, list[sy.ethercat.StartupParameter]]
     """The values that each changed input held before the tests, by input."""
-    tasks: list[sy.ethercat.ReadTask]
 
     def setup(self) -> None:
+        super().setup()
         self.originals = {}
-        self.tasks = []
-        self.stg = _find_standalone(prepare_bus(self.client))
+        self.stg = _find_standalone(prepare_bus(self))
         self.log(f"Using the 6xSTG at position {self.stg.properties['position']}")
 
     def run(self) -> None:
@@ -138,14 +136,6 @@ class EtherCATSettings(TestCase):
     def teardown(self) -> None:
         with self._try_to("put back the settings of the 6xSTG"):
             self._restore()
-        for tsk in self.tasks:
-            with self._try_to(f"delete task {tsk.name}"):
-                self.client.tasks.delete(tsk.key)
-        with self._try_to("delete the task channels"):
-            delete_channels(
-                self.client,
-                [ch.channel for tsk in self.tasks for ch in tsk.config.channels],
-            )
         super().teardown()
 
     def test_settings_at_start(self) -> None:

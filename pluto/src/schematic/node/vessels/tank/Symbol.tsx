@@ -11,15 +11,17 @@ import type { schematic } from "@synnaxlabs/client";
 import { border, box, type dimensions, primitive, xy } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { Channel } from "@/channel";
+import { Color } from "@/color";
 import { Border } from "@/schematic/node/common/border";
+import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
+import { Indicator } from "@/schematic/node/common/indicator";
 import { Label } from "@/schematic/node/common/label";
 import { Scale } from "@/schematic/node/common/scale";
-import { Stale } from "@/schematic/node/common/stale";
 import type { NodeProps } from "@/schematic/node/spec";
 import { Tank } from "@/schematic/node/vessels/tank/Primitive";
 import { Scale as VisScale } from "@/vis/scale";
-import { Staleness } from "@/vis/staleness";
 
 const STROKE_WIDTH = 2;
 // The canvas fill and the DOM wall round to device pixels independently, so the fill is
@@ -57,6 +59,7 @@ const Body = ({
   config,
   staleIndicated,
 }: BodyProps): ReactElement => {
+  const resolve = Color.useResolve();
   const {
     label,
     fillColor,
@@ -64,6 +67,7 @@ const Body = ({
     dimensions = Border.DEFAULT_DIMENSIONS,
     borderRadius,
   } = config;
+  const deleted = Channel.useDeleted(config.channel);
   return (
     <Grid.Grid
       allowCenter
@@ -73,12 +77,13 @@ const Body = ({
       onResize={(dimensions) => onConfigChange({ dimensions })}
     >
       <Label.Label config={label} onChange={onConfigChange} />
-      {staleIndicated && <Stale.Indicator />}
+      <Indicator.Slot stale={staleIndicated} />
+      {deleted && <Deleted.Item />}
       <Tank
-        strokeColor={strokeColor}
+        strokeColor={resolve(strokeColor)}
         dimensions={dimensions}
         borderRadius={borderRadius}
-        fillColor={fillColor}
+        fillColor={resolve(fillColor)}
       />
     </Grid.Grid>
   );
@@ -95,14 +100,14 @@ const Filled = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
     scaleVisible,
     dimensions: dims = Border.DEFAULT_DIMENSIONS,
   } = config;
-  const badged = Staleness.useBadged();
   const telem = Scale.source({ channel, rollingAverage });
+  const vis = Scale.useVisProps({
+    ...config,
+    caretHidden: !caretVisible,
+    scaleHidden: !scaleVisible,
+  });
   const { stale } = VisScale.use({
-    ...Scale.visProps({
-      ...config,
-      caretHidden: !caretVisible,
-      scaleHidden: !scaleVisible,
-    }),
+    ...vis,
     telem,
     aetherKey: nodeKey,
     box: box.construct(xy.translate(position ?? xy.ZERO, OVERLAP), {
@@ -112,9 +117,8 @@ const Filled = (props: NodeProps<schematic.TankNodeConfig>): ReactElement => {
     direction: "y",
     externalScale: true,
     cornerRadii: cornerRadii(borderRadius, dims),
-    staleColorHidden: badged,
   });
-  return <Body {...props} staleIndicated={stale && badged} />;
+  return <Body {...props} staleIndicated={stale} />;
 };
 
 export const Symbol = (props: NodeProps<schematic.TankNodeConfig>): ReactElement =>
@@ -123,3 +127,16 @@ export const Symbol = (props: NodeProps<schematic.TankNodeConfig>): ReactElement
   ) : (
     <Body {...props} staleIndicated={false} />
   );
+
+/** Renders the tank in the symbol list, with its colors resolved for the theme. */
+export const Preview = ({
+  strokeColor,
+  fillColor,
+  dimensions: _dimensions,
+  ...rest
+}: schematic.TankNodeConfig): ReactElement => {
+  const resolve = Color.useResolve();
+  return (
+    <Tank {...rest} strokeColor={resolve(strokeColor)} fillColor={resolve(fillColor)} />
+  );
+};

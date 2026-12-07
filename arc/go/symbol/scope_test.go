@@ -32,6 +32,10 @@ func (failingResolver) Resolve(context.Context, string) (*symbol.Symbol, error) 
 	return nil, context.Canceled
 }
 
+func (failingResolver) ResolveKey(context.Context, uint32) (*symbol.Symbol, error) {
+	return nil, context.Canceled
+}
+
 func (failingResolver) Search(context.Context, string) ([]*symbol.Symbol, error) {
 	return nil, context.Canceled
 }
@@ -72,6 +76,13 @@ var _ = Describe("Scope", func() {
 	})
 
 	Describe("Add", func() {
+		It("Should panic for a kind outside the enum", func(ctx SpecContext) {
+			root := symbol.NewRoot(nil, nil)
+			Expect(func() {
+				MustSucceed(root.Add(ctx, symbol.Symbol{Kind: symbol.Kind(99)}))
+			}).To(PanicWith("unknown symbol kind Kind(99)"))
+		})
+
 		It("Should return an error of the global resolver", func(ctx SpecContext) {
 			root := symbol.NewRoot(failingResolver{}, nil)
 			Expect(root.Add(ctx, symbol.Symbol{
@@ -625,7 +636,7 @@ var _ = Describe("Scope", func() {
 			},
 		)
 		It(
-			"Should match a numeric name by ID rather than by Name",
+			"Should read a numeric name as a name, never as an ID",
 			func(bCtx SpecContext) {
 				rootScope := symbol.NewRoot(nil, nil)
 				first := MustSucceed(rootScope.Add(
@@ -646,8 +657,8 @@ var _ = Describe("Scope", func() {
 				))
 				Expect(first.ID).To(Equal(0))
 				Expect(second.ID).To(Equal(1))
-				byID := MustSucceed(rootScope.Resolve(bCtx, "1"))
-				Expect(byID).To(Equal(second))
+				Expect(rootScope.Resolve(bCtx, "1")).Error().
+					To(MatchError("undefined symbol: 1"))
 			},
 		)
 		It(
@@ -816,11 +827,46 @@ var _ = Describe("Scope", func() {
 					},
 				)
 
+				It(
+					"Should not resolve the tail lexically when the head is not a module",
+					func(bCtx SpecContext) {
+						root := symbol.NewRoot(nil, nil)
+						for _, name := range []string{"a", "b"} {
+							MustSucceed(root.Add(bCtx, symbol.Symbol{
+								Name: name,
+								Kind: symbol.KindVariable,
+								Type: types.F64(),
+							}))
+						}
+						Expect(root.ResolveMember(bCtx, "a", "b")).Error().
+							To(MatchError(ContainSubstring("undefined symbol: a.b")))
+					},
+				)
+
 				It("Should report an undefined head", func(bCtx SpecContext) {
 					alias := buildAlias(bCtx, buildSourceModule())
 					Expect(alias.Parent.ResolveMember(bCtx, "x", "f")).Error().
 						To(MatchError(ContainSubstring("undefined symbol: x")))
 				})
+			})
+
+			Describe("ResolveName", func() {
+				It("Should resolve a bare name like Resolve", func(bCtx SpecContext) {
+					alias := buildAlias(bCtx, buildSourceModule())
+					Expect(MustSucceed(
+						alias.Parent.ResolveName(bCtx, parser.Name{Head: "m"}),
+					)).To(BeIdenticalTo(alias))
+				})
+
+				It(
+					"Should resolve a qualified name as a member",
+					func(bCtx SpecContext) {
+						alias := buildAlias(bCtx, buildSourceModule())
+						n := parser.Name{Head: "m", Tail: "f"}
+						Expect(MustSucceed(alias.Parent.ResolveName(bCtx, n)).Name).
+							To(Equal("f"))
+					},
+				)
 			})
 		})
 

@@ -18,7 +18,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic/symbol"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -28,6 +30,8 @@ import (
 type Writer struct {
 	tx         gorp.Tx
 	table      *gorp.Table[Key, Schematic]
+	symbols    *symbol.Service
+	builtins   map[string]symbol.Builtin
 	dispatcher actions.Dispatcher[Key, Action]
 }
 
@@ -43,6 +47,17 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 // that holds the group. Create returns an error wrapping validate.ErrValidation when a
 // schematic with s.Key exists.
 func (w Writer) Create(ctx context.Context, s *Schematic) error {
+	if err := w.prepare(ctx, s); err != nil {
+		return err
+	}
+	if err := w.checkBindings(ctx, *s, nil); err != nil {
+		return err
+	}
+	return w.insert(ctx, s)
+}
+
+// prepare gives s a key when it has none and its group's project, then validates it.
+func (w Writer) prepare(ctx context.Context, s *Schematic) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
 	}
@@ -56,12 +71,16 @@ func (w Writer) Create(ctx context.Context, s *Schematic) error {
 	if err := s.Validate(); err != nil {
 		return err
 	}
+	if err := validateKeys(*s); err != nil {
+		return err
+	}
 	if err := validateParents(*s); err != nil {
 		return err
 	}
-	if err := project.CheckMember(s.Project); err != nil {
-		return err
-	}
+	return project.CheckMember(s.Project)
+}
+
+func (w Writer) insert(ctx context.Context, s *Schematic) error {
 	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -113,26 +132,6 @@ func (w Writer) CreateMany(ctx context.Context, schematics *[]Schematic) error {
 	return nil
 }
 
-// Copy creates a copy of the schematic with the given key and name, and binds it into
-// result. The copy sits in no group and belongs to the project of the original.
-func (w Writer) Copy(
-	ctx context.Context,
-	key Key,
-	name string,
-	result *Schematic,
-) error {
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Schematic](key)).
-		Entry(result).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	result.Key = uuid.New()
-	result.Name = name
-	result.Group = nil
-	return w.Create(ctx, result)
-}
-
 // Delete deletes the schematics with the given keys.
 func (w Writer) Delete(
 	ctx context.Context,
@@ -157,6 +156,10 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			if err != nil {
 				return Schematic{}, err
 			}
+			only, err := rebound(acts)
+			if err != nil {
+				return Schematic{}, err
+			}
 			var placed project.Placement
 			if placed, added, err = project.Place(
 				ctx,
@@ -173,7 +176,13 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 			if err = next.Validate(); err != nil {
 				return Schematic{}, err
 			}
+			if err = validateKeys(next); err != nil {
+				return Schematic{}, err
+			}
 			if err = validateParents(next); err != nil {
+				return Schematic{}, err
+			}
+			if err = w.checkBindings(ctx, next, only); err != nil {
 				return Schematic{}, err
 			}
 			return next, project.CheckMember(next.Project)
@@ -182,6 +191,36 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, e
 	}
 	w.dispatcher.Attach(w.tx, key, slices.Concat(acts, added)...)
 	return added, nil
+}
+
+// validateKeys returns an error wrapping validate.ErrValidation when a node or edge of
+// s has the key of an earlier node or edge of s.
+func validateKeys(s Schematic) error {
+	held := make(set.Set[string], len(s.Nodes)+len(s.Edges))
+	hold := func(list string, i int, key string) error {
+		if held.Contains(key) {
+			return errors.Wrapf(
+				validate.ErrValidation,
+				"%s.%d.key: %s is the key of another element of the schematic",
+				list,
+				i,
+				key,
+			)
+		}
+		held.Add(key)
+		return nil
+	}
+	for i, n := range s.Nodes {
+		if err := hold("nodes", i, n.Key); err != nil {
+			return err
+		}
+	}
+	for i, e := range s.Edges {
+		if err := hold("edges", i, e.Key); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // validateParents returns an error wrapping validate.ErrValidation when the parent of a

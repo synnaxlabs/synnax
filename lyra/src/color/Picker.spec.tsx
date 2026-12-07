@@ -15,12 +15,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { Theming } from "@/theming";
-import { Triggers } from "@/triggers";
 
 const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
-  <Triggers.Provider>
-    <Theming.Provider>{children}</Theming.Provider>
-  </Triggers.Provider>
+  <Theming.Provider>{children}</Theming.Provider>
 );
 
 const renderPicker = (props: Color.PickerProps): RenderResult =>
@@ -223,6 +220,22 @@ describe("Picker", () => {
       expect(c.getByLabelText("#123456")).toBeTruthy();
       vi.useRealTimers();
     });
+
+    it("should show a picked preset once", () => {
+      vi.useFakeTimers();
+      const c = render(
+        <Color.Provider presets={["#20A4F3"]}>
+          <Controlled initial="#ff0000" onChange={vi.fn()} />
+        </Color.Provider>,
+        { wrapper: Wrapper },
+      );
+      fireEvent.click(c.getByLabelText("#20a4f3"));
+      act(() => {
+        vi.advanceTimersByTime(1500);
+      });
+      expect(c.getAllByLabelText("#20a4f3")).toHaveLength(1);
+      vi.useRealTimers();
+    });
   });
 
   describe("eyedropper", () => {
@@ -293,9 +306,7 @@ describe("Picker", () => {
     const themed =
       (key: string) =>
       ({ children }: PropsWithChildren): ReactElement => (
-        <Triggers.Provider>
-          <Theming.Provider theme={{ key }}>{children}</Theming.Provider>
-        </Triggers.Provider>
+        <Theming.Provider theme={{ key }}>{children}</Theming.Provider>
       );
 
     const search = (c: RenderResult, term: string): void => {
@@ -480,10 +491,51 @@ describe("Picker", () => {
         expect(c.queryByText("Ocean")).toBeNull();
       });
 
-      it("should return to the linked color when the pointer leaves", () => {
+      it("should keep the hovered color while the pointer stays in the palette", () => {
         const c = renderLibrary({ value: "#3e8bff", named: "ocean" });
         fireEvent.pointerEnter(c.getByLabelText("Moss"));
-        fireEvent.pointerLeave(c.getByLabelText("Moss"));
+        fireEvent.pointerLeave(c.getByLabelText("Moss"), {
+          relatedTarget: c.getByRole("group", { name: "Series" }),
+        });
+        expect(c.getByText("Moss")).toBeTruthy();
+      });
+
+      it("should return to the linked color when the pointer leaves the palette", () => {
+        const c = renderLibrary({ value: "#3e8bff", named: "ocean" });
+        fireEvent.pointerEnter(c.getByLabelText("Moss"));
+        fireEvent.pointerLeave(c.getByRole("group", { name: "Series" }));
+        expect(c.getByText("Ocean")).toBeTruthy();
+      });
+
+      it("should name a color that takes the keyboard focus", () => {
+        const c = renderLibrary({ value: "#3e8bff", named: "ocean" });
+        fireEvent.focus(c.getByLabelText("Moss"));
+        expect(c.getByText("Moss")).toBeTruthy();
+      });
+
+      it("should keep the focused color after the pointer leaves the palette", () => {
+        const c = renderLibrary({ value: "#3e8bff", named: "ocean" });
+        fireEvent.focus(c.getByLabelText("Moss"));
+        fireEvent.pointerLeave(c.getByRole("group", { name: "Series" }));
+        expect(c.getByText("Moss")).toBeTruthy();
+      });
+
+      it("should keep the hovered color after the focus leaves the palette", () => {
+        const c = renderLibrary({ value: "#3e8bff", named: "ocean" });
+        fireEvent.pointerEnter(c.getByLabelText("Moss"));
+        fireEvent.focus(c.getByLabelText("Moss"));
+        fireEvent.blur(c.getByLabelText("Moss"), {
+          relatedTarget: c.getByLabelText("Alarm"),
+        });
+        expect(c.getByText("Moss")).toBeTruthy();
+      });
+
+      it("should return to the linked color when the focus leaves the palette", () => {
+        const c = renderLibrary({ value: "#3e8bff", named: "ocean" });
+        fireEvent.focus(c.getByLabelText("Moss"));
+        fireEvent.blur(c.getByLabelText("Moss"), {
+          relatedTarget: c.getByLabelText("Alarm"),
+        });
         expect(c.getByText("Ocean")).toBeTruthy();
       });
     });

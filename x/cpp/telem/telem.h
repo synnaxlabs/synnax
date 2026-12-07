@@ -9,21 +9,27 @@
 
 #pragma once
 
+#include <charconv>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <functional>
 #include <iostream>
+#include <limits>
+#include <locale>
+#include <optional>
+#include <sstream>
 #include <string>
-#include <typeindex>
-#include <unordered_map>
+#include <string_view>
+#include <system_error>
+#include <type_traits>
+#include <utility>
 #include <variant>
-#include <vector>
 
 #include <google/protobuf/struct.pb.h>
 
 #include "x/cpp/date/date.h"
+#include "x/cpp/errors/errors.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/strings/strings.h"
 
@@ -291,6 +297,13 @@ public:
     static TimeSpan parse(x::json::Parser parser) {
         return TimeSpan(parser.field<std::int64_t>());
     }
+
+    /// @brief parses a run of amounts and units, such as "30s", "2h 30min", "1.5
+    /// hours", or ".5d", with the units of the TypeScript TimeSpan.parse. It also
+    /// reads clock form: "1:30" is hours and minutes, "1:30:29.5" adds seconds.
+    /// @returns the span, or a validation error when the text is neither form or
+    /// overflows.
+    static std::pair<TimeSpan, x::errors::Error> parse(std::string_view text);
 
     /// @brief converts the TimeSpan to protobuf representation.
     [[nodiscard]] std::int64_t to_proto() const { return nanoseconds(); }
@@ -747,6 +760,12 @@ public:
     friend void from_json(const x::json::json &j, Rate &r) {
         r = Rate(j.get<double>());
     }
+
+    /// @brief converts the Rate to protobuf representation.
+    [[nodiscard]] double to_proto() const { return this->value; }
+
+    /// @brief creates a Rate from protobuf representation.
+    static Rate from_proto(const double pb) { return Rate(pb); }
 };
 
 /// @brief a single hertz
@@ -769,6 +788,69 @@ inline const TimeSpan MINUTE = SECOND * 60;
 inline const TimeSpan HOUR = MINUTE * 60;
 /// @brief a single day.
 inline const TimeSpan DAY = HOUR * 24;
+namespace details {
+/// @returns text as a number of unit, or nullopt when text is not a number or the span
+/// does not fit in an int64.
+inline std::optional<TimeSpan>
+number_span(const std::string &text, const TimeSpan &unit) {
+    std::int64_t whole = 0;
+    const auto *end = text.data() + text.size();
+    if (const auto [ptr, ec] = std::from_chars(text.data(), end, whole);
+        ec == std::errc{} && ptr == end) {
+        constexpr auto MAX = std::numeric_limits<std::int64_t>::max();
+        constexpr auto MIN = std::numeric_limits<std::int64_t>::min();
+        if (whole > MAX / unit.nanoseconds() || whole < MIN / unit.nanoseconds())
+            return std::nullopt;
+        return TimeSpan(whole * unit.nanoseconds());
+    }
+    std::istringstream in(text);
+    in.imbue(std::locale::classic());
+    double number = 0;
+    if (!(in >> number) || !(in >> std::ws).eof()) return std::nullopt;
+    const double ns = number * static_cast<double>(unit.nanoseconds());
+    // 2^63, the first double past the int64 range.
+    constexpr double LIMIT = 9223372036854775808.0;
+    if (!std::isfinite(ns) || ns >= LIMIT || ns < -LIMIT) return std::nullopt;
+    return TimeSpan(static_cast<std::int64_t>(std::llround(ns)));
+}
+}
+
+/// @brief reads a duration setting from a JSON, environment, or argument parser. The
+/// setting holds text that TimeSpan::parse reads, such as "1h 30m", or a number of
+/// number_unit.
+/// @returns default_value when the setting is unset. On a bad or out of range value, it
+/// binds a field error to p and returns default_value.
+template<typename Parser>
+TimeSpan span_field(
+    Parser &p,
+    const std::string &name,
+    const TimeSpan &default_value,
+    const TimeSpan &number_unit
+) {
+    std::string text;
+    if constexpr (std::is_same_v<Parser, x::json::Parser>) {
+        const auto value = p.template field<std::optional<x::json::json>>(name);
+        if (!value) return default_value;
+        if (value->is_number())
+            text = value->dump();
+        else if (value->is_string())
+            text = value->template get<std::string>();
+        else {
+            p.field_err(name, R"(expected a duration such as "1h 30m" or a number)");
+            return default_value;
+        }
+    } else {
+        const auto value = p.field(name, std::optional<std::string>());
+        if (!value) return default_value;
+        text = *value;
+    }
+    if (const auto number = details::number_span(text, number_unit)) return *number;
+    const auto [span, err] = TimeSpan::parse(text);
+    if (!err) return span;
+    p.field_err(name, err);
+    return default_value;
+}
+
 /// @brief the maximum representable timestamp, marking an open/unbounded end.
 inline constexpr TimeStamp TIME_STAMP_MAX = TimeStamp::max();
 /// @brief the minimum representable timestamp.
@@ -820,6 +902,8 @@ template<typename T>
                     return arg;
                 else if constexpr (std::is_same_v<std::decay_t<IT>, TimeStamp>)
                     return std::to_string(arg.nanoseconds());
+                else if constexpr (std::is_floating_point_v<std::decay_t<IT>>)
+                    return x::strings::format_float(arg);
                 else
                     return std::to_string(arg);
             },
@@ -930,310 +1014,6 @@ inline void to_proto(const SampleValue &sv, google::protobuf::Value *v) {
     );
 }
 
-namespace details {
-const std::string UNKNOWN_T;
-const std::string FLOAT64_T = "float64";
-const std::string FLOAT32_T = "float32";
-const std::string INT8_T = "int8";
-const std::string INT16_T = "int16";
-const std::string INT32_T = "int32";
-const std::string INT64_T = "int64";
-const std::string TIMESTAMP_T = "timestamp";
-const std::string UINT8_T = "uint8";
-const std::string UINT16_T = "uint16";
-const std::string UINT32_T = "uint32";
-const std::string UINT64_T = "uint64";
-const std::string UUID_T = "uuid";
-const std::string STRING_T = "string";
-const std::string JSON_T = "json";
-const std::string BYTES_T = "bytes";
-const std::string BOOLEAN_T = "boolean";
-const std::vector VARIABLE_TYPES = {JSON_T, STRING_T, BYTES_T};
-}
-
-/// @brief Holds the name and properties of a datatype.
-class DataType {
-    /// @brief Holds the id of the data type
-    std::string value;
-    size_t bytes_per_sample = 0;
-
-public:
-    DataType() = default;
-
-    /// @brief constructs a data type from the provided string.
-    explicit DataType(std::string data_type): value(std::move(data_type)) {
-        const auto cached_density_iter = DENSITIES.find(value);
-        if (cached_density_iter != DENSITIES.end())
-            this->bytes_per_sample = cached_density_iter->second;
-    }
-
-    /// @brief Infers the data type from a given C++ type along with an optional
-    /// override.
-    /// @returns the inferred data type if the override is not provided, otherwise
-    /// returns the override.
-    template<typename T>
-    DataType static infer(const DataType &override = DataType(details::UNKNOWN_T)) {
-        if (override != details::UNKNOWN_T) return override;
-        const auto type_index = std::type_index(typeid(T));
-        const auto it = TYPE_INDEXES.find(type_index);
-        if (it != TYPE_INDEXES.end()) return DataType(it->second);
-        throw std::runtime_error("cannot infer data type from unknown C++ type");
-    }
-
-    /// @brief Infers the data type from a given sample value.
-    DataType static infer(const SampleValue &value) {
-        return std::visit(
-            []<typename IT>(IT &&) -> DataType {
-                using T = std::decay_t<IT>;
-                if constexpr (std::is_same_v<T, double>)
-                    return DataType(details::FLOAT64_T);
-                if constexpr (std::is_same_v<T, float>)
-                    return DataType(details::FLOAT32_T);
-                if constexpr (std::is_same_v<T, int64_t>)
-                    return DataType(details::INT64_T);
-                if constexpr (std::is_same_v<T, int32_t>)
-                    return DataType(details::INT32_T);
-                if constexpr (std::is_same_v<T, int16_t>)
-                    return DataType(details::INT16_T);
-                if constexpr (std::is_same_v<T, int8_t>)
-                    return DataType(details::INT8_T);
-                if constexpr (std::is_same_v<T, uint64_t>)
-                    return DataType(details::UINT64_T);
-                if constexpr (std::is_same_v<T, uint32_t>)
-                    return DataType(details::UINT32_T);
-                if constexpr (std::is_same_v<T, uint16_t>)
-                    return DataType(details::UINT16_T);
-                if constexpr (std::is_same_v<T, uint8_t>)
-                    return DataType(details::UINT8_T);
-                if constexpr (std::is_same_v<T, TimeStamp>)
-                    return DataType(details::TIMESTAMP_T);
-                if constexpr (std::is_same_v<T, std::string>)
-                    return DataType(details::STRING_T);
-                return DataType(details::UNKNOWN_T);
-            },
-            value
-        );
-    }
-
-    /// @property Gets type name.
-    [[nodiscard]] std::string name() const { return value; }
-
-    /// @brief Converts the data type to its protobuf representation.
-    /// @returns The string name of the data type.
-    [[nodiscard]] std::string to_proto() const { return value; }
-
-    /// @brief Constructs a DataType from its protobuf representation.
-    /// @param pb The string name of the data type from protobuf.
-    /// @returns The constructed DataType.
-    static DataType from_proto(const std::string &pb) { return DataType(pb); }
-
-    /// @brief Converts the data type to JSON (for nlohmann::json ADL).
-    friend void to_json(x::json::json &j, const DataType &dt) { j = dt.value; }
-
-    /// @brief Constructs a DataType from JSON (for nlohmann::json ADL).
-    friend void from_json(const x::json::json &j, DataType &dt) {
-        dt = DataType(j.get<std::string>());
-    }
-
-    /// @property how many bytes in memory the data type holds.
-    [[nodiscard]] size_t density() const { return this->bytes_per_sample; }
-
-    [[nodiscard]] bool is_variable() const {
-        return this->matches(details::VARIABLE_TYPES);
-    }
-
-    /// @brief Checks if this data type matches any of the provided data types.
-    /// @param others Vector of data types to compare against
-    /// @returns true if this data type matches any in the vector, false otherwise
-    [[nodiscard]] bool matches(const std::vector<DataType> &others) const {
-        for (const auto &other: others)
-            if (other == *this) return true;
-        return false;
-    }
-
-    [[nodiscard]] bool matches(const std::vector<std::string> &others) const {
-        for (const auto &other: others)
-            if (other == this->value) return true;
-        return false;
-    }
-
-    /// @brief Casts a numeric sample value to the type corresponding to this data
-    /// type
-    /// @param value The numeric sample value to cast
-    /// @returns A new numeric sample value of the appropriate type
-    /// @throws std::runtime_error if the data type is not numeric
-    [[nodiscard]] SampleValue cast(const SampleValue &value) const {
-        if (*this == details::FLOAT64_T) return telem::cast<double>(value);
-        if (*this == details::FLOAT32_T) return telem::cast<float>(value);
-        if (*this == details::INT64_T) return telem::cast<int64_t>(value);
-        if (*this == details::INT32_T) return telem::cast<int32_t>(value);
-        if (*this == details::INT16_T) return telem::cast<int16_t>(value);
-        if (*this == details::INT8_T) return telem::cast<int8_t>(value);
-        if (*this == details::UINT64_T) return telem::cast<uint64_t>(value);
-        if (*this == details::UINT32_T) return telem::cast<uint32_t>(value);
-        if (*this == details::UINT16_T) return telem::cast<uint16_t>(value);
-        if (*this == details::UINT8_T) return telem::cast<uint8_t>(value);
-        if (*this == details::TIMESTAMP_T) return telem::cast<TimeStamp>(value);
-        if (*this == details::BOOLEAN_T) {
-            return std::visit(
-                []<typename IT>(const IT &arg) -> SampleValue {
-                    using T = std::decay_t<IT>;
-                    if constexpr (std::is_arithmetic_v<T>)
-                        return static_cast<uint8_t>(arg != 0 ? 1 : 0);
-                    else if constexpr (std::is_same_v<T, TimeStamp>)
-                        return static_cast<uint8_t>(arg.nanoseconds() != 0 ? 1 : 0);
-                    else if constexpr (std::is_same_v<T, std::string>)
-                        return static_cast<uint8_t>(!arg.empty() ? 1 : 0);
-                    return static_cast<uint8_t>(0);
-                },
-                value
-            );
-        }
-        if (this->is_variable()) return telem::cast<std::string>(value);
-        throw std::runtime_error(
-            "cannot cast sample value to unknown data type " + this->value
-        );
-    }
-
-    /// @brief Casts a void pointer to a sample value of the appropriate type.
-    /// @param value The void pointer to cast
-    /// @param value_type - The data type of the value
-    /// @returns A new sample value of the appropriate type
-    /// @throws std::runtime_error if the data type is not numeric
-    SampleValue cast(const void *value, const DataType &value_type) const {
-        if (value_type == details::FLOAT64_T)
-            return this->cast(*static_cast<const double *>(value));
-        if (value_type == details::FLOAT32_T)
-            return this->cast(*static_cast<const float *>(value));
-        if (value_type == details::INT64_T)
-            return this->cast(*static_cast<const int64_t *>(value));
-        if (value_type == details::INT32_T)
-            return this->cast(*static_cast<const int32_t *>(value));
-        if (value_type == details::INT16_T)
-            return this->cast(*static_cast<const int16_t *>(value));
-        if (value_type == details::INT8_T)
-            return this->cast(*static_cast<const int8_t *>(value));
-        if (value_type == details::UINT8_T)
-            return this->cast(*static_cast<const uint8_t *>(value));
-        if (value_type == details::UINT16_T)
-            return this->cast(*static_cast<const uint16_t *>(value));
-        if (value_type == details::UINT32_T)
-            return this->cast(*static_cast<const uint32_t *>(value));
-        if (value_type == details::UINT64_T)
-            return this->cast(*static_cast<const uint64_t *>(value));
-        if (value_type == details::BOOLEAN_T)
-            return this->cast(*static_cast<const uint8_t *>(value));
-        if (value_type == details::TIMESTAMP_T)
-            return this->cast(*static_cast<const TimeStamp *>(value));
-        if (value_type == details::STRING_T)
-            return this->cast(*static_cast<const std::string *>(value));
-        if (value_type == details::JSON_T)
-            return this->cast(*static_cast<const std::string *>(value));
-        throw std::runtime_error(
-            "cannot cast sample value to unknown data type " + this->value
-        );
-    }
-
-    bool operator==(const DataType &other) const { return value == other.value; }
-
-    bool operator==(const std::string &other) const { return value == other; }
-
-    bool operator!=(const DataType &other) const { return value != other.value; }
-
-    bool operator!=(const std::string &other) const { return value != other; }
-
-    bool operator<(const DataType &other) const { return value < other.value; }
-
-    bool operator<(const std::string &other) const { return value < other; }
-
-    bool operator>(const DataType &other) const { return value > other.value; }
-
-    bool operator>(const std::string &other) const { return value > other; }
-
-    bool operator<=(const DataType &other) const { return value <= other.value; }
-
-    bool operator<=(const std::string &other) const { return value <= other; }
-
-    bool operator>=(const DataType &other) const { return value >= other.value; }
-
-    bool operator>=(const std::string &other) const { return value >= other; }
-
-    /// @brief Concatenates this DataType with another DataType
-    /// @param other The DataType to concatenate with
-    /// @returns A string with the concatenated values
-    std::string operator+(const DataType &other) const { return value + other.value; }
-
-    /// @brief Concatenates this DataType with a string
-    /// @param other The string to concatenate with
-    /// @returns A string with the concatenated values
-    std::string operator+(const std::string &other) const { return value + other; }
-
-    /// @brief Friend operator to allow string + DataType concatenation
-    /// @param lhs The string on the left side of the + operator
-    /// @param rhs The DataType on the right side of the + operator
-    /// @returns A string with the concatenated values
-    friend std::string operator+(const std::string &lhs, const DataType &rhs) {
-        return lhs + rhs.value;
-    }
-
-    friend std::ostream &operator<<(std::ostream &os, const DataType &dt) {
-        os << dt.value;
-        return os;
-    }
-
-    // Add hash support for DataType
-    friend struct std::hash<telem::DataType>;
-
-private:
-    inline static std::unordered_map<std::string, size_t> DENSITIES = {
-        {details::FLOAT64_T, 8},
-        {details::FLOAT32_T, 4},
-        {details::INT8_T, 1},
-        {details::INT16_T, 2},
-        {details::INT32_T, 4},
-        {details::INT64_T, 8},
-        {details::UINT8_T, 1},
-        {details::UINT16_T, 2},
-        {details::UINT32_T, 4},
-        {details::UINT64_T, 8},
-        {details::TIMESTAMP_T, 8},
-        {details::UUID_T, 16},
-        {details::STRING_T, 0},
-        {details::JSON_T, 0},
-        {details::BOOLEAN_T, 1},
-    };
-
-    /// @brief stores a map of C++ type indexes to their corresponding synnax data
-    /// type identifiers.
-    inline static std::unordered_map<std::type_index, std::string> TYPE_INDEXES = {
-        {std::type_index(typeid(float)), details::FLOAT32_T},
-        {std::type_index(typeid(double)), details::FLOAT64_T},
-        {std::type_index(typeid(char)), details::INT8_T},
-        {std::type_index(typeid(std::int8_t)), details::INT8_T},
-        {std::type_index(typeid(short)), details::INT16_T},
-        {std::type_index(typeid(std::int16_t)), details::INT16_T},
-        {std::type_index(typeid(int)), details::INT32_T},
-        {std::type_index(typeid(std::int32_t)), details::INT32_T},
-        {std::type_index(typeid(long)),
-         sizeof(long) == 8 ? details::INT64_T : details::INT32_T},
-        {std::type_index(typeid(long long)), details::INT64_T},
-        {std::type_index(typeid(std::int64_t)), details::INT64_T},
-        {std::type_index(typeid(unsigned char)), details::UINT8_T},
-        {std::type_index(typeid(std::uint8_t)), details::UINT8_T},
-        {std::type_index(typeid(unsigned short)), details::UINT16_T},
-        {std::type_index(typeid(std::uint16_t)), details::UINT16_T},
-        {std::type_index(typeid(unsigned int)), details::UINT32_T},
-        {std::type_index(typeid(std::uint32_t)), details::UINT32_T},
-        {std::type_index(typeid(unsigned long)),
-         sizeof(unsigned long) == 8 ? details::UINT64_T : details::UINT32_T},
-        {std::type_index(typeid(unsigned long long)), details::UINT64_T},
-        {std::type_index(typeid(std::uint64_t)), details::UINT64_T},
-        {std::type_index(typeid(std::string)), details::STRING_T},
-        {std::type_index(typeid(TimeStamp)), details::TIMESTAMP_T},
-        {std::type_index(typeid(bool)), details::BOOLEAN_T},
-    };
-};
-
 // Alignment is two array index values that can be used to represent
 // the location of a sample within an array of arrays. For example, if you have two
 // arrays that have 50 elements each, and you want the 15th element of the second array,
@@ -1300,56 +1080,4 @@ public:
     }
 };
 
-/// Note for future editors of these types, using `inline const` is dangerous as it
-/// causes problems with density lookups.
-
-/// @brief identifier for an unknown data type in a Synnax cluster.
-const DataType UNKNOWN_T(details::UNKNOWN_T);
-/// @brief identifier for a fixed-size float64 data type in a Synnax cluster.
-const DataType FLOAT64_T(details::FLOAT64_T);
-/// @brief identifier for a fixed-size float32 data type in a Synnax cluster.
-const DataType FLOAT32_T(details::FLOAT32_T);
-/// @brief identifier for a fixed-size int8 data type in a Synnax cluster.
-const DataType INT8_T(details::INT8_T);
-/// @brief identifier for a fixed-size int16 data type in a Synnax cluster.
-const DataType INT16_T(details::INT16_T);
-/// @brief identifier for a fixed-size int32 data type in a Synnax cluster.
-const DataType INT32_T(details::INT32_T);
-/// @brief identifier for a fixed-size int64 data type in a Synnax cluster.
-const DataType INT64_T(details::INT64_T);
-/// @brief identifier for a fixed-size timestamp data type in a Synnax cluster.
-const DataType TIMESTAMP_T(details::TIMESTAMP_T);
-/// @brief identifier for a fixed-size uint8 data type in a Synnax cluster.
-const DataType UINT8_T(details::UINT8_T);
-/// @brief identifier for a fixed-size uint16 data type in a Synnax cluster.
-const DataType UINT16_T(details::UINT16_T);
-/// @brief identifier for a fixed-size uint32 data type in a Synnax cluster.
-const DataType UINT32_T(details::UINT32_T);
-/// @brief identifier for a fixed-size uint64 data type in a Synnax cluster.
-const DataType UINT64_T(details::UINT64_T);
-/// @brief identifier for a fixed-size UUID data type in a Synnax cluster (16
-/// bytes).
-const DataType UUID_T(details::UUID_T);
-/// @brief identifier for a uint32-length-prefixed, variable-length string data type
-/// in a Synnax cluster. Note that variable-length data types have reduced performance
-/// and restricted use within a Synnax cluster.
-const DataType STRING_T(details::STRING_T);
-/// @brief identifier for a uint32-length-prefixed, stringified JSON data type in a
-/// Synnax cluster. Note that variable-length data types have reduced performance
-/// and restricted use within a Synnax cluster.
-const DataType JSON_T(details::JSON_T);
-/// @brief identifier for a uint32-length-prefixed, variable-length bytes data type
-/// in a Synnax cluster. Note that variable-length data types have reduced performance
-/// and restricted use within a Synnax cluster.
-const DataType BYTES_T(details::BYTES_T);
-/// @brief identifier for a boolean data type in a Synnax cluster. Samples are a
-/// single byte with canonical values 0x00 (false) and 0x01 (true).
-const DataType BOOLEAN_T(details::BOOLEAN_T);
 }
-
-template<>
-struct std::hash<x::telem::DataType> {
-    size_t operator()(const x::telem::DataType &dt) const noexcept {
-        return hash<string>()(dt.value);
-    }
-};

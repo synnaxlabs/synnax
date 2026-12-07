@@ -12,6 +12,7 @@ import { Fragment } from "react";
 import { Channel } from "@/components/channel";
 import { Client } from "@/components/client";
 import { Video } from "@/components/media/Media";
+import { Note } from "@/components/note";
 import { Problem } from "@/components/problem";
 import { mdxOverrides } from "@/components/mdxOverrides";
 export const components = mdxOverrides;
@@ -53,7 +54,7 @@ module fails to start with an NI-DAQmx error that says the resource is reserved.
    **Port** grid.
 5. In **Signal**, select the **Channel type**, then set its fields. The list shows only
    the types that the port takes. See the [channel reference](#channel-reference).
-6. Click <Icon.Play /> (**Start**).
+6. Click <Icon.Play /> (**Deploy and start**).
 
 The Console creates the channels. For a device with the identifier `dev1`, port 0 gives
 `dev1_ai_0`, and the built-in temperature sensor gives `dev1_ai_temp`. Each device has
@@ -72,8 +73,9 @@ Python does not create channels. Create them first.
 ```python
 import synnax as sy
 from synnax import ni
+from x import spatial
 
-dev = client.devices.retrieve(key="<device key>")
+dev = client.ni.devices.retrieve(key="<device key>")
 time = client.channels.create(
     name="dev1_ai_time", is_index=True, data_type=sy.DataType.TIMESTAMP
 )
@@ -83,12 +85,14 @@ pressure = client.channels.create(
 
 task = ni.AnalogReadTask(
     name="Tank sensors",
-    device=dev.key,
     sample_rate=1000,
     stream_rate=25,
     channels=[
         ni.AIVoltageChannel(
-            port=0, min_val=-10, max_val=10, channel=pressure.key
+            port=0,
+            range=spatial.ClosedBounds(lower=-10, upper=10),
+            channel=pressure.key,
+            device=dev.key,
         ),
     ],
 )
@@ -108,7 +112,7 @@ TypeScript does not create channels. Create them first.
 ```typescript
 import { ni } from "@synnaxlabs/client";
 
-const dev = await client.devices.retrieve({ key: "<device key>" });
+const dev = await client.ni.devices.retrieve({ key: "<device key>" });
 const time = await client.channels.create({
   name: "dev1_ai_time",
   isIndex: true,
@@ -132,8 +136,7 @@ const task = await client.tasks.create({
         type: "ai_voltage",
         device: dev.key,
         port: 0,
-        minVal: -10,
-        maxVal: 10,
+        range: { lower: -10, upper: 10 },
         channel: pressure.key,
       },
     ],
@@ -171,11 +174,50 @@ Tare sets the current value of a channel to zero. The task must be running.
 
 <Divider.Divider x />
 
+## Channel settings
+
+### Range
+
+NI-DAQmx uses **Range** to select the smallest input range of the device that holds it.
+With a [custom scale](#custom-scaling), the range is in the scaled units. The Console
+checks the range of **Voltage** channels, and of **Current** channels whose shunt is not
+**External**, against the input ranges that the device reports. With a custom scale, it
+first converts the range to the prescaled units. It skips the check for a table scale, a
+polynomial scale with no reverse coefficients, a linear scale with a slope of zero, a
+map scale whose scaled min equals its scaled max, or when **Prescaled units** is not
+volts (amps for current).
+
+### Terminal configuration
+
+Select the configuration that matches the wiring of the sensor:
+
+| Console option              | Code value    | Use when                                                          |
+| --------------------------- | ------------- | ----------------------------------------------------------------- |
+| Default                     | `Cfg_Default` | You want what the port gives, such as **Default (Differential)**. |
+| Differential                | `Diff`        | The source is grounded, the signal is small, or wires are long.   |
+| Referenced single ended     | `RSE`         | The source floats, such as a battery. Measures against AI GND.    |
+| Non-referenced single ended | `NRSE`        | The source is grounded and you need more channels. Uses AI SENSE. |
+| Pseudo-Differential         | `PseudoDiff`  | The module is a dynamic signal module, such as for IEPE sensors.  |
+
+On E, M, and X Series devices and the NI 9204, 9205, and 9206, a differential channel on
+`ai0` also takes `ai8`. On the NI USB-6001, 6002, 6003, 6008, and 6009, it takes `ai4`.
+For a floating source in **Differential** or **NRSE**, connect bias resistors from the
+negative input to AI GND. See NI's
+[field wiring guide](https://www.ni.com/en/shop/data-acquisition/measurement-fundamentals/field-wiring-and-noise-considerations-for-analog-signals.html).
+
+<Note.Note variant="warning">
+
+Do not use **Referenced single ended** with a grounded source: it makes a ground loop.
+
+</Note.Note>
+
+<Divider.Divider x />
+
 ## Channel reference
 
 Every channel has a `channel`, the Synnax channel that records the value, a `device`,
 the key of the device (**Device**), and a `port` (**Port**). The built-in temperature
-sensor has no port. In Python, a channel with no `device` uses the `device` of the task.
+sensor has no port.
 
 Each table shows the Console label of a setting, with its Python field under it. The
 **Notes** column lists the values that code uses, such as `MetersPerSecondSquared`. The
@@ -195,10 +237,10 @@ temperature types also has **Custom scaling**.
 
 Reads a voltage.
 
-| Setting                                                 | Default       | Notes                                               |
-| ------------------------------------------------------- | ------------- | --------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>               | `0` to `1`    | In volts.                                           |
-| Terminal configuration <small>`terminal_config`</small> | `Cfg_Default` | `Cfg_Default`, `RSE`, `NRSE`, `Diff`, `PseudoDiff`. |
+| Setting                                                 | Default       | Notes                                                  |
+| ------------------------------------------------------- | ------------- | ------------------------------------------------------ |
+| Range <small>`range`</small>                            | `0` to `1`    | In volts.                                              |
+| Terminal configuration <small>`terminal_config`</small> | `Cfg_Default` | See [terminal configuration](#terminal-configuration). |
 
 </Channel.Type>
 
@@ -213,10 +255,10 @@ Reads a voltage.
 
 Reads the RMS value of a voltage.
 
-| Setting                                                 | Default       | Notes                                               |
-| ------------------------------------------------------- | ------------- | --------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>               | `0` to `1`    | In volts.                                           |
-| Terminal configuration <small>`terminal_config`</small> | `Cfg_Default` | `Cfg_Default`, `RSE`, `NRSE`, `Diff`, `PseudoDiff`. |
+| Setting                                                 | Default       | Notes                                                  |
+| ------------------------------------------------------- | ------------- | ------------------------------------------------------ |
+| Range <small>`range`</small>                            | `0` to `1`    | In volts.                                              |
+| Terminal configuration <small>`terminal_config`</small> | `Cfg_Default` | See [terminal configuration](#terminal-configuration). |
 
 </Channel.Type>
 
@@ -232,14 +274,14 @@ Reads the RMS value of a voltage.
 Reads a voltage from a sensor that needs voltage excitation. The value can be scaled by
 the excitation.
 
-| Setting                                                          | Default       | Notes                                        |
-| ---------------------------------------------------------------- | ------------- | -------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                        | `0` to `1`    | In volts.                                    |
-| Terminal configuration <small>`terminal_config`</small>          | `Cfg_Default` |                                              |
-| Bridge configuration <small>`bridge_config`</small>              | `FullBridge`  | `FullBridge`, `HalfBridge`, `QuarterBridge`. |
-| Voltage excitation source <small>`voltage_excit_source`</small>  | `Internal`    | `Internal`, `External`, `None`.              |
-| Voltage excitation value <small>`voltage_excit_val`</small>      | `0`           | In volts.                                    |
-| Use excitation for scaling <small>`scaled_by_excitation`</small> | `false`       | Scale the reading by the excitation voltage. |
+| Setting                                                          | Default       | Notes                                                  |
+| ---------------------------------------------------------------- | ------------- | ------------------------------------------------------ |
+| Range <small>`range`</small>                                     | `0` to `1`    | In volts.                                              |
+| Terminal configuration <small>`terminal_config`</small>          | `Cfg_Default` | See [terminal configuration](#terminal-configuration). |
+| Bridge configuration <small>`bridge_config`</small>              | `FullBridge`  | `FullBridge`, `HalfBridge`, `QuarterBridge`.           |
+| Voltage excitation source <small>`voltage_excit_source`</small>  | `Internal`    | `Internal`, `External`, `None`.                        |
+| Voltage excitation value <small>`voltage_excit_val`</small>      | `0`           | In volts.                                              |
+| Use excitation for scaling <small>`scaled_by_excitation`</small> | `false`       | Scale the reading by the excitation voltage.           |
 
 </Channel.Type>
 
@@ -254,12 +296,12 @@ the excitation.
 
 Reads a current through a shunt resistor.
 
-| Setting                                                     | Default       | Notes                              |
-| ----------------------------------------------------------- | ------------- | ---------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                   | `0` to `1`    | In amps.                           |
-| Terminal configuration <small>`terminal_config`</small>     | `Cfg_Default` |                                    |
-| Shunt resistor location <small>`shunt_resistor_loc`</small> | `Default`     | `Default`, `Internal`, `External`. |
-| Shunt resistance <small>`ext_shunt_resistor_val`</small>    | `1`           | In ohms.                           |
+| Setting                                                     | Default       | Notes                                                  |
+| ----------------------------------------------------------- | ------------- | ------------------------------------------------------ |
+| Range <small>`range`</small>                                | `0` to `1`    | In amps.                                               |
+| Terminal configuration <small>`terminal_config`</small>     | `Cfg_Default` | See [terminal configuration](#terminal-configuration). |
+| Shunt resistor location <small>`shunt_resistor_loc`</small> | `Default`     | `Default`, `Internal`, `External`.                     |
+| Shunt resistance <small>`ext_shunt_resistor_val`</small>    | `1`           | In ohms.                                               |
 
 </Channel.Type>
 
@@ -274,12 +316,12 @@ Reads a current through a shunt resistor.
 
 Reads the RMS value of a current through a shunt resistor.
 
-| Setting                                                     | Default       | Notes                              |
-| ----------------------------------------------------------- | ------------- | ---------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                   | `0` to `1`    | In amps.                           |
-| Terminal configuration <small>`terminal_config`</small>     | `Cfg_Default` |                                    |
-| Shunt resistor location <small>`shunt_resistor_loc`</small> | `Default`     | `Default`, `Internal`, `External`. |
-| Shunt resistance <small>`ext_shunt_resistor_val`</small>    | `1`           | In ohms.                           |
+| Setting                                                     | Default       | Notes                                                  |
+| ----------------------------------------------------------- | ------------- | ------------------------------------------------------ |
+| Range <small>`range`</small>                                | `0` to `1`    | In amps.                                               |
+| Terminal configuration <small>`terminal_config`</small>     | `Cfg_Default` | See [terminal configuration](#terminal-configuration). |
+| Shunt resistor location <small>`shunt_resistor_loc`</small> | `Default`     | `Default`, `Internal`, `External`.                     |
+| Shunt resistance <small>`ext_shunt_resistor_val`</small>    | `1`           | In ohms.                                               |
 
 </Channel.Type>
 
@@ -294,11 +336,11 @@ Reads the RMS value of a current through a shunt resistor.
 
 Reads a raw charge.
 
-| Setting                                                 | Default       | Notes                       |
-| ------------------------------------------------------- | ------------- | --------------------------- |
-| Range <small>`min_val`, `max_val`</small>               | `0` to `1`    | In **Charge units**.        |
-| Terminal configuration <small>`terminal_config`</small> | `Cfg_Default` |                             |
-| Charge units <small>`units`</small>                     | `Coulombs`    | `Coulombs`, `PicoCoulombs`. |
+| Setting                                                 | Default       | Notes                                                  |
+| ------------------------------------------------------- | ------------- | ------------------------------------------------------ |
+| Range <small>`range`</small>                            | `0` to `1`    | In **Charge units**.                                   |
+| Terminal configuration <small>`terminal_config`</small> | `Cfg_Default` | See [terminal configuration](#terminal-configuration). |
+| Charge units <small>`units`</small>                     | `Coulombs`    | `Coulombs`, `PicoCoulombs`.                            |
 
 </Channel.Type>
 
@@ -315,7 +357,7 @@ Reads a resistance, with current excitation.
 
 | Setting                                                         | Default    | Notes                           |
 | --------------------------------------------------------------- | ---------- | ------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                       | `0` to `1` | In ohms.                        |
+| Range <small>`range`</small>                                    | `0` to `1` | In ohms.                        |
 | Resistance configuration <small>`resistance_config`</small>     | `2Wire`    | `2Wire`, `3Wire`, `4Wire`.      |
 | Current excitation source <small>`current_excit_source`</small> | `Internal` | `Internal`, `External`, `None`. |
 | Current excitation value <small>`current_excit_val`</small>     | `0`        | In amps.                        |
@@ -336,7 +378,7 @@ threshold level.
 
 | Setting                                          | Default    | Notes                                      |
 | ------------------------------------------------ | ---------- | ------------------------------------------ |
-| Range <small>`min_val`, `max_val`</small>        | `0` to `1` | In hertz.                                  |
+| Range <small>`range`</small>                     | `0` to `1` | In hertz.                                  |
 | Threshold level <small>`threshold_level`</small> | `0`        | Voltage level at which a cycle is counted. |
 | Hysteresis <small>`hysteresis`</small>           | `0`        | In volts.                                  |
 
@@ -355,7 +397,7 @@ Reads temperature from a thermocouple, with cold-junction compensation (CJC).
 
 | Setting                                              | Default    | Notes                                                                                       |
 | ---------------------------------------------------- | ---------- | ------------------------------------------------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>            | `0` to `1` | In **Temperature units**.                                                                   |
+| Range <small>`range`</small>                         | `0` to `1` | In **Temperature units**.                                                                   |
 | Temperature units <small>`units`</small>             | `DegC`     | `DegC`, `DegF`, `Kelvins`, `DegR`.                                                          |
 | Thermocouple type <small>`thermocouple_type`</small> | `J`        | `J`, `K`, `N`, `R`, `S`, `T`, `B`, `E`.                                                     |
 | CJC source <small>`cjc`</small>                      | `built_in` | **Built in** (`built_in`), **Constant value** (`const_val`), or **Channel** (`chan`).       |
@@ -377,7 +419,7 @@ Reads temperature from an RTD.
 
 | Setting                                                         | Default    | Notes                                                       |
 | --------------------------------------------------------------- | ---------- | ----------------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                       | `0` to `1` | In **Temperature units**.                                   |
+| Range <small>`range`</small>                                    | `0` to `1` | In **Temperature units**.                                   |
 | Temperature units <small>`units`</small>                        | `DegC`     | `DegC`, `DegF`, `Kelvins`, `DegR`.                          |
 | RTD type <small>`rtd_type`</small>                              | `Pt3750`   | `Pt3750`, `Pt3851`, `Pt3911`, `Pt3916`, `Pt3920`, `Pt3928`. |
 | R0 resistance <small>`r0`</small>                               | `0`        | At 0 °C, in ohms.                                           |
@@ -391,7 +433,7 @@ Reads temperature from an RTD.
   name="Thermistor current excitation"
   type="ai_thermistor_iex"
   group="Temperature"
-  python="AIThermistorIexChannel"
+  python="AIThermistorIExChannel"
   reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1gaf7dc57c48b676e22c788574fecb4f512.html" }}
 >
   <Icon.Units.Temperature slot="icon" />
@@ -400,7 +442,7 @@ Reads temperature from a thermistor with current excitation.
 
 | Setting                                                         | Default    | Notes                              |
 | --------------------------------------------------------------- | ---------- | ---------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                       | `0` to `1` | In **Temperature units**.          |
+| Range <small>`range`</small>                                    | `0` to `1` | In **Temperature units**.          |
 | Temperature units <small>`units`</small>                        | `DegC`     | `DegC`, `DegF`, `Kelvins`, `DegR`. |
 | Resistance configuration <small>`resistance_config`</small>     | `2Wire`    | `2Wire`, `3Wire`, `4Wire`.         |
 | Current excitation source <small>`current_excit_source`</small> | `Internal` | `Internal`, `External`, `None`.    |
@@ -415,7 +457,7 @@ Reads temperature from a thermistor with current excitation.
   name="Thermistor voltage excitation"
   type="ai_thermistor_vex"
   group="Temperature"
-  python="AIThermistorVexChannel"
+  python="AIThermistorVExChannel"
   reference={{ label: "NI-DAQmx", href: "https://www.ni.com/docs/en-US/bundle/ni-daqmx-c-api-ref/page/group__ni-daqmx__c__functions__channel__configuration__creation__create__analog__input__channels_1ga79514ce1961338c419f0d6e1157e7b83.html" }}
 >
   <Icon.Units.Temperature slot="icon" />
@@ -424,7 +466,7 @@ Reads temperature from a thermistor with voltage excitation.
 
 | Setting                                                         | Default    | Notes                              |
 | --------------------------------------------------------------- | ---------- | ---------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                       | `0` to `1` | In **Temperature units**.          |
+| Range <small>`range`</small>                                    | `0` to `1` | In **Temperature units**.          |
 | Temperature units <small>`units`</small>                        | `DegC`     | `DegC`, `DegF`, `Kelvins`, `DegR`. |
 | Resistance configuration <small>`resistance_config`</small>     | `2Wire`    | `2Wire`, `3Wire`, `4Wire`.         |
 | Voltage excitation source <small>`voltage_excit_source`</small> | `Internal` | `Internal`, `External`, `None`.    |
@@ -467,7 +509,7 @@ voltage.
 
 | Setting                                                              | Default         | Notes                                        |
 | -------------------------------------------------------------------- | --------------- | -------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                            | `0` to `1`      | In **Electrical units**.                     |
+| Range <small>`range`</small>                                         | `0` to `1`      | In **Electrical units**.                     |
 | Electrical units <small>`units`</small>                              | `mVoltsPerVolt` | `mVoltsPerVolt`, `VoltsPerVolt`.             |
 | Bridge configuration <small>`bridge_config`</small>                  | `FullBridge`    | `FullBridge`, `HalfBridge`, `QuarterBridge`. |
 | Voltage excitation source <small>`voltage_excit_source`</small>      | `Internal`      | `Internal`, `External`, `None`.              |
@@ -489,7 +531,7 @@ Reads strain from a strain gauge.
 
 | Setting                                                          | Default       | Notes                                                                                                               |
 | ---------------------------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                        | `0` to `1`    | As strain, with no unit.                                                                                            |
+| Range <small>`range`</small>                                     | `0` to `1`    | As strain, with no unit.                                                                                            |
 | Strain configuration <small>`strain_config`</small>              | `FullBridgeI` | `FullBridgeI`, `FullBridgeII`, `FullBridgeIII`, `HalfBridgeI`, `HalfBridgeII`, `QuarterBridgeI`, `QuarterBridgeII`. |
 | Voltage excitation source <small>`voltage_excit_source`</small>  | `Internal`    | `Internal`, `External`, `None`.                                                                                     |
 | Voltage excitation value <small>`voltage_excit_val`</small>      | `0`           | In volts.                                                                                                           |
@@ -515,7 +557,7 @@ electrical value to force.
 
 | Setting                                                              | Default         | Notes                                                       |
 | -------------------------------------------------------------------- | --------------- | ----------------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                            | `0` to `1`      | In **Force units**.                                         |
+| Range <small>`range`</small>                                         | `0` to `1`      | In **Force units**.                                         |
 | Force units <small>`units`</small>                                   | `Newtons`       | `Newtons`, `Pounds`, `KilogramForce`.                       |
 | Bridge configuration <small>`bridge_config`</small>                  | `FullBridge`    | `FullBridge`, `HalfBridge`, `QuarterBridge`.                |
 | Voltage excitation source <small>`voltage_excit_source`</small>      | `Internal`      | `Internal`, `External`, `None`.                             |
@@ -542,7 +584,7 @@ the electrical value to force.
 
 | Setting                                                              | Default         | Notes                                        |
 | -------------------------------------------------------------------- | --------------- | -------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                            | `0` to `1`      | In **Force units**.                          |
+| Range <small>`range`</small>                                         | `0` to `1`      | In **Force units**.                          |
 | Force units <small>`units`</small>                                   | `Newtons`       | `Newtons`, `Pounds`, `KilogramForce`.        |
 | Bridge configuration <small>`bridge_config`</small>                  | `FullBridge`    | `FullBridge`, `HalfBridge`, `QuarterBridge`. |
 | Voltage excitation source <small>`voltage_excit_source`</small>      | `Internal`      | `Internal`, `External`, `None`.              |
@@ -569,7 +611,7 @@ electrical value to force.
 
 | Setting                                                              | Default         | Notes                                        |
 | -------------------------------------------------------------------- | --------------- | -------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                            | `0` to `1`      | In **Force units**.                          |
+| Range <small>`range`</small>                                         | `0` to `1`      | In **Force units**.                          |
 | Force units <small>`units`</small>                                   | `Newtons`       | `Newtons`, `Pounds`, `KilogramForce`.        |
 | Bridge configuration <small>`bridge_config`</small>                  | `FullBridge`    | `FullBridge`, `HalfBridge`, `QuarterBridge`. |
 | Voltage excitation source <small>`voltage_excit_source`</small>      | `Internal`      | `Internal`, `External`, `None`.              |
@@ -598,7 +640,7 @@ electrical value to pressure.
 
 | Setting                                                              | Default               | Notes                                                       |
 | -------------------------------------------------------------------- | --------------------- | ----------------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                            | `0` to `1`            | In **Pressure units**.                                      |
+| Range <small>`range`</small>                                         | `0` to `1`            | In **Pressure units**.                                      |
 | Pressure units <small>`units`</small>                                | `PoundsPerSquareInch` | `Pascals`, `PoundsPerSquareInch`, `Bar`.                    |
 | Bridge configuration <small>`bridge_config`</small>                  | `FullBridge`          | `FullBridge`, `HalfBridge`, `QuarterBridge`.                |
 | Voltage excitation source <small>`voltage_excit_source`</small>      | `Internal`            | `Internal`, `External`, `None`.                             |
@@ -625,7 +667,7 @@ converts the electrical value to pressure.
 
 | Setting                                                              | Default               | Notes                                        |
 | -------------------------------------------------------------------- | --------------------- | -------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                            | `0` to `1`            | In **Pressure units**.                       |
+| Range <small>`range`</small>                                         | `0` to `1`            | In **Pressure units**.                       |
 | Pressure units <small>`units`</small>                                | `PoundsPerSquareInch` | `Pascals`, `PoundsPerSquareInch`, `Bar`.     |
 | Bridge configuration <small>`bridge_config`</small>                  | `FullBridge`          | `FullBridge`, `HalfBridge`, `QuarterBridge`. |
 | Voltage excitation source <small>`voltage_excit_source`</small>      | `Internal`            | `Internal`, `External`, `None`.              |
@@ -652,7 +694,7 @@ electrical value to pressure.
 
 | Setting                                                              | Default               | Notes                                        |
 | -------------------------------------------------------------------- | --------------------- | -------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                            | `0` to `1`            | In **Pressure units**.                       |
+| Range <small>`range`</small>                                         | `0` to `1`            | In **Pressure units**.                       |
 | Pressure units <small>`units`</small>                                | `PoundsPerSquareInch` | `Pascals`, `PoundsPerSquareInch`, `Bar`.     |
 | Bridge configuration <small>`bridge_config`</small>                  | `FullBridge`          | `FullBridge`, `HalfBridge`, `QuarterBridge`. |
 | Voltage excitation source <small>`voltage_excit_source`</small>      | `Internal`            | `Internal`, `External`, `None`.              |
@@ -681,7 +723,7 @@ electrical value to torque.
 
 | Setting                                                              | Default         | Notes                                                       |
 | -------------------------------------------------------------------- | --------------- | ----------------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                            | `0` to `1`      | In **Torque units**.                                        |
+| Range <small>`range`</small>                                         | `0` to `1`      | In **Torque units**.                                        |
 | Torque units <small>`units`</small>                                  | `NewtonMeters`  | `NewtonMeters`, `InchPounds`, `FootPounds`, `InchOunces`.   |
 | Bridge configuration <small>`bridge_config`</small>                  | `FullBridge`    | `FullBridge`, `HalfBridge`, `QuarterBridge`.                |
 | Voltage excitation source <small>`voltage_excit_source`</small>      | `Internal`      | `Internal`, `External`, `None`.                             |
@@ -708,7 +750,7 @@ the electrical value to torque.
 
 | Setting                                                              | Default         | Notes                                                     |
 | -------------------------------------------------------------------- | --------------- | --------------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                            | `0` to `1`      | In **Torque units**.                                      |
+| Range <small>`range`</small>                                         | `0` to `1`      | In **Torque units**.                                      |
 | Torque units <small>`units`</small>                                  | `NewtonMeters`  | `NewtonMeters`, `InchPounds`, `FootPounds`, `InchOunces`. |
 | Bridge configuration <small>`bridge_config`</small>                  | `FullBridge`    | `FullBridge`, `HalfBridge`, `QuarterBridge`.              |
 | Voltage excitation source <small>`voltage_excit_source`</small>      | `Internal`      | `Internal`, `External`, `None`.                           |
@@ -735,7 +777,7 @@ electrical value to torque.
 
 | Setting                                                              | Default         | Notes                                                     |
 | -------------------------------------------------------------------- | --------------- | --------------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                            | `0` to `1`      | In **Torque units**.                                      |
+| Range <small>`range`</small>                                         | `0` to `1`      | In **Torque units**.                                      |
 | Torque units <small>`units`</small>                                  | `NewtonMeters`  | `NewtonMeters`, `InchPounds`, `FootPounds`, `InchOunces`. |
 | Bridge configuration <small>`bridge_config`</small>                  | `FullBridge`    | `FullBridge`, `HalfBridge`, `QuarterBridge`.              |
 | Voltage excitation source <small>`voltage_excit_source`</small>      | `Internal`      | `Internal`, `External`, `None`.                           |
@@ -763,8 +805,8 @@ Reads acceleration from an IEPE accelerometer.
 
 | Setting                                                         | Default       | Notes                                                          |
 | --------------------------------------------------------------- | ------------- | -------------------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                       | `0` to `1`    | In **Acceleration units**.                                     |
-| Terminal configuration <small>`terminal_config`</small>         | `Cfg_Default` |                                                                |
+| Range <small>`range`</small>                                    | `0` to `1`    | In **Acceleration units**.                                     |
+| Terminal configuration <small>`terminal_config`</small>         | `Cfg_Default` | See [terminal configuration](#terminal-configuration).         |
 | Sensitivity <small>`sensitivity`</small>                        | `0`           |                                                                |
 | Sensitivity units <small>`sensitivity_units`</small>            | `mVoltsPerG`  | The select next to **Sensitivity**: `mVoltsPerG`, `VoltsPerG`. |
 | Acceleration units <small>`units`</small>                       | `g`           | `g`, `MetersPerSecondSquared`, `InchesPerSecondSquared`.       |
@@ -786,8 +828,8 @@ Reads acceleration from a 4-wire DC-voltage accelerometer.
 
 | Setting                                                          | Default       | Notes                                                          |
 | ---------------------------------------------------------------- | ------------- | -------------------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                        | `0` to `1`    | In **Acceleration units**.                                     |
-| Terminal configuration <small>`terminal_config`</small>          | `Cfg_Default` |                                                                |
+| Range <small>`range`</small>                                     | `0` to `1`    | In **Acceleration units**.                                     |
+| Terminal configuration <small>`terminal_config`</small>          | `Cfg_Default` | See [terminal configuration](#terminal-configuration).         |
 | Acceleration units <small>`units`</small>                        | `g`           | `g`, `MetersPerSecondSquared`, `InchesPerSecondSquared`.       |
 | Sensitivity <small>`sensitivity`</small>                         | `0`           |                                                                |
 | Sensitivity units <small>`sensitivity_units`</small>             | `mVoltsPerG`  | The select next to **Sensitivity**: `mVoltsPerG`, `VoltsPerG`. |
@@ -810,8 +852,8 @@ Reads acceleration from a charge-mode accelerometer.
 
 | Setting                                                 | Default            | Notes                                                                                                                                     |
 | ------------------------------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>               | `0` to `1`         | In **Acceleration units**.                                                                                                                |
-| Terminal configuration <small>`terminal_config`</small> | `Cfg_Default`      |                                                                                                                                           |
+| Range <small>`range`</small>                            | `0` to `1`         | In **Acceleration units**.                                                                                                                |
+| Terminal configuration <small>`terminal_config`</small> | `Cfg_Default`      | See [terminal configuration](#terminal-configuration).                                                                                    |
 | Acceleration units <small>`units`</small>               | `g`                | `g`, `MetersPerSecondSquared`, `InchesPerSecondSquared`.                                                                                  |
 | Sensitivity <small>`sensitivity`</small>                | `0`                |                                                                                                                                           |
 | Sensitivity units <small>`sensitivity_units`</small>    | `PicoCoulombsPerG` | The select next to **Sensitivity**: `PicoCoulombsPerG`, `PicoCoulombsPerMetersPerSecondSquared`, `PicoCoulombsPerInchesPerSecondSquared`. |
@@ -831,9 +873,9 @@ Reads velocity from an IEPE velocity sensor.
 
 | Setting                                                         | Default                            | Notes                                                                                                 |
 | --------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| Range <small>`min_val`, `max_val`</small>                       | `0` to `1`                         | In **Velocity units**.                                                                                |
+| Range <small>`range`</small>                                    | `0` to `1`                         | In **Velocity units**.                                                                                |
 | Velocity units <small>`units`</small>                           | `MetersPerSecond`                  | `MetersPerSecond`, `InchesPerSecond`.                                                                 |
-| Terminal configuration <small>`terminal_config`</small>         | `Cfg_Default`                      |                                                                                                       |
+| Terminal configuration <small>`terminal_config`</small>         | `Cfg_Default`                      | See [terminal configuration](#terminal-configuration).                                                |
 | Sensitivity <small>`sensitivity`</small>                        | `0`                                |                                                                                                       |
 | Sensitivity units <small>`sensitivity_units`</small>            | `MillivoltsPerMillimeterPerSecond` | The select next to **Sensitivity**: `MillivoltsPerMillimeterPerSecond`, `MilliVoltsPerInchPerSecond`. |
 | Current excitation source <small>`current_excit_source`</small> | `Internal`                         | `Internal`, `External`, `None`.                                                                       |
@@ -854,9 +896,9 @@ Reads force from an IEPE force sensor.
 
 | Setting                                                         | Default           | Notes                                                                    |
 | --------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------ |
-| Range <small>`min_val`, `max_val`</small>                       | `0` to `1`        | In **Force units**.                                                      |
-| Terminal configuration <small>`terminal_config`</small>         | `Cfg_Default`     |                                                                          |
-| Force units <small>`units`</small>                              | `Newtons`         | `Newtons`, `Pounds`, `KilogramForce`.                                    |
+| Range <small>`range`</small>                                    | `0` to `1`        | In **Force units**.                                                      |
+| Terminal configuration <small>`terminal_config`</small>         | `Cfg_Default`     | See [terminal configuration](#terminal-configuration).                   |
+| Force units <small>`units`</small>                              | `Newtons`         | `Newtons` or `Pounds`.                                                   |
 | Sensitivity <small>`sensitivity`</small>                        | `0`               |                                                                          |
 | Sensitivity units <small>`sensitivity_units`</small>            | `mVoltsPerNewton` | The select next to **Sensitivity**: `mVoltsPerNewton`, `mVoltsPerPound`. |
 | Current excitation source <small>`current_excit_source`</small> | `Internal`        | `Internal`, `External`, `None`.                                          |
@@ -875,13 +917,13 @@ Reads force from an IEPE force sensor.
 
 Reads sound pressure from a microphone.
 
-| Setting                                                         | Default       | Notes                              |
-| --------------------------------------------------------------- | ------------- | ---------------------------------- |
-| Terminal configuration <small>`terminal_config`</small>         | `Cfg_Default` |                                    |
-| Microphone sensitivity <small>`mic_sensitivity`</small>         | `0`           | In mV/Pa.                          |
-| Max sound pressure level <small>`max_snd_press_level`</small>   | `0`           | In decibels, referenced to 20 µPa. |
-| Current excitation source <small>`current_excit_source`</small> | `Internal`    | `Internal`, `External`, `None`.    |
-| Current excitation value <small>`current_excit_val`</small>     | `0`           | In amps.                           |
+| Setting                                                         | Default       | Notes                                                  |
+| --------------------------------------------------------------- | ------------- | ------------------------------------------------------ |
+| Terminal configuration <small>`terminal_config`</small>         | `Cfg_Default` | See [terminal configuration](#terminal-configuration). |
+| Microphone sensitivity <small>`mic_sensitivity`</small>         | `0`           | In mV/Pa.                                              |
+| Max sound pressure level <small>`max_snd_press_level`</small>   | `0`           | In decibels, referenced to 20 µPa.                     |
+| Current excitation source <small>`current_excit_source`</small> | `Internal`    | `Internal`, `External`, `None`.                        |
+| Current excitation value <small>`current_excit_val`</small>     | `0`           | In amps.                                               |
 
 </Channel.Type>
 
@@ -889,9 +931,11 @@ Reads sound pressure from a microphone.
 
 ### Custom scaling
 
-Channels with **Custom scaling** convert the raw value before the Driver writes it. In
-the Console, the options are in the **Scale** section of the channel. In code, set
-`custom_scale` to one of these scales:
+A custom scale converts the measured value (pre-scaled, such as volts) to the recorded
+value (scaled, such as psi).
+
+In the Console, select the scale in **Custom scaling**, in the **Scale** section of the
+channel. In code, set `custom_scale` to one of these scales:
 
 | Console option | Python class      | Fields                                                                                                                         |
 | -------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -1020,15 +1064,15 @@ Lower the **Sample rate**, or move channels to another module.
 </Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"No device provided for channel ..."}>
+<Problem.Item message={"The device argument of this task is removed..."}>
 <Problem.Cause>
 
-A Python channel has no `device`, and the task has no `device` either.
+A Python task has a `device`.
 
 </Problem.Cause>
 <Problem.Fix>
 
-Set one of them.
+Set `device` on each channel.
 
 </Problem.Fix>
 </Problem.Item>

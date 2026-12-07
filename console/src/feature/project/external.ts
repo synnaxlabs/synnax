@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/feature/project/commands";
+export * from "@/feature/project/ContextMenu";
 export * from "@/feature/project/Guard";
 export * from "@/feature/project/importBundle";
 export * from "@/feature/project/link";
@@ -16,4 +17,5 @@ export * from "@/feature/project/Selector";
 export * from "@/feature/project/Splash";
 export * from "@/feature/project/Toolbar";
 export * from "@/feature/project/tree";
+export * from "@/feature/project/useBrowserTabTitle";
 export * from "@/platform/project/external";

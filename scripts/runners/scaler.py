@@ -9,14 +9,14 @@
 
 """Pure-demand pool scaling, driven by controller.py's poll cycle. Queued self-hosted
 jobs beyond a pool's idle runners start its offline instances; once a pool's queue is
-empty, runners idle past the cooldown are drained, unregistered from GitHub, then
+empty, runners idle past the cooldown are unregistered from GitHub, drained, then
 stopped. A drain writes false to <runner>_gh_cmd for agent.py to act on, and a start or
 a stop writes <runner>_ec2_cmd for dispatch.py to act on."""
 
 import synnax as sy
 
 from commander import Commander
-from common import IDLE, OFFLINE, Writes, instance_for
+from common import BUSY, IDLE, OFFLINE, Writes, instance_for
 from gate import Gate
 from github import GitHub
 from log import Log
@@ -26,8 +26,8 @@ from pools import POOLS, Pool, pool_of
 SCALER_CMD = "runner_scaler_cmd"
 # Beats the scaler's current state every heartbeat interval;
 SCALER_ENABLED = "runner_scaler_enabled"
-# Every line the scaler logs, one sample per line.
-SCALER_LOG = "runner_scaler_log"
+# Every line the scaler logs, one sample per line, stored on runner_scaler_history_time.
+SCALER_LOG = "runner_scaler_history"
 
 
 class Scaler:
@@ -36,16 +36,17 @@ class Scaler:
     still booting, and runners just commanded to start, count toward a pool's demand. An
     instance stops only after its runner is drained and offline: the agent holds a drain
     while a job runs, so a runner that takes a job after the decision keeps its
-    instance. The runner's GitHub registration is deleted before the stop, so GitHub
-    cannot assign a job to a runner that is going down; a runner GitHub still has a job
-    for keeps its instance and is enabled again to take the job. The caller reports a
-    runner GitHub does not list as offline, and its start registers it again. A drain is
-    sent again each RECOMMAND_DELAY while the runner stays online. Once the instance is
-    stopped, the runner is enabled again for its next start, unless the gate is closed.
-    While disabled, the writer is closed and no drain, start, stop, or delete is sent,
-    but idle time keeps accruing and each decision is logged once, marked [DISABLED], so
-    enabling clears whatever backlog built up. A runner this scaler drained is enabled
-    again while disabled, so no drain outlives the switch.
+    instance. The runner's GitHub registration is deleted before each drain and before
+    the stop, so GitHub cannot assign a job to a runner that is going down: a drain that
+    stops the runner between two jobs drops the second one. A runner GitHub still has a
+    job for is not drained, keeps its instance, and is enabled again to take the job.
+    The caller reports a runner GitHub does not list as offline, and its start registers
+    it again. A drain is sent again each RECOMMAND_DELAY while the runner stays online.
+    Once the instance is stopped, the runner is enabled again for its next start, unless
+    the gate is closed. While disabled, the writer is closed and no drain, start, stop,
+    or delete is sent, but idle time keeps accruing and each decision is logged once,
+    marked [DISABLED], so enabling clears whatever backlog built up. A runner this
+    scaler drained is enabled again while disabled, so no drain outlives the switch.
 
     :param gate: Sends the runner commands, and holds the last one of each runner.
     :param github: Deletes runner registrations.
@@ -81,6 +82,8 @@ class Scaler:
         # The decisions logged while disabled, by command channel.
         self.logged: dict[str, bool] = {}
         self.announced: dict[Pool, str] = {}
+        # The time of the start each runner was last logged online after.
+        self.online: dict[str, sy.TimeStamp] = {}
 
     def refresh_writer(self, known: set[str]) -> None:
         if self.enabled:
@@ -105,6 +108,7 @@ class Scaler:
         self.refresh_writer(known)
         # After the command writer opens, so commands land after its start.
         now = sy.TimeStamp.now()
+        self.log_online(status, now=now)
 
         def idle_on(r: str) -> bool:
             iid = instance_for(r, found=found)
@@ -158,13 +162,15 @@ class Scaler:
             startable = [r for r in spare if r in ready]
             covered = len(idle.get(pool, [])) + len(booting.get(pool, []))
             starting = startable[: max(n - covered, 0)]
-            # Once a pool has been acted on, stay quiet until something changes for
-            # it; only a pool with nothing left to start keeps reporting.
-            if starting or not spare:
-                self.announce(pool, queued=n, spare=len(spare), starting=len(starting))
+            self.announce(
+                pool, queued=n, covered=covered, spare=len(spare), starting=starting
+            )
             commands.update(dict.fromkeys(starting, True))
-        for pool in [p for p in self.announced if p not in queued]:
+        # A closed gate hides the queue, which still waits.
+        ended = [p for p in self.announced if p not in queued and self.gate.enabled]
+        for pool in ended:
             del self.announced[pool]
+            self.log(f"{POOLS[pool].title}: 0 jobs queued")
         runners_ready = self.gate.commander.ready(known, now=now)
         drains: dict[str, bool] = {}
         for pool, runners in stoppable.items():
@@ -185,13 +191,14 @@ class Scaler:
         # Runners GitHub refused to delete because it bound a job to them.
         bound: set[str] = set()
         if self.enabled:
-            for r in [r for r, start in commands.items() if not start]:
+            for r in [*drains, *(r for r, start in commands.items() if not start)]:
                 if not self.github.delete(r):
-                    del commands[r]
+                    drains.pop(r, None)
+                    commands.pop(r, None)
                     bound.add(r)
                     # A fresh cooldown gives the runner time to take the job.
                     self.idle_since.pop(r, None)
-                    self.log(f"{r} has a job, starting its runner to take it")
+                    self.log(f"{r} has a job, keeping its runner on to take it")
         self.drains = {r for r in self.drains if self.drained(r)}
         enables: dict[str, bool] = {}
         for r in known if self.gate.enabled else ():
@@ -222,12 +229,30 @@ class Scaler:
         last = self.gate.commander.commanded.get(runner)
         return last is not None and not last[1]
 
-    def announce(self, pool: Pool, *, queued: int, spare: int, starting: int) -> None:
+    def log_online(self, status: dict[str, int], *, now: sy.TimeStamp) -> None:
+        """Logs each runner that came online since its last start."""
+        for r, (at, start) in sorted(self.commander.commanded.items()):
+            if start and status.get(r) in (IDLE, BUSY) and self.online.get(r) != at:
+                self.online[r] = at
+                span = now.span(at).trunc(sy.TimeSpan.SECOND)
+                self.log(f"{r} online {span} after its start")
+
+    def announce(
+        self, pool: Pool, *, queued: int, covered: int, spare: int, starting: list[str]
+    ) -> None:
         """Logs a pool's demand once per distinct message, so a queue that sits for
         several polls does not repeat itself."""
-        action = f"starting {starting}" if starting else "none to start"
+        if starting:
+            action = f"starting {', '.join(starting)}"
+        elif queued <= covered:
+            action = "none needed"
+        else:
+            action = "none ready to start" if spare else "none to start"
         title = POOLS[pool].title
-        line = f"{title}: {queued} jobs queued, {spare} instances offline, {action}"
+        line = (
+            f"{title}: {queued} jobs queued, {covered} runners idle or booting, "
+            f"{spare} instances offline, {action}"
+        )
         if self.announced.get(pool) != line:
             self.announced[pool] = line
             self.log(line)

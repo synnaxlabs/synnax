@@ -21,6 +21,7 @@ cc_library(
     srcs = ["factory.cpp"],
     hdrs = [
         "arc.h",
+        "blocked.h",
         "task.h",
     ],
     visibility = ["//visibility:public"],
@@ -29,17 +30,32 @@ cc_library(
         "//arc/cpp/runtime",
         "//arc/cpp/runtime/loop",
         "//client/cpp/arc",
+        "//client/cpp/arc/task",
         "//client/cpp/task",
+        "//driver/arc/program",
         "//driver/arc/ranges",
         "//driver/arc/status",
         "//driver/bypass",
         "//driver/common",
+        "//driver/control",
         "//driver/pipeline",
         "//driver/task",
         "//x/cpp/breaker",
         "//x/cpp/json",
+        "//x/cpp/strings",
         "//x/cpp/telem",
         "//x/cpp/uuid",
+    ],
+)
+
+cc_test(
+    name = "blocked_test",
+    srcs = ["blocked_test.cpp"],
+    deps = [
+        "//driver/arc",
+        "//driver/control",
+        "//x/cpp/control",
+        "@googletest//:gtest_main",
     ],
 )
 
@@ -48,16 +64,19 @@ cc_test(
     srcs = ["arc_test.cpp"],
     tags = ["requires-core"],
     deps = [
+        "//client/cpp/arc/task",
         "//client/cpp/testutil",
         "//driver/arc",
         "//driver/bypass",
         "//driver/bypass/pipeline",
         "//driver/control",
+        "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//driver/task",
         "//x/cpp/defer",
         "//x/cpp/sync",
         "//x/cpp/testutil",
+        "//x/cpp/thread/rt",
         "@googletest//:gtest_main",
     ],
 )

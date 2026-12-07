@@ -37,9 +37,9 @@ This page lists the operators of Arc expressions. For `:=` and `$=`, see
 
 ### Division by zero
 
-A float division by zero gives `+Inf`, `-Inf`, or `NaN`. To test for these values, see
-[NaN and infinity](#nan-and-infinity). An integer `/` or `%` by zero is a runtime error,
-and the compiler does not check for it. See
+A float division by zero gives `Infinity`, `-Infinity`, or `NaN`. To test for these
+values, see [NaN and infinity](#nan-and-infinity). An integer `/` or `%` by zero is a
+runtime error, and the compiler does not check for it. See
 [runtime errors](/reference/control/arc/execution-model#runtime-errors).
 
 <Divider.Divider x />
@@ -170,8 +170,6 @@ Before `=>`, a number is true when it is not zero. A `str` is true when it is no
 A non-boolean value before `=>` or in an `if` condition gives the warning
 [W2000](/reference/control/arc/reference/errors#w2000).
 
-In an `if`, a number works only when its type has 32 bits or less. An `i64`, `u64`,
-`f32`, or `f64` condition compiles with the warning, then fails to load with
-`cannot pop the operand for 'if': type mismatch: expected i32, but was f64`. A bare
-`x := 5` is an `i64`, so `if x` fails too. This is a known bug. Always compare
-explicitly: `if x != 0`, `start_cmd == 1 => fill`.
+In an `if` or a `for` condition, a number of any type is true when it is not zero. A
+future release accepts only a `bool` there, so compare explicitly: `if x != 0`,
+`start_cmd == 1 => fill`.

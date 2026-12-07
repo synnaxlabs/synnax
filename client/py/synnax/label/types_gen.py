@@ -16,8 +16,9 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from synnax import color as color_
 from synnax.resource import ID
-from x import color as color_, filter
+from x import filter
 
 ORDER_FIELD_NAME: Literal["name"] = "name"
 
@@ -31,7 +32,7 @@ class Order(BaseModel):
     """Is a sort of labels.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -46,12 +47,13 @@ class Label(BaseModel):
     Attributes:
         key: Is the unique identifier for this label.
         name: Is a human-readable name for the label.
-        color: Is the display color for visual identification of the label.
+        color: Is the display color for visual identification of the label, a named
+            color or a fixed color.
     """
 
     key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
-    color: color_.Color
+    color: color_.Ref
 
     @_override
     def __hash__(self) -> int:
@@ -110,9 +112,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         labels: Are the labels the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     labels: list[Label] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 class RetrieveRequest(BaseModel):
@@ -121,7 +126,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the labels to retrieve. An absent where selects all of them.
         search_term: Keeps the labels that match the term, closest match first.
-        order: Sorts the labels. An absent order sorts them by key.
+        order: Sorts the labels. An absent order returns them in no set order.
         after: Starts the labels strictly past this position in their order.
         limit: Is the most labels to return.
     """

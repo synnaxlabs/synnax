@@ -7,8 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { label, UnexpectedError } from "@synnaxlabs/client";
-import { Color } from "@synnaxlabs/lyra/color";
+import { type color, label, UnexpectedError } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -17,14 +16,14 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Access, Flux, Label } from "@synnaxlabs/pluto";
-import type { color } from "@synnaxlabs/x";
+import { Access, Color, Flux, Label } from "@synnaxlabs/pluto";
+import { uuid } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
+import { Collection } from "@/platform/collection";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
 import { Modals } from "@/platform/modals";
-import { Settings as PlatformSettings } from "@/platform/settings";
 
 const COLUMNS: List.Column[] = [{ name: "Name", width: "minmax(24rem, 1fr)" }];
 
@@ -34,9 +33,9 @@ const Item = (props: List.ItemProps<label.Key>): ReactElement => {
   const { itemKey } = props;
   const { form } = Label.useForm({ query: { key: itemKey } });
   const name = Form.useField<string>(path.name, { ctx: form });
-  const swatch = Form.useField<color.Crude, color.Color>(path.color, { ctx: form });
+  const swatch = Form.useField<color.Ref>(path.color, { ctx: form });
   const canUpdate = Access.useUpdateGranted(label.resourceID(itemKey));
-  const itemClass = PlatformSettings.useItemClass(itemKey);
+  const itemClass = Collection.useItemClass(itemKey);
   return (
     <Select.Item<label.Key>
       {...props}
@@ -69,9 +68,15 @@ const Item = (props: List.ItemProps<label.Key>): ReactElement => {
 };
 
 const CreateLabel = (): ReactElement => {
-  const { created } = PlatformSettings.useCreate();
+  const { creating, created } = Collection.useCreate();
   const { form, save, variant } = Label.useCreateForm({
     query: null,
+    beforeSave: async ({ set }) => {
+      const key = uuid.create();
+      set(path.key, key);
+      creating(key);
+      return true;
+    },
     afterSave: ({ value }) => {
       const { key } = value();
       if (key == null) throw new UnexpectedError("Label key is null");
@@ -81,9 +86,9 @@ const CreateLabel = (): ReactElement => {
   const handleSave = (): void => {
     if (variant !== "loading") save();
   };
-  const onKeyDown = PlatformSettings.useCreateKeyDown(handleSave);
+  const onKeyDown = Collection.useCreateKeyDown(handleSave);
   return (
-    <PlatformSettings.CreateFrame>
+    <Collection.CreateFrame>
       <List.Cell>
         <Form.Form<typeof Label.createFormSchema> {...form}>
           <Flex.Box x align="center" gap="medium">
@@ -102,11 +107,11 @@ const CreateLabel = (): ReactElement => {
                 />
               )}
             </Form.Field>
-            <PlatformSettings.CreateActions onSave={handleSave} status={variant} />
+            <Collection.CreateActions onSave={handleSave} status={variant} />
           </Flex.Box>
         </Form.Form>
       </List.Cell>
-    </PlatformSettings.CreateFrame>
+    </Collection.CreateFrame>
   );
 };
 
@@ -152,7 +157,7 @@ export const Settings = (): ReactElement => {
   });
   const canCreate = Access.useCreateGranted(label.TYPE_RESOURCE_ID);
   return (
-    <PlatformSettings.Table<label.Key, label.Label>
+    <Collection.Table<label.Key, label.Label>
       list={list}
       columns={COLUMNS}
       noun="labels"
@@ -161,6 +166,6 @@ export const Settings = (): ReactElement => {
       create={<CreateLabel />}
     >
       {({ key, ...p }) => <Item key={key} {...p} />}
-    </PlatformSettings.Table>
+    </Collection.Table>
   );
 };

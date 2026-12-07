@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
+from typing import Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -19,6 +19,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from synnax import rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter
+
+ORDER_FIELD_NAME: Literal["name"] = "name"
+
+
+OrderField = Literal["name"]
 
 Key: TypeAlias = UUID
 
@@ -40,14 +45,16 @@ class Identity(BaseModel):
     model: str = Field(min_length=1)
 
 
-class Configuration(BaseModel):
-    """Holds the chassis fields that the user owns.
+class Order(BaseModel):
+    """Is a sort of chassis.
 
     Attributes:
-        name: Is a human-readable name for the chassis.
+        field: Is the field to sort by. Records with equal values sort in storage order.
+        descending: Sorts from the greatest value to the least.
     """
 
-    name: str = Field(min_length=1)
+    field: OrderField
+    descending: bool = False
 
 
 class Where(BaseModel):
@@ -114,30 +121,12 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the chassis at the position.
+        name: Is the name of the chassis at the position, when the order sorts by it.
     """
 
     key: Key
+    name: str | None = None
 
-
-class IdentityUpdate(Identity):
-    """Writes the fields that the scanner owns."""
-
-    group: Literal["identity"] = "identity"
-
-
-class ConfigurationUpdate(Configuration):
-    """Replaces the fields that the user owns. A client sends the whole group, because a
-    field it leaves out is cleared.
-    """
-
-    group: Literal["configuration"] = "configuration"
-
-
-# Is a write to one field group of a chassis.
-Update = Annotated[
-    IdentityUpdate | ConfigurationUpdate,
-    Field(discriminator="group"),
-]
 
 Status: TypeAlias = status_.Status[StatusDetails]
 
@@ -148,6 +137,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the chassis to retrieve. An absent where selects all of them.
         search_term: Keeps the chassis that match the term, closest match first.
+        order: Sorts the chassis. An absent order returns them in no set order.
         after: Starts the chassis strictly past this position in their order.
         limit: Is the most chassis to return.
         include_status: Includes the status of each record.
@@ -157,6 +147,7 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
+    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False
@@ -194,9 +185,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         chassis: Are the chassis the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     chassis: list[Chassis] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

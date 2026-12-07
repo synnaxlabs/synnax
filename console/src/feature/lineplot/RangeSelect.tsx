@@ -15,7 +15,7 @@ import { CSS as PCSS } from "@synnaxlabs/lyra/css";
 import { Dialog } from "@synnaxlabs/lyra/dialog";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { useNow } from "@synnaxlabs/lyra/hooks";
+import { useClock, useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { List } from "@synnaxlabs/lyra/list";
@@ -27,6 +27,7 @@ import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Flux, LinePlot, Ranger } from "@synnaxlabs/pluto";
 import {
+  destructor,
   type DynamicWindow,
   dynamicWindow,
   resolveWindow,
@@ -34,7 +35,7 @@ import {
   staticWindow,
   type TimeRange,
   TimeSpan,
-  TimeStamp,
+  type TimeStamp,
   type Window,
 } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
@@ -91,25 +92,22 @@ const rangeItem = Component.renderProp(RangeItem);
 const NEWEST: ranger.Order = { field: "time_range_start", descending: true };
 
 interface RollingTagProps {
-  itemKey: string;
+  onRemove: () => void;
   window: DynamicWindow;
 }
 
-const RollingTag = ({ itemKey, window }: RollingTagProps): ReactElement => {
-  const { onSelect } = Select.useItemState(itemKey);
-  return (
-    <Tag.Tag icon={liveIcon} onClose={onSelect} level="small" size="small">
-      {new TimeSpan(window.timeSpan).toString()}
-    </Tag.Tag>
-  );
-};
+const RollingTag = ({ onRemove, window }: RollingTagProps): ReactElement => (
+  <Tag.Tag icon={liveIcon} onClose={onRemove} level="small" size="small">
+    {new TimeSpan(window.timeSpan).toString()}
+  </Tag.Tag>
+);
 
 interface KeyTagProps {
+  onRemove: () => void;
   range: ranger.KeyRef;
 }
 
-const KeyTag = ({ range: { key } }: KeyTagProps): ReactElement => {
-  const { onSelect } = Select.useItemState(key);
+const KeyTag = ({ onRemove, range: { key } }: KeyTagProps): ReactElement => {
   const result = Ranger.useResult({ key });
   let name = "";
   let tooltip: string | undefined;
@@ -128,7 +126,7 @@ const KeyTag = ({ range: { key } }: KeyTagProps): ReactElement => {
   return (
     <Tag.Tag
       icon={icon}
-      onClose={onSelect}
+      onClose={onRemove}
       level="small"
       size="small"
       textColor={result.variant === "error" ? 8 : undefined}
@@ -169,19 +167,18 @@ const formatExact = ({ start, end }: TimeRange): string =>
   `${start.toPreciseString("local")} → ${end.toPreciseString("local")}`;
 
 interface StaticTagProps {
-  itemKey: string;
+  onRemove: () => void;
   window: StaticWindow;
 }
 
-const StaticTag = ({ itemKey, window }: StaticTagProps): ReactElement => {
-  const { onSelect } = Select.useItemState(itemKey);
-  const timeRange = resolveWindow(window, TimeStamp.now());
+const StaticTag = ({ onRemove, window }: StaticTagProps): ReactElement => {
   // The day prefix changes at midnight.
   const now = useNow((now) => Telem.Text.nextMidnight(now));
+  const timeRange = resolveWindow(window, now);
   return (
     <Tag.Tag
       icon={<Ranger.StageIcon timeRange={timeRange} />}
-      onClose={onSelect}
+      onClose={onRemove}
       level="small"
       size="small"
       tooltip={formatExact(timeRange)}
@@ -208,7 +205,7 @@ const LiveRow = ({ span, onChange }: LiveRowProps): ReactElement => (
     </Text.Text>
     <Select.Buttons
       allowNone
-      enableTriggers={false}
+      keysActive={false}
       value={span == null ? OFF : Number(span.valueOf())}
       onChange={(key: number | null) =>
         onChange(key == null || key === OFF ? undefined : new TimeSpan(key))
@@ -354,10 +351,8 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
     { name: "ranges", query: { order: NEWEST } },
   );
   // `1h ago` reads against the time it was typed, so Enter adds what the option shows.
-  const [{ term, typedAt }, setTerm] = useState(() => ({
-    term: "",
-    typedAt: TimeStamp.now(),
-  }));
+  const clock = useClock();
+  const [{ term, typedAt }, setTerm] = useState(() => ({ term: "", typedAt: clock() }));
   const language = Input.useLanguage();
   const entryOf = (ref: ranger.Ref): Entry => ({
     ref,
@@ -367,6 +362,12 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
         : (Session.Range.findKey(ref, states) ?? windowKey(ref)),
   });
   const entries = refs.map(entryOf);
+  // A window is not a range on the Core, so it has nothing to watch.
+  const windowKeys = new Set(
+    entries.filter(({ ref }) => ref.variant !== "key").map(({ key }) => key),
+  );
+  const subscribeRange = (onChange: () => void, key: string): destructor.Destructor =>
+    windowKeys.has(key) ? destructor.NOOP : subscribe(onChange, key);
   const typedWindow = readWindow(term, language, typedAt);
   const typed =
     typedWindow == null
@@ -430,14 +431,15 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
         {status.message}
       </Status.Summary>
     );
-  const renderTag = ({ itemKey }: Select.MultipleTagProps<string>) => {
+  const renderTag = ({ itemKey, onRemove }: Select.MultipleTagProps<string>) => {
     const entry = entries.find(({ key }) => key === itemKey);
     if (entry == null) return null;
     const { ref } = entry;
-    if (ref.variant === "key") return <KeyTag key={itemKey} range={ref} />;
+    if (ref.variant === "key")
+      return <KeyTag key={itemKey} onRemove={onRemove} range={ref} />;
     if (ref.window.variant === "dynamic")
-      return <RollingTag key={itemKey} itemKey={itemKey} window={ref.window} />;
-    return <StaticTag key={itemKey} itemKey={itemKey} window={ref.window} />;
+      return <RollingTag key={itemKey} onRemove={onRemove} window={ref.window} />;
+    return <StaticTag key={itemKey} onRemove={onRemove} window={ref.window} />;
   };
   return (
     <Input.Item x label="Ranges" {...props} {...dropProps}>
@@ -448,7 +450,7 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
           onChange={handleChange}
           data={data}
           getItem={getItem}
-          subscribe={subscribe}
+          subscribe={subscribeRange}
           onFetchMore={more}
           initialHover={0}
           virtual
@@ -465,7 +467,7 @@ export const RangeSelect = (props: RangeSelectProps): ReactElement => {
           <Select.Dialog>
             <WindowSearch
               onSearch={(next) => {
-                setTerm({ term: next, typedAt: TimeStamp.now() });
+                setTerm({ term: next, typedAt: clock() });
                 search(next);
               }}
               typed={typed}

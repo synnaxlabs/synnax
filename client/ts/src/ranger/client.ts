@@ -10,7 +10,6 @@
 import type { UnaryClient } from "@synnaxlabs/freighter";
 import {
   array,
-  type color,
   type CrudeTimeRange,
   deep,
   type destructor,
@@ -21,6 +20,7 @@ import {
 import { z } from "zod";
 
 import { actions } from "@/actions";
+import type { color } from "@/color";
 import type { framer } from "@/framer";
 import type { label } from "@/label";
 import { query } from "@/query";
@@ -29,11 +29,12 @@ import {
   type Action,
   dispatchReqZ,
   dispatchResZ,
+  insert,
+  remove,
   scopedActionZ,
   set,
 } from "@/ranger/actions.gen";
 import { kv } from "@/ranger/kv";
-import { Client as KVClient } from "@/ranger/kv/client";
 import type { Name, Params } from "@/ranger/payload";
 import {
   type Key,
@@ -56,7 +57,7 @@ import {
 } from "@/ranger/where.gen";
 import { Writer } from "@/ranger/writer";
 import type { resource } from "@/resource";
-import { checkForMultipleOrNoResults } from "@/util/retrieve";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_range_action_set";
 export const DELETE_CHANNEL_NAME = "sy_range_delete";
@@ -74,7 +75,7 @@ interface Stores {
 /** Creates the range and range KV tables on the given cache. */
 const createTables = (
   cache: query.Cache,
-  fetch: (keys: Key[]) => Promise<Range[]>,
+  fetch: (keys: Key[]) => Promise<query.Answer<Range>>,
 ): Stores => {
   const ranges = cache.createTable<Key, Range>({
     name: "ranges",
@@ -99,7 +100,7 @@ const createTables = (
 
 interface RangeConstructionOptions {
   frameClient: framer.Client;
-  kv: KVClient;
+  kv: kv.Client;
   labelClient: label.Client;
   rangeClient: Client;
 }
@@ -111,9 +112,9 @@ interface RangeConstructionOptions {
 export class Range {
   key: string;
   name: string;
-  readonly kv: KVClient;
+  readonly kv: kv.Client;
   readonly timeRange: TimeRange;
-  readonly color?: color.Color;
+  readonly color?: color.Ref;
   /** The key of the range this range is nested in. */
   readonly parent?: Key;
   /** The keys of the labels attached to the range. */
@@ -192,11 +193,11 @@ export class Range {
   }
 
   async addLabel(...labels: label.Key[]): Promise<void> {
-    await this.labelClient.label(resourceID(this.key), labels);
+    await this.rangeClient.editLabels(this.key, { added: labels });
   }
 
   async removeLabel(...labels: label.Key[]): Promise<void> {
-    await this.labelClient.remove(resourceID(this.key), labels);
+    await this.rangeClient.editLabels(this.key, { removed: labels });
   }
 
   static sort(a: Range, b: Range): number {
@@ -205,6 +206,11 @@ export class Range {
 }
 
 export type RetrieveMultipleParams = z.infer<typeof retrieveRequestZ>;
+
+export interface EditLabelsParams {
+  added?: label.Key[];
+  removed?: label.Key[];
+}
 
 /**
  * Canonicalizes every retrieve shape addressing more than one range. The time range arm
@@ -267,6 +273,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/range/dispatch", dispatchReqZ, dispatchResZ),
       reduce: (range, acts) => {
         const { payload } = range;
@@ -361,7 +368,7 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Creates the ranges. Change labels with the label client.
+   * Creates the ranges. Change labels with {@link Client.editLabels}.
    * @throws {ValidationError} if a range with a carried key exists.
    */
   async create(range: New): Promise<Range>;
@@ -395,20 +402,21 @@ export class Client extends query.Retriever<
   }
 
   /**
-   * Changes the labels of the cached range under the key with update, and returns the
-   * rollback. It skips a range the cache does not hold.
+   * Adds and removes labels on the range in one dispatch. The labels it holds that the
+   * edit does not name stay in place.
    */
-  relabel(
+  async editLabels(
     key: Key,
-    update: (labels: label.Key[]) => label.Key[],
-  ): destructor.Destructor {
-    return this.store.set(key, (p) =>
-      p == null ? undefined : this.sugarOne({ ...p.payload, labels: update(p.labels) }),
-    );
+    { added = [], removed = [] }: EditLabelsParams,
+  ): Promise<void> {
+    await this.dispatcher.send(key, [
+      ...added.map((value) => insert({ path: ["labels"], value })),
+      ...removed.map((k) => remove({ path: ["labels"], key: k })),
+    ]);
   }
 
   private markParent(key: Key): void {
-    this.store.set(key, (p) =>
+    this.store.mirrorSet(key, (p) =>
       p == null || p.hasChildren
         ? p
         : this.sugarOne({ ...p.payload, hasChildren: true }),
@@ -417,8 +425,8 @@ export class Client extends query.Retriever<
 
   /**
    * Applies actions to the cached range and sends them to the Core. Paths and values
-   * take the camelCase form of the cached range. Returns false without side effects
-   * when the range is not cached.
+   * take the camelCase form of the cached range.
+   * @throws {NotCachedError} if the range is not cached, before any change.
    * @throws {Error} if the range cannot hold an action, before any send.
    * @throws {Error} if the send fails, after the cached range drops the actions.
    */
@@ -426,7 +434,10 @@ export class Client extends query.Retriever<
     return await this.dispatcher.dispatch(key, array.toArray(actions));
   }
 
-  /** Stages actions that commit atomically as one dispatch. */
+  /**
+   * Stages actions that commit atomically as one dispatch.
+   * @throws {NotCachedError} if the document is not cached.
+   */
   beginTransaction(key: Key): actions.Transaction<Action> {
     return this.dispatcher.transaction(key);
   }
@@ -462,14 +473,16 @@ export class Client extends query.Retriever<
     return await super.retrieve(params);
   }
 
-  private async execRetrieve(req: RetrieveMultipleParams): Promise<Range[]> {
-    const { ranges } = await this.cfg.unary.send(
+  private async execRetrieve(
+    req: RetrieveMultipleParams,
+  ): Promise<query.Answer<Range>> {
+    const { ranges, seq } = await this.cfg.unary.send(
       "/range/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return this.sugarMany(ranges);
+    return { records: this.sugarMany(ranges), seq };
   }
 
   /** Subscribes to every range set delivered to the cache. */
@@ -486,15 +499,20 @@ export class Client extends query.Retriever<
     });
   }
 
-  private createKVClient(key: Key): KVClient {
-    return new KVClient(key, this.cfg.unary, this.kvPairs);
+  private createKVClient(key: Key): kv.Client {
+    return new kv.Client(key, this.cfg.unary, this.kvPairs);
   }
 
   private async fetchSingle(key: Key): Promise<Range> {
     const cached = this.store.get(key);
     if (cached != null) return cached;
     const ranges = await this.store.retrieve([key]);
-    checkForMultipleOrNoResults("range", { where: { key: { eq: key } } }, ranges, true);
+    util.checkForMultipleOrNoResults(
+      "range",
+      { where: { key: { eq: key } } },
+      ranges,
+      true,
+    );
     return ranges[0];
   }
 
@@ -517,7 +535,7 @@ export class Client extends query.Retriever<
     return result;
   }
 
-  getKV(range: Key): KVClient {
+  getKV(range: Key): kv.Client {
     return this.createKVClient(range);
   }
 

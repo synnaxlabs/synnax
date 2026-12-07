@@ -17,8 +17,8 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Triggers as PTriggers } from "@synnaxlabs/lyra/triggers";
 import { Certificate, Synnax } from "@synnaxlabs/pluto";
 import { deep, primitive, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
@@ -29,7 +29,6 @@ import { PEMInput } from "@/platform/certificate/PEMInput";
 import { FileBrowser } from "@/platform/file-browser";
 import { Modals } from "@/platform/modals";
 import { Validity } from "@/platform/secret/validity";
-import { Triggers } from "@/platform/triggers";
 
 // The form holds the fields of both sources, so a switch keeps what was entered.
 const fieldsZ = z.object({
@@ -40,14 +39,24 @@ const fieldsZ = z.object({
   privateKeyFile: z.string(),
 });
 
-const formZ = z.discriminatedUnion("source", [
-  fieldsZ.extend({
-    source: z.literal("stored"),
-    pem: z.string().trim().min(1, "Certificate is required"),
+const storedZ = fieldsZ.extend({
+  source: z.literal("stored"),
+  pem: z.string().trim().min(1, "Certificate is required"),
+});
+
+const fileZ = fieldsZ.extend({
+  source: z.literal("file"),
+  certificatePath: z.string().trim().min(1, "Certificate file is required"),
+});
+
+const formZ = z.discriminatedUnion("source", [storedZ, fileZ]);
+
+const keyedFormZ = z.discriminatedUnion("source", [
+  storedZ.extend({
+    privateKeyPem: z.string().trim().min(1, "Private key is required"),
   }),
-  fieldsZ.extend({
-    source: z.literal("file"),
-    certificatePath: z.string().trim().min(1, "Certificate file is required"),
+  fileZ.extend({
+    privateKeyFile: z.string().min(1, "Private key file is required"),
   }),
 ]);
 
@@ -107,9 +116,15 @@ interface FileFieldsProps {
   rack: rack.Key;
   picked: FileBrowser.Entry | null;
   onPick: (entry: FileBrowser.Entry) => void;
+  privateKeyRequired: boolean;
 }
 
-const FileFields = ({ rack, picked, onPick }: FileFieldsProps): ReactElement => {
+const FileFields = ({
+  rack,
+  picked,
+  onPick,
+  privateKeyRequired,
+}: FileFieldsProps): ReactElement => {
   const browse = FileBrowser.useModal();
   const now = useNow(nextMinute);
   return (
@@ -125,7 +140,7 @@ const FileFields = ({ rack, picked, onPick }: FileFieldsProps): ReactElement => 
           const validity =
             details == null ? null : Validity.describeDetails(details, now);
           const handleBrowse = async () => {
-            const entry = await browse({ rack });
+            const entry = await browse({ rack, path: value });
             if (entry == null) return;
             onPick(entry);
             onChange(entry.path);
@@ -164,7 +179,7 @@ const FileFields = ({ rack, picked, onPick }: FileFieldsProps): ReactElement => 
             rack={rack}
             value={value}
             onChange={onChange}
-            allowNone
+            allowNone={!privateKeyRequired}
           />
         )}
       </Form.Field>
@@ -177,6 +192,8 @@ export interface CreateModalParams {
   name?: string;
   /** The rack whose files the modal browses. Zero offers no file. */
   rack?: rack.Key;
+  /** Whether the certificate must have a private key, as a client certificate does. */
+  privateKeyRequired?: boolean;
 }
 
 const INITIAL_VALUES: Omit<FormValues, "name"> = {
@@ -191,11 +208,12 @@ const Create = ({
   close,
   name: initialName = "",
   rack = 0,
+  privateKeyRequired = false,
 }: Modals.ContentProps<CreateModalParams, certificate.Key>): ReactElement => {
   const client = Synnax.use();
   const form = Form.use({
     values: { name: initialName, ...INITIAL_VALUES },
-    schema: formZ,
+    schema: privateKeyRequired ? keyedFormZ : formZ,
   });
   const source = Form.useFieldValue<secret.Source>(path.source, { ctx: form });
   const [picked, setPicked] = useState<FileBrowser.Entry | null>(null);
@@ -260,7 +278,12 @@ const Create = ({
             </Form.Field>
           )}
           {source === "file" ? (
-            <FileFields rack={rack} picked={picked} onPick={setPicked} />
+            <FileFields
+              rack={rack}
+              picked={picked}
+              onPick={setPicked}
+              privateKeyRequired={privateKeyRequired}
+            />
           ) : (
             <StoredFields named={named} />
           )}
@@ -272,7 +295,7 @@ const Create = ({
             variant="outlined"
             onClick={() => close()}
             disabled={busy}
-            triggerIndicator={PTriggers.ESCAPE}
+            shortcut={Shortcut.CANCEL_COMMAND}
           >
             Cancel
           </Button.Button>
@@ -281,8 +304,8 @@ const Create = ({
             status={status.keepVariants(variant, "loading")}
             disabled={client == null}
             onClick={handleSave}
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
           >
             Create
           </Button.Button>

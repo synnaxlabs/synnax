@@ -20,8 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Errors } from "@/errors";
 import { Table } from "@/table";
-import { renderHookSuspended } from "@/testutil/render";
-import { createAsyncSynnaxWrapper } from "@/testutil/Synnax";
+import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const path = deep.path<table.TextCellConfig>();
 
@@ -95,6 +94,47 @@ describe("table queries", () => {
       );
       await waitFor(() => expect(result2.current).not.toBeNull());
       expect(result2.current).toEqual(result1.current);
+    });
+  });
+
+  describe("useMultiple", () => {
+    const createTable = async () => {
+      const project = await client.projects.create({ name: "test_project" });
+      return await client.tables.create({
+        project: project.key,
+        name: `table_${uuid.create()}`,
+      });
+    };
+
+    it("should retrieve the tables with the keys", async () => {
+      const [a, b] = await Promise.all([createTable(), createTable()]);
+      const { result } = await renderHookSuspended(
+        () => Table.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() =>
+        expect(result.current?.map(({ key }) => key).sort()).toEqual(
+          [a.key, b.key].sort(),
+        ),
+      );
+    });
+
+    it("should update when one of the tables is renamed", async () => {
+      const [a, b] = await Promise.all([createTable(), createTable()]);
+      const { result } = await renderHookSuspended(
+        () => Table.useMultiple({ keys: [a.key, b.key] }),
+        { wrapper },
+      );
+      await waitFor(() => expect(result.current).toHaveLength(2));
+      const name = `renamed_${a.key}`;
+      await act(async () => {
+        await client.tables.rename(a.key, name);
+      });
+      await waitFor(() =>
+        expect(result.current).toContainEqual(
+          expect.objectContaining({ key: a.key, name }),
+        ),
+      );
     });
   });
 

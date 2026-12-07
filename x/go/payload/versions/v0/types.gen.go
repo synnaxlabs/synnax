@@ -16,6 +16,10 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
+// Pointer is a JSON Pointer to a value within a JSON document. The empty pointer is the
+// whole document.
+type Pointer = string
+
 // Kind is the kind of value a payload field holds.
 type Kind string
 
@@ -224,11 +228,11 @@ type EnumEntry struct {
 type JSONType string
 
 const (
-	// JSONTypeNumber writes the value as a JSON number.
+	// JSONTypeNumber is a JSON number.
 	JSONTypeNumber JSONType = "number"
-	// JSONTypeString writes the value as a JSON string.
+	// JSONTypeString is a JSON string.
 	JSONTypeString JSONType = "string"
-	// JSONTypeBoolean writes the value as a JSON boolean.
+	// JSONTypeBoolean is a JSON boolean.
 	JSONTypeBoolean JSONType = "boolean"
 )
 

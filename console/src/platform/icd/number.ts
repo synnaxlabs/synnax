@@ -9,22 +9,17 @@
 
 import type { icd } from "@synnaxlabs/client";
 
-/** The enum mapping and default of a JSON field of each number kind. */
+/** The default of a JSON field of each number kind. */
 export type NumberOptions =
-  | Pick<icd.FloatJSONField, "type" | "enumValues" | "default">
-  | Pick<icd.IntegerJSONField, "type" | "enumValues" | "default">
-  | Pick<icd.UnsignedJSONField, "type" | "enumValues" | "default">;
+  | Pick<icd.FloatJSONField, "type" | "default">
+  | Pick<icd.IntegerJSONField, "type" | "default">
+  | Pick<icd.UnsignedJSONField, "type" | "default">;
 
 type Kind = NumberOptions["type"];
 
 type DecimalKind = Exclude<Kind, "float">;
 
 type Value = number | string;
-
-interface Held {
-  enumValues: { label: string; value: Value }[];
-  default?: Value;
-}
 
 const DECIMAL = /^-?[0-9]+$/;
 
@@ -50,32 +45,39 @@ const toDecimal = (value: Value, kind: DecimalKind): string | null => {
 };
 
 const carry = <V extends Value>(
-  { enumValues, default: fill }: Held,
+  fill: Value | undefined,
   convert: (value: Value) => V | null,
-): { enumValues: { label: string; value: V }[]; default?: V } => ({
-  enumValues: enumValues.flatMap(({ label, value }) => {
-    const v = convert(value);
-    return v == null ? [] : [{ label, value: v }];
-  }),
-  default: fill == null ? undefined : (convert(fill) ?? undefined),
-});
+): V | undefined => (fill == null ? undefined : (convert(fill) ?? undefined));
 
 /**
- * @returns the enum mapping and default of field as a JSON field of kind. Each entry
- * and the default that kind holds exactly carry over. On a field of kind, only a value
- * that parses and does not fit drops, so a half-typed one stays for the deploy check. A
- * field that holds no number starts with none.
+ * @returns the default of field as a JSON field of kind. A default that kind holds
+ * exactly carries over. On a field of kind, only a default that parses and does not fit
+ * drops, so a half-typed one stays for the deploy check. A field that holds no number
+ * starts with none.
  */
-export const numberOptionsOf = (field: icd.JSONField, kind: Kind): NumberOptions => {
-  const held: Held =
-    field.type === "float" || field.type === "integer" || field.type === "unsigned"
-      ? field
-      : { enumValues: [] };
-  if (kind === "float") return { type: kind, ...carry(held, toFloat) };
+export const numberOptionsOf = (field: icd.JSONField, kind: Kind): NumberOptions =>
+  field.type === "float" || field.type === "integer" || field.type === "unsigned"
+    ? optionsOf(field.default, field.type, kind)
+    : optionsOf(undefined, undefined, kind);
+
+/**
+ * @returns the default of field as a binary field of kind. It carries over as the
+ * default of a JSON field does in numberOptionsOf.
+ */
+export const binaryOptionsOf = (field: icd.BinaryField, kind: Kind): NumberOptions =>
+  optionsOf(field.default, field.kind, kind);
+
+/** @returns fill, the default of a field of kind from, as options of kind. */
+const optionsOf = (
+  fill: Value | undefined,
+  from: Kind | undefined,
+  kind: Kind,
+): NumberOptions => {
+  if (kind === "float") return { type: kind, default: carry(fill, toFloat) };
   const toKind = (value: Value): string | null => {
     const v = toDecimal(value, kind);
-    if (field.type !== kind || typeof value !== "string") return v;
+    if (from !== kind || typeof value !== "string") return v;
     return v != null || !DECIMAL.test(value) ? value : null;
   };
-  return { type: kind, ...carry(held, toKind) };
+  return { type: kind, default: carry(fill, toKind) };
 };

@@ -11,6 +11,7 @@ import "schemas/synnax/channel"
 import "schemas/synnax/device"
 import "schemas/synnax/task"
 import "schemas/x/telem"
+import "schemas/x/thermocouple"
 
 @cpp output "client/cpp/labjack"
 @go output  "core/pkg/service/labjack"
@@ -31,35 +32,7 @@ TemperatureUnits enum {
     @doc value "are the engineering units for a temperature measurement."
 }
 
-ThermocoupleType enum {
-    j = "J" {
-        @doc value "pairs iron with copper-nickel."
-    }
-    k = "K" {
-        @doc value "pairs nickel-chromium with nickel-aluminum."
-    }
-    n = "N" {
-        @doc value "pairs nickel-chromium-silicon with nickel-silicon-magnesium."
-    }
-    r = "R" {
-        @doc value "pairs platinum-13% rhodium with platinum."
-    }
-    s = "S" {
-        @doc value "pairs platinum-10% rhodium with platinum."
-    }
-    t = "T" {
-        @doc value "pairs copper with copper-nickel."
-    }
-    b = "B" {
-        @doc value "pairs platinum-30% rhodium with platinum-6% rhodium."
-    }
-    e = "E" {
-        @doc value "pairs nickel-chromium with copper-nickel."
-    }
-    c = "C" {
-        @doc value "pairs tungsten-5% rhenium with tungsten-26% rhenium."
-    }
-
+ThermocoupleType = thermocouple.Type {
     @doc value "selects the thermocouple alloy type."
 }
 
@@ -76,6 +49,7 @@ BaseReadChannel struct {
     }
     channel  channel.Key = 0 {
         @doc value     "is the Synnax channel that raw samples are written to."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -91,17 +65,18 @@ ReadChannel union on type extends BaseReadChannel {
     analog {
         port     string = "AIN0"
         range    float64 = 10 {
-            @doc value """
+            @doc value       """
                 is the largest voltage magnitude the channel reads, in Volts. The
                 channel uses the smallest range of the device that covers it.
             """
+            @validate finite
+            @validate gt     0
         }
         neg_chan uint16?    {
-            @doc value    """
+            @doc value """
                 is the AIN port of the negative input for a differential reading on T7
                 devices. When absent, the channel reads against ground.
             """
-            @validate max 127
         }
         scale    task.Scale = none {
             @doc value "is the scale applied to raw samples after acquisition."
@@ -122,11 +97,10 @@ ReadChannel union on type extends BaseReadChannel {
             @doc value "selects the thermocouple alloy type."
         }
         neg_chan          uint16?          {
-            @doc value    """
+            @doc value """
                 is the AIN port of the thermocouple's negative lead on T7 devices. When
                 absent, the channel reads against ground.
             """
-            @validate max 127
         }
         cjc_source        string = "TEMPERATURE_DEVICE_K" {
             @doc value """
@@ -169,11 +143,13 @@ BaseWriteChannel struct {
     }
     cmd_channel        channel.Key = 0 {
         @doc value     "is the Synnax channel commands are read from."
+        @ref direction read
         @ref kind      use
         @ref on_delete restrict
     }
     state_channel      channel.Key = 0 {
         @doc value     "is the Synnax channel the output state is written to."
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -219,21 +195,20 @@ ReadConfig struct extends task.ReadConfig {
         @doc value "are the channels the task acquires."
     }
     device_scan_backlog_warn_on_count uint32?       {
-        @doc value    """
+        @doc value """
             is the device-side scan backlog above which the task reports a skew warning.
             When absent, the Driver picks two seconds of scans.
         """
-        @validate min 1
     }
     ljm_scan_backlog_warn_on_count    uint32?       {
-        @doc value    """
+        @doc value """
             is the LJM-side scan backlog above which the task reports a skew warning.
             When absent, the Driver picks one second of scans.
         """
-        @validate min 1
     }
 
     @doc value           "configures a LabJack read task."
+    @go entry            "labjack_read_config"
     @go imex             body
     @go marshal
     @go migrate
@@ -242,18 +217,16 @@ ReadConfig struct extends task.ReadConfig {
 }
 
 WriteConfig struct extends task.WriteConfig {
-    state_rate telem.Rate = 10 {
-        @doc value   """
-            is the rate at which output state is reported to Synnax, in Hertz.
-        """
-        @ts type     "number"
-        @validate gt 0
+    state_rate telem.Rate = 10Hz {
+        @doc value "is the rate at which output state is reported to Synnax, in Hertz."
+        @ts type   "number"
     }
     channels   WriteChannel[] {
         @doc value "are the channels the task drives."
     }
 
     @doc value           "configures a LabJack write task."
+    @go entry            "labjack_write_config"
     @go imex             body
     @go marshal
     @go migrate
@@ -263,14 +236,14 @@ WriteConfig struct extends task.WriteConfig {
 
 ScanConfig struct extends task.ScanConfig {
     tcp_scan_multiplier uint32 = 10 {
-        @doc value    """
+        @doc value """
             is the number of scan cycles between TCP device scans. USB devices scan
             every cycle; TCP scans are slower, so they run every Nth cycle.
         """
-        @validate min 1
     }
 
     @doc value  "configures a LabJack scan task."
+    @go entry   "labjack_scan_config"
     @go imex    body
     @go marshal
     @go migrate

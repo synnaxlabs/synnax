@@ -165,6 +165,11 @@ class TestCandidates:
         assert candidates([rerun, older], {rerun["head_sha"]}, SINCE) == []
 
 
+def lines(rows: list[dict[str, Any]]) -> str:
+    """The JSON lines that jq prints, which leave non-ASCII characters raw."""
+    return "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows)
+
+
 class FakeAPI:
     """Answers the `gh api` calls of a sweep and records them."""
 
@@ -193,11 +198,11 @@ class FakeAPI:
             return ""
         if "/jobs?" in path:
             id = int(path.split("/")[-2])
-            return "".join(json.dumps(j) + "\n" for j in self.jobs[id])
+            return lines(self.jobs[id])
         if "head_sha=" in path:
             sha = path.split("head_sha=")[1].split("&")[0]
             return f"{self.newest[sha]}\n"
-        return "".join(json.dumps(r) + "\n" for r in self.runs)
+        return lines(self.runs)
 
     @property
     def reruns(self) -> list[str]:
@@ -259,6 +264,13 @@ class TestSweep:
             "--jq",
             ".jobs[] | {name, conclusion, runner_id} | tojson",
         )
+
+    def test_should_read_a_job_name_with_line_separators(self) -> None:
+        api = fake(OK_QUEUED)
+        extra = jobs(("Lint\u2028one\u2029two", "success"))
+        api.jobs[OK_QUEUED["id"]] = OK_QUEUED_JOBS + extra
+        reran, _ = sweep(api, REPO, pulls(OK_QUEUED), NOW)
+        assert reran == [OK_QUEUED["id"]]
 
     def test_should_not_read_the_jobs_of_a_closed_pull_request(self) -> None:
         api = fake(OK_QUEUED)

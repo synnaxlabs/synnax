@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <cstdint>
+#include <string>
 #include <utility>
 
 #include "x/cpp/errors/errors.h"
@@ -22,6 +24,163 @@
 #include "arc/go/types/pb/types.pb.h"
 
 namespace arc::types {
+
+inline std::pair<::arc::types::pb::Kind, x::errors::Error> kind_to_pb(const Kind cpp) {
+    switch (cpp) {
+        case Kind::Invalid:
+            return {::arc::types::pb::KIND_INVALID, x::errors::NIL};
+        case Kind::U8:
+            return {::arc::types::pb::KIND_U_8, x::errors::NIL};
+        case Kind::U16:
+            return {::arc::types::pb::KIND_U_16, x::errors::NIL};
+        case Kind::U32:
+            return {::arc::types::pb::KIND_U_32, x::errors::NIL};
+        case Kind::U64:
+            return {::arc::types::pb::KIND_U_64, x::errors::NIL};
+        case Kind::I8:
+            return {::arc::types::pb::KIND_I_8, x::errors::NIL};
+        case Kind::I16:
+            return {::arc::types::pb::KIND_I_16, x::errors::NIL};
+        case Kind::I32:
+            return {::arc::types::pb::KIND_I_32, x::errors::NIL};
+        case Kind::I64:
+            return {::arc::types::pb::KIND_I_64, x::errors::NIL};
+        case Kind::F32:
+            return {::arc::types::pb::KIND_F_32, x::errors::NIL};
+        case Kind::F64:
+            return {::arc::types::pb::KIND_F_64, x::errors::NIL};
+        case Kind::String:
+            return {::arc::types::pb::KIND_STRING, x::errors::NIL};
+        case Kind::Chan:
+            return {::arc::types::pb::KIND_CHAN, x::errors::NIL};
+        case Kind::Series:
+            return {::arc::types::pb::KIND_SERIES, x::errors::NIL};
+        case Kind::Variable:
+            return {::arc::types::pb::KIND_VARIABLE, x::errors::NIL};
+        case Kind::NumericConstant:
+            return {::arc::types::pb::KIND_NUMERIC_CONSTANT, x::errors::NIL};
+        case Kind::IntegerConstant:
+            return {::arc::types::pb::KIND_INTEGER_CONSTANT, x::errors::NIL};
+        case Kind::FloatConstant:
+            return {::arc::types::pb::KIND_FLOAT_CONSTANT, x::errors::NIL};
+        case Kind::ExactIntegerFloatConstant:
+            return {
+                ::arc::types::pb::KIND_EXACT_INTEGER_FLOAT_CONSTANT,
+                x::errors::NIL
+            };
+        case Kind::Function:
+            return {::arc::types::pb::KIND_FUNCTION, x::errors::NIL};
+        case Kind::Sequence:
+            return {::arc::types::pb::KIND_SEQUENCE, x::errors::NIL};
+        case Kind::Stage:
+            return {::arc::types::pb::KIND_STAGE, x::errors::NIL};
+        case Kind::VarRef:
+            return {::arc::types::pb::KIND_VAR_REF, x::errors::NIL};
+        case Kind::Bool:
+            return {::arc::types::pb::KIND_BOOL, x::errors::NIL};
+        default:
+            return {
+                {},
+                x::errors::Error(
+                    "unrecognized Kind value: " +
+                    std::to_string(static_cast<std::int64_t>(cpp))
+                )
+            };
+    }
+}
+
+inline std::pair<Kind, x::errors::Error> kind_from_pb(::arc::types::pb::Kind pb) {
+    switch (pb) {
+        case ::arc::types::pb::KIND_INVALID:
+            return {Kind::Invalid, x::errors::NIL};
+        case ::arc::types::pb::KIND_U_8:
+            return {Kind::U8, x::errors::NIL};
+        case ::arc::types::pb::KIND_U_16:
+            return {Kind::U16, x::errors::NIL};
+        case ::arc::types::pb::KIND_U_32:
+            return {Kind::U32, x::errors::NIL};
+        case ::arc::types::pb::KIND_U_64:
+            return {Kind::U64, x::errors::NIL};
+        case ::arc::types::pb::KIND_I_8:
+            return {Kind::I8, x::errors::NIL};
+        case ::arc::types::pb::KIND_I_16:
+            return {Kind::I16, x::errors::NIL};
+        case ::arc::types::pb::KIND_I_32:
+            return {Kind::I32, x::errors::NIL};
+        case ::arc::types::pb::KIND_I_64:
+            return {Kind::I64, x::errors::NIL};
+        case ::arc::types::pb::KIND_F_32:
+            return {Kind::F32, x::errors::NIL};
+        case ::arc::types::pb::KIND_F_64:
+            return {Kind::F64, x::errors::NIL};
+        case ::arc::types::pb::KIND_STRING:
+            return {Kind::String, x::errors::NIL};
+        case ::arc::types::pb::KIND_CHAN:
+            return {Kind::Chan, x::errors::NIL};
+        case ::arc::types::pb::KIND_SERIES:
+            return {Kind::Series, x::errors::NIL};
+        case ::arc::types::pb::KIND_VARIABLE:
+            return {Kind::Variable, x::errors::NIL};
+        case ::arc::types::pb::KIND_NUMERIC_CONSTANT:
+            return {Kind::NumericConstant, x::errors::NIL};
+        case ::arc::types::pb::KIND_INTEGER_CONSTANT:
+            return {Kind::IntegerConstant, x::errors::NIL};
+        case ::arc::types::pb::KIND_FLOAT_CONSTANT:
+            return {Kind::FloatConstant, x::errors::NIL};
+        case ::arc::types::pb::KIND_EXACT_INTEGER_FLOAT_CONSTANT:
+            return {Kind::ExactIntegerFloatConstant, x::errors::NIL};
+        case ::arc::types::pb::KIND_FUNCTION:
+            return {Kind::Function, x::errors::NIL};
+        case ::arc::types::pb::KIND_SEQUENCE:
+            return {Kind::Sequence, x::errors::NIL};
+        case ::arc::types::pb::KIND_STAGE:
+            return {Kind::Stage, x::errors::NIL};
+        case ::arc::types::pb::KIND_VAR_REF:
+            return {Kind::VarRef, x::errors::NIL};
+        case ::arc::types::pb::KIND_BOOL:
+            return {Kind::Bool, x::errors::NIL};
+        default:
+            return {{}, x::errors::Error("unrecognized Kind protobuf value")};
+    }
+}
+
+inline std::pair<::arc::types::pb::ChanDirection, x::errors::Error>
+chan_direction_to_pb(const ChanDirection cpp) {
+    switch (cpp) {
+        case ChanDirection::None:
+            return {::arc::types::pb::CHAN_DIRECTION_NONE, x::errors::NIL};
+        case ChanDirection::Read:
+            return {::arc::types::pb::CHAN_DIRECTION_READ, x::errors::NIL};
+        case ChanDirection::Write:
+            return {::arc::types::pb::CHAN_DIRECTION_WRITE, x::errors::NIL};
+        case ChanDirection::ReadWrite:
+            return {::arc::types::pb::CHAN_DIRECTION_READ_WRITE, x::errors::NIL};
+        default:
+            return {
+                {},
+                x::errors::Error(
+                    "unrecognized ChanDirection value: " +
+                    std::to_string(static_cast<std::int64_t>(cpp))
+                )
+            };
+    }
+}
+
+inline std::pair<ChanDirection, x::errors::Error>
+chan_direction_from_pb(::arc::types::pb::ChanDirection pb) {
+    switch (pb) {
+        case ::arc::types::pb::CHAN_DIRECTION_NONE:
+            return {ChanDirection::None, x::errors::NIL};
+        case ::arc::types::pb::CHAN_DIRECTION_READ:
+            return {ChanDirection::Read, x::errors::NIL};
+        case ::arc::types::pb::CHAN_DIRECTION_WRITE:
+            return {ChanDirection::Write, x::errors::NIL};
+        case ::arc::types::pb::CHAN_DIRECTION_READ_WRITE:
+            return {ChanDirection::ReadWrite, x::errors::NIL};
+        default:
+            return {{}, x::errors::Error("unrecognized ChanDirection protobuf value")};
+    }
+}
 
 inline std::pair<::arc::types::pb::FunctionProperties, x::errors::Error>
 FunctionProperties::to_proto() const {
@@ -61,7 +220,11 @@ inline std::pair<::arc::types::pb::Type, x::errors::Error> Type::to_proto() cons
         if (err) return {{}, err};
         *pb.add_outputs() = v;
     }
-    pb.set_kind(static_cast<::arc::types::pb::Kind>(this->kind));
+    {
+        auto [v, err] = kind_to_pb(this->kind);
+        if (err) return {{}, err};
+        pb.set_kind(v);
+    }
     pb.set_name(this->name);
     if (this->elem.has_value()) {
         auto [v, err] = this->elem->to_proto();
@@ -78,9 +241,11 @@ inline std::pair<::arc::types::pb::Type, x::errors::Error> Type::to_proto() cons
         if (err) return {{}, err};
         *pb.mutable_constraint() = v;
     }
-    pb.set_chan_direction(
-        static_cast<::arc::types::pb::ChanDirection>(this->chan_direction)
-    );
+    {
+        auto [v, err] = chan_direction_to_pb(this->chan_direction);
+        if (err) return {{}, err};
+        pb.set_chan_direction(v);
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -91,7 +256,11 @@ Type::from_proto(const ::arc::types::pb::Type &pb) {
         return {{}, err};
     if (auto err = x::pb::from_proto_repeated<Param>(cpp.outputs, pb.outputs()))
         return {{}, err};
-    cpp.kind = static_cast<Kind>(pb.kind());
+    {
+        auto [v, err] = kind_from_pb(pb.kind());
+        if (err) return {{}, err};
+        cpp.kind = v;
+    }
     cpp.name = pb.name();
     if (pb.has_elem()) {
         auto [v, err] = Type::from_proto(pb.elem());
@@ -108,7 +277,11 @@ Type::from_proto(const ::arc::types::pb::Type &pb) {
         if (err) return {{}, err};
         cpp.constraint = v;
     }
-    cpp.chan_direction = static_cast<ChanDirection>(pb.chan_direction());
+    {
+        auto [v, err] = chan_direction_from_pb(pb.chan_direction());
+        if (err) return {{}, err};
+        cpp.chan_direction = v;
+    }
     return {cpp, x::errors::NIL};
 }
 

@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package calculator runs the compiled expression of a calculated channel on incoming
+// frames.
 package calculator
 
 import (
@@ -30,8 +32,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/synnax/pkg/service/channel/calculation/compiler"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/io"
@@ -138,7 +140,9 @@ func Open(ctx context.Context, cfgs ...Config) (_ *Calculator, err error) {
 		}
 		f = append(f, mod)
 	}
-	cs.nodes = node.New(cfg.Module.IR)
+	if cs.nodes, err = node.New(cfg.Module.IR); err != nil {
+		return nil, err
+	}
 	nodes, err := createNodes(f, cfg.Module, cs.nodes)
 	if err != nil {
 		return nil, err
@@ -262,14 +266,7 @@ func openGuest(
 	}
 	stringsMod.SetMemory(guest.Memory())
 	errorsMod.SetMemory(guest.Memory())
-	*closers = append(*closers,
-		io.CloserFunc(func() error {
-			// Pass context.TODO() to the closer here, instead of the ctx passed into
-			// open for safety reasons. WASM says that the context is only used for
-			// tracing purposes.
-			return guest.Close(context.TODO())
-		}),
-	)
+	*closers = append(*closers, io.CloserFunc(func() error { return guest.Close(ctx) }))
 	budget, err := runtime.NewBudget(guest, runtime.DefaultLoopBudget)
 	if err != nil {
 		return nil, runtime.Budget{}, err
@@ -278,7 +275,9 @@ func openGuest(
 		Module:        guest,
 		Memory:        guest.Memory(),
 		Strings:       cs.strings,
+		Channels:      cs.channel,
 		NodeKeySetter: statefulMod,
+		BatchCapacity: wasm.DefaultBatchCapacity,
 	}, budget, nil
 }
 
@@ -334,7 +333,9 @@ func (c *Calculator) Next(
 		}
 		c.clock.Advance(c.scheduler.Next(ctx, cycle))
 		var highest telem.TimeStamp
+		flushedFrom := len(ofr.RawKeys())
 		ofr, highest, currChanged = c.state.channel.Flush(ofr, cycle.Now)
+		c.stampClocks(ofr, flushedFrom)
 		c.clock.Advance(highest)
 		// Series and strings must be cleared after every flush, not just at the end
 		// of the loop. On each iteration the scheduler may create new series/string
@@ -363,6 +364,17 @@ func (c *Calculator) Next(
 		return output, false, nil
 	}
 	return frame.NewFromStorage(ofr), true, nil
+}
+
+// stampClocks gives the series of fr from index from on, which the calculation wrote,
+// the clock of the calculated channel.
+func (c *Calculator) stampClocks(fr telem.Frame[uint32], from int) {
+	clock := uint32(c.cfg.Module.Channel.Index())
+	for i := from; i < len(fr.RawKeys()); i++ {
+		s := fr.RawSeriesAt(i)
+		s.Clock = clock
+		fr.SetRawSeriesAt(i, s)
+	}
 }
 
 func (c *Calculator) Close() error {

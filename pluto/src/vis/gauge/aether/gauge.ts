@@ -8,18 +8,29 @@
 // included in the file licenses/APL.txt.
 
 import type { theme } from "@synnaxlabs/lyra/theme";
-import { bounds, box, color, location, notation, scale, text, xy } from "@synnaxlabs/x";
+import {
+  bounds,
+  box,
+  color,
+  endpoints,
+  location,
+  notation,
+  scale,
+  text,
+  xy,
+} from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
+import { color as aetherColor } from "@/color/aether";
 import { telem } from "@/telem/aether";
 import { theming } from "@/theming/aether";
-import type { Element } from "@/vis/diagram/aether/Diagram";
+import type { diagram } from "@/vis/diagram/aether";
 import { Draw2D } from "@/vis/draw2d";
 import { render } from "@/vis/render";
 import { staleness } from "@/vis/staleness/aether";
 
-const gaugeState = staleness.drawnStateZ.extend({
+const gaugeState = staleness.stateZ.extend({
   box: box.box,
   telem: telem.stringSourceSpecZ.default(telem.noopStringSourceSpec),
   level: text.levelZ.default("p"),
@@ -30,14 +41,19 @@ const gaugeState = staleness.drawnStateZ.extend({
   notation: notation.notationZ.default("standard"),
   location: location.xy.default({ x: "left", y: "center" }),
   units: z.string().default(""),
-  bounds: bounds.boundsZ().default(bounds.construct(0, 100)),
+  bounds: endpoints.endpointsZ.default({ lower: 0, upper: 100 }),
   // New gauge configuration properties
   barWidth: z.number().default(12), // Width of the gauge bar in pixels
 });
 
-/** @returns the stroke color a gauge paints while its color is absent. */
-export const colorFallback = (theme: theme.Theme): color.Color =>
-  theme.colors.visualization.palettes.default[0];
+/**
+ * @returns the stroke color a gauge paints while its color is absent: the first series
+ * color, or transparent while the series colors load.
+ */
+export const colorFallback = (
+  _theme: theme.Theme,
+  colors: color.Color[],
+): color.Color => colors.at(0) ?? color.TRANSPARENT;
 
 const CANVAS_VARIANTS: render.Canvas2DVariant[] = ["upper2d", "lower2d"];
 
@@ -69,7 +85,7 @@ interface InternalState {
 
 export class Gauge
   extends aether.Leaf<typeof gaugeState, InternalState>
-  implements Element
+  implements diagram.Element
 {
   static readonly TYPE = "gauge";
   static readonly z = gaugeState;
@@ -81,9 +97,7 @@ export class Gauge
     i.theme = theming.use(ctx);
     i.textColor = this.state.color ?? i.theme.colors.gray.l9;
     i.telem = telem.useSource(ctx, this.state.telem, i.telem);
-    i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem, () =>
-      this.requestRender(),
-    );
+    i.staleness = staleness.useStateRegistration(ctx, i.staleness, this, i.telem);
     i.stopListening?.();
     i.stopListening = i.telem.onChange(() => {
       i.staleness.received();
@@ -91,7 +105,8 @@ export class Gauge
     });
     i.requestRender = render.useOptionalRequestor(ctx);
 
-    i.strokeColor = this.state.color ?? colorFallback(i.theme);
+    i.strokeColor =
+      this.state.color ?? colorFallback(i.theme, aetherColor.useSeries(ctx));
 
     const b = this.state.box;
     const baseRadius = box.width(b) / 2;
@@ -159,18 +174,15 @@ export class Gauge
     const range = upper - lower;
     const valueRatio = range === 0 ? 0 : (clampedValue - lower) / range;
     const valueAngle = i.gaugeStartAngle + valueRatio * i.gaugeAngleRange;
-    const staleColor = staleness.drawnColor(this.state, i.theme);
-
     draw2d.text({
       align: "center",
       text: value,
       position: i.valueTextPos,
       shade: 10,
-      color: staleColor,
       level: i.textLevel,
       justify: "center",
       weight: 450,
-      code: true,
+      variant: "numeric",
       useAtlas: true,
     });
     draw2d.text({
@@ -180,7 +192,7 @@ export class Gauge
       shade: 8,
       level: text.downLevel(i.textLevel),
       justify: "center",
-      code: true,
+      variant: "numeric",
       useAtlas: true,
     });
 
@@ -191,7 +203,7 @@ export class Gauge
       shade: 7,
       level: i.labelLevel,
       justify: "center",
-      code: true,
+      variant: "numeric",
       useAtlas: true,
     });
 
@@ -202,7 +214,7 @@ export class Gauge
       shade: 7,
       level: i.labelLevel,
       justify: "center",
-      code: true,
+      variant: "numeric",
       useAtlas: true,
     });
 
@@ -215,7 +227,7 @@ export class Gauge
     });
 
     draw2d.circle({
-      stroke: staleColor ?? i.strokeColor,
+      stroke: i.strokeColor,
       radius: { inner: i.innerRadius, outer: i.outerRadius },
       position: i.centerPos,
       angle: {

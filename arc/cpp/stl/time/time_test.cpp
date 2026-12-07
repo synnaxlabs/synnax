@@ -75,16 +75,18 @@ TickResult tick(
 
 struct TestSetup {
     ir::IR ir;
-    runtime::state::State state;
+    std::shared_ptr<runtime::state::State> state;
 
     TestSetup(const std::string &type, const std::string &param_name, const int64_t ns):
         ir(build_ir(type, param_name, ns)),
-        state(
-            runtime::state::Config{.ir = ir, .channels = {}},
-            runtime::errors::noop_handler
-        ) {}
+        state(ASSERT_NIL_P(
+            runtime::state::State::open(
+                runtime::state::Config{.ir = ir, .channels = {}},
+                runtime::errors::noop_handler
+            )
+        )) {}
 
-    runtime::state::Node make_node() { return ASSERT_NIL_P(state.node("timer")); }
+    runtime::state::Node make_node() { return ASSERT_NIL_P(state->node("timer")); }
 
 private:
     static ir::IR
@@ -234,6 +236,17 @@ TEST(TimeModuleTest, CreatesIntervalNodeQualifiedViaMultiFactory) {
     ASSERT_NE(node, nullptr);
 }
 
+/// @brief it should create the deprecated bare interval through a MultiFactory.
+TEST(TimeModuleTest, CreatesIntervalNodeBareViaMultiFactory) {
+    TestSetup setup("interval", "period", x::telem::SECOND.nanoseconds());
+    auto module = std::make_shared<Module>(std::make_shared<strings::State>(), discard);
+    runtime::node::MultiFactory multi({module});
+    const auto node = ASSERT_NIL_P(multi.create(
+        runtime::node::Config(setup.ir, setup.ir.nodes[0], setup.make_node())
+    ));
+    ASSERT_NE(node, nullptr);
+}
+
 /// @brief Test that module creates a Wait node from valid configuration.
 TEST(TimeModuleTest, CreatesWaitNode) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
@@ -303,7 +316,10 @@ TEST(TimeModuleTest, RejectsNonPositiveLiteralSpan) {
         runtime::node::Config(wait.ir, wait.ir.nodes[0], wait.make_node())
     );
     EXPECT_TRUE(result.second.matches(x::errors::VALIDATION));
-    EXPECT_EQ(result.second.data, "The duration parameter must be positive, not 0ns.");
+    EXPECT_EQ(
+        result.second.data(),
+        "The duration parameter must be positive, not 0ns."
+    );
     EXPECT_EQ(factory.shortest_span(), x::telem::TimeSpan::max());
 }
 
@@ -494,7 +510,7 @@ TEST(IntervalTest, ParksAndReportsOnceOnNonPositivePeriod) {
     EXPECT_EQ(deadline_calls, 0);
     ASSERT_EQ(reported.size(), 1);
     EXPECT_TRUE(reported[0].matches(runtime::errors::WARNING));
-    EXPECT_EQ(reported[0].data, "The interval period must be positive, not 0ns.");
+    EXPECT_EQ(reported[0].data(), "The interval period must be positive, not 0ns.");
 }
 
 /// @brief Test that reset re-arms the non-positive period warning.
@@ -886,7 +902,7 @@ TEST(WaitTest, ParksAndReportsOnceOnNonPositiveDuration) {
     EXPECT_EQ(deadline_calls, 0);
     ASSERT_EQ(reported.size(), 1);
     EXPECT_TRUE(reported[0].matches(runtime::errors::WARNING));
-    EXPECT_EQ(reported[0].data, "The wait duration must be positive, not 0ns.");
+    EXPECT_EQ(reported[0].data(), "The wait duration must be positive, not 0ns.");
 }
 
 /// @brief An interval should fire on its deadline and not one nanosecond before it.
@@ -951,10 +967,45 @@ TEST(IntervalDeadlineTest, SetsDeadlineAfterFiring) {
     EXPECT_EQ(tick(node, x::telem::SECOND).deadline, x::telem::SECOND * 2);
 }
 
+/// @brief A period that overflows the deadline should fire once and set no deadline.
+TEST(IntervalDeadlineTest, SetsNoDeadlineForAPeriodThatOverflowsIt) {
+    TestSetup setup("interval", "period", x::telem::TimeSpan::max().nanoseconds());
+    time::Interval node(setup.make_node());
+    auto checker = setup.make_node();
+    const auto &output = checker.output(0);
+    const auto r = tick(node, x::telem::SECOND * 5);
+    EXPECT_EQ(output->size(), 1);
+    EXPECT_EQ(r.deadline, x::telem::TimeSpan::max());
+}
+
+/// @brief A period that overflows should fire on the first tick after a channel input.
+TEST(IntervalDeadlineTest, FiresAPeriodThatOverflowsAfterAChannelInput) {
+    TestSetup setup("interval", "period", x::telem::TimeSpan::max().nanoseconds());
+    time::Interval node(setup.make_node());
+    auto checker = setup.make_node();
+    const auto &output = checker.output(0);
+    const auto input = tick(
+        node,
+        x::telem::SECOND * 5,
+        runtime::node::RunReason::ChannelInput
+    );
+    EXPECT_EQ(input.deadline, x::telem::SECOND * 5);
+    const auto r = tick(node, x::telem::SECOND * 6);
+    EXPECT_EQ(output->size(), 1);
+    EXPECT_EQ(r.deadline, x::telem::TimeSpan::max());
+}
+
 TEST(WaitDeadlineTest, SetsDeadlineToStartTimePlusDuration) {
     TestSetup setup("wait", "duration", x::telem::SECOND.nanoseconds());
     time::Wait node(setup.make_node());
     EXPECT_EQ(tick(node, x::telem::SECOND * 5).deadline, x::telem::SECOND * 6);
+}
+
+/// @brief A duration that overflows the deadline should set no deadline.
+TEST(WaitDeadlineTest, SetsNoDeadlineForADurationThatOverflowsIt) {
+    TestSetup setup("wait", "duration", x::telem::TimeSpan::max().nanoseconds());
+    time::Wait node(setup.make_node());
+    EXPECT_EQ(tick(node, x::telem::SECOND * 5).deadline, x::telem::TimeSpan::max());
 }
 
 TEST(WaitDeadlineTest, SetsDeadlineOnChannelInput) {
@@ -1002,16 +1053,18 @@ TEST(WaitDeadlineTest, SetsCorrectDeadlineAfterReset) {
 /// @brief Helper to build IR for Now.
 struct NowTestSetup {
     ir::IR ir;
-    runtime::state::State state;
+    std::shared_ptr<runtime::state::State> state;
 
     NowTestSetup():
         ir(build_ir()),
-        state(
-            runtime::state::Config{.ir = ir, .channels = {}},
-            runtime::errors::noop_handler
-        ) {}
+        state(ASSERT_NIL_P(
+            runtime::state::State::open(
+                runtime::state::Config{.ir = ir, .channels = {}},
+                runtime::errors::noop_handler
+            )
+        )) {}
 
-    runtime::state::Node make_node() { return ASSERT_NIL_P(state.node("now_node")); }
+    runtime::state::Node make_node() { return ASSERT_NIL_P(state->node("now_node")); }
 
 private:
     static ir::IR build_ir() {
@@ -1136,7 +1189,7 @@ TEST(TimeModuleTest, NowDoesNotAffectShortestSpan) {
 /// so a VarConfig must stay put for the test's duration.
 class VarConfig {
     ir::IR prog;
-    runtime::state::State state;
+    std::shared_ptr<runtime::state::State> state;
 
 public:
     Module factory{std::make_shared<strings::State>(), discard};
@@ -1148,15 +1201,17 @@ public:
         const x::telem::TimeSpan initial
     ):
         prog(build_ir(node_type, param, initial)),
-        state(
-            runtime::state::Config{.ir = prog, .channels = {}},
-            runtime::errors::noop_handler
-        ) {
+        state(ASSERT_NIL_P(
+            runtime::state::State::open(
+                runtime::state::Config{.ir = prog, .channels = {}},
+                runtime::errors::noop_handler
+            )
+        )) {
         this->node = ASSERT_NIL_P(this->factory.create(
             runtime::node::Config(
                 this->prog,
                 this->prog.nodes[1],
-                ASSERT_NIL_P(this->state.node("n"))
+                ASSERT_NIL_P(this->state->node("n"))
             )
         ));
     }
@@ -1165,7 +1220,7 @@ public:
     VarConfig &operator=(const VarConfig &) = delete;
 
     void set(const x::telem::TimeSpan span) {
-        auto v = ASSERT_NIL_P(this->state.node("v"));
+        auto v = ASSERT_NIL_P(this->state->node("v"));
         *v.output(0) = x::telem::Series(span.nanoseconds());
     }
 
@@ -1372,14 +1427,19 @@ compile_shortest(const synnax::Synnax &client, const std::string &source) {
         std::make_shared<strings::State>(),
         discard
     );
-    runtime::state::State s(
-        runtime::state::Config{.ir = static_cast<const ir::IR &>(prog), .channels = {}},
-        runtime::errors::noop_handler
+    const auto s = ASSERT_NIL_P(
+        runtime::state::State::open(
+            runtime::state::Config{
+                .ir = static_cast<const ir::IR &>(prog),
+                .channels = {}
+            },
+            runtime::errors::noop_handler
+        )
     );
     runtime::node::MultiFactory multi({factory});
     for (const auto &n: prog.nodes) {
         auto [node, err] = multi.create(
-            runtime::node::Config(prog, n, ASSERT_NIL_P(s.node(n.key)))
+            runtime::node::Config(prog, n, ASSERT_NIL_P(s->node(n.key)))
         );
         if (err && !err.matches(x::errors::NOT_FOUND))
             ADD_FAILURE() << "create " << n.key << ": " << err.message();
@@ -1777,6 +1837,60 @@ INSTANTIATE_TEST_SUITE_P(
         UnitCase{"h_low", "2h", "1h", x::telem::HOUR, Rate::LOW},
         UnitCase{"h_low_long", "24h", "12h", 12 * x::telem::HOUR, Rate::LOW},
         UnitCase{"h_reassigned_to_a_longer_span", "1h", "2h", x::telem::HOUR, Rate::LOW}
+    ),
+    [](const testing::TestParamInfo<UnitCase> &info) { return info.param.name; }
+);
+
+class ShortestSpanRateTest : public testing::TestWithParam<UnitCase> {};
+
+/// @brief Test that an interval variable in a rate unit gives the shortest span.
+TEST_P(ShortestSpanRateTest, IsTheShortestSpanOfAnIntervalVariableInARateUnit) {
+    const auto &c = GetParam();
+    const auto client = new_test_client();
+    const auto shortest = compile_shortest(
+        client,
+        "sequence main {\n    p := " + c.declared +
+            R"(
+    stage run {
+        time.interval(period=p) -> %a%
+        1 => faster
+    }
+    stage faster {
+        p = )" +
+            c.reassigned + "\n    }\n}\n"
+    );
+    EXPECT_EQ(shortest, c.expected);
+    EXPECT_EQ(runtime::loop::Config().apply_defaults(shortest).mode, auto_mode(c.rate));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+    Units,
+    ShortestSpanRateTest,
+    testing::Values(
+        UnitCase{"hz_high", "200hz", "2000hz", 500 * x::telem::MICROSECOND, Rate::HIGH},
+        UnitCase{
+            "hz_medium",
+            "200hz",
+            "500hz",
+            2 * x::telem::MILLISECOND,
+            Rate::MEDIUM
+        },
+        UnitCase{"hz_low", "20hz", "200hz", 5 * x::telem::MILLISECOND, Rate::LOW},
+        UnitCase{
+            "hz_reassigned_to_a_lower_rate",
+            "500hz",
+            "20hz",
+            2 * x::telem::MILLISECOND,
+            Rate::MEDIUM
+        },
+        UnitCase{
+            "hz_reassigned_with_a_literal_in_khz",
+            "200hz",
+            "2khz",
+            500 * x::telem::MICROSECOND,
+            Rate::HIGH
+        },
+        UnitCase{"khz_high", "1khz", "2khz", 500 * x::telem::MICROSECOND, Rate::HIGH}
     ),
     [](const testing::TestParamInfo<UnitCase> &info) { return info.param.name; }
 );

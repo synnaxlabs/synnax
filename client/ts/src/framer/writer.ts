@@ -65,8 +65,12 @@ const baseWriterConfigZ = z.object({
    * needs a start, and it must be a sample of that index.
    */
   start: TimeStamp.z.optional(),
-  /** controlSubject sets the control subject of the writer. */
-  controlSubject: control.subjectZ.optional(),
+  /**
+   * controlSubject sets the control subject of the writer. Without a name, the Core
+   * names it "<owner> (<qualifier>)": the user or rack that logged in, and its API key
+   * name or username.
+   */
+  controlSubject: control.subjectZ.partial({ name: true }).optional(),
   /** authorities set the control authority to set for each channel on the writer.
    * Defaults to absolute authority. If not working with concurrent control, it's best
    * to leave this as the default.
@@ -121,7 +125,7 @@ export const writerConfigZ = intermediateWriterConfigZ.or(
   ),
 );
 
-/** Config for a writer. Pass it to `client.telem.openWriter`. */
+/** Config for a writer. Pass it to `client.openWriter`. */
 export type WriterConfig = z.input<typeof writerConfigZ>;
 
 const reqZ = z.object({
@@ -357,10 +361,11 @@ export class Writer {
     try {
       await this.stream.send(req);
     } catch (err) {
-      // A send failure is always EOF or StreamClosed, never WriterClosedError, so
-      // closeInternal re-throws here and the receive loop below is reached only when
-      // the send succeeds.
-      await this.closeInternal(errors.fromUnknown(err));
+      const e = errors.fromUnknown(err);
+      // An EOF means the Core closed the stream, and receive reports why.
+      if (!EOF.matches(e)) await this.closeInternal(e);
+      await this.closeInternal(null);
+      throw new WriterClosedError();
     }
     while (true) {
       let res: Response;

@@ -133,6 +133,31 @@ var _ = Describe("TS Filter Plugin", func() {
 				ToNotContain("where.key?.regex", "lines", "Lines", "@throws")
 		})
 
+		It("Should match only the records that hold an optional field", func() {
+			resp := MustGenerate(`
+				import "schemas/x/filter"
+
+				@ts output "client/ts/src/device"
+
+				Device struct {
+					key    uuid    { @key }
+					serial string?
+					name   string
+				}
+				Where filter Device {
+					serial
+					name
+				}
+			`, "device", loader, p)
+			ExpectContent(resp, "where.gen.ts").
+				ToContain(
+					"(record.serial == null || "+
+						"!filter.matchesString(where.serial, record.serial))",
+					"!filter.matchesString(where.name, record.name)",
+				).
+				ToNotContain("record.name == null")
+		})
+
 		It("Should walk the tree", func() {
 			resp := MustGenerate(thing+`
 				Where filter Thing {
@@ -273,6 +298,34 @@ var _ = Describe("TS Filter Plugin", func() {
 			},
 		)
 
+		It(
+			"Should list a reference but not a field whose @ref sets only a direction",
+			func() {
+				resp := MustGenerate(`
+				import "schemas/x/filter"
+
+				@ts output "client/ts/src/thing"
+
+				Thing struct {
+					key     uuid   { @key }
+					name    string { @index sorted }
+					owner   uuid?  { @ref on_delete cascade }
+					sources uuid[] { @ref direction read }
+
+					action Touch {
+						at int64
+					}
+				}
+				Where filter Thing {
+					key
+				}
+			`, "thing", loader, p)
+				ExpectContent(resp, "where.gen.ts").ToContain(
+					`export const LIST_FIELDS: readonly string[] = ["key", "name", "owner"];`,
+				)
+			},
+		)
+
 		It("Should order number keys by value", func() {
 			resp := MustGenerate(`
 				import "schemas/x/filter"
@@ -368,6 +421,32 @@ var _ = Describe("TS Filter Plugin", func() {
 			)
 		})
 
+		It("Should check a typed line of an operator in the Lines table", func() {
+			resp := MustGenerate(thing+`
+				Where filter Thing {
+					key
+					builtIn filter.Bool
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.ts").ToContain(
+				`builtIn: ((record: Payload, value: NonNullable<Where["builtIn"]>) => `+
+					`boolean) | null;`,
+				"if (!lines.builtIn(record, where.builtIn)) return false;",
+				"builtIn: filter.boolInputZ.exactOptional(),",
+			)
+		})
+
+		It("Should pass the type argument of a typed operator line", func() {
+			resp := MustGenerate(thing+`
+				Where filter Thing {
+					key
+					owners filter.Set<uuid>
+				}
+			`, "thing", loader, p)
+			ExpectContent(resp, "where.gen.ts").
+				ToContain("owners: filter.setInputZ(z.uuid()).exactOptional(),")
+		})
+
 		It("Should import a typed line's type from an ancestor as a namespace", func() {
 			loader.Add("schemas/thing", `
 				@ts output "client/ts/src/thing"
@@ -435,6 +514,53 @@ var _ = Describe("TS Filter Plugin", func() {
 					"record: Wire",
 					"!filter.matchesString(where.name, record.name)",
 				)
+		})
+
+		Describe("@ts type", func() {
+			const counter = `
+				import "schemas/x/filter"
+
+				@ts output "client/ts/src/counter"
+
+				Counter struct {
+					key    uuid   { @key }
+					serial uint64 { @ts type "number" }
+					label  uint32 { @ts type "string" }
+					count  int64
+				}
+			`
+
+			It("Should check a bare line with the @ts type of its field", func() {
+				resp := MustGenerate(counter+`
+					Where filter Counter {
+						serial
+						label
+						count
+					}
+				`, "counter", loader, p)
+				ExpectContent(resp, "where.gen.ts").ToContain(
+					"serial: filter.orderedInputZ(z.int().nonnegative()).exactOptional(),",
+					"label: filter.orderedInputZ(z.string()).exactOptional(),",
+					"count: filter.orderedInputZ(z.int64()).exactOptional(),",
+				)
+			})
+
+			It("Should reject a @ts type that names no type", func() {
+				req := MustGenerateRequest(strings.Replace(
+					counter,
+					`@ts type "number"`,
+					`@ts type "nothing"`,
+					1,
+				)+`
+					Where filter Counter {
+						serial
+					}
+				`, "counter", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(
+					"filter counter.Where: line serial reads a field whose @ts type " +
+						"nothing is not a type",
+				))
+			})
 		})
 
 		It("Should reject a bare line the response type does not hold", func() {

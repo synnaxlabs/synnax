@@ -8,17 +8,17 @@
 // included in the file licenses/APL.txt.
 
 import { fireEvent, render, type RenderResult } from "@testing-library/react";
-import { useState } from "react";
+import { type ReactElement, useState } from "react";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-import { renderProp } from "@/component/renderProp";
+import { Component } from "@/component";
 import { Haul } from "@/haul";
 import { Input } from "@/input";
 import { List } from "@/list";
+import type { Menu } from "@/menu";
 import { Select } from "@/select";
-import { mockGeometry } from "@/testutil/dom";
+import { mockGeometry } from "@/testutil";
 import { Text } from "@/text";
-import { Triggers } from "@/triggers";
 
 describe("Select.Multiple", () => {
   beforeAll(() => mockGeometry(100, 100));
@@ -31,7 +31,7 @@ describe("Select.Multiple", () => {
     { key: "2", name: "Second Item" },
     { key: "3", name: "Third Item" },
   ];
-  const listItemRenderProp = renderProp((props: List.ItemProps<string>) => {
+  const listItemRenderProp = Component.renderProp((props: List.ItemProps<string>) => {
     const { itemKey } = props;
     const item = testData.find((i) => i.key === itemKey);
     return (
@@ -62,19 +62,17 @@ describe("Select.Multiple", () => {
         onChange(keys);
       };
       return (
-        <Triggers.Provider>
-          <Select.Multiple<string, TestEntry>
-            getItem={getItem}
-            data={dataKeys ?? data}
-            value={value}
-            onChange={handleChange}
-            resourceName="Test Item"
-            onSearch={search}
-            {...props}
-          >
-            {listItemRenderProp}
-          </Select.Multiple>
-        </Triggers.Provider>
+        <Select.Multiple<string, TestEntry>
+          getItem={getItem}
+          data={dataKeys ?? data}
+          value={value}
+          onChange={handleChange}
+          resourceName="Test Item"
+          onSearch={search}
+          {...props}
+        >
+          {listItemRenderProp}
+        </Select.Multiple>
       );
     };
     return {
@@ -177,6 +175,29 @@ describe("Select.Multiple", () => {
     expect(onChange).toHaveBeenCalledWith([]);
   });
 
+  it("should not remove the last tag when allowNone is false", () => {
+    const { SelectMultiple, onChange } = createSelectMultiple();
+    const c = render(<SelectMultiple allowNone={false} />);
+    fireEvent.click(c.getByText("Test Items"));
+    fireEvent.click(c.getByText("First Item Option"));
+    fireEvent.click(c.getByLabelText("Remove First Item"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith(["1"]);
+  });
+
+  it("should remove only the tag's item when replaceOnSingle is set", () => {
+    const { SelectMultiple, onChange } = createSelectMultiple();
+    const c = render(<SelectMultiple replaceOnSingle />);
+    fireEvent.click(c.getByText("Test Items"));
+    fireEvent.keyDown(c.container, { key: "Control", ctrlKey: true });
+    fireEvent.click(c.getByText("First Item Option"), { ctrlKey: true });
+    fireEvent.click(c.getByText("Second Item Option"), { ctrlKey: true });
+    fireEvent.keyUp(c.container, { key: "Control" });
+    expect(onChange).toHaveBeenLastCalledWith(["1", "2"]);
+    fireEvent.click(c.getByLabelText("Remove First Item"));
+    expect(onChange).toHaveBeenLastCalledWith(["2"]);
+  });
+
   it("should toggle the selection dialog when the user clicks a tag", () => {
     const { SelectMultiple } = createSelectMultiple();
     const c = render(<SelectMultiple />);
@@ -205,8 +226,8 @@ describe("Select.Multiple", () => {
     const c = render(<SelectMultiple />);
     fireEvent.click(c.getByText("Test Items"));
     fireEvent.click(c.getByText("First Item Option"));
-    fireEvent.keyDown(c.container, { code: "Shift" });
-    fireEvent.click(c.getByText("Third Item Option"));
+    fireEvent.keyDown(c.container, { key: "Shift", shiftKey: true });
+    fireEvent.click(c.getByText("Third Item Option"), { shiftKey: true });
     expect(onChange).toHaveBeenLastCalledWith(["1", "2", "3"]);
   });
 
@@ -216,41 +237,39 @@ describe("Select.Multiple", () => {
       key: `${i}`,
       name: `Item ${i}`,
     }));
-    const renderItem = renderProp((props: List.ItemProps<string>) => (
+    const renderItem = Component.renderProp((props: List.ItemProps<string>) => (
       <Select.Item {...props}>
         <Text.Text>Row {props.itemKey}</Text.Text>
       </Select.Item>
     ));
-    const Component = () => {
+    const Harness = () => {
       const { data: keys, getItem } = List.useStaticData<string, TestEntry>({ data });
       const [value, setValue] = useState<string[]>([]);
       return (
-        <Triggers.Provider>
-          <Select.Multiple<string, TestEntry>
-            getItem={getItem}
-            data={keys}
-            value={value}
-            onChange={(next) => {
-              setValue(next);
-              onChange(next);
-            }}
-            resourceName="Row"
-          >
-            {renderItem}
-          </Select.Multiple>
-        </Triggers.Provider>
+        <Select.Multiple<string, TestEntry>
+          getItem={getItem}
+          data={keys}
+          value={value}
+          onChange={(next) => {
+            setValue(next);
+            onChange(next);
+          }}
+          resourceName="Row"
+        >
+          {renderItem}
+        </Select.Multiple>
       );
     };
-    const c = render(<Component />);
+    const c = render(<Harness />);
     fireEvent.click(c.getByText("Rows"));
     fireEvent.click(c.getByText("Row 0"));
     // Far enough down that the anchor row has unmounted by the time the range closes.
     const scroller = document.querySelector<HTMLElement>(".lyra-list__scroll");
     scroller!.scrollTop = 200 * 33;
     fireEvent.scroll(scroller!);
-    fireEvent.keyDown(c.container, { code: "Shift" });
+    fireEvent.keyDown(c.container, { key: "Shift", shiftKey: true });
     expect(c.queryByText("Row 0")).toBeNull();
-    fireEvent.click(c.getByText("Row 205"));
+    fireEvent.click(c.getByText("Row 205"), { shiftKey: true });
     expect(onChange).toHaveBeenLastCalledWith(
       Array.from({ length: 206 }, (_, i) => `${i}`),
     );
@@ -455,9 +474,22 @@ describe("Select.Multiple", () => {
       const c = render(<SelectMultiple replaceOnSingle />);
       fireEvent.click(c.getByText("Test Items"));
       fireEvent.click(c.getByText("First Item Option"));
-      fireEvent.keyDown(c.container, { code: "Control" });
-      fireEvent.click(c.getByText("Second Item Option"));
+      fireEvent.keyDown(c.container, { key: "Control", ctrlKey: true });
+      fireEvent.click(c.getByText("Second Item Option"), { ctrlKey: true });
       expect(onChange).toHaveBeenLastCalledWith(["1", "2"]);
+    });
+  });
+
+  describe("option menu", () => {
+    it("should give the menu only the option it opened on among selected ones", () => {
+      const menu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => (
+        <span>{`menu for ${keys.join(",")}`}</span>
+      );
+      const { SelectMultiple } = createSelectMultiple(["1", "2"]);
+      const c = render(<SelectMultiple menu={menu} virtual={false} />);
+      fireEvent.click(c.getByRole("button", { name: "Test Items" }));
+      fireEvent.contextMenu(c.getByRole("option", { name: "First Item Option" }));
+      expect(c.getByText("menu for 1")).toBeTruthy();
     });
   });
 });

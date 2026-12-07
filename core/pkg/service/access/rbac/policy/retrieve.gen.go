@@ -51,6 +51,17 @@ func newIndexes() indexes {
 			Targets: func(e *Policy) []role.Key {
 				return []role.Key{e.Role}
 			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Policy,
+				to map[role.Key]role.Key,
+			) error {
+				if t, ok := to[e.Role]; ok {
+					e.Role = t
+				}
+				return nil
+			},
 		}),
 		search: gorp.NewSearchIndex[Key, Policy](
 			"search",
@@ -95,7 +106,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Policy] {
 		return r.indexes.name.Ordered(dir)
@@ -234,8 +245,8 @@ func (r Retrieve) Entries(es *[]Policy) Retrieve {
 // Limit sets the maximum number of policies to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

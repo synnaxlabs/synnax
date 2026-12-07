@@ -231,11 +231,19 @@ var _ = Describe("Go Patch Plugin", func() {
 					high = 1
 				}
 
+				Size enum {
+					one  = 1
+					four = 4
+				}
+
 				Doc struct {
 					key string = create {
 						@patch
 					}
 					level Level = low {
+						@patch
+					}
+					size Size = one {
 						@patch
 					}
 					mode Mode = slow {
@@ -250,6 +258,7 @@ var _ = Describe("Go Patch Plugin", func() {
 					ToContain(
 						"return patch.Value(&d.Key, c.Next())",
 						"return patch.Value(&d.Level, c.Next())",
+						"return patch.Defaulted(&d.Size, c.Next(), func(def *Doc) {",
 						"return patch.Defaulted(&d.Mode, c.Next(), func(def *Doc) {",
 					)
 			},
@@ -585,6 +594,10 @@ var _ = Describe("Go Patch Plugin", func() {
 				payload  any
 				fill     any?
 				id       uuid
+				tags     string[]
+				ids      uuid[]
+				modes    Mode[]
+				counts   int32[]
 
 				@patch
 			}
@@ -604,6 +617,10 @@ var _ = Describe("Go Patch Plugin", func() {
 					"return patch.Value(&cv.Points, c.Next())",
 					"return patch.Any(&cv.Payload, c.Next())",
 					"return patch.OptionalAny(&cv.Fill, c.Next())",
+					"return patch.Values(&cv.Tags, c.Next())",
+					"return patch.Values(&cv.IDs, c.Next())",
+					"return patch.Values(&cv.Modes, c.Next())",
+					"return patch.Value(&cv.Counts, c.Next())",
 				).
 				ToNotContain("func (p *Point) Patch", "func (p *Point) PatchKey")
 		})
@@ -669,6 +686,92 @@ var _ = Describe("Go Patch Plugin", func() {
 					"h.Uint(uint64(dc.Line))",
 				).
 				ToNotContain("h.Bytes(cv.Key[:])", "h.String(e.Key)", "h.Int(")
+		})
+
+		It("Should instantiate the receiver of a generic document", func() {
+			resp := MustGenerate(`
+				import "schemas/x/patch"
+
+				@go output "core/pkg/service/note"
+
+				Note struct<Details?> {
+					name    string {
+						@patch
+					}
+					details Details
+
+					action Set extends patch.Set {}
+				}
+			`, "note", loader, p)
+			ExpectContent(resp, "core/pkg/service/note/patch.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"func (n *Note[Details]) Patch(c patch.Cursor) error {",
+					"return patch.Value(&n.Name, c.Next())",
+				)
+		})
+
+		It("Should instantiate the reset closure of a generic document", func() {
+			resp := MustGenerate(`
+				import "schemas/x/patch"
+
+				@go output "core/pkg/service/note"
+
+				Note struct<Details?> {
+					size    float64 = 1 {
+						@patch
+					}
+					details Details
+
+					action Set extends patch.Set {}
+				}
+			`, "note", loader, p)
+			ExpectContent(resp, "core/pkg/service/note/patch.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"return patch.Defaulted(&n.Size, c.Next(), func(def *Note[Details]) {",
+					"n.Size = def.Size",
+				)
+		})
+
+		It("Should instantiate the hash receiver of a generic document", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/note"
+
+				Note struct<Details?> {
+					name string
+
+					@patch
+				}
+			`, "note", loader, p)
+			ExpectContent(resp, "core/pkg/service/note/patch.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"func (n *Note[Details]) HashContent(h *content.Hash) {",
+					"h.String(n.Name)",
+				)
+		})
+
+		It("Should hash a struct whose type parameters have defaults", func() {
+			resp := MustGenerate(`
+				@go output "core/pkg/service/cfg"
+
+				Range struct<T extends numeric = float64> {
+					lower T
+					upper T
+				}
+
+				Config struct {
+					range Range
+
+					@patch
+				}
+			`, "cfg", loader, p)
+			ExpectContent(resp, "core/pkg/service/cfg/patch.gen.go").ToContain(
+				"cv.Range.HashContent(h)",
+				"func (r *Range) HashContent(h *content.Hash) {",
+				"h.Float(r.Lower)",
+			)
 		})
 
 		It("Should leave the hash out for a document with @patch fields", func() {

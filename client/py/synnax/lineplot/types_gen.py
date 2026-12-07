@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -48,6 +48,13 @@ TICK_TYPE_TIME: Literal["time"] = "time"
 
 
 TickType = Literal["linear", "time"]
+
+TIME_MODE_ABSOLUTE: Literal["absolute"] = "absolute"
+
+TIME_MODE_RELATIVE: Literal["relative"] = "relative"
+
+
+TimeMode = Literal["absolute", "relative"]
 
 Y_AXIS_KEY_Y1: Literal["y1"] = "y1"
 
@@ -138,10 +145,18 @@ class Channels(BaseModel):
 
     x1: channel.Key = Field(default=channel.Key(0), ge=0, le=4294967295)
     x2: channel.Key = Field(default=channel.Key(0), ge=0, le=4294967295)
-    y1: list[channel.Key] = Field(default_factory=list)
-    y2: list[channel.Key] = Field(default_factory=list)
-    y3: list[channel.Key] = Field(default_factory=list)
-    y4: list[channel.Key] = Field(default_factory=list)
+    y1: list[Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    y2: list[Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    y3: list[Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    y4: list[Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
 
 
 class ManualBounds(BaseModel):
@@ -222,7 +237,7 @@ class Order(BaseModel):
     """Is a sort of line plots.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -297,25 +312,25 @@ class Axis(BaseModel):
         label: Is the human-readable label rendered along the axis.
         label_direction: Is the orientation in which the label text is laid out.
         label_level: Is the typography level of the label.
-        bounds: Is the value-space window of the axis. When the matching entry in
-            manual_bounds is false the field is overwritten locally on every render;
-            otherwise it is the user-set fixed bound.
+        bounds: Is the value-space window of the axis. Absent while both edges are auto.
+            An edge whose matching entry in manual_bounds is false is overwritten
+            locally on every render; a manual edge is the user-set bound.
         manual_bounds: Controls per-edge manual bound override.
         tick_spacing: Is the target pixel distance between adjacent tick marks.
         type: Selects the tick label style. Null means default (linear). X-axes
             typically carry "time" when bound to a timestamp channel.
+        time_mode: Selects where an x axis draws the ranges. Null is absolute.
     """
 
     key: AxisKey
     label: str = ""
     label_direction: spatial.Direction = "x"
     label_level: text.Level = "small"
-    bounds: spatial.Bounds = Field(
-        default_factory=lambda: spatial.Bounds(lower=0, upper=0)
-    )
+    bounds: spatial.ClosedBounds | None = None
     manual_bounds: ManualBounds = Field(default_factory=lambda: ManualBounds())
     tick_spacing: float = 75
     type: TickType | None = None
+    time_mode: TimeMode | None = None
 
 
 class RetrieveRequest(BaseModel):
@@ -324,7 +339,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the line plots to retrieve. An absent where selects all of them.
         search_term: Keeps the line plots that match the term, closest match first.
-        order: Sorts the line plots. An absent order sorts them by key.
+        order: Sorts the line plots. An absent order returns them in no set order.
         after: Starts the line plots strictly past this position in their order.
         limit: Is the most line plots to return.
     """
@@ -401,9 +416,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         line_plots: Are the line plots the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     line_plots: list[LinePlot] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

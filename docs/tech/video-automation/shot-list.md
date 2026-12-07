@@ -40,7 +40,7 @@ to `site/docs/src/docs/`, and release notes to `site/docs/src/`.
     `device-drivers/labjack/*`; an EtherCAT network for `device-drivers/ethercat/*`; a
     PagerDuty account + Events API key for `device-drivers/pagerduty/alert-task/create`;
     an Arduino on a serial port for `client/resources/build-device-driver/*`.
-- **Running driver (rack connected to the core)**: every `device-drivers/*` id.
+- **Running Driver (rack connected to the Core)**: every `device-drivers/*` id.
 - **Synnax Desktop** (the script exports `desktop`): all `get-started/sample-project/*`,
   `get-started/first-run`, `control/arc/get-started/first-stages`,
   `control/arc/get-started/abort`.
@@ -159,6 +159,9 @@ All shots require channels with data (live streaming for the rolling-range ones)
 - `console/line-plots/slope` (reference/visualize/line-plots.mdx) -> click the slope
   button -> click a first point, then press `2` and click a second point -> the overlay
   shows slope and x/y deltas between the two points.
+- `console/line-plots/compare` (reference/visualize/line-plots.mdx) -> with a plot of
+  three ranges on three days, click Relative on the Data tab -> the ranges draw from one
+  zero in three colors -> hover a range name in the legend to dim the others.
 
 ## console/tables
 

@@ -18,8 +18,9 @@ import { Input } from "@synnaxlabs/lyra/input";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
-import { Device as PDevice, type Flux } from "@synnaxlabs/pluto";
+import { Device as PDevice, type Flux, type Location } from "@synnaxlabs/pluto";
 import { deep, TimeSpan } from "@synnaxlabs/x";
 import { type ReactElement, useEffect, useRef, useState } from "react";
 
@@ -61,7 +62,6 @@ import { Analytics } from "@/platform/analytics";
 import { CSS } from "@/platform/css";
 import { Device } from "@/platform/device";
 import { Modals } from "@/platform/modals";
-import { Triggers } from "@/platform/triggers";
 
 const AUTO = -1;
 const STALE = -2;
@@ -290,7 +290,7 @@ const beforeSave = async ({
   return true;
 };
 
-const SLOT_FORMAT: PDevice.LocationFormat = { shape: "slot" };
+const SLOT_FORMAT: Location.Format = { shape: "slot" };
 
 const NAME_INPUT_PROPS = {
   level: "h2",
@@ -562,8 +562,8 @@ export const Configure = ({
             status={status.keepVariants(variant, "loading")}
             onClick={() => void save()}
             variant="filled"
-            trigger={Triggers.SAVE}
-            triggerIndicator
+            command={Shortcut.SUBMIT_COMMAND}
+            shortcut
             type="submit"
           >
             Save

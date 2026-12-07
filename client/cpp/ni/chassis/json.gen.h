@@ -13,7 +13,6 @@
 
 #include <cstdint>
 #include <string>
-#include <variant>
 #include <vector>
 
 #include "client/cpp/ni/chassis/types.gen.h"
@@ -113,27 +112,31 @@ inline x::json::json Identity::to_json() const {
     return j;
 }
 
-inline Configuration Configuration::parse(x::json::Parser parser) {
-    return Configuration{
-        .name = parser.required_field<std::string>("name"),
-    };
-}
-
-inline x::json::json Configuration::to_json() const {
-    x::json::json j = x::json::json::object();
-    j["name"] = this->name;
-    return j;
-}
-
 inline Cursor Cursor::parse(x::json::Parser parser) {
     return Cursor{
         .key = parser.field<Key>("key"),
+        .name = parser.field<std::optional<std::string>>("name"),
     };
 }
 
 inline x::json::json Cursor::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key.to_json();
+    if (this->name.has_value()) j["name"] = *this->name;
+    return j;
+}
+
+inline Order Order::parse(x::json::Parser parser) {
+    return Order{
+        .field = parser.field<std::string>("field"),
+        .descending = parser.field<bool>("descending", false),
+    };
+}
+
+inline x::json::json Order::to_json() const {
+    x::json::json j = x::json::json::object();
+    j["field"] = this->field;
+    j["descending"] = this->descending;
     return j;
 }
 
@@ -141,6 +144,7 @@ inline RetrieveRequest RetrieveRequest::parse(x::json::Parser parser) {
     return RetrieveRequest{
         .where = parser.field<std::optional<Where>>("where"),
         .search_term = parser.field<std::string>("search_term", ""),
+        .order = parser.field<std::optional<Order>>("order"),
         .after = parser.field<std::optional<Cursor>>("after"),
         .limit = parser.field<std::optional<std::uint32_t>>("limit"),
         .include_status = parser.field<bool>("include_status", false),
@@ -151,6 +155,7 @@ inline x::json::json RetrieveRequest::to_json() const {
     x::json::json j = x::json::json::object();
     if (this->where.has_value()) j["where"] = this->where->to_json();
     j["search_term"] = this->search_term;
+    if (this->order.has_value()) j["order"] = this->order->to_json();
     if (this->after.has_value()) j["after"] = this->after->to_json();
     if (this->limit.has_value()) j["limit"] = *this->limit;
     j["include_status"] = this->include_status;
@@ -161,54 +166,15 @@ inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
     return RetrieveResponse{
         .chassis = parser
                        .field<std::vector<Chassis>>("chassis", std::vector<Chassis>{}),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["chassis"] = x::json::to_array(this->chassis);
+    j["seq"] = this->seq;
     return j;
-}
-
-inline IdentityUpdate IdentityUpdate::parse(x::json::Parser parser) {
-    IdentityUpdate result;
-    static_cast<Identity &>(result) = Identity::parse(parser);
-    result.group = parser.field<std::string>("group");
-    return result;
-}
-
-inline x::json::json IdentityUpdate::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = Identity::to_json(); parent.is_object()) j.update(parent);
-    j["group"] = this->group;
-    return j;
-}
-
-inline ConfigurationUpdate ConfigurationUpdate::parse(x::json::Parser parser) {
-    ConfigurationUpdate result;
-    static_cast<Configuration &>(result) = Configuration::parse(parser);
-    result.group = parser.field<std::string>("group");
-    return result;
-}
-
-inline x::json::json ConfigurationUpdate::to_json() const {
-    x::json::json j = x::json::json::object();
-    if (const auto parent = Configuration::to_json(); parent.is_object())
-        j.update(parent);
-    j["group"] = this->group;
-    return j;
-}
-
-inline Update parse_update(x::json::Parser parser) {
-    const auto discriminator = parser.field<std::string>("group");
-    if (discriminator == "identity") return IdentityUpdate::parse(parser);
-    if (discriminator == "configuration") return ConfigurationUpdate::parse(parser);
-    parser.field_err("group", "unknown Update group: " + discriminator);
-    return {};
-}
-
-inline x::json::json to_json(const Update &value) {
-    return std::visit([](const auto &v) { return v.to_json(); }, value);
 }
 
 }

@@ -7,10 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { device, rack, status, type Synnax, task } from "@synnaxlabs/client";
+import {
+  device,
+  rack,
+  type resource,
+  status,
+  type Synnax,
+  task,
+} from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
-import { Errors } from "@synnaxlabs/pluto";
+import { Access, Errors } from "@synnaxlabs/pluto";
 import { deep, id, narrow, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
@@ -34,6 +41,20 @@ import { Session } from "@/session";
 import { createConsoleWrapper, renderSuspended, type TestStore } from "@/testutil";
 
 const path = deep.path<z.infer<typeof deviceFormSchema>>();
+
+export interface CreateGrantProbeProps {
+  resource: resource.ID;
+}
+
+/**
+ * Shows whether the client may create the resource, or "pending" while the query
+ * loads. A spec waits for its text before it asserts that a gated action is absent.
+ */
+export const CreateGrantProbe = ({ resource }: CreateGrantProbeProps): ReactElement => {
+  const { data } = Access.useResultGranted({ objects: resource, action: "create" });
+  return <div>{`create granted:${data ?? "pending"}`}</div>;
+};
+CreateGrantProbe.displayName = "CreateGrantProbe";
 
 export interface CreateTestDeviceOptions extends Partial<
   Pick<
@@ -61,10 +82,41 @@ const reportRackRunning = async (client: Synnax, r: rack.Rack): Promise<void> =>
   );
 };
 
+const HEARTBEAT_PERIOD = TimeSpan.seconds(1);
+
 /**
- * Creates a rack on the live Core whose Driver reports as running with the integration.
- * The Core marks it not running after one health check interval (5 s) without a new
- * status.
+ * Reports the rack as running at the rate of a Driver until the returned stop runs.
+ * Stop ends the reports, waits for the one in flight, and rejects with the error of the
+ * first report that failed.
+ */
+export const startRackHeartbeat = async (
+  client: Synnax,
+  r: rack.Rack,
+): Promise<() => Promise<void>> => {
+  await reportRackRunning(client, r);
+  let tick: Promise<void> | null = null;
+  let failure: Error | null = null;
+  const interval = setInterval(() => {
+    if (tick != null) return;
+    tick = reportRackRunning(client, r)
+      .catch((error: unknown) => {
+        failure ??=
+          error instanceof Error ? error : new Error(String(error), { cause: error });
+      })
+      .finally(() => {
+        tick = null;
+      });
+  }, HEARTBEAT_PERIOD.milliseconds);
+  return async () => {
+    clearInterval(interval);
+    await tick;
+    if (failure != null) throw failure;
+  };
+};
+
+/**
+ * Creates a rack on the live Core whose Driver reports as running with the integration
+ * until the test ends. A failed report fails the test. Call it inside a test.
  */
 export const createRunningRack = async (
   client: Synnax,
@@ -74,7 +126,7 @@ export const createRunningRack = async (
     name: uniqueName("rack"),
     integrations: [integration],
   });
-  await reportRackRunning(client, r);
+  onTestFinished(await startRackHeartbeat(client, r));
   return r;
 };
 
@@ -111,21 +163,6 @@ export const createWarningScanner = async (
     }),
   );
   return scanner;
-};
-
-const HEARTBEAT_PERIOD = TimeSpan.seconds(1);
-
-/** Reports the rack as running at the rate of a Driver until the test ends. */
-export const startRackHeartbeat = async (
-  client: Synnax,
-  r: rack.Rack,
-): Promise<void> => {
-  await reportRackRunning(client, r);
-  const interval = setInterval(
-    () => void reportRackRunning(client, r),
-    HEARTBEAT_PERIOD.milliseconds,
-  );
-  onTestFinished(() => clearInterval(interval));
 };
 
 /**
@@ -187,7 +224,7 @@ export const createDeviceResource = (
 ): Tree.Resource => createResource(device.resourceID(dev.key), dev.name);
 
 export interface RenderMenuItemOptions {
-  /** Client backing the console wrapper; null (default) for Core-free specs. */
+  /** Client backing the Console wrapper; null (default) for Core-free specs. */
   client?: Synnax | null;
   /** Receives every event the item reports; discards them by default. */
   analytics?: Analytics.Sink;
@@ -202,7 +239,7 @@ export interface MenuItemHandle extends RenderResult {
 }
 
 /**
- * Renders a device context-menu item inside the full console provider stack, a pluto
+ * Renders a device context-menu item inside the full Console provider stack, a Pluto
  * menu, and a mounted modal stack, so items can open prompts and place layouts.
  */
 export const renderMenuItem = async (
@@ -290,7 +327,7 @@ export interface RenderWithDeviceFormOptions extends Pick<
 }
 
 /**
- * Renders ui inside the console provider stack and a Form context shaped like a task
+ * Renders ui inside the Console provider stack and a Form context shaped like a task
  * config: config.device holds the selected device key, and config.channels holds the
  * channels.
  */

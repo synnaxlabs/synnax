@@ -46,7 +46,7 @@ class EtherCATArc(ArcCase):
         self.tasks = []
 
     def setup(self) -> None:
-        slaves = prepare_bus(self.client)
+        slaves = prepare_bus(self)
         self.rack = self.client.racks.retrieve(slaves[DO].rack)
         write = create_write_task(
             self.client,

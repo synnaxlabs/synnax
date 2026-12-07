@@ -19,7 +19,7 @@ from framework.test_case import Config, TestCase
 
 
 class HardwareCase(TestCase):
-    """TestCase whose teardown deletes the racks, devices, and tasks it creates.
+    """TestCase whose teardown deletes the racks, devices, tasks, and ICDs it creates.
 
     A leftover device keeps the Driver health-checking a dead endpoint, and a leftover
     rack keeps the rack monitor warning for the rest of the run. Deleting each one also
@@ -30,7 +30,9 @@ class HardwareCase(TestCase):
         super().__init__(**kwargs)
         self._test_rack_keys: list[int] = []
         self._test_device_keys: list[str] = []
+        self._test_ni_device_keys: list[sy.ni.device.Key] = []
         self._test_task_keys: list[sy.task.Key] = []
+        self._test_icd_keys: list[sy.icd.Key] = []
 
     def create_test_rack(
         self, name: str, *, integrations: list[str] | None = None
@@ -51,6 +53,14 @@ class HardwareCase(TestCase):
         self.track_test_devices(created)
         return created
 
+    def create_test_ni_devices(
+        self, devices: list[sy.ni.device.Device]
+    ) -> list[sy.ni.device.Device]:
+        """Create NI devices that teardown deletes."""
+        created = self.client.ni.devices.create(devices)
+        self._test_ni_device_keys.extend(d.key for d in created)
+        return created
+
     def track_test_devices(self, devices: list[sy.Device]) -> None:
         """Mark existing devices for deletion in teardown."""
         self._test_device_keys.extend(d.key for d in devices)
@@ -63,18 +73,27 @@ class HardwareCase(TestCase):
         """Mark existing tasks for deletion in teardown."""
         self._test_task_keys.extend(t.key for t in tasks)
 
+    def track_test_icds(self, icds: list[sy.ICD]) -> None:
+        """Mark existing ICDs for deletion in teardown."""
+        self._test_icd_keys.extend(i.key for i in icds)
+
     def delete_racks(self, keys: list[int]) -> None:
-        """Deletes the racks with the tasks and devices on them. The Core refuses to
-        delete a rack while either is attached."""
+        """Deletes the racks with the tasks, devices, NI devices, and NI chassis on
+        them. The Core refuses to delete a rack while any of them is attached."""
         for key in keys:
             if tasks := self.client.tasks.list(rack=key):
                 self.client.tasks.delete([t.key for t in tasks])
             if devices := self.client.devices.retrieve(rack=key):
                 self.client.devices.delete([d.key for d in devices])
+            if ni_devices := self.client.ni.devices.retrieve(rack=key):
+                self.client.ni.devices.delete([d.key for d in ni_devices])
+            if chassis := self.client.ni.chassis.retrieve(rack=key):
+                self.client.ni.chassis.delete([c.key for c in chassis])
         self.client.racks.delete(keys)
 
     def teardown(self) -> None:
-        """Run the chained teardown, then delete tracked tasks, devices, and racks.
+        """Run the chained teardown, then delete tracked tasks, ICDs, devices, and
+        racks.
 
         The deletions are server-side, so they run after the chain to stay out of
         Console traces captured by earlier teardowns.
@@ -90,9 +109,14 @@ class HardwareCase(TestCase):
                     keys.extend(t.key for t in self.client.tasks.list(rack=rack_key))
                 if keys:
                     self.client.tasks.delete(list(dict.fromkeys(keys)))
+            with self._try_to("delete test ICDs"):
+                if self._test_icd_keys:
+                    self.client.icds.delete(self._test_icd_keys)
             with self._try_to("delete test devices"):
                 if self._test_device_keys:
                     self.client.devices.delete(self._test_device_keys)
+                if self._test_ni_device_keys:
+                    self.client.ni.devices.delete(self._test_ni_device_keys)
             with self._try_to("delete test racks"):
                 if self._test_rack_keys:
                     self.delete_racks(self._test_rack_keys)

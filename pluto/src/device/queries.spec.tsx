@@ -23,8 +23,7 @@ import { z } from "zod";
 import { Device } from "@/device";
 import { Errors } from "@/errors";
 import type { Flux } from "@/flux";
-import { renderHookSuspended } from "@/testutil/render";
-import { createAsyncSynnaxWrapper } from "@/testutil/Synnax";
+import { createAsyncSynnaxWrapper, renderHookSuspended } from "@/testutil";
 
 const path = Device.formPath;
 
@@ -929,13 +928,13 @@ describe("queries", () => {
         });
 
         const nameField = result.current.form.get(path.name);
-        expect(nameField.status.message).toBe("name is required");
+        expect(nameField.status.message).toBe("Name is required");
         const makeField = result.current.form.get(path.make);
-        expect(makeField.status.message).toBe("make is required");
+        expect(makeField.status.message).toBe("Make is required");
         const modelField = result.current.form.get(path.model);
-        expect(modelField.status.message).toBe("model is required");
+        expect(modelField.status.message).toBe("Model is required");
         const locationField = result.current.form.get(path.location);
-        expect(locationField.status.message).toBe("location is required");
+        expect(locationField.status.message).toBe("Location is required");
       });
 
       it("should support custom properties", async () => {
@@ -1268,7 +1267,7 @@ describe("queries", () => {
         expect(isValid).toBe(false);
 
         const msg = result.current.form.get(path.name).status.message;
-        expect(msg).toEqual("name is required");
+        expect(msg).toEqual("Name is required");
       });
     });
   });
@@ -1545,7 +1544,7 @@ describe("queries", () => {
         expect(dev.properties.connection).toEqual({ host: "" });
       });
 
-      it("should fetch schema-parsed properties even when a generic copy is cached", async () => {
+      it("should fetch schema-parsed properties while the cache holds the stored form", async () => {
         const rack = await client.racks.create({ name: "test" });
         const dev = await client.devices.create(
           {
@@ -1567,7 +1566,7 @@ describe("queries", () => {
         });
         expect(retrieved.properties.sampleRate).toEqual(100);
         const cached = await client.devices.retrieve(dev.key);
-        expect(cached.properties).toEqual({ sampleRate: 100, channels: {} });
+        expect(cached.properties).toEqual({ sample_rate: 100, channels: {} });
       });
     });
 
@@ -1660,6 +1659,58 @@ describe("queries", () => {
             sampleRate: 500,
             channels: { portA: 1, portB: 2 },
           });
+        });
+      });
+
+      it("should keep a preserved key of a cached device when it saves another field", async () => {
+        const keyed = {
+          properties: z.object({
+            sampleRate: z.number(),
+            channels: caseconv.preserveKeys(z.record(z.string(), z.number())),
+          }),
+          make: z.string(),
+          model: z.string(),
+        };
+        const rack = await client.racks.create({ name: "schema-form-rack" });
+        const dev = await client.devices.create(
+          {
+            key: id.create(),
+            name: "schema-form-keyed-device",
+            rack: rack.key,
+            location: "test",
+            make: "custom_make",
+            model: "test",
+            properties: { sampleRate: 300, channels: { "/flow_rate": 8 } },
+          },
+          keyed,
+        );
+        await client.devices.retrieve(dev.key);
+        const useForm = Device.createForm(keyed, SCHEMA_VALUES);
+        const { result } = await renderHookSuspended(
+          () => useForm({ query: { key: dev.key } }),
+          { wrapper },
+        );
+        await waitFor(() =>
+          expect(result.current.form.value().properties).toEqual({
+            sampleRate: 300,
+            channels: { "/flow_rate": 8 },
+          }),
+        );
+        const { properties } = result.current.form.value();
+        act(() =>
+          result.current.form.set(path.properties, { ...properties, sampleRate: 500 }),
+        );
+        await act(async () => {
+          await result.current.saveAsync();
+        });
+        expect(result.current.variant).toBe("success");
+        const retrieved = await client.devices.retrieve({
+          key: dev.key,
+          schemas: keyed,
+        });
+        expect(retrieved.properties).toEqual({
+          sampleRate: 500,
+          channels: { "/flow_rate": 8 },
         });
       });
 

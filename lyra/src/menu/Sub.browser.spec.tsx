@@ -16,8 +16,8 @@ import { Dialog } from "@/dialog";
 import { Flex } from "@/flex";
 import { Menu } from "@/menu";
 import { Select } from "@/select";
+import { Shortcut } from "@/shortcut";
 import { computed, renderThemed, resolve } from "@/styletest";
-import { Triggers } from "@/triggers";
 
 const OPTIONS = ["alpha", "beta"];
 
@@ -141,6 +141,10 @@ const open = async (name: string, right = false): Promise<HTMLElement> => {
 
 const top = (el: Element): number => el.getBoundingClientRect().top;
 
+const move = (target: HTMLElement, clientX: number, clientY: number): void => {
+  fireEvent.pointerMove(target, { pointerType: "mouse", clientX, clientY });
+};
+
 // The theme sets its tokens on render, so a spec resolves the token after it renders.
 const lit = (): string => resolve("var(--pluto-gray-l4)", "background-color");
 
@@ -219,10 +223,6 @@ describe("Menu.Sub", () => {
   });
 
   describe("light", () => {
-    afterEach(() => {
-      vi.useRealTimers();
-    });
-
     it("should keep its item lit while the pointer is in the submenu", async () => {
       await open("Move");
       await userEvent.hover(item("Up"));
@@ -230,15 +230,22 @@ describe("Menu.Sub", () => {
     });
 
     it("should not light the items the pointer crosses toward the submenu", async () => {
-      await open("Labels");
+      await renderThemed(<Dropdown />);
+      await shown("Filter");
       const labels = item("Labels");
       const stage = item("Stage");
-      // The aim lasts 300 ms, and a slow runner can take longer to move the pointer.
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
-      await userEvent.hover(labels, { position: { x: 10, y: 14 } });
+      // The real pointer rests on stage, so the browser hovers it.
       await userEvent.hover(stage, {
         position: { x: stage.getBoundingClientRect().width - 4, y: 4 },
       });
+      fireEvent.click(labels);
+      await shown("Labels");
+      // A slow hover can outlast the 300 ms aim, so synthetic moves cross stage. Fake
+      // timers do not help: Vitest runs them while a pointer action waits.
+      const from = labels.getBoundingClientRect();
+      const to = stage.getBoundingClientRect();
+      move(labels, from.left + 10, from.top + 14);
+      move(stage, to.right - 4, to.top + 4);
       expect(computed(stage, "background-color")).toBe(resolve("transparent"));
       expect(computed(labels, "background-color")).toBe(lit());
     });
@@ -399,8 +406,8 @@ describe("Menu.Sub", () => {
     toJSON: () => "",
   };
 
-  const renderWithTriggers = (element: ReactElement): void => {
-    render(<Triggers.Provider>{element}</Triggers.Provider>);
+  const renderWithKeys = (element: ReactElement): void => {
+    render(<Shortcut.Provider>{element}</Shortcut.Provider>);
   };
 
   /** @returns the item of the closed submenu with the name. */
@@ -416,10 +423,6 @@ describe("Menu.Sub", () => {
 
   const queryContent = (name: string): HTMLElement | null =>
     screen.queryByRole("dialog", { name });
-
-  const move = (target: HTMLElement, clientX: number, clientY: number): void => {
-    fireEvent.pointerMove(target, { pointerType: "mouse", clientX, clientY });
-  };
 
   const advance = (ms: number): void => {
     act(() => {
@@ -437,14 +440,14 @@ describe("Menu.Sub", () => {
 
   const escape = (): void => {
     act(() => {
-      fireEvent.keyDown(window, { key: "Escape", code: "Escape" });
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
     });
-    fireEvent.keyUp(window, { key: "Escape", code: "Escape" });
+    fireEvent.keyUp(document.body, { key: "Escape", code: "Escape" });
   };
 
   /** Opens the dropdown menu, then holds the clock so its timers run on demand. */
   const openDropdown = (): void => {
-    renderWithTriggers(<Dropdown />);
+    renderWithKeys(<Dropdown />);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   };
 
@@ -459,7 +462,7 @@ describe("Menu.Sub", () => {
 
   /** Opens the context menu, then moves the focus to its first item. */
   const openContextMenu = (element: ReactElement = <ContextMenu />): HTMLElement => {
-    renderWithTriggers(element);
+    renderWithKeys(element);
     const opener = screen.getByText("Opener");
     opener.focus();
     fireEvent.contextMenu(opener);
@@ -550,13 +553,13 @@ describe("Menu.Sub", () => {
 
   describe("press", () => {
     it("should open at once on a click", () => {
-      renderWithTriggers(<Dropdown />);
+      renderWithKeys(<Dropdown />);
       fireEvent.click(closed("Stage"));
       expect(content("Stage")).toBeTruthy();
     });
 
     it("should open at once on a tap", () => {
-      renderWithTriggers(<Dropdown />);
+      renderWithKeys(<Dropdown />);
       const stage = closed("Stage");
       fireEvent.pointerDown(stage, { pointerType: "touch" });
       fireEvent.pointerUp(stage, { pointerType: "touch" });
@@ -567,7 +570,7 @@ describe("Menu.Sub", () => {
 
   describe("keyboard", () => {
     it("should open on ArrowRight and close on ArrowLeft, giving the focus back", () => {
-      renderWithTriggers(<Dropdown />);
+      renderWithKeys(<Dropdown />);
       const labels = closed("Labels");
       labels.focus();
       press("ArrowRight");
@@ -579,7 +582,7 @@ describe("Menu.Sub", () => {
     });
 
     it("should leave ArrowLeft to a search that holds text", () => {
-      renderWithTriggers(<Dropdown />);
+      renderWithKeys(<Dropdown />);
       press("ArrowRight", closed("Labels"));
       const search = screen.getByPlaceholderText("Search labels...");
       fireEvent.change(search, { target: { value: "al" } });
@@ -588,19 +591,19 @@ describe("Menu.Sub", () => {
     });
 
     it("should give the focus to a submenu without a search", () => {
-      renderWithTriggers(<Dropdown />);
+      renderWithKeys(<Dropdown />);
       press("ArrowRight", closed("Stage"));
       expect(document.activeElement).toBe(content("Stage"));
     });
 
     it("should give the focus to the first item of a submenu of items", () => {
-      renderWithTriggers(<Dropdown />);
+      renderWithKeys(<Dropdown />);
       press("ArrowRight", closed("Move"));
       expect(document.activeElement).toBe(screen.getByRole("menuitem", { name: "Up" }));
     });
 
     it("should close one level on Escape", () => {
-      renderWithTriggers(<Dropdown />);
+      renderWithKeys(<Dropdown />);
       press("ArrowRight", closed("Stage"));
       escape();
       expect(queryContent("Stage")).toBeNull();

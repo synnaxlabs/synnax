@@ -607,36 +607,3 @@ class PagesClient(ResourceClient):
                 f"Import failure notification does not mention {error_text!r}"
             )
         self.notifications.close_all()
-
-    def duplicate(self, name: str, new_name: str) -> None:
-        """Duplicate a page via context menu.
-
-        :param name: Name of the page to duplicate.
-        :param new_name: Name for the duplicate.
-        """
-        self.expand_active()
-        page_item = self.get(name)
-        page_item.wait_for(state="visible", timeout=5000)
-        self.ctx_menu.action(page_item, "Duplicate")
-
-        self.layout.select_all_and_type(new_name)
-        self.layout.press_enter()
-        self.get(new_name).wait_for(state="visible", timeout=5000)
-        self.layout.close_left_toolbar()
-
-    def duplicate_many(self, names: list[str]) -> None:
-        """Duplicate multiple pages via context menu.
-
-        Each duplicate gets a " (copy)" suffix automatically.
-
-        :param names: List of page names to duplicate.
-        """
-        if not names:
-            return
-        self.expand_active()
-        last = self.layout.ctrl_select_items(names, get_item_fn=self.get)
-        self.ctx_menu.action(last, "Duplicate")
-        for name in names:
-            copy_name = f"{name} (copy)"
-            self.get(copy_name).wait_for(state="visible", timeout=5000)
-        self.layout.close_left_toolbar()

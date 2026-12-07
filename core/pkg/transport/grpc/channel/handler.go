@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package channel serves the channel API routes over gRPC. It translates requests and
+// responses between protobuf and API types.
 package channel
 
 import (
@@ -18,8 +20,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/channel/pb"
 	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
-	"github.com/synnaxlabs/x/unsafe"
-	"google.golang.org/protobuf/types/known/emptypb"
 )
 
 type (
@@ -27,7 +27,6 @@ type (
 	createResponseTranslator   struct{}
 	retrieveRequestTranslator  struct{}
 	retrieveResponseTranslator struct{}
-	deleteRequestTranslator    struct{}
 	createServer               = grpc.UnaryServer[
 		channel.CreateRequest,
 		*CreateRequest,
@@ -39,12 +38,6 @@ type (
 		*RetrieveRequest,
 		channel.RetrieveResponse,
 		*pb.RetrieveResponse,
-	]
-	deleteServer = grpc.UnaryServer[
-		channel.DeleteRequest,
-		*DeleteRequest,
-		struct{},
-		*emptypb.Empty,
 	]
 )
 
@@ -59,9 +52,6 @@ var (
 		nil,
 	)
 	_ grpc.Translator[channel.RetrieveResponse, *pb.RetrieveResponse] = (*retrieveResponseTranslator)(
-		nil,
-	)
-	_ grpc.Translator[channel.DeleteRequest, *DeleteRequest] = (*deleteRequestTranslator)(
 		nil,
 	)
 )
@@ -153,26 +143,6 @@ func (retrieveResponseTranslator) Backward(
 	return pb.RetrieveResponseFromPB(msg)
 }
 
-func (deleteRequestTranslator) Forward(
-	_ context.Context,
-	msg channel.DeleteRequest,
-) (*DeleteRequest, error) {
-	return &DeleteRequest{
-		Keys:  unsafe.ReinterpretSlice[channel.Key, uint32](msg.Keys),
-		Names: msg.Names,
-	}, nil
-}
-
-func (deleteRequestTranslator) Backward(
-	_ context.Context,
-	msg *DeleteRequest,
-) (channel.DeleteRequest, error) {
-	return channel.DeleteRequest{
-		Keys:  unsafe.ReinterpretSlice[uint32, channel.Key](msg.Keys),
-		Names: msg.Names,
-	}, nil
-}
-
 func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	c := &createServer{
 		RequestTranslator:  createRequestTranslator{},
@@ -186,14 +156,7 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		ServiceDesc:        &ChannelRetrieveService_ServiceDesc,
 		Errors:             errs,
 	}
-	d := &deleteServer{
-		RequestTranslator:  deleteRequestTranslator{},
-		ResponseTranslator: grpc.EmptyTranslator{},
-		ServiceDesc:        &ChannelDeleteService_ServiceDesc,
-		Errors:             errs,
-	}
 	t.ChannelCreate = c
 	t.ChannelRetrieve = r
-	t.ChannelDelete = d
-	return grpc.CompoundBindableTransport{c, r, d}
+	return grpc.CompoundBindableTransport{c, r}
 }

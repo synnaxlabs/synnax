@@ -80,7 +80,7 @@ var ErrIteratorClosed = resource.NewClosedError("unary.iterator")
 type Iterator struct {
 	alamos.Instrumentation
 	err      error
-	internal *domain.Iterator
+	internal domain.Cursor
 	idx      *index.Domain
 	resolver *offsetResolver
 	Channel  channel.Channel
@@ -108,22 +108,40 @@ type Iterator struct {
 }
 
 func (db *DB) OpenIterator(cfgs ...IteratorConfig) (*Iterator, error) {
-	if db.closed.Load() {
-		return nil, db.wrapError(ErrDBClosed)
-	}
 	cfg, err := config.New(IteratorConfig{
 		AutoChunkSize: 1e5,
 	}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	iter := db.domain.OpenIterator(cfg.domainIteratorConfig())
+	i := newIterator(
+		db.cfg.Instrumentation,
+		db.cfg.Channel,
+		db.domain,
+		db.index(),
+		db.resolver,
+		cfg,
+	)
+	if db.closed.Load() {
+		return nil, errors.Combine(db.wrapError(ErrDBClosed), i.internal.Close())
+	}
+	return i, nil
+}
+
+func newIterator(
+	ins alamos.Instrumentation,
+	ch channel.Channel,
+	src domain.Source,
+	idx *index.Domain,
+	resolver *offsetResolver,
+	cfg IteratorConfig,
+) *Iterator {
 	i := &Iterator{
-		Instrumentation: db.cfg.Instrumentation,
-		idx:             db.index(),
-		Channel:         db.cfg.Channel,
-		resolver:        db.resolver,
-		internal:        iter,
+		Instrumentation: ins,
+		idx:             idx,
+		Channel:         ch,
+		resolver:        resolver,
+		internal:        src.OpenCursor(cfg.domainIteratorConfig()),
 		IteratorConfig:  cfg,
 	}
 	switch r := cfg.Reduction.Variant.(type) {
@@ -133,7 +151,7 @@ func (db *DB) OpenIterator(cfgs ...IteratorConfig) (*Iterator, error) {
 		i.aggregation, i.pointLimit = r.Aggregation, r.PointLimit
 	}
 	i.SetBounds(cfg.Bounds)
-	return i, nil
+	return i
 }
 
 const AutoSpan telem.TimeSpan = -1
@@ -171,9 +189,11 @@ func (i *Iterator) Continue(ctx context.Context, end telem.TimeStamp) bool {
 }
 
 // EndAfter returns the end of the time range that starts at the end of the view and
-// holds the next n samples of the channel. See index.Domain.EndAfter.
+// holds the next n samples of the channel. See index.Domain.EndAfter. A failed lookup
+// returns an error of the channel.
 func (i *Iterator) EndAfter(ctx context.Context, n int64) (telem.TimeStamp, error) {
-	return i.idx.EndAfter(ctx, i.view.End, n)
+	end, err := i.idx.EndAfter(ctx, i.view.End, n)
+	return end, channel.Wrap(i.Channel.Key, err)
 }
 
 func (i *Iterator) Value() channel.Frame { return i.frame }
@@ -208,15 +228,7 @@ func (i *Iterator) SeekLE(ctx context.Context, ts telem.TimeStamp) bool {
 	}
 
 	ok := i.internal.SeekLE(ctx, ts)
-
-	if i.internal.TimeRange().OverlapsWith(ts.SpanRange(0)) {
-		// If the provided ts is in the seeked domain, set the view to be ts.
-		i.seekReset(ts)
-	} else {
-		// Otherwise, set the view to the end of the seeked domain or bounds, whichever
-		// one is earlier.
-		i.seekReset(i.internal.TimeRange().BoundBy(i.bounds).End)
-	}
+	i.seekView(ts)
 	return ok
 }
 
@@ -227,15 +239,7 @@ func (i *Iterator) SeekGE(ctx context.Context, ts telem.TimeStamp) bool {
 	}
 
 	ok := i.internal.SeekGE(ctx, ts)
-
-	if i.internal.TimeRange().OverlapsWith(ts.SpanRange(0)) {
-		// If the provided ts is in the seeked domain, set the view to be ts.
-		i.seekReset(ts)
-	} else {
-		// Otherwise, set the view to the start of the seeked domain or bounds,
-		// whichever one is later.
-		i.seekReset(i.internal.TimeRange().BoundBy(i.bounds).Start)
-	}
+	i.seekView(ts)
 	return ok
 }
 
@@ -680,7 +684,7 @@ func (i *Iterator) loadSegments(ctx context.Context, start, end int64) (err erro
 		// An index channel timestamps itself, so the domain it reads is its segment.
 		i.segments = append(i.segments[:0], index.Segment{
 			TimeRange: i.internal.TimeRange(),
-			Alignment: telem.NewAlignment(i.internal.Position(), uint32(start)),
+			Alignment: i.internal.Alignment().AddSamples(uint32(start)),
 			Len:       end - start,
 		})
 		return nil
@@ -804,16 +808,16 @@ func (i *Iterator) prepend(res segmentRead) telem.Series {
 // index keeps the same samples.
 func (i *Iterator) readSegment(
 	ctx context.Context,
-	r *domain.Reader,
+	r domain.RangeReader,
 	seg index.Segment,
 	start int64,
 	tr telem.TimeRange,
 ) (segmentRead, error) {
-	offset, err := i.resolver.byteOffset(ctx, i.internal, start)
+	offset, err := i.resolver.byteOffset(ctx, &i.internal, start)
 	if err != nil {
 		return segmentRead{}, err
 	}
-	endOffset, err := i.resolver.byteOffset(ctx, i.internal, start+seg.Len)
+	endOffset, err := i.resolver.byteOffset(ctx, &i.internal, start+seg.Len)
 	if err != nil {
 		return segmentRead{}, err
 	}
@@ -821,6 +825,7 @@ func (i *Iterator) readSegment(
 		DataType:  i.Channel.DataType,
 		TimeRange: tr.BoundBy(seg.TimeRange),
 		Alignment: seg.Alignment,
+		Clock:     i.Channel.Clock(),
 	}
 	size := endOffset - offset
 	if i.groupSize > 1 {
@@ -1216,12 +1221,12 @@ func (i *Iterator) readStridedVariable(
 		lenBuf = make([]byte, 4)
 		out    []byte
 		src    int64
+		next   int64
 	)
-	for pos := int64(0); pos+4 <= int64(size); src++ {
-		start := pos
+	for pos := int64(0); pos+4 <= int64(size); pos, src = next, src+1 {
 		if _, err := io.ReadFull(br, lenBuf); err != nil {
 			if errors.IsAny(err, io.EOF, io.ErrUnexpectedEOF) {
-				i.logShortStride(offset, start, err)
+				i.logShortStride(offset, pos, err)
 				return out, src, nil
 			}
 			return nil, 0, err
@@ -1230,14 +1235,14 @@ func (i *Iterator) readStridedVariable(
 		// A length prefix is stored data. Without this bound a corrupt one would drive
 		// an allocation of up to 4GiB before the short read caught it.
 		if pos+4+length > int64(size) {
-			i.logShortStride(offset, start, errPrefixOverrunsSlice)
+			i.logShortStride(offset, pos, errPrefixOverrunsSlice)
 			return out, src, nil
 		}
-		pos += 4 + length
+		next = pos + 4 + length
 		if src < skip || (src-skip)%factor != 0 {
 			if _, err := br.Discard(int(length)); err != nil {
 				if errors.Is(err, io.EOF) {
-					i.logShortStride(offset, start, err)
+					i.logShortStride(offset, pos, err)
 					return out, src, nil
 				}
 				return nil, 0, err
@@ -1249,7 +1254,7 @@ func (i *Iterator) readStridedVariable(
 		out = append(out, make([]byte, length)...)
 		if _, err := io.ReadFull(br, out[payload:]); err != nil {
 			if errors.IsAny(err, io.EOF, io.ErrUnexpectedEOF) {
-				i.logShortStride(offset, start, err)
+				i.logShortStride(offset, pos, err)
 				return out[:payload-4], src, nil
 			}
 			return nil, 0, err
@@ -1324,7 +1329,7 @@ func (i *Iterator) approximateStart(
 func (i *Iterator) approximateEnd(
 	ctx context.Context,
 ) (endApprox index.DistanceApproximation, err error) {
-	total, err := i.resolver.domainSampleCount(ctx, i.internal)
+	total, err := i.resolver.domainSampleCount(ctx, &i.internal)
 	if err != nil {
 		return index.DistanceApproximation{}, err
 	}
@@ -1347,6 +1352,13 @@ func (i *Iterator) reset(nextView telem.TimeRange) {
 func (i *Iterator) seekReset(ts telem.TimeStamp) {
 	i.reset(ts.SpanRange(0))
 	i.err = nil
+}
+
+// seekView moves the view to ts, or to the nearest edge of the seeked domain within the
+// bounds.
+func (i *Iterator) seekView(ts telem.TimeStamp) {
+	tr := i.internal.TimeRange().BoundBy(i.bounds)
+	i.seekReset(min(max(ts, tr.Start), tr.End))
 }
 
 func (i *Iterator) atStart() bool { return i.view.Start == i.bounds.Start }

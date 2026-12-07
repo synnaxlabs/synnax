@@ -26,7 +26,7 @@
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/certificate/pb/certificate.pb.h"
@@ -77,6 +77,9 @@ struct Base {
     Key key;
     /// @brief name is a human-readable name for the certificate.
     std::string name;
+    /// @brief uses are the resources that use the certificate and that the caller can
+    /// read, filled only when a retrieve request asks for them.
+    std::optional<std::vector<::synnax::resource::ID>> uses;
 
     static Base parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -104,6 +107,9 @@ struct Where {
     ::x::filter::Field<::x::filter::Set<std::string>> source;
     /// @brief racks matches the file certificates on any of the given racks.
     ::x::filter::List<::synnax::rack::Key> racks;
+    /// @brief keyed matches the certificates with a private key, or without one when
+    /// false.
+    std::optional<bool> keyed;
 
     /// @brief returns a filter that matches when both a and b match.
     friend Where operator&&(Where a, Where b) {
@@ -161,7 +167,8 @@ struct Cursor {
 
 /// @brief Order is a sort of certificates.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -243,12 +250,15 @@ struct RetrieveOptions {
     /// @brief search_term keeps the certificates that match the term, closest match
     /// first.
     std::string search_term = "";
-    /// @brief order sorts the certificates. An absent order sorts them by key.
+    /// @brief order sorts the certificates. An absent order returns them in no set
+    /// order.
     std::optional<Order> order;
     /// @brief after starts the certificates strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most certificates to return.
     std::optional<std::uint32_t> limit;
+    /// @brief include_uses includes the uses of each record.
+    bool include_uses = false;
 };
 
 /// @brief RetrieveRequest is a request to retrieve certificates.
@@ -259,12 +269,15 @@ struct RetrieveRequest {
     /// @brief search_term keeps the certificates that match the term, closest match
     /// first.
     std::string search_term = "";
-    /// @brief order sorts the certificates. An absent order sorts them by key.
+    /// @brief order sorts the certificates. An absent order returns them in no set
+    /// order.
     std::optional<Order> order;
     /// @brief after starts the certificates strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most certificates to return.
     std::optional<std::uint32_t> limit;
+    /// @brief include_uses includes the uses of each record.
+    bool include_uses = false;
 
     /// @brief returns a request for the records that where selects.
     static RetrieveRequest from(Where where, const RetrieveOptions &options = {}) {
@@ -274,6 +287,7 @@ struct RetrieveRequest {
             .order = options.order,
             .after = options.after,
             .limit = options.limit,
+            .include_uses = options.include_uses,
         };
     }
 
@@ -291,6 +305,9 @@ struct RetrieveRequest {
 struct RetrieveResponse {
     /// @brief certificates are the certificates the request selects.
     std::vector<Certificate> certificates;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

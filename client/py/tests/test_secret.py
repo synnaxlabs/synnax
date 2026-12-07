@@ -12,7 +12,7 @@ from uuid import uuid4
 import pytest
 
 import synnax as sy
-from synnax import rack, secret
+from synnax import certificate, rack, secret
 from x import filter
 from x.testutil import assert_eventually
 
@@ -21,7 +21,7 @@ from x.testutil import assert_eventually
 class TestSecret:
     def test_create_stored(self, client: sy.Synnax) -> None:
         """Should create a stored secret."""
-        s = client.secrets.set(secret.NewStored(name="Password", value="hunter2"))
+        s = client.secrets.create(secret.NewStored(name="Password", value="hunter2"))
         assert isinstance(s, secret.StoredSecret)
         assert s.name == "Password"
         assert s.updated > 0
@@ -29,7 +29,7 @@ class TestSecret:
     def test_create_file(self, client: sy.Synnax) -> None:
         """Should create a file secret on a rack."""
         r = client.racks.create(name="File secret")
-        s = client.secrets.set(
+        s = client.secrets.create(
             secret.NewFile(name="Client key", file_name="client.key", rack=r.key)
         )
         assert isinstance(s, secret.FileSecret)
@@ -38,11 +38,11 @@ class TestSecret:
 
     def test_create_from_keywords(self, client: sy.Synnax) -> None:
         """Should create a stored or file secret from keyword arguments."""
-        stored = client.secrets.set(name="Token", value="abc")
+        stored = client.secrets.create(name="Token", value="abc")
         assert isinstance(stored, secret.StoredSecret)
         assert stored.name == "Token"
         r = client.racks.create(name="Keyword file secret")
-        file = client.secrets.set(name="Key file", file_name="key.pem", rack=r.key)
+        file = client.secrets.create(name="Key file", file_name="key.pem", rack=r.key)
         assert isinstance(file, secret.FileSecret)
         assert file.file_name == "key.pem"
         assert file.rack == r.key
@@ -67,12 +67,12 @@ class TestSecret:
                 r"and rack\."
             ),
         ):
-            client.secrets.set(**kwargs)
+            client.secrets.create(**kwargs)
 
     def test_create_multiple(self, client: sy.Synnax) -> None:
         """Should create multiple secrets."""
         r = client.racks.create(name="Multiple secrets")
-        secrets = client.secrets.set(
+        secrets = client.secrets.create(
             [
                 secret.NewStored(name="Token", value="abc"),
                 secret.NewFile(name="Key file", file_name="key.pem", rack=r.key),
@@ -81,19 +81,18 @@ class TestSecret:
         assert isinstance(secrets[0], secret.StoredSecret)
         assert isinstance(secrets[1], secret.FileSecret)
 
-    def test_replace(self, client: sy.Synnax) -> None:
-        """Should replace a secret that has the same key."""
-        first = client.secrets.set(secret.NewStored(name="API key", value="one"))
-        second = client.secrets.set(
-            secret.NewStored(key=first.key, name="API key v2", value="two")
-        )
-        assert second.key == first.key
-        assert second.updated > first.updated
-        assert client.secrets.retrieve(key=first.key) == second
+    def test_create_existing_key(self, client: sy.Synnax) -> None:
+        """Should refuse a key that exists."""
+        first = client.secrets.create(secret.NewStored(name="API key", value="one"))
+        with pytest.raises(sy.ValidationError):
+            client.secrets.create(
+                secret.NewStored(key=first.key, name="API key v2", value="two")
+            )
+        assert client.secrets.retrieve(key=first.key).name == "API key"
 
     def test_retrieve_by_keys(self, client: sy.Synnax) -> None:
         """Should retrieve secrets by key."""
-        created = client.secrets.set(
+        created = client.secrets.create(
             [
                 secret.NewStored(name="Multi 1", value="a"),
                 secret.NewStored(name="Multi 2", value="b"),
@@ -104,26 +103,26 @@ class TestSecret:
 
     def test_retrieve_unused(self, client: sy.Synnax) -> None:
         """Should retrieve empty uses for a secret that nothing uses."""
-        s = client.secrets.set(secret.NewStored(name="Unused", value="abc"))
+        s = client.secrets.create(secret.NewStored(name="Unused", value="abc"))
         assert client.secrets.retrieve(key=s.key, include_uses=True).uses == []
         assert client.secrets.retrieve(key=s.key).uses is None
 
     def test_retrieve_by_where(self, client: sy.Synnax) -> None:
         """Should leave out a key that no secret has."""
-        s = client.secrets.set(secret.NewStored(name="Kept", value="a"))
+        s = client.secrets.create(secret.NewStored(name="Kept", value="a"))
         where = secret.Where(key=filter.Set[secret.Key](in_=[s.key, uuid4()]))
         assert client.secrets.retrieve(where=where) == [s]
 
     def test_retrieve_key_list(self, client: sy.Synnax) -> None:
         """Should return a list for a list of keys, leaving out a key that no secret
         has."""
-        s = client.secrets.set(secret.NewStored(name="Listed", value="a"))
+        s = client.secrets.create(secret.NewStored(name="Listed", value="a"))
         assert client.secrets.retrieve(key=[s.key, uuid4()]) == [s]
 
     def test_retrieve_with_search_term(self, client: sy.Synnax) -> None:
         """Should search for secrets by name."""
         name = f"searchable-secret-{uuid4()}"
-        created = client.secrets.set(secret.NewStored(name=name, value="abc"))
+        created = client.secrets.create(secret.NewStored(name=name, value="abc"))
 
         def check() -> None:
             assert created in client.secrets.retrieve(search_term=name)
@@ -133,13 +132,13 @@ class TestSecret:
     def test_retrieve_by_name(self, client: sy.Synnax) -> None:
         """Should return one secret for a plain name."""
         name = f"named-secret-{uuid4()}"
-        created = client.secrets.set(secret.NewStored(name=name, value="abc"))
+        created = client.secrets.create(secret.NewStored(name=name, value="abc"))
         assert client.secrets.retrieve(name=name) == created
 
     def test_order_and_after(self, client: sy.Synnax) -> None:
         """Should page through the matching secrets in name order from a cursor."""
         prefix = uuid4()
-        created = client.secrets.set(
+        created = client.secrets.create(
             [secret.NewStored(name=f"{prefix} {n}", value="v") for n in "CAB"]
         )
         keys = [s.key for s in created]
@@ -160,13 +159,27 @@ class TestSecret:
 
     def test_rename(self, client: sy.Synnax) -> None:
         """Should rename a secret."""
-        s = client.secrets.set(secret.NewStored(name="Before", value="abc"))
+        s = client.secrets.create(secret.NewStored(name="Before", value="abc"))
         client.secrets.rename(s.key, "After")
         assert client.secrets.retrieve(key=s.key).name == "After"
 
+    def test_replace_value(self, client: sy.Synnax) -> None:
+        """Should replace the value of a stored secret and set updated."""
+        s = client.secrets.create(secret.NewStored(name="Token", value="abc"))
+        client.secrets.replace_value(s.key, "def")
+        got = client.secrets.retrieve(key=s.key)
+        assert got.name == "Token"
+        assert got.updated > s.updated
+
+    def test_replace_value_empty(self, client: sy.Synnax) -> None:
+        """Should reject an empty value."""
+        s = client.secrets.create(secret.NewStored(name="Token", value="abc"))
+        with pytest.raises(sy.ValidationError):
+            client.secrets.replace_value(s.key, "")
+
     def test_rename_empty(self, client: sy.Synnax) -> None:
         """Should reject an empty name."""
-        s = client.secrets.set(secret.NewStored(name="Keep", value="abc"))
+        s = client.secrets.create(secret.NewStored(name="Keep", value="abc"))
         with pytest.raises(sy.PathError, match=r"^name: required$"):
             client.secrets.rename(s.key, "")
         assert client.secrets.retrieve(key=s.key).name == "Keep"
@@ -174,7 +187,7 @@ class TestSecret:
     def test_delete(self, client: sy.Synnax) -> None:
         """Should delete secrets."""
         r = client.racks.create(name="Delete")
-        secrets = client.secrets.set(
+        secrets = client.secrets.create(
             [
                 secret.NewStored(name="Delete 1", value="a"),
                 secret.NewFile(name="Delete 2", file_name="b", rack=r.key),
@@ -193,7 +206,7 @@ class TestSecret:
         t = client.tasks.create(
             name="Grant scanner", type="sift_scan", config={"rate": 1}, rack=r.key
         )
-        s = client.secrets.set(secret.NewStored(name="Grant", value="abc"))
+        s = client.secrets.create(secret.NewStored(name="Grant", value="abc"))
         first = client.secrets.grant(
             rack.resource_id(r.key), s.key, task=t.key, type_="test_connection"
         )
@@ -225,8 +238,45 @@ class TestSecret:
         t = client.tasks.create(
             name="Grant scanner", type="sift_scan", config={"rate": 1}, rack=other.key
         )
-        s = client.secrets.set(secret.NewStored(name="Grant", value="abc"))
+        s = client.secrets.create(secret.NewStored(name="Grant", value="abc"))
         with pytest.raises(sy.ValidationError, match="is not on rack:"):
             client.secrets.grant(
                 rack.resource_id(r.key), s.key, task=t.key, type_="test_connection"
+            )
+
+    def test_grant_certificates(self, client: sy.Synnax) -> None:
+        """Should grant a file certificate of the subject rack, and refuse one of
+        another rack."""
+        r = client.racks.create(name="Grant rack")
+        other = client.racks.create(name="Other rack")
+        t = client.tasks.create(
+            name="Grant scanner", type="sift_scan", config={"rate": 1}, rack=r.key
+        )
+
+        def file(name: str, rack_key: int) -> certificate.Certificate:
+            return client.certificates.create(
+                certificate.FileCertificate(
+                    name=name, certificate_path="/etc/synnax/client.crt", rack=rack_key
+                )
+            )
+
+        own = file("Own", r.key)
+        client.secrets.grant(
+            rack.resource_id(r.key),
+            [],
+            task=t.key,
+            type_="test_connection",
+            certificates=own.key,
+        )
+        foreign = file("Foreign", other.key)
+        with pytest.raises(
+            sy.ValidationError,
+            match=f'certificate "Foreign" is a file of rack {other.key}, not of rack:',
+        ):
+            client.secrets.grant(
+                rack.resource_id(r.key),
+                [],
+                task=t.key,
+                type_="test_connection",
+                certificates=[foreign.key],
             )

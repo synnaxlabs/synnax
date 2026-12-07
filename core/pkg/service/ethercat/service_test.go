@@ -24,6 +24,7 @@ import (
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat"
 	v1 "github.com/synnaxlabs/synnax/pkg/service/ethercat/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
@@ -31,8 +32,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/patch"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // openDevices opens a device service on db and creates three slaves on its embedded
@@ -127,21 +130,31 @@ var _ = Describe("Service", func() {
 		channelSvc *channel.Service
 		tasks      *tasktestutil.Tasks
 		db         *gorp.DB
+		statuses   *status.Service
 	)
 	BeforeEach(func(ctx SpecContext) {
 		node := testutil.NewNode(ctx)
 		db = node.DB
 		var tasksCfg tasktestutil.TasksConfig
 		devices, tasksCfg = openDevices(ctx, node.DB)
+		statuses = tasksCfg.Status
+		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        node.DB,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
+			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  tasksCfg.Status,
+			Group:   groupSvc,
 		}))
 		svc = MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 			DB:     node.DB,
 			Device: devices,
+			Status: tasksCfg.Status,
 		}))
 		tasksCfg.Stores = svc.Stores()
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasksCfg))
@@ -151,6 +164,7 @@ var _ = Describe("Service", func() {
 		It("Should reject a config missing the DB", func(ctx SpecContext) {
 			Expect(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 				Device: devices,
+				Status: statuses,
 			})).Error().To(MatchError(ContainSubstring("db: must be non-nil")))
 		})
 
@@ -158,8 +172,18 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			Expect(ethercat.OpenService(ctx, ethercat.ServiceConfig{
-				DB: db,
+				DB:     db,
+				Status: statuses,
 			})).Error().To(MatchError(ContainSubstring("device: must be non-nil")))
+		})
+
+		It("Should reject a config missing the status service", func(
+			ctx SpecContext,
+		) {
+			Expect(ethercat.OpenService(ctx, ethercat.ServiceConfig{
+				DB:     db,
+				Device: devices,
+			})).Error().To(MatchError(ContainSubstring("status: must be non-nil")))
 		})
 
 		It("Should address the channels of stored version 1 configs", func(
@@ -167,17 +191,17 @@ var _ = Describe("Service", func() {
 		) {
 			db := DeferClose(gorp.Wrap(memkv.New()))
 			StartRun(db.Run)
-			devices, _ := openDevices(ctx, db)
+			devices, cfg := openDevices(ctx, db)
 			var read v1.ReadConfig
 			read.Key = uuid.New()
 			read.Channels = []v1.ReadChannel{
 				{Variant: v1.AutomaticReadChannel{
 					BaseReadChannel: v1.BaseReadChannel{Key: "a", Device: "slave"},
-					Pdo:             "Value",
+					PDO:             "Value",
 				}},
 				{Variant: v1.AutomaticReadChannel{
 					BaseReadChannel: v1.BaseReadChannel{Key: "b", Device: "el1008"},
-					Pdo:             "Input",
+					PDO:             "Input",
 				}},
 			}
 			Expect(gorp.WrapWriter[uuid.UUID, v1.ReadConfig](db).Set(ctx, read)).
@@ -186,13 +210,14 @@ var _ = Describe("Service", func() {
 			write.Key = uuid.New()
 			write.Channels = []v1.WriteChannel{{Variant: v1.AutomaticWriteChannel{
 				BaseWriteChannel: v1.BaseWriteChannel{Key: "c", Device: "slave"},
-				Pdo:              "Output",
+				PDO:              "Output",
 			}}}
 			Expect(gorp.WrapWriter[uuid.UUID, v1.WriteConfig](db).Set(ctx, write)).
 				To(Succeed())
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 				DB:     db,
 				Device: devices,
+				Status: cfg.Status,
 			}))
 			readData := MustSucceed(svc.Read.Read(ctx, db, read.Key))
 			Expect(readData["channels"]).To(Equal([]any{
@@ -280,18 +305,19 @@ var _ = Describe("Service", func() {
 			}
 			Expect(gorp.NewCreate[device.Key, device.Device]().
 				Entry(&slave).Exec(ctx, db)).To(Succeed())
-			devices, _ := openDevices(ctx, db)
+			devices, cfg := openDevices(ctx, db)
 			var read v1.ReadConfig
 			read.Key = uuid.New()
 			read.Channels = []v1.ReadChannel{{Variant: v1.AutomaticReadChannel{
 				BaseReadChannel: v1.BaseReadChannel{Key: "a", Device: "python"},
-				Pdo:             "Value",
+				PDO:             "Value",
 			}}}
 			Expect(gorp.WrapWriter[uuid.UUID, v1.ReadConfig](db).Set(ctx, read)).
 				To(Succeed())
 			svc := MustOpen(ethercat.OpenService(ctx, ethercat.ServiceConfig{
 				DB:     db,
 				Device: devices,
+				Status: cfg.Status,
 			}))
 			readData := MustSucceed(svc.Read.Read(ctx, db, read.Key))
 			channels, ok := readData["channels"].([]any)
@@ -348,6 +374,32 @@ var _ = Describe("Service", func() {
 			Expect(data["sample_rate"]).To(BeNumerically("==", 25))
 		})
 
+		It("Should refuse a path edit that sets an empty data type", func(
+			ctx SpecContext,
+		) {
+			ch := MustSucceed(channeltestutil.CreateVirtual(ctx, db, channelSvc, 1))[0]
+			key := MustSucceed(tasks.Create(ctx, svc.Read, msgpack.EncodedJSON{
+				"channels": []any{map[string]any{
+					"type":      "entry",
+					"key":       "chan-1",
+					"device":    "slave",
+					"channel":   ch,
+					"index":     0x6000,
+					"sub_index": 1,
+					"data_type": "int16",
+				}},
+			}))
+			c := MustSucceed(patch.Begin(patch.Set{
+				Path:  []string{"config", "channels", "chan-1", "data_type"},
+				Value: "",
+			})).Next()
+			Expect(svc.Read.Edit(ctx, db, key, "", []patch.Cursor{c})).
+				Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("data_type")),
+			))
+		})
+
 		It("Should address an unresolved read channel by its slave's input", func(
 			ctx SpecContext,
 		) {
@@ -384,7 +436,7 @@ var _ = Describe("Service", func() {
 					"pdo":    "Value",
 				}},
 			})).Error().To(MatchError(
-				ContainSubstring("channels.device: device gone does not exist"),
+				ContainSubstring("channels.0.device: device gone does not exist"),
 			))
 		})
 
@@ -420,6 +472,28 @@ var _ = Describe("Service", func() {
 			Expect(ok).To(BeTrue())
 			Expect(channels[0]).To(HaveKeyWithValue("type", "entry"))
 			Expect(channels[0]).To(HaveKeyWithValue("index", float64(0x7000)))
+		})
+
+		It("Should refuse a write path edit that sets an empty data type", func(
+			ctx SpecContext,
+		) {
+			key := MustSucceed(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"channels": []any{map[string]any{
+					"type":   "unresolved",
+					"key":    "c",
+					"device": "slave",
+					"pdo":    "Output",
+				}},
+			}))
+			c := MustSucceed(patch.Begin(patch.Set{
+				Path:  []string{"config", "channels", "c", "data_type"},
+				Value: "",
+			})).Next()
+			Expect(svc.Write.Edit(ctx, db, key, "", []patch.Cursor{c})).
+				Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring("data_type")),
+			))
 		})
 
 		It("Should apply read config schema defaults to absent fields", func(

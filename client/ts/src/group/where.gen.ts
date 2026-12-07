@@ -28,6 +28,8 @@ import { resource } from "@/resource";
 export interface Lines {
   parents: ((record: Group, value: NonNullable<Where["parents"]>) => boolean) | null;
   nested: ((record: Group, value: NonNullable<Where["nested"]>) => boolean) | null;
+  ancestorsOf:
+    ((record: Group, value: NonNullable<Where["ancestorsOf"]>) => boolean) | null;
 }
 
 /**
@@ -54,6 +56,11 @@ export const matches = (lines: Lines, record: Group, where?: Where): boolean => 
     if (lines.nested == null) throw new Error("only the Core can check nested");
     if (!lines.nested(record, where.nested)) return false;
   }
+  if (where.ancestorsOf != null) {
+    if (lines.ancestorsOf == null)
+      throw new Error("only the Core can check ancestorsOf");
+    if (!lines.ancestorsOf(record, where.ancestorsOf)) return false;
+  }
   return true;
 };
 
@@ -68,7 +75,8 @@ export const serverComputed = (lines: Lines, where?: Where): boolean =>
     (where.not != null && serverComputed(lines, where.not)) ||
     where.name?.regex != null ||
     (where.parents != null && lines.parents == null) ||
-    (where.nested != null && lines.nested == null));
+    (where.nested != null && lines.nested == null) ||
+    (where.ancestorsOf != null && lines.ancestorsOf == null));
 
 const inputs = {
   /** key selects by key. */
@@ -81,6 +89,11 @@ const inputs = {
   parents: filter.listInputZ(resource.idZ).exactOptional(),
   /** nested matches the groups that sit in a parent, or the top groups when false. */
   nested: z.boolean().exactOptional(),
+  /**
+   * ancestorsOf matches every group above any of the given groups, leaving out the
+   * given groups.
+   */
+  ancestorsOf: filter.listInputZ(keyZ).exactOptional(),
 };
 
 /** WhereInput is a Where that takes a value or a list in place of an operator. */
@@ -127,13 +140,16 @@ export const retrieveInputZ = <O extends z.core.$ZodShape>(options: O) =>
         "scope",
         "parents",
         "nested",
+        "ancestorsOf",
       ]),
     );
 
 /** LIST_FIELDS are the top-level fields that a list can read, by wire name. */
 export const LIST_FIELDS: readonly string[] = ["key", "name", "scope", "parent"];
 
-/** @returns the position of record in order, or in key order when order is absent. */
+/**
+ * @returns the position of record in order, or in storage order when order is absent.
+ */
 export const cursor = (record: Group, order?: Order): Cursor => {
   if (order == null) return { key: record.key };
   switch (order.field) {
@@ -151,8 +167,8 @@ const compareValues = (field: OrderField, a: Cursor, b: Cursor): number => {
 };
 
 /**
- * Orders two positions as the Core walks them: by the order's field, then by key, or
- * by key alone when order is absent.
+ * Orders two positions as the Core walks them: by the order's field, then in storage
+ * order, or in storage order alone when order is absent.
  *
  * @returns a negative number if a comes before b, a positive number if after, and 0 if
  * they are the same position.

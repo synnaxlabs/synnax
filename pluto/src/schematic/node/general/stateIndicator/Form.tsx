@@ -16,10 +16,12 @@ import type { ReactElement } from "react";
 
 import { Channel } from "@/channel";
 import { Form } from "@/schematic/node/common/form";
-import { Label } from "@/schematic/node/common/label";
 import type { FormProps } from "@/schematic/node/spec";
 import { Properties } from "@/vis/properties";
 import { Staleness } from "@/vis/staleness";
+
+/** The name of the symbol. */
+export const NAME = "State indicator";
 
 const path = deep.path<schematic.StateIndicatorNodeConfig>();
 
@@ -39,9 +41,14 @@ const StateIndicatorTelemForm = (): ReactElement => {
             onChange={handleSourceChange}
           />
         </Input.Item>
+        <Form.EnumerationField
+          path={path.enumeration}
+          label={path.label.label}
+          symbolName={NAME}
+        />
       </Base.Section>
       <Base.Section title="Staleness">
-        <Staleness.Fields />
+        <Staleness.TimeoutField />
       </Base.Section>
     </Base.Sections>
   );
@@ -49,15 +56,12 @@ const StateIndicatorTelemForm = (): ReactElement => {
 
 export const StateIndicatorForm = ({ tab, onTabChange }: FormProps): ReactElement => (
   <Properties.Tabs
-    tabs={["telemetry", "style", "options"]}
+    tabs={["telemetry", "style", "label"]}
     tab={tab}
     onTabChange={onTabChange}
   >
     <Tabs.Content itemKey="style">
       <Base.Sections x>
-        <Base.Section title="Label">
-          <Label.Form path={path.label} />
-        </Base.Section>
         <Base.Section title="Appearance">
           <Form.ColorField path={path.strokeColor} label="Stroke" />
           <Form.SizeField />
@@ -70,11 +74,11 @@ export const StateIndicatorForm = ({ tab, onTabChange }: FormProps): ReactElemen
         </Base.Section>
       </Base.Sections>
     </Tabs.Content>
+    <Tabs.Content itemKey="label">
+      <Form.LabelSections />
+    </Tabs.Content>
     <Tabs.Content itemKey="telemetry">
       <StateIndicatorTelemForm />
-    </Tabs.Content>
-    <Tabs.Content itemKey="options">
-      <Form.StateMappingForm path={path.options} showColor />
     </Tabs.Content>
   </Properties.Tabs>
 );

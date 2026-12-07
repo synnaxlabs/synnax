@@ -12,13 +12,13 @@ package icd
 import (
 	"bytes"
 	"encoding/csv"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
 	"uuid"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/math"
 	"github.com/synnaxlabs/x/payload"
 	"github.com/xuri/excelize/v2"
 )
@@ -40,6 +40,23 @@ const (
 	columnMin       = "min"
 	columnMax       = "max"
 )
+
+var (
+	knownColumns = []string{
+		columnMessage, columnID, columnExtended, columnLength, columnField,
+		columnStartBit, columnBitLength, columnByteOrder, columnKind,
+		columnScale, columnOffset, columnUnits, columnMin, columnMax,
+	}
+	requiredColumns = []string{
+		columnMessage, columnField, columnStartBit, columnBitLength,
+	}
+)
+
+// joinNames joins names with commas, and with conjunction before the last.
+func joinNames(names []string, conjunction string) string {
+	last := len(names) - 1
+	return strings.Join(names[:last], ", ") + ", " + conjunction + " " + names[last]
+}
 
 const (
 	// maxUnzipSize bounds the uncompressed size of an XLSX workbook.
@@ -167,7 +184,7 @@ func parseTable(rows [][]string) ([]Message, error) {
 			if m.extended.set {
 				extended = m.extended.value
 			}
-			m.payload.Identifier = &Identifier{Variant: CanIdentifier{
+			m.payload.Identifier = &Identifier{Variant: CANIdentifier{
 				ID:       m.id.value,
 				Extended: extended,
 			}}
@@ -184,29 +201,30 @@ func parseTable(rows [][]string) ([]Message, error) {
 }
 
 func (t *table) readHeader(cells []string) error {
-	known := []string{
-		columnMessage, columnID, columnExtended, columnLength, columnField,
-		columnStartBit, columnBitLength, columnByteOrder, columnKind,
-		columnScale, columnOffset, columnUnits, columnMin, columnMax,
-	}
 	for i, cell := range cells {
 		name := strings.ToLower(strings.TrimSpace(cell))
 		if name == "" {
 			continue
 		}
-		if !slices.Contains(known, name) {
-			return dataErrorf("row 1: unknown column %q", strings.TrimSpace(cell))
+		if !slices.Contains(knownColumns, name) {
+			return dataErrorf(
+				"row 1: unknown column %q: expected %s",
+				strings.TrimSpace(cell),
+				joinNames(knownColumns, "or"),
+			)
 		}
 		if _, dup := t.columns[name]; dup {
 			return dataErrorf("row 1: duplicate column %q", name)
 		}
 		t.columns[name] = i
 	}
-	for _, name := range []string{
-		columnMessage, columnField, columnStartBit, columnBitLength,
-	} {
+	for _, name := range requiredColumns {
 		if _, ok := t.columns[name]; !ok {
-			return dataErrorf("row 1: missing required column %q", name)
+			return dataErrorf(
+				"row 1: missing required column %q: a table needs %s",
+				name,
+				joinNames(requiredColumns, "and"),
+			)
 		}
 	}
 	return nil
@@ -279,13 +297,12 @@ func (t *table) readMessage(row int, cells []string, m *tableMessage) error {
 }
 
 func (t *table) readField(row int, cells []string) (BinaryField, error) {
-	f := BinaryField{
+	f := BinaryBaseField{
 		Key:       uuid.New(),
 		Name:      t.cell(cells, columnField),
 		Scale:     1,
 		Units:     t.cell(cells, columnUnits),
 		ByteOrder: ByteOrderLittleEndian,
-		Kind:      payload.KindUnsigned,
 	}
 	if f.Name == "" {
 		return BinaryField{}, rowErrorf(row, columnField, "is required")
@@ -295,20 +312,9 @@ func (t *table) readField(row int, cells []string) (BinaryField, error) {
 	if err != nil {
 		return BinaryField{}, err
 	}
-	switch k := payload.Kind(strings.ToLower(t.cell(cells, columnKind))); k {
-	case "":
-	case payload.KindFloat, payload.KindInteger, payload.KindUnsigned:
-		f.Kind = k
-	case payload.KindString, payload.KindBoolean, payload.KindTimestamp,
-		payload.KindJSON, payload.KindUUID, payload.KindBytes:
-		fallthrough
-	default:
-		return BinaryField{}, rowErrorf(
-			row,
-			columnKind,
-			"invalid kind %q, not float, integer, or unsigned",
-			k,
-		)
+	kind, err := t.readKind(row, cells)
+	if err != nil {
+		return BinaryField{}, err
 	}
 	scale, err := t.number(row, cells, columnScale)
 	if err != nil {
@@ -330,7 +336,36 @@ func (t *table) readField(row int, cells []string) (BinaryField, error) {
 	if f.Max, err = t.number(row, cells, columnMax); err != nil {
 		return BinaryField{}, err
 	}
-	return f, nil
+	var field BinaryField
+	switch kind {
+	case FloatBinaryFieldType:
+		field.Variant = FloatBinaryField{BinaryBaseField: f}
+	case IntegerBinaryFieldType:
+		field.Variant = IntegerBinaryField{BinaryBaseField: f}
+	case UnsignedBinaryFieldType:
+		field.Variant = UnsignedBinaryField{BinaryBaseField: f}
+	}
+	return field, nil
+}
+
+// readKind returns the binary field type in a row, unsigned when the row names none.
+func (t *table) readKind(row int, cells []string) (BinaryFieldType, error) {
+	switch k := payload.Kind(strings.ToLower(t.cell(cells, columnKind))); k {
+	case "":
+		return UnsignedBinaryFieldType, nil
+	case payload.KindFloat, payload.KindInteger, payload.KindUnsigned:
+		return BinaryFieldType(k), nil
+	case payload.KindString, payload.KindBoolean, payload.KindTimestamp,
+		payload.KindJSON, payload.KindUUID, payload.KindBytes:
+		fallthrough
+	default:
+		return "", rowErrorf(
+			row,
+			columnKind,
+			"invalid kind %q, not float, integer, or unsigned",
+			k,
+		)
+	}
 }
 
 // readLayout returns the start bit, the bit length, and the byte order of the field
@@ -379,7 +414,7 @@ func (t *table) number(row int, cells []string, column string) (*float64, error)
 		return nil, nil
 	}
 	v, err := strconv.ParseFloat(s, 64)
-	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+	if err != nil || !math.Finite(v) {
 		return nil, rowErrorf(row, column, "invalid number %q", s)
 	}
 	return &v, nil

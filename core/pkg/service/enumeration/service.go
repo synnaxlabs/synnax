@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package enumeration stores enumerations, which map exact values to named, colored
+// states. A record that shows states refers to an enumeration by key.
 package enumeration
 
 import (
@@ -79,7 +81,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 		References: s.indexes.references(),
 		// A named color delete inlines the color into each entry that names it, which
 		// no enumeration write does, so the service sends the enumeration as a create.
-		OnDetach: func(_ context.Context, tx gorp.Tx, e Enumeration) error {
+		OnRewrite: func(_ context.Context, tx gorp.Tx, e Enumeration) error {
 			s.state.Dispatcher().
 				Attach(tx, e.Key, NewCreateAction(CreatePayload{Enumeration: e}))
 			return nil
@@ -115,9 +117,16 @@ func (s *Service) NewWriter(tx gorp.Tx) Writer {
 	return Writer{tx: tx, table: s.table, dispatcher: s.state.Dispatcher()}
 }
 
-// Dependents returns the ID of every record that uses the enumeration with key, as seen
-// by snap. Each one refuses the delete of the enumeration.
-func (s *Service) Dependents(
+// DropDangling removes each reference of e whose target the Core does not hold, such as
+// a named color of the Core that exported e.
+func (s *Service) DropDangling(ctx context.Context, tx gorp.Tx, e *Enumeration) error {
+	_, err := s.table.DropDangling(ctx, tx, e)
+	return err
+}
+
+// Uses returns the ID of every record in snap that uses the enumeration with key. Each
+// one refuses the delete of the enumeration.
+func (s *Service) Uses(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	key Key,

@@ -10,15 +10,17 @@
 import type { channel, schematic } from "@synnaxlabs/client";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { Theming } from "@synnaxlabs/lyra/theming";
-import type { color, xy } from "@synnaxlabs/x";
+import type { xy } from "@synnaxlabs/x";
 import type { ReactElement, RefCallback } from "react";
 
+import { Color } from "@/color";
 import { Control } from "@/schematic/node/common/control";
+import { Deleted } from "@/schematic/node/common/deleted";
 import { Grid } from "@/schematic/node/common/grid";
 import { Label } from "@/schematic/node/common/label";
-import { Primitive } from "@/schematic/node/common/primitive";
+import { Primitive as BasePrimitive } from "@/schematic/node/common/primitive";
 import { Telem } from "@/schematic/node/common/telem";
-import { Input } from "@/schematic/node/general/input/Primitive";
+import { Primitive } from "@/schematic/node/general/input/primitive";
 import type { NodeProps } from "@/schematic/node/spec";
 import { telem } from "@/telem/aether";
 import { Input as InputTelem } from "@/vis/input";
@@ -30,9 +32,7 @@ interface UseReadbackProps {
   position?: xy.XY;
   channel: channel.Key;
   size: Component.Size;
-  stalenessColor?: color.Color;
   stalenessTimeout?: number;
-  staleColorHidden: boolean;
 }
 
 interface UseReadbackReturn {
@@ -45,21 +45,17 @@ const useReadback = ({
   position,
   channel,
   size,
-  stalenessColor,
   stalenessTimeout,
-  staleColorHidden,
 }: UseReadbackProps): UseReadbackReturn => {
   const theme = Theming.use();
-  const cell = Primitive.useCanvasBox<HTMLParagraphElement>(position);
+  const cell = BasePrimitive.useCanvasBox<HTMLParagraphElement>(position);
   const { stale } = StringValue.use({
     aetherKey: `${nodeKey}-readback`,
     box: cell.box,
     telem: telem.streamChannelStringValue({ channel }),
-    level: Primitive.READOUT_LEVELS[size],
+    level: BasePrimitive.READOUT_LEVELS[size],
     color: theme.colors.gray.l10,
-    stalenessColor,
     stalenessTimeout,
-    staleColorHidden,
   });
   return { stale, valueRef: cell.ref };
 };
@@ -74,25 +70,24 @@ export const Symbol = ({
     control,
     commandChannel,
     stateChannel,
-    stalenessColor,
     stalenessTimeout,
     size,
     inlineSize,
+    fillColor,
     ...rest
   },
 }: NodeProps<schematic.InputNodeConfig>): ReactElement => {
+  const resolve = Color.useResolve();
   const sink = Telem.stringSink(commandChannel);
   const source = telem.streamChannelStringValue({ channel: commandChannel });
   const { set, value } = InputTelem.use({ aetherKey: nodeKey, sink, source });
-  const badged = Staleness.useBadged();
+  const deleted = Deleted.useEither(stateChannel, commandChannel);
   const { stale, valueRef } = useReadback({
     nodeKey,
     position,
     channel: stateChannel,
     size,
-    stalenessColor,
     stalenessTimeout,
-    staleColorHidden: badged,
   });
   const resize = Grid.useInlineResize(inlineSize, (inlineSize) =>
     onConfigChange({ inlineSize }),
@@ -101,21 +96,27 @@ export const Symbol = ({
     <Grid.Grid nodeKey={nodeKey} allowRotate={false} editable={selected} {...resize}>
       <Control.State
         config={control}
-        channel={commandChannel}
+        channels={[commandChannel]}
         onChange={onConfigChange}
+        deleted={deleted}
       >
-        {stale && badged ? <Staleness.Badge /> : null}
+        {stale ? <Staleness.Badge /> : null}
       </Control.State>
+      {deleted && <Deleted.Item />}
       <Label.Label config={label} onChange={onConfigChange} />
-      <Input
+      <Primitive.Input
         onSend={set}
+        fillColor={resolve(fillColor)}
         value={value}
         size={size}
         inlineSize={inlineSize}
         readback={
-          stateChannel !== 0 && <Primitive.Readout size={size} valueRef={valueRef} />
+          stateChannel !== 0 && (
+            <BasePrimitive.Readout size={size} valueRef={valueRef} />
+          )
         }
         {...rest}
+        disabled={rest.disabled || deleted}
       />
     </Grid.Grid>
   );

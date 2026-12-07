@@ -87,7 +87,7 @@ class Client extends query.Retriever<typeof paramsZ, string, Thing> {
   constructor(
     cache: query.Cache,
     fetchKeys: (keys: string[]) => Promise<Thing[]>,
-    fetchRequest: (req: Request) => Promise<Thing[]>,
+    fetchRequest: (req: Request) => Promise<Thing[] | query.Answer<Thing>>,
   ) {
     const store = cache.createTable<string, Thing>({
       name: "things",
@@ -209,7 +209,9 @@ describe("Retriever", () => {
 
     it("serves a cached entry without a network fetch", async () => {
       const fetchKeys = vi.fn(async (keys: string[]) => keys.map((k) => thing(k)));
-      const client = new Client(newCache(), fetchKeys, async () => []);
+      const cache = newCache();
+      const client = new Client(cache, fetchKeys, async () => []);
+      await cache.ensureStreaming();
       client.store.set([thing("a")]);
       const result = await client.retrieve({ key: "a" });
       expect(result).toEqual(thing("a"));
@@ -263,6 +265,22 @@ describe("Retriever", () => {
       const result: Thing = await client.retrieve({ minSize: 2, one: true });
       expect(result).toEqual(thing("a", 3));
       expect(fetchRequest).toHaveBeenCalledWith({ minSize: 2 });
+    });
+
+    it("holds the seq that the fetch of a query that sets one answers", async () => {
+      const cache = newCache();
+      const client = new Client(
+        cache,
+        async () => [],
+        async () => ({
+          records: [thing("a", 3)],
+          seq: 6,
+        }),
+      );
+      // A read that starts before the stream opens holds no seq.
+      await cache.ensureStreaming();
+      await client.retrieve({ minSize: 2, one: true });
+      expect(client.store.seqOf("a")).toBe(6);
     });
 
     it("throws a MultipleFoundError when a query that sets one matches two", async () => {
@@ -340,11 +358,29 @@ describe("Retriever", () => {
       expect(fetchRequest).not.toHaveBeenCalled();
     });
 
+    it("holds the seq that the request fetch answers", async () => {
+      const cache = newCache();
+      const client = new Client(
+        cache,
+        async () => [],
+        async () => ({
+          records: [thing("a", 5), thing("b", 9)],
+          seq: 5,
+        }),
+      );
+      // A read that starts before the stream opens holds no seq.
+      await cache.ensureStreaming();
+      await client.retrieve({ minSize: 2 });
+      expect([client.store.seqOf("a"), client.store.seqOf("b")]).toEqual([5, 5]);
+    });
+
     it("routes non-keys requests through the request fetch and hydrates", async () => {
       const fetchRequest = vi.fn(async (req: Request) =>
         [thing("a", 5), thing("b", 9)].filter((t) => t.size >= (req.minSize ?? 0)),
       );
-      const client = new Client(newCache(), async () => [], fetchRequest);
+      const cache = newCache();
+      const client = new Client(cache, async () => [], fetchRequest);
+      await cache.ensureStreaming();
       const results = await client.retrieve({ minSize: 6 });
       expect(results).toEqual([thing("b", 9)]);
       expect(client.store.get("b")).toEqual(thing("b", 9));
@@ -355,7 +391,9 @@ describe("Retriever", () => {
       const fetchRequest = vi.fn(
         async () => await new Promise<Thing[]>((resolve) => (release = resolve)),
       );
-      const client = new Client(newCache(), async () => [], fetchRequest);
+      const cache = newCache();
+      const client = new Client(cache, async () => [], fetchRequest);
+      await cache.ensureStreaming();
       const pending = client.retrieve({ minSize: 1 });
       await vi.waitFor(() => expect(fetchRequest).toHaveBeenCalledTimes(1));
       client.store.set([{ ...thing("a"), name: "renamed" }]);

@@ -41,7 +41,7 @@ const Properties = () => (
 
 // Sift stores only persisted data channels. The Core sends each index on its own.
 const CHANNEL_QUERY: Channel.ListQuery = {
-  where: { virtual: false, isIndex: { eq: false }, internal: { eq: false } },
+  where: { virtual: false, isIndex: { eq: false }, builtIn: { eq: false } },
 };
 
 // The query keeps calculated channels, which the Core does not store.
@@ -60,13 +60,7 @@ const Progress = () => {
       <Flex.Box x justify="between" align="start">
         <Status.Summary status={progress} center={false} />
         <Text.Text x>
-          <Telem.Text.TimeSpanSince
-            el="span"
-            level="p"
-            color="gray"
-            format="semantic"
-            variant="code"
-          >
+          <Telem.Text.TimeSpanSince el="span" level="p" color="gray" format="semantic">
             {progress.time}
           </Telem.Text.TimeSpanSince>
           <Icon.Time color={9} />

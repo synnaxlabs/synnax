@@ -12,31 +12,26 @@ package confluence
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/synnaxlabs/x/address"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/signal"
-	"github.com/synnaxlabs/x/timeout"
 )
 
-// AbstractMultiSource is a basic implementation of a Source that can send values to
-// multiple Outlet(sink). It implements an empty Flow method, as sources are typically
-// driven by external events. The user can define a custom Flow method if they wish to
-// drive the source themselves.
-type AbstractMultiSource[V Value] struct {
+// abstractMultiSource sends values to many Inlets. It does not define Flow. The
+// concrete segments that wrap it, such as DeltaMultiplier, do.
+type abstractMultiSource[V Value] struct {
 	Out []Inlet[V]
 }
 
 // OutTo implements the Source interface.
-func (ams *AbstractMultiSource[V]) OutTo(
+func (ams *abstractMultiSource[V]) OutTo(
 	inlets ...Inlet[V],
 ) {
 	ams.Out = append(ams.Out, inlets...)
 }
 
 // SendToEach sends the provided value to each Inlet in the Source.
-func (ams *AbstractMultiSource[V]) SendToEach(ctx context.Context, v V) error {
+func (ams *abstractMultiSource[V]) SendToEach(ctx context.Context, v V) error {
 	for _, inlet := range ams.Out {
 		select {
 		case <-ctx.Done():
@@ -45,45 +40,6 @@ func (ams *AbstractMultiSource[V]) SendToEach(ctx context.Context, v V) error {
 		}
 	}
 	return nil
-}
-
-// SendToEachWithTimeout sends the provided value to each Inlet in the Source. If
-// the inlet does not receive the value within the provided timeout, the function
-// will not send to the inlet. It will, however, continue to send to the remaining
-// inlets, resetting the timer after it expires. If the timer expired for any inlet,
-// the function will return a timeout error.
-func (ams *AbstractMultiSource[V]) SendToEachWithTimeout(
-	ctx context.Context,
-	v V,
-	t time.Duration,
-	timer *time.Timer,
-) error {
-	timedOutInlet := -1
-	for i, inlet := range ams.Out {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-timer.C:
-			timer.Reset(t)
-			timedOutInlet = i
-		case inlet.Inlet() <- v:
-		}
-	}
-	if timedOutInlet >= 0 {
-		return errors.Wrapf(
-			timeout.ErrTimeout,
-			"timed out sending to inlet %s",
-			ams.Out[timedOutInlet].InletAddress(),
-		)
-	}
-	return nil
-}
-
-// CloseInlets implements the InletCloser interface.
-func (ams *AbstractMultiSource[V]) CloseInlets() {
-	for _, inlet := range ams.Out {
-		inlet.Close()
-	}
 }
 
 // AbstractUnarySource is a basic implementation of a Source that sends values to a
@@ -101,7 +57,7 @@ func (aus *AbstractUnarySource[O]) OutTo(inlets ...Inlet[O]) {
 	aus.Out = inlets[0]
 }
 
-// CloseInlets implements the InletCloser interface.
+// CloseInlets closes the output stream of the source.
 func (aus *AbstractUnarySource[O]) CloseInlets() { aus.Out.Close() }
 
 // AbstractAddressableSource is an implementation of a Source that stores its

@@ -10,6 +10,7 @@
 package expression
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -46,6 +47,9 @@ func EmitCast[ASTNode antlr.ParserRuleContext](
 	ctx context.Context[ASTNode],
 	from, to types.Type,
 ) error {
+	if types.UnitsReciprocal(from.Unit, to.Unit) {
+		return emitPeriod(ctx, from, to)
+	}
 	if !types.UnitsConvertible(from.Unit, to.Unit) {
 		return emitKindCast(ctx, from, to)
 	}
@@ -62,6 +66,25 @@ func EmitCast[ASTNode antlr.ParserRuleContext](
 		return err
 	}
 	return emitKindCast(ctx, wide, to)
+}
+
+// emitPeriod converts the rate on the stack to its period, which an integer rounds.
+func emitPeriod[ASTNode antlr.ParserRuleContext](
+	ctx context.Context[ASTNode],
+	from, to types.Type,
+) error {
+	f64 := types.F64()
+	if err := emitKindCast(ctx, from, f64); err != nil {
+		return err
+	}
+	ctx.Writer.WriteF64Const(-1)
+	ctx.Resolver.EmitMathPow(ctx.Writer, ctx.WriterID, f64)
+	ctx.Writer.WriteF64Const(types.PeriodFactor(from.Unit, to.Unit))
+	ctx.Writer.WriteBinaryOp(wasm.OpF64Mul)
+	if to.IsInteger() {
+		ctx.Writer.WriteOpcode(wasm.OpF64Nearest)
+	}
+	return emitKindCast(ctx, f64, to)
 }
 
 // width orders the numeric types by the range of values that they hold.
@@ -192,6 +215,8 @@ func convertOpcode(from, to wasm.ValueType, fromSigned bool) wasm.Opcode {
 			return lo.Ternary(fromSigned, wasm.OpF64ConvertI32S, wasm.OpF64ConvertI32U)
 		case wasm.I32:
 			panic("cast between equal wasm types")
+		default:
+			panic(fmt.Sprintf("unknown wasm type %d", to))
 		}
 	case wasm.I64:
 		switch to {
@@ -203,6 +228,8 @@ func convertOpcode(from, to wasm.ValueType, fromSigned bool) wasm.Opcode {
 			return lo.Ternary(fromSigned, wasm.OpF64ConvertI64S, wasm.OpF64ConvertI64U)
 		case wasm.I64:
 			panic("cast between equal wasm types")
+		default:
+			panic(fmt.Sprintf("unknown wasm type %d", to))
 		}
 	case wasm.F32:
 		switch to {
@@ -212,6 +239,8 @@ func convertOpcode(from, to wasm.ValueType, fromSigned bool) wasm.Opcode {
 			panic("float to integer casts saturate through emitFloatToInt")
 		case wasm.F32:
 			panic("cast between equal wasm types")
+		default:
+			panic(fmt.Sprintf("unknown wasm type %d", to))
 		}
 	case wasm.F64:
 		switch to {
@@ -221,9 +250,12 @@ func convertOpcode(from, to wasm.ValueType, fromSigned bool) wasm.Opcode {
 			panic("float to integer casts saturate through emitFloatToInt")
 		case wasm.F64:
 			panic("cast between equal wasm types")
+		default:
+			panic(fmt.Sprintf("unknown wasm type %d", to))
 		}
+	default:
+		panic(fmt.Sprintf("unknown wasm type %d", from))
 	}
-	return 0
 }
 
 // emitFloatToInt truncates the float on the stack toward zero and saturates it at the
@@ -302,6 +334,8 @@ func narrowBounds(t types.Type) (lower, upper float64, ok bool) {
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
 		types.KindStage, types.KindVarRef, types.KindBool:
+	default:
+		panic("unknown type kind " + t.Kind.String())
 	}
 	return 0, 0, false
 }
@@ -321,6 +355,8 @@ func fitsIn(from, to types.Type) bool {
 		types.KindIntegerConstant, types.KindFloatConstant,
 		types.KindExactIntegerFloatConstant, types.KindFunction, types.KindSequence,
 		types.KindStage, types.KindVarRef:
+	default:
+		panic("unknown type kind " + from.Kind.String())
 	}
 	return false
 }

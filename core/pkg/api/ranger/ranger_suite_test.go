@@ -28,11 +28,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIRanger(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Ranger Suite", SuiteConfig())
 }
 
@@ -48,7 +50,7 @@ var (
 		apiranger.CreateResponse,
 	]
 	del      freighter.UnaryHandler[apiranger.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apiranger.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apiranger.DispatchRequest, apiranger.DispatchResponse]
 	retrieve freighter.UnaryHandler[
 		apiranger.RetrieveRequest,
 		apiranger.RetrieveResponse,
@@ -59,14 +61,15 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc = MustSucceed(apiranger.NewService(apiranger.ServiceConfig{
 		Ranger: svc.Ranger,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   node.DB,
-		RBAC: svc.RBAC,
-		Held: apiauth.HeldTables(),
+		Holders: svc.TaskHolders,
+		DB:      node.DB,
+		RBAC:    svc.RBAC,
+		Held:    apiauth.HeldTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
 	del = bind.Write(binder, apiSvc.Delete)

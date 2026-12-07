@@ -15,13 +15,13 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	apirole "github.com/synnaxlabs/synnax/pkg/api/access/role"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	"github.com/synnaxlabs/x/filter"
@@ -30,19 +30,6 @@ import (
 )
 
 var roleType = resource.ID{Type: resource.TypeRole}
-
-// denied matches an error that denies u the action on object.
-func denied(u user.User, action access.Action, object resource.ID) types.GomegaMatcher {
-	return SatisfyAll(
-		MatchError(access.ErrDenied),
-		MatchError(ContainSubstring(
-			"%s cannot %s %s",
-			u.ResourceID(),
-			action,
-			object,
-		)),
-	)
-}
 
 // need is an action on an object.
 type need struct {
@@ -75,7 +62,7 @@ var _ = Describe("Create", func() {
 		r := newRole()
 		Expect(create(AuthedCtx(ctx, u), apirole.CreateRequest{
 			Roles: []role.Role{r},
-		})).Error().To(denied(u, access.ActionCreate, role.ResourceID(r.Key)))
+		})).Error().To(Denied(u, access.ActionCreate, role.ResourceID(r.Key)))
 		Expect(roleExists(ctx, r.Key)).To(BeFalse())
 	})
 
@@ -90,6 +77,23 @@ var _ = Describe("Create", func() {
 		}))
 		Expect(roleExists(ctx, r.Key)).To(BeTrue())
 	})
+
+	It(
+		"Should stamp the dispatch key onto the create broadcast",
+		func(ctx SpecContext) {
+			u := createUser(ctx)
+			grantOn(ctx, u.ResourceID(), access.ActionCreate, roleType)
+			rec := &Recorder[role.Key, role.Action]{}
+			DeferCleanup(svc.RBAC.Role.Actions().OnChange(rec.Record))
+			MustSucceed(create(AuthedCtx(ctx, u), apirole.CreateRequest{
+				Roles:       []role.Role{newRole()},
+				DispatchKey: "dk-create",
+			}))
+			frames := rec.Snapshot()
+			Expect(frames).To(HaveLen(1))
+			Expect(frames[0].DispatchKey).To(Equal("dk-create"))
+		},
+	)
 
 	It("Should refuse a role whose key exists", func(ctx SpecContext) {
 		u := createUser(ctx)
@@ -139,9 +143,10 @@ var _ = Describe("Delete", func() {
 		r, p, needs := createWithPolicy(ctx)
 		u := createUser(ctx)
 		grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
+		grantAll(ctx, u, need{access.ActionRetrieve, p.ResourceID()})
 		Expect(del(AuthedCtx(ctx, u), apirole.DeleteRequest{
 			Keys: []role.Key{r.Key},
-		})).Error().To(denied(u, needs[refused].action, needs[refused].object))
+		})).Error().To(Denied(u, needs[refused].action, needs[refused].object))
 		Expect(roleExists(ctx, r.Key)).To(BeTrue())
 		Expect(MustSucceed(svc.RBAC.Policy.NewRetrieve().
 			Where(policy.MatchKeys(p.Key)).
@@ -195,35 +200,5 @@ var _ = Describe("Retrieve", func() {
 		Expect(retrieve(AuthedCtx(ctx, createUser(ctx)), apirole.RetrieveRequest{
 			Where: &role.Where{Key: &filter.Set[role.Key]{Eq: &r.Key}},
 		})).Error().To(MatchError(access.ErrDenied))
-	})
-})
-
-var _ = Describe("Dispatch", func() {
-	rename := func(r role.Role, name string) apirole.DispatchRequest {
-		return apirole.DispatchRequest{
-			Key: r.Key,
-			Actions: []role.Action{role.NewSetAction(role.SetPayload{
-				Path:  []string{"name"},
-				Value: name,
-			})},
-		}
-	}
-	It("Should refuse a subject that cannot update the role", func(ctx SpecContext) {
-		u := createUser(ctx)
-		r := createRole(ctx)
-		Expect(dispatch(AuthedCtx(ctx, u), rename(r, "renamed"))).Error().
-			To(denied(u, access.ActionUpdate, r.ResourceID()))
-	})
-	It("Should rename a role the subject can update", func(ctx SpecContext) {
-		u := createUser(ctx)
-		r := createRole(ctx)
-		grantOn(ctx, u.ResourceID(), access.ActionUpdate, r.ResourceID())
-		MustSucceed(dispatch(AuthedCtx(ctx, u), rename(r, "renamed")))
-		var stored role.Role
-		Expect(svc.RBAC.Role.NewRetrieve().
-			Where(role.MatchKeys(r.Key)).
-			Entry(&stored).
-			Exec(ctx, db)).To(Succeed())
-		Expect(stored.Name).To(Equal("renamed"))
 	})
 })

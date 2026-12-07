@@ -20,9 +20,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
+	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/channel/calculation/graph"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
@@ -31,15 +31,19 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/lineplot"
 	"github.com/synnaxlabs/synnax/pkg/service/panel"
 	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	xcolor "github.com/synnaxlabs/x/color"
 	"github.com/synnaxlabs/x/defaults"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestPanel(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service Panel Suite", SuiteConfig())
 }
 
@@ -47,6 +51,7 @@ var (
 	node       testutil.Node
 	db         *gorp.DB
 	groupSvc   *group.Service
+	colorSvc   *color.Service
 	svc        *panel.Service
 	framerSvc  *framer.Service
 	channelSvc *channel.Service
@@ -61,9 +66,14 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node = testutil.NewNode(ctx)
 	groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB: node.DB,
+		NameRules: channeltestutil.NameRules(),
+		DB:        node.DB,
 	}))
 	db = node.DB
+	colorSvc = MustOpen(color.OpenService(ctx, color.ServiceConfig{
+		DB:    node.DB,
+		Group: groupSvc,
+	}))
 	MustOpen(label.OpenService(ctx, label.ServiceConfig{
 		DB: node.DB,
 	}))
@@ -72,14 +82,18 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
+		TS:      node.Storage.TS,
+		Framer:  node.Framer,
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      node.DB,
 		Channel: channelSvc,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           node.DB,
@@ -96,7 +110,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:      node.DB,
 		Signals: sigs,
 	}))
-	MustOpen(sigs.Start(ctx))
+	StartRun(sigs.Run)
+	Eventually(sigs.Ready()).Should(BeClosed())
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: node.DB,
 	}))
@@ -105,19 +120,16 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		return projectSvc.NewWriter(tx).Create(ctx, &proj)
 	})).To(Succeed())
 	plotSvc = MustOpen(lineplot.OpenService(ctx, lineplot.ServiceConfig{
-		DB:   node.DB,
-		ImEx: imex.NewService(),
-		Color: MustOpen(color.OpenService(ctx, color.ServiceConfig{
+		DB:    node.DB,
+		ImEx:  imex.NewService(),
+		Color: colorSvc,
+		Ranger: MustOpen(ranger.OpenService(ctx, ranger.ServiceConfig{
 			DB:    node.DB,
 			Group: groupSvc,
 		})),
 	}))
-	passwordSvc := MustOpen(password.OpenService(ctx, password.ServiceConfig{
-		DB: node.DB,
-	}))
 	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
-		DB:       node.DB,
-		Password: passwordSvc,
+		DB: node.DB,
 	}))
 	rbacSvc = MustOpen(rbactestutil.Open(ctx, rbactestutil.Config{
 		DB:     node.DB,
@@ -125,6 +137,12 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status: statusSvc,
 	})).RBAC
 })
+
+// fixedColor returns a fixed color reference to the hex color.
+func fixedColor(hex string) *color.Ref {
+	GinkgoHelper()
+	return &color.Ref{Variant: color.FixedRef{Value: MustSucceed(xcolor.Parse(hex))}}
+}
 
 // createUser stores a user that can own drafts.
 func createUser(ctx context.Context) user.User {

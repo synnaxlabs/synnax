@@ -38,12 +38,15 @@ cc_test(
     visibility = ["//visibility:public"],
     deps = [
         "//client/cpp/connection",
+        "//client/cpp/device",
         "//client/cpp/status",
         "//client/cpp/testutil",
+        "//driver/outbox/testutil",
         "//driver/rack/status",
         "//freighter/cpp:freighter",
         "//x/cpp/defer",
         "//x/cpp/testutil",
+        "//x/cpp/uuid",
         "@googletest//:gtest_main",
     ],
 )

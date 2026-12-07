@@ -9,26 +9,17 @@
 
 // @vitest-environment jsdom
 
-import { ResizeObserver } from "@juggle/resize-observer";
-import { uuid } from "@synnaxlabs/x";
+import { runtime, uuid } from "@synnaxlabs/x";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import {
-  afterAll,
-  afterEach,
-  beforeAll,
-  describe,
-  expect,
-  it,
-  type MockInstance,
-  vi,
-} from "vitest";
+import { afterEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
-import type { License, Organization } from "@/server/db/schema";
+import type { schema } from "@/server/db";
 import type { Held, Owned } from "@/server/license/list";
 import { HASH_A, NOW } from "@/server/license/testutil";
 import { Licenses } from "@/ui/licenses";
+import { stubBackground } from "@/ui/testutil";
 
-const ACME: Organization = {
+const ACME: schema.Organization = {
   key: uuid.create(),
   kind: "team",
   name: "Acme",
@@ -38,7 +29,10 @@ const ACME: Organization = {
   createdAt: NOW,
 };
 
-const createChoice = (license: Partial<License> = {}, seats = 0): Owned & Held => ({
+const createChoice = (
+  license: Partial<schema.License> = {},
+  seats = 0,
+): Owned & Held => ({
   license: {
     key: uuid.create(),
     organization: ACME.key,
@@ -64,6 +58,7 @@ const MACHINE: Licenses.Machine = {
   seat: null,
 };
 const FILENAME = "Test-rig-Test-stand.lic";
+const MOD = runtime.getOS() === "macOS" ? { metaKey: true } : { ctrlKey: true };
 
 const renderActivate = (props: Partial<Licenses.ActivateProps> = {}): void => {
   render(
@@ -95,24 +90,7 @@ const sent = (spy: MockInstance<typeof fetch>): unknown => {
 };
 
 describe("Licenses.Activate", () => {
-  // jsdom lacks the ResizeObserver, matchMedia, and canvas that Lyra's background uses.
-  beforeAll(() => {
-    vi.stubGlobal("ResizeObserver", ResizeObserver);
-    vi.stubGlobal("matchMedia", (media: string): MediaQueryList =>
-      Object.assign(new EventTarget(), {
-        media,
-        matches: false,
-        onchange: null,
-        addListener: () => {},
-        removeListener: () => {},
-      }),
-    );
-    HTMLCanvasElement.prototype.getContext = () => null;
-  });
-
-  afterAll(() => {
-    vi.unstubAllGlobals();
-  });
+  stubBackground();
 
   afterEach(() => {
     cleanup();
@@ -134,6 +112,14 @@ describe("Licenses.Activate", () => {
       fingerprint: [HASH_A],
       handoff: "code",
     });
+  });
+
+  it("should activate on Mod+Enter", async () => {
+    const fetch = stubActivate();
+    renderActivate();
+    fireEvent.keyDown(document.body, { key: "Enter", ...MOD });
+    expect(await screen.findByText("Test stand is activated")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("should let a machine try a license with every seat taken", async () => {

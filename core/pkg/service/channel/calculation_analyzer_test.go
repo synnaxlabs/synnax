@@ -33,9 +33,23 @@ func (failingResolver) Resolve(context.Context, string) (*symbol.Symbol, error) 
 	return nil, context.Canceled
 }
 
+func (failingResolver) ResolveKey(context.Context, uint32) (*symbol.Symbol, error) {
+	return nil, context.Canceled
+}
+
 func (failingResolver) Search(context.Context, string) ([]*symbol.Symbol, error) {
 	return nil, context.Canceled
 }
+
+var _ = Describe("NewCalculationRoot", func() {
+	It("Should hold no module that a program can import and keep the internal ones",
+		func(ctx SpecContext) {
+			root := channel.NewCalculationRoot(StaticResolver{}, parser.Config{})
+			Expect(root.IsAmbientModule("math")).To(BeFalse())
+			Expect(root.Resolve(ctx, "series", symbol.IncludeInternal)).
+				To(HaveField("Kind", symbol.KindModule))
+		})
+})
 
 var _ = Describe("Analyze", func() {
 	It("Should return the error of a failed read instead of diagnostics", func(
@@ -48,6 +62,25 @@ var _ = Describe("Analyze", func() {
 		})
 		Expect(err).To(BeIdenticalTo(context.Canceled))
 		Expect(res.Unresolved).To(BeEmpty())
+	})
+
+	It("Should reject an expression that returns no value", func(ctx SpecContext) {
+		a := channel.NewCalculationAnalyzer(StaticResolver{})
+		Expect(a.Analyze(ctx, channel.Channel{Name: "calc", Expression: "1 + 1"})).
+			Error().To(MatchError(
+			ContainSubstring(`calculated channel "calc" returns no value`),
+		))
+	})
+
+	It("Should reject a derivative of an expression that returns no value", func(
+		ctx SpecContext,
+	) {
+		a := channel.NewCalculationAnalyzer(StaticResolver{})
+		Expect(a.Analyze(ctx, channel.Channel{
+			Name:       "calc",
+			Expression: "1 + 1",
+			Operations: []channel.Operation{{Type: channel.OperationTypeDerivative}},
+		})).Error().To(MatchError(ContainSubstring("returns no value")))
 	})
 
 	Describe("Type Inference", func() {
@@ -380,12 +413,36 @@ var _ = Describe("Analyze", func() {
 			},
 		)
 
+		It("Should refuse a statement that returns no value", func(
+			ctx SpecContext,
+		) {
+			a := channel.NewCalculationAnalyzer(StaticResolver{})
+			ch := channel.Channel{Name: "calc", Expression: "x := 1.0"}
+			Expect(a.Analyze(ctx, ch)).Error().To(And(
+				BeAssignableToTypeOf(&diagnostics.Diagnostics{}),
+				MatchError(ContainSubstring(`"calc" returns no value`)),
+			))
+		})
+
+		It("Should not resolve program.exit, which stops an Arc task", func(
+			ctx SpecContext,
+		) {
+			a := channel.NewCalculationAnalyzer(StaticResolver{})
+			ch := channel.Channel{
+				Name:       "calc",
+				Expression: "program.exit()\nreturn 1.0",
+			}
+			res, err := a.Analyze(ctx, ch)
+			Expect(err).To(MatchError(ContainSubstring("undefined symbol: program")))
+			Expect(res.Unresolved).To(ConsistOf("program"))
+		})
+
 		It("Should return unresolved names on analysis error", func(ctx SpecContext) {
 			a := channel.NewCalculationAnalyzer(StaticResolver{})
 			ch := channel.Channel{Name: "calc", Expression: "return nonexistent + 1"}
 			res, err := a.Analyze(ctx, ch)
 			Expect(err).To(MatchError(ContainSubstring("undefined symbol")))
-			Expect(res.ChanDataType).To(Equal(telem.UnknownT))
+			Expect(res.ChanDataType).To(BeZero())
 			Expect(res.Unresolved).To(ConsistOf("nonexistent"))
 		})
 	})
@@ -517,6 +574,13 @@ func (r *disappearingResolver) Resolve(
 		Type: types.Chan(types.I64()),
 		ID:   10,
 	}, nil
+}
+
+func (r *disappearingResolver) ResolveKey(
+	context.Context,
+	uint32,
+) (*symbol.Symbol, error) {
+	return nil, query.ErrNotFound
 }
 
 func (r *disappearingResolver) Search(

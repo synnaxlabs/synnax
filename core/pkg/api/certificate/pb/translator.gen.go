@@ -136,7 +136,8 @@ func OrdersFromPB(pbs []*Order) ([]certificate.Order, error) {
 // RetrieveRequestToPB converts RetrieveRequest to RetrieveRequest.
 func RetrieveRequestToPB(r certificate.RetrieveRequest) (*RetrieveRequest, error) {
 	pb := &RetrieveRequest{
-		SearchTerm: r.SearchTerm,
+		SearchTerm:  r.SearchTerm,
+		IncludeUses: r.IncludeUses,
 	}
 	if r.Where != nil {
 		var err error
@@ -176,6 +177,7 @@ func RetrieveRequestFromPB(pb *RetrieveRequest) (certificate.RetrieveRequest, er
 	}
 	defaults.Prefill(&r)
 	r.SearchTerm = pb.SearchTerm
+	r.IncludeUses = pb.IncludeUses
 	if pb.Where != nil {
 		val, err := certificatepb.WhereFromPB(pb.Where)
 		if err != nil {
@@ -237,22 +239,29 @@ func RetrieveResponseToPB(r certificate.RetrieveResponse) (*RetrieveResponse, er
 		return nil, err
 	}
 	pb := &RetrieveResponse{
+		Seq:          r.Seq,
 		Certificates: certificatesVal,
 	}
 	return pb, nil
 }
 
 // RetrieveResponseFromPB converts RetrieveResponse to RetrieveResponse.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func RetrieveResponseFromPB(pb *RetrieveResponse) (certificate.RetrieveResponse, error) {
 	var r certificate.RetrieveResponse
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Certificates, err = certificatepb.CertificatesFromPB(pb.Certificates)
 	if err != nil {
 		return certificate.RetrieveResponse{}, err
 	}
+	r.Seq = pb.Seq
+	defaults.FillGroups(&r)
 	return r, nil
 }
 

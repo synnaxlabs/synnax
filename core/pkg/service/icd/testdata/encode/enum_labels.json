@@ -1,0 +1,69 @@
+{
+  "description": "A scaled field writes the word whose entry has the value of its sample, with no scale, and refuses a value that no word has.",
+  "enumerations": [
+    {
+      "key": "00000000-0000-4000-8000-000000000101",
+      "name": "State",
+      "entries": [
+        {
+          "key": "idle",
+          "value": 0,
+          "name": "Idle"
+        },
+        {
+          "key": "run",
+          "value": 1,
+          "name": "Run"
+        }
+      ]
+    }
+  ],
+  "message": {
+    "name": "command",
+    "payload": {
+      "format": "json",
+      "fields": [
+        {
+          "key": "00000000-0000-4000-8000-000000000001",
+          "name": "state",
+          "scale": 2,
+          "offset": 0,
+          "units": "",
+          "pointer": "/state",
+          "type": "integer",
+          "states": {
+            "enumeration": "00000000-0000-4000-8000-000000000101",
+            "words": [
+              {
+                "text": "idle",
+                "entry": "idle"
+              },
+              {
+                "text": "run",
+                "entry": "run"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "bindings": [
+      {
+        "field": "00000000-0000-4000-8000-000000000001",
+        "data_type": "float64"
+      }
+    ]
+  },
+  "cases": [
+    {
+      "samples": [1],
+      "document": {
+        "state": "run"
+      }
+    },
+    {
+      "samples": [8],
+      "error": "message command: field state: no word has the value 8: validation error"
+    }
+  ]
+}

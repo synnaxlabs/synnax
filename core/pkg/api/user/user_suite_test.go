@@ -25,13 +25,16 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth"
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
 
 func TestAPIUser(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API User Suite", SuiteConfig())
 }
 
@@ -43,12 +46,11 @@ var (
 	userSvc     *user.Service
 	apiSvc      *apiuser.Service
 	rbacSvc     *rbac.Service
-	authSvc     *auth.Service
 	root        user.User
 	// The handlers below run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apiuser.CreateRequest, apiuser.CreateResponse]
 	del      freighter.UnaryHandler[apiuser.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apiuser.DispatchRequest, struct{}]
+	dispatch freighter.UnaryHandler[apiuser.DispatchRequest, apiuser.DispatchResponse]
 	retrieve freighter.UnaryHandler[
 		apiuser.RetrieveRequest,
 		apiuser.RetrieveResponse,
@@ -60,15 +62,8 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	db = DeferClose(gorp.Wrap(memkv.New()))
 	StartRun(db.Run)
 	passwordSvc = MustOpen(password.OpenService(ctx, password.ServiceConfig{DB: db}))
-	authSvc = MustOpen(auth.OpenService(ctx, auth.ServiceConfig{
-		DB: db,
-		Authenticators: map[auth.Method]auth.Authenticator{
-			auth.MethodPassword: passwordSvc,
-		},
-	}))
 	userSvc = MustOpen(user.OpenService(ctx, user.ServiceConfig{
-		DB:       db,
-		Password: passwordSvc,
+		DB: db,
 	}))
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: db,
@@ -88,25 +83,24 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		),
 	)
 	apiSvc = MustSucceed(apiuser.NewService(apiuser.ServiceConfig{
-		DB:       db,
-		RBAC:     rbacSvc,
-		User:     userSvc,
-		Password: passwordSvc,
-		Auth:     authSvc,
+		DB:   db,
+		RBAC: rbacSvc,
+		User: userSvc,
 	}))
 	root = findRoot(ctx, userSvc)
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: rbacSvc,
-		Held: apiauth.HeldTables(),
+		Holders: taskconfig.NewHolders(),
+		DB:      db,
+		RBAC:    rbacSvc,
+		Held:    apiauth.HeldTables(),
 	}))
-	create = bind.WritePrepared(binder, apiSvc.PrepareCreate, apiSvc.Create)
+	create = bind.Write(binder, apiSvc.Create)
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieve = bind.Read(binder, apiSvc.Retrieve)
 })
 
-func login(ctx context.Context, username, pwd string) (auth.Identity, error) {
+func logIn(ctx context.Context, username, pwd string) (auth.Identity, error) {
 	return passwordSvc.Authenticate(ctx, auth.Proof{
 		Variant: auth.PasswordProof{
 			Credentials: auth.Credentials{Username: username, Password: pwd},

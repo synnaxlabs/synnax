@@ -88,15 +88,12 @@ type Service struct{ cfg ServiceConfig }
 
 // NewService creates a new service using the provided configuration(s). Each subsequent
 // configuration overrides the one in the previous configuration. If the configuration
-// is invalid, NewService returns a nil service and a non-nil error. NewService
-// registers cfg.Channel as the distribution writer's free index resolver, which the
-// distribution layer uses to stamp free frames with per-index alignments.
+// is invalid, NewService returns a nil service and a non-nil error.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
 	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
-	cfg.Framer.SetFreeIndexResolver(cfg.Channel.FreeIndexResolver())
 	return &Service{cfg: cfg}, nil
 }
 

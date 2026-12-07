@@ -12,7 +12,13 @@ import numpy as np
 import synnax as sy
 from console.case import ConsoleCase
 from console.plot import Plot
-from framework.utils import assert_envelope, assert_link_format
+from framework.utils import (
+    assert_envelope,
+    assert_link_format,
+    create_indexed_channel,
+    create_time_index,
+)
+from tests.console.open_page import assert_opened
 from x import random_name
 
 
@@ -73,6 +79,7 @@ class LinePlot(ConsoleCase):
         self.test_create_range_from_selection(plot, suffix=suffix)
         self._annotation = self._create_annotation_range(suffix)
         self.test_toggle_range_annotation_visibility(plot)
+        self.test_range_zoom_keeps_selection(plot)
         self.test_click_range_to_zoom(plot)
         self.test_zoom_range_from_menu(plot)
         self.test_open_range(plot, range_name=self._annotation.name)
@@ -107,16 +114,12 @@ class LinePlot(ConsoleCase):
         index_name = f"test_idx_{suffix}"
         data_name = f"test_data_{suffix}"
 
-        index_ch = self.client.channels.create(
-            name=index_name,
-            is_index=True,
-            retrieve_if_name_exists=True,
-        )
-        self.client.channels.create(
-            name=data_name,
+        index_ch = create_time_index(self.client, index_name)
+        create_indexed_channel(
+            self.client,
+            data_name,
             data_type=sy.DataType.FLOAT32,
-            index=index_ch.key,
-            retrieve_if_name_exists=True,
+            index_key=index_ch.key,
         )
 
         num_samples = 100
@@ -264,6 +267,19 @@ class LinePlot(ConsoleCase):
         plot.toggle_annotation_visibility()
         plot.expect_annotations_visible(visible=True)
 
+    def test_range_zoom_keeps_selection(self, plot: Plot) -> None:
+        """Test that a zoom to a range keeps the selection, which marks the same times
+        in the new view."""
+        self.log("Testing a range zoom keeps the selection")
+
+        plot.select_region()
+        plot.expect_menu_option("Create range from selection")
+        plot.click_range()
+        plot.expect_paused()
+        plot.expect_menu_option("Create range from selection")
+        plot.click_range()
+        plot.expect_paused(paused=False)
+
     def test_click_range_to_zoom(self, plot: Plot) -> None:
         """Test that a click on a range pauses the plot and a second click resumes."""
         self.log("Testing click range to zoom")
@@ -334,17 +350,7 @@ class LinePlot(ConsoleCase):
 
         plot = self.console.pages.open(Plot, plot_name)
 
-        assert plot.pane_locator is not None, "Plot pane should be visible"
-        assert plot.pane_locator.is_visible(), "Plot pane should be visible"
-
-        opened_link = plot.copy_link()
-        # Verify link is the same between resources and visualization toolbars
-        assert opened_link == expected_link, (
-            f"Opened plot link should match: expected {expected_link}, got "
-            f"{opened_link}"
-        )
-
-        plot.close()
+        assert_opened(plot, expected_link)
 
     def test_drag_plot_onto_mosaic(self, plot_name: str, *, expected_link: str) -> None:
         """Test dragging a plot from the resources toolbar onto the mosaic."""
@@ -352,16 +358,7 @@ class LinePlot(ConsoleCase):
 
         plot = self.console.pages.drag_to_mosaic(Plot, plot_name)
 
-        assert plot.pane_locator is not None, "Plot pane should be visible"
-        assert plot.pane_locator.is_visible(), "Plot pane should be visible"
-
-        opened_link = plot.copy_link()
-        assert opened_link == expected_link, (
-            f"Opened plot link should match: expected {expected_link}, got "
-            f"{opened_link}"
-        )
-
-        plot.close()
+        assert_opened(plot, expected_link)
 
     def test_ctx_operations(self) -> None:
         """Test non-destructive context menu operations using shared plot."""
@@ -420,13 +417,4 @@ class LinePlot(ConsoleCase):
 
         plot = self.console.pages.open_from_search(Plot, plot_name)
 
-        assert plot.pane_locator is not None, "Plot pane should be visible"
-        assert plot.pane_locator.is_visible(), "Plot pane should be visible"
-
-        opened_link = plot.copy_link()
-        assert opened_link == expected_link, (
-            f"Opened plot link should match: expected {expected_link}, got "
-            f"{opened_link}"
-        )
-
-        plot.close()
+        assert_opened(plot, expected_link)

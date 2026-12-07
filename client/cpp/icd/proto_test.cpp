@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <variant>
+
 #include "gtest/gtest.h"
 
 #include "client/cpp/icd/json.gen.h"
@@ -47,7 +49,8 @@ const x::json::json BINARY_MESSAGE = {
          {"bit_length", 4},
          {"byte_order", "little_endian"},
          {"kind", "unsigned"},
-         {"multiplex_values", x::json::json::array()}},
+         {"multiplex_values", x::json::json::array()},
+         {"default", "1"}},
         {{"key", "7f1b3a52-8c1d-4f0e-9d5a-1a2b3c4d5e03"},
          {"name", "rpm"},
          {"scale", 0.25},
@@ -60,7 +63,8 @@ const x::json::json BINARY_MESSAGE = {
          {"byte_order", "big_endian"},
          {"kind", "integer"},
          {"multiplexor", "7f1b3a52-8c1d-4f0e-9d5a-1a2b3c4d5e02"},
-         {"multiplex_values", {1, 3}}}}}}},
+         {"multiplex_values", {1, 3}},
+         {"default", "-5"}}}}}},
 };
 
 const x::json::json TEXT_MESSAGE = {
@@ -77,7 +81,8 @@ const x::json::json TEXT_MESSAGE = {
          {"offset", 0},
          {"units", "m/s"},
          {"encoding", "delimited"},
-         {"position", 2}},
+         {"position", 2},
+         {"default", 0.5}},
         {{"key", "7f1b3a52-8c1d-4f0e-9d5a-1a2b3c4d5e06"},
          {"name", "heading"},
          {"scale", 1},
@@ -105,6 +110,14 @@ x::json::json json_field(
     return f;
 }
 
+/// @brief returns states that link an enumeration with one word, text.
+x::json::json states(const std::string &text) {
+    return {
+        {"enumeration", "7f1b3a52-8c1d-4f0e-9d5a-1a2b3c4d5e10"},
+        {"words", {{{"text", text}, {"entry", "e"}}}},
+    };
+}
+
 const x::json::json JSON_MESSAGE = {
     {"key", "7f1b3a52-8c1d-4f0e-9d5a-1a2b3c4d5e07"},
     {"name", "Status"},
@@ -115,39 +128,33 @@ const x::json::json JSON_MESSAGE = {
        {json_field(
             "01",
             "float",
-            {{"enum_values", {{{"label", "HIGH"}, {"value", "Infinity"}}}},
-             {"default", 1.5}}
+            {{"states", states("HIGH")}, {"default", "Infinity"}}
         ),
         json_field(
             "02",
             "integer",
-            {{"enum_values", {{{"label", "MIN"}, {"value", "-9223372036854775808"}}}},
-             {"default", "-3"}}
+            {{"states", states("MIN")}, {"default", "-9223372036854775808"}}
         ),
         json_field(
             "03",
             "unsigned",
-            {{"enum_values", {{{"label", "MAX"}, {"value", "18446744073709551615"}}}},
-             {"default", "7"}}
+            {{"states", states("MAX")}, {"default", "18446744073709551615"}}
         ),
         json_field(
             "04",
             "string",
             {{"enum_values", {{{"label", "on"}, {"value", "ON"}}}}, {"default", "OFF"}}
         ),
-        json_field(
-            "05",
-            "boolean",
-            {{"enum_values", {{{"label", "yes"}, {"value", true}}}}, {"default", false}}
-        ),
+        json_field("05", "boolean", {{"states", states("yes")}, {"default", false}}),
         json_field(
             "06",
             "timestamp",
-            {{"time_format", "unix_ms"}, {"default", 1700000000000000000}}
+            {{"time_format", "unix_ms"},
+             {"default", {{"type", "constant"}, {"value", 1700000000000000000}}}}
         ),
-        json_field("07", "json"),
-        json_field("08", "uuid"),
-        json_field("09", "bytes")}}}},
+        json_field("07", "json", {{"default", R"({"id":9007199254740993})"}}),
+        json_field("08", "uuid", {{"default", {{"type", "random"}}}}),
+        json_field("09", "bytes", {{"default", "AQI="}})}}}},
 };
 
 const x::json::json FULL_ICD = {
@@ -177,9 +184,15 @@ void expect_request_round_trips(const x::json::json &j) {
 const std::string KEY_A = "7f1b3a52-8c1d-4f0e-9d5a-1a2b3c4d5ea1";
 const std::string KEY_B = "7f1b3a52-8c1d-4f0e-9d5a-1a2b3c4d5ea2";
 
+x::json::json with_framing(const x::json::json &framing) {
+    auto j = FULL_ICD;
+    j["framing"] = framing;
+    return j;
+}
+
 x::json::json with_match(const x::json::json &match) {
     auto j = FULL_ICD;
-    j["messages"] = {JSON_MESSAGE};
+    j["messages"] = x::json::json::array({JSON_MESSAGE});
     j["messages"][0]["payload"]["match"] = match;
     return j;
 }
@@ -189,6 +202,53 @@ x::json::json with_match(const x::json::json &match) {
 /// protobuf.
 TEST(ICD, RoundTripsProto) {
     expect_round_trips(FULL_ICD);
+}
+
+/// @brief it should parse a base64 sync sequence and an absent checksum from JSON.
+TEST(Framing, ParsesBase64SyncWithoutChecksum) {
+    const auto ic = parse_icd(with_framing({
+        {"type", "sync"},
+        {"sync", "qlU="},
+        {"length_offset", 2},
+        {"length_size", "two"},
+        {"byte_order", "big_endian"},
+        {"length_adjustment", -1},
+        {"max_length", 256},
+    }));
+    ASSERT_TRUE(ic.framing.has_value());
+    const auto &sync = std::get<SyncFraming>(ic.framing.value());
+    EXPECT_EQ(sync.sync, (std::vector<std::uint8_t>{0xAA, 0x55}));
+    EXPECT_EQ(sync.length_offset, 2);
+    EXPECT_EQ(sync.length_size, LENGTH_SIZE_TWO);
+    EXPECT_EQ(sync.byte_order, BYTE_ORDER_BIG_ENDIAN);
+    EXPECT_EQ(sync.length_adjustment, -1);
+    EXPECT_EQ(sync.max_length, 256);
+    EXPECT_FALSE(sync.checksum.has_value());
+    EXPECT_EQ(ic.to_json()["framing"]["sync"], "qlU=");
+}
+
+/// @brief it should parse an ICD without framing as one with no framing.
+TEST(Framing, ParsesAbsentFraming) {
+    EXPECT_FALSE(parse_icd(FULL_ICD).framing.has_value());
+}
+
+/// @brief it should round trip each kind of framing through protobuf.
+TEST(Framing, RoundTripsEachKindProto) {
+    const std::vector<x::json::json> framings = {
+        {{"type", "delimited"}, {"delimiter", "\r\n"}},
+        {{"type", "fixed"}, {"length", 12}},
+        {{"type", "sync"},
+         {"sync", "qlU="},
+         {"length_size", "four"},
+         {"checksum", {{"algorithm", "crc16_modbus"}, {"byte_order", "big_endian"}}}},
+        {{"type", "sync"}, {"sync", "fg=="}},
+        {{"type", "cobs"}},
+        {{"type", "slip"}},
+    };
+    for (const auto &framing: framings) {
+        SCOPED_TRACE(framing.dump());
+        expect_round_trips(with_framing(framing));
+    }
 }
 
 /// @brief it should round trip a float match through protobuf.
@@ -219,14 +279,19 @@ TEST(JSONMatch, RoundTripsBooleanProto) {
     );
 }
 
+/// @brief it should round trip a present match through protobuf.
+TEST(JSONMatch, RoundTripsPresentProto) {
+    expect_round_trips(with_match({{"type", "present"}, {"pointer", "/a"}}));
+}
+
 /// @brief it should round trip a field identifier through protobuf.
 TEST(Identifier, RoundTripsFieldVariantProto) {
     auto j = FULL_ICD;
-    j["messages"] = {BINARY_MESSAGE};
+    j["messages"] = x::json::json::array({BINARY_MESSAGE});
     j["messages"][0]["payload"]["identifier"] = {
         {"type", "field"},
         {"field", "7f1b3a52-8c1d-4f0e-9d5a-1a2b3c4d5e02"},
-        {"value", -2},
+        {"value", {{"type", "integer"}, {"value", "-2"}}},
     };
     expect_round_trips(j);
 }
@@ -280,18 +345,22 @@ TEST(RetrieveRequest, RoundTripsProto) {
         {"search_term", "rig"},
         {"after", {{"key", KEY_B}}},
         {"limit", 10},
+        {"include_uses", true},
     });
 }
 
 /// @brief it should round trip a retrieve request that selects every ICD through
 /// protobuf.
 TEST(RetrieveRequest, RoundTripsEmptyProto) {
-    expect_request_round_trips<RetrieveRequest>({{"search_term", ""}});
+    expect_request_round_trips<RetrieveRequest>({
+        {"search_term", ""},
+        {"include_uses", false},
+    });
 }
 
 /// @brief it should round trip a retrieve response through protobuf.
 TEST(RetrieveResponse, RoundTripsProto) {
-    expect_request_round_trips<RetrieveResponse>({{"icds", {FULL_ICD}}});
+    expect_request_round_trips<RetrieveResponse>({{"icds", {FULL_ICD}}, {"seq", 7}});
 }
 
 /// @brief it should reject a cursor key that is not a UUID.
@@ -300,17 +369,17 @@ TEST(Cursor, RejectsInvalidKeyFromProto) {
     pb.set_key("rig");
     const auto [_, err] = Cursor::from_proto(pb);
     ASSERT_OCCURRED_AS(err, x::uuid::INVALID);
-    ASSERT_EQ(err.data, "Invalid UUID string at position 0: hex digit expected");
+    ASSERT_EQ(err.data(), "invalid UUID \"rig\": hex digit expected at position 0");
 }
 
 /// @brief it should reject a binary field with an unknown byte order.
 TEST(BinaryField, RejectsUnknownByteOrderToProto) {
     x::json::Parser parser(BINARY_MESSAGE["payload"]["fields"][0]);
-    auto f = BinaryField::parse(parser);
+    auto f = parse_binary_field(parser);
     ASSERT_NIL(parser.error());
-    f.byte_order = "diagonal";
+    std::get<UnsignedBinaryField>(f).byte_order = "diagonal";
     ASSERT_OCCURRED_AS_P(
-        f.to_proto(),
+        to_proto(f),
         x::errors::Error("unrecognized ByteOrder value: diagonal")
     );
 }
@@ -330,6 +399,6 @@ TEST(Message, RejectsEmptyKeyFromProto) {
     const ::service::icd::pb::Message pb;
     const auto [_, err] = Message::from_proto(pb);
     ASSERT_OCCURRED_AS(err, x::uuid::INVALID);
-    ASSERT_EQ(err.data, "empty string");
+    ASSERT_EQ(err.data(), "empty string");
 }
 }

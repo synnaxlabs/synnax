@@ -15,7 +15,6 @@
 #include <optional>
 #include <string>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "client/cpp/rack/key.h"
@@ -34,13 +33,15 @@
 namespace synnax::ni::chassis {
 
 struct Identity;
-struct Configuration;
 struct Where;
 struct StatusDetails;
 struct Cursor;
+struct Order;
 struct RetrieveRequest;
 struct Chassis;
 struct RetrieveResponse;
+
+constexpr const char *ORDER_FIELD_NAME = "name";
 
 using Key = x::uuid::UUID;
 
@@ -64,21 +65,6 @@ struct Identity {
     to_proto() const;
     static std::pair<Identity, x::errors::Error>
     from_proto(const ::service::ni_chassis::pb::Identity &pb);
-};
-
-/// @brief Configuration holds the chassis fields that the user owns.
-struct Configuration {
-    /// @brief name is a human-readable name for the chassis.
-    std::string name;
-
-    static Configuration parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ni_chassis::pb::Configuration;
-    [[nodiscard]] std::pair<::service::ni_chassis::pb::Configuration, x::errors::Error>
-    to_proto() const;
-    static std::pair<Configuration, x::errors::Error>
-    from_proto(const ::service::ni_chassis::pb::Configuration &pb);
 };
 
 /// @brief Where is a filter that selects NI chassis.
@@ -159,6 +145,9 @@ struct StatusDetails {
 struct Cursor {
     /// @brief key is the key of the chassis at the position.
     Key key;
+    /// @brief name is the name of the chassis at the position, when the order sorts by
+    /// it.
+    std::optional<std::string> name;
 
     static Cursor parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -170,44 +159,23 @@ struct Cursor {
     from_proto(const ::api::ni_chassis::pb::Cursor &pb);
 };
 
-/// @brief IdentityUpdate writes the fields that the scanner owns.
-struct IdentityUpdate : public Identity {
-    std::string group = "identity";
+/// @brief Order is a sort of chassis.
+struct Order {
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
+    std::string field;
+    /// @brief descending sorts from the greatest value to the least.
+    bool descending = false;
 
-    static IdentityUpdate parse(x::json::Parser parser);
+    static Order parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
 
-    using proto_type = ::service::ni_chassis::pb::Identity;
-    [[nodiscard]] std::pair<::service::ni_chassis::pb::Identity, x::errors::Error>
+    using proto_type = ::api::ni_chassis::pb::Order;
+    [[nodiscard]] std::pair<::api::ni_chassis::pb::Order, x::errors::Error>
     to_proto() const;
-    static std::pair<IdentityUpdate, x::errors::Error>
-    from_proto(const ::service::ni_chassis::pb::Identity &pb);
+    static std::pair<Order, x::errors::Error>
+    from_proto(const ::api::ni_chassis::pb::Order &pb);
 };
-
-/// @brief ConfigurationUpdate replaces the fields that the user owns. A client sends
-/// the whole group, because a field it leaves out is cleared.
-struct ConfigurationUpdate : public Configuration {
-    std::string group = "configuration";
-
-    static ConfigurationUpdate parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::service::ni_chassis::pb::Configuration;
-    [[nodiscard]] std::pair<::service::ni_chassis::pb::Configuration, x::errors::Error>
-    to_proto() const;
-    static std::pair<ConfigurationUpdate, x::errors::Error>
-    from_proto(const ::service::ni_chassis::pb::Configuration &pb);
-};
-
-/// @brief Update is a write to one field group of a chassis.
-using Update = std::variant<IdentityUpdate, ConfigurationUpdate>;
-
-Update parse_update(x::json::Parser parser);
-[[nodiscard]] x::json::json to_json(const Update &value);
-[[nodiscard]] std::pair<::service::ni_chassis::pb::Update, x::errors::Error>
-to_proto(const Update &value);
-std::pair<Update, x::errors::Error>
-update_from_proto(const ::service::ni_chassis::pb::Update &pb);
 
 using Status = ::synnax::status::Status<StatusDetails>;
 
@@ -215,6 +183,8 @@ using Status = ::synnax::status::Status<StatusDetails>;
 struct RetrieveOptions {
     /// @brief search_term keeps the chassis that match the term, closest match first.
     std::string search_term = "";
+    /// @brief order sorts the chassis. An absent order returns them in no set order.
+    std::optional<Order> order;
     /// @brief after starts the chassis strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most chassis to return.
@@ -230,6 +200,8 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the chassis that match the term, closest match first.
     std::string search_term = "";
+    /// @brief order sorts the chassis. An absent order returns them in no set order.
+    std::optional<Order> order;
     /// @brief after starts the chassis strictly past this position in their order.
     std::optional<Cursor> after;
     /// @brief limit is the most chassis to return.
@@ -242,6 +214,7 @@ struct RetrieveRequest {
         return {
             .where = std::move(where),
             .search_term = options.search_term,
+            .order = options.order,
             .after = options.after,
             .limit = options.limit,
             .include_status = options.include_status,
@@ -290,6 +263,9 @@ struct Chassis {
 struct RetrieveResponse {
     /// @brief chassis are the chassis the request selects.
     std::vector<Chassis> chassis;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

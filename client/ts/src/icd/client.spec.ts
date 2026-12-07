@@ -7,15 +7,24 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
-import { NotFoundError, PathError } from "@/errors";
 import { icd } from "@/icd";
-import { createTestClient } from "@/testutil";
+import { NotCachedError, NotFoundError, PathError, ValidationError } from "@/index";
+import { task } from "@/task";
+import { createTestClient, expectLive, waitForStreamLive } from "@/testutil";
 
 const client = createTestClient();
+
+interface Problem {
+  path: string;
+  message: string;
+}
+
+const problemsOf = (errors: PathError[]): Problem[] =>
+  errors.map(({ path, error }) => ({ path: path.join("."), message: error.message }));
 
 const createNew = (name: string = "ICD"): icd.New => ({
   name,
@@ -27,14 +36,15 @@ const createNew = (name: string = "ICD"): icd.New => ({
         identifier: { type: "can", id: 0x101, extended: false, fd: false },
         length: 8,
         fields: [
-          { name: "state", startBit: 0, bitLength: 8 },
+          { kind: "unsigned", name: "state", startBit: 0, bitLength: 8 },
           {
+            kind: "integer",
             name: "temperature",
             startBit: 8,
             bitLength: 16,
-            kind: "integer",
             scale: 0.1,
             units: "degC",
+            default: "250",
           },
         ],
       },
@@ -43,26 +53,6 @@ const createNew = (name: string = "ICD"): icd.New => ({
 });
 
 describe("icd", () => {
-  describe("payload", () => {
-    it("should reject a text identifier on a binary payload", () => {
-      expect(
-        icd.payloadZ.safeParse({
-          format: "binary",
-          identifier: { type: "token", prefix: "$" },
-        }).success,
-      ).toBe(false);
-    });
-
-    it("should reject a binary field in a text payload", () => {
-      expect(
-        icd.payloadZ.safeParse({
-          format: "text",
-          fields: [{ encoding: "binary", name: "rpm", startBit: 0, bitLength: 8 }],
-        }).success,
-      ).toBe(false);
-    });
-  });
-
   describe("create", () => {
     it("should create an ICD with a CAN message", async () => {
       const ic = await client.icds.create(createNew());
@@ -87,6 +77,7 @@ describe("icd", () => {
         kind: "integer",
         scale: 0.1,
         units: "degC",
+        default: "250",
       });
       const keys = [msg.key, ...fields.map((f) => f.key)];
       expect(new Set(keys).size).toEqual(keys.length);
@@ -102,7 +93,7 @@ describe("icd", () => {
               format: "text",
               prefix: "$T",
               fields: [
-                { encoding: "delimited", name: "temp", position: 1 },
+                { encoding: "delimited", name: "temp", position: 1, default: 0.5 },
                 { encoding: "tagged", name: "rh", tag: "RH=" },
               ],
             },
@@ -116,7 +107,13 @@ describe("icd", () => {
           delimiter: ",",
           prefix: "$T",
           fields: [
-            { encoding: "delimited", name: "temp", position: 1, scale: 1 },
+            {
+              encoding: "delimited",
+              name: "temp",
+              position: 1,
+              scale: 1,
+              default: 0.5,
+            },
             { encoding: "tagged", name: "rh", tag: "RH=" },
           ],
         },
@@ -129,6 +126,7 @@ describe("icd", () => {
         pointer: "/seq",
         value: "18446744073709551615",
       };
+      const present: icd.JSONMatch = { type: "present", pointer: "/fault" };
       const ic = await client.icds.create({
         name: "JSON",
         messages: [
@@ -155,14 +153,23 @@ describe("icd", () => {
               ],
             },
           },
+          {
+            name: "Fault",
+            payload: {
+              format: "json",
+              match: present,
+              fields: [{ type: "string", name: "fault", pointer: "/fault" }],
+            },
+          },
         ],
       });
       expect(await client.icds.retrieve(ic.key)).toEqual(ic);
+      expect(ic.messages[1].payload).toMatchObject({ format: "json", match: present });
       expect(ic.messages[0].payload).toMatchObject({
         format: "json",
         match,
         fields: [
-          { type: "float", pointer: "/temp", scale: 0.1, enumValues: [] },
+          { type: "float", pointer: "/temp", scale: 0.1 },
           { type: "integer", pointer: "/delta" },
           { type: "unsigned", pointer: "/count" },
           { type: "string", pointer: "/state", scale: 1 },
@@ -175,27 +182,26 @@ describe("icd", () => {
       });
     });
 
-    it("should keep the enum values and defaults of JSON fields", async () => {
+    it("should keep the states, enum values, and defaults of JSON fields", async () => {
+      const armed = await client.enumerations.create({
+        name: `armed-${id.create()}`,
+        entries: [
+          { key: "off", value: 0, name: "Off" },
+          { key: "on", value: 1, name: "On" },
+        ],
+      });
       const fields: z.input<typeof icd.jsonFieldZ>[] = [
-        {
-          type: "float",
-          name: "level",
-          pointer: "/level",
-          enumValues: [{ label: "FULL", value: 100.5 }],
-          default: -1.5,
-        },
+        { type: "float", name: "level", pointer: "/level", default: -1.5 },
         {
           type: "integer",
           name: "delta",
           pointer: "/delta",
-          enumValues: [{ label: "MIN", value: "-9223372036854775808" }],
           default: "9223372036854775807",
         },
         {
           type: "unsigned",
           name: "count",
           pointer: "/count",
-          enumValues: [{ label: "MAX", value: "18446744073709551615" }],
           default: "18446744073709551614",
         },
         {
@@ -209,7 +215,13 @@ describe("icd", () => {
           type: "boolean",
           name: "armed",
           pointer: "/armed",
-          enumValues: [{ label: "yes", value: true }],
+          states: {
+            enumeration: armed.key,
+            words: [
+              { text: "yes", entry: "on" },
+              { text: "no", entry: "off" },
+            ],
+          },
           default: false,
         },
         {
@@ -217,7 +229,38 @@ describe("icd", () => {
           name: "time",
           pointer: "/ts",
           timeFormat: "unix_ns",
-          default: new TimeStamp(2n ** 62n + 1n),
+          default: { type: "constant", value: new TimeStamp(2n ** 62n + 1n) },
+        },
+        {
+          type: "timestamp",
+          name: "sent",
+          pointer: "/sent",
+          timeFormat: "iso8601",
+          default: { type: "now" },
+        },
+        {
+          type: "json",
+          name: "config",
+          pointer: "/config",
+          default: '{"set_point": 1, "modeName": "auto"}',
+        },
+        {
+          type: "uuid",
+          name: "device",
+          pointer: "/device",
+          default: { type: "constant", value: uuid.create() },
+        },
+        {
+          type: "uuid",
+          name: "request",
+          pointer: "/request",
+          default: { type: "random" },
+        },
+        {
+          type: "bytes",
+          name: "raw",
+          pointer: "/raw",
+          default: "AQI=",
         },
       ];
       const ic = await client.icds.create({
@@ -227,6 +270,67 @@ describe("icd", () => {
       const retrieved = await client.icds.retrieve(ic.key);
       expect(retrieved).toEqual(ic);
       expect(retrieved.messages[0].payload).toMatchObject({ format: "json", fields });
+    });
+
+    it("should keep the NaN default of a float field", async () => {
+      const level: z.input<typeof icd.jsonFieldZ> = {
+        type: "float",
+        name: "level",
+        pointer: "/level",
+        default: NaN,
+      };
+      const ic = await client.icds.create({
+        name: "NaN default",
+        messages: [{ name: "Reading", payload: { format: "json", fields: [level] } }],
+      });
+      const stored = await createTestClient().icds.retrieve(ic.key);
+      expect(stored.messages[0].payload).toMatchObject({
+        format: "json",
+        fields: [{ default: NaN }],
+      });
+    });
+
+    it("should keep every digit of large binary defaults and of JSON text", async () => {
+      const text = '{"id": 9007199254740993}';
+      const ic = await client.icds.create({
+        name: "Exact",
+        messages: [
+          {
+            name: "Frame",
+            payload: {
+              format: "binary",
+              length: 16,
+              fields: [
+                {
+                  kind: "unsigned",
+                  name: "max",
+                  bitLength: 64,
+                  default: "18446744073709551615",
+                },
+                {
+                  kind: "unsigned",
+                  name: "odd",
+                  startBit: 64,
+                  bitLength: 64,
+                  default: "9007199254740993",
+                },
+              ],
+            },
+          },
+          {
+            name: "Document",
+            payload: {
+              format: "json",
+              fields: [{ type: "json", name: "doc", pointer: "/doc", default: text }],
+            },
+          },
+        ],
+      });
+      const [frame, document] = (await client.icds.retrieve(ic.key)).messages;
+      expect(frame.payload).toMatchObject({
+        fields: [{ default: "18446744073709551615" }, { default: "9007199254740993" }],
+      });
+      expect(document.payload).toMatchObject({ fields: [{ default: text }] });
     });
 
     it("should create multiple ICDs", async () => {
@@ -259,6 +363,27 @@ describe("icd", () => {
       expect(await client.icds.check(createNew())).toEqual([]);
     });
 
+    it("should return each problem as a path error of a validation error", async () => {
+      const problems = [
+        ...(await client.icds.check({
+          name: "ICD",
+          messages: [{ name: "", payload: { format: "binary" } }],
+        })),
+        ...(await client.icds.check({
+          name: "ICD",
+          messages: [
+            { name: "Mode", payload: { format: "binary" } },
+            { name: "Mode", payload: { format: "binary" } },
+          ],
+        })),
+      ];
+      expect(problems).toHaveLength(2);
+      for (const p of problems) {
+        expect(p).toBeInstanceOf(PathError);
+        expect(p.error).toBeInstanceOf(ValidationError);
+      }
+    });
+
     it("should return every problem with its path", async () => {
       const problems = await client.icds.check({
         name: "ICD",
@@ -270,16 +395,18 @@ describe("icd", () => {
             payload: {
               format: "binary",
               length: 8,
-              fields: [{ name: "rpm", startBit: 0, bitLength: 8, scale: 0 }],
+              fields: [
+                { kind: "unsigned", name: "rpm", startBit: 0, bitLength: 8, scale: 0 },
+              ],
             },
           },
         ],
       });
-      expect(problems).toEqual([
+      expect(problemsOf(problems)).toEqual([
         { path: "messages.1.name", message: 'duplicate message name "Mode"' },
         {
           path: "messages.2.payload.fields.0.scale",
-          message: "scale must be finite and non-zero",
+          message: "scale must be non-zero",
         },
       ]);
     });
@@ -303,7 +430,7 @@ describe("icd", () => {
           },
         ],
       });
-      expect(problems).toEqual([
+      expect(problemsOf(problems)).toEqual([
         {
           path: "messages.0.payload.identifier.bitrateSwitched",
           message: "only a CAN FD frame can switch bitrates",
@@ -327,7 +454,7 @@ describe("icd", () => {
           },
         ],
       });
-      expect(problems).toEqual([
+      expect(problemsOf(problems)).toEqual([
         {
           path: "messages.0.payload.fields.1.pointer",
           message: 'pointer "/v/x" is inside the value of field "a"',
@@ -339,12 +466,55 @@ describe("icd", () => {
       ]);
     });
 
+    it.each<[string, z.input<typeof icd.payloadZ>]>([
+      [
+        "binary",
+        {
+          format: "binary",
+          length: 8,
+          fields: [{ kind: "float", name: "level", bitLength: 64, default: Infinity }],
+        },
+      ],
+      [
+        "text",
+        {
+          format: "text",
+          fields: [
+            { encoding: "delimited", name: "level", position: 1, default: Infinity },
+          ],
+        },
+      ],
+      [
+        "JSON",
+        {
+          format: "json",
+          fields: [
+            { type: "float", name: "level", pointer: "/level", default: Infinity },
+          ],
+        },
+      ],
+    ])(
+      "should return a problem for an infinite default of a %s field",
+      async (_, payload) => {
+        const problems = await client.icds.check({
+          name: "ICD",
+          messages: [{ name: "Reading", payload }],
+        });
+        expect(problemsOf(problems)).toEqual([
+          {
+            path: "messages.0.payload.fields.0.default",
+            message: "default cannot be infinite",
+          },
+        ]);
+      },
+    );
+
     it("should return the problems with a rule of the schema", async () => {
       const problems = await client.icds.check({
         name: "ICD",
         messages: [{ name: "", payload: { format: "binary" } }],
       });
-      expect(problems).toEqual([
+      expect(problemsOf(problems)).toEqual([
         {
           path: "messages.0.name",
           message: "name is required",
@@ -358,11 +528,14 @@ describe("icd", () => {
         messages: [
           {
             name: "M",
-            payload: { format: "binary", fields: [{ name: "a", bitLength: 65 }] },
+            payload: {
+              format: "binary",
+              fields: [{ kind: "unsigned", name: "a", bitLength: 65 }],
+            },
           },
         ],
       });
-      expect(problems).toEqual([
+      expect(problemsOf(problems)).toEqual([
         {
           path: "messages.0.payload.fields.0.bitLength",
           message: "bit length must be less than or equal to 64",
@@ -393,12 +566,77 @@ describe("icd", () => {
     it("should search for ICDs by name", async () => {
       const name = `${id.create()} ICD`;
       const ic = await client.icds.create(createNew(name));
-      await expect
-        .poll(async () => {
-          const res = await client.icds.retrieve({ searchTerm: name });
-          return res.map((i) => i.key);
-        })
-        .toContain(ic.key);
+      const res = await client.icds.retrieve({ searchTerm: name });
+      expect(res.map((i) => i.key)).toContain(ic.key);
+    });
+  });
+
+  describe("uses", () => {
+    const createJSON = async (c = client): Promise<icd.ICD> =>
+      await c.icds.create({
+        name: "Plant",
+        messages: [{ name: "Setpoint", payload: { format: "json", fields: [] } }],
+      });
+
+    it("should retrieve empty uses for an ICD that no task uses", async () => {
+      const ic = await createJSON();
+      expect(
+        (await client.icds.retrieve({ key: ic.key, includeUses: true })).uses,
+      ).toEqual([]);
+      expect((await client.icds.retrieve(ic.key)).uses).toBeUndefined();
+    });
+
+    it("should update the uses of an ICD as a task uses it", async () => {
+      const c = createTestClient();
+      await waitForStreamLive(c.connection);
+      const ic = await createJSON(c);
+      const q = { key: ic.key, includeUses: true };
+      const off = c.icds.watch(q).onChange(() => {});
+      try {
+        expect((await c.icds.retrieve(q)).uses).toEqual([]);
+        const rack = await c.racks.create({ name: "uses" });
+        const t = await rack.createTask({
+          name: "Setpoints",
+          type: "kafka_write",
+          config: {
+            targets: [
+              {
+                key: "plant",
+                topic: "plant",
+                icd: ic.key,
+                message: { message: ic.messages[0].key },
+              },
+            ],
+          },
+        });
+        await expect
+          .poll(() => expectLive(c.icds.watch(q).getCached()).uses)
+          .toEqual([task.resourceID(t.key)]);
+        await c.tasks.delete(t.key);
+        await expect
+          .poll(() => expectLive(c.icds.watch(q).getCached()).uses)
+          .toEqual([]);
+      } finally {
+        off();
+      }
+    });
+
+    it("should list an ICD in a query for uses before its batch commits", async () => {
+      const list = client.icds.watch({ includeUses: true });
+      const off = list.onChange(() => {});
+      try {
+        await list.retrieve();
+        const create = client.icds.createRequest({ name: id.create(), messages: [] });
+        const [{ key }] = create.payload.icds;
+        await client.batch.send([create], {
+          onOptimistic: async () =>
+            await expect
+              .poll(() => list.getCached()?.records.find((i) => i.key === key)?.uses)
+              .toEqual([]),
+        });
+      } finally {
+        off();
+      }
     });
   });
 
@@ -456,7 +694,7 @@ describe("icd", () => {
       const path = ["messages", msg.key, "payload", "fields", state.key, "name"];
       await client.icds.dispatch(ic.key, icd.set({ path, value: "temperature" }));
       const stored = await createTestClient().icds.retrieve(ic.key);
-      expect(await client.icds.check(stored)).toEqual([
+      expect(problemsOf(await client.icds.check(stored))).toEqual([
         {
           path: "messages.0.payload.fields.1.name",
           message: 'duplicate field name "temperature"',
@@ -472,14 +710,96 @@ describe("icd", () => {
       expect((await client.icds.retrieve(ic.key)).key).toEqual(ic.key);
     });
 
-    it("should return false without a send when the ICD is not cached", async () => {
+    it("should throw when the ICD is not cached", async () => {
       const ic = await client.icds.create(createNew());
-      expect(
-        await createTestClient().icds.dispatch(
+      await expect(
+        createTestClient().icds.dispatch(
           ic.key,
           icd.set({ path: ["name"], value: "Renamed" }),
         ),
-      ).toBe(false);
+      ).rejects.toThrow(NotCachedError);
+    });
+  });
+
+  describe("batch", () => {
+    const rename = (name: string): icd.Action =>
+      icd.set({ path: ["name"], value: name });
+
+    it("should create an ICD and insert a message in another in one transaction", async () => {
+      const held = await client.icds.create(createNew("Held"));
+      const create = client.icds.createRequest(createNew("Added"));
+      const [{ key }] = create.payload.icds;
+      const line: icd.Message = {
+        key: uuid.create(),
+        name: "Line",
+        cycleTime: TimeSpan.milliseconds(100),
+        payload: { format: "text", delimiter: ",", prefix: "", fields: [] },
+      };
+      await client.batch.send([
+        create,
+        client.icds.dispatchRequest(
+          held.key,
+          icd.insert({ path: ["messages"], value: line }),
+        ),
+      ]);
+      for (const c of [client, createTestClient()]) {
+        expect((await c.icds.retrieve(key)).name).toEqual("Added");
+        const { messages } = await c.icds.retrieve(held.key);
+        expect(messages.map(({ name }) => name)).toEqual(["Line", "Status"]);
+        expect(messages[0].cycleTime).toEqual(TimeSpan.milliseconds(100));
+      }
+    });
+
+    it("should create and change no ICD when a later dispatch fails", async () => {
+      const [held, refused] = await client.icds.create([
+        createNew("Held"),
+        createNew("Refused"),
+      ]);
+      const create = client.icds.createRequest(createNew("Discarded"));
+      const [{ key }] = create.payload.icds;
+      const err = await client.batch
+        .send([
+          create,
+          client.icds.dispatchRequest(held.key, rename("Renamed")),
+          client.icds.dispatchRequest(
+            refused.key,
+            icd.set({ path: ["key"], value: uuid.create() }),
+          ),
+        ])
+        .catch((e: unknown) => e);
+      // Go picks the verb of its JSON error at random, so only our prefix is pinned.
+      expect(err).toBeInstanceOf(PathError);
+      expect(err).toMatchObject({
+        path: ["requests", "2"],
+        error: expect.any(ValidationError),
+        message: expect.stringMatching(/^requests\.2: decoding document: /),
+      });
+      for (const c of [client, createTestClient()]) {
+        await expect(c.icds.retrieve(key)).rejects.toThrow(
+          new NotFoundError(`icd with key ${key} not found`),
+        );
+        expect((await c.icds.retrieve(held.key)).name).toEqual("Held");
+        expect((await c.icds.retrieve(refused.key)).key).toEqual(refused.key);
+      }
+    });
+
+    it("should apply a dispatch at a camelCase path inside a message", async () => {
+      const ic = await client.icds.create(createNew());
+      const [msg] = ic.messages;
+      const [field] = msg.payload.fields;
+      const path = ["messages", msg.key, "payload", "fields", field.key, "bitLength"];
+      await client.batch.send([
+        client.icds.dispatchRequest(ic.key, icd.set({ path, value: 12 })),
+      ]);
+      const stored = await createTestClient().icds.retrieve(ic.key);
+      expect(stored.messages[0].payload.fields[0]).toMatchObject({ bitLength: 12 });
+    });
+
+    it("should throw when the ICD of a dispatch is not cached", async () => {
+      const ic = await client.icds.create(createNew());
+      expect(() =>
+        createTestClient().icds.dispatchRequest(ic.key, rename("Renamed")),
+      ).toThrow(new NotCachedError(`Document ${ic.key} is not cached`));
     });
   });
 
@@ -533,9 +853,46 @@ describe("icd", () => {
 
     it("should reject a document that does not parse", async () => {
       const ic = await client.icds.create({ name: "Import" });
-      await expect(client.icds.import(ic.key, encode(""), "csv")).rejects.toThrow(
-        PathError,
+      await expect(
+        client.icds.import(ic.key, encode("color\n"), "csv"),
+      ).rejects.toThrow(
+        new ValidationError(
+          'row 1: unknown column "color": expected message, id, extended, length, ' +
+            "field, start_bit, bit_length, byte_order, kind, scale, offset, units, " +
+            "min, or max",
+        ),
       );
+    });
+
+    it("should import a document as a new ICD with the name", async () => {
+      const name = `${id.create()} Import`;
+      const csv = encode("message,field,start_bit,bit_length\nEngine,Rpm,0,16");
+      const imported = await client.icds.import({ name }, csv, "csv");
+      expect(imported.name).toEqual(name);
+      expect(imported.messages.map((m) => m.name)).toEqual(["Engine"]);
+      expect(await client.icds.retrieve(imported.key)).toEqual(imported);
+      const named = (await client.icds.retrieve({})).filter((ic) => ic.name === name);
+      expect(named.map(({ key }) => key)).toEqual([imported.key]);
+    });
+
+    it("should reject an empty name for a new ICD", async () => {
+      const csv = encode("message,field,start_bit,bit_length\nEngine,Rpm,0,16");
+      await expect(client.icds.import({ name: "" }, csv, "csv")).rejects.toThrow(
+        new ValidationError("name is required"),
+      );
+    });
+
+    it("should create no ICD when the document of a new ICD does not parse", async () => {
+      const name = `${id.create()} Import`;
+      await expect(
+        client.icds.import({ name }, encode("color\n"), "csv"),
+      ).rejects.toThrow(
+        new ValidationError(
+          'row 1: unknown column "color": expected message, id, extended, length, field, start_bit, bit_length, byte_order, kind, scale, offset, units, min, or max',
+        ),
+      );
+      const named = (await client.icds.retrieve({})).filter((ic) => ic.name === name);
+      expect(named).toEqual([]);
     });
   });
 
@@ -552,19 +909,27 @@ describe("icd", () => {
       await client.icds.delete(keys);
       await expect(client.icds.retrieve(keys)).rejects.toThrow(NotFoundError);
     });
+
+    it("should notify another client of a delete", async () => {
+      const ic = await client.icds.create(createNew());
+      const other = createTestClient();
+      await other.connect();
+      const deleted: icd.Key[] = [];
+      const stop = other.icds.onDelete((key) => deleted.push(key));
+      await other.icds.retrieve(ic.key);
+      await client.icds.delete(ic.key);
+      await expect.poll(() => deleted).toEqual([ic.key]);
+      stop();
+      await other.close();
+    });
   });
 
   describe("resources", () => {
     it("should find an ICD by its name in a resource search", async () => {
       const name = id.create();
       const ic = await client.icds.create(createNew(name));
-      await expect
-        .poll(async () =>
-          (await client.resources.search({ searchTerm: name, types: ["icd"] })).map(
-            (r) => r.id,
-          ),
-        )
-        .toContainEqual(icd.resourceID(ic.key));
+      const found = await client.resources.search({ searchTerm: name, types: ["icd"] });
+      expect(found.map((r) => r.id)).toContainEqual(icd.resourceID(ic.key));
     });
   });
 });

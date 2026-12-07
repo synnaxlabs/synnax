@@ -12,7 +12,7 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Resize } from "@/resize";
-import { mockBoundingClientRect } from "@/testutil/dom";
+import { mockBoundingClientRect } from "@/testutil";
 
 const PARENT_SIZE = 1000;
 
@@ -72,6 +72,18 @@ describe("Resize.Split", () => {
     const c = renderSplit({});
     expect(c.getByText("First")).toBeTruthy();
     expect(c.getByText("Last")).toBeTruthy();
+  });
+
+  it("should keep the second child in the second pane when the first is empty", () => {
+    const c = render(
+      <Resize.Split>
+        {null}
+        <p>Last</p>
+      </Resize.Split>,
+    );
+    const [first, last] = panesOf(c);
+    expect(first.textContent).toBe("");
+    expect(last.textContent).toBe("Last");
   });
 
   it("should render a handle only between the panes", () => {

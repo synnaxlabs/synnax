@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package color exposes named colors to clients of the Core API. Clients also retrieve
+// the colors that the Core ships through it.
 package color
 
 import (
@@ -30,12 +32,7 @@ type ServiceConfig struct {
 	Color *color.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the named color API
-	// service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -55,7 +52,7 @@ type Service struct{ internal *color.Service }
 
 // NewService opens a Service with the given configuration.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -65,15 +62,15 @@ func NewService(cfgs ...ServiceConfig) (*Service, error) {
 // CreateRequest holds the named colors to create.
 type CreateRequest struct {
 	// Colors are the named colors to create.
-	Colors []color.Named `json:"colors" msgpack:"colors"`
+	Colors []color.Named `json:"colors"`
 	// DispatchKey is stamped onto the create broadcasts so the sender skips its echo.
-	DispatchKey string `json:"dispatch_key" msgpack:"dispatch_key"`
+	DispatchKey string `json:"dispatch_key"`
 }
 
 // CreateResponse holds the created named colors.
 type CreateResponse struct {
 	// Colors are the created named colors, each with its key.
-	Colors []color.Named `json:"colors" msgpack:"colors"`
+	Colors []color.Named `json:"colors"`
 }
 
 // Create creates the named colors. It returns a validation error when a color is not
@@ -108,7 +105,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewRetrieve().Entries(&res.Colors))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -122,7 +119,7 @@ func (s *Service) Retrieve(
 // RetrieveBuiltinsResponse holds the built-in named colors.
 type RetrieveBuiltinsResponse struct {
 	// Colors are the built-in named colors with their shipped values.
-	Colors []color.Named `json:"colors" msgpack:"colors"`
+	Colors []color.Named `json:"colors"`
 }
 
 // RetrieveBuiltins returns the named colors that the Core ships, with their shipped
@@ -138,22 +135,28 @@ func (s *Service) RetrieveBuiltins(
 // is echoed on the broadcast so the sender recognizes its own echo.
 type DispatchRequest = actions.DispatchRequest[color.Key, color.Action]
 
+// DispatchResponse is the response to a dispatch. Its actions are always empty, as
+// the Core adds none.
+type DispatchResponse = actions.DispatchResponse[color.Action]
+
 // Dispatch applies the actions to the named color atomically. Subscribers to the named
 // color action signals receive them after the transaction commits.
 func (s *Service) Dispatch(
 	ctx context.Context,
 	tx gorp.Tx,
 	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.NewWriter(tx).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+) (DispatchResponse, error) {
+	return actions.NoneAdded[color.Action](
+		s.internal.NewWriter(tx).
+			WithDispatchKey(req.DispatchKey).
+			Apply(ctx, req.Key, req.Actions...),
+	)
 }
 
 // DeleteRequest selects the named colors to delete.
 type DeleteRequest struct {
 	// Keys are the keys of the named colors to delete.
-	Keys []color.Key `json:"keys" msgpack:"keys"`
+	Keys []color.Key `json:"keys"`
 }
 
 // Delete deletes the named colors. A key that matches no named color is ignored.

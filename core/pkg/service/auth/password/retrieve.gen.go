@@ -51,6 +51,17 @@ func newIndexes() indexes {
 			Targets: func(e *Password) []gorp.Target {
 				return []gorp.Target{resourceTarget(e.Subject)}
 			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Password,
+				to map[gorp.Target]gorp.Target,
+			) error {
+				if t, ok := to[gorp.Target{Table: string(e.Subject.Type), Key: e.Subject.Key}]; ok {
+					e.Subject.Key = t.Key
+				}
+				return nil
+			},
 		}),
 	}
 }
@@ -168,8 +179,8 @@ func (r Retrieve) Entries(es *[]Password) Retrieve {
 // Limit sets the maximum number of passwords to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

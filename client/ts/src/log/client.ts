@@ -103,6 +103,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Lo
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/log/dispatch", dispatchReqZ, dispatchResZ),
       kindOf,
@@ -164,8 +165,9 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Lo
 
   /**
    * Applies actions to the cached log and sends them to the server, recording an
-   * undoable entry. Returns false without side effects when the log isn't cached. Rolls
-   * back the local apply and rethrows on send failure.
+   * undoable entry unless `opts.unrecorded` is true. Rolls back the local apply and
+   * rethrows on send failure.
+   * @throws {NotCachedError} if the log isn't cached, before any change.
    */
   async dispatch(
     key: Key,
@@ -209,7 +211,10 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Lo
     return this.dispatcher.onUndoStateChange(callback, key);
   }
 
-  /** Stages actions committed atomically as one undoable entry. */
+  /**
+   * Stages actions committed atomically as one undoable entry.
+   * @throws {NotCachedError} if the document is not cached.
+   */
   beginTransaction(key: Key, kind?: string): actions.Transaction<Action> {
     return this.dispatcher.transaction(key, kind);
   }
@@ -238,13 +243,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Lo
     });
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Log[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Log>> {
     const res = await this.cfg.unary.send(
       "/log/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.logs;
+    return { records: res.logs, seq: res.seq };
   }
 }

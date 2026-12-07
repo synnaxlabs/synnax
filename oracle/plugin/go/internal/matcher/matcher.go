@@ -16,8 +16,10 @@ import (
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/key"
+	refdomain "github.com/synnaxlabs/oracle/domain/ref"
 	plugindomain "github.com/synnaxlabs/oracle/plugin/domain"
 	"github.com/synnaxlabs/oracle/plugin/go/internal/naming"
+	"github.com/synnaxlabs/oracle/plugin/go/internal/typemap"
 	"github.com/synnaxlabs/oracle/plugin/resolver"
 	"github.com/synnaxlabs/oracle/resolution"
 	"github.com/synnaxlabs/x/errors"
@@ -50,6 +52,33 @@ type Matcher struct {
 	Access string
 	// Kind is the signature of the matcher function.
 	Kind Kind
+	// Optional is true when the field can be absent. A matcher then matches only the
+	// entries that hold a value, and MatchHas matches by presence.
+	Optional bool
+	// Pointer is true when an absent field is a nil pointer, so a matcher dereferences
+	// the field to read its value.
+	Pointer bool
+}
+
+// HasFunc returns the name of the matcher that selects entries by whether they hold
+// the field, which an optional field has.
+func (m Matcher) HasFunc() string { return "MatchHas" + naming.GetFieldName(m.Field) }
+
+// Value returns the expression that reads the value of the field from the entry e.
+func (m Matcher) Value() string {
+	if m.Pointer {
+		return "*e." + m.Access
+	}
+	return "e." + m.Access
+}
+
+// Guard returns the condition, joined by &&, that an entry holds the field before
+// Value reads it. It is empty when Value reads every entry.
+func (m Matcher) Guard() string {
+	if m.Pointer {
+		return "e." + m.Access + " != nil && "
+	}
+	return ""
 }
 
 // List returns the matchers of typ in field order: one for each field with @filter or
@@ -84,7 +113,24 @@ func List(typ resolution.Type, table *resolution.Table) ([]Matcher, error) {
 		}
 		m := newMatcher(f, table)
 		m.Access = access
+		m.Optional = f.Optional
+		m.Pointer = f.Optional && !typemap.Nilable(f.Type, table)
 		out = append(out, m)
+	}
+	funcs := set.New(lo.Map(out, func(m Matcher, _ int) string { return m.Func })...)
+	for _, m := range out {
+		if m.Optional && funcs.Contains(m.HasFunc()) {
+			return nil, errors.Newf(
+				"%s: the matcher %s of field %s clashes with the presence matcher of "+
+					"the optional field %s",
+				typ.QualifiedName,
+				m.HasFunc(),
+				lo.Must(lo.Find(out, func(o Matcher) bool {
+					return o.Func == m.HasFunc()
+				})).Field.Name,
+				m.Field.Name,
+			)
+		}
 	}
 	return out, nil
 }
@@ -143,7 +189,7 @@ func newMatcher(f resolution.Field, table *resolution.Table) Matcher {
 	goName := naming.GetFieldName(f)
 	isArray := f.Type.Name == "Array" && len(f.Type.TypeArgs) == 1
 	switch {
-	case plugindomain.HasDomainFromField(f, "ref"):
+	case refdomain.Declares(f):
 		return Matcher{Field: f, Func: RefFunc(goName, isArray), Kind: Variadic}
 	case key.ResolvePrimitive(f.Type, table) == "bool":
 		return Matcher{Field: f, Func: "Match" + goName, Kind: Single}

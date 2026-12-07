@@ -192,6 +192,57 @@ var _ = Describe("Go Filter Plugin", func() {
 				ToNotContain(`"regexp"`, `/x/go/errors"`)
 		})
 
+		It("Should match only the entries that hold an optional field", func() {
+			resp := MustGenerate(`
+				import "schemas/x/filter"
+
+				@go output "core/pkg/service/device"
+
+				Device struct {
+					key    uuid    { @key }
+					serial string?
+					count  int32?
+					@retrieve
+				}
+				Where filter Device {
+					serial
+					count
+					serial_set bool {
+						@go match MatchHasSerial
+					}
+				}
+			`, "device", loader, p)
+			ExpectContent(resp, "where.gen.go").
+				ToBeValidGoSource().
+				ToContain(
+					"fs = append(fs, MatchSerials(*l.Eq))",
+					"return e.Serial != nil && match(*e.Serial), nil",
+					"return e.Count != nil && *e.Count > v, nil",
+					"fs = append(fs, MatchHasSerial(*l))",
+				)
+		})
+
+		It("Should refuse a typed line that calls the presence matcher", func() {
+			req := MustGenerateRequest(`
+				import "schemas/x/filter"
+
+				@go output "core/pkg/service/device"
+
+				Device struct {
+					key    uuid    { @key }
+					serial string?
+					@retrieve
+				}
+				Where filter Device {
+					serial
+					has_serial bool
+				}
+			`, "device", loader)
+			Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+				"typed line has_serial calls MatchHasSerial",
+			)))
+		})
+
 		It("Should match an in on a scalar text line through x/filter", func() {
 			resp := MustGenerate(thing+`
 				Where filter Thing {
@@ -278,6 +329,44 @@ var _ = Describe("Go Filter Plugin", func() {
 					"fs = append(fs, MatchFirst(*l))",
 				)
 		})
+
+		It(
+			"Should pass every value of an in to one call of a typed operator line",
+			func() {
+				resp := MustGenerate(thing+`
+				Where filter Thing {
+					builtIn filter.Bool
+					owners  filter.Set<uuid> { @go match MatchHolders }
+				}
+			`, "thing", loader, p)
+				ExpectContent(resp, "where.gen.go").
+					ToBeValidGoSource().
+					ToContain(
+						`return nil, validate.PathedError(filter.ErrNoOperator, "builtIn")`,
+						"fs = append(fs, MatchBuiltIn(*l.Eq))",
+						"fs = append(fs, MatchHolders(*l.Eq))",
+						"fs = append(fs, MatchHolders(l.In...))",
+					).
+					ToNotContain("MatchBuiltIn(*l)", "in[i] = MatchHolders(v)", "Or(in...)")
+			},
+		)
+
+		DescribeTable(
+			"Should reject a typed line of an operator a hand matcher cannot read",
+			func(line, op string) {
+				req := MustGenerateRequest(thing+`
+				Where filter Thing {
+					label `+line+`
+				}
+			`, "thing", loader)
+				Expect(p.Generate(req)).Error().To(MatchError(ContainSubstring(
+					"filter thing.Where: line label: a hand-written matcher cannot " +
+						"interpret the operator " + op,
+				)))
+			},
+			Entry("text", "filter.String", "filter.String"),
+			Entry("ordered values", "filter.Ordered<int32>", "filter.Ordered"),
+		)
 
 		It("Should call the matcher that a typed line names", func() {
 			resp := MustGenerate(thing+`

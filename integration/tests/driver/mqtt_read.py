@@ -16,12 +16,11 @@ from examples.mqtt_sim.server import (
 import synnax as sy
 from synnax import mqtt
 from tests.driver.mqtt_task import MQTTReadTaskCase, create_plain_entry
-from tests.driver.task import create_channel, create_index
-from x import payload
+from tests.driver.task import create_channel, create_index, create_states
 
 
 class MQTTReadJSON(MQTTReadTaskCase):
-    """Reads numbers and an enum label from a JSON payload, with the arrival time."""
+    """Reads numbers and a word from a JSON payload, with the arrival time."""
 
     task_name = "MQTT Read JSON"
 
@@ -62,14 +61,9 @@ class MQTTReadJSON(MQTTReadTaskCase):
                         sy.icd.UnsignedJSONField(
                             name="state",
                             pointer="/state",
-                            enum_values=[
-                                payload.UnsignedEntry(
-                                    label="idle", value=payload.Unsigned(0)
-                                ),
-                                payload.UnsignedEntry(
-                                    label="running", value=payload.Unsigned(1)
-                                ),
-                            ],
+                            states=create_states(
+                                client, "MQTT Sensor State", ["idle", "running"]
+                            ),
                         ),
                         running,
                     ),

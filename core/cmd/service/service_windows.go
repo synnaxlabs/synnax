@@ -487,7 +487,5 @@ func Run() error {
 	if err := viper.ReadInConfig(); err != nil {
 		return errors.Wrap(err, "failed to read service configuration")
 	}
-	ins := cmdinst.Configure()
-	defer cmdinst.Cleanup(context.Background(), ins)
-	return svc.Run(name, &synnaxService{ins: ins})
+	return svc.Run(name, &synnaxService{ins: cmdinst.Configure()})
 }

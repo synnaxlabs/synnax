@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package ranger serves the range API routes over gRPC. It translates requests and
+// responses between protobuf and API types.
 package ranger
 
 import (
@@ -14,7 +16,6 @@ import (
 	"strconv"
 	"uuid"
 
-	"github.com/samber/lo"
 	"github.com/synnaxlabs/freighter/grpc"
 	"github.com/synnaxlabs/synnax/pkg/api"
 	"github.com/synnaxlabs/synnax/pkg/api/ranger"
@@ -41,16 +42,10 @@ type (
 		ranger.RetrieveResponse,
 		*pb.RetrieveResponse,
 	]
-	deleteServer = grpc.UnaryServer[
-		ranger.DeleteRequest,
-		*DeleteRequest,
-		struct{},
-		*emptypb.Empty,
-	]
 	dispatchServer = grpc.UnaryServer[
 		ranger.DispatchRequest,
 		*DispatchRequest,
-		struct{},
+		ranger.DispatchResponse,
 		*emptypb.Empty,
 	]
 )
@@ -60,7 +55,6 @@ type (
 	createResponseTranslator   struct{}
 	retrieveRequestTranslator  struct{}
 	retrieveResponseTranslator struct{}
-	deleteRequestTranslator    struct{}
 	dispatchRequestTranslator  struct{}
 )
 
@@ -75,9 +69,6 @@ var (
 		nil,
 	)
 	_ grpc.Translator[ranger.RetrieveResponse, *pb.RetrieveResponse] = (*retrieveResponseTranslator)(
-		nil,
-	)
-	_ grpc.Translator[ranger.DeleteRequest, *DeleteRequest] = (*deleteRequestTranslator)(
 		nil,
 	)
 	_ grpc.Translator[ranger.DispatchRequest, *DispatchRequest] = (*dispatchRequestTranslator)(
@@ -166,27 +157,6 @@ func (retrieveResponseTranslator) Backward(
 	return pb.RetrieveResponseFromPB(r)
 }
 
-func (deleteRequestTranslator) Forward(
-	_ context.Context,
-	r ranger.DeleteRequest,
-) (*DeleteRequest, error) {
-	keys := lo.Map(r.Keys, func(k ranger.Key, _ int) string { return k.String() })
-	return &DeleteRequest{Keys: keys}, nil
-}
-
-func (deleteRequestTranslator) Backward(
-	_ context.Context,
-	r *DeleteRequest,
-) (ranger.DeleteRequest, error) {
-	keys, err := lo.MapErr(r.Keys, func(k string, _ int) (ranger.Key, error) {
-		return uuid.Parse(k)
-	})
-	if err != nil {
-		return ranger.DeleteRequest{}, err
-	}
-	return ranger.DeleteRequest{Keys: keys}, nil
-}
-
 func (dispatchRequestTranslator) Forward(
 	ctx context.Context,
 	r ranger.DispatchRequest,
@@ -245,16 +215,9 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 		Errors:             errs,
 	}
 	t.RangeRetrieve = retrieve
-	rangeDelete := &deleteServer{
-		RequestTranslator:  deleteRequestTranslator{},
-		ResponseTranslator: grpc.EmptyTranslator{},
-		ServiceDesc:        &RangeDeleteService_ServiceDesc,
-		Errors:             errs,
-	}
-	t.RangeDelete = rangeDelete
 	dispatch := &dispatchServer{
 		RequestTranslator:  dispatchRequestTranslator{},
-		ResponseTranslator: grpc.EmptyTranslator{},
+		ResponseTranslator: grpc.DropTranslator[ranger.DispatchResponse]{},
 		ServiceDesc:        &RangeDispatchService_ServiceDesc,
 		Errors:             errs,
 	}
@@ -262,7 +225,6 @@ func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	return grpc.CompoundBindableTransport{
 		create,
 		retrieve,
-		rangeDelete,
 		dispatch,
 	}
 }

@@ -11,7 +11,6 @@ import type { z } from "zod";
 import { type $ZodType, type $ZodTypeDef, getDiscriminatedOption } from "zod/v4/core";
 
 import { deep } from "@/deep";
-import { getIndex, step } from "@/deep/resolve";
 import { narrow } from "@/narrow";
 
 /** Options for {@link getFieldSchema}. */
@@ -28,10 +27,14 @@ export interface GetFieldSchemaOptions<
 }
 
 export interface GetFieldSchema {
-  (schema: z.ZodType, path: string, options?: GetFieldSchemaOptions<false>): z.ZodType;
   (
     schema: z.ZodType,
-    path: string,
+    path: string | string[],
+    options?: GetFieldSchemaOptions<false>,
+  ): z.ZodType;
+  (
+    schema: z.ZodType,
+    path: string | string[],
     options?: GetFieldSchemaOptions<boolean | undefined>,
   ): z.ZodType | null;
 }
@@ -81,7 +84,7 @@ const child = (values: unknown, part: string): unknown => {
   if (Array.isArray(values)) {
     const entry = values.find((e: unknown) => narrow.isObject(e) && e.key === part);
     if (entry != null) return entry;
-    const i = getIndex(part);
+    const i = deep.getIndex(part);
     return i == null ? undefined : values[i];
   }
   return narrow.isObject(values) ? values[part] : undefined;
@@ -108,7 +111,7 @@ const walk = (
       return schema;
     case "object": {
       const shape = def.shape as Record<string, $ZodType>;
-      const best = step(shape, parts, index);
+      const best = deep.step(shape, parts, index);
       if (best != null) {
         const value = child(values, String(best.key));
         return walk(best.value as $ZodType, parts, best.end, value, found);
@@ -126,7 +129,7 @@ const walk = (
         found,
       );
     case "tuple": {
-      const i = getIndex(part);
+      const i = deep.getIndex(part);
       if (i == null) return NOT_FOUND;
       const items = def.items as $ZodType[];
       const item = i < items.length ? items[i] : (def.rest as $ZodType | null);
@@ -171,7 +174,8 @@ const walk = (
 };
 
 /**
- * Finds the schema of the field at a dot-separated path.
+ * Finds the schema of the field at a dot-separated path, or at a list of segments when
+ * a segment can hold a dot.
  *
  * A segment may name an object key, the key or index of an array element, a tuple
  * index, or a record key. Wrappers such as optional, default, and pipe are transparent.
@@ -184,14 +188,19 @@ const walk = (
  */
 export const getFieldSchema: GetFieldSchema = ((
   schema: z.ZodType,
-  path: string,
+  path: string | string[],
   { optional = false, values }: GetFieldSchemaOptions = {},
 ): z.ZodType | null => {
-  if (path === "") return schema;
-  const res = walk(schema, path.split(deep.SEPARATOR), 0, values, []);
+  const parts = Array.isArray(path)
+    ? path
+    : path === ""
+      ? []
+      : path.split(deep.SEPARATOR);
+  if (parts.length === 0) return schema;
+  const res = walk(schema, parts, 0, values, []);
   if (res !== NOT_FOUND) return res as z.ZodType;
   if (optional) return null;
-  throw new Error(`Schema does not contain the path ${path}`);
+  throw new Error(`Schema does not contain the path ${parts.join(deep.SEPARATOR)}`);
 }) as GetFieldSchema;
 
 /**

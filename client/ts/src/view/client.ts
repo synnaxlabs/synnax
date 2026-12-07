@@ -44,7 +44,7 @@ import {
 export const ACTION_CHANNEL_NAME = "sy_view_action_set";
 export const DELETE_CHANNEL_NAME = "sy_view_delete";
 
-const createReqZ = z.object({ views: viewZ.array() });
+const createReqZ = z.object({ views: viewZ.array(), dispatchKey: z.string() });
 const createResZ = z.object({ views: viewZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
@@ -81,6 +81,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Vi
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/view/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -107,11 +108,17 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Vi
   async create(views: New[]): Promise<View[]>;
   async create(views: New | New[]): Promise<View | View[]> {
     const isMany = Array.isArray(views);
-    const res = await this.cfg.unary.send(
-      "/view/create",
-      { views: array.toArray(views) },
-      createReqZ,
-      createResZ,
+    // Parsed once so the create holds the keys it generated.
+    const parsed = viewZ.array().parse(array.toArray(views));
+    const res = await this.dispatcher.create(
+      parsed.map(({ key }) => key),
+      async (dispatchKey) =>
+        await this.cfg.unary.send(
+          "/view/create",
+          { views: parsed, dispatchKey },
+          createReqZ,
+          createResZ,
+        ),
     );
     this.store.set(res.views);
     return isMany ? res.views : res.views[0];
@@ -164,13 +171,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Vi
     });
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<View[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<View>> {
     const res = await this.cfg.unary.send(
       "/view/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.views;
+    return { records: res.views, seq: res.seq };
   }
 }

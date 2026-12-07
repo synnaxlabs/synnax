@@ -16,11 +16,14 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/ir"
+	symboltestutil "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/runtime"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/query"
@@ -44,11 +47,18 @@ var _ = Describe("Dependencies", Ordered, func() {
 		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 			DB: node.DB,
 		}))
+		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        node.DB,
+			NameRules: channeltestutil.NameRules(),
+		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
+			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
+			Group:   groupSvc,
 		}))
 	})
 
@@ -411,7 +421,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 
 				resolver := channelSvc.NewArcSymbolResolver(db)
 				compiled := MustSucceed(
-					arc.CompileText(ctx, prog, arc.NewRoot(resolver)),
+					arc.CompileText(ctx, prog, symboltestutil.NewRoot(resolver)),
 				)
 
 				deps := MustSucceed(
@@ -460,7 +470,7 @@ var _ = Describe("Dependencies", Ordered, func() {
 
 				resolver := channelSvc.NewArcSymbolResolver(db)
 				compiled := MustSucceed(
-					arc.CompileText(ctx, prog, arc.NewRoot(resolver)),
+					arc.CompileText(ctx, prog, symboltestutil.NewRoot(resolver)),
 				)
 
 				deps := MustSucceed(

@@ -41,8 +41,8 @@ device on the network can take about a minute.
   `LJM_dtT7-8422`.
 - **Location** -> the connection, such as `LJM_ctUSB` or `LJM_ctETHERNET`.
 
-The Console also shows the notification "LJM_dtT7 connected", with a **Configure**
-button.
+If the Console is open when the Driver finds the device, it also shows the notification
+"LJM_dtT7 connected", with a **Configure** button.
 
 If the Driver does not find a device on the network, for example because the device is
 on another subnet, add the IP address of the device to the LJM
@@ -108,15 +108,15 @@ so only a device that the Driver found works in a task.
 <Problem.Item symptom={"The device does not show in the devices toolbar."}>
 <Problem.Cause>
 
-The Driver cannot load the LJM library, or it runs on Linux.
+The Driver cannot load the LJM library, or it runs on NI Linux Real-Time.
 
 </Problem.Cause>
 <Problem.Fix>
 
 - **LJM is not installed** -> install the LJM library. The device shows after the next
   scan.
-- **The Driver runs on Linux** -> LabJack devices do not work on Linux. Run the Driver
-  on Windows or macOS.
+- **The Driver runs on NI Linux Real-Time** -> LabJack devices do not work on NI Linux
+  Real-Time. Run the Driver on Windows, macOS, or Linux.
 
 For more causes, see
 [Troubleshoot hardware](/reference/hardware/troubleshooting#a-device-does-not-show-in-the-devices-toolbar).

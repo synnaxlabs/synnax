@@ -15,20 +15,40 @@ import { useCombinedStateAndRef, useSyncedRef } from "@/hooks";
 import { DragButton, type DragButtonExtraProps } from "@/input/DragButton";
 import { Text, type TextProps } from "@/input/Text";
 import type { Control } from "@/input/types";
-import { Triggers } from "@/triggers";
 
 const parseNumber = (raw: string): number | null => {
   const n = Number(raw);
   return raw.trim() !== "" && Number.isFinite(n) ? n : null;
 };
 
+// Drops binary float error such as 3 * 0.1 = 0.30000000000000004. An integer has none,
+// and trimming it would drop the digits past the twelfth.
+const trimFloatError = (v: number): number =>
+  Number.isInteger(v) ? v : Number(v.toPrecision(12));
+
+// Users type the Greek capital omega or the ohm sign, which look the same.
+const OHM = "Ω";
+const OHM_SIGN = "Ω";
+const OHMS = [OHM, OHM_SIGN];
+
 // mathjs is heavy and only an expression or a unit needs it, so it loads on demand.
-const evaluateExpression = async (raw: string): Promise<number | null> => {
-  const { evaluate, Unit } = await import("mathjs");
+// A value with a unit converts to the input's unit. It is invalid when the input has no
+// unit or the units do not convert, as toNumber throws then.
+const evaluateExpression = async (
+  raw: string,
+  unit: string | undefined,
+): Promise<number | null> => {
+  const { all, create, Unit } = await import("mathjs");
+  // mathjs has no Ω, so a private instance adds it with SI prefixes such as kΩ. The
+  // shared mathjs instance stays as it is.
+  const math = create(all);
+  math.Unit.isValidAlpha = (c) => OHMS.includes(c) || Unit.isValidAlpha(c);
+  math.createUnit(OHM, { definition: "1 ohm", prefixes: "short", aliases: [OHM_SIGN] });
   try {
-    const ev = evaluate(raw);
-    if (ev instanceof Unit) return ev.toNumber();
-    if (typeof ev === "number" && !isNaN(ev)) return ev;
+    const ev = math.evaluate(raw);
+    if (ev instanceof math.Unit)
+      return unit == null ? null : trimFloatError(ev.toNumber(unit));
+    if (typeof ev === "number" && !isNaN(ev)) return trimFloatError(ev);
   } catch {
     return null;
   }
@@ -45,6 +65,10 @@ export interface NumericProps
   selectOnFocus?: boolean;
   /** Whether to show the drag handle that scrubs the value. Defaults to true. */
   showDragHandle?: boolean;
+  /** Called when a press on the drag handle starts a drag. */
+  onDragStart?: () => void;
+  /** Called when a drag on the handle ends, after its last change. */
+  onDragEnd?: () => void;
   /** Clamps the committed value. */
   bounds?: bounds.Crude;
   /** Whether the input rounds a committed value to a whole number. */
@@ -60,14 +84,20 @@ export interface NumericProps
    * Called when the user commits an empty input. Without it, an empty input reverts.
    */
   onClear?: () => void;
+  /**
+   * The unit of the value, as a mathjs unit such as `Hz`, `s`, or `Ω`. A typed value
+   * with a unit converts to it, so `1 kHz` commits 1000 in a `Hz` input. Without it, or
+   * when the units do not convert, a typed value with a unit reverts.
+   */
+  unit?: string;
 }
 
 /**
  * A number input. It accepts any math expression `mathjs` can evaluate, so a user can
- * type `2 * 60` or `1 kHz`, and it commits on blur or Enter rather than per keystroke.
- * A drag handle scrubs the value.
+ * type `2 * 60` or, with a `unit`, `1 kHz`. It commits on blur or Enter rather than per
+ * keystroke. A drag handle scrubs the value.
  *
- * @example <Input.Numeric value={rate} onChange={setRate} endContent="Hz" />
+ * @example <Input.Numeric value={rate} onChange={setRate} unit="Hz" endContent="Hz" />
  */
 export const Numeric = ({
   ref,
@@ -75,6 +105,8 @@ export const Numeric = ({
   value,
   dragDirection,
   showDragHandle = true,
+  onDragStart,
+  onDragEnd,
   dragScale,
   selectOnFocus = true,
   bounds: propsBounds = bounds.INFINITE,
@@ -91,6 +123,7 @@ export const Numeric = ({
   color,
   emptyValue,
   onClear,
+  unit,
   ...rest
 }: NumericProps): ReactElement => {
   // An absent value renders empty, so the placeholder reads as the unset state.
@@ -135,7 +168,7 @@ export const Numeric = ({
     };
     const plain = parseNumber(raw);
     if (plain != null) return commit(plain);
-    void evaluateExpression(raw).then((v) => {
+    void evaluateExpression(raw, unit).then((v) => {
       if (id === evaluation.current) commit(v);
     });
   };
@@ -160,7 +193,10 @@ export const Numeric = ({
   const value_ = isValueValid ? (isEmpty ? "" : value.toString()) : internalValue;
 
   const onDragChange = (value: number) => {
-    const next = bounds.clamp(boundsRef.current, Math.round(value));
+    const next = bounds.clamp(
+      boundsRef.current,
+      integer ? Math.round(value) : trimFloatError(value),
+    );
     // A gated input parks the drag in the internal value, so the text tracks the
     // pointer and the release commits through the same blur path typing uses.
     if (onlyChangeOnBlur) {
@@ -199,7 +235,7 @@ export const Numeric = ({
           evaluation.current++;
           return setIsValueValid(true);
         }
-        if (Triggers.eventKey(e) !== "Enter") return;
+        if (e.key !== "Enter") return;
         updateActualValue();
         onBlur?.();
       }}
@@ -215,6 +251,8 @@ export const Numeric = ({
           onChange={onDragChange}
           dragScale={dragScale}
           resetValue={resetValue}
+          onDragStart={onDragStart}
+          onDragEnd={() => onDragEnd?.()}
           onBlur={handleBlur}
           size={size}
           color={color}

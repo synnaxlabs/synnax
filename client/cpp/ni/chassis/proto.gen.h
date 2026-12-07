@@ -11,9 +11,9 @@
 
 #pragma once
 
-#include <type_traits>
+#include <string>
+#include <unordered_map>
 #include <utility>
-#include <variant>
 
 #include "client/cpp/ni/chassis/json.gen.h"
 #include "client/cpp/ni/chassis/types.gen.h"
@@ -28,6 +28,28 @@
 #include "core/pkg/service/ni/chassis/pb/ni_chassis.pb.h"
 
 namespace synnax::ni::chassis {
+
+inline std::pair<::api::ni_chassis::pb::OrderField, x::errors::Error>
+order_field_to_pb(const std::string &cpp) {
+    static const std::unordered_map<std::string, ::api::ni_chassis::pb::OrderField>
+        kMap = {
+            {ORDER_FIELD_NAME, ::api::ni_chassis::pb::ORDER_FIELD_NAME},
+    };
+    auto it = kMap.find(cpp);
+    if (it == kMap.end())
+        return {{}, x::errors::Error("unrecognized OrderField value: " + cpp)};
+    return {it->second, x::errors::NIL};
+}
+
+inline std::pair<std::string, x::errors::Error>
+order_field_from_pb(::api::ni_chassis::pb::OrderField pb) {
+    switch (pb) {
+        case ::api::ni_chassis::pb::ORDER_FIELD_NAME:
+            return {ORDER_FIELD_NAME, x::errors::NIL};
+        default:
+            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
+    }
+}
 
 inline std::pair<::service::ni_chassis::pb::UuidSet, x::errors::Error>
 uuid_set_to_proto(const ::x::filter::Set<x::uuid::UUID> &self);
@@ -281,24 +303,11 @@ Identity::from_proto(const ::service::ni_chassis::pb::Identity &pb) {
     return {cpp, x::errors::NIL};
 }
 
-inline std::pair<::service::ni_chassis::pb::Configuration, x::errors::Error>
-Configuration::to_proto() const {
-    ::service::ni_chassis::pb::Configuration pb;
-    pb.set_name(this->name);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<Configuration, x::errors::Error>
-Configuration::from_proto(const ::service::ni_chassis::pb::Configuration &pb) {
-    Configuration cpp;
-    cpp.name = pb.name();
-    return {cpp, x::errors::NIL};
-}
-
 inline std::pair<::api::ni_chassis::pb::Cursor, x::errors::Error>
 Cursor::to_proto() const {
     ::api::ni_chassis::pb::Cursor pb;
     pb.set_key(this->key.to_string());
+    if (this->name.has_value()) pb.set_name(*this->name);
     return {pb, x::errors::NIL};
 }
 
@@ -310,6 +319,31 @@ Cursor::from_proto(const ::api::ni_chassis::pb::Cursor &pb) {
         if (err) return {{}, err};
         cpp.key = v;
     }
+    if (pb.has_name()) cpp.name = pb.name();
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::api::ni_chassis::pb::Order, x::errors::Error>
+Order::to_proto() const {
+    ::api::ni_chassis::pb::Order pb;
+    {
+        auto [v, err] = order_field_to_pb(this->field);
+        if (err) return {{}, err};
+        pb.set_field(v);
+    }
+    pb.set_descending(this->descending);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<Order, x::errors::Error>
+Order::from_proto(const ::api::ni_chassis::pb::Order &pb) {
+    Order cpp;
+    {
+        auto [v, err] = order_field_from_pb(pb.field());
+        if (err) return {{}, err};
+        cpp.field = v;
+    }
+    cpp.descending = pb.descending();
     return {cpp, x::errors::NIL};
 }
 
@@ -322,6 +356,11 @@ RetrieveRequest::to_proto() const {
         *pb.mutable_where() = v;
     }
     pb.set_search_term(this->search_term);
+    if (this->order.has_value()) {
+        auto [v, err] = this->order->to_proto();
+        if (err) return {{}, err};
+        *pb.mutable_order() = v;
+    }
     if (this->after.has_value()) {
         auto [v, err] = this->after->to_proto();
         if (err) return {{}, err};
@@ -341,6 +380,11 @@ RetrieveRequest::from_proto(const ::api::ni_chassis::pb::RetrieveRequest &pb) {
         cpp.where = v;
     }
     cpp.search_term = pb.search_term();
+    if (pb.has_order()) {
+        auto [v, err] = Order::from_proto(pb.order());
+        if (err) return {{}, err};
+        cpp.order = v;
+    }
     if (pb.has_after()) {
         auto [v, err] = Cursor::from_proto(pb.after());
         if (err) return {{}, err};
@@ -359,6 +403,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_chassis() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -367,81 +412,8 @@ RetrieveResponse::from_proto(const ::api::ni_chassis::pb::RetrieveResponse &pb) 
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Chassis>(cpp.chassis, pb.chassis()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::ni_chassis::pb::Identity, x::errors::Error>
-IdentityUpdate::to_proto() const {
-    ::service::ni_chassis::pb::Identity pb;
-    pb.set_rack(this->rack);
-    pb.set_serial(this->serial);
-    pb.set_resource_name(this->resource_name);
-    pb.set_model(this->model);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<IdentityUpdate, x::errors::Error>
-IdentityUpdate::from_proto(const ::service::ni_chassis::pb::Identity &pb) {
-    IdentityUpdate cpp;
-    cpp.rack = pb.rack();
-    cpp.serial = pb.serial();
-    cpp.resource_name = pb.resource_name();
-    cpp.model = pb.model();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::ni_chassis::pb::Configuration, x::errors::Error>
-ConfigurationUpdate::to_proto() const {
-    ::service::ni_chassis::pb::Configuration pb;
-    pb.set_name(this->name);
-    return {pb, x::errors::NIL};
-}
-
-inline std::pair<ConfigurationUpdate, x::errors::Error>
-ConfigurationUpdate::from_proto(const ::service::ni_chassis::pb::Configuration &pb) {
-    ConfigurationUpdate cpp;
-    cpp.name = pb.name();
-    return {cpp, x::errors::NIL};
-}
-
-inline std::pair<::service::ni_chassis::pb::Update, x::errors::Error>
-to_proto(const Update &value) {
-    ::service::ni_chassis::pb::Update pb;
-    const auto visit_err = std::visit(
-        [&pb](const auto &v) -> x::errors::Error {
-            using V = std::decay_t<decltype(v)>;
-            auto [inner, err] = v.to_proto();
-            if (err) return err;
-            if constexpr (std::is_same_v<V, IdentityUpdate>)
-                *pb.mutable_identity() = inner;
-            else if constexpr (std::is_same_v<V, ConfigurationUpdate>)
-                *pb.mutable_configuration() = inner;
-            return x::errors::NIL;
-        },
-        value
-    );
-    return {pb, visit_err};
-}
-
-inline std::pair<Update, x::errors::Error>
-update_from_proto(const ::service::ni_chassis::pb::Update &pb) {
-    switch (pb.variant_case()) {
-        case ::service::ni_chassis::pb::Update::kIdentity: {
-            auto [v, err] = IdentityUpdate::from_proto(pb.identity());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        case ::service::ni_chassis::pb::Update::kConfiguration: {
-            auto [v, err] = ConfigurationUpdate::from_proto(pb.configuration());
-            if (err) return {{}, err};
-            return {v, x::errors::NIL};
-        }
-        default:
-            return {
-                {},
-                x::errors::Error(x::errors::VALIDATION, "Update: no variant set")
-            };
-    }
 }
 
 }
