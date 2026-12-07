@@ -145,6 +145,8 @@ SYNNAX_DRIVER_SHUTDOWN_TIMEOUT=30
 SYNNAX_DRIVER_WORKER_COUNT=4
 SYNNAX_DRIVER_CORE_WARNING_DELAY=30
 SYNNAX_DRIVER_STARTUP_TIMEOUT=10800
+SYNNAX_DRIVER_QUEUE_SIZE=268435456
+SYNNAX_DRIVER_DRAIN_TIMEOUT=5
 ```
 
 To learn what each parameter does, see [Parameters](#parameters).
@@ -211,6 +213,10 @@ The file cannot hold comments.
     "shutdown_timeout": 30,
     "worker_count": 4,
     "core_warning_delay": 30
+  },
+  "outage": {
+    "queue_size": 268435456,
+    "drain_timeout": 5
   },
   "integrations": [
     "arc",
@@ -411,6 +417,17 @@ names.
   unreachable, has no valid license, or drops the connection. It then exits. Set it to
   `0` to retry with no limit. After its first run, the Driver waits for the Core with no
   limit. In the configuration file, it goes in `retry`.
+</Field.Item>
+
+<Field.Item name="queue_size" default="268435456">
+  The number of bytes of frames that wait for the Core while it is slow or unreachable,
+  for all tasks together. When it is full, tasks drop new frames and show the count on
+  their status. In the configuration file, it goes in `outage`.
+</Field.Item>
+
+<Field.Item name="drain_timeout" default="5">
+  The number of seconds that a stopping task sends the frames that wait for the Core.
+  The task drops the rest. In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="integrations" default="all">
