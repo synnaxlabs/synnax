@@ -149,7 +149,7 @@ var _ = Describe("Checked reads on the pointer log", func() {
 		MustSucceed(f.WriteAt(b, 2*65_536+100))
 		Expect(f.Close()).To(Succeed())
 		// A new database has no offsets of the segment, so the read of the first sample
-		// scans the whole pointer for them while it holds the reader of its samples.
+		// scans the whole pointer for them before it reads the sample.
 		db = MustOpen(open())
 		StartRun(db.Run)
 		tr := telem.TimeRange{Start: stamps[0], End: stamps[0] + 1}

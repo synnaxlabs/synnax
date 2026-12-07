@@ -36,8 +36,8 @@ type Committed struct {
 // scans, read past the cache. A Reader is not safe for concurrent use.
 type Reader struct {
 	cache *Cache
-	// unused is true while probes read past the cache.
-	unused bool
+	// cacheOff is true while probes read past the cache.
+	cacheOff bool
 	// end is where the last read ended: its segment, and the stream offset after it.
 	end struct {
 		id  uint64
@@ -65,7 +65,7 @@ func NewReader(cache *Cache) *Reader {
 
 // UseCache sets whether the probes of the next reads use the cache. A new reader uses
 // it.
-func (rd *Reader) UseCache(use bool) { rd.unused = !use }
+func (rd *Reader) UseCache(use bool) { rd.cacheOff = !use }
 
 // Read reads len(p) stream bytes from stream offset off of the committed segment s in
 // r, and checks every block that it reads: a full block against its trailer, and the
@@ -75,7 +75,7 @@ func (rd *Reader) UseCache(use bool) { rd.unused = !use }
 // and the stream offset of the block. The bytes must lie in s. A read of a file that is
 // shorter than s.Length returns an error that wraps place.ErrCorrupt.
 func (rd *Reader) Read(r io.ReaderAt, s Committed, p []byte, off int64) error {
-	probe := rd.cache != nil && !rd.unused &&
+	probe := rd.cache != nil && !rd.cacheOff &&
 		(s.ID != rd.end.id || off != rd.end.off) &&
 		off/BlockSize == (off+int64(len(p))-1)/BlockSize
 	rd.end.id, rd.end.off = s.ID, off+int64(len(p))
