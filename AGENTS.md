@@ -159,8 +159,7 @@ package or needing broader context:
 
 - A compound word in a name SHOULD keep its English spelling. When the dictionary or the
   standard library writes it as one word, it is one word: `Timestamp`, `Metadata`,
-  `Filename`, `Builtin`. When it is two words, it is two: `TimeSpan`, `TimeZone`. A noun
-  is one word and its verb is two: `logout`, `logOut()`.
+  `Filename`, `Builtin`. When it is two words, it is two: `TimeSpan`, `TimeZone`.
 
 <!-- R-675081 ruled Q2149 -->
 
