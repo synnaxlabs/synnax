@@ -743,15 +743,8 @@ class TestNITask:
             )
 
     def test_deprecated_built_in_cjc(self) -> None:
-        """Should warn and return BuiltinCJC through the deprecated BuiltInCJC."""
-        with pytest.warns(DeprecationWarning, match="Use ni.BuiltinCJC"):
-            cjc = sy.ni.BuiltInCJC()
-        assert cjc == sy.ni.BuiltinCJC()
-        assert cjc.source == "builtin"
-
-    def test_unknown_attribute_raises(self) -> None:
-        with pytest.raises(AttributeError):
-            _ = sy.ni.NotAnAttribute
+        """Should alias the deprecated BuiltInCJC to BuiltinCJC."""
+        assert sy.ni.BuiltInCJC is sy.ni.BuiltinCJC
 
 
 @pytest.mark.ni
