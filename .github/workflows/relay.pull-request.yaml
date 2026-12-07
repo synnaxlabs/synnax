@@ -27,12 +27,15 @@ on:
       - converted_to_draft
       - labeled
       - unlabeled
+      - auto_merge_enabled
 
 permissions: {}
 
 jobs:
   relay:
     name: Relay pull request
+    # Auto-merge turning on starts only Merge - Auto, which updates a behind release pull
+    # request.
     if:
       github.event.pull_request.head.repo.full_name == github.repository && github.actor
       != 'dependabot[bot]'
@@ -54,6 +57,7 @@ jobs:
           sparse-checkout: .github/scripts
 
       - name: Start Check - Review
+        if: github.event.action != 'auto_merge_enabled'
         run: |
           .github/scripts/gh_api.sh \
             "repos/$GH_REPO/actions/workflows/check.review.yaml/dispatches" \
