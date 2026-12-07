@@ -10,7 +10,7 @@
 import { type channel, serial } from "@synnaxlabs/client";
 import { deep } from "@synnaxlabs/x";
 
-import { Bus } from "@/platform/bus";
+import type { Bus } from "@/platform/bus";
 
 /** Returns base with the keys whose values changed from before to after applied. */
 const applyChanges = <V>(
