@@ -68,7 +68,6 @@ const client = createTestClient();
 const ALPHA = createCore("alpha", { name: "Alpha", port: 9098, username: "ada" });
 const BETA = createCore("beta", { name: "Beta", port: 9099, username: "grace" });
 
-/** A session that holds the Alpha and Beta Cores, with Alpha selected. */
 const TWO_CORES = {
   [Session.Core.SLICE_NAME]: {
     ...Session.Core.ZERO_SLICE_STATE,
