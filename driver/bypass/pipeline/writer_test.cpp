@@ -1000,7 +1000,8 @@ TEST(WriterTest, MarksAWriterOpenOnTheCore) {
         std::make_shared<::driver::pipeline::testutil::WriterFactory>(),
         std::make_shared<Bus>(),
         states,
-        0
+        0,
+        unindexed
     );
     const x::control::Subject arc{.key = "arc-1", .name = "arc"};
     const x::control::Subject op{.key = "op-1", .name = "operator"};
