@@ -38,6 +38,7 @@
 #include "client/cpp/status/status.h"
 #include "client/cpp/tcp/client.h"
 #include "client/cpp/transport.h"
+#include "client/cpp/udp/client.h"
 #include "client/cpp/version/version.h"
 #include "freighter/cpp/grpc/grpc.h"
 #include "x/cpp/env/env.h"
@@ -237,6 +238,8 @@ public:
     ::synnax::tcp::Client tcp;
     /// @brief Clients for managing serial ports.
     ::synnax::serial::Client serial;
+    /// @brief Clients for managing UDP sockets.
+    ::synnax::udp::Client udp;
     /// @brief Client for managing statuses.
     status::Client statuses;
     /// @brief Client for reading secrets.
@@ -376,6 +379,12 @@ public:
             .ports = ::synnax::serial::port::Client(
                 std::move(this->t.serial_port_create),
                 std::move(this->t.serial_port_retrieve)
+            ),
+        },
+        udp{
+            .sockets = ::synnax::udp::socket::Client(
+                std::move(this->t.udp_socket_create),
+                std::move(this->t.udp_socket_retrieve)
             ),
         },
         statuses(
