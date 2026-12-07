@@ -622,7 +622,8 @@ describe("StreamMultiChannelLog", () => {
       const [a] = core.data.map((c) => c.key);
       const log = open(core, connect(core), { channels: [a] });
       await settle(log, HISTORY);
-      core.advance(TimeSpan.days(8), false);
+      // The Core writes nothing for 8 days.
+      core.pause([core.index.key, ...core.data.map((c) => c.key)], TimeSpan.days(8));
       core.advance(TimeSpan.seconds(1));
       await settle(log, HISTORY + 10);
     });

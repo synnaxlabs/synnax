@@ -304,5 +304,43 @@ describe("SyntheticCore", () => {
       ).toThrow(new Error("synthetic core does not reduce a paused channel"));
       streamer.close();
     });
+
+    it.each([
+      ["starts", new TimeRange(ms(1000), ms(1020))],
+      ["ends", new TimeRange(ms(990), ms(1010))],
+    ])("should refuse a reduced read that %s inside a pause", (_, tr) => {
+      const core = createCore();
+      const [{ key }] = core.data;
+      core.pause([key], TimeSpan.milliseconds(10));
+      core.advance(TimeSpan.milliseconds(10));
+      expect(() =>
+        core.read(tr, [key], {
+          variant: "limit",
+          aggregation: "min_max",
+          pointLimit: 2,
+        }),
+      ).toThrow(new Error("synthetic core does not reduce a paused channel"));
+    });
+
+    it("should read the newest samples a paused channel wrote", () => {
+      const core = createCore();
+      const [{ key }] = core.data;
+      core.pause([key], TimeSpan.milliseconds(10));
+      core.advance(TimeSpan.milliseconds(10));
+      const series = core.readLatest([key], 15).get(key).series;
+      expect(series.map((s) => [s.alignment, s.length])).toEqual([
+        [DOMAIN + 995n, 5],
+        [DOMAIN + 1010n, 10],
+      ]);
+    });
+
+    it("should read the first sample a paused channel wrote", () => {
+      const core = createCore(TimeSpan.ZERO);
+      const [{ key }] = core.data;
+      core.pause([key], TimeSpan.milliseconds(10));
+      core.advance(TimeSpan.milliseconds(10));
+      const series = core.readFirst([key]).get(key).series;
+      expect(series.map((s) => [s.alignment, s.length])).toEqual([[DOMAIN + 10n, 1]]);
+    });
   });
 });
