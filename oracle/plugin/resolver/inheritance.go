@@ -261,15 +261,20 @@ func VariantFields(
 	table *resolution.Table,
 ) []OwnedField {
 	var out []OwnedField
+	add := func(owner resolution.Type, typeArgs []resolution.TypeRef) {
+		args := resolution.TypeArgMap(resolution.TypeParams(owner.Form), typeArgs)
+		for _, f := range resolution.UnifiedFields(owner, table) {
+			f.Type = resolution.SubstituteTypeRef(f.Type, args)
+			out = append(out, OwnedField{Owner: owner, Field: f})
+		}
+	}
 	addBases := func(bases []resolution.TypeRef) {
-		for _, ref := range bases {
-			base, _, ok := resolution.Dealias(ref, table)
+		for _, declared := range bases {
+			base, ref, ok := resolution.Dealias(declared, table)
 			if !ok {
 				continue
 			}
-			for _, f := range resolution.UnifiedFields(base, table) {
-				out = append(out, OwnedField{Owner: base, Field: f})
-			}
+			add(base, ref.TypeArgs)
 		}
 	}
 	payload, ok := v.Type.Resolve(table)
@@ -279,9 +284,7 @@ func VariantFields(
 	}
 	if !v.Inline {
 		addBases(form.Extends)
-		for _, f := range resolution.UnifiedFields(payload, table) {
-			out = append(out, OwnedField{Owner: payload, Field: f})
-		}
+		add(payload, v.Type.TypeArgs)
 		return out
 	}
 	inherited, flattened := VariantBases(form, v, lang, table)
