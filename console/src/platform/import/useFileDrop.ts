@@ -51,7 +51,7 @@ const importEntry = async (
   if (client == null) throw new DisconnectedError();
   return await client.imex.import(file, {
     ...imex.JSON_OPTIONS,
-    fileName: file.name,
+    filename: file.name,
     parent: project.resourceID(projectKey),
   });
 };

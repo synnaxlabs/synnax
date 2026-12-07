@@ -166,7 +166,7 @@ describe("Project", () => {
       const stream = await client.projects.export(src.key, { encoding: "JSON" });
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const imported = await client.projects.import(bundle, {
-        fileName: `${src.name}.zip`,
+        filename: `${src.name}.zip`,
       });
       expect(imported.key).not.toEqual(src.key);
       expect(imported.name).toEqual(src.name);
@@ -176,6 +176,15 @@ describe("Project", () => {
         "Controls",
         "Metrics",
       ]);
+    });
+
+    test("accepts the deprecated fileName option", async () => {
+      const src = await client.projects.create({ name: `import-${id.create()}` });
+      const stream = await client.projects.export(src.key, { encoding: "JSON" });
+      const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
+      const legacy = { fileName: `${src.name}.zip` };
+      const imported = await client.projects.import(bundle, legacy);
+      expect(imported.name).toEqual(src.name);
     });
 
     test("recreates group directories as groups", async () => {
@@ -189,7 +198,7 @@ describe("Project", () => {
       const stream = await client.projects.export(src.key, { encoding: "JSON" });
       const bundle = new Uint8Array(await new Response(stream).arrayBuffer());
       const imported = await client.projects.import(bundle, {
-        fileName: `${src.name}.zip`,
+        filename: `${src.name}.zip`,
       });
       const groups = await client.groups.retrieve({
         parents: [project.resourceID(imported.key)],
@@ -204,7 +213,7 @@ describe("Project", () => {
       const emptyArchive = new Uint8Array(22);
       emptyArchive.set([0x50, 0x4b, 0x05, 0x06]);
       await expect(
-        client.projects.import(emptyArchive, { fileName: "Empty.zip" }),
+        client.projects.import(emptyArchive, { filename: "Empty.zip" }),
       ).rejects.toThrow("bundle holds no manifest.json");
     });
   });
