@@ -15,8 +15,10 @@ import {
   type Synnax,
   task,
 } from "@synnaxlabs/client";
+import { waitForStreamLive } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
+import type { Status } from "@synnaxlabs/lyra/status";
 import { Access, Errors } from "@synnaxlabs/pluto";
 import { deep, id, narrow, record, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -41,7 +43,12 @@ import { createTaskStatus } from "@/platform/task/testutil";
 import type { Tree } from "@/platform/tree";
 import { createResource } from "@/platform/tree/testutil";
 import { Session } from "@/session";
-import { createConsoleWrapper, renderSuspended, type TestStore } from "@/testutil";
+import {
+  CaptureStatuses,
+  createConsoleWrapper,
+  renderSuspended,
+  type TestStore,
+} from "@/testutil";
 
 const path = deep.path<z.infer<typeof deviceFormSchema>>();
 
@@ -256,6 +263,41 @@ export interface MenuItemHandle extends RenderResult {
   /** The window's modal store, for driving prompt dismissal from the spec. */
   modals: Session.Modals.Store;
 }
+
+const rackPath = deep.path<{ rack: number }>().rack;
+
+/** Shows the rack of the device form, so a spec can wait for a select to set it. */
+export const RackProbe = (): ReactElement => {
+  const value = Form.useFieldValue(rackPath, { optional: true });
+  return <div>{`rack:${value ?? "none"}`}</div>;
+};
+RackProbe.displayName = "RackProbe";
+
+/**
+ * Mounts a device change listener hook in the Console provider stack of the client,
+ * and waits until its change stream is live. statuses returns the notifications the
+ * listener has raised.
+ */
+export const renderListener = async (
+  useListen: () => void,
+  client: Synnax,
+): Promise<{ statuses: () => Status.NotificationSpec[] }> => {
+  const { wrapper } = await createConsoleWrapper({ client });
+  const Listener = (): null => {
+    useListen();
+    return null;
+  };
+  let latest: Status.NotificationSpec[] = [];
+  render(
+    <>
+      <Listener />
+      <CaptureStatuses onStatuses={(s) => (latest = s)} />
+    </>,
+    { wrapper },
+  );
+  await waitForStreamLive(client.connection);
+  return { statuses: () => latest };
+};
 
 /**
  * Renders a device context-menu item inside the full Console provider stack, a Pluto
