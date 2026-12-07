@@ -25,8 +25,8 @@ channel.
   write group, a time source, and a fixed reference on the channel record. Users must
   create it first and write it with every channel of its group in each frame
   (`cesium/writer_stream.go:951-970`).
-- **A type change breaks every stream**: The frame codec fails the encode of a series
-  whose type differs from its key's
+- **A type change breaks every stream**: The frame codec of `core/v0.62.0` fails the
+  encode of a series whose type differs from its key's
   (`core/pkg/distribution/framer/codec/codec.go:625-643`), and the TypeScript cache
   drops every block of the channel
   (`client/ts/src/framer/cache/store/store.ts:535-546`).
@@ -151,6 +151,11 @@ writer opens. No channel record, task config, or client library keeps it.
 
 ### 4.1 The series clock field
 
+Phase 6 landed this field (PR #7936): `Series.Clock` is on `main` in Go
+(`x/go/telem/series.go:52`), TypeScript (`x/ts/src/telem/series.ts:174`), Python
+(`x/py/x/telem/series.py:299`), C++ (`x/cpp/telem/series.h:149`), and the proto
+(`x/go/telem/pb/frame.proto:28`). The cites in the table are at `core/v0.62.0`.
+
 Each `Series` gains one field: the key of the clock that timed it. 0 means no clock. The
 data type stays the `DataType` string in memory.
 
@@ -169,10 +174,16 @@ names no clock on the write wire (§4.8).
 
 ### 4.2 The frame codec
 
+Phases 5, 8, and 10 landed this codec (PRs #7906, #7949, and #7956): `DataTypeCode` is
+on `main` (`schemas/x/telem.oracle:166`), with the extension flags and override kinds
+(`core/pkg/distribution/framer/codec/agreement.go:25-31`) and the encoder
+(`codec.go:665-702`). In this section "today" is the codec of `core/v0.62.0`, and each
+`codec.go` cite is at that tag.
+
 Today both sides of a stream build a codec state from channel records: a sorted key list
 and one data type per key (`codec.go:35-42`, `:227-236`). A 4-byte sequence number in
-each frame names the state. Bit 7 of the flags byte is reserved, and every shipped
-decoder rejects it (`codec.go:854-859`, and the same in the three clients).
+each frame names the state. Bit 7 of the flags byte is reserved, and every decoder of
+`core/v0.62.0` rejects it (`codec.go:854-859`, and the same in the three clients).
 
 **The layout**: Byte order is little endian. K is the count of unique keys the request
 named.
@@ -268,7 +279,7 @@ override sits before the length, so a decoder knows the type before it reads dat
   that follows it in time. The encoder sorts by key and keeps the producer's order
   within a key. It no longer sorts by alignment (`codec.go:119-127`).
 - Two adjacent series of one key merge only when their alignments are contiguous, as
-  today (`codec.go:428`), and their clocks and types are equal.
+  today (`codec.go:425-432`), and their clocks and types are equal.
 - The codec is stateful per stream, so nothing stores its frames. A stored frame uses a
   form with no stream state, such as the Driver spool, whose segment header holds the
   types (RFC 0113 §3.3).
@@ -376,20 +387,19 @@ fields carry the layout of §4.2 (`core/pkg/transport/grpc/framer/framer.proto:5
   skipped a session (`client/py/synnax/framer/frame.py:339-353`), pairs each data series
   with its own time series in the data's order at Phase 9; the CSV and TDMS walks
   (`core/pkg/transport/http/framer/csv.go:144-147`, `tdms.go:463-466`) compare numbers
-  only inside one stretch at Phase 19; and the Arc `on` nodes, Go at Phase 7 and C++ at
-  Phase 9 (`arc/go/stl/channels/channels.go:273`,
-  `arc/cpp/stl/channels/channels.h:129`), compare their mark only inside one stretch, by
-  the high 32 bits of the alignment, as Sift does, and mark, as a cursor, the ingest
-  number that the program state gives each series of a key, taking only a series after
-  the last one it took, so neither a re-pass in one cycle nor a series already taken
-  fires again, and inside one stretch they also keep the alignment compare; a Reset and
-  a rebind move the cursor to the newest buffered series, while the entry stamp still
-  drops samples from before a stage's entry (`channels.go:196-198`). Phase 41 keeps that
-  rule per clock. Each of those phases has a spec that reads across a backfill with a
-  higher number and a channel that skipped a session; the `on` node specs stream an
-  `Unstored` session, then a stored one, and fire on each later sample, and read a
-  buffer of two stretches on two passes of one cycle, and across a Reset, and fire on
-  each series once. RFC 0121 Phase 8 waits for all four.
+  only inside one stretch at Phase 19; and the Arc `on` nodes, Go and C++ at Phase 9
+  (`arc/go/stl/channels/channels.go:273`, `arc/cpp/stl/channels/channels.h:129`),
+  compare their mark only inside one stretch, by the high 32 bits of the alignment, as
+  Sift does, and mark, as a cursor, the ingest number that the program state gives each
+  series of a key, taking only a series after the last one it took, so neither a re-pass
+  in one cycle nor a series already taken fires again, and inside one stretch they also
+  keep the alignment compare; a Reset and a rebind move the cursor to the newest
+  buffered series, while the entry stamp still drops samples from before a stage's entry
+  (`channels.go:196-198`). Phase 41 keeps that rule per clock. Each of those phases has
+  a spec that reads across a backfill with a higher number and a channel that skipped a
+  session; the `on` node specs stream an `Unstored` session, then a stored one, and fire
+  on each later sample, and read a buffer of two stretches on two passes of one cycle,
+  and across a Reset, and fire on each series once. RFC 0121 Phase 8 waits for all four.
 - **Reader API**: `frame.time(channel)` gives one time series per data series of the
   channel, with the same lengths, and `frame.time(series)` the times of one series: the
   time series under `series.clock` whose alignments hold the data's. Each fails when the
@@ -578,8 +588,8 @@ names no clock key.
   (`client/ts/src/framer/cache/latest/latest.ts:462-472`).
 - **Cost**: A reader that marks its keys untimed pays nothing for time. A reader that
   draws a timed key with no time pays 8 bytes of time per sample.
-- **Phases**: Phase 8 lands the codec field. Phase 12 turns the rule on, with untimed
-  keys in the same PR, and Phase 18 builds the storage reads.
+- **Phases**: Phase 8 landed the codec field, and Phase 12 turned the rule on, with
+  untimed keys in the same PR. Phase 18 builds the storage reads.
 
 ### 4.6 Type and clock changes
 
@@ -601,15 +611,16 @@ that type today (`core/pkg/service/icd/write/payloads.go:75-83`,
 `x/go/json/number.go:622`, `driver/icd/writer.cpp:171-179`, `:225-226`), so after a type
 change a command of 1.0 could reach a `uint8` field as 0, or a read could run past the
 sample. From Phase 11 each encoder takes a command sample by its series' type and
-converts it to the field's type with a range check, through a checked convert that Phase
-11 adds to `x::telem` and `x/go/telem`, since `x::telem::cast` is a plain `static_cast`
-today (`x/cpp/telem/telem.h:868-875`); the NI, LabJack, Modbus, and EtherCAT sinks take
-it too. A value that the field's type cannot hold is not sent, and the task raises an
-error status that names the channel and the value. A Sparkplug edge tag converts to its
-birth type (`core/pkg/service/mqtt/edge_task.go:74-79`). A spec sends a command of the
-old type and one of the new type after a type change, and each encodes the right value.
-A clock move is not a channel edit: storage moves a key at continuation, at a handoff,
-and at a pause move (§4.0, §4.8), from Phase 25.
+converts it to the field's type with a range check, through a checked convert:
+`telem.Convert` in `x/go/telem` (`convert.go:95`, PR #8010), and one that Phase 11 adds
+to `x::telem`, since `x::telem::cast` is a plain `static_cast` today
+(`x/cpp/telem/telem.h:868-875`); the NI, LabJack, Modbus, and EtherCAT sinks take it
+too. A value that the field's type cannot hold is not sent, and the task raises an error
+status that names the channel and the value. A Sparkplug edge tag converts to its birth
+type (`core/pkg/service/mqtt/edge_task.go:74-79`). A spec sends a command of the old
+type and one of the new type after a type change, and each encodes the right value. A
+clock move is not a channel edit: storage moves a key at continuation, at a handoff, and
+at a pause move (§4.0, §4.8), from Phase 25.
 
 ### 4.7 Calculations and XY plots across clocks
 
@@ -897,9 +908,15 @@ message WriterConfig {
   repeated TimeGroup time_groups = 12;
 }
 message WriterResponse { repeated uint32 clocks = 7; }    // fields 1 to 6 as today
-message StreamerRequest { repeated uint32 untimed_keys = 8; }
-message IteratorRequest { repeated uint32 untimed_keys = 7; }
 ```
+
+Phase 13 adds `WriterResponse.clocks` with the Core's writer open of §4.8, and Phase 28
+adds `TimeGroup` and the `WriterConfig` fields. `StreamerRequest.untimed_keys = 8` is on
+`main` since Phase 12 (`core/pkg/transport/grpc/framer/framer.proto:65`). The iterator
+has no proto message: it runs only over Freighter, and its open request carries
+`untimed_keys` in the Go type `framer.IteratorRequest`
+(`core/pkg/distribution/framer/iterator/request.go:64-67`), as the read request does
+(`core/pkg/api/framer/framer.go:234-238`).
 
 **Errors:** Each message names channels and "time", never a clock.
 
@@ -954,24 +971,26 @@ continuation. A partial group from a task fails loud, as a partial index group d
   `core/pkg/service/mqtt/read_task.go:220-252`). With whole groups the two are equal.
 - **The bypass bus**: From Phase 31 a Driver frame on the local bus carries the identity
   of its writer (NEW, `uint64`), and each series the position of its group (NEW,
-  `uint32`), both in `x::telem::Frame`. From Phase 9 the bus sets each series' clock to
-  its index key, since bus series pass no framer. Until Phase 50 a group whose clock is
-  an index channel names its time by that index key, as today, groups on one index merge
-  into one time series, as the Core merges them (§4.8), and a group over several index
-  channels names its time under each, so the Arc runtime finds it until Phase 41 moves
-  Arc. Any other group names its time by position, never by a clock key, so it works
-  before an open returns and while the Core is down (RFC 0113). The bus filter keeps the
-  time series of each kept series' group (`driver/bypass/bypass.h:97-127` keeps keys
-  only today). One alignment counter per writer and group position sets the alignment of
-  each series of the group and of its time series, in place of a counter per key that
-  starts a new key at 0 (`driver/bypass/bypass.h:172-180`). A counter starts above the
-  highest alignment that any key of its group took on the bus or in a Core frame
-  (`:229-247`). Each publish, under an exclusive hold of the bus's `alignment_mu` in
-  place of today's shared hold (`bypass.h:199`), raises it to the mark of each key in
-  the frame, steps it, and raises those marks, as one step, so two writers that publish
-  one key at once never take overlapping alignments, as today. The bus keeps its mark
-  per key. The forwarder maps positions to clock keys only where it writes to the Core.
-  A local reader, such as Arc from Phase 41, pairs a series with its group's time in the
+  `uint32`), both in `x::telem::Frame`. Since the clock pairing of Phase 9 (PR #7954)
+  the bus sets each series' clock to its channel's index key, since bus series pass no
+  framer (`register_channels`, `driver/bypass/bypass.h:207-214`). Until Phase 50 a group
+  whose clock is an index channel names its time by that index key, as today, groups on
+  one index merge into one time series, as the Core merges them (§4.8), and a group over
+  several index channels names its time under each, so the Arc runtime finds it until
+  Phase 41 moves Arc. Any other group names its time by position, never by a clock key,
+  so it works before an open returns and while the Core is down (RFC 0113). The bus
+  filter keeps the time series of each kept series' group (`filter_and_push`,
+  `bypass.h:116-153`, keeps keys only today). One alignment counter per writer and group
+  position sets the alignment of each series of the group and of its time series, in
+  place of a counter per key that starts a new key at 0 (the `Stamp` of each key,
+  `bypass.h:195-198`). A counter starts above the highest alignment that any key of its
+  group took on the bus or in a Core frame (`advance_alignments`, `:266-284`). Each
+  publish, under an exclusive hold of the bus's `stamps_mu` in place of the shared hold
+  that `publish` takes today (`:200`, `:233`), raises it to the mark of each key in the
+  frame, steps it, and raises those marks, as one step, so two writers that publish one
+  key at once never take overlapping alignments, as today. The bus keeps its mark per
+  key. The forwarder maps positions to clock keys only where it writes to the Core. A
+  local reader, such as Arc from Phase 41, pairs a series with its group's time in the
   same frame, never by bus alignment across groups.
 - **Console forms**: From Phase 47, task forms make data channels only, with no `_time`
   channels (`console/src/feature/ni/task/AnalogRead.tsx:211-215` and its siblings).
@@ -1000,8 +1019,8 @@ ports, the migration keeps the first in the order of the port maps in the schema
 of port numbers, drops the others, and writes a warning status. The phase of each
 integration drops every index field of its typed device in a new schema version:
 
-- **Phase 32**: The four of the NI device (`ni_device.oracle:169`, `:195`, `:219`,
-  `:237`).
+- **Phase 32**: The five of the NI device (`ni_device.oracle:169`, `:195`, `:219`,
+  `:237`, `:255`).
 - **Phase 33**: `read_index` and `write_state_index` of the LabJack device
   (`labjack_device.oracle:412`, `:421`).
 - **Phase 34**: `index` of a Modbus read binding (`modbus_server.oracle:324`).
@@ -1030,12 +1049,7 @@ integration drops every index field of its typed device in a new schema version:
 3. **Provisioning** (Phase 54 of this RFC): Saving a hardware task makes the channels it
    lacks in the same transaction. An injected proposer per integration gives names (the
    port) and a folder (named after the device).
-4. **§4.0 and §7**: MQTT and Kafka get typed devices. The hardware address is a topic
-   plus a field, whose identity follows the interface control document design. Their
-   migrations start from what `core/v0.62.0` shipped: mqtt v2, whose plain entries bind
-   channels through `icd.ReadMessage` and `ReadBinding` (icd v0), and kafka v0, which
-   has no ICD. Kafka's address form waits on the ICD program.
-5. **Names and paths**: A device name follows the channel name rule of RFC 0119 and is
+4. **Names and paths**: A device name follows the channel name rule of RFC 0119 and is
    unique across device types through the shared unique space of RFC 0119 §4.1. A device
    path (`dev1.ai_0`) is computed, never stored, and accepted by search, pickers, and
    client lookups, through a resolver that each integration injects at the API layer. A
@@ -1371,31 +1385,34 @@ this RFC, so the issues of these phases take their blockers from this table too.
 | 24 to 54   | RFC 0121 Phases 7 and 8, since a clock per group is a clock per segment and needs RFC 0121 Phase 7's read fixes, and the read gate of Phase 18 |
 | 31         | RFC 0113 Phase 7, which spools in the form of §4.9                                                                                             |
 | 44         | RFC 0119 Phase 14, which builds the retargets                                                                                                  |
-| 50         | RFC 0119 Phases 1 and 31, RFC 0081 Phases 21 to 23 for every integration, and the typed MQTT and Kafka devices                                 |
+| 50         | RFC 0119 Phases 1 and 31, and RFC 0081 Phases 21 to 23 for every integration                                                                   |
 | 54         | RFC 0081 Phases 21 to 23                                                                                                                       |
 
 Other RFCs wait on this one: RFC 0119 Phases 3 and 25 and RFC 0121 Phase 5 on Phase 1,
 which carries code moves that they need; RFC 0121 Phase 8 on Phases 2 to 4, 8, 9, 14,
-and 19 (RFC 0121 §12); RFC 0119 Phases 34 to 38, the measured reads and rewires, on
-Phase 9, which pairs series by clock; and RFC 0113 Phases 10 and 11 on Phase 55 (§4.9).
+and 19 (RFC 0121 §12); RFC 0119 Phase 39, which documents the new model, on Phases 20 to
+28 and 52; and RFC 0113 Phases 10 and 11 on Phase 55 (§4.9).
 
-Compatibility: Phase 8 changes the wire once, with the handshake of §4.2. Phase 28 adds
-the writer fields and keeps field 9 (`auto_index`) as `arrival_timed` until Phase 50.
-Phase 21 picks a primary for each calculation record that has none. Phase 44 deletes the
-stored `<name>_time` records after it retargets their references. Phases 32 to 40 mint
-one schema version each for the NI device (from v1), the LabJack device and the OPC UA
-server (each from v0), OPC UA, HTTP, Kafka, MQTT, and ICD (from what `core/v0.62.0`
-shipped), Phase 37 one more for each schema that embeds the ICD message, and Phase 42
-for Sift (from v0, first stable in `core/v0.62.0`), with migrations. Line plot v11 and
-log v6 take no new shape. Phase 50 mints channel v3 from v2, and the ICD schema version
-of the holders table with one for each schema that embeds the ICD message. A Sift flow,
-named after an index channel in `core/v0.62.0`, keeps that name in its config from
-Phase 42. Keys of `core/v0.62.0` keep their numbers.
+Compatibility: Phase 8 changes the wire once, with the handshake of §4.2. Phase 13 adds
+`WriterResponse.clocks`. Phase 28 adds the writer config fields and keeps field 9
+(`auto_index`) as `arrival_timed` until Phase 50. Phase 21 picks a primary for each
+calculation record that has none. Phase 44 deletes the stored `<name>_time` records
+after it retargets their references. Phases 32 to 40 mint one schema version each, with
+migrations, for each schema that the Port maps of §4.9 name: the NI device (from v2);
+the LabJack device, the OPC UA, Modbus, TCP, and HTTP servers, the EtherCAT slave, the
+Kafka cluster, the MQTT broker, `bus`, and the serial, TCP, and UDP schemas that embed
+`bus.ReadChannels` (each from v0); and OPC UA, HTTP, Kafka, MQTT, and ICD (from what
+`core/v0.62.0` shipped). Phase 37 mints one more for each schema that embeds the ICD
+message, and Phase 42 one for Sift (from v0, first stable in `core/v0.62.0`). Line plot
+v11 and log v6 take no new shape. Phase 50 mints channel v3 from v2, and the ICD schema
+version of the holders table with one for each schema that embeds the ICD message. A
+Sift flow, named after an index channel in `core/v0.62.0`, keeps that name in its config
+from Phase 42. Keys of `core/v0.62.0` keep their numbers.
 
 | Pieces in flight                                              | Fate                                                                  | Phases                  |
 | ------------------------------------------------------------- | --------------------------------------------------------------------- | ----------------------- |
-| SY-6394: the type code enum, 16a to 16e                       | Stay                                                                  | 5 to 10                 |
-| SY-6395: mixed types                                          | Stays                                                                 | 11                      |
+| SY-6394: the type code enum, 16a to 16e                       | Landed, but for the stretch order of Phase 9                          | 5 to 10                 |
+| SY-6395: mixed types                                          | Partly landed; the C++ readers and the writes out stay                | 11                      |
 | SY-6396 (15a to 15d) and SY-6926: the join                    | Stay, as the precondition of hard rule 2                              | 20 to 22                |
 | SY-6400: each writer its own clock                            | Goes: storage picks each clock                                        | 24 to 28                |
 | SY-6401: type and clock changes                               | Changes: type changes only                                            | 52                      |
@@ -1405,6 +1422,12 @@ Phase 42. Keys of `core/v0.62.0` keep their numbers.
 | 17d: one clock per writer, and SY-6863: shared clock writers  | Change: commit first replaces `Pending`, and groups replace one clock | 4, 25, 50               |
 | 18m: the switch, and 18n: no channel file                     | Stay, after Phases 2 to 4                                             | RFC 0121 Phase 8        |
 | SY-6402: the old format's delete                              | Stays                                                                 | 53                      |
+
+Landed on `main`: Phase 1 (PR #7836), Phases 5 to 8 (PRs #7906, #7936, #7948, and
+#7949), the clock pairing of Phase 9 (PR #7954), Phase 10 (PR #7956), the Core, client,
+Go Arc, and Pluto readers of Phase 11 (PR #8010), Phase 12 (PRs #8155 and #9004), and
+the reads of Phase 13 (PR #8362). In the table, Phases 9, 11, and 13 hold only the work
+that is left. A landed phase gets no new issue.
 
 | Phase | Scope                                                        | Touches                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | Depends on                                         |
 | ----- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
@@ -1416,11 +1439,11 @@ Phase 42. Keys of `core/v0.62.0` keep their numbers.
 | 6     | Name the clock of each series in every language              | `x/go/telem`, `x/ts/src/telem`, `x/py/x/telem`, `x/cpp/telem`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | 5                                                  |
 | 7     | Stamp the clock of each series in the Core                   | `cesium/internal/unary`, `core/pkg/service/framer`, `core/pkg/api/framer`, `core/pkg/transport/http/framer`, `arc/go/stl/channels`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | 6                                                  |
 | 8     | Declare each series' type and clock in the frame codecs      | `core/pkg/distribution/framer/codec`, `client/ts/src/framer`, `client/py/synnax/framer`, `client/cpp/framer`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 7                                                  |
-| 9     | Pair data by each series' clock in the clients               | `client/ts/src/framer/cache`, `client/py/synnax/framer`, `pluto/src/vis/line`, `arc/cpp/stl/channels`, `arc/cpp/runtime`, `driver/bypass`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | 8                                                  |
+| 9     | Order Python frames and Arc `on` nodes by stretch            | `client/py/synnax/framer`, `arc/go/stl/channels`, `arc/cpp/stl/channels`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 8                                                  |
 | 10    | Swap the codec state when the relay applies new keys         | `core/pkg/distribution/framer/relay`, `core/pkg/service/framer/streamer`, `core/pkg/transport/grpc/framer`, `core/pkg/transport/http/framer`, `client/ts/src/framer/codec`, `client/py/synnax/framer`, `client/cpp/framer`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 8                                                  |
-| 11    | Accept mixed data types in every reader                      | `x/go/telem`, `x/ts/src/telem`, `x/py/x/telem`, `client/ts/src/framer`, `pluto/src/vis/line`, `core/pkg/transport/http/framer`, `arc/go/stl/channels`, `core/pkg/service/arc`, `arc/cpp/stl/channels`, `core/pkg/service/icd`, `x/go/json`, `core/pkg/service/kafka`, `core/pkg/service/mqtt`, `driver/icd`, `driver/http`, `driver/codec`, `driver/ni`, `driver/labjack`, `driver/modbus`, `driver/ethercat`, `x/cpp/telem`                                                                                                                                                                                                                                                                                                                                                               | 1, 9                                               |
+| 11    | Accept mixed data types in C++ readers and writes out        | `x/cpp/telem`, `arc/cpp/stl/channels`, `core/pkg/service/icd`, `x/go/json`, `core/pkg/service/kafka`, `core/pkg/service/mqtt`, `driver/icd`, `driver/http`, `driver/codec`, `driver/ni`, `driver/labjack`, `driver/modbus`, `driver/ethercat`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | 1                                                  |
 | 12    | Send the time of its data with every read and stream         | `core/pkg/distribution/framer/relay`, `core/pkg/service/framer/iterator`, `core/pkg/service/framer/calculation`, `core/pkg/api/framer`, `core/pkg/transport/grpc/framer`, `client/ts/src/framer`, `client/py/synnax/framer`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | 10                                                 |
-| 13    | Read and write time by channel in Python and TypeScript      | `client/py/synnax/framer`, `client/py/synnax/ranger`, `client/ts/src/framer`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 12                                                 |
+| 13    | Write time by channel in Python and TypeScript               | `core/pkg/service/framer/writer`, `core/pkg/api/framer`, `core/pkg/transport/grpc/framer`, `core/pkg/transport/http/framer`, `client/py/synnax/framer`, `client/py/synnax/ranger`, `client/ts/src/framer`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | 12                                                 |
 | 14    | Keep one alignment space and floor per clock in cache blocks | `client/ts/src/framer/cache`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 12                                                 |
 | 15    | Tell a pause from a dropped frame in the cache join          | `client/ts/src/framer/cache`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 14                                                 |
 | 16    | Bring time through the TypeScript cache to subscribers       | `client/ts/src/framer/cache`, `client/ts/src/framer`, `pluto/src/telem/aether`, `pluto/src/vis`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | 15                                                 |
@@ -1472,7 +1495,7 @@ Phase 42. Keys of `core/v0.62.0` keep their numbers.
 - Units, limits, the link from a channel to an enumeration, T-zero, templates, the
   maximum length of a string sample, state and command pairs, and clock correction.
 - Stored calculation outputs and linear interpolation. Calculations on a rack are RFC
-  0113's; this RFC adds only their join (§4.9 item 4).
+  0113's; this RFC adds only their join (§4.9, Amendments to RFC 0113, item 4).
 
 ## 7 Resolved decisions
 

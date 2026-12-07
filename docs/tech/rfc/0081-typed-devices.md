@@ -157,9 +157,6 @@ one shared behavior, and it stays in the status service (§4.2).
 | TCP         | `tcp.Server`       | `tcp_server`       | connected  |
 | UDP         | `udp.Socket`       | `udp_socket`       | connected  |
 
-_(Amended by [RFC 0120](0120-channel-storage-and-time.md) §4.9: MQTT and Kafka get typed
-devices that hold the link from a topic and field to a channel.)_
-
 An `ni.Device` is a module in a chassis or a standalone USB or PCIe device; the two
 differ only in whether `chassis` is set. A chassis carries identity only: no task
 references it, so it has no identifier and no channel maps.
