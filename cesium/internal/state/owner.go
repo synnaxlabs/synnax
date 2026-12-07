@@ -11,6 +11,7 @@ package state
 
 import (
 	"context"
+	"iter"
 	"maps"
 	"sync"
 	"sync/atomic"
@@ -207,9 +208,10 @@ func (s *State) Replay(sequence uint64, records []log.Record) error {
 	return s.core.apply(sequence, records)
 }
 
-// Replayed returns the snapshot of the state that Replay built. Call it only before
-// Run.
-func (s *State) Replayed() *Snapshot { return s.core.snapshot() }
+// Unsealed returns the segments that Replay left created and unsealed, with the key of
+// each, in rising order of identity. Each segment has its durable length and tail
+// checksum, and no pointers. Call it only before Run.
+func (s *State) Unsealed() iter.Seq2[uint32, Segment] { return s.core.unsealed() }
 
 // EndReplay ends replay mode and publishes the visible state of every key, so readers
 // see the replayed state before Run. It returns the durable state that replay built.

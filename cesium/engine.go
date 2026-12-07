@@ -262,41 +262,54 @@ func (e *engine) recover(r *recovery) (err error) {
 }
 
 // restart logs the Restart of recovery r after an unclean stop, and returns what
-// r.restart returns. It first checks the tail of each open segment, as a takeover does,
-// and refuses with an error that wraps place.ErrCorrupt when one fails: a crash during
-// the sync of a later write can zero a disk block that holds durable bytes of the
-// segment, and the Restart would seal those bytes as they read.
+// r.restart returns. It first checks the tail of each open segment, as a takeover does:
+// a crash during the sync of a later write can zero a disk block that holds durable
+// bytes of the segment. The Restart seals each open segment at its durable length.
 func (e *engine) restart(r *recovery) (uint64, []log.Record, bool, error) {
 	if !r.fresh && !r.clean {
-		if err := e.checkTails(); err != nil {
-			return 0, nil, false, err
-		}
+		e.checkTails()
 	}
 	return r.restart()
 }
 
-// checkTails returns an error that wraps place.ErrCorrupt when the tail of an open
-// segment of the replayed state fails its check.
-func (e *engine) checkTails() error {
-	for _, ch := range e.state.Replayed().Channels {
-		for seg := range ch.All() {
-			if seg.Sealed || seg.Length == 0 {
-				continue
-			}
-			if err := e.checkTail(ChannelKey(ch.Key), *seg); err != nil {
-				return err
-			}
+// checkTails checks the tail of each open segment of the replayed state, and hands the
+// error handler one error that wraps place.ErrCorrupt and names each segment whose tail
+// fails its check or cannot be read.
+func (e *engine) checkTails() {
+	var failed []string
+	for key, seg := range e.state.Unsealed() {
+		if seg.Length == 0 {
+			continue
+		}
+		damaged, err := e.tailDamaged(ChannelKey(key), seg)
+		switch {
+		case err != nil:
+			failed = append(
+				failed,
+				fmt.Sprintf("segment %d of channel %d (%v)", seg.ID, key, err),
+			)
+		case damaged:
+			failed = append(
+				failed,
+				fmt.Sprintf("segment %d of channel %d", seg.ID, key),
+			)
 		}
 	}
-	return nil
+	if len(failed) > 0 {
+		e.errorHandler(errors.Wrapf(
+			place.ErrCorrupt,
+			"the tails of open segments fail their check after an unclean stop: %s",
+			strings.Join(failed, ", "),
+		))
+	}
 }
 
-// checkTail checks the tail of the open segment seg of key against its durable length
-// and tail CRC.
-func (e *engine) checkTail(key ChannelKey, seg state.Segment) error {
+// tailDamaged reports whether the tail of the open segment seg of key fails its check
+// against its durable length and tail checksum.
+func (e *engine) tailDamaged(key ChannelKey, seg state.Segment) (bool, error) {
 	f, err := e.fs.Open(segmentName(key, seg.ID), os.O_RDONLY)
 	if err != nil {
-		return err
+		return false, err
 	}
 	cfg := segment.Config{
 		DB:       e.db,
@@ -306,15 +319,7 @@ func (e *engine) checkTail(key ChannelKey, seg state.Segment) error {
 		Variable: telem.DataTypeCode(seg.DataType).DataType().IsVariable(),
 	}
 	_, damaged, _, err := cfg.Damage(f, int64(seg.Length), seg.TailCRC)
-	if err = errors.Join(err, f.Close()); err != nil || !damaged {
-		return err
-	}
-	return errors.Wrapf(
-		place.ErrCorrupt,
-		"the tail of open segment %d of channel %d fails its check after an unclean stop",
-		seg.ID,
-		key,
-	)
+	return damaged, errors.Join(err, f.Close())
 }
 
 func (e *engine) append(entry *log.Entry) { e.log.Append(entry) }

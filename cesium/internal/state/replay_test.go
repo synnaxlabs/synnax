@@ -253,17 +253,25 @@ var _ = Describe("Replay", func() {
 		},
 	)
 
-	It("Should give the state that Replay built, before EndReplay", func() {
+	It("Should give the unsealed segments that Replay left, before EndReplay", func() {
 		Expect(replay(
 			create(7, 9, 5),
 			commit(2, 3, 0, 60, 70, slot(7, 8)),
 		)).To(Succeed())
-		snap := s.Replayed()
-		Expect(snap.Channels).To(HaveLen(3))
-		Expect(snap.Channels[2]).To(Equal(state.NewChannel(9, state.Segment{
-			ID: 7, Clock: 5, Version: 1, DataType: 4, Length: 8, TailCRC: 24,
-			Pointers: []state.Pointer{pointer(3, 0, 60, 70, 0, 8, 2)},
-		})))
+		var (
+			keys []uint32
+			segs []state.Segment
+		)
+		for key, seg := range s.Unsealed() {
+			keys = append(keys, key)
+			segs = append(segs, seg)
+		}
+		Expect(keys).To(Equal([]uint32{6, 5, 9}))
+		Expect(segs).To(Equal([]state.Segment{
+			{ID: 3, Clock: 5, Version: 1, DataType: 4, Length: 12, TailCRC: 3},
+			{ID: 4, Clock: 5, Version: 1, DataType: 7, Length: 16, TailCRC: 2},
+			{ID: 7, Clock: 5, Version: 1, DataType: 4, Length: 8, TailCRC: 24},
+		}))
 		Expect(s.Channel(9)).To(BeNil())
 	})
 
