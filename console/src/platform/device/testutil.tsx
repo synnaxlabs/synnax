@@ -18,7 +18,7 @@ import {
 import { Form } from "@synnaxlabs/lyra/form";
 import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
 import { Access, Errors } from "@synnaxlabs/pluto";
-import { deep, id, narrow, TimeSpan } from "@synnaxlabs/x";
+import { deep, id, narrow, record, TimeSpan } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -32,6 +32,9 @@ import { z } from "zod";
 
 import { Analytics } from "@/platform/analytics";
 import { wrapWithSink } from "@/platform/analytics/testutil";
+import { createLegacyAdapter } from "@/platform/device/adapter";
+import { createChangeIdentifierMenuItem } from "@/platform/device/ChangeIdentifierMenuItem";
+import { createConfigureMenuItem } from "@/platform/device/ConfigureMenuItem";
 import type { Hardware } from "@/platform/device/integration";
 import { Modals } from "@/platform/modals";
 import { createTaskStatus } from "@/platform/task/testutil";
@@ -41,6 +44,22 @@ import { Session } from "@/session";
 import { createConsoleWrapper, renderSuspended, type TestStore } from "@/testutil";
 
 const path = deep.path<z.infer<typeof deviceFormSchema>>();
+
+const ACME_ADAPTER = createLegacyAdapter({
+  make: "acme",
+  zeroProperties: {},
+  schemas: { properties: record.unknownZ() },
+  suggestIdentifiers: () => [],
+});
+
+/** The configure menu item of devices of make `acme`. */
+export const ConfigureMenuItem = createConfigureMenuItem(ACME_ADAPTER);
+
+/** The change identifier menu item of devices of make `acme`. */
+export const ChangeIdentifierMenuItem = createChangeIdentifierMenuItem({
+  adapter: ACME_ADAPTER,
+  icon: "Hardware",
+});
 
 export interface CreateGrantProbeProps {
   resource: resource.ID;
