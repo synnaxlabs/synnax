@@ -361,8 +361,11 @@ func rowRanges(
 		if err = drainer(res)(iter, func(fr Frame) error {
 			for _, s := range fr.Get(index).Series {
 				stamps = slices.Grow(stamps, int(s.Len()))
-				for i := range int(s.Len()) {
-					stamps = append(stamps, s.ValueAt[telem.TimeStamp](i))
+				for i := 0; i < len(s.Data); i += 8 {
+					stamps = append(
+						stamps,
+						telem.TimeStamp(telem.ByteOrder.Uint64(s.Data[i:])),
+					)
 				}
 			}
 			return nil
