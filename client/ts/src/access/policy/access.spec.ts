@@ -105,7 +105,6 @@ describe("policy", () => {
 
   describe("access control", () => {
     it("should deny access when no matching policy exists", async () => {
-      // Create a user with no policy for retrieving policies
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
         objects: [],
@@ -155,7 +154,6 @@ describe("policy", () => {
     });
 
     it("should deny access when no create policy exists", async () => {
-      // Create a user with no create policy for policies
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
         objects: [policy.resourceID("")],
@@ -193,7 +191,6 @@ describe("policy", () => {
     });
 
     it("should deny access when no delete policy exists", async () => {
-      // Create a user with no delete policy for policies
       const userClient = await createTestClientWithPolicy(client, {
         name: "test",
         objects: [policy.resourceID("")],
