@@ -483,6 +483,62 @@ var _ = Describe("Format", func() {
 			))
 		})
 
+		DescribeTable("should keep a comment before a closing brace",
+			func(source string) {
+				Expect(format(source)).To(Equal(source))
+			},
+			Entry("struct", "A struct {\n    x int32\n    // c\n}\n"),
+			Entry("empty struct", "A struct {\n    // c\n}\n"),
+			Entry("enum", "A enum {\n    a = 1\n    // c\n}\n"),
+			Entry("empty enum", "A enum {\n    // c\n}\n"),
+			Entry(
+				"enum value",
+				"A enum {\n    a = 1 {\n        @go name \"x\"\n        // c\n    }\n}\n",
+			),
+			Entry(
+				"field body",
+				"A struct {\n    x int32 {\n        @doc value \"x\"\n        // c\n    }\n}\n",
+			),
+			Entry(
+				"action",
+				"A struct {\n    action Run {\n        x int32\n        // c\n    }\n}\n",
+			),
+			Entry("alias", "A = B {\n    @go omit\n    // c\n}\n"),
+			Entry("type definition", "A int32 {\n    @go omit\n    // c\n}\n"),
+			Entry("union", "A union on type {\n    b B\n    // c\n}\n"),
+			Entry(
+				"named variant",
+				"A union on type {\n    b B {\n        @go omit\n        // c\n    }\n}\n",
+			),
+			Entry(
+				"inline variant",
+				"A union on type {\n    b {\n        x int32\n        // c\n    }\n}\n",
+			),
+			Entry("filter", "A filter B {\n    x int32\n    // c\n}\n"),
+			Entry(
+				"empty action",
+				"A struct {\n    action Run {\n        // c\n    }\n}\n",
+			),
+			Entry("empty alias", "A = B {\n    // c\n}\n"),
+			Entry("empty type definition", "A int32 {\n    // c\n}\n"),
+			Entry("empty union", "A union on type {\n    // c\n}\n"),
+			Entry(
+				"empty named variant",
+				"A union on type {\n    b B {\n        // c\n    }\n}\n",
+			),
+			Entry(
+				"empty inline variant",
+				"A union on type {\n    b {\n        // c\n    }\n}\n",
+			),
+			Entry("empty filter", "A filter B {\n    // c\n}\n"),
+		)
+
+		It("should keep a comment at the end of the file", func() {
+			source := "A struct {}\n\n// c\n"
+			Expect(format(source)).To(Equal(source))
+			Expect(format("A struct {}\n// c\n")).To(Equal(source))
+		})
+
 		It("should leave glued leading comments glued", func() {
 			source := "// Copyright 2026\n// Tombstone: removed.\n"
 			Expect(format(source)).To(Equal(source))
