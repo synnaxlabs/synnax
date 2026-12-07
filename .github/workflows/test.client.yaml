@@ -180,7 +180,9 @@ jobs:
     name: Test - C++
     needs: [changes, server]
     if: needs.changes.outputs.cpp == 'true'
-    runs-on: ubuntu-latest
+    # On ubuntu-latest (26.04) the build sees __BMI2__, so this Abseil includes
+    # <bmi2intrin.h> directly, which GCC rejects.
+    runs-on: ubuntu-24.04
     services:
       synnax:
         image: ghcr.io/synnaxlabs/synnax:${{ github.sha }}
