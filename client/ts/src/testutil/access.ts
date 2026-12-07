@@ -28,9 +28,8 @@ const logAllButDenials = (err: Error): void => {
 };
 
 /**
- * Creates a client that logs in as an existing user. Denials are tolerated: the Core
- * refuses restricted subjects by design, and the change-stream refusal logs at any
- * time, even after teardown, which vitest counts as an unhandled error.
+ * Creates a client that logs in as an existing user. Denials are tolerated, because the
+ * Core refuses restricted subjects by design.
  */
 export const createTestClientAs = (
   username: string,
