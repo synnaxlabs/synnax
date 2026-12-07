@@ -14,7 +14,6 @@ package v1
 import (
 	role "github.com/synnaxlabs/synnax/pkg/service/access/rbac/role/versions/v0"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/user/versions/v0"
-	"github.com/synnaxlabs/x/validate"
 )
 
 // Key is a unique identifier for a user, represented as a UUID.
@@ -32,13 +31,4 @@ type User struct {
 	RootUser bool `json:"root_user" msgpack:"root_user"`
 	// Role is the role that grants the user its permissions.
 	Role role.Key `json:"role" msgpack:"role"`
-}
-
-// Validate returns an error wrapping validate.ErrValidation if any field violates its
-// schema constraints.
-func (u User) Validate() error {
-	v := validate.New("User")
-	v.NotEmptyString("name", u.Name)
-	v.NonZero("role", u.Role)
-	return v.Error()
 }

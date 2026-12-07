@@ -21,11 +21,11 @@ import {
 import type { User } from "@/user/types.gen";
 
 // The fields that path actions edit, checked for shape only. The Core validates them.
-// Only the Core sets root_user.
+// Only the Core sets root.
 const documentZ = z.object({
   name: z.string(),
   role: z.string(),
-  rootUser: z.boolean(),
+  root: z.boolean(),
 });
 
 const applyPath = (state: Draft<User>, action: patch.Action): HandlerResult =>

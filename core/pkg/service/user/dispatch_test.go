@@ -77,7 +77,7 @@ var _ = Describe("Dispatch", func() {
 		Expect(rec.Snapshot()).To(BeEmpty())
 	},
 		Entry("a path outside the editable fields", func() user.Action {
-			return set("root_user", true)
+			return set("root", true)
 		}, MatchError(validate.ErrValidation)),
 		Entry("an empty name", func() user.Action {
 			return set("name", "")

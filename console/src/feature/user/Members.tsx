@@ -72,7 +72,7 @@ const Member = (props: List.ItemProps<user.Key>): ReactElement | null => {
             onChange={(role: access.role.Key) => setRole({ key: item.key, role })}
             variant="floating"
             triggerProps={{ variant: "shadow" }}
-            disabled={!canUpdate || !canSetRole || locked || item.rootUser}
+            disabled={!canUpdate || !canSetRole || locked || item.root}
           />
         </List.Cell>
       </List.Cells>
@@ -96,7 +96,7 @@ const MembersMenu = ({ keys }: Menu.ContextMenuMenuProps): ReactElement => {
   const self = single?.key === selfKey;
   const locked = selfKey == null || users.some((u) => u.key === selfKey);
   // The Core refuses to delete the root user.
-  const deletable = !locked && users.every((u) => !u.rootUser);
+  const deletable = !locked && users.every((u) => !u.root);
   return (
     <ContextMenu.Menu>
       {single != null && canUpdate && !locked && (

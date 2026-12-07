@@ -48,7 +48,7 @@ func ProvisionRoot(
 	}
 	var root User
 	if err := users.cfg.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		roots, err := users.loadRootUsers(ctx, tx)
+		roots, err := users.loadRoots(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -98,11 +98,11 @@ func passwordChanged(
 	return false, err
 }
 
-// loadRootUsers returns every user record with RootUser=true.
-func (s *Service) loadRootUsers(ctx context.Context, tx gorp.Tx) ([]User, error) {
+// loadRoots returns every user record with Root=true.
+func (s *Service) loadRoots(ctx context.Context, tx gorp.Tx) ([]User, error) {
 	var roots []User
 	if err := s.NewRetrieve().
-		Where(MatchRootUser(true)).
+		Where(MatchRoot(true)).
 		Entries(&roots).
 		Exec(ctx, tx); err != nil {
 		return nil, errors.Wrap(err, "load root users")
@@ -128,7 +128,7 @@ func (s *Service) resolveRoot(
 	if errors.Is(err, query.ErrNotFound) {
 		created, err := s.NewWriter(tx).create(ctx, User{
 			Name:     username,
-			RootUser: true,
+			Root: true,
 			Role:     rootRole,
 		})
 		if err != nil {
@@ -159,7 +159,7 @@ func (s *Service) resolveRoot(
 	if err := s.NewWriter(tx).promoteRoot(ctx, existing.Key, rootRole); err != nil {
 		return User{}, errors.Wrapf(err, "promote existing user %q to root", username)
 	}
-	existing.RootUser = true
+	existing.Root = true
 	existing.Role = rootRole
 	s.cfg.L.Info("promoted existing user to root", zap.String("username", username))
 	return existing, nil

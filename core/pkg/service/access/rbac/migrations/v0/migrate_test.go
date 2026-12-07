@@ -71,7 +71,7 @@ var _ = Describe("Legacy Permission Migration", func() {
 			rootUser := storeLegacyUser(
 				ctx,
 				db,
-				user.User{Name: "root", RootUser: true},
+				user.User{Name: "root", Root: true},
 			)
 			adminUser := storeLegacyUser(ctx, db, user.User{Name: "admin"})
 			schematicUser := storeLegacyUser(ctx, db, user.User{Name: "schematicuser"})
@@ -168,7 +168,7 @@ var _ = Describe("Legacy Permission Migration", func() {
 		userSvc := MustOpen(user.OpenService(ctx, user.ServiceConfig{
 			DB: db,
 		}))
-		root := storeLegacyUser(ctx, db, user.User{Name: "root", RootUser: true})
+		root := storeLegacyUser(ctx, db, user.User{Name: "root", Root: true})
 		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{
 			DB: db,
 		}))

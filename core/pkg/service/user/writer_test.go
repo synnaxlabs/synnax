@@ -56,7 +56,7 @@ var _ = Describe("Writer", func() {
 			)
 			Expect(u.Key).To(Equal(key))
 			Expect(u.Name).To(Equal("Patrick Star"))
-			Expect(u.RootUser).To(BeFalse())
+			Expect(u.Root).To(BeFalse())
 		})
 		It(
 			"Should assign a new key when none is provided on create",
@@ -83,11 +83,11 @@ var _ = Describe("Writer", func() {
 			Expect(a.Key).ToNot(Equal(b.Key))
 		})
 		It(
-			"Should reject RootUser=true so the root-user invariant cannot be bypassed",
+			"Should reject Root=true so the root-user invariant cannot be bypassed",
 			func(ctx SpecContext) {
 				Expect(w.Create(ctx, user.User{
 					Name:     "root",
-					RootUser: true,
+					Root: true,
 					Role:     owner,
 				})).Error().To(MatchError(validate.ErrValidation))
 			},
@@ -182,8 +182,8 @@ var _ = Describe("Writer", func() {
 		})
 		It("Should not delete a root user", func(ctx SpecContext) {
 			// Insert a root user directly via the raw Gorp writer because
-			// Writer.Create rejects RootUser=true.
-			rootUser := user.User{Key: uuid.New(), Name: "root", RootUser: true}
+			// Writer.Create rejects Root=true.
+			rootUser := user.User{Key: uuid.New(), Name: "root", Root: true}
 			Expect(
 				gorp.WrapWriter[user.Key, user.User](tx).Set(ctx, rootUser),
 			).To(Succeed())

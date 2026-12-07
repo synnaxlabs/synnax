@@ -48,7 +48,7 @@ type document struct {
 }
 
 // edit applies a path action to a copy of the user's document. A document that gains a
-// member it does not declare, such as a path to root_user, is rejected.
+// member it does not declare, such as a path to root, is rejected.
 func edit(u User, apply func(map[string]any) error) (User, error) {
 	d, err := patch.Edit(document{Name: u.Name, Role: u.Role}, apply)
 	if err != nil {

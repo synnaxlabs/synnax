@@ -48,14 +48,14 @@ class User(BaseModel):
     Attributes:
         key: Is the unique identifier for this user.
         name: Is the user's display name.
-        root_user: Is true if this is a root/admin user with full system access. Root
-            users cannot be deleted.
+        root: Is true if this is the root user, which has full system access and cannot
+            be deleted.
         role: Is the role that grants the user its permissions.
     """
 
     key: Key = Field(default_factory=uuid4)
     name: str = Field(min_length=1)
-    root_user: bool = False
+    root: bool = False
     role: Annotated[role_.Key, AfterValidator(validate.non_nil_uuid)]
 
     @_override

@@ -179,12 +179,12 @@ func MatchKeys(keys ...Key) Filter {
 	}
 }
 
-// MatchRootUser returns a filter for users by their
-// RootUser field.
-func MatchRootUser(v bool) Filter {
+// MatchRoot returns a filter for users by their
+// Root field.
+func MatchRoot(v bool) Filter {
 	return func(Retrieve) gorp.Filter[Key, User] {
 		return gorp.Match(func(_ gorp.Context, e *User) (bool, error) {
-			return e.RootUser == v, nil
+			return e.Root == v, nil
 		})
 	}
 }

@@ -36,10 +36,10 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 
 // Create persists a new user record from u. If u.Key is the zero UUID, a new key is
 // assigned. The returned User has Key populated, and the commit carries a create action
-// that holds it. Returns a validation error if u.RootUser is true, u.Name is empty,
+// that holds it. Returns a validation error if u.Root is true, u.Name is empty,
 // u.Role is zero or does not exist, or a user with u.Key already exists.
 func (w Writer) Create(ctx context.Context, u User) (User, error) {
-	if u.RootUser {
+	if u.Root {
 		return User{}, errors.Wrap(
 			validate.ErrValidation,
 			"cannot create a root user; root users are provisioned at startup",
@@ -75,7 +75,7 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			if err != nil {
 				return User{}, err
 			}
-			if u.RootUser && next.Role != u.Role {
+			if u.Root && next.Role != u.Role {
 				return User{}, errors.Wrapf(
 					validate.ErrValidation,
 					"cannot change the role of root user %s",
@@ -114,7 +114,7 @@ func (w Writer) promoteRoot(ctx context.Context, key Key, r role.Key) error {
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, User](key)).
 		Change(func(_ gorp.Context, u User) User {
-			u.RootUser = true
+			u.Root = true
 			u.Role = r
 			return u
 		}).
@@ -124,7 +124,7 @@ func (w Writer) promoteRoot(ctx context.Context, key Key, r role.Key) error {
 	w.dispatcher.Attach(
 		w.tx,
 		key,
-		newSetAction("root_user", true),
+		newSetAction("root", true),
 		newSetAction("role", r),
 	)
 	return nil
@@ -133,11 +133,11 @@ func (w Writer) promoteRoot(ctx context.Context, key Key, r role.Key) error {
 func (w Writer) demoteRoot(ctx context.Context, key Key) error {
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, User](key)).
-		Change(func(_ gorp.Context, u User) User { u.RootUser = false; return u }).
+		Change(func(_ gorp.Context, u User) User { u.Root = false; return u }).
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
-	w.dispatcher.Attach(w.tx, key, newSetAction("root_user", false))
+	w.dispatcher.Attach(w.tx, key, newSetAction("root", false))
 	return nil
 }
 
@@ -146,7 +146,7 @@ func (w Writer) demoteRoot(ctx context.Context, key Key) error {
 func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().Where(gorp.MatchKeys[Key, User](keys...)).
 		Guard(func(_ gorp.Context, u User) error {
-			if u.RootUser {
+			if u.Root {
 				return errors.New("cannot delete root user")
 			}
 			return nil
