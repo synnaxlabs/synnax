@@ -198,13 +198,16 @@ jobs:
 
       # Go and golangci-lint refresh the mtime of an entry they use only when that
       # mtime is over an hour old, so the restored entries get one two hours old.
-      - name: Age the restored Go caches
+      - name: Mark the start of the build
+        id: start
         run: |
+          start=$(date +%s)
           for dir in ~/.cache/go-build ~/.cache/golangci-lint; do
             if [ -d "$dir" ]; then
               find "$dir" -type f -exec touch -d '2 hours ago' {} +
             fi
           done
+          echo "seconds=$start" >> "$GITHUB_OUTPUT"
 
       - name: Download the Go modules
         env:
@@ -298,18 +301,17 @@ jobs:
           lint --enable-only "$COMPLEXITY" "${packages[@]}"
 
       # Each save holds every entry it restored, so stale builds pile up until their
-      # extraction fills the disk. The restored entries are aged, so the entries this
-      # lint used are the newest, and deleting the oldest files first keeps them.
-      # One cold lint fills about 11 GB.
+      # extraction fills the disk. An entry with an mtime from before the build did not
+      # serve this lint. A size budget below the size of one lint deletes entries that
+      # the next lint needs.
       - name: Trim the Go caches
         if: success() && github.ref == 'refs/heads/main'
         env:
-          BUDGET: 14000000000
+          START: ${{ steps.start.outputs.seconds }}
         run: |
           du -sh ~/.cache/go-build ~/.cache/golangci-lint
-          find ~/.cache/go-build ~/.cache/golangci-lint -type f -printf '%T@ %s %p\n' |
-            sort -rn | awk -v budget="$BUDGET" '(total += $2) > budget { print $3 }' |
-            xargs -r rm -f
+          find ~/.cache/go-build ~/.cache/golangci-lint -type f \
+            -mmin "+$(( ($(date +%s) - START) / 60 + 1 ))" -delete
           du -sh ~/.cache/go-build ~/.cache/golangci-lint
 
       # A failed lint leaves a cache that pull requests would restore, so only a
@@ -323,7 +325,7 @@ jobs:
 
   # go fix -diff prints the fixes that the modernizers suggest and fails if there are
   # any. Build constraints hide files, so each GOOS checks its own. It keeps its own
-  # cache, because one go fix build is larger than the lint trim budget.
+  # cache, because the lint trim deletes the entries that only go fix uses.
   fix:
     name: Go fix (${{ matrix.goos }})
     runs-on: ubuntu-latest
