@@ -127,7 +127,7 @@ func (s *storage) exec(ctx context.Context, req Request, seqNum int) (bool, erro
 		}
 		return signal.SendUnderContext(ctx, s.Out.Inlet(), Response{
 			Variant: ResponseVariantData,
-			// main's wire labels the data of a Prev as CommandNext too.
+			// The wire labels the data of a Prev as CommandNext too.
 			Command: CommandNext,
 			SeqNum:  seqNum,
 			Frame:   out,

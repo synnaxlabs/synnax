@@ -11,9 +11,11 @@
 
 #include <memory>
 #include <string>
+#include <type_traits>
 
 #include "wasmtime.hh"
 
+#include "arc/cpp/stl/series/series.h"
 #include "arc/cpp/stl/series/state.h"
 #include "arc/cpp/stl/stateful/state.h"
 #include "arc/cpp/stl/stl.h"
@@ -65,19 +67,20 @@ public:
 
         bind_str_ops(linker);
 
-#define BIND_SERIES_STATE_OPS(suffix) bind_series_ops(linker, #suffix);
+#define BIND_SERIES_STATE_OPS(suffix, cpptype)                                         \
+    bind_series_ops<cpptype>(linker, #suffix);
 
-        BIND_SERIES_STATE_OPS(u8)
-        BIND_SERIES_STATE_OPS(u16)
-        BIND_SERIES_STATE_OPS(u32)
-        BIND_SERIES_STATE_OPS(u64)
-        BIND_SERIES_STATE_OPS(i8)
-        BIND_SERIES_STATE_OPS(i16)
-        BIND_SERIES_STATE_OPS(i32)
-        BIND_SERIES_STATE_OPS(i64)
-        BIND_SERIES_STATE_OPS(f32)
-        BIND_SERIES_STATE_OPS(f64)
-        BIND_SERIES_STATE_OPS(bool)
+        BIND_SERIES_STATE_OPS(u8, uint8_t)
+        BIND_SERIES_STATE_OPS(u16, uint16_t)
+        BIND_SERIES_STATE_OPS(u32, uint32_t)
+        BIND_SERIES_STATE_OPS(u64, uint64_t)
+        BIND_SERIES_STATE_OPS(i8, int8_t)
+        BIND_SERIES_STATE_OPS(i16, int16_t)
+        BIND_SERIES_STATE_OPS(i32, int32_t)
+        BIND_SERIES_STATE_OPS(i64, int64_t)
+        BIND_SERIES_STATE_OPS(f32, float)
+        BIND_SERIES_STATE_OPS(f64, double)
+        BIND_SERIES_STATE_OPS(bool, bool)
 
 #undef BIND_SERIES_STATE_OPS
     }
@@ -135,7 +138,9 @@ private:
             .unwrap();
     }
 
+    template<typename T>
     void bind_series_ops(wasmtime::Linker &linker, const std::string &suffix) {
+        using W = WasmType<T>::type;
         auto v = this->vars;
         auto ss = this->series_state;
         linker
@@ -153,6 +158,28 @@ private:
                 "store_series_" + suffix,
                 [v, ss](uint32_t var_id, uint32_t handle) {
                     v->store_series(var_id, handle, *ss);
+                }
+            )
+            .unwrap();
+        linker
+            .func_wrap(
+                MODULE_NAME,
+                "set_series_element_" + suffix,
+                [v, ss](uint32_t var_id, uint32_t handle, uint32_t index, W value)
+                    -> wasmtime::Result<uint32_t, wasmtime::Trap> {
+                    for (auto *s: {ss->get(handle), v->get_series(var_id)}) {
+                        if (s == nullptr) continue;
+                        if (auto trap = series::check_index(index, s->size()))
+                            return std::move(*trap);
+                        if constexpr (std::is_same_v<T, bool>)
+                            s->set(
+                                static_cast<int>(index),
+                                static_cast<uint8_t>(value != 0 ? 1 : 0)
+                            );
+                        else
+                            s->set(static_cast<int>(index), static_cast<T>(value));
+                    }
+                    return handle;
                 }
             )
             .unwrap();

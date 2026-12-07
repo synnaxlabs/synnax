@@ -11,6 +11,7 @@
 #include <cerrno>
 #include <chrono>
 #include <filesystem>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -31,6 +32,14 @@
 
 namespace driver::modbus {
 namespace {
+/// @returns a context of a scan task with no client and an empty outbox.
+std::shared_ptr<task::MockContext> scan_context() {
+    return std::make_shared<task::MockContext>(
+        nullptr,
+        ::driver::outbox::testutil::open({})
+    );
+}
+
 testutil::SlaveConfig serial_slave() {
     testutil::SlaveConfig cfg;
     cfg.serial = true;
@@ -477,10 +486,7 @@ TEST(RTU, ScannerTestsConnection) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
@@ -498,10 +504,7 @@ TEST(RTU, ScannerAcceptsNewLineSettings) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
@@ -537,10 +540,7 @@ TEST(RTU, ScannerAcceptsNewPathToPort) {
                       ("modbus-rtu-" + x::uuid::create().to_string());
     std::filesystem::create_symlink(slave.serial_port(), link);
     x::defer::defer remove_link([&link] { std::filesystem::remove(link); });
-    auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
@@ -574,10 +574,7 @@ TEST(RTU, ScannerTestsNewLineSettingsDuringProbe) {
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
@@ -607,10 +604,7 @@ TEST(RTU, ScannerRejectsLineSettingsOfOpenPort) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
     auto manager = std::make_shared<device::Manager>();
@@ -637,10 +631,7 @@ TEST(RTU, ScannerKeepsPortForFirstServer) {
     testutil::Slave slave(serial_slave());
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = scan_context();
     synnax::task::Task t;
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
     auto slow = rtu(slave, 2);
@@ -688,10 +679,7 @@ TEST(RTU, ScannerChecksEachUnit) {
     testutil::Slave slave(cfg);
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(
-        nullptr,
-        ::driver::outbox::testutil::open({})
-    );
+    auto ctx = scan_context();
     synnax::task::Task t;
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
     std::unordered_map<std::string, synnax::device::Device> devices{

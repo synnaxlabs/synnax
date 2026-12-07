@@ -140,7 +140,6 @@ TEST(TestTaskStateHandle, testClearWarning) {
     };
     auto handler = StatusHandler(ctx, task, x::telem::TimeSpan(0));
 
-    // First send a warning
     handler.send_warning("Test warning message", "");
     ASSERT_GE(ctx->snapshot().size(), 1);
     const auto first = ctx->snapshot()[0];
@@ -148,7 +147,6 @@ TEST(TestTaskStateHandle, testClearWarning) {
     EXPECT_EQ(first.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(first.message, "Test warning message");
 
-    // Now clear the warning
     handler.clear_warning();
     ASSERT_GE(ctx->snapshot().size(), 2);
     const auto second = ctx->snapshot()[1];

@@ -60,7 +60,7 @@ export const SelectSingle = ({
   });
   return (
     <Select.Single<rack.Key, rack.Payload | undefined>
-      resourceName="driver"
+      resourceName="Driver"
       data={data}
       getItem={getItem}
       subscribe={subscribe}

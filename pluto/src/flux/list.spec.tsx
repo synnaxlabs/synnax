@@ -306,7 +306,7 @@ describe("useList", () => {
     // getItem reads the window at call time, so it sees both changes before a render.
     // expect.poll advances held frames, so the waits use waitFor.
     await waitFor(() => expect(result.current.getItem(a.key)?.name).toBe("c"));
-    expect(result.current.getItem(b.key)).toBeDefined();
+    expect(result.current.getItem(b.key)?.name).toBe("b");
     expect(commits).toBe(before);
     nextFrame();
     expect(result.current.data).toEqual([b.key, a.key]);

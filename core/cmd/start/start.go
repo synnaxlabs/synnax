@@ -282,8 +282,7 @@ func BootupCore(
 		zap.Time("build", version.Time()),
 	)
 
-	// Any data stored on the node is considered sensitive, so we need to set the
-	// permission mask for all files appropriately.
+	// The data stored on the Core is sensitive, so restrict the permission mask.
 	DisablePermissionBits()
 
 	var (

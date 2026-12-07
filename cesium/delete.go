@@ -90,7 +90,8 @@ func dirNameToKey(name string) (ChannelKey, error) {
 // waits until Run or Close starts, and returns ErrDBClosed at a Close. The files go
 // while Run runs, with no wait for open iterators, and Close does not wait for them. A
 // removal waits for a read in progress, and an iterator open at the delete can fail its
-// next read with an error.
+// next read with an error. On the pointer log layout, a Delete of a key whose removal
+// failed also tries the removal again.
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
 	if db.engine != nil {

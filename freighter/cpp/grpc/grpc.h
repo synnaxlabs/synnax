@@ -260,7 +260,10 @@ public:
 
         // Set inbound metadata.
         for (const auto &[k, v]: grpc_ctx.GetServerInitialMetadata())
-            res_ctx.set(k.data(), v.data());
+            res_ctx.set(
+                std::string(k.data(), k.size()),
+                std::string(v.data(), v.size())
+            );
         return {res_ctx, x::errors::NIL, std::move(res)};
     }
 };
@@ -304,7 +307,10 @@ public:
         this->stream = this->stub->Exec(&this->grpc_ctx);
         this->stream->WaitForInitialMetadata();
         for (const auto &[k, v]: this->grpc_ctx.GetServerInitialMetadata())
-            res_ctx.set(k.data(), v.data());
+            res_ctx.set(
+                std::string(k.data(), k.size()),
+                std::string(v.data(), v.size())
+            );
     }
 
     /// @brief implements Stream::send.

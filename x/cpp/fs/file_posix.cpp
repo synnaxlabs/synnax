@@ -94,6 +94,23 @@ File::open_read(const std::filesystem::path &path) {
     return {std::unique_ptr<File>(new File(fd)), x::errors::NIL};
 }
 
+std::pair<std::unique_ptr<File>, x::errors::Error>
+File::open_rw(const std::filesystem::path &path) {
+    const int fd = ::open(path.c_str(), O_RDWR | O_CLOEXEC);
+    if (fd < 0) return {nullptr, errno_error("failed to open " + path.string())};
+    return {std::unique_ptr<File>(new File(fd)), x::errors::NIL};
+}
+
+std::pair<std::unique_ptr<File>, x::errors::Error>
+File::create_rw(const std::filesystem::path &path) {
+    const int fd = ::open(path.c_str(), O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+    if (fd < 0) {
+        if (errno == EEXIST) return {nullptr, x::errors::Error(EXISTS, path.string())};
+        return {nullptr, errno_error("failed to create " + path.string())};
+    }
+    return {std::unique_ptr<File>(new File(fd)), x::errors::NIL};
+}
+
 std::pair<std::size_t, x::errors::Error>
 File::read(const std::uint64_t pos, char *dst, const std::size_t size) const {
     std::size_t done = 0;
@@ -128,6 +145,22 @@ std::pair<bool, x::errors::Error> File::removed() const {
 
 x::errors::Error File::write(const std::string_view data) const {
     return write_all(static_cast<int>(this->handle), data);
+}
+
+x::errors::Error File::write_at(std::uint64_t pos, std::string_view data) const {
+    while (!data.empty()) {
+        const auto n = pwrite(
+            static_cast<int>(this->handle),
+            data.data(),
+            data.size(),
+            static_cast<off_t>(pos)
+        );
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) return errno_error("failed to write");
+        data.remove_prefix(static_cast<std::size_t>(n));
+        pos += static_cast<std::uint64_t>(n);
+    }
+    return x::errors::NIL;
 }
 
 x::errors::Error File::truncate(const std::uint64_t size) const {

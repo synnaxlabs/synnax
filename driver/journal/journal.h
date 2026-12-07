@@ -290,21 +290,52 @@ struct Offset {
     std::uint64_t pos = 0;
 };
 
-/// @brief reads the offset file at path, and removes the temp files that a crash during
-/// commit_offset left. Call it only while no commit_offset to path runs.
-/// @returns std::nullopt when the file does not exist. UNKNOWN_MAGIC, UNKNOWN_VERSION,
-/// UNKNOWN_FLAG, UNKNOWN_TYPE, or CORRUPT when the file is not a valid offset file for
-/// this Driver.
-std::pair<std::optional<Offset>, x::errors::Error>
-read_offset(const std::filesystem::path &path, const Magic &magic);
+/// @brief a file that holds a committed offset. It is a file start and two slots, each
+/// a record of a sequence number and an offset. The valid slot with the higher sequence
+/// number holds the offset. A commit writes the other slot in place, so a crash leaves
+/// the old or the new offset. The file stays open, so a commit never opens it again.
+/// Not safe for concurrent use. Only one OffsetFile of a path can commit at a time.
+class OffsetFile {
+    std::filesystem::path path;
+    Magic magic;
+    x::fs::OnCreate on_create;
+    std::unique_ptr<x::fs::File> file;
+    std::uint32_t salt = 0;
+    std::uint64_t slot_bytes = 0;
+    /// @brief the sequence number of the newest slot, or 0 for a file with no offset.
+    std::uint64_t seq = 0;
+    /// @brief the slot that holds the newest offset, 0 or 1.
+    std::uint64_t index = 0;
+    std::optional<Offset> committed;
 
-/// @brief replaces the offset file at path with the offset, so a crash leaves the old
-/// or the new offset. Returns after the new offset is on the disk. Calls on_create with
-/// the temp file it writes.
-x::errors::Error commit_offset(
-    const std::filesystem::path &path,
-    const Magic &magic,
-    const Offset &offset,
-    const x::fs::OnCreate &on_create = x::fs::no_create_hook
-);
+    OffsetFile(
+        std::filesystem::path path,
+        const Magic &magic,
+        x::fs::OnCreate on_create
+    );
+    x::errors::Error open_existing();
+    x::errors::Error create();
+
+public:
+    /// @brief opens the offset file at path. A missing file, or a file of zeros, has no
+    /// offset. The first commit then creates the file, calls on_create with it, and
+    /// writes it.
+    /// @returns UNKNOWN_MAGIC, UNKNOWN_VERSION, or UNKNOWN_FLAG when the file is not an
+    /// offset file for this Driver. CORRUPT when the file start is damaged or no slot
+    /// is valid.
+    static std::pair<std::unique_ptr<OffsetFile>, x::errors::Error> open(
+        std::filesystem::path path,
+        const Magic &magic,
+        x::fs::OnCreate on_create = x::fs::no_create_hook
+    );
+
+    /// @returns the last committed offset, or std::nullopt when there is none.
+    [[nodiscard]] std::optional<Offset> offset() const;
+
+    /// @brief writes offset to the slot that does not hold the newest offset, and
+    /// returns after it is on the disk. After an error, the next commit writes the same
+    /// slot again, so the newest offset on the disk stays valid.
+    /// @returns the errors of open when a failed commit left a file to open.
+    x::errors::Error commit(const Offset &offset);
+};
 }

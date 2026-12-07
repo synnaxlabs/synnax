@@ -68,7 +68,7 @@ func (s *demandState) withdraw() bool {
 // tapper tracks the channels that readers demand to stream, and filters the frames that
 // the writers of this node write down to those channels for the relay's delta.
 type tapper struct {
-	// UnarySink is where we receive demands from.
+	// UnarySink receives the demands of readers.
 	confluence.UnarySink[demand]
 	confluence.AbstractUnarySource[Response]
 	writes confluence.Outlet[Response]

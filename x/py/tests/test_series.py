@@ -224,6 +224,52 @@ class TestSeries:
         assert s.size == 3
         assert s[0] == 1
 
+    @pytest.mark.parametrize(
+        ("values", "data_type"),
+        [
+            ([1, 2], telem.DataType.INT64),
+            ([1.5, 2.5], telem.DataType.FLOAT32),
+            ([True, False], telem.DataType.BOOLEAN),
+        ],
+    )
+    def test_astype_numpy_type_to_json(
+        self, values: list[Any], data_type: telem.DataType
+    ) -> None:
+        """Should convert a series of a NumPy type to JSON numbers or booleans"""
+        s = telem.Series(values, data_type=data_type).astype(telem.DataType.JSON)
+        assert s.data_type == telem.DataType.JSON
+        assert list(s) == values
+
+    def test_astype_float_nan_to_json(self) -> None:
+        """Should refuse NaN when converting a float series to JSON"""
+        s = telem.Series([1.0, float("nan")])
+        with pytest.raises(ValueError, match="NaN or infinity"):
+            s.astype(telem.DataType.JSON)
+
+    def test_astype_string_to_json(self) -> None:
+        """Should convert a STRING series to JSON strings and keep its alignment"""
+        s = telem.Series(["a", "b"], alignment=3)
+        j = s.astype(telem.DataType.JSON)
+        assert j.data_type == telem.DataType.JSON
+        assert list(j) == ["a", "b"]
+        assert j.alignment == 3
+
+    @pytest.mark.parametrize(
+        ("source", "target"),
+        [
+            (telem.DataType.STRING, telem.DataType.INT64),
+            (telem.DataType.JSON, telem.DataType.STRING),
+            (telem.DataType.INT64, telem.DataType.STRING),
+        ],
+    )
+    def test_astype_refuses_other_casts(
+        self, source: telem.DataType, target: telem.DataType
+    ) -> None:
+        """Should refuse a cast to or from a type with no NumPy type, but to JSON"""
+        values: list[Any] = [1, 2] if source.has_np else ["1", "2"]
+        with pytest.raises(TypeError, match=f"Cannot convert a {source} series"):
+            telem.Series(values, data_type=source).astype(target)
+
     def test_cast_numeric_as_list(self) -> None:
         """Should correctly convert the series to a builtin list"""
         s = telem.Series([1, 2, 3], data_type=telem.DataType.INT8)
@@ -479,6 +525,194 @@ class TestSeries:
         s = telem.Series("hello", data_type=telem.DataType.JSON)
         assert s.data_type == telem.DataType.JSON
         assert s.data == telem.Series(["hello"], data_type=telem.DataType.JSON).data
+
+    @pytest.mark.parametrize("dtype", ["str", "string", "object"])
+    def test_construction_from_pd_text(self, dtype: str) -> None:
+        """Should infer STRING for a pandas text column"""
+        s = telem.Series(pd.Series(["hello", "world"], dtype=dtype))
+        assert s.data_type == telem.DataType.STRING
+        assert list(s) == ["hello", "world"]
+
+    def test_construction_from_empty_pd_string(self) -> None:
+        """Should infer STRING for an empty pandas string column"""
+        s = telem.Series(pd.Series([], dtype="string"))
+        assert s.data_type == telem.DataType.STRING
+        assert len(s) == 0
+
+    @pytest.mark.parametrize(
+        ("values", "data_type"),
+        [
+            ([{"a": 1}, {"b": 2}], telem.DataType.JSON),
+            ([uuid.UUID(int=1), uuid.UUID(int=2)], telem.DataType.UUID),
+        ],
+    )
+    def test_construction_from_pd_object(
+        self, values: list[Any], data_type: telem.DataType
+    ) -> None:
+        """Should infer the data type of a pandas object column from its samples"""
+        s = telem.Series(pd.Series(values, dtype="object"))
+        assert s.data_type == data_type
+        assert list(s) == values
+
+    @pytest.mark.parametrize(
+        ("dtype", "data_type"),
+        [
+            ("Int8", telem.DataType.INT8),
+            ("Int64", telem.DataType.INT64),
+            ("UInt32", telem.DataType.UINT32),
+            ("Float64", telem.DataType.FLOAT64),
+            ("boolean", telem.DataType.BOOLEAN),
+        ],
+    )
+    def test_construction_from_pd_nullable(
+        self, dtype: str, data_type: telem.DataType
+    ) -> None:
+        """Should take the NumPy type of a pandas nullable column"""
+        s = telem.Series(pd.Series([1, 0], dtype=dtype))
+        assert s.data_type == data_type
+        assert list(s) == [1, 0]
+
+    def test_construction_from_pd_text_to_json(self) -> None:
+        """Should encode each sample of a text column as a JSON string"""
+        s = telem.Series(
+            pd.Series(["a", "b"], dtype="string"), data_type=telem.DataType.JSON
+        )
+        assert s.data_type == telem.DataType.JSON
+        assert list(s) == ["a", "b"]
+
+    @pytest.mark.parametrize(
+        "values", [[[1, 2], [3]], [1, {"a": 1}], [{"a": 1}, "b"], [[1], "b", True]]
+    )
+    @pytest.mark.parametrize("crude", ["list", "np", "pd"])
+    def test_construction_infers_json_from_lists_and_dicts(
+        self, values: list[Any], crude: str
+    ) -> None:
+        """Should infer JSON for samples that include a list or a dict"""
+        data: telem.CrudeSeries = values
+        if crude == "pd":
+            data = pd.Series(values)
+        elif crude == "np":
+            data = np.empty(len(values), dtype=object)
+            data[:] = values
+        s = telem.Series(data)
+        assert s.data_type == telem.DataType.JSON
+        assert list(s) == values
+
+    @pytest.mark.parametrize(
+        "values", [[{"a": 1}, None], [[1, 2], None], [None, "b", [3]]]
+    )
+    @pytest.mark.parametrize("crude", ["list", "np", "pd"])
+    @pytest.mark.parametrize("data_type", [None, telem.DataType.JSON])
+    def test_construction_keeps_none_as_json_null(
+        self, values: list[Any], crude: str, data_type: telem.DataType | None
+    ) -> None:
+        """Should keep None as a JSON null in samples that are JSON"""
+        data: telem.CrudeSeries = values
+        if crude == "pd":
+            data = pd.Series(values, dtype=object)
+        elif crude == "np":
+            data = np.empty(len(values), dtype=object)
+            data[:] = values
+        s = telem.Series(data, data_type=data_type)
+        assert s.data_type == telem.DataType.JSON
+        assert list(s) == values
+
+    @pytest.mark.parametrize("missing", [np.nan, pd.NA])
+    def test_construction_refuses_pd_missing_marker_as_json(self, missing: Any) -> None:
+        """Should refuse NaN and NA in a pandas object column for JSON, since only None
+        is a JSON null"""
+        data = pd.Series([{"a": 1}, missing], dtype=object, name="config")
+        with pytest.raises(ValueError, match="'config' has missing values"):
+            telem.Series(data, data_type=telem.DataType.JSON)
+
+    @pytest.mark.parametrize("data_type", [None, telem.DataType.STRING])
+    def test_construction_refuses_none_for_other_types(
+        self, data_type: telem.DataType | None
+    ) -> None:
+        """Should refuse None in an object array whose samples are not JSON"""
+        data = np.array(["a", None], dtype=object)
+        with pytest.raises(ValueError, match="missing values"):
+            telem.Series(data, data_type=data_type)
+
+    def test_construction_refuses_mixed_scalars(self) -> None:
+        """Should not infer JSON for a mix of plain scalars"""
+        values: list[Any] = [1, "a"]
+        with pytest.raises(TypeError):
+            telem.Series(values)
+
+    @pytest.mark.parametrize("values", [[{"a": float("-inf")}], [[float("nan")]]])
+    def test_construction_refuses_nested_json_nan_and_infinity(
+        self, values: list[Any]
+    ) -> None:
+        """Should refuse NaN and infinity nested in a JSON sample"""
+        with pytest.raises(ValueError, match="NaN or infinity"):
+            telem.Series(values, data_type=telem.DataType.JSON)
+
+    @pytest.mark.parametrize(
+        "values",
+        [[[1, 2], [3]], [1, 2], [1.5, 2.5], [{"a": 1}, "b"], [True, "b", 3]],
+    )
+    @pytest.mark.parametrize("crude", ["list", "np", "pd"])
+    def test_construction_with_json_data_type(
+        self, values: list[Any], crude: str
+    ) -> None:
+        """Should encode each sample as JSON when given the JSON data type, instead of
+        inferring a type from the samples"""
+        data: telem.CrudeSeries = values
+        if crude == "pd":
+            data = pd.Series(values)
+        elif crude == "np" and not isinstance(values[0], list):
+            data = np.array(values, dtype=object)
+        s = telem.Series(data, data_type=telem.DataType.JSON)
+        assert s.data_type == telem.DataType.JSON
+        assert list(s) == values
+
+    @pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
+    @pytest.mark.parametrize("crude", ["list", "np", "pd"])
+    def test_construction_with_json_data_type_refuses_nan(
+        self, value: float, crude: str
+    ) -> None:
+        """Should refuse NaN and infinity as JSON samples, since JSON has no token for
+        them"""
+        values = [1.0, value]
+        data: telem.CrudeSeries = values
+        if crude == "pd":
+            data = pd.Series(values)
+        elif crude == "np":
+            data = np.array(values)
+        with pytest.raises(ValueError, match="NaN or infinity"):
+            telem.Series(data, data_type=telem.DataType.JSON)
+
+    @pytest.mark.parametrize(
+        ("dtype", "values"),
+        [
+            ("str", ["a", None]),
+            ("string", ["a", None]),
+            ("object", ["a", None]),
+            ("object", [{"a": 1}, np.nan]),
+            ("Int64", [1, None]),
+            ("Float64", [1.5, None]),
+            ("boolean", [True, None]),
+        ],
+    )
+    def test_construction_from_pd_with_missing(
+        self, dtype: str, values: list[Any]
+    ) -> None:
+        """Should refuse a pandas column with missing values and name the column"""
+        with pytest.raises(ValueError, match="column 'pressure' has missing values"):
+            telem.Series(pd.Series(values, dtype=dtype, name="pressure"))
+
+    def test_construction_from_pd_float_keeps_nan(self) -> None:
+        """Should keep NaN in a NumPy float column, since NaN is a float value"""
+        s = telem.Series(pd.Series([1.0, np.nan]))
+        assert s.data_type == telem.DataType.FLOAT64
+        assert np.isnan(s.to_numpy()[1])
+
+    def test_construction_from_np_object_strings(self) -> None:
+        """Should infer the data type of a NumPy object array from its samples"""
+        s = telem.Series(np.array(["a", "b"], dtype=object))
+        assert s.data_type == telem.DataType.STRING
+        assert list(s) == ["a", "b"]
 
 
 @pytest.mark.telem

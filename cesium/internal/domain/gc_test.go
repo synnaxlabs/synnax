@@ -1407,4 +1407,23 @@ var _ = Describe("Garbage Collection", Ordered, func() {
 		}))
 		Expect(db.GarbageCollect(ctx)).To(Succeed())
 	})
+	It(
+		"Should collect a DB whose counter names keys with no file",
+		func(ctx SpecContext) {
+			memFS := fs.NewMem()
+			createCounter(memFS, 3)
+			db := MustOpen(domain.Open(domain.Config{
+				FS:              memFS,
+				FileSize:        4 * telem.Byte,
+				GCThreshold:     math.SmallestNonzeroFloat32,
+				Instrumentation: PanicLogger(),
+			}))
+			tr := (10 * telem.SecondTS).Range(14 * telem.SecondTS)
+			Expect(testutil.WriteDomain(ctx, db, tr, []byte{1, 2, 3, 4})).To(Succeed())
+			MustSucceed(db.Delete(ctx, tr, fixedOffset(0), fixedOffset(4)))
+			Expect(db.GarbageCollect(ctx)).To(Succeed())
+			Expect(MustSucceed(memFS.Stat("4.domain")).Size()).To(BeZero())
+			Expect(db.Close()).To(Succeed())
+		},
+	)
 })

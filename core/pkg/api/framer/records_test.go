@@ -708,19 +708,27 @@ var _ = Describe("Change channels", func() {
 		Expect(received()).To(Equal([]resource.ID{held.ResourceID()}))
 	}, SpecTimeout(10*time.Second))
 
-	It("Should carry a key update past a frame of records that it drops", func(
+	It("Should send the total after a frame of records that it drops", func(
 		ctx SpecContext,
 	) {
 		readable := newLabel()
 		find(ctx, "sy_label_action_set")
-		createLabels(ctx, readable)
 		open(ctx, newUser(ctx, label.ResourceID(readable.Key)))
-		// With no keys, no frame of ch passes until the next key update applies. The
-		// ack shows that the relay applied the empty keys.
+		// A create before open can reach the stream after it, in place of the ack.
+		createLabels(ctx, readable)
+		Expect(received()).To(Equal([]resource.ID{label.ResourceID(readable.Key)}))
+		// With no keys, no frame of ch passes until the next key update applies.
 		Expect(client.Send(apiframer.StreamerRequest{AckRequested: true})).To(Succeed())
-		Expect(MustSucceed(client.Receive()).Ack).To(BeTrue())
-		Expect(client.Send(apiframer.StreamerRequest{Keys: channel.Keys{ch.Key()}})).
-			To(Succeed())
+		ack := MustSucceed(client.Receive())
+		Expect(ack.Ack).To(BeTrue())
+		Expect(ack.Applied).To(Equal(1))
+		Expect(client.Send(apiframer.StreamerRequest{
+			Keys:         channel.Keys{ch.Key()},
+			AckRequested: true,
+		})).To(Succeed())
+		ack = MustSucceed(client.Receive())
+		Expect(ack.Ack).To(BeTrue())
+		Expect(ack.Applied).To(Equal(2))
 		responses := make(chan apiframer.StreamerResponse, 16)
 		c := client
 		go func() {
@@ -735,8 +743,8 @@ var _ = Describe("Change channels", func() {
 			}
 		}()
 		// The create of a label that the subject cannot retrieve leaves a frame with no
-		// record, which Send drops. The first frame of ch after the key update carries
-		// its Applied, so a dropped one passes it on.
+		// record, which Send drops. Each carries the total, so a carry of a dropped one
+		// would add to the next.
 		for range 10 {
 			createLabels(ctx, newLabel())
 		}
@@ -755,7 +763,7 @@ var _ = Describe("Change channels", func() {
 			g.Expect(responses).To(Receive(&res))
 		}).WithTimeout(10 * time.Second).WithPolling(20 * time.Millisecond).
 			Should(Succeed())
-		Expect(res.Applied).To(Equal(1))
+		Expect(res.Applied).To(Equal(2))
 	}, SpecTimeout(15*time.Second))
 
 	It("Should send the records of a channel that a key update adds", func(
@@ -765,12 +773,14 @@ var _ = Describe("Change channels", func() {
 		deletes := ch
 		find(ctx, "sy_label_action_set")
 		readable := newLabel()
-		createLabels(ctx, readable)
 		open(ctx, newUser(
 			ctx,
 			label.ResourceID(readable.Key),
 			svcframer.ResourceIDs(channel.Keys{deletes.Key()})[0],
 		))
+		// A create before open can reach the stream after it, in place of the ack.
+		createLabels(ctx, readable)
+		Expect(received()).To(Equal([]resource.ID{label.ResourceID(readable.Key)}))
 		Expect(client.Send(apiframer.StreamerRequest{
 			Keys:         channel.Keys{ch.Key(), deletes.Key()},
 			AckRequested: true,
@@ -779,11 +789,8 @@ var _ = Describe("Change channels", func() {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Label.NewWriter(tx).Delete(ctx, readable.Key)
 		})).To(Succeed())
-		// The create of readable can reach the stream after the key update, so a frame
-		// of ch can come before the delete.
-		Eventually(func() []telem.Series {
-			return MustSucceed(client.Receive()).Frame.Get(deletes.Key()).Series
-		}).ShouldNot(BeEmpty())
+		Expect(MustSucceed(client.Receive()).Frame.Get(deletes.Key()).Series).
+			ToNot(BeEmpty())
 	}, SpecTimeout(10*time.Second))
 
 	It("Should stop sending a record once a policy no longer allows it", func(

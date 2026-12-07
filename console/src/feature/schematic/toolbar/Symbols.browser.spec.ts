@@ -137,6 +137,32 @@ describe("Schematic toolbar Symbols", () => {
     expect(await screen.findByText("Tank")).toBeDefined();
   });
 
+  it("should search every symbol while one of the user's groups is selected", async () => {
+    const name = uniqueName("other_sym");
+    const { grp } = await createRemoteSymbolGroup([name]);
+    await renderSymbolsToolbar();
+    fireEvent.click(await screen.findByText(grp.name));
+    await screen.findByText(name);
+    fireEvent.change(screen.getByPlaceholderText("Search symbols..."), {
+      target: { value: "tank" },
+    });
+    expect(await screen.findByText("Tank")).toBeDefined();
+  });
+
+  it("should clear the search on a click on the selected group", async () => {
+    const name = uniqueName("other_sym");
+    const { grp } = await createRemoteSymbolGroup([name]);
+    await renderSymbolsToolbar();
+    fireEvent.click(await screen.findByText(grp.name));
+    await screen.findByText(name);
+    const search = screen.getByPlaceholderText<HTMLInputElement>("Search symbols...");
+    fireEvent.change(search, { target: { value: "tank" } });
+    await screen.findByText("Tank");
+    fireEvent.click(screen.getByText(grp.name));
+    await waitFor(() => expect(search.value).toBe(""));
+    expect(await screen.findByText(name)).toBeDefined();
+  });
+
   it("adds a built-in symbol as a symbol node", async () => {
     const { key } = await renderSymbolsToolbar();
     fireEvent.click(await screen.findByText("Valves"));
@@ -336,6 +362,12 @@ describe("Schematic toolbar Symbols", () => {
     const menu = await screen.findByLabelText("Duplicate to");
     fireEvent.click(within(menu).getByText(grp.name));
     expect((await findCopy(grp.key)).name).toBe("Ball (copy)");
+    await waitFor(() =>
+      expect(
+        screen.getByPlaceholderText<HTMLInputElement>("Search symbols...").value,
+      ).toBe(""),
+    );
+    expect(await screen.findByDisplayValue("Ball (copy)")).toBeDefined();
   });
 
   it("offers the remote symbol menu in search results", async () => {

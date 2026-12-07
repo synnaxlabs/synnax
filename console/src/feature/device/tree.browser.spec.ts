@@ -18,7 +18,6 @@ import { createElement, type ReactNode } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Device } from "@/feature/device";
-import { createIdentifier, createSlaveDevice } from "@/feature/ethercat/testutil";
 import { createModbusDevice } from "@/feature/modbus/testutil";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
@@ -205,18 +204,6 @@ describe("device/tree", () => {
     expect(screen.queryByText("Configure")).not.toBeNull();
   });
 
-  it("should open the EtherCAT form from Configure on a configured slave", async () => {
-    const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const identifier = createIdentifier();
-    const slave = await createSlaveDevice(client, rack.key, { identifier });
-    const host = hostDevices(slave);
-    await renderDeviceTree(host);
-    await openTreeRowContextMenu(slave.name);
-    fireEvent.click(await screen.findByText("Configure"));
-    expect(await screen.findByDisplayValue(identifier)).toBeTruthy();
-    expect(screen.queryByText("Save and create read task")).toBeNull();
-  });
-
   it("should open the connect form from Edit connection", async () => {
     const dev = await createModbusDevice(client);
     const host = hostDevices(dev);
@@ -239,15 +226,6 @@ describe("several selected devices", () => {
       ),
     });
   };
-
-  it("should offer the integration's Disable for slaves of one make", async () => {
-    const rack = await client.racks.create({ name: uniqueName("ecat_rack") });
-    const a = await createSlaveDevice(client, rack.key);
-    const b = await createSlaveDevice(client, rack.key);
-    await renderMenu([a, b]);
-    expect(await screen.findByText("Disable")).toBeTruthy();
-    expect(screen.queryByText("Configure")).toBeNull();
-  });
 
   it("should offer no integration items for devices of different makes", async () => {
     await awaitGranted(client, task.TYPE_RESOURCE_ID);

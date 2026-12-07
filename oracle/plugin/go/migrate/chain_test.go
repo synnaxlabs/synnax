@@ -1818,6 +1818,135 @@ Node struct extends Base {
 			},
 			nil,
 		),
+		Entry("copies the kept fields of a parent the new version flattens",
+			"node",
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+}
+`,
+			true,
+			[]string{"A: old.A", "Key: old.Key"},
+			[]string{"Base:", "old.Base", "B: old.B"},
+		),
+		Entry("copies the kept fields of an aliased struct that flattens a parent",
+			"wrapper",
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+
+	@go marshal
+}
+Wrapper = Node
+`,
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+	virtual bool
+
+	@go marshal
+}
+Wrapper = Node
+`,
+			`Base struct {
+	a string
+	b string
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+	virtual bool
+}
+Wrapper = Node
+`,
+			true,
+			[]string{"func autoMigrateWrapper", "A: old.A", "Key: old.Key"},
+			[]string{"old.Base", "B: old.B"},
+		),
+		Entry("requires a hand step for a parent the old version flattens",
+			"node",
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	-b
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+
+	@go marshal
+}
+Node struct extends Base {
+	key uuid @key
+
+	@go marshal
+	@go migrate
+}
+`,
+			`Base struct {
+	a string
+	b string
+}
+Node struct extends Base {
+	key uuid @key
+}
+`,
+			true,
+			[]string{"migrateNodeBase(ctx, old)", "Key: old.Key"},
+			[]string{"old.Base", "A: old.A"},
+		),
 		Entry("leaves a parent's default override to the parent's copy",
 			"reader",
 			`Base struct {

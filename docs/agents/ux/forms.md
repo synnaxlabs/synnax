@@ -11,7 +11,10 @@
   with no label, and a placeholder that names the object ("Channel name"). It sits 24 px
   (4 rem) above the other fields.
 - Footer: no divider. Cancel, then the primary button, at the trailing edge. The leading
-  edge holds only Back, a mode switch ("Create more"), or a status summary.
+  edge holds only Back, a mode switch ("Create more"), or a status summary. Under a
+  body, the footer lines up with the content edge of the body: a leading summary starts
+  on it, with its description under its message, not centered, and the last button ends
+  on it.
 - A two-pane modal with a bar under its header, such as Add data (`ICD.Picker`), is the
   exception: a gray step 6 divider sits above the bar and above the footer, so the side
   list ends on a line. Its hint sits under each pane title, above the values it

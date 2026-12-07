@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { array, filter, zod } from "@synnaxlabs/x";
+import { filter, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { createOf, reduceAll } from "@/access/policy/actions";
@@ -156,20 +156,18 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Po
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
+      commit: async (keys) =>
         await this.cfg.unary.send(
           "/access/policy/delete",
-          { keys: keysArr },
+          { keys },
           deleteReqZ,
           deleteResZ,
         ),
     });
-    drop();
   }
 
   private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Policy>> {

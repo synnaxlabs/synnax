@@ -32,8 +32,10 @@ const entryWidth = (bitLength: number): number => {
   return 8;
 };
 
+type Slave = ethercat.slave.Slave;
+
 /** @returns what the user must do before Synnax can read an entry of the slave. */
-const onlyReaderStep = (props: Device.SlaveProperties): string => {
+const onlyReaderStep = (props: Slave): string => {
   if (Device.Setup.of(props).kind === "switched")
     return "Restart the power of the module.";
   return Device.Setup.canSwitch(props)
@@ -42,21 +44,11 @@ const onlyReaderStep = (props: Device.SlaveProperties): string => {
 };
 
 /**
- * @returns why the task cannot reach the slave, or null. A scan gives each slave it
- * finds a network, so a slave with none was never found, such as one made in code.
- */
-const networkProblem = (slave: Device.SlaveDevice): string | null =>
-  slave.properties.network === ""
-    ? `The Driver has never found ${slave.name} on a network. Select a connected ` +
-      `device for each channel that uses ${slave.name}.`
-    : null;
-
-/**
  * @returns why the task cannot start with the enabled channel on the slave, or null.
  * channels holds the enabled channels of the task on the slave, ch among them.
  */
 const entryProblem = (
-  slave: Device.SlaveDevice,
+  slave: Slave,
   channels: Channel[],
   ch: Channel,
   pdoType: PDOType,
@@ -64,18 +56,17 @@ const entryProblem = (
   if (ch.type === "unresolved") return getUnresolvedMessage(ch.pdo, slave, pdoType);
   if (!hasEntry(ch)) return null;
   const address = ethercat.formatAddress(ch);
-  const entry = entryAt(slave.properties.pdos[pdoType], ch);
+  const entry = entryAt(slave.pdos[pdoType], ch);
   if (entry == null)
     return (
       `Module ${slave.name} has no ${DIRECTIONS[pdoType]} entry at ${address}. ` +
       "Pick an entry."
     );
-  const reader =
-    pdoType === "inputs" ? Device.Setup.onlyReaderOf(slave.properties, ch) : null;
+  const reader = pdoType === "inputs" ? Device.Setup.onlyReaderOf(slave, ch) : null;
   if (reader != null)
     return (
       `Entry ${address} on module ${slave.name} sends data that only ${reader} ` +
-      `reads. ${onlyReaderStep(slave.properties)}`
+      `reads. ${onlyReaderStep(slave)}`
     );
   const dataType = new DataType(ch.dataType);
   const width = entryWidth(entry.bitLength);
@@ -99,12 +90,12 @@ const entryProblem = (
  * reads, or null. held holds the startup parameters of the task.
  */
 const settingProblem = (
-  slave: Device.SlaveDevice,
+  slave: Slave,
   ch: EntryChannel,
   held: ethercat.SlaveStartupParameters[],
 ): string | null => {
-  if (Device.Setup.isShared(slave.properties)) return null;
-  const input = Device.Settings.findInput(slave.properties.settings, ch);
+  if (Device.Setup.isShared(slave)) return null;
+  const input = Device.Settings.findInput(slave.settings, ch);
   if (input == null) return null;
   const prior = held.find((s) => s.device === slave.key)?.parameters ?? [];
   const [problem] = Device.Settings.check(
@@ -116,84 +107,48 @@ const settingProblem = (
   return `Entry ${address} on module ${slave.name}: ${problem.message}`;
 };
 
-type Slave = Device.SlaveDevice | Device.SlaveOnRack;
-
 const order = compare.chain<Slave>(
   compare.by((s) => s.name, compare.natural),
-  compare.by((s) => s.properties.position, compare.numbers),
   compare.by((s) => s.key, compare.codePoints),
 );
 
 /**
- * @returns the two slaves by name, then by slot, then by key, so that a problem of a
- * pair reads the same on the channels of either slave.
+ * @returns the two slaves by name, then by key, so that a problem of a pair reads the
+ * same on the channels of either slave.
  */
 const inOrder = (a: Slave, b: Slave): [Slave, Slave] =>
   order(a, b) <= 0 ? [a, b] : [b, a];
 
 /** @returns the step that tells the user which of the two devices to delete. */
-const deleteStep = (
-  slave: Device.SlaveDevice,
-  other: Device.SlaveOnRack,
-  onRack: Device.SlaveOnRack[],
-): string => {
-  const connected = ({ key }: { key: string }): boolean =>
-    onRack.find((o) => o.key === key)?.connected === true;
+const deleteStep = (slave: Slave, other: Slave, onRack: Slave[]): string => {
+  const connected = ({ key }: { key: string }): boolean => {
+    const found = onRack.find((o) => o.key === key);
+    return found != null && Device.isConnected(found);
+  };
   const slaveConnected = connected(slave);
   if (slaveConnected === connected(other))
-    return "Delete the one that is not on the network.";
+    return "Delete the one that is not on the bus.";
   const stale = slaveConnected ? other : slave;
   return `Delete ${stale.name}, which is not connected.`;
 };
 
 /**
- * @returns why the slave cannot start because another slave on the rack is at its
- * network and position, or null. The Driver binds a slave by its serial number, so the
- * problem holds only when the task uses both slaves or neither has a serial number. The
- * problem names the device that is not connected, which the user deletes.
+ * @returns why the slave cannot start because another slave on its bus is the same
+ * module: the same vendor, product, and serial number. The problem names the slave
+ * that is not connected, which the user deletes. A slave with no serial number has no
+ * problem, as the Driver cannot tell its module apart. The Driver keeps a serial number
+ * unique on one bus only, so two buses can each hold a module with it.
  */
-const positionProblem = (
-  slave: Device.SlaveDevice,
-  used: Device.SlaveDevice[],
-  onRack: Device.SlaveOnRack[],
-): string | null => {
-  const { network, position, serial } = slave.properties;
+const serialProblem = (slave: Slave, onRack: Slave[]): string | null => {
+  const { master, vendorId, productCode, serial } = slave;
+  if (serial === 0) return null;
   const other = onRack.find(
     (o) =>
       o.key !== slave.key &&
-      o.properties.network === network &&
-      o.properties.position === position &&
-      (used.some(({ key }) => key === o.key) ||
-        (serial === 0 && o.properties.serial === 0)),
-  );
-  if (other == null) return null;
-  const [first, second] = inOrder(slave, other);
-  return (
-    `Modules ${first.name} and ${second.name} are both at position ${position} on ` +
-    `${network}. ${deleteStep(slave, other, onRack)}`
-  );
-};
-
-/**
- * @returns why the slave cannot start because another device on its network is the same
- * module: the same vendor, product, and serial number. The problem names the device
- * that is not connected, which the user deletes. A slave with no serial number has no
- * problem, as the Driver cannot tell its module apart. The Driver keeps a serial number
- * unique on one network only, so two networks can each hold a module with it.
- */
-const serialProblem = (
-  slave: Device.SlaveDevice,
-  onRack: Device.SlaveOnRack[],
-): string | null => {
-  const { network, vendorId, productCode, serial } = slave.properties;
-  if (serial === 0) return null;
-  const other = onRack.find(
-    ({ key, properties: p }) =>
-      key !== slave.key &&
-      p.network === network &&
-      p.vendorId === vendorId &&
-      p.productCode === productCode &&
-      p.serial === serial,
+      o.master === master &&
+      o.vendorId === vendorId &&
+      o.productCode === productCode &&
+      o.serial === serial,
   );
   if (other == null) return null;
   const [first, second] = inOrder(slave, other);
@@ -203,43 +158,33 @@ const serialProblem = (
   );
 };
 
+const toHolder = ({ key, name, identifier }: Slave): Device.Identifier.Holder => ({
+  key,
+  name,
+  identifier,
+  module: true,
+});
+
 /** @returns why the slave cannot start while another slave has its identifier. */
-const identifierProblem = (
-  slave: Device.SlaveDevice,
-  onRack: Device.SlaveOnRack[],
-): string | null => {
-  const other = Device.Identifier.findClash(slave, onRack);
+const identifierProblem = (slave: Slave, onRack: Slave[]): string | null => {
+  const clash = Device.Identifier.findClash(slave, onRack.map(toHolder));
+  const other = onRack.find(({ key }) => key === clash?.key);
   if (other == null) return null;
   const [first, second] = inOrder(slave, other);
-  return Device.Identifier.clashProblem(second, first);
+  return Device.Identifier.clashProblem(toHolder(second), toHolder(first));
 };
 
-/** @returns why the slaves of the task cannot run on one network, or null. */
-const mixedNetworksProblem = (slaves: Device.SlaveDevice[]): string | null => {
-  const networks = unique
-    .unique(slaves.map((s) => s.properties.network).filter((n) => n !== ""))
-    .sort();
-  if (networks.length < 2) return null;
-  return (
-    `All modules must be on the same network. Found: ${networks.join(", ")}. ` +
-    "Pick modules on one network."
-  );
-};
+/** @returns why the slaves of the task cannot run on one bus, or null. */
+const mixedMastersProblem = (slaves: Slave[]): string | null =>
+  unique.unique(slaves.map((s) => s.master)).length < 2
+    ? null
+    : "All modules must be on the same network. Pick modules on one network.";
 
 /** @returns why the task cannot start on the slave of a channel, or null. */
-const deviceProblem = (
-  slave: Device.SlaveDevice,
-  used: Device.SlaveDevice[],
-  onRack: Device.SlaveOnRack[],
-): string | null => {
-  if (!slave.configured)
+const deviceProblem = (slave: Slave, onRack: Slave[]): string | null => {
+  if (!Device.isConfigured(slave))
     return `${slave.name} is not configured. Configure it to start the task.`;
-  return (
-    networkProblem(slave) ??
-    positionProblem(slave, used, onRack) ??
-    serialProblem(slave, onRack) ??
-    identifierProblem(slave, onRack)
-  );
+  return serialProblem(slave, onRack) ?? identifierProblem(slave, onRack);
 };
 
 /** The parts of the config of an EtherCAT task that its checks read. */
@@ -263,11 +208,11 @@ interface Problem {
 const problemsOf = (
   pdoType: PDOType,
   { channels, startupParameters = [] }: CheckedConfig,
-  slaves: Device.SlaveDevice[],
-  onRack: Device.SlaveOnRack[],
+  slaves: Slave[],
+  onRack: Slave[],
 ): Problem[] => {
   const used = slaves.filter((s) => channels.some((ch) => ch.device === s.key));
-  const mixed = mixedNetworksProblem(used);
+  const mixed = mixedMastersProblem(used);
   const enabled = Map.groupBy(
     channels.filter((ch) => !ch.disabled),
     (ch) => ch.device,
@@ -277,7 +222,7 @@ const problemsOf = (
   channels.forEach((ch, i) => {
     const slave = used.find((s) => s.key === ch.device);
     if (slave == null) return;
-    let message = deviceProblem(slave, used, onRack);
+    let message = deviceProblem(slave, onRack);
     if (message != null) {
       problems.push({ path: ["channels", i, "device"], message });
       return;
@@ -292,19 +237,19 @@ const problemsOf = (
 };
 
 /**
- * Checks the channels of a task against their slaves as the user edits: one network for
- * every slave, no other slave with the position, serial number, or identifier of a
- * slave, a configured slave that a scan found for each channel, and for each enabled
- * channel its entry and, on inputs, the settings of the input it reads. A channel whose
- * slave has not loaded is not checked, so a deploy runs {@link checkSlaves} too. The
- * deploy config schema checks that each channel has a device and an entry.
+ * Checks the channels of a task against their slaves as the user edits: one master for
+ * every slave, no other slave with the serial number or identifier of a slave, a
+ * configured slave for each channel, and for each enabled channel its entry and, on
+ * inputs, the settings of the input it reads. A channel whose slave has not loaded is
+ * not checked, so a deploy runs {@link checkSlaves} too. The deploy config schema
+ * checks that each channel has a device and an entry.
  * @param slaves - The slaves that the channels of the task use.
  * @param onRack - The slaves on the rack of the task.
  */
 export const slavesZ = (
   pdoType: PDOType,
-  slaves: Device.SlaveDevice[],
-  onRack: Device.SlaveOnRack[],
+  slaves: Slave[],
+  onRack: Slave[],
 ): z.ZodType =>
   Task.check<CheckedConfig>((config, report) =>
     problemsOf(pdoType, config, slaves, onRack).forEach(({ path, message }) =>
@@ -319,8 +264,8 @@ export const slavesZ = (
 export const checkSlaves = (
   pdoType: PDOType,
   config: CheckedConfig,
-  slaves: Device.SlaveDevice[],
-  onRack: Device.SlaveOnRack[],
+  slaves: Slave[],
+  onRack: Slave[],
 ): void => {
   const [problem] = problemsOf(pdoType, config, slaves, onRack);
   if (problem != null) throw new Error(problem.message);

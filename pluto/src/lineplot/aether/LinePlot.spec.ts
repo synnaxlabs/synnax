@@ -601,7 +601,8 @@ describe("LinePlot against a Core", () => {
     targets.map((t) => {
       const [found] = plot.findByXValue(t);
       const x = found?.value.x ?? NaN;
-      return Number.isNaN(x) ? Infinity : x - t;
+      // Past the newest sample, the find can take that sample, which is before t.
+      return Number.isNaN(x) || x < t ? Infinity : x - t;
     });
 
   it("should draw full detail tiles after a zoom", async () => {
