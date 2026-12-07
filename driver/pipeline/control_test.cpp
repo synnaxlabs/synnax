@@ -10,7 +10,10 @@
 #include <atomic>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -512,6 +515,44 @@ public:
         return {std::make_unique<SynnaxStreamer>(std::move(streamer)), x::errors::NIL};
     }
 };
+
+/// @brief opens mock streamers and keeps the canceler of the last open.
+class CancelerStreamerFactory final : public StreamerFactory {
+    std::mutex mu;
+    std::shared_ptr<freighter::Canceler> last;
+
+public:
+    testutil::StreamerFactory mock;
+
+    explicit CancelerStreamerFactory(
+        const x::errors::Error &close_err = x::errors::NIL
+    ):
+        mock(
+            {},
+            std::make_shared<std::vector<testutil::StreamerConfig>>(
+                std::vector{testutil::StreamerConfig{
+                    .reads = std::make_shared<std::vector<x::telem::Frame>>(),
+                    .close_err = close_err,
+                }}
+            )
+        ) {}
+
+    std::pair<std::unique_ptr<Streamer>, x::errors::Error> open_streamer(
+        synnax::framer::StreamerConfig config,
+        const std::shared_ptr<freighter::Canceler> &canceler
+    ) override {
+        {
+            std::lock_guard lock(this->mu);
+            this->last = canceler;
+        }
+        return this->mock.open_streamer(std::move(config), canceler);
+    }
+
+    std::shared_ptr<freighter::Canceler> canceler() {
+        std::lock_guard lock(this->mu);
+        return this->last;
+    }
+};
 }
 
 /// @brief it should stop with no error while its streamer open waits on a Core that
@@ -532,5 +573,46 @@ TEST(ControlPipeline, StopsDuringOpenToSilentCore) {
     ASSERT_EVENTUALLY_TRUE(pipe.held() > 0);
     control.stop();
     ASSERT_NIL(sink->stop_err);
+}
+
+/// @brief it should stop with no error when the stop comes as the streamer opens, which
+/// also cancels the streamer.
+TEST(ControlPipeline, StopsWhenStopComesAsStreamerOpens) {
+    std::promise<void> release;
+    const auto factory = std::make_shared<CancelerStreamerFactory>(
+        x::errors::CANCELLED
+    );
+    factory->mock.open_gate = release.get_future().share();
+    const auto sink = std::make_shared<testutil::Sink>();
+    auto control = Control(
+        factory,
+        synnax::framer::StreamerConfig{},
+        sink,
+        x::breaker::Config{.base_interval = x::telem::MICROSECOND * 10}
+    );
+    ASSERT_TRUE(control.start());
+    ASSERT_EVENTUALLY_TRUE(factory->canceler() != nullptr);
+    auto stopped = std::async(std::launch::async, [&control] { control.stop(); });
+    ASSERT_EVENTUALLY_TRUE(factory->canceler()->is_cancelled());
+    release.set_value();
+    stopped.get();
+    ASSERT_NIL(sink->stop_err);
+}
+
+/// @brief it should not cancel a streamer that is open when the pipeline stops.
+TEST(ControlPipeline, KeepsOpenStreamerOnStop) {
+    const auto factory = std::make_shared<CancelerStreamerFactory>();
+    const auto sink = std::make_shared<testutil::Sink>();
+    auto control = Control(
+        factory,
+        synnax::framer::StreamerConfig{},
+        sink,
+        x::breaker::Config{.base_interval = x::telem::MICROSECOND * 10}
+    );
+    ASSERT_TRUE(control.start());
+    ASSERT_EVENTUALLY_GE(sink->opens.load(), 1);
+    control.stop();
+    ASSERT_NIL(sink->stop_err);
+    ASSERT_FALSE(factory->canceler()->is_cancelled());
 }
 }
