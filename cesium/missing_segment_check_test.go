@@ -46,7 +46,7 @@ var _ = Describe("Check: a channel whose segment file is missing", func() {
 		}
 		DeferCleanup(func() { closeDB() })
 		Expect(breakRead(ctx, db)).Error().To(SatisfyAll(
-			MatchError(place.ErrCorrupt),
+			beMarked(place.ErrCorrupt),
 			MatchError(ContainSubstring(segs[0])),
 		))
 		fr := MustSucceed(db.Read(ctx, telem.TimeRangeMax, breakIdx))
