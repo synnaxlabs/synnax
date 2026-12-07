@@ -552,6 +552,7 @@ var _ = Describe("Writer control moved from Cesium", func() {
 						}))
 					},
 				)
+
 				It(
 					"Should write below its start in a claim that another writer has written",
 					func(ctx SpecContext) {
