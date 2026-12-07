@@ -162,7 +162,7 @@ TypeScript does not create channels. Create them first.
 ```typescript
 import { ethercat } from "@synnaxlabs/client";
 
-const module = await client.devices.retrieve({ key: "<module key>" });
+const module = await client.ethercat.slaves.retrieve({ key: "<module key>" });
 const cmdTime = await client.channels.create({
   name: "valve_1_cmd_time",
   isIndex: true,
@@ -198,10 +198,9 @@ In code, the state channel is optional. With no state channel, the task does not
 the output value.
 
 To find an entry by its name, use `ethercat.findEntry(outputs, "<name>")`, where
-`outputs` is `pdos.outputs` of the device properties. It throws `NotFoundError` if no
-entry has the name, and `MultipleFoundError` if entries at more than one address have
-it. To select one of them, pass the name of the PDO that holds the entry as the third
-argument.
+`outputs` is `module.pdos.outputs`. It throws `NotFoundError` if no entry has the name,
+and `MultipleFoundError` if entries at more than one address have it. To select one of
+them, pass the name of the PDO that holds the entry as the third argument.
 
   </Fragment>
 </Client.Tabs>
