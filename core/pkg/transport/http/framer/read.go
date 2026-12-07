@@ -446,10 +446,10 @@ func (c *column) time() (telem.TimeStamp, bool) {
 	return telem.TimeStamp(telem.ByteOrder.Uint64(sample)), true
 }
 
-// run returns the number of samples of the index column's series, from the one it
-// points at, that come before next, or every sample left in the series when later is
+// countBefore returns the number of samples of the index column's series, from the one
+// it points at, that come before next, or every sample left in the series when later is
 // false. Only valid when the column has a sample, and it comes before next.
-func (c *column) run(next telem.TimeStamp, later bool) int {
+func (c *column) countBefore(next telem.TimeStamp, later bool) int {
 	k := c.remaining()
 	if !later {
 		return k

@@ -79,17 +79,14 @@ func onPointerLog() {
 			db, channelSvc, framerSvc = suiteDB, suiteChannel, suiteFramer
 			creator, apiChannelSvc = suiteCreator, suiteAPIChannel
 		})
-		st := storagetestutil.OpenLayer(
-			context.Background(),
+		st := DeferClose(storagetestutil.OpenLayer(
+			GinkgoT().Context(),
 			storage.LayerConfig{PointerLogEnabled: new(true)},
-		)
-		DeferCleanup(st.Close)
-		node := testutil.OpenNode(
-			context.Background(),
+		))
+		openServices(ctx, testutil.NewNode(
+			ctx,
 			distribution.LayerConfig{Storage: st.Layer},
-		)
-		DeferCleanup(node.Close)
-		openServices(ctx, node)
+		))
 	})
 }
 

@@ -536,8 +536,8 @@ func (f *tdmsFile) appendData(
 
 // read fills the file's buffers with its next rows, in time order, and the channel
 // samples at them. A row is a stamp of one or more indexes, and the time group's
-// columns of every other index hold no sample there. Rows of one index before the next
-// stamp of another are read as one run. It stops after the run that reaches
+// columns of every other index hold no sample there. It reads the rows of one index
+// before the next stamp of another in one step, stops after the step that reaches
 // tdmsSegmentSamples, and returns the number of rows read.
 func (f *tdmsFile) read() (int, error) {
 	f.clearSamples()
@@ -618,7 +618,7 @@ func (f *tdmsFile) next() (*tdmsGroup, telem.TimeStamp, int) {
 			next, later = t, true
 		}
 	}
-	return lead, first, lead.index.run(next, later)
+	return lead, first, lead.index.countBefore(next, later)
 }
 
 // read appends the samples of each channel at the group's next k rows, whose TDMS
