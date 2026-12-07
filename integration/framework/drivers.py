@@ -40,9 +40,9 @@ class Process:
         """
         self._stop_timeout = stop_timeout
         self._state = Path(tempfile.mkdtemp(prefix="synnax-driver-"))
-        secrets = self._state / "secrets"
-        secrets.mkdir()
-        config: dict[str, object] = {"secrets_dir": str(secrets)}
+        vault_dir = self._state / "secrets"
+        vault_dir.mkdir()
+        config: dict[str, object] = {"secrets_dir": str(vault_dir)}
         if outage is not None:
             config["outage"] = dict(outage)
         config_path = self._state / "config.json"
