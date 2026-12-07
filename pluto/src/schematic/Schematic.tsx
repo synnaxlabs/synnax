@@ -34,7 +34,7 @@ import { useAddNode } from "@/schematic/editor";
 import { Gesture } from "@/schematic/gesture";
 import { Group } from "@/schematic/group";
 import { canDropHaulItem, filterHaulItems } from "@/schematic/haul";
-import { Keys } from "@/schematic/Keys";
+import { Commands } from "@/schematic/Commands";
 import { useLock } from "@/schematic/lock";
 import { Menu } from "@/schematic/menu";
 import { Node } from "@/schematic/node";
@@ -660,7 +660,7 @@ export const Schematic = ({
           {...props}
         >
           <Placement.Placer ref={placerRef} onLand={handlePlace} />
-          <Keys
+          <Commands
             onSelectAll={handleSelectAll}
             onDuplicate={duplicating.duplicate}
             onSelectKind={handleSelectKind}

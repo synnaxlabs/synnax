@@ -16,7 +16,7 @@ import { type ReactElement, useEffect } from "react";
 import { Edge } from "@/schematic/edge";
 import { Diagram } from "@/vis/diagram";
 
-export interface KeysProps extends Diagram.CommandsProps {
+export interface CommandsProps extends Diagram.CommandsProps {
   /** The keys of the items that the menu key opens the menu on. */
   menuKeys: string[];
   /**
@@ -38,11 +38,15 @@ const overlaps = (a: box.Box, b: box.Box): boolean =>
  * key work in edit and view mode, and only while the diagram has the focus. Render it
  * inside the diagram.
  */
-export const Keys = ({ menuKeys, onOpenMenu, ...rest }: KeysProps): ReactElement => {
+export const Commands = ({
+  menuKeys,
+  onOpenMenu,
+  ...rest
+}: CommandsProps): ReactElement => {
   const { hasFocus } = Diagram.useContext();
   const flow = useReactFlow();
   const store = useReactFlowStoreApi();
-  const lines = Edge.Lines.useStore("Schematic.Keys");
+  const lines = Edge.Lines.useStore("Schematic.Commands");
 
   // The screen bounds of the nodes and lines of keys, or null when none is drawn.
   const boundsOf = (keys: string[]): box.Box | null => {
