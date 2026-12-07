@@ -366,7 +366,8 @@ struct ServerConfig {
     /// @brief whether the server refuses anonymous logins.
     bool anonymous_disabled = false;
 
-    /// @brief returns a configuration with one test node for each supported data type.
+    /// @brief returns a configuration with a scalar test node for a boolean, a GUID,
+    /// and each numeric type except Byte, plus a double array node.
     static ServerConfig create_default() {
         ServerConfig cfg;
 
