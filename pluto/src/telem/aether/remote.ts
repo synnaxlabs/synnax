@@ -286,19 +286,11 @@ class ChannelValue<V>
 
 type SelectedChannelProperties = Pick<channel.Payload, "key" | "dataType" | "isIndex">;
 
-const fetchChannelProperties = async (
-  client: Client,
-  ch: channel.Key | channel.Name,
-): Promise<SelectedChannelProperties> => {
-  const { key, dataType, isIndex } = await client.channels.retrieve(ch);
-  return { key, dataType, isIndex };
-};
-
 const channelDataPropsZ = z.object({
   channel: z.number().or(z.string()),
   /** True when the source serves the time of the channel's samples, not the samples. */
   time: z.boolean().default(false),
-  /** The line's x channel, or zero when x is the index of the line's y channel. */
+  /** The line's x channel, or zero when x is the time of the line's y channel. */
   xChannel: z.number().or(z.string()).default(0),
   /** The home view: a fixed range, or a span that ends at the newest sample. */
   window: windowZ,
@@ -445,8 +437,7 @@ export class ChannelData
       aggregation: this.aggregation(),
       sorted: time || ch.isIndex,
       edge: timestamps ? this.edge() : undefined,
-      // A gap in a source that loads can hold samples not yet read.
-      stretches: status.variant === "success" ? stretches : undefined,
+      stretches,
     };
   }
 
@@ -645,12 +636,12 @@ export class ChannelData
     const { channel, xChannel } = this.props;
     while (generation === this.generation)
       try {
-        const ch = await fetchChannelProperties(client, channel);
+        const { key, dataType, isIndex } = await client.channels.retrieve(channel);
         const xy =
           !primitive.isZero(xChannel) &&
           !(await client.channels.retrieve(xChannel)).isIndex;
         if (generation !== this.generation) return;
-        [this.channel, this.xy] = [ch, xy];
+        [this.channel, this.xy] = [{ key, dataType, isIndex }, xy];
         this.breaker.reset();
         this.failures.reset();
         return this.observer.notify();

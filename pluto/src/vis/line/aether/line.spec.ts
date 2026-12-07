@@ -470,6 +470,37 @@ describe("line", () => {
         ]);
       });
 
+      describe("one stretch with time between its domains", () => {
+        const late = { start: 200, end: 300 };
+        const mountStretch = () => {
+          const m = mount(
+            [X1, series([5, 6], 10n, late)],
+            [Y1, series([40, 50], 10n, late)],
+          );
+          m.ySource.stretches = [1n, 1n];
+          return m;
+        };
+
+        it("should draw a bridge between the strips of its domains", () => {
+          const m = mountStretch();
+          m.line.render(PROPS);
+          expect(m.draws().at(-1)).toEqual([canvasTest.GL_ENUMS.LINES, 2]);
+        });
+
+        it.each([
+          { name: "x", key: "xSource" },
+          { name: "y", key: "ySource" },
+        ] as const)("should draw no bridge while its $name source loads", ({ key }) => {
+          const m = mountStretch();
+          m[key].status = telem.LOADING_STATUS;
+          m.line.render(PROPS);
+          expect(m.draws()).toEqual([
+            [canvasTest.GL_ENUMS.LINE_STRIP, 3],
+            [canvasTest.GL_ENUMS.LINE_STRIP, 2],
+          ]);
+        });
+      });
+
       it("should draw a fractional stroke width as the next whole width", () => {
         const m = mount([X1], [Y1], { strokeWidth: 1.5 });
         m.line.render(PROPS);
@@ -1100,13 +1131,14 @@ describe("line", () => {
         sources.every((s) => s.value().status.variant !== "loading"),
       );
 
-    const drawn = (x: MultiSeries, y: MultiSeries) =>
-      line.buildDrawOperations(x, y, line.DEFAULT_OVERLAP_THRESHOLD);
+    const drawn = (x: MultiSeries, y: MultiSeries, stretches?: bigint[]) =>
+      line.buildDrawOperations(x, y, line.DEFAULT_OVERLAP_THRESHOLD, stretches);
 
     // Returns the separate lines the sources draw: their ops less the bridges that join
     // them.
     const linesOf = (x: telem.ChannelData, y: telem.ChannelData): number => {
-      const ops = drawn(x.value().data[1], y.value().data[1]);
+      const { data, stretches } = y.value();
+      const ops = drawn(x.value().data[1], data[1], stretches);
       return ops.length - line.bridgeVertices(ops, scale.XY.IDENTITY).length / 4;
     };
 

@@ -62,8 +62,9 @@ const newest = (core: SyntheticCore, key: channel.Key): Series =>
 
 const ns = (t: TimeStamp): number => Number(t.valueOf());
 
-// Returns the bridges that join the ops of a line of x and y, as [x1, y1, x2, y2].
-const bridgesOf = (x: telem.ChannelData, y: telem.ChannelData): number[][] => {
+// Returns the separate lines that x and y draw: their ops less the bridges that join
+// them.
+const linesOf = (x: telem.ChannelData, y: telem.ChannelData): number => {
   const { data, stretches } = y.value();
   const ops = line.buildDrawOperations(
     x.value().data[1],
@@ -71,19 +72,8 @@ const bridgesOf = (x: telem.ChannelData, y: telem.ChannelData): number[][] => {
     line.DEFAULT_OVERLAP_THRESHOLD,
     stretches,
   );
-  const v = Array.from(line.bridgeVertices(ops, scale.XY.IDENTITY));
-  return Array.from({ length: v.length / 4 }, (_, i) => v.slice(i * 4, i * 4 + 4));
+  return ops.length - line.bridgeVertices(ops, scale.XY.IDENTITY).length / 4;
 };
-
-// Returns the separate lines that x and y draw: their ops less the bridges that join
-// them.
-const linesOf = (x: telem.ChannelData, y: telem.ChannelData): number =>
-  line.buildDrawOperations(
-    x.value().data[1],
-    y.value().data[1],
-    line.DEFAULT_OVERLAP_THRESHOLD,
-    y.value().stretches,
-  ).length - bridgesOf(x, y).length;
 
 describe("remote", () => {
   const closers: Array<() => Promise<void> | void> = [];
@@ -412,7 +402,7 @@ describe("remote", () => {
     ): Promise<void> =>
       await expect.poll(() => source.value(props).status.variant, POLL).toBe("success");
 
-    it("should not join a line across a span whose tiles have not loaded", async () => {
+    it("should report loading while a span between its series has not loaded", async () => {
       const home = new TimeRange(START, START.add(TimeSpan.hours(1)));
       const core = createCore({ now: home.end });
       const hole = new TimeRange(
@@ -437,10 +427,10 @@ describe("remote", () => {
         return before && after && !series.some((s) => s.timeRange.overlapsWith(hole));
       };
       await expect.poll(() => around(y) && around(x), POLL).toBe(true);
-      const across = bridgesOf(x, y).filter(
-        ([from, , to]) => from < ns(hole.start) && to > ns(hole.end),
-      );
-      expect(across).toEqual([]);
+      expect([x, y].map((s) => s.value().status.variant)).toEqual([
+        "loading",
+        "loading",
+      ]);
       release();
       await Promise.all([settle(x), settle(y)]);
       expect(linesOf(x, y)).toBe(1);
@@ -780,7 +770,7 @@ describe("remote", () => {
       ]);
     });
 
-    it("should bound a static index by its home view", async () => {
+    it("should bound the time of a static window by its home view", async () => {
       const core = createCore();
       const x = create(connect(core), {
         channel: core.data[0].key,
@@ -977,7 +967,7 @@ describe("remote", () => {
       });
     });
 
-    it("should bound a live index by the span before its newest sample", async () => {
+    it("should bound the time of a live window by the span before its newest sample", async () => {
       const core = createCore();
       const { key } = core.data[0];
       const span = TimeSpan.seconds(10);

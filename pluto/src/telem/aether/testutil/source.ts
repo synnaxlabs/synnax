@@ -49,6 +49,7 @@ export class TestSource<V> implements Source<V>, Telem {
   edge?: Edge;
   end?: TimeStamp;
   appended?: number;
+  stretches?: bigint[];
   private _value: V;
   private _destructor: destructor.Destructor;
 
@@ -63,8 +64,17 @@ export class TestSource<V> implements Source<V>, Telem {
   }
 
   value(_props?: ValueProps): Result<V> {
-    const { status, aggregation, sorted, edge, end, appended } = this;
-    return { data: this._value, status, aggregation, sorted, edge, end, appended };
+    const { status, aggregation, sorted, edge, end, appended, stretches } = this;
+    return {
+      data: this._value,
+      status,
+      aggregation,
+      sorted,
+      edge,
+      end,
+      appended,
+      stretches,
+    };
   }
 
   setValue(v: V): void {
