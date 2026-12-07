@@ -34,6 +34,7 @@ cc_library(
         "//driver/icd",
         "//driver/icd:retrieve",
         "//driver/pipeline",
+        "//driver/secret",
         "//driver/task",
         "//x/cpp/json",
         "//x/cpp/json:convert",
@@ -48,6 +49,7 @@ cc_library(
 cc_test(
     name = "scan_task_test",
     srcs = ["scan_task_test.cpp"],
+    tags = ["requires-core"],
     deps = [
         ":http",
         "//client/cpp/testutil",
@@ -60,26 +62,13 @@ cc_test(
 )
 
 cc_test(
-    name = "scan_task_core_test",
-    srcs = ["scan_task_core_test.cpp"],
-    tags = ["requires-core"],
-    deps = [
-        ":http",
-        "//client/cpp/testutil",
-        "//driver/http/testutil",
-        "//x/cpp/testutil",
-        "//x/cpp/uuid",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_test(
     name = "write_task_test",
     srcs = ["write_task_test.cpp"],
     linkstatic = True,
     tags = ["requires-core"],
     deps = [
         ":http",
+        "//client/cpp/http",
         "//client/cpp/icd",
         "//client/cpp/testutil",
         "//driver/errors",
@@ -105,6 +94,7 @@ cc_test(
     tags = ["requires-core"],
     deps = [
         ":http",
+        "//client/cpp/http",
         "//client/cpp/icd",
         "//client/cpp/testutil",
         "//driver/errors",

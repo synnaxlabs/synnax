@@ -37,13 +37,21 @@ var _ = Describe("Signals", Ordered, func() {
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		env = svctestutil.OpenSignals(ctx)
+		secrets := secrettestutil.OpenService(
+			ctx,
+			env.Node.DB,
+			secret.ServiceConfig{EncryptionKey: secretsKey},
+		)
 		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
 			DB:     env.Node.DB,
 			Status: env.Status,
-			Secret: secrettestutil.OpenService(
+			Secret: secrets,
+			Certificate: openCertificates(
 				ctx,
 				env.Node.DB,
-				secret.ServiceConfig{EncryptionKey: secretsKey},
+				secrets,
+				env.Status,
+				env.Rack.EmbeddedKey,
 			),
 			Signals: env.Provider,
 		}))

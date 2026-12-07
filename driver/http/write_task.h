@@ -70,12 +70,14 @@ public:
 /// @param ctx the task context providing access to the Synnax client.
 /// @param task the Synnax task definition containing the configuration JSON.
 /// @param processor the shared HTTP processor for executing requests.
+/// @param reader reads the secrets and certificates of the server of the task.
 /// @returns the configured result paired with an error, which is the error of
 /// build_writers when an endpoint cannot send its message.
 std::pair<common::ConfigureResult, x::errors::Error> configure_write(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
-    const std::shared_ptr<Processor> &processor
+    const std::shared_ptr<Processor> &processor,
+    const secret::Reader &reader
 );
 
 /// @brief builds the message writer of each write endpoint from the message of its ICD.
@@ -94,7 +96,7 @@ build_writers(
 
 /// @brief builds the request of each enabled write endpoint. A request carries the
 /// content type of the message format of its writer.
-/// @param conn the resolved device connection.
+/// @param conn the resolved server connection.
 /// @param endpoints the endpoints to build requests for.
 /// @param writers the writer of each enabled endpoint, in order, as build_writers
 /// returns them.

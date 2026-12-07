@@ -20,6 +20,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	http "github.com/synnaxlabs/x/http/versions/v0"
 	"github.com/synnaxlabs/x/query"
 	. "github.com/synnaxlabs/x/testutil"
@@ -68,7 +69,7 @@ var _ = Describe("MigrateWriteConfig", func() {
 			},
 		}
 		cfg := MustSucceed(v5.MigrateWriteConfig(ctx, old))
-		Expect(cfg.Device).To(Equal("dev"))
+		Expect(cfg.Device).To(HaveValue(Equal(device.TypedKey("dev"))))
 		Expect(cfg.Endpoints).To(HaveLen(1))
 		Expect(cfg.Endpoints[0].Method).To(Equal(http.MethodPut))
 		Expect(cfg.Endpoints[0].Path).To(Equal("/valve"))

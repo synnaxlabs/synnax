@@ -27,12 +27,7 @@ import { Range } from "@/feature/range";
 import { Schematic } from "@/feature/schematic";
 import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
-import { FLAGS } from "@/flags";
 import { Session } from "@/session";
-
-const useNoLinks = () => ({});
-const useTypedHTTPLinks = () => ({ http_server: HTTP.Server.useLink() });
-const useHTTPLinks = FLAGS.typedHTTPServers ? useTypedHTTPLinks : useNoLinks;
 
 const DEPS =
   Session.Runtime.ENGINE === "tauri"
@@ -47,7 +42,7 @@ const useLinks = (): void => {
       channel: Channel.useLink(),
       device: Device.useLink(),
       ethercat_slave: EtherCAT.Slave.useLink(),
-      ...useHTTPLinks(),
+      http_server: HTTP.Server.useLink(),
       icd: ICD.useLink(),
       labjack_device: LabJack.Device.useLink(),
       lineplot: LinePlot.useLink(),
