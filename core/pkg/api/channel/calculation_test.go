@@ -483,13 +483,15 @@ var _ = Describe("Calculation records", func() {
 			)
 		})
 
-		Describe("A heal that makes a cycle", func() {
+		Describe("A heal that a calculation refuses", func() {
+			const (
+				cycle     = "calculations that read the new channel path would read each other"
+				noCompile = "a calculation that reads the new channel path would not compile"
+			)
 			var o, y apichannel.Channel
-			// cycleAt creates the calculated channel o, which resets on a boolean
-			// channel in folder g, and y, which reads o. It deletes the boolean channel
-			// and returns it. A calculated channel that reads y and takes its path
-			// closes a cycle through o.
-			cycleAt := func(ctx SpecContext, g *group.Key) channel.Channel {
+			// deadReset creates the calculated channel o, which resets on a boolean
+			// channel in folder g. It deletes the boolean channel and returns it.
+			deadReset := func(ctx SpecContext, g *group.Key) channel.Channel {
 				GinkgoHelper()
 				dead := createChannel(ctx, telem.BooleanT)
 				o = create(ctx, apichannel.CreateRequest{Channels: []apichannel.Channel{
@@ -501,9 +503,6 @@ var _ = Describe("Calculation records", func() {
 						},
 					),
 				}})
-				y = create(ctx, apichannel.CreateRequest{
-					Channels: []apichannel.Channel{reads(o.Name)},
-				})
 				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 					w := channelSvc.NewWriter(tx)
 					if err := w.SetGroup(ctx, g, dead.Key()); err != nil {
@@ -511,6 +510,17 @@ var _ = Describe("Calculation records", func() {
 					}
 					return w.Delete(ctx, dead.Key(), false)
 				})).To(Succeed())
+				return dead
+			}
+			// cycleAt returns the channel of deadReset and creates y, which reads o. A
+			// calculated channel that reads y and takes the path of the deleted channel
+			// closes a cycle through o.
+			cycleAt := func(ctx SpecContext, g *group.Key) channel.Channel {
+				GinkgoHelper()
+				dead := deadReset(ctx, g)
+				y = create(ctx, apichannel.CreateRequest{
+					Channels: []apichannel.Channel{reads(o.Name)},
+				})
 				return dead
 			}
 			closing := func(name string) apichannel.Channel {
@@ -521,17 +531,19 @@ var _ = Describe("Calculation records", func() {
 					Expression: fmt.Sprintf("return %s > 3", y.Name),
 				}
 			}
-			unnamed := func() OmegaMatcher {
-				return SatisfyAll(
+			unnamed := func(text string, hidden ...apichannel.Channel) OmegaMatcher {
+				matchers := []OmegaMatcher{
 					MatchError(validate.ErrValidation),
-					MatchError(ContainSubstring(
-						"calculations that read the new channel path would read each other",
-					)),
-					Not(MatchError(ContainSubstring(o.Name))),
-					Not(MatchError(ContainSubstring(y.Name))),
-					Not(MatchError(ContainSubstring(o.Key.String()))),
-					Not(MatchError(ContainSubstring(y.Key.String()))),
-				)
+					MatchError(ContainSubstring(text)),
+				}
+				for _, ch := range hidden {
+					matchers = append(
+						matchers,
+						Not(MatchError(ContainSubstring(ch.Name))),
+						Not(MatchError(ContainSubstring(ch.Key.String()))),
+					)
+				}
+				return SatisfyAll(matchers...)
 			}
 			grant := func(ctx SpecContext, ids ...resource.ID) {
 				GinkgoHelper()
@@ -556,8 +568,10 @@ var _ = Describe("Calculation records", func() {
 						channel.RenamePayload{Name: dead.Name},
 					)},
 				}
-				Expect(dispatch(AuthedCtx(ctx, limited), rename)).Error().To(unnamed())
-				Expect(dispatch(AuthedCtx(ctx, u), rename)).Error().To(unnamed())
+				Expect(dispatch(AuthedCtx(ctx, limited), rename)).Error().
+					To(unnamed(cycle, o, y))
+				Expect(dispatch(AuthedCtx(ctx, u), rename)).Error().
+					To(unnamed(cycle, o, y))
 			})
 
 			It("Should name no channel when a move takes the path", func(
@@ -576,14 +590,16 @@ var _ = Describe("Calculation records", func() {
 						Value: g.Key.String(),
 					})},
 				}
-				Expect(dispatch(AuthedCtx(ctx, limited), move)).Error().To(unnamed())
-				Expect(dispatch(AuthedCtx(ctx, u), move)).Error().To(unnamed())
+				Expect(dispatch(AuthedCtx(ctx, limited), move)).Error().
+					To(unnamed(cycle, o, y))
+				Expect(dispatch(AuthedCtx(ctx, u), move)).Error().
+					To(unnamed(cycle, o, y))
 			})
 
 			It("Should name no channel when a create takes the path", func(
 				ctx SpecContext,
 			) {
-				dead := cycleAt(ctx, nil)
+				dead := deadReset(ctx, nil)
 				grant(ctx)
 				grantOn(
 					ctx,
@@ -591,12 +607,15 @@ var _ = Describe("Calculation records", func() {
 					[]access.Action{access.ActionCreate},
 					resource.ID{Type: resource.TypeChannel},
 				)
-				req := apichannel.CreateRequest{
-					Channels: []apichannel.Channel{closing(dead.Name)},
-				}
+				req := apichannel.CreateRequest{Channels: []apichannel.Channel{{
+					Name:     dead.Name,
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}}}
 				Expect(createChannels(AuthedCtx(ctx, limited), req)).Error().
-					To(unnamed())
-				Expect(createChannels(AuthedCtx(ctx, u), req)).Error().To(unnamed())
+					To(unnamed(noCompile, o))
+				Expect(createChannels(AuthedCtx(ctx, u), req)).Error().
+					To(unnamed(noCompile, o))
 			})
 		})
 	})
