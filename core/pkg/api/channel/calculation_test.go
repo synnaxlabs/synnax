@@ -349,6 +349,7 @@ var _ = Describe("Calculation records", func() {
 	) {
 		input := createChannel(ctx, telem.Float32T)
 		stand := createChannelGroup(ctx, UniqueChannelName())
+		grantOn(ctx, u.ResourceID(), access.AllActions, stand.ResourceID())
 		req := apichannel.CreateRequest{
 			Channels:             []apichannel.Channel{calculated(input)},
 			RetrieveIfNameExists: true,

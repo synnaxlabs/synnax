@@ -21,6 +21,7 @@ import (
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	. "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/filter"
 	"github.com/synnaxlabs/x/telem"
@@ -158,6 +159,22 @@ var _ = Describe("Names in their stored form", Ordered, ContinueOnFailure, func(
 			pathErr := MustBeOk(errors.AsType[validate.PathError](err))
 			Expect(pathErr.Path).To(Equal([]string{"1", "name"}))
 		})
+
+	It("Should match a sibling by a name in another normal form", func(
+		ctx SpecContext,
+	) {
+		suffix := UniqueChannelName()
+		ch := virtual("caf\u00e9_" + suffix)
+		Expect(create(ctx, &ch)).To(Succeed())
+		var found []channel.Channel
+		Expect(bsvc.NewRetrieve().
+			Where(channel.MatchSiblings(
+				group.Sibling{Name: "cafe\u0301_" + suffix},
+			)).
+			Entries(&found).
+			Exec(ctx, db)).To(Succeed())
+		Expect(channel.KeysFromChannels(found)).To(ConsistOf(ch.Key()))
+	})
 
 	It("Should refuse two names in one request that are equal after NFC",
 		func(ctx SpecContext) {

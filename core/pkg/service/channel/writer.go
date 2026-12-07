@@ -687,7 +687,9 @@ func (s *Service) resetStored(
 	}
 	at := positions(places)
 	for _, e := range existing {
-		if i := at[siblingOf(e.Group, e.Name)][0]; !reset.Contains(i) {
+		if i, ok := lo.Find(at[siblingOf(e.Group, e.Name)], func(i int) bool {
+			return !reset.Contains(i)
+		}); ok {
 			channels[i] = e
 			reset = addPosition(reset, i)
 		}

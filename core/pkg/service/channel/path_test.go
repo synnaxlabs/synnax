@@ -175,18 +175,6 @@ var _ = Describe("Paths", Ordered, func() {
 			))).To(ConsistOf(top))
 		})
 
-		It("Should match a name in another normal form", func(ctx SpecContext) {
-			suffix := UniqueChannelName()
-			var k channel.Key
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				k = create(tx, ctx, "caf\u00e9_"+suffix, nil)
-				return nil
-			})).To(Succeed())
-			Expect(keysAt(ctx, db, channel.MatchSiblings(
-				group.Sibling{Name: "cafe\u0301_" + suffix},
-			))).To(ConsistOf(k))
-		})
-
 		It("Should match no channel of the name in another folder", func(
 			ctx SpecContext,
 		) {
@@ -460,6 +448,21 @@ var _ = Describe("Create over stored duplicates", func() {
 		byName := byKey
 		byName.LocalKey = 0
 		Expect(retrieveOrCreate(byName)).To(Equal(atTop.Key()))
+	})
+
+	It("Should retrieve a channel by its key and the namesake at its place in one "+
+		"create", func(ctx SpecContext) {
+		byKey := inFolder
+		byKey.Group = nil
+		byName := byKey
+		byName.LocalKey = 0
+		chs := []channel.Channel{byKey, byName}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.NewWriter(tx).
+				CreateMany(ctx, &chs, channel.RetrieveIfNameExists())
+		})).To(Succeed())
+		Expect(channel.KeysFromChannels(chs)).
+			To(Equal(channel.Keys{inFolder.Key(), atTop.Key()}))
 	})
 
 	Describe("Existing", func() {
