@@ -1648,6 +1648,30 @@ describe("Add data", () => {
     );
   });
 
+  it("should add the timestamp of a response whose only value it is", async () => {
+    const ep = await createEndpoint({ key: "ep1", path: "/status" });
+    const icdKey = ep.icd;
+    assertDefined(icdKey, "the endpoint reads no ICD");
+    const { scan, draft } = await renderScanned([ep]);
+    const [time] = RESPONSE.shapes[0].fields;
+    const { dialog } = await openAddData(scan, "/status", {
+      data: {
+        samples: [
+          { format: "json", payload: `{"time": ${time.sample}}`, truncated: false },
+        ],
+        shapes: [{ ...RESPONSE.shapes[0], fields: [time] }],
+      },
+    });
+    fireEvent.click(await dialog.findByRole("checkbox", { name: "Record /time" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    await waitFor(async () => {
+      const fields = await retrieveFields(icdKey);
+      expect(fields).toMatchObject([{ pointer: "/time", type: "timestamp" }]);
+      const [{ messages }] = await retrieveEndpoints(draft.key);
+      expect(messages[0].index).toBe(fields[0].key);
+    });
+  });
+
   it("should send the request of the endpoint again", async () => {
     const { scan } = await renderScanned([
       await createEndpoint({ key: "ep1", path: "/status" }),

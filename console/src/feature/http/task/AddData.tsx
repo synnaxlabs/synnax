@@ -136,9 +136,12 @@ const additionOf = (
   };
 };
 
-/** @returns the number of values that an addition picks, without its index. */
+/**
+ * @returns the number of values that an addition picks, without its index unless the
+ * index is its only value.
+ */
 const countOf = ({ fields, index }: Addition): number =>
-  fields.filter(({ pointer }) => pointer !== index).length;
+  fields.length === 1 ? 1 : fields.filter(({ pointer }) => pointer !== index).length;
 
 interface ResponseValuesProps {
   source: Source;
