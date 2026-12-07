@@ -188,7 +188,7 @@ var _ = Describe("Service", func() {
 				MatchError(validate.ErrValidation),
 				MatchError(ContainSubstring("local.port")),
 			))
-			Expect(retrieve(ctx, s.Key).Remote).ToNot(BeNil())
+			Expect(retrieve(ctx, s.Key).Remote).To(Equal(s.Remote))
 		})
 
 		It("Should refuse a create action", func(ctx SpecContext) {
