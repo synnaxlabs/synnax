@@ -280,7 +280,6 @@ interface BaseArgs<S extends Source> {
   fallbackPayload?: () => icd.Payload;
   /**
    * The key of each message that the task made. The hook adds each message it makes.
-   * Keep it outside of {@link WithFormats}, as a new ICD mounts the hook again.
    */
   made: RefObject<Set<string>>;
   /** The key of each selected tree item. */

@@ -15,9 +15,9 @@ import {
   createContext,
   type PropsWithChildren,
   type ReactElement,
-  type ReactNode,
   useContext,
   useEffect,
+  useLayoutEffect,
   useState,
 } from "react";
 
@@ -73,7 +73,7 @@ export const useValues = (
 
 /**
  * @returns a message of an ICD that an enclosing WithFormats opens, current with each
- * edit, or null when the ICD has no message with the key.
+ * edit, or null when the ICD has no message with the key or its form is not open yet.
  */
 export const useMessage = (
   icdKey: icd.Key,
@@ -81,7 +81,7 @@ export const useMessage = (
 ): icd.Message | null =>
   PForm.useFieldValue(PICD.formPath.messages[message], {
     optional: true,
-    ctx: formatOf(useFormats(), icdKey),
+    ctx: useFormats().get(icdKey),
   });
 
 export interface EditParams {
@@ -212,11 +212,13 @@ export const boundKey = (
   return fields.find((f) => f.pointer === field.pointer)?.key;
 };
 
-interface WithFormatProps extends PropsWithChildren {
+interface OpenFormatProps {
   icdKey: icd.Key;
+  /** Takes the form of the ICD once it opens, and null once it closes. */
+  onChange: (icdKey: icd.Key, form: FormatForm | null) => void;
 }
 
-const WithFormat = ({ icdKey, children }: WithFormatProps): ReactElement => {
+const OpenFormat = ({ icdKey, onChange }: OpenFormatProps): null => {
   const isPreview = Task.useIsPreview();
   const canEdit = Access.useUpdateGranted(icd.resourceID(icdKey));
   const { form, flush, settled } = PICD.useForm({
@@ -231,8 +233,11 @@ const WithFormat = ({ icdKey, children }: WithFormatProps): ReactElement => {
     await settled();
     return true;
   });
-  const formats = new Map(useContext(Context)).set(icdKey, form);
-  return <Context value={formats}>{children}</Context>;
+  useLayoutEffect(() => {
+    onChange(icdKey, form);
+    return () => onChange(icdKey, null);
+  }, [icdKey, form, onChange]);
+  return null;
 };
 
 export interface WithFormatsProps extends PropsWithChildren {
@@ -242,17 +247,25 @@ export interface WithFormatsProps extends PropsWithChildren {
 
 /**
  * Opens the form of each ICD in icdKeys, for useFormats in children. Each edit updates
- * the ICD at once, and deploying the task flushes pending edits first.
+ * the ICD at once, and deploying the task flushes pending edits first. The forms open
+ * beside children, so a new ICD does not mount children again, but children can render
+ * once before its form opens.
  */
-export const WithFormats = ({ icdKeys, children }: WithFormatsProps): ReactElement => (
-  <>
-    {unique.unique(icdKeys).reduceRight<ReactNode>(
-      (child, key) => (
-        <WithFormat key={key} icdKey={key}>
-          {child}
-        </WithFormat>
-      ),
-      children,
-    )}
-  </>
-);
+export const WithFormats = ({ icdKeys, children }: WithFormatsProps): ReactElement => {
+  const [formats, setFormats] = useState<Formats>(() => new Map());
+  const handleChange = (key: icd.Key, form: FormatForm | null) =>
+    setFormats((prev) => {
+      const next = new Map(prev);
+      if (form == null) next.delete(key);
+      else next.set(key, form);
+      return next;
+    });
+  return (
+    <>
+      {unique.unique(icdKeys).map((key) => (
+        <OpenFormat key={key} icdKey={key} onChange={handleChange} />
+      ))}
+      <Context value={formats}>{children}</Context>
+    </>
+  );
+};

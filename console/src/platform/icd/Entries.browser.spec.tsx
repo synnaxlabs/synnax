@@ -151,6 +151,15 @@ describe("ICD.Entries", () => {
     expect(entry.messages).toEqual([{ message: messages[0].key, bindings: [] }]);
   });
 
+  it("should keep the panes and focus the tree on the new entry after an add that makes an ICD", async () => {
+    const { device } = await renderEntries();
+    const pane = await findDetailsPane();
+    const item = await addEntry(device);
+    expect(await findDetailsPane()).toBe(pane);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
+    expect(item.getAttribute("aria-selected")).toBe("true");
+  });
+
   it("should add the message of a later entry to the ICD of the first", async () => {
     const { key, device } = await renderEntries();
     await addEntry(device);
