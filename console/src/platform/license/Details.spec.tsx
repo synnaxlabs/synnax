@@ -100,6 +100,17 @@ describe("License", () => {
         await screen.findByText(`${edition} license, expires Mar 1, 2027`),
       ).toBeTruthy();
     });
+
+    it("should show the state of a license that is not valid", async () => {
+      const info = await client.license.retrieve();
+      const expired = createTestClient();
+      vi.spyOn(expired.license, "retrieve").mockResolvedValue({
+        ...info,
+        state: "expired",
+      });
+      await renderLicense(License.Summary, expired);
+      expect(await screen.findByText(license.STATE_MESSAGES.expired)).toBeTruthy();
+    });
   });
 
   describe.each([

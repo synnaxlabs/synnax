@@ -22,18 +22,19 @@ import { describeChannels, describeTerm, editionLabel } from "@/platform/license
 import { Portal } from "@/platform/portal";
 import { Session } from "@/session";
 
-// Only the first letter, so a month in the term keeps its case.
 const lowerFirst = (text: string): string =>
   text.charAt(0).toLowerCase() + text.slice(1);
+
+const summarize = ({ state, license: lic }: license.Info): string =>
+  lic == null || state !== "ok"
+    ? license.STATE_MESSAGES[state]
+    : `${editionLabel(lic)} license, ${lowerFirst(describeTerm(lic))}`;
 
 const GrantedSummary = (): ReactElement | null => {
   const { data } = License.useResult({});
   if (data == null) return null;
-  const { state, warning, license: lic } = data;
-  const label =
-    lic == null || state !== "ok"
-      ? license.STATE_MESSAGES[state]
-      : `${editionLabel(lic)} license, ${lowerFirst(describeTerm(lic))}`;
+  const { state, warning } = data;
+  const label = summarize(data);
   return (
     <>
       <Text.Text
