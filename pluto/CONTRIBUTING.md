@@ -63,14 +63,14 @@ of functionality.
 
 Naming conventions are scoped to a module, meaning that a component's name is only
 unique within the module it is defined in. For example, a color swatch component is
-within the `color` module in a file called `Swatch.tsx` and the component is named
+within the `color` folder in a file called `Swatch.tsx` and the component is named
 `Swatch`. When using the component in another module, we would import it as follows:
 
 ```tsx
 import { Color } from "@/color";
 
 const MyComponent = () => {
-  return <Color.Swatch value="#000000" />;
+  return <Color.Swatch value={{ type: "fixed", value: [0, 0, 0, 1] }} />;
 };
 ```
 
@@ -97,12 +97,14 @@ established a "case-convention" for modules that are safe to be used in web-work
 
 Uppercase modules, like the `Color` module above, are **only** usable in the main
 thread, and are uppercase to satisfy the `jsx` compiler. Lowercase modules, like the
-`color` module are safe to be used in both the main and worker threads.
+`color` module, are safe to be used in both the main and worker threads.
 
 This means that we **often have modules with the same name, but different casing**. For
-example, the `Color` module contains React components like the `Color.Swatch` and
-`Color.Editor` which cannot be used in web-workers, and the `color` module contains
-primitives like the `color.Color` class and the `color.Crude` type.
+example, the `Color` module from `@/color` contains React components like the
+`Color.Swatch` and `Color.Editor` which cannot be used in web-workers. The `color`
+module from `@/color/aether` holds the worker code, such as `color.resolve` and
+`color.SeriesProvider`. A worker-safe module lives in its own folder, so it never
+imports a `tsx` file.
 
 This means that uppercase (main thread) modules are typically **extensions** of the
 lowercase (worker thread) modules.
