@@ -448,11 +448,11 @@ jobs:
           - os: ubuntu-latest
             shard: 1
             codegen: true
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.os == 'ubuntu-latest' && 'ubuntu-build-bot' || matrix.os }}
     # Tests read no DWARF, and race reports get function names and lines without it.
     # Dropping it cuts compile time and halves link time.
     env:
-      GOFLAGS: -gcflags=all=-dwarf=false -ldflags=-w
+      GOFLAGS: -gcflags=all=-dwarf=false -ldflags=-w -p=3
       # The relative path of each package that has tests.
       SUITE:
         "{{if or .TestGoFiles .XTestGoFiles}}.{{slice .ImportPath (len
@@ -491,9 +491,9 @@ jobs:
       - name: Free disk space
         if: runner.os == 'Linux'
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
-            /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
-          df -h /
+          integration/scripts/clean_build_caches.sh 40
+          nproc; free -g
+          nohup bash -c 'while sleep 15; do echo "$(date +%T) $(free -m | awk "/Mem/{print \$3}")MB $(ps -eo rss=,comm= --sort=-rss | head -3 | tr "\n" " ")"; done' > "$RUNNER_TEMP/mem.log" 2>&1 &
 
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
@@ -695,6 +695,12 @@ jobs:
             ${{ steps.key.outputs.build }}
             ${{ steps.key.outputs.modules }}
           key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: Show memory
+        if: always() && runner.os == 'Linux'
+        run: |
+          sort -k2 -n "$RUNNER_TEMP/mem.log" | tail -3 || true
+          sudo dmesg | grep -iE "out of memory|killed process" | tail -5 || true
 
       - name: Upload coverage
         if: runner.os != 'macOS'
