@@ -441,6 +441,10 @@ func analyzeIdentifier(
 		ctx.Diagnostics.Add(needsCall(ctx.AST, name))
 		return
 	}
+	// The flow starts the copy of a body that sym names. It writes no variable.
+	if sym.NamesBodyCopy() && prevNode != nil {
+		return
+	}
 	// Any other symbol would lower to a read or write of a channel that does not exist.
 	isFlowNode := sym.Kind == symbol.KindChannel || sym.Kind == symbol.KindStage ||
 		sym.Kind == symbol.KindSequence || sym.Kind == symbol.KindVariable ||

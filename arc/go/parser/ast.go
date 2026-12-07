@@ -235,6 +235,20 @@ func ExpressionName(expr IExpressionContext) Name {
 	return PrimaryName(postfix.PrimaryExpression())
 }
 
+// ExpressionCall returns the name and the call of an expr that is one call of a name.
+func ExpressionCall(expr IExpressionContext) (Name, IFunctionCallSuffixContext) {
+	postfix := getPostfixExpression(expr)
+	if postfix == nil || len(postfix.AllFunctionCallSuffix()) != 1 ||
+		len(postfix.AllIndexOrSlice()) > 0 || postfix.PrimaryExpression() == nil {
+		return Name{}, nil
+	}
+	name := PrimaryName(postfix.PrimaryExpression())
+	if name.Head == "" {
+		return Name{}, nil
+	}
+	return name, postfix.FunctionCallSuffix(0)
+}
+
 // CollectNamedPrimaries returns the primary expressions in expr that read a name,
 // bare or qualified, one per name, in source order. A format string in fmtStrings
 // gives the names that its placeholders read.

@@ -10783,6 +10783,99 @@ var _ = Describe("Sequence", func() {
 		    }
 		}`
 
+		It("Should not run a declared copy of a body that no flow starts", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, fill+`
+			a := fill(10, valve_a)`)
+			level(h, ctx, 50)
+			out, _ := h.Flush()
+			Expect(written(out, valveA)).To(BeFalse())
+		})
+
+		It("Should start the copy of a body that a variable names", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, fill+`
+			a := fill(10, valve_a)
+			start_a == 1 => a`)
+			trigger(h, ctx, startA)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+			level(h, ctx, 15)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+		})
+
+		It("Should start one copy of a body from two flows that name a variable", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, fill+`
+			a := fill(10, valve_a)
+			start_a == 1 => a
+			start_b == 1 => a`)
+			trigger(h, ctx, startA)
+			level(h, ctx, 15)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+			level(h, ctx, 5)
+			trigger(h, ctx, startB)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+		})
+
+		It("Should start a running copy of a body that a variable names again", func(
+			ctx SpecContext,
+		) {
+			h := open(ctx, fill+`
+			a := fill(10, valve_a)
+			start_a == 1 => a`)
+			trigger(h, ctx, startA)
+			level(h, ctx, 15)
+			out, _ := h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(0)))
+
+			level(h, ctx, 5)
+			trigger(h, ctx, startA)
+			out, _ = h.Flush()
+			Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+		})
+
+		DescribeTable("Should leave the body of a flow that starts by a variable",
+			func(ctx SpecContext, holder string) {
+				h := open(ctx, fill+`
+				a := fill(10, valve_a)
+				`+holder+`
+				start_a == 1 => main`)
+				trigger(h, ctx, startA)
+				level(h, ctx, 5)
+				out, _ := h.Flush()
+				Expect(written(out, outA)).To(BeTrue())
+
+				trigger(h, ctx, gate)
+				out, _ = h.Flush()
+				Expect(lastU8(out, valveA)).To(Equal(uint8(1)))
+
+				level(h, ctx, 6)
+				out, _ = h.Flush()
+				Expect(written(out, outA)).To(BeFalse())
+			},
+			Entry("a stage", `
+				stage main {
+				    tank -> out_a
+				    gate == 1 => a
+				}`),
+			Entry("a stage of a sequence", `
+				sequence main {
+				    stage idle {
+				        tank -> out_a
+				        gate == 1 => a
+				    }
+				}`),
+		)
+
 		It("Should run each call as its own instance", func(ctx SpecContext) {
 			h := open(ctx, fill+`
 			start_a == 1 => fill(10, valve_a)

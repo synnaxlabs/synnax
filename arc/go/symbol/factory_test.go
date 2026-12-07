@@ -411,6 +411,28 @@ var _ = Describe("Sequence parameters", func() {
 			false),
 	)
 
+	DescribeTable("NamesBodyCopy",
+		func(sym symbol.Symbol, names bool) {
+			Expect(sym.NamesBodyCopy()).To(Equal(names))
+		},
+		Entry("a variable with a target",
+			symbol.Symbol{
+				Kind:   symbol.KindVariable,
+				Type:   types.Sequence(),
+				Target: &symbol.Symbol{Kind: symbol.KindSequence},
+			},
+			true),
+		Entry("a variable with the type of a sequence and no target",
+			symbol.Symbol{Kind: symbol.KindVariable, Type: types.Sequence()},
+			false),
+		Entry("a sequence",
+			symbol.Symbol{Kind: symbol.KindSequence, Type: types.Sequence()},
+			false),
+		Entry("a variable with a value",
+			symbol.Symbol{Kind: symbol.KindVariable, Type: types.F64()},
+			false),
+	)
+
 	DescribeTable("IsTemplate",
 		func(bCtx SpecContext, source string, nested, template bool) {
 			item := MustSucceed(parser.Parse(source)).TopLevelItem(0)

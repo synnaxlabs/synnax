@@ -857,6 +857,28 @@ export stage hold(out chan i64, value i64) {
 			Expect(last(out, fnOut2).Unmarshal[int64]()).To(Equal([]int64{7}))
 		})
 
+		It("Should start the copy of an exported stage that a variable names", func(
+			ctx SpecContext,
+		) {
+			h := newModuleRuntimeHarness(ctx, `
+import m
+
+a := m.hold(fn_out, 1)
+trig == 1 => a
+`, map[string]string{"m": `
+offset i64 := 5
+
+export stage hold(out chan i64, value i64) {
+    value + offset -> out
+}
+`}, resolver, digests...)
+			defer h.Close(ctx)
+			out := send(ctx, h, trig2, 1)
+			Expect(written(out, fnOut)).To(BeFalse())
+			out = send(ctx, h, trig, 1)
+			Expect(last(out, fnOut).Unmarshal[int64]()).To(Equal([]int64{6}))
+		})
+
 		DescribeTable("Should set authority on a channel parameter of an exported",
 			func(ctx SpecContext, module string) {
 				h := newModuleRuntimeHarness(ctx, `

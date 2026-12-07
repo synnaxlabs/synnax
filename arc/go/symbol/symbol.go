@@ -175,6 +175,11 @@ func (s *Symbol) IsTemplate() bool {
 	return ok && s.isBody() && s.Parent == s.Root() && decl.IDENTIFIER() != nil
 }
 
+// NamesBodyCopy reports whether s names a copy of a stage or sequence.
+func (s *Symbol) NamesBodyCopy() bool {
+	return s.Kind == KindVariable && s.Target != nil
+}
+
 // IsParameterized reports whether s is a sequence or a top-level stage with parameters.
 func (s *Symbol) IsParameterized() bool {
 	return s.isBody() && len(s.Type.Inputs) > 0
@@ -285,8 +290,9 @@ type Symbol struct {
 	// Channels tracks which Synnax channels this symbol's AST node reads
 	// from and writes to. Populated for function symbols.
 	Channels types.Channels
-	// Target is the aliased symbol for KindModuleAlias. Member resolution on
-	// an alias indirects through Target.
+	// Target is the aliased symbol for KindModuleAlias. Member resolution on an alias
+	// indirects through Target. For a variable, it is the stage or sequence that the
+	// variable names a copy of.
 	Target *Symbol
 	// Used reports whether this alias has been consulted by a Resolve call.
 	// Drives unused-import diagnostics. Only set on KindModuleAlias symbols;

@@ -195,6 +195,43 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 			}
 			start => follow(1.0, valve_a)
 		`),
+		Entry("a variable that a call of a sequence declares", `
+			a := main(50.0, valve_a)
+		`),
+		Entry("a variable that a call of a stage declares", `
+			stage hold(out chan f64) {
+				0.0 -> out
+			}
+			a := hold(valve_a)
+		`),
+		Entry("a variable that the name of a sequence declares", `
+			sequence plain {
+				1.0 -> valve_a
+			}
+			a := plain
+		`),
+		Entry("a variable that the name of a stage declares", `
+			stage plain {
+				1.0 -> valve_a
+			}
+			a := plain
+		`),
+		Entry("a flow that starts the copy of a sequence that a variable names", `
+			a := main(50.0, valve_a)
+			start => a
+		`),
+		Entry("a flow that starts the copy of a stage that a variable names", `
+			stage plain {
+				1.0 -> valve_a
+			}
+			a := plain
+			start => a
+		`),
+		Entry("two flows that start the copy of a body that one variable names", `
+			a := main(50.0, valve_a)
+			start => a
+			pressure > 80.0 => a
+		`),
 	)
 
 	DescribeTable(
@@ -256,6 +293,13 @@ var _ = Describe("Calls of a sequence or stage with parameters", func() {
 		),
 		Entry("a missing argument", `start => main(50.0)`,
 			"missing required argument: parameter 'valve' of sequence 'main'"),
+		Entry("a missing argument in a declaration", `a := main(50.0)`,
+			"missing required argument: parameter 'valve' of sequence 'main'"),
+		Entry(
+			"a value for a channel parameter in a declaration",
+			`a := main(50.0, 1.0)`,
+			"channel expected: argument for parameter 'valve' of sequence 'main' must be a channel",
+		),
 		Entry("an extra argument", `start => main(50.0, valve_a, valve_b)`,
 			"too many arguments: sequence 'main' takes at most 2"),
 		Entry("an unknown parameter name", `start => main(gain=50.0, valve=valve_a)`,

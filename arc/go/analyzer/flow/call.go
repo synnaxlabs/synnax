@@ -31,17 +31,28 @@ func analyzeBodyCall(ctx context.Context[parser.IFunctionContext]) bool {
 		(body.Kind != symbol.KindSequence && body.Kind != symbol.KindStage) {
 		return false
 	}
-	name := parser.FunctionName(ctx.AST)
+	checkBodyCall(
+		ctx, body, parser.FunctionName(ctx.AST), inputArguments(ctx, ctx.AST),
+	)
+	return true
+}
+
+// checkBodyCall checks the arguments args of a call of body, written as name.
+func checkBodyCall[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	body *symbol.Symbol,
+	name string,
+	args []symbol.Argument,
+) {
 	if !body.IsParameterized() {
 		ctx.Diagnostics.Add(
 			codes.TransitionTarget.Atf(ctx.AST, "%s has no parameters", name).
 				WithNote("use " + name + " with no parentheses"),
 		)
-		return true
+		return
 	}
 	var (
 		noun   = BodyNoun(body)
-		args   = inputArguments(ctx, ctx.AST)
 		values []symbol.Argument
 		valid  = true
 	)
@@ -60,7 +71,46 @@ func analyzeBodyCall(ctx context.Context[parser.IFunctionContext]) bool {
 		AnalyzeComputedArgs(ctx, values)
 		expression.AnalyzeCall(ctx, noun, name, body.Type, args, nil, ctx.AST, "", "")
 	}
-	return true
+}
+
+// CopiedBody returns the stage or sequence that expr names or calls, or a nil body.
+func CopiedBody[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	expr parser.IExpressionContext,
+) (*symbol.Symbol, parser.Name, parser.IFunctionCallSuffixContext) {
+	name, call := parser.ExpressionCall(expr)
+	if call == nil {
+		name = parser.ExpressionName(expr)
+	}
+	if name.Head == "" {
+		return nil, name, nil
+	}
+	// ResolveQualified would warn about a deprecated name a second time.
+	body, err := ctx.Scope.ResolveMember(ctx, name.Head, name.Tail)
+	if err != nil || !body.IsTemplate() {
+		return nil, name, nil
+	}
+	return body, name, call
+}
+
+// AnalyzeBodyCopy checks ctx if it names or calls a stage or sequence, and returns it.
+func AnalyzeBodyCopy(ctx context.Context[parser.IExpressionContext]) *symbol.Symbol {
+	body, name, call := CopiedBody(ctx, ctx.AST)
+	if body == nil {
+		return nil
+	}
+	if call == nil {
+		if body.IsParameterized() {
+			ctx.Diagnostics.Add(needsCall(ctx.AST, name.String()))
+		}
+		return body
+	}
+	args := symbol.CallArguments(call)
+	for _, arg := range args {
+		expression.Analyze(ctx.Child(arg.Expr))
+	}
+	checkBodyCall(ctx, body, name.String(), args)
+	return body
 }
 
 // UsedBody returns the named stage or sequence that node uses, or nil. The node is a
@@ -226,8 +276,8 @@ func bodyParam(body *symbol.Symbol, arg symbol.Argument) (types.Param, bool) {
 }
 
 // checkBodyArgument reports a channel that is not fixed or a wrong kind of argument.
-func checkBodyArgument(
-	ctx context.Context[parser.IFunctionContext],
+func checkBodyArgument[T antlr.ParserRuleContext](
+	ctx context.Context[T],
 	noun, name string,
 	param types.Param,
 	arg symbol.Argument,
@@ -256,8 +306,8 @@ func checkBodyArgument(
 }
 
 // channelArgument reports whether expr names a channel and if a call can bind it.
-func channelArgument(
-	ctx context.Context[parser.IFunctionContext],
+func channelArgument[T antlr.ParserRuleContext](
+	ctx context.Context[T],
 	expr parser.IExpressionContext,
 ) (channel, fixed bool) {
 	n := parser.ExpressionName(expr)

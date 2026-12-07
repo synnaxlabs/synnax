@@ -145,6 +145,8 @@ type varEntry struct {
 	register *ir.Node
 	deref    *ir.Node
 	disp     *dispatcher
+	// scope is the copy of a stage or sequence that the variable names.
+	scope *ir.Scope
 }
 
 // argument is what a call binds to a parameter.
@@ -230,12 +232,12 @@ func (s *shellBuilder) enter(key string, args map[*symbol.Symbol]argument) func(
 	return func() { s.instanceKey, s.args, s.varNodes = outerKey, outerArgs, outerVars }
 }
 
-// scopeKey returns the key of the anonymous body synth, unique for each instance.
-func (s *shellBuilder) scopeKey(synth *symbol.Symbol) string {
+// scopeKey returns the key of the body that sym names, unique for each instance.
+func (s *shellBuilder) scopeKey(sym *symbol.Symbol) string {
 	if s.instanceKey == "" {
-		return synth.QualifiedName()
+		return sym.QualifiedName()
 	}
-	return s.instanceKey + "." + synth.Name
+	return s.instanceKey + "." + sym.Name
 }
 
 // channelKey returns the key of the channel that sym names, aliases, or is bound to.
@@ -566,6 +568,13 @@ func (s *shellBuilder) applyTransitionIntent(
 			Target: ir.Target{Variant: ir.StepTarget{Key: intent.exitKey}},
 		})
 	case intent.activateKey != "":
+		if intent.leaves {
+			*s.outer = append(*s.outer, ir.Transition{
+				On:     on,
+				Kind:   kind,
+				Target: ir.Target{Variant: ir.ExitTarget{}},
+			})
+		}
 		s.registerActivation(intent.activateKey, on, kind)
 	}
 }
@@ -607,6 +616,8 @@ type transitionIntent struct {
 	exitKey string
 	// activateKey, when non-empty, names the scope the firing handle activates.
 	activateKey string
+	// leaves is true when the handle also ends the top-level body that holds the line.
+	leaves bool
 }
 
 // flowNodeResult is what analyzeFlowNode returns: either an actual IR node
@@ -859,19 +870,29 @@ func bindUse[T antlr.ParserRuleContext](
 	if !ok {
 		return nil, true
 	}
-	return bindArgs(ctx.Child(call), body, inPlace, kg, shell)
+	return bindArgs(
+		ctx,
+		body,
+		parser.FunctionName(call),
+		symbol.FunctionArguments(call),
+		inPlace,
+		kg,
+		shell,
+	)
 }
 
-// bindArgs returns the argument that the call binds to each parameter of body.
-func bindArgs(
-	ctx acontext.Context[parser.IFunctionContext],
+// bindArgs returns what a call of body, written as name, binds to each parameter.
+func bindArgs[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
 	body *symbol.Symbol,
+	name string,
+	passed []symbol.Argument,
 	inPlace bool,
 	kg *keyGenerator,
 	shell *shellBuilder,
 ) (map[*symbol.Symbol]argument, bool) {
 	exprs := make(map[string]parser.IExpressionContext)
-	for _, a := range symbol.FunctionArguments(ctx.AST) {
+	for _, a := range passed {
 		name := a.Name
 		if name == "" {
 			name = body.Type.Inputs[a.Index].Name
@@ -883,7 +904,16 @@ func bindArgs(
 		arg := argument{value: param.Value}
 		if expr, bound := exprs[param.Name]; bound {
 			var ok bool
-			if arg, ok = bindArg(ctx, expr, body, param, inPlace, kg, shell); !ok {
+			if arg, ok = bindArg(
+				ctx,
+				expr,
+				body,
+				name,
+				param,
+				inPlace,
+				kg,
+				shell,
+			); !ok {
 				return nil, false
 			}
 		}
@@ -892,11 +922,12 @@ func bindArgs(
 	return args, true
 }
 
-// bindArg returns what the call binds to the parameter param of body for expr.
-func bindArg(
-	ctx acontext.Context[parser.IFunctionContext],
+// bindArg returns what a call of body, written as name, binds to param for expr.
+func bindArg[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
 	expr parser.IExpressionContext,
 	body *symbol.Symbol,
+	name string,
 	param types.Param,
 	inPlace bool,
 	kg *keyGenerator,
@@ -905,7 +936,7 @@ func bindArg(
 	if param.Type.Kind != types.KindChan && readsChannel(ctx, expr) {
 		ctx.Diagnostics.Add(codes.FuncArgValue.Atf(expr,
 			"argument for parameter '%s' of %s '%s' cannot read a channel",
-			param.Name, flow.BodyNoun(body), parser.FunctionName(ctx.AST),
+			param.Name, flow.BodyNoun(body), name,
 		).WithNote("pass the channel to a chan parameter"))
 		return argument{}, false
 	}
@@ -936,8 +967,8 @@ func bindArg(
 }
 
 // readsChannel reports whether expr reads a channel, by name or through a function.
-func readsChannel(
-	ctx acontext.Context[parser.IFunctionContext],
+func readsChannel[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
 	expr parser.IExpressionContext,
 ) bool {
 	synth, err := ctx.Scope.Root().GetChildByParserRule(expr)
@@ -954,8 +985,8 @@ func readsChannel(
 }
 
 // namedSymbol returns the variable or channel that expr names, or nil.
-func namedSymbol(
-	ctx acontext.Context[parser.IFunctionContext],
+func namedSymbol[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
 	expr parser.IExpressionContext,
 ) *symbol.Symbol {
 	n := parser.ExpressionName(expr)
@@ -970,8 +1001,8 @@ func namedSymbol(
 }
 
 // bindVariable returns what the call binds to the value parameter param for sym.
-func bindVariable(
-	ctx acontext.Context[parser.IFunctionContext],
+func bindVariable[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
 	expr parser.IExpressionContext,
 	sym, param *symbol.Symbol,
 	inPlace bool,
@@ -1030,8 +1061,8 @@ func bindVariable(
 }
 
 // hold returns the argument that holds the value res emits for the parameter param.
-func hold(
-	ctx acontext.Context[parser.IFunctionContext],
+func hold[T antlr.ParserRuleContext](
+	ctx acontext.Context[T],
 	expr parser.IExpressionContext,
 	res nodeResult,
 	param *symbol.Symbol,
@@ -1221,6 +1252,11 @@ func analyzeIdentifierByRole(
 		symbol.KindFunction, symbol.KindBlock, symbol.KindInput, symbol.KindOutput,
 		symbol.KindLoop, symbol.KindLoopVariable, symbol.KindModule,
 		symbol.KindModuleAlias, symbol.KindAmbient:
+		if scope := shell.varNodes[sym].scope; scope != nil {
+			// A line in a stage or sequence also leaves the body that holds it.
+			intent := transitionIntent{activateKey: scope.Key, leaves: shell.run != nil}
+			return flowNodeResult{transition: &intent}, true
+		}
 		if isSink && sym.Root().UserDefined && sym.Root() != ctx.Scope.Root() {
 			ctx.Diagnostics.Add(codes.ReadOnlyWrite.Atf(ctx.AST,
 				"cannot write to '%s': it belongs to an imported module", name))
@@ -1383,6 +1419,9 @@ func scopeVarMembers(scopeSym *symbol.Symbol, shell *shellBuilder) ir.Members {
 				members = append(members, ir.Member{NodeKey: new(n.Key)})
 			}
 		}
+		if e.scope != nil {
+			members = append(members, ir.Member{Scope: e.scope})
+		}
 	}
 	return members
 }
@@ -1459,6 +1498,9 @@ func lowerVarDecl(
 	if err != nil || expr == nil {
 		return varEntry{}, true
 	}
+	if sym.NamesBodyCopy() {
+		return lowerBodyCopy(ctx, expr, sym, kg, shell)
+	}
 	e := shell.varNodes[sym]
 	if sym.IsComputed() {
 		return lowerComputedDecl(ctx, expr, sym, e, kg, shell)
@@ -1470,6 +1512,40 @@ func lowerVarDecl(
 		return varEntry{}, collectBranch(ctx, expr, sym, kg, shell)
 	}
 	return varEntry{}, lowerDerivation(ctx, expr, e.deref, "value", kg, shell)
+}
+
+// lowerBodyCopy lowers the copy of a body that sym names. Only a flow starts it.
+func lowerBodyCopy(
+	ctx acontext.Context[parser.IVariableDeclarationContext],
+	expr parser.IExpressionContext,
+	sym *symbol.Symbol,
+	kg *keyGenerator,
+	shell *shellBuilder,
+) (varEntry, bool) {
+	body := sym.Target
+	name, call := parser.ExpressionCall(expr)
+	line := ctx.AST.GetStart().GetLine()
+	scope, ok := shell.topLevel(kg, line, func() (ir.Scope, bool) {
+		if !hasSteps(ctx, body) {
+			return ir.Scope{}, false
+		}
+		var passed []symbol.Argument
+		if call != nil {
+			passed = symbol.CallArguments(call)
+		}
+		args, ok := bindArgs(ctx, body, name.String(), passed, true, kg, shell)
+		if !ok {
+			return ir.Scope{}, false
+		}
+		return instantiate(ctx, body, args, shell.scopeKey(sym), false, kg, shell)
+	})
+	if !ok {
+		return varEntry{}, false
+	}
+	scope.Liveness = ir.LivenessGated
+	e := varEntry{scope: &scope}
+	shell.varNodes[sym] = e
+	return e, true
 }
 
 // lowerComputedDecl lowers a computed initializer as an entry node feeding the
@@ -2421,6 +2497,9 @@ func lowerTopLevelItem(
 ) (ir.Members, []ir.Node, []ir.Edge, bool) {
 	if decl := item.VariableDeclaration(); decl != nil {
 		e, ok := lowerVarDecl(aCtx.Child(decl), kg, shell)
+		if e.scope != nil {
+			return ir.Members{{Scope: e.scope}}, nil, nil, true
+		}
 		if !ok || e.init == nil {
 			return nil, nil, nil, ok
 		}

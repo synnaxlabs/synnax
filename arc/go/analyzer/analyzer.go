@@ -327,6 +327,11 @@ func bodyUses(
 		} else if id := n.Identifier(); id != nil {
 			use = id
 		}
+	case parser.ILocalVariableContext:
+		callee, _, _ := flow.CopiedBody(ctx.WithScope(scope), n.Expression())
+		if callee != nil {
+			visit(callee, n)
+		}
 	}
 	if use != nil {
 		if callee := flow.UsedBody(ctx.WithScope(scope), use); callee != nil {

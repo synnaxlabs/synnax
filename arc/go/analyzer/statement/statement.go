@@ -75,9 +75,33 @@ func Analyze(ctx context.Context[parser.IStatementContext]) {
 func AnalyzeVariableDeclaration(
 	ctx context.Context[parser.IVariableDeclarationContext],
 ) {
-	analyzeVariableDeclaration(ctx)
-	inferVarKind(ctx)
+	if !declareBodyCopy(ctx) {
+		analyzeVariableDeclaration(ctx)
+		inferVarKind(ctx)
+	}
 	reportShadowers(ctx)
+}
+
+// declareBodyCopy declares the variable of ctx if it names a copy of a body.
+func declareBodyCopy(ctx context.Context[parser.IVariableDeclarationContext]) bool {
+	local := ctx.AST.LocalVariable()
+	if local == nil || local.Type_() != nil {
+		return false
+	}
+	body := flow.AnalyzeBodyCopy(ctx.Child(local.Expression()))
+	if body == nil {
+		return false
+	}
+	if _, err := ctx.Scope.Add(ctx, symbol.Symbol{
+		Name:   local.IDENTIFIER().GetText(),
+		Kind:   symbol.KindVariable,
+		Type:   body.Type,
+		AST:    local,
+		Target: body,
+	}); err != nil {
+		ctx.Diagnostics.Add(diagnostics.Error(err, local))
+	}
+	return true
 }
 
 // reportShadowers reports each nested declaration that reuses the name ctx declares.

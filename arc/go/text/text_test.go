@@ -11603,6 +11603,130 @@ var _ = Describe("Sequences and stages with parameters", func() {
 		}
 	})
 
+	DescribeTable("Should lower a declared copy of a body to one scope no flow starts",
+		func(ctx SpecContext, source string, mode ir.ScopeMode) {
+			scope := findTopLevelScope(analyze(ctx, source), "a")
+			Expect(scope.Mode).To(Equal(mode))
+			Expect(scope.Liveness).To(Equal(ir.LivenessGated))
+			Expect(scope.Activations).To(BeEmpty())
+		},
+		Entry("a call of a sequence", declaration+`
+			a := main(50.0, valve)
+		`, ir.ScopeModeSequential),
+		Entry("the name of a sequence", `
+			sequence plain {
+				stage vent {
+					0.0 -> valve
+				}
+			}
+			a := plain
+		`, ir.ScopeModeSequential),
+		Entry("a call of a stage", `
+			stage vent(out chan f64) {
+				0.0 -> out
+			}
+			a := vent(valve)
+		`, ir.ScopeModeParallel),
+		Entry("the name of a stage", `
+			stage vent {
+				0.0 -> valve
+			}
+			a := vent
+		`, ir.ScopeModeParallel),
+	)
+
+	It("Should start the copy of a body that a variable names from each flow", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, declaration+`
+			a := main(50.0, valve)
+			start => a
+			pressure > 80.0 => a
+		`)
+		scope := findTopLevelScope(inter, "a")
+		Expect(scope.Liveness).To(Equal(ir.LivenessGated))
+		Expect(scope.Activations).To(HaveLen(2))
+		Expect(scope.Activations[0].On).ToNot(Equal(scope.Activations[1].On))
+		scopes := lo.Filter(
+			slices.Concat(inter.Root.Strata...),
+			func(m ir.Member, _ int) bool { return m.Scope != nil },
+		)
+		Expect(scopes).To(HaveLen(1))
+	})
+
+	DescribeTable("Should leave the body of a flow that starts by a variable",
+		func(ctx SpecContext, holder string) {
+			inter := analyze(ctx, declaration+`
+				a := main(50.0, valve)
+			`+holder+`
+				pressure > 80.0 => holder
+			`)
+			started := findTopLevelScope(inter, "a")
+			left := findTopLevelScope(inter, "holder")
+			Expect(started.Activations).To(HaveLen(1))
+			Expect(left.Transitions).To(HaveLen(1))
+			Expect(left.Transitions[0].On).To(Equal(started.Activations[0].On))
+			Expect(left.Transitions[0].Target.Variant).To(Equal(ir.ExitTarget{}))
+		},
+		Entry("a stage", `
+			stage holder {
+				start => a
+			}
+		`),
+		Entry("a stage of a sequence", `
+			sequence holder {
+				stage idle {
+					start => a
+				}
+			}
+		`),
+	)
+
+	It("Should report a variable that names a sequence of its own body", func(
+		ctx SpecContext,
+	) {
+		parsed := MustSucceed(text.Parse(text.Text{Raw: `
+			sequence main {
+				s := inner
+				sequence inner {
+					1.0 -> valve
+				}
+			}
+		`}))
+		_, diagnostics := text.Analyze(ctx, parsed, NewRoot(nil, resolver...))
+		Expect(*diagnostics).To(HaveLen(1), diagnostics.String())
+		Expect((*diagnostics)[0].Message).To(Equal(
+			"not a constant: variable 's' of type sequence cannot have a computed " +
+				"initializer",
+		))
+	})
+
+	It("Should bind each argument in the nodes of a declared copy of a body", func(
+		ctx SpecContext,
+	) {
+		inter := analyze(ctx, declaration+`
+			a := main(50.0, valve)
+			b := main(80.0, valve_b)
+		`)
+		bound := func(key string) (limits []any, written []uint32) {
+			for _, n := range nodesOf(inter, findTopLevelScope(inter, key)) {
+				if p, ok := n.Inputs.Get("limit"); ok {
+					limits = append(limits, p.Value)
+				}
+				for channel := range n.Channels.Write {
+					written = append(written, channel)
+				}
+			}
+			return limits, written
+		}
+		limits, written := bound("a")
+		Expect(limits).To(Equal([]any{50.0}))
+		Expect(written).To(Equal([]uint32{103, 103}))
+		limits, written = bound("b")
+		Expect(limits).To(Equal([]any{80.0}))
+		Expect(written).To(Equal([]uint32{104, 104}))
+	})
+
 	It("Should bind each argument in the nodes of its instance", func(ctx SpecContext) {
 		inter := analyze(ctx, declaration+`
 			start => main(50.0, valve)
