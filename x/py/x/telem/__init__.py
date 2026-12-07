@@ -7,8 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from warnings import deprecated
-
 from x.control import Authority, CrudeAuthority, Subject
 from x.telem.alignment import Alignment, CrudeAlignment
 from x.telem.bounds import Bounds
@@ -40,7 +38,7 @@ from x.telem.time_span import (
 from x.telem.timestamp import (
     CrudeTimeStamp,
     CrudeTimestamp,
-    Renamed,
+    TimeStamp,
     Timestamp,
     seconds_linspace,
 )
@@ -89,7 +87,6 @@ __all__ = [
     "NumericDataType",
     "Rate",
     "Reduction",
-    "Renamed",
     "SampleValue",
     "Series",
     "Size",
@@ -114,8 +111,3 @@ __all__ = [
     "to_float",
     "to_int",
 ]
-
-
-@deprecated("x.telem.TimeStamp is deprecated. Use Timestamp.")
-class TimeStamp(Timestamp, metaclass=Renamed):
-    """Deprecated: use Timestamp. The next minor release removes it."""

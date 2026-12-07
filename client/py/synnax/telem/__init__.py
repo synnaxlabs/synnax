@@ -8,8 +8,6 @@
 #  included in the file licenses/APL.txt.
 
 # Re-exports from x.telem. Canonical definitions live in x/py/x/telem/.
-from warnings import deprecated
-
 from x.telem import (
     Aggregation,
     Alignment,
@@ -32,7 +30,6 @@ from x.telem import (
     MultiSeries,
     Rate,
     Reduction,
-    Renamed,
     SampleValue,
     Series,
     Size,
@@ -41,6 +38,7 @@ from x.telem import (
     TimeRange,
     TimeSpan,
     TimeSpanUnits,
+    TimeStamp,
     Timestamp,
     TypedCrudeSeries,
     convert_time_units,
@@ -85,8 +83,3 @@ __all__ = [
     "elapsed_seconds",
     "seconds_linspace",
 ]
-
-
-@deprecated("synnax.telem.TimeStamp is deprecated. Use Timestamp.")
-class TimeStamp(Timestamp, metaclass=Renamed):
-    """Deprecated: use Timestamp. The next minor release removes it."""

@@ -45,8 +45,6 @@ __lazy_modules__ = [
     "x.exceptions",
 ]
 
-from warnings import deprecated
-
 from synnax import (
     bus,
     can,
@@ -166,6 +164,7 @@ from synnax.telem import (
     TimeRange,
     TimeSpan,
     TimeSpanUnits,
+    TimeStamp,
     Timestamp,
     convert_time_units,
     elapsed_seconds,
@@ -178,7 +177,6 @@ from synnax.view import View
 from x import filter as filter
 from x.color import Color
 from x.exceptions import ContiguityError, Error
-from x.telem import Renamed
 
 __version__ = VERSION
 
@@ -308,8 +306,3 @@ __all__ = [
     "tls",
     "udp",
 ]
-
-
-@deprecated("synnax.TimeStamp is deprecated. Use Timestamp.")
-class TimeStamp(Timestamp, metaclass=Renamed):
-    """Deprecated: use Timestamp. The next minor release removes it."""
