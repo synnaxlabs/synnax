@@ -1615,6 +1615,80 @@ var _ = Describe("Writer Behavior", Ordered, func() {
 							Expect(w1.Close()).To(Succeed())
 						},
 					)
+					Specify(
+						"Held commit that another writer of the claim stored with an "+
+							"earlier end",
+						func(ctx SpecContext) {
+							w1 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w1.WriteUnless(telem.NewSeriesSecondsTSV(10), nil),
+							)
+							w2 := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 20 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w2.WriteUnless(telem.NewSeriesSecondsTSV(20), nil),
+							)
+							left, skipped := MustSucceed2(w1.CommitHeldUnless(
+								ctx,
+								10*telem.SecondTS+1,
+								nil,
+								nil,
+							))
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeFalse())
+							left, skipped = MustSucceed2(w2.CommitHeldUnless(
+								ctx,
+								20*telem.SecondTS+1,
+								nil,
+								nil,
+							))
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeFalse())
+							Expect(w2.Close()).To(Succeed())
+							Expect(w1.Close()).To(Succeed())
+							Expect(MustSucceed(hasDataFor(
+								ctx,
+								db,
+								(20 * telem.SecondTS).Range(20*telem.SecondTS+1),
+							))).To(BeTrue())
+						},
+					)
+					Specify(
+						"Held commit of a series written after a commit at the "+
+							"same end",
+						func(ctx SpecContext) {
+							w := MustSucceed(db.OpenWriter(ctx, unary.WriterConfig{
+								Start: 10 * telem.SecondTS,
+							}))
+							MustSucceed2(
+								w.WriteUnless(telem.NewSeriesSecondsTSV(10), nil),
+							)
+							Expect(
+								MustSucceed(w.Commit(ctx)),
+							).To(Equal(10*telem.SecondTS + 1))
+							MustSucceed2(
+								w.WriteUnless(telem.NewSeriesSecondsTSV(10), nil),
+							)
+							left, skipped := MustSucceed2(w.CommitHeldUnless(
+								ctx,
+								10*telem.SecondTS+1,
+								nil,
+								nil,
+							))
+							Expect(left).To(BeFalse())
+							Expect(skipped).To(BeFalse())
+							Expect(w.Close()).To(Succeed())
+							it := DeferClose(MustSucceed(db.OpenIterator(
+								unary.IterRange(telem.TimeRangeMax),
+							)))
+							Expect(it.SeekFirst(ctx)).To(BeTrue())
+							Expect(it.Next(ctx, telem.TimeSpanMax)).To(BeTrue())
+							Expect(it.Value().Len()).To(Equal(int64(2)))
+						},
+					)
 					Specify("Held commit that no other writer stored", func(
 						ctx SpecContext,
 					) {

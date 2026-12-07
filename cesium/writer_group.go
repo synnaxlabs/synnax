@@ -64,9 +64,9 @@ type idxWriter struct {
 	// successful commit. This prevents stale commits when another writer of the claim
 	// advances the domain writer's prevCommit beyond this writer's highWaterMark.
 	hasUncommittedData bool
-	// dataPending is true when a skipped index held back data that the writer wrote.
-	// Commit commits it once the writer commits the index again, or once another holder
-	// commits index stamps past the high water mark.
+	// dataPending is true when a skipped index held back data that the writer wrote. A
+	// later Commit commits it with the index, and leaves each channel that another
+	// holder's commit stored.
 	dataPending bool
 	// writeSkipped is true when a write skipped a channel of the group and no later
 	// write landed in it. The next Commit then commits nothing.
