@@ -182,6 +182,7 @@ class Channel(Payload):
         if self._client is None:
             raise ValidationError("Cannot rename a channel that has not been created.")
         self._client.rename(self.key, name)
+        self.name = name
 
     @property
     def resource_id(self) -> ID:

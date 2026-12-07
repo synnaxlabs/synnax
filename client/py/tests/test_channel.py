@@ -574,6 +574,18 @@ class TestChannel:
         with pytest.raises(sy.NotFoundError):
             client.channels.retrieve(name)
 
+    def test_rename_retrieved_channel(self, client: sy.Synnax) -> None:
+        """Should give a retrieved channel its new name when it renames itself"""
+        name = channel_name()
+        client.channels.create(
+            sy.Channel(name=name, virtual=True, data_type=sy.DataType.FLOAT64)
+        )
+        channel = client.channels.retrieve(name)
+        new_name = channel_name()
+        channel.rename(new_name)
+        assert channel.name == new_name
+        assert client.channels.retrieve(new_name).key == channel.key
+
     def test_multiple_rename(self, client: sy.Synnax) -> None:
         """Should rename multiple channels"""
         channels = client.channels.create(
