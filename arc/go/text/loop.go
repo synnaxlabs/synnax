@@ -46,10 +46,11 @@ func newLoopGraph(i *ir.IR) *loopGraph {
 		}
 		nodes    = make(map[string]int, len(i.Nodes))
 		contexts = make(map[string]string, len(i.Nodes))
+		ends     []ir.Transition
 		names    = channelNames(i)
 		channels = make(map[uint32]int, len(names))
 	)
-	collectContexts(i.Root, "", contexts)
+	collectContexts(i.Root, "", contexts, &ends)
 	for n, node := range i.Nodes {
 		nodes[node.Key] = n
 		g.contexts[n] = contexts[node.Key]
@@ -83,6 +84,13 @@ func newLoopGraph(i *ir.IR) *loopGraph {
 		}
 		for key := range node.Channels.Write {
 			g.next[n] = append(g.next[n], channels[key])
+		}
+	}
+	for _, t := range ends {
+		n, ok := nodes[t.On.Node]
+		// A node that ends its step with each value runs one time, so no loop holds it.
+		if ok && (t.Kind == ir.EdgeKindContinuous || i.Nodes[n].Type == "write") {
+			g.next[n] = nil
 		}
 	}
 	for v := range g.next {
@@ -129,11 +137,17 @@ func collectAliases(scope *symbol.Symbol, aliases set.Set[string]) {
 }
 
 // collectContexts maps the key of each node under s to its context. A step of a
-// sequence that is a single node gets a context of its own.
-func collectContexts(s ir.Scope, context string, contexts map[string]string) {
+// sequence that is a single node gets a context of its own. ends gets each transition
+// that a node in a step fires, which stops that step.
+func collectContexts(
+	s ir.Scope,
+	context string,
+	contexts map[string]string,
+	ends *[]ir.Transition,
+) {
 	visit := func(m ir.Member, own string) {
 		if m.Scope != nil {
-			collectContexts(*m.Scope, context+m.Scope.Key+contextEnd, contexts)
+			collectContexts(*m.Scope, context+m.Scope.Key+contextEnd, contexts, ends)
 		} else if m.NodeKey != nil {
 			contexts[*m.NodeKey] = own
 		}
@@ -145,6 +159,12 @@ func collectContexts(s ir.Scope, context string, contexts map[string]string) {
 	}
 	for i, m := range s.Steps {
 		visit(m, context+"#"+strconv.Itoa(i)+contextEnd)
+	}
+	for _, t := range s.Transitions {
+		// A node in the strata of s is in no step, so no transition stops it.
+		if c := contexts[t.On.Node]; c != context && strings.HasPrefix(c, context) {
+			*ends = append(*ends, t)
+		}
 	}
 }
 
