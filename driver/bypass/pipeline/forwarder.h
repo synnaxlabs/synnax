@@ -654,12 +654,12 @@ class Forwarder {
                 std::lock_guard lock(this->mu);
                 this->current = writer.get();
                 this->retrying = false;
+                this->set_reachable(true);
             }
             // The writer opens with the authorities sent so far, so it is current only
             // once it sends the changes queued before the open.
             size_t stale = this->queued_authorities();
             if (stale == 0 && this->on_open) this->on_open();
-            this->reachable = true;
             this->settle();
             this->failures = 0;
             this->refusals.record(x::errors::NIL);
@@ -681,9 +681,8 @@ class Forwarder {
             {
                 std::lock_guard lock(this->mu);
                 lost = this->lost;
+                this->set_reachable(false);
             }
-            this->reachable = false;
-            this->budget->wake();
             const auto close_err = writer->close();
             {
                 std::lock_guard lock(this->mu);
