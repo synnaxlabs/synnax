@@ -16,7 +16,6 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/observe"
 )
 
@@ -27,26 +26,25 @@ import (
 // status keeps none.
 func (s *Service) CopyOutages(types ...resource.Type) observe.Disconnect {
 	return s.OnSuspect(func(ctx context.Context, outage Outage) error {
-		key, err := KeyFromResourceID(*outage.Owner)
-		if err != nil {
-			return err
-		}
 		// The read and the write share one transaction, so no status written after the
 		// read is overwritten.
 		return s.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			ids, err := placedIn(ctx, tx, key, types)
+			placed, err := gorp.PlacedIn(ctx, tx, gorp.Target{
+				Table: tableName,
+				Key:   outage.Owner.Key,
+			})
 			if err != nil {
-				return errors.Wrap(
-					err,
-					"failed to retrieve the records on a suspect rack",
-				)
+				return err
+			}
+			var ids []resource.ID
+			for _, t := range placed {
+				if typ := resource.Type(t.Table); slices.Contains(types, typ) {
+					ids = append(ids, resource.ID{Type: typ, Key: t.Key})
+				}
 			}
 			prev, err := s.Status.Join[any](ctx, tx, ids)
 			if err != nil {
-				return errors.Wrap(
-					err,
-					"failed to retrieve the statuses on a suspect rack",
-				)
+				return err
 			}
 			var next []status.Status[any]
 			for _, p := range prev {
@@ -60,29 +58,6 @@ func (s *Service) CopyOutages(types ...resource.Type) observe.Disconnect {
 			return s.Status.NewWriter(tx).SetMany(ctx, &next)
 		})
 	})
-}
-
-// placedIn returns the IDs of the records of types that the rack with key holds.
-func placedIn(
-	ctx context.Context,
-	tx gorp.Tx,
-	key Key,
-	types []resource.Type,
-) ([]resource.ID, error) {
-	placed, err := gorp.PlacedIn(ctx, tx, gorp.Target{
-		Table: tableName,
-		Key:   gorp.FormatKey(key),
-	})
-	if err != nil {
-		return nil, err
-	}
-	var ids []resource.ID
-	for _, t := range placed {
-		if typ := resource.Type(t.Table); slices.Contains(types, typ) {
-			ids = append(ids, resource.ID{Type: typ, Key: t.Key})
-		}
-	}
-	return ids, nil
 }
 
 // outageStatus returns prev with the variant, message, and description of outage.
