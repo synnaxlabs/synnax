@@ -132,9 +132,12 @@ Window, and Help (`console/src/app/menu/layout.ts`). Each window builds its own 
 and shows it when the window takes focus, so an item runs its command in the focused
 window. An item is gray where no active area provides it. The bar updates one frame
 after focus moves, a pointer up, or a key up, so it reads the areas the page has drawn
-(`console/src/app/menu/Bar.tsx`). An item shows a key only when the key is one chord
-that reaches commands from a field. A key that a field keeps would run the item while a
-person types.
+(`console/src/app/menu/Bar.tsx`). An item that runs a command shows a key only when the
+key is one chord that reaches commands from a field. A key that a field keeps would run
+the item while a person types. The Edit items are the native macOS items (Undo, Redo,
+Cut, Copy, Paste, Select All), which keep their standard keys, such as ⌘C and ⌘Z (`muda`
+`PredefinedMenuItem`). In a text field, WebKit sends these keys to the menu, so the
+field still copies, pastes, and undoes.
 
 A key reaches the page first: WebKit gives each key combo to the focused page and sends
 it to the menu only when the page does not take it
@@ -232,12 +235,15 @@ Phase 6 deletes the held-key set and the numeric priorities. It cuts the page's
 prevent-default list to four keys that the Console binds by default: Mod+P, Mod+Shift+P,
 Mod+G, and Mod+Shift+G. The Provider blocks them even under a modal, where no command
 runs them, so the press never prints or finds in place of its command. Phase 6 drops
-three other blocks. The Console binds no Mod+U, so view source stays with the browser in
-the browser Console, and the desktop Console blocks Ctrl+U with the webview's other keys
-(`tauri-plugin-prevent-default`). Ctrl+click needs no block, because the Console draws
-its own context menu (`lyra/src/menu/ContextMenu.tsx`). The arrow keys lose their global
-block, because each list blocks the arrows that move its cursor
-(`lyra/src/select/useCursor.ts`).
+three other blocks. Phase 5 moved Ungroup from Mod+U to Mod+Shift+G, the key Figma uses,
+so Shift reverses Group, and the schematic reference lists it
+(`site/docs/src/docs/reference/visualize/schematics.mdx`). The 0.58 release notes keep
+Mod+U, because they record that release. The Console now binds no Mod+U, so view source
+stays with the browser in the browser Console, and the desktop Console blocks Ctrl+U
+with the webview's other keys (`tauri-plugin-prevent-default`). Ctrl+click needs no
+block, because the Console draws its own context menu (`lyra/src/menu/ContextMenu.tsx`).
+The arrow keys lose their global block, because each list blocks the arrows that move
+its cursor (`lyra/src/select/useCursor.ts`).
 
 Phase 7 names each area, so the sheet groups keys by area, and gives each panel tab a
 title and its mouse gestures. Phase 8 comes after phase 7, so its Help menu opens the
