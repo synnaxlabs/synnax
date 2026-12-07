@@ -121,8 +121,7 @@ func (c Channel) Index() Key {
 // Lease implements the proxy.UnaryServer interface.
 func (c Channel) Lease() node.Key { return c.Leaseholder }
 
-// String implements stringer, returning a nicely formatted string representation of the
-// Channel.
+// String implements fmt.Stringer. It returns a readable form of the Channel.
 func (c Channel) String() string {
 	if c.Name != "" {
 		return fmt.Sprintf("[%s]<%d>", c.Name, c.Key())
