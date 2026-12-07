@@ -9,7 +9,13 @@
 
 import { z } from "zod";
 
-const exitReasonZ = z.enum(["failed_to_start", "crashed", "not_ready", "unresponsive"]);
+const exitReasonZ = z.enum([
+  "failed_to_start",
+  "crashed",
+  "not_ready",
+  "unresponsive",
+  "locked",
+]);
 
 /**
  * The properties of every event, keyed by event name. The schemas are strict, so a
@@ -18,7 +24,6 @@ const exitReasonZ = z.enum(["failed_to_start", "crashed", "not_ready", "unrespon
  */
 export const schemas = {
   app_opened: z.strictObject({
-    version: z.string(),
     os: z.string(),
     arch: z.string(),
     first_launch: z.boolean(),
@@ -42,10 +47,24 @@ export const schemas = {
   core_exited: z.strictObject({
     reason: exitReasonZ,
     uptime_seconds: z.number(),
+    exit_code: z.number().nullable(),
   }),
-  /** The reason is that of the last exit before the app gave up. */
-  core_restart_exhausted: z.strictObject({ reason: exitReasonZ }),
+  /** The reason and code are those of the last exit before the app gave up. */
+  core_restart_exhausted: z.strictObject({
+    reason: exitReasonZ,
+    exit_code: z.number().nullable(),
+  }),
+  /**
+   * The Core waited for another process to free its data directory. A wait that timed
+   * out is followed by `core_restart_exhausted` with the reason `locked`.
+   */
+  core_waited: z.strictObject({ wait_ms: z.number() }),
   core_reset: z.strictObject({ data_size_bytes: z.number() }),
+  /**
+   * The Console showed an error. It carries no text: the recording shows it, and the
+   * text can hold names that a user typed.
+   */
+  error_shown: z.strictObject({}),
 } as const;
 
 export type Name = keyof typeof schemas;

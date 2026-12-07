@@ -38,6 +38,7 @@ var _ = Describe("Migration", func() {
 				}},
 			}
 			db := DeferClose(gorp.Wrap(memkv.New()))
+			StartRun(db.Run)
 			MustSucceed(
 				gorp.OpenTable(ctx, gorp.TableConfig[uuid.UUID, v2.ReadConfig]{DB: db}),
 			)
@@ -58,7 +59,7 @@ var _ = Describe("Migration", func() {
 			Expect(got.Device).To(Equal(stored.Device))
 			Expect(got.Rate).To(Equal(stored.Rate))
 			Expect(got.Endpoints).To(Equal(stored.Endpoints))
-			Expect(got.NanFillEnabled).To(BeFalse())
+			Expect(got.NaNFillEnabled).To(BeFalse())
 		},
 	)
 })

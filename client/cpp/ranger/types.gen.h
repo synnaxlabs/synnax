@@ -17,16 +17,17 @@
 #include <utility>
 #include <vector>
 
+#include "client/cpp/color/types.gen.h"
 #include "client/cpp/label/types.gen.h"
-#include "client/cpp/ranger/kv/kv.h"
 #include "client/cpp/resource/id.h"
-#include "x/cpp/color/color.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/field.h"
 #include "x/cpp/filter/types.gen.h"
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
-#include "x/cpp/telem/types.gen.h"
+#include "x/cpp/telem/time_range.h"
+#include "x/cpp/telem/time_span.h"
+#include "x/cpp/telem/timestamp.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "core/pkg/api/ranger/pb/ranger.pb.h"
@@ -35,14 +36,19 @@
 namespace synnax::ranger {
 
 struct Range;
-struct Where;
 struct Cursor;
+struct Where;
 struct Order;
 struct RetrieveResponse;
 struct RetrieveRequest;
 
+constexpr const char *STAGE_TO_DO = "to_do";
+constexpr const char *STAGE_IN_PROGRESS = "in_progress";
+constexpr const char *STAGE_COMPLETED = "completed";
+
 constexpr const char *ORDER_FIELD_NAME = "name";
 constexpr const char *ORDER_FIELD_TIME_RANGE_START = "time_range_start";
+constexpr const char *ORDER_FIELD_TIME_RANGE_END = "time_range_end";
 
 using Key = x::uuid::UUID;
 
@@ -53,12 +59,15 @@ struct Range {
     Key key;
     /// @brief name is a human-readable name for the range.
     std::string name;
+    /// @brief has_children is true when a range is nested in the range, derived on read
+    /// and not persisted.
+    bool has_children = false;
     /// @brief time_range is the temporal extent of the range, defining its start and
     /// end timestamps.
     ::x::telem::TimeRange time_range = x::telem::TimeRange{};
     /// @brief color is an optional display color for visual identification of the range
-    /// in user interfaces.
-    std::optional<::x::color::Color> color;
+    /// in user interfaces, a named color or a fixed color.
+    std::optional<::synnax::color::Ref> color;
     /// @brief labels are the keys of the labels attached to the range.
     std::vector<::synnax::label::Key> labels = {};
     /// @brief parent is the key of the range this range is nested in. Empty for a
@@ -73,7 +82,31 @@ struct Range {
     to_proto() const;
     static std::pair<Range, x::errors::Error>
     from_proto(const ::service::ranger::pb::Range &pb);
-    ranger::kv::Client kv;
+};
+
+/// @brief Cursor is a position in an order of ranges: the sort value and the key of a
+/// range.
+struct Cursor {
+    /// @brief key is the key of the range at the position.
+    Key key;
+    /// @brief name is the name of the range at the position, when the order sorts by
+    /// it.
+    std::optional<std::string> name;
+    /// @brief time_range_start is the time range start of the range at the position,
+    /// when the order sorts by it.
+    std::optional<::x::telem::TimeStamp> time_range_start;
+    /// @brief time_range_end is the time range end of the range at the position, when
+    /// the order sorts by it.
+    std::optional<::x::telem::TimeStamp> time_range_end;
+
+    static Cursor parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::api::ranger::pb::Cursor;
+    [[nodiscard]] std::pair<::api::ranger::pb::Cursor, x::errors::Error>
+    to_proto() const;
+    static std::pair<Cursor, x::errors::Error>
+    from_proto(const ::api::ranger::pb::Cursor &pb);
 };
 
 /// @brief Where is a filter that selects ranges.
@@ -94,6 +127,19 @@ struct Where {
     ::x::filter::List<::synnax::label::Key> labels;
     /// @brief parents matches the ranges nested in any of the given ranges.
     ::x::filter::List<Key> parents;
+    /// @brief ancestors matches the ranges nested at any depth in any of the given
+    /// ranges.
+    ::x::filter::List<Key> ancestors;
+    /// @brief nested matches the ranges nested in a range, or top-level ranges when
+    /// false.
+    std::optional<bool> nested;
+    /// @brief labeled matches ranges that have a label, or ranges with none when false.
+    std::optional<bool> labeled;
+    /// @brief stages matches ranges in any of the given stages at the Core's clock.
+    ::x::filter::List<std::string> stages;
+    /// @brief recent matches ranges that overlap the span ending now, or starting now
+    /// if negative.
+    std::optional<::x::telem::TimeSpan> recent;
 
     /// @brief returns a filter that matches when both a and b match.
     friend Where operator&&(Where a, Where b) {
@@ -130,31 +176,10 @@ struct Where {
     from_proto(const ::service::ranger::pb::Where &pb);
 };
 
-/// @brief Cursor is a position in an order of ranges: the sort value and the key of a
-/// range.
-struct Cursor {
-    /// @brief key is the key of the range at the position.
-    Key key;
-    /// @brief name is the name of the range at the position, when the order sorts by
-    /// it.
-    std::optional<std::string> name;
-    /// @brief time_range_start is the time range start of the range at the position,
-    /// when the order sorts by it.
-    std::optional<::x::telem::TimeStamp> time_range_start;
-
-    static Cursor parse(x::json::Parser parser);
-    [[nodiscard]] x::json::json to_json() const;
-
-    using proto_type = ::api::ranger::pb::Cursor;
-    [[nodiscard]] std::pair<::api::ranger::pb::Cursor, x::errors::Error>
-    to_proto() const;
-    static std::pair<Cursor, x::errors::Error>
-    from_proto(const ::api::ranger::pb::Cursor &pb);
-};
-
 /// @brief Order is a sort of ranges.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -173,6 +198,9 @@ struct Order {
 struct RetrieveResponse {
     /// @brief ranges are the ranges the request selects.
     std::vector<Range> ranges;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -188,7 +216,7 @@ struct RetrieveResponse {
 struct RetrieveOptions {
     /// @brief search_term keeps the ranges that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the ranges. An absent order sorts them by key.
+    /// @brief order sorts the ranges. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the ranges strictly past this position in their order.
     std::optional<Cursor> after;
@@ -203,7 +231,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the ranges that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the ranges. An absent order sorts them by key.
+    /// @brief order sorts the ranges. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the ranges strictly past this position in their order.
     std::optional<Cursor> after;

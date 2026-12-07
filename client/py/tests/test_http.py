@@ -7,11 +7,16 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+from typing import Any, ClassVar
+from uuid import UUID, uuid4
+
 import pytest
+from pydantic import ValidationError
 
 import synnax as sy
 from tests.json_value import arr, obj
 from tests.task_targets import TaskTargets
+from x import http
 from x.strings import random_name
 
 
@@ -34,16 +39,6 @@ class TestHTTPReadTask:
                             "key": "ep-1",
                             "method": "GET",
                             "path": "/api/v1/data",
-                            "fields": [
-                                {
-                                    "key": "field-1",
-                                    "pointer": "/temperature",
-                                    "channel": 1234,
-                                    "data_type": "float64",
-                                    "disabled": False,
-                                    "name": "Temperature",
-                                },
-                            ],
                         },
                     ],
                 },
@@ -61,22 +56,12 @@ class TestHTTPReadTask:
                             "method": "POST",
                             "path": "/api/v1/query",
                             "body": '{"filter": "active"}',
-                            "fields": [
-                                {
-                                    "key": "field-1",
-                                    "pointer": "/count",
-                                    "channel": 5678,
-                                    "data_type": "int32",
-                                    "disabled": False,
-                                    "name": "Count",
-                                },
-                            ],
                         },
                     ],
                 },
             },
             {
-                "name": "multiple_endpoints_and_fields",
+                "name": "multiple_endpoints",
                 "data": {
                     "device": "http-device-key",
                     "rate": 2.0,
@@ -87,36 +72,11 @@ class TestHTTPReadTask:
                             "key": "ep-1",
                             "method": "GET",
                             "path": "/api/v1/data",
-                            "fields": [
-                                {
-                                    "key": "f-1",
-                                    "pointer": "/temperature",
-                                    "channel": 1000,
-                                    "data_type": "float64",
-                                    "disabled": False,
-                                },
-                                {
-                                    "key": "f-2",
-                                    "pointer": "/pressure",
-                                    "channel": 2000,
-                                    "data_type": "float64",
-                                    "disabled": False,
-                                },
-                            ],
                         },
                         {
                             "key": "ep-2",
                             "method": "GET",
                             "path": "/api/v1/metrics",
-                            "fields": [
-                                {
-                                    "key": "f-3",
-                                    "pointer": "/sensors/sensor_0",
-                                    "channel": 3000,
-                                    "data_type": "float64",
-                                    "disabled": False,
-                                },
-                            ],
                         },
                     ],
                 },
@@ -137,78 +97,6 @@ class TestHTTPReadTask:
                                 {"name": "Accept", "value": "application/json"}
                             ],
                             "query_params": [{"parameter": "scale", "value": "2.0"}],
-                            "fields": [
-                                {
-                                    "key": "f-1",
-                                    "pointer": "/temperature",
-                                    "channel": 1234,
-                                    "data_type": "float64",
-                                    "disabled": False,
-                                },
-                            ],
-                        },
-                    ],
-                },
-            },
-            {
-                "name": "field_with_time_format",
-                "data": {
-                    "device": "http-device-key",
-                    "rate": 1.0,
-                    "data_saving_disabled": False,
-                    "auto_start": False,
-                    "endpoints": [
-                        {
-                            "key": "ep-1",
-                            "method": "GET",
-                            "path": "/api/v1/data",
-                            "index": "ts-field",
-                            "fields": [
-                                {
-                                    "key": "ts-field",
-                                    "pointer": "/timestamp",
-                                    "channel": 100,
-                                    "data_type": "timestamp",
-                                    "time_format": "unix_sec",
-                                    "disabled": False,
-                                },
-                                {
-                                    "key": "val-field",
-                                    "pointer": "/value",
-                                    "channel": 200,
-                                    "data_type": "float64",
-                                    "disabled": False,
-                                },
-                            ],
-                        },
-                    ],
-                },
-            },
-            {
-                "name": "field_with_enum_values",
-                "data": {
-                    "device": "http-device-key",
-                    "rate": 1.0,
-                    "data_saving_disabled": False,
-                    "auto_start": False,
-                    "endpoints": [
-                        {
-                            "key": "ep-1",
-                            "method": "GET",
-                            "path": "/api/v1/device",
-                            "fields": [
-                                {
-                                    "key": "f-1",
-                                    "pointer": "/power",
-                                    "channel": 1234,
-                                    "data_type": "float64",
-                                    "disabled": False,
-                                    "enum_values": [
-                                        {"label": "OFF", "value": 0},
-                                        {"label": "ON", "value": 1},
-                                    ],
-                                },
-                            ],
                         },
                     ],
                 },
@@ -220,40 +108,23 @@ class TestHTTPReadTask:
         sy.http.ReadConfig.model_validate(test_data["data"])
 
     def test_read_task_auto_key_generation(self) -> None:
-        """Test that the ReadTask assigns keys to endpoints and fields missing one."""
+        """Test that the ReadTask assigns keys to endpoints missing one."""
         task = sy.http.ReadTask(
             name="test",
             device="dev-key",
-            endpoints=[
-                sy.http.ReadEndpoint(
-                    path="/api/v1/data",
-                    fields=[sy.http.ReadField(pointer="/value", channel=1)],
-                ),
-            ],
+            endpoints=[sy.http.ReadEndpoint(path="/api/v1/data")],
         )
-        ep = task.config.endpoints[0]
-        assert ep.key != ""
-        assert len(ep.key) > 0
-        assert ep.fields[0].key != ""
-        assert len(ep.fields[0].key) > 0
-
-    def test_read_field_defaults(self) -> None:
-        """Test that ReadField has correct defaults."""
-        field = sy.http.ReadField(pointer="/value", channel=1234)
-        assert field.disabled is False
-        assert field.data_type == "float64"
-        assert field.name == ""
-        assert field.time_format is None
-        assert field.enum_values == []
+        assert task.config.endpoints[0].key != ""
 
     def test_read_endpoint_defaults(self) -> None:
         """Test that ReadEndpoint has correct defaults."""
-        ep = sy.http.ReadEndpoint(path="/data", fields=[])
+        ep = sy.http.ReadEndpoint(path="/data")
         assert ep.method == "GET"
         assert ep.headers == []
         assert ep.query_params == []
         assert ep.body == ""
-        assert ep.index == ""
+        assert ep.icd is None
+        assert ep.messages == []
 
     def test_read_config_defaults(self) -> None:
         """Test that ReadConfig has correct defaults."""
@@ -266,54 +137,6 @@ class TestHTTPReadTask:
         assert config.auto_start is False
         assert config.nan_fill_enabled is False
 
-    def test_read_field_optional_defaults_false(self) -> None:
-        """Test that a ReadField is not optional unless set."""
-        field = sy.http.ReadField(pointer="/value", channel=1)
-        assert field.optional is False
-        assert sy.http.ReadField(pointer="/value", channel=1, optional=True).optional
-
-    def test_read_field_fill_value_defaults_unset(self) -> None:
-        """Test that a ReadField has no fill value unless set."""
-        assert sy.http.ReadField(pointer="/value", channel=1).fill_value is None
-
-    @pytest.mark.parametrize("fill_value", [0, 1.5, "OFF", "", False])
-    def test_read_field_fill_value_reaches_the_payload(
-        self, fill_value: int | float | str | bool
-    ) -> None:
-        """Test that a fill value survives serialization, zero values included."""
-        task = sy.http.ReadTask(
-            device="dev-key",
-            endpoints=[
-                sy.http.ReadEndpoint(
-                    path="/data",
-                    fields=[
-                        sy.http.ReadField(
-                            pointer="/value",
-                            channel=1,
-                            optional=True,
-                            fill_value=fill_value,
-                        )
-                    ],
-                ),
-            ],
-        )
-        ep = obj(arr(task.to_payload().config, "endpoints")[0])
-        assert obj(arr(ep, "fields")[0])["fill_value"] == fill_value
-
-    def test_read_field_unset_fill_value_left_out_of_the_payload(self) -> None:
-        """Test that an unset fill value is left out, not sent as null."""
-        task = sy.http.ReadTask(
-            device="dev-key",
-            endpoints=[
-                sy.http.ReadEndpoint(
-                    path="/data",
-                    fields=[sy.http.ReadField(pointer="/value", channel=1)],
-                ),
-            ],
-        )
-        ep = obj(arr(task.to_payload().config, "endpoints")[0])
-        assert "fill_value" not in obj(arr(ep, "fields")[0])
-
     def test_read_task_nan_fill_enabled(self) -> None:
         """Test that the ReadTask carries nan_fill_enabled into its config."""
         task = sy.http.ReadTask(device="dev-key", nan_fill_enabled=True)
@@ -325,26 +148,24 @@ class TestHTTPReadTask:
             name="test",
             device="dev-key",
             rate=1.0,
-            endpoints=[
-                sy.http.ReadEndpoint(
-                    path="/data",
-                    fields=[sy.http.ReadField(pointer="/value", channel=1)],
-                ),
-            ],
+            endpoints=[sy.http.ReadEndpoint(path="/data")],
         )
         payload = task.to_payload()
         ep = obj(arr(payload.config, "endpoints")[0])
         assert ep["body"] == ""
         assert ep["headers"] == []
         assert ep["query_params"] == []
-        field = obj(arr(ep, "fields")[0])
-        assert "timestamp_format" not in field
-        assert field["enum_values"] == []
+        assert "icd" not in ep
 
     def test_create_and_retrieve_read_task(
         self, client: sy.Synnax, task_targets: TaskTargets
     ) -> None:
         """Test that ReadTask can be created and retrieved from the database."""
+        temperature = sy.icd.FloatJSONField(name="temperature", pointer="/temperature")
+        data = sy.icd.Message(
+            name="Data", payload=sy.icd.JSONPayload(fields=[temperature])
+        )
+        ic = client.icds.create(name=random_name(), messages=[data])
         task = sy.http.ReadTask(
             name="test-http-read-task",
             device="some-device-key",
@@ -354,19 +175,21 @@ class TestHTTPReadTask:
                     key="ep-1",
                     method="GET",
                     path="/api/v1/data",
-                    fields=[
-                        sy.http.ReadField(
-                            key="f-1",
-                            pointer="/temperature",
-                            channel=1234,
-                            data_type=sy.DataType.FLOAT64,
-                        ),
+                    icd=ic.key,
+                    messages=[
+                        sy.icd.ReadMessage(
+                            message=data.key,
+                            bindings=[
+                                sy.icd.ReadBinding(field=temperature.key, channel=1234)
+                            ],
+                        )
                     ],
                 ),
             ],
         )
         task_targets.attach(task.config)
         created = client.tasks.create(
+            rack=task_targets.rack,
             name="test-http-read-task",
             type="http_read",
             config=task.config.model_dump(exclude_none=True),
@@ -382,163 +205,67 @@ class TestHTTPWriteTask:
         "test_data",
         [
             {
-                "name": "basic_post_endpoint",
+                "name": "channel_binding",
                 "data": {
                     "device": "http-device-key",
                     "auto_start": False,
                     "endpoints": [
                         {
                             "key": "ep-1",
-                            "method": "POST",
-                            "path": "/api/v1/control",
-                            "channel": {
-                                "pointer": "/power",
-                                "json_type": "string",
-                                "channel": 1234,
-                                "name": "Power",
-                                "data_type": "string",
+                            "method": "PUT",
+                            "path": "/api/v1/setpoint",
+                            "icd": "6b0a4a52-3f0e-4d8e-9a43-2f1c0b7d5e01",
+                            "message": {
+                                "message": "6b0a4a52-3f0e-4d8e-9a43-2f1c0b7d5e02",
+                                "bindings": [
+                                    {
+                                        "type": "channel",
+                                        "field": "6b0a4a52-3f0e-4d8e-9a43-2f1c0b7d5e03",
+                                        "channel": 5678,
+                                    },
+                                ],
                             },
                         },
                     ],
                 },
             },
             {
-                "name": "put_endpoint_with_number",
+                "name": "value_binding",
                 "data": {
                     "device": "http-device-key",
                     "auto_start": True,
                     "endpoints": [
                         {
                             "key": "ep-1",
-                            "method": "PUT",
-                            "path": "/api/v1/setpoint",
-                            "channel": {
-                                "pointer": "/value",
-                                "json_type": "number",
-                                "channel": 5678,
-                                "name": "Setpoint",
-                                "data_type": "float64",
-                            },
-                        },
-                    ],
-                },
-            },
-            {
-                "name": "patch_endpoint",
-                "data": {
-                    "device": "http-device-key",
-                    "auto_start": False,
-                    "endpoints": [
-                        {
-                            "key": "ep-1",
                             "method": "PATCH",
                             "path": "/api/v1/config",
-                            "channel": {
-                                "pointer": "/mode",
-                                "json_type": "string",
-                                "channel": 9012,
-                                "name": "Mode",
-                                "data_type": "string",
+                            "icd": "6b0a4a52-3f0e-4d8e-9a43-2f1c0b7d5e01",
+                            "message": {
+                                "message": "6b0a4a52-3f0e-4d8e-9a43-2f1c0b7d5e02",
+                                "bindings": [
+                                    {
+                                        "type": "channel",
+                                        "field": "6b0a4a52-3f0e-4d8e-9a43-2f1c0b7d5e03",
+                                        "channel": 9012,
+                                    },
+                                    {
+                                        "type": "value",
+                                        "field": "6b0a4a52-3f0e-4d8e-9a43-2f1c0b7d5e04",
+                                        "value": {"type": "string", "value": "AUTO"},
+                                    },
+                                ],
                             },
                         },
                     ],
                 },
             },
             {
-                "name": "endpoint_with_static_fields",
+                "name": "no_message",
                 "data": {
                     "device": "http-device-key",
                     "auto_start": False,
                     "endpoints": [
-                        {
-                            "key": "ep-1",
-                            "method": "POST",
-                            "path": "/api/v1/control",
-                            "channel": {
-                                "pointer": "/value",
-                                "json_type": "number",
-                                "channel": 1234,
-                            },
-                            "fields": [
-                                {
-                                    "key": "sf-1",
-                                    "pointer": "/source",
-                                    "json_type": "string",
-                                    "type": "static",
-                                    "value": {"source": "python-client"},
-                                },
-                                {
-                                    "key": "sf-2",
-                                    "pointer": "/priority",
-                                    "json_type": "number",
-                                    "type": "static",
-                                    "value": {"priority": 1},
-                                },
-                            ],
-                        },
-                    ],
-                },
-            },
-            {
-                "name": "endpoint_with_generated_fields",
-                "data": {
-                    "device": "http-device-key",
-                    "auto_start": False,
-                    "endpoints": [
-                        {
-                            "key": "ep-1",
-                            "method": "POST",
-                            "path": "/api/v1/events",
-                            "channel": {
-                                "pointer": "/value",
-                                "json_type": "number",
-                                "channel": 1234,
-                            },
-                            "fields": [
-                                {
-                                    "key": "gf-1",
-                                    "pointer": "/id",
-                                    "type": "generated",
-                                    "generator": "uuid",
-                                },
-                                {
-                                    "key": "gf-2",
-                                    "pointer": "/timestamp",
-                                    "type": "generated",
-                                    "generator": "timestamp",
-                                    "time_format": "iso8601",
-                                },
-                            ],
-                        },
-                    ],
-                },
-            },
-            {
-                "name": "multiple_endpoints",
-                "data": {
-                    "device": "http-device-key",
-                    "auto_start": False,
-                    "endpoints": [
-                        {
-                            "key": "ep-1",
-                            "method": "PUT",
-                            "path": "/api/v1/setpoint",
-                            "channel": {
-                                "pointer": "/value",
-                                "json_type": "number",
-                                "channel": 1000,
-                            },
-                        },
-                        {
-                            "key": "ep-2",
-                            "method": "POST",
-                            "path": "/api/v1/control",
-                            "channel": {
-                                "pointer": "/power",
-                                "json_type": "string",
-                                "channel": 2000,
-                            },
-                        },
+                        {"key": "ep-1", "method": "POST", "path": "/api/v1/control"},
                     ],
                 },
             },
@@ -549,86 +276,37 @@ class TestHTTPWriteTask:
         sy.http.WriteConfig.model_validate(test_data["data"])
 
     def test_write_endpoint_auto_key_generation(self) -> None:
-        """Test that the WriteTask assigns keys to endpoints and fields missing one."""
+        """Test that the WriteTask assigns keys to endpoints missing one."""
         task = sy.http.WriteTask(
             name="test",
             device="dev-key",
-            endpoints=[
-                sy.http.WriteEndpoint(
-                    path="/api/v1/control",
-                    channel=sy.http.ChannelField(pointer="/value", channel=1),
-                    fields=[
-                        sy.http.GeneratedWriteField(
-                            type="generated",
-                            pointer="/id",
-                            generator="uuid",
-                        ),
-                    ],
-                ),
-            ],
+            endpoints=[sy.http.WriteEndpoint(path="/api/v1/control")],
         )
-        ep = task.config.endpoints[0]
-        assert ep.key != ""
-        assert len(ep.key) > 0
-        assert ep.fields[0].key != ""
-        assert len(ep.fields[0].key) > 0
+        assert task.config.endpoints[0].key != ""
 
     def test_write_endpoint_defaults(self) -> None:
         """Test that WriteEndpoint has correct defaults."""
-        ep = sy.http.WriteEndpoint(
-            path="/control",
-            channel=sy.http.ChannelField(pointer="/value", channel=1),
-        )
+        ep = sy.http.WriteEndpoint(path="/control")
         assert ep.disabled is False
         assert ep.method == "POST"
         assert ep.headers == []
         assert ep.query_params == []
-        assert ep.fields == []
-
-    def test_channel_field_defaults(self) -> None:
-        """Test that ChannelField has correct defaults."""
-        cf = sy.http.ChannelField(pointer="/value", channel=1234)
-        assert cf.json_type == "number"
-        assert cf.data_type == "float64"
-        assert cf.name == ""
-        assert cf.time_format is None
-
-    def test_static_field_type(self) -> None:
-        """Test that StaticWriteField carries the static discriminator."""
-        sf = sy.http.StaticWriteField(
-            type="static",
-            pointer="/source",
-            json_type="string",
-            value={"source": "test"},
-        )
-        assert sf.type == "static"
-        assert sf.value == {"source": "test"}
-
-    def test_generated_field_type(self) -> None:
-        """Test that GeneratedWriteField carries the generated discriminator."""
-        gf = sy.http.GeneratedWriteField(
-            type="generated", pointer="/id", generator="uuid"
-        )
-        assert gf.type == "generated"
-        assert gf.generator == "uuid"
+        assert ep.icd is None
+        assert ep.message is None
 
     def test_write_task_none_excluded_from_serialization(self) -> None:
         """Test that None values are excluded from serialized config."""
         task = sy.http.WriteTask(
             name="test",
             device="dev-key",
-            endpoints=[
-                sy.http.WriteEndpoint(
-                    path="/control",
-                    channel=sy.http.ChannelField(pointer="/value", channel=1),
-                ),
-            ],
+            endpoints=[sy.http.WriteEndpoint(path="/control")],
         )
         payload = task.to_payload()
         ep = obj(arr(payload.config, "endpoints")[0])
         assert ep["headers"] == []
         assert ep["query_params"] == []
-        assert "time_format" not in obj(ep, "channel")
+        assert "icd" not in ep
+        assert "message" not in ep
 
     def test_create_and_retrieve_write_task(
         self, client: sy.Synnax, task_targets: TaskTargets
@@ -639,19 +317,13 @@ class TestHTTPWriteTask:
             device="some-device-key",
             endpoints=[
                 sy.http.WriteEndpoint(
-                    key="ep-1",
-                    method="PUT",
-                    path="/api/v1/setpoint",
-                    channel=sy.http.ChannelField(
-                        pointer="/value",
-                        json_type="number",
-                        channel=5678,
-                    ),
+                    key="ep-1", method="PUT", path="/api/v1/setpoint"
                 ),
             ],
         )
         task_targets.attach(task.config)
         created = client.tasks.create(
+            rack=task_targets.rack,
             name="test-http-write-task",
             type="http_write",
             config=task.config.model_dump(exclude_none=True),
@@ -662,6 +334,13 @@ class TestHTTPWriteTask:
         self, client: sy.Synnax, task_targets: TaskTargets
     ) -> None:
         """Test that task can be serialized and deserialized correctly."""
+        value = sy.icd.FloatJSONField(name="value", pointer="/value")
+        source = sy.icd.StringJSONField(name="source", pointer="/source")
+        message = sy.icd.Message(
+            name="PUT /api/v1/setpoint",
+            payload=sy.icd.JSONPayload(fields=[value, source]),
+        )
+        ic = client.icds.create(name=random_name(), messages=[message])
         original = sy.http.WriteTask(
             name="test-round-trip",
             device="some-device-key",
@@ -670,26 +349,23 @@ class TestHTTPWriteTask:
                     key="ep-1",
                     method="PUT",
                     path="/api/v1/setpoint",
-                    channel=sy.http.ChannelField(
-                        pointer="/value",
-                        json_type="number",
-                        channel=5678,
-                        name="Setpoint",
+                    icd=ic.key,
+                    message=sy.icd.WriteMessage(
+                        message=message.key,
+                        bindings=[
+                            sy.icd.ChannelWriteBinding(field=value.key, channel=5678),
+                            sy.icd.ValueWriteBinding(
+                                field=source.key,
+                                value=sy.icd.StringWriteValue(value="python"),
+                            ),
+                        ],
                     ),
-                    fields=[
-                        sy.http.StaticWriteField(
-                            type="static",
-                            key="sf-1",
-                            pointer="/source",
-                            json_type="string",
-                            value={"source": "python"},
-                        ),
-                    ],
                 ),
             ],
         )
         task_targets.attach(original.config)
         created = client.tasks.create(
+            rack=task_targets.rack,
             name="test-round-trip",
             type="http_write",
             config=original.config.model_dump(exclude_none=True),
@@ -702,8 +378,8 @@ class TestHTTPWriteTask:
         assert retr_ep.key == orig_ep.key
         assert retr_ep.method == orig_ep.method
         assert retr_ep.path == orig_ep.path
-        assert retr_ep.channel.pointer == orig_ep.channel.pointer
-        assert retr_ep.channel.channel == orig_ep.channel.channel
+        assert retr_ep.icd == orig_ep.icd
+        assert retr_ep.message == orig_ep.message
 
 
 @pytest.mark.http
@@ -712,7 +388,7 @@ class TestHTTPDevice:
 
     def test_device_defaults(self) -> None:
         """Test that Device has correct defaults."""
-        dev = sy.http.Device(host="127.0.0.1:8080")
+        dev = sy.http.Device(name="Test Device", rack=1, host="127.0.0.1:8080")
         assert dev.location == "127.0.0.1:8080"
         assert dev.make == "http"
         assert dev.model == "HTTP server"
@@ -729,6 +405,7 @@ class TestHTTPDevice:
     def test_device_custom_config(self) -> None:
         """Test that Device accepts custom configuration."""
         dev = sy.http.Device(
+            rack=1,
             host="192.168.1.100:9090",
             secure=False,
             timeout_ms=5000,
@@ -761,6 +438,8 @@ class TestHTTPDevice:
     def test_device_basic_auth(self) -> None:
         """Test device with basic authentication."""
         dev = sy.http.Device(
+            name="Test Device",
+            rack=1,
             host="localhost:8080",
             auth={"type": "basic", "username": "admin", "password": "secret"},
         )
@@ -772,6 +451,8 @@ class TestHTTPDevice:
     def test_device_api_key_header_auth(self) -> None:
         """Test device with API key in header."""
         dev = sy.http.Device(
+            name="Test Device",
+            rack=1,
             host="localhost:8080",
             auth={
                 "type": "api_key",
@@ -789,6 +470,8 @@ class TestHTTPDevice:
     def test_device_api_key_query_param_auth(self) -> None:
         """Test device with API key in query parameter."""
         dev = sy.http.Device(
+            name="Test Device",
+            rack=1,
             host="localhost:8080",
             auth={
                 "type": "api_key",
@@ -804,8 +487,8 @@ class TestHTTPDevice:
 
     def test_device_auto_key_generation(self) -> None:
         """Test that Device auto-generates a key if not provided."""
-        dev1 = sy.http.Device(host="localhost:8080")
-        dev2 = sy.http.Device(host="localhost:8080")
+        dev1 = sy.http.Device(name="Test Device", rack=1, host="localhost:8080")
+        dev2 = sy.http.Device(name="Test Device", rack=1, host="localhost:8080")
         assert dev1.key != ""
         assert dev2.key != ""
         assert dev1.key != dev2.key
@@ -856,7 +539,7 @@ class TestHTTPHealthCheck:
 
     def test_health_check_none_excluded_from_device_properties(self) -> None:
         """Test that None values are excluded from health check in device properties."""
-        dev = sy.http.Device(host="localhost:8080")
+        dev = sy.http.Device(name="Test Device", rack=1, host="localhost:8080")
         hc = obj(dev.properties, "health_check")
         assert "headers" not in hc
         assert "query_params" not in hc
@@ -866,10 +549,12 @@ class TestHTTPHealthCheck:
     def test_health_check_in_device(self) -> None:
         """Test that health check is properly stored in device properties."""
         dev = sy.http.Device(
+            name="Test Device",
+            rack=1,
             host="localhost:8080",
             health_check=sy.http.HealthCheck(
                 path="/api/status",
-                headers=[sy.http.Header(name="Accept", value="application/json")],
+                headers=[http.Header(name="Accept", value="application/json")],
             ),
         )
         hc = obj(dev.properties, "health_check")
@@ -879,9 +564,11 @@ class TestHTTPHealthCheck:
 
     def test_health_check_validate_response_flag(self) -> None:
         """Test that validate_response mirrors whether a response is configured."""
-        dev = sy.http.Device(host="localhost:8080")
+        dev = sy.http.Device(name="Test Device", rack=1, host="localhost:8080")
         assert obj(dev.properties, "health_check")["validate_response"] is False
         dev = sy.http.Device(
+            name="Test Device",
+            rack=1,
             host="localhost:8080",
             health_check=sy.http.HealthCheck(
                 response=sy.http.ExpectedResponse(
@@ -912,113 +599,9 @@ class TestHTTPDevicePropertyUpdates:
         retrieved = client.devices.retrieve(key=device.key)
         assert retrieved.properties["max_concurrent_requests"] == 3
 
-    def test_read_task_updates_device_properties(self, client: sy.Synnax) -> None:
-        """Test that configuring a ReadTask updates device properties."""
-        rack = client.racks.retrieve_embedded_rack()
-        device = sy.http.Device(
-            host="127.0.0.1:8080",
-            secure=False,
-            name="Test HTTP Read Device",
-            rack=rack.key,
-        )
-        client.devices.create(device)
-
-        suffix = random_name()
-        time_ch = client.channels.create(
-            name=f"http_time_{suffix}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        temp_ch = client.channels.create(
-            name=f"http_temp_{suffix}",
-            data_type=sy.DataType.FLOAT64,
-            index=time_ch.key,
-        )
-        pres_ch = client.channels.create(
-            name=f"http_pres_{suffix}",
-            data_type=sy.DataType.FLOAT64,
-            index=time_ch.key,
-        )
-
-        task = sy.http.ReadTask(
-            name="Test HTTP Read",
-            device=device.key,
-            rate=1.0,
-            endpoints=[
-                sy.http.ReadEndpoint(
-                    path="/api/v1/data",
-                    fields=[
-                        sy.http.ReadField(
-                            pointer="/temperature",
-                            channel=temp_ch.key,
-                        ),
-                        sy.http.ReadField(
-                            pointer="/pressure",
-                            channel=pres_ch.key,
-                        ),
-                    ],
-                ),
-            ],
-        )
-        task.update_device_properties(client.devices)
-
-        updated = client.devices.retrieve(key=device.key)
-        props = updated.properties
-        assert "read" in props
-        assert "/api/v1/data" in obj(props, "read")
-        ep_props = obj(props, "read", "/api/v1/data")
-        channels = obj(ep_props, "channels")
-        assert channels["/temperature"] == temp_ch.key
-        assert channels["/pressure"] == pres_ch.key
-        assert ep_props["index"] == 0
-
-    def test_read_task_stores_index_channel_key(self, client: sy.Synnax) -> None:
-        """A value-timed endpoint stores its index field's channel key."""
-        rack = client.racks.retrieve_embedded_rack()
-        device = sy.http.Device(
-            host="127.0.0.1:8080",
-            secure=False,
-            name="Test HTTP Read Index Device",
-            rack=rack.key,
-        )
-        client.devices.create(device)
-
-        suffix = random_name()
-        time_ch = client.channels.create(
-            name=f"http_time_{suffix}",
-            data_type=sy.DataType.TIMESTAMP,
-            is_index=True,
-        )
-        temp_ch = client.channels.create(
-            name=f"http_temp_{suffix}",
-            data_type=sy.DataType.FLOAT64,
-            index=time_ch.key,
-        )
-        time_field = sy.http.ReadField(
-            pointer="/timestamp", channel=time_ch.key, time_format="unix_sec"
-        )
-        task = sy.http.ReadTask(
-            name="Test HTTP Read Index",
-            device=device.key,
-            rate=1.0,
-            endpoints=[
-                sy.http.ReadEndpoint(
-                    path="/api/v1/data",
-                    index=time_field.key,
-                    fields=[
-                        time_field,
-                        sy.http.ReadField(pointer="/temperature", channel=temp_ch.key),
-                    ],
-                ),
-            ],
-        )
-        task.update_device_properties(client.devices)
-
-        props = client.devices.retrieve(key=device.key).properties
-        assert obj(props, "read", "/api/v1/data")["index"] == time_ch.key
-
     def test_write_task_updates_device_properties(self, client: sy.Synnax) -> None:
-        """Test that configuring a WriteTask updates device properties."""
+        """Test that configuring a WriteTask records the command channel of each field
+        of each enabled endpoint in device properties."""
         rack = client.racks.retrieve_embedded_rack()
         device = sy.http.Device(
             host="127.0.0.1:8080",
@@ -1039,25 +622,235 @@ class TestHTTPDevicePropertyUpdates:
             data_type=sy.DataType.FLOAT64,
             index=cmd_time.key,
         )
+        value = sy.icd.FloatJSONField(name="value", pointer="/value")
+        mode = sy.icd.StringJSONField(name="mode", pointer="/mode")
+        message = sy.icd.Message(
+            name="PUT /api/v1/setpoint",
+            payload=sy.icd.JSONPayload(fields=[value, mode]),
+        )
+        ic = client.icds.create(name=random_name(), messages=[message])
+
+        def endpoint(path: str, *, disabled: bool = False) -> sy.http.WriteEndpoint:
+            return sy.http.WriteEndpoint(
+                method="PUT",
+                path=path,
+                disabled=disabled,
+                icd=ic.key,
+                message=sy.icd.WriteMessage(
+                    message=message.key,
+                    bindings=[
+                        sy.icd.ChannelWriteBinding(field=value.key, channel=cmd_ch.key),
+                        sy.icd.ValueWriteBinding(
+                            field=mode.key, value=sy.icd.StringWriteValue(value="AUTO")
+                        ),
+                    ],
+                ),
+            )
 
         task = sy.http.WriteTask(
             name="Test HTTP Write",
             device=device.key,
             endpoints=[
-                sy.http.WriteEndpoint(
-                    method="PUT",
-                    path="/api/v1/setpoint",
-                    channel=sy.http.ChannelField(
-                        pointer="/value",
-                        channel=cmd_ch.key,
-                    ),
-                ),
+                endpoint("/api/v1/setpoint"),
+                endpoint("/api/v1/off", disabled=True),
             ],
         )
         task.update_device_properties(client.devices)
 
-        updated = client.devices.retrieve(key=device.key)
-        props = updated.properties
-        assert "write" in props
-        assert "/api/v1/setpoint" in obj(props, "write")
-        assert obj(props, "write")["/api/v1/setpoint"] == cmd_ch.key
+        props = client.devices.retrieve(key=device.key).properties
+        assert obj(props, "write") == {f"PUT /api/v1/setpoint#{value.key}": cmd_ch.key}
+
+    def test_write_task_keeps_stored_channel_of_unset_binding(
+        self, client: sy.Synnax
+    ) -> None:
+        """Should keep the stored command channel of a field whose binding has no
+        channel yet."""
+        value = sy.icd.FloatJSONField(name="value", pointer="/value")
+        message = sy.icd.Message(
+            name="PUT /api/v1/setpoint", payload=sy.icd.JSONPayload(fields=[value])
+        )
+        ic = client.icds.create(name=random_name(), messages=[message])
+        stored = client.channels.create(
+            name=f"http_cmd_{random_name()}",
+            virtual=True,
+            data_type=sy.DataType.FLOAT64,
+        )
+        key = f"PUT /api/v1/setpoint#{value.key}"
+        device = sy.http.Device(
+            host="127.0.0.1:8080",
+            secure=False,
+            name="Test HTTP Stored Server",
+            rack=client.racks.retrieve_embedded_rack().key,
+        )
+        device.properties["write"] = {key: stored.key}
+        client.devices.create(device)
+        task = sy.http.WriteTask(
+            name="Test HTTP Unset Binding",
+            device=device.key,
+            endpoints=[
+                sy.http.WriteEndpoint(
+                    method="PUT",
+                    path="/api/v1/setpoint",
+                    icd=ic.key,
+                    message=sy.icd.WriteMessage(
+                        message=message.key,
+                        bindings=[sy.icd.ChannelWriteBinding(field=value.key)],
+                    ),
+                )
+            ],
+        )
+        task.update_device_properties(client.devices)
+
+        props = client.devices.retrieve(key=device.key).properties
+        assert obj(props, "write") == {key: stored.key}
+
+
+class TestHTTPRequestRows:
+    """Tests for the header and query parameter rows of a request."""
+
+    def test_rejects_a_header_with_no_name(self) -> None:
+        """Should reject a header row with no name."""
+        with pytest.raises(ValidationError):
+            http.Header(name="", value="json")
+
+    def test_rejects_a_query_parameter_with_no_name(self) -> None:
+        """Should reject a query parameter row with no name."""
+        with pytest.raises(ValidationError):
+            http.QueryParam(parameter="", value="1")
+
+    def test_keeps_absent_health_check_rows(self) -> None:
+        """Should keep health check rows that a stored device omits."""
+        check = sy.http.HealthCheck.model_validate(
+            {"headers": None, "query_params": None}
+        )
+        assert check.headers is None
+        assert check.query_params is None
+
+    def test_drops_stored_health_check_rows_with_no_name(self) -> None:
+        """Should drop the stored health check rows that have no name."""
+        check = sy.http.HealthCheck.model_validate(
+            {
+                "headers": [
+                    {"name": "", "value": "x"},
+                    {"name": "Accept", "value": "json"},
+                ],
+                "query_params": [{"parameter": "", "value": "1"}],
+            }
+        )
+        assert check.headers is not None
+        assert [h.name for h in check.headers] == ["Accept"]
+        assert check.query_params == []
+
+
+@pytest.mark.http
+class TestHTTPServerResource:
+    """Tests for the typed HTTP server resource."""
+
+    KEY = UUID("11111111-1111-4111-8111-111111111111")
+    SERVER: ClassVar[dict[str, Any]] = {
+        "rack": 1,
+        "name": "Weather API",
+        "address": {"host": "api.example.com"},
+    }
+
+    def test_applies_the_defaults(self) -> None:
+        """Should parse a server and fill in its defaults."""
+        server = sy.http.server.Server.model_validate(self.SERVER)
+        assert isinstance(server.transport, sy.tls.TLSTransport)
+        assert isinstance(server.transport.server_trust, sy.tls.SystemRootsServerTrust)
+        assert server.address.port is None
+        assert server.base_path == ""
+        assert server.timeout == sy.TimeSpan.SECOND
+        assert server.max_concurrent_requests == 6
+        assert isinstance(server.auth, sy.http.server.NoneAuth)
+        assert server.health_check.method == "GET"
+        assert server.health_check.response is None
+        assert server.reads == []
+        assert server.writes == []
+
+    def test_parses_bindings(self) -> None:
+        """Should parse reads and writes with the defaults of their requests."""
+        server = sy.http.server.Server.model_validate(
+            {
+                **self.SERVER,
+                "reads": [
+                    {
+                        "request": {"path": "/now"},
+                        "pointer": "/t",
+                        "index": 1,
+                        "channel": 2,
+                    }
+                ],
+                "writes": [{"request": {"path": "/valve"}, "channel": 3}],
+            }
+        )
+        assert server.reads[0].request.method == "GET"
+        assert server.reads[0].request.query == []
+        assert server.writes[0].request.method == "POST"
+
+    def test_builds_a_set_action(self) -> None:
+        """Should build a set action from the package exports."""
+        action = sy.http.server.set(
+            sy.http.server.SetPayload(path=["name"], value="Other API")
+        )
+        assert isinstance(action, sy.http.server.SetAction)
+        assert action.set.path == ["name"]
+        assert action.set.value == "Other API"
+
+    def test_builds_a_move_action(self) -> None:
+        """Should build a move action that names a binding by its key."""
+        action = sy.http.server.move(
+            sy.http.server.MovePayload(path=["reads"], key="temp")
+        )
+        assert action.move.key == "temp"
+
+    def test_gives_each_binding_a_key(self) -> None:
+        """Should give each binding its own key when it has none."""
+        server = sy.http.server.Server.model_validate(
+            {
+                **self.SERVER,
+                "reads": [{"request": {}, "index": 1, "channel": 2}],
+                "writes": [{"request": {}, "channel": 3}],
+            }
+        )
+        assert server.reads[0].key != ""
+        assert server.reads[0].key != server.writes[0].key
+
+    def test_parses_secret_credentials(self) -> None:
+        """Should parse an API key auth that names its key by secret."""
+        key = uuid4()
+        server = sy.http.server.Server.model_validate(
+            {
+                **self.SERVER,
+                "auth": {"type": "api_key_header", "key": key, "header": "X-Key"},
+            }
+        )
+        assert isinstance(server.auth, sy.http.server.APIKeyHeaderAuth)
+        assert server.auth.key == key
+        assert server.auth.header == "X-Key"
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"transport": {"type": "ftp"}},
+            {"address": {"host": "api.example.com", "port": 0}},
+            {"timeout": 9 * sy.TimeSpan.MILLISECOND},
+            {"max_concurrent_requests": 0},
+            {"max_concurrent_requests": 65},
+            {"reads": [{"request": {}, "index": 0, "channel": 2}]},
+            {"writes": [{"request": {}, "channel": 0}]},
+            {"auth": {"type": "bearer", "token": "plaintext"}},
+            {"auth": {"type": "oauth"}},
+        ],
+    )
+    def test_rejects_an_invalid_server(self, change: dict[str, Any]) -> None:
+        """Should reject an unknown transport, a zero port, a timeout under 10 ms, a
+        request cap out of range, a binding with no channel, a plaintext token, and an
+        unknown auth type."""
+        with pytest.raises(ValidationError):
+            sy.http.server.Server.model_validate({**self.SERVER, **change})
+
+    def test_resource_id(self) -> None:
+        """Should name the server by its key under the http_server type."""
+        assert sy.http.server.resource_id(self.KEY).type == "http_server"
+        assert sy.http.server.resource_id(self.KEY).key == str(self.KEY)

@@ -22,7 +22,7 @@ import (
 	"go.lsp.dev/uri"
 )
 
-// generateBlockURI creates a URI with block metadata
+// generateBlockURI creates a URI with block metadata.
 func generateBlockURI(id string) uri.URI {
 	// Base64 encode of {"is_block":true}: eyJpc19ibG9jayI6dHJ1ZX0=
 	encoded := "eyJpc19ibG9jayI6dHJ1ZX0="
@@ -69,14 +69,7 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 			func(ctx SpecContext) {
 				uri := generateBlockURI("hover-test-1")
 				content := "return sensor * 1.8 + 32"
-				Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
-					TextDocument: protocol.TextDocumentItem{
-						URI:        uri,
-						LanguageID: "arc",
-						Version:    1,
-						Text:       content,
-					},
-				})).To(Succeed())
+				OpenDocument(server, ctx, uri, content, "arc")
 
 				hover := MustSucceed(server.Hover(ctx, &protocol.HoverParams{
 					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
@@ -90,14 +83,7 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 		It("Should handle multi-line block expression", func(ctx SpecContext) {
 			uri := generateBlockURI("hover-test-2")
 			content := "let temp_f = temp_c * 1.8 + 32\nreturn temp_f"
-			Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
-				TextDocument: protocol.TextDocumentItem{
-					URI:        uri,
-					LanguageID: "arc",
-					Version:    1,
-					Text:       content,
-				},
-			})).To(Succeed())
+			OpenDocument(server, ctx, uri, content, "arc")
 
 			// Hover over "temp_c" on line 0, position 13
 			hover := MustSucceed(server.Hover(ctx, &protocol.HoverParams{
@@ -113,14 +99,7 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 		It("Should complete channel names from GlobalResolver", func(ctx SpecContext) {
 			docURI := generateBlockURI("completion-test-1")
 			content := "return sen"
-			Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
-				TextDocument: protocol.TextDocumentItem{
-					URI:        docURI,
-					LanguageID: "arc",
-					Version:    1,
-					Text:       content,
-				},
-			})).To(Succeed())
+			OpenDocument(server, ctx, docURI, content, "arc")
 
 			// Request completion at "sen|"
 			completions := Completion(server, ctx, docURI, 0, 10)
@@ -141,14 +120,7 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 		It("Should complete with prefix matching", func(ctx SpecContext) {
 			uri := generateBlockURI("completion-test-2")
 			content := "return temp"
-			Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
-				TextDocument: protocol.TextDocumentItem{
-					URI:        uri,
-					LanguageID: "arc",
-					Version:    1,
-					Text:       content,
-				},
-			})).To(Succeed())
+			OpenDocument(server, ctx, uri, content, "arc")
 
 			// Request completion at "temp|"
 			completions := Completion(server, ctx, uri, 0, 11)
@@ -170,14 +142,7 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 			docURI := generateBlockURI("completion-test-3")
 			content := "let x = sensor\nreturn pres"
 
-			Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
-				TextDocument: protocol.TextDocumentItem{
-					URI:        docURI,
-					LanguageID: "arc",
-					Version:    1,
-					Text:       content,
-				},
-			})).To(Succeed())
+			OpenDocument(server, ctx, docURI, content, "arc")
 
 			// Request completion at "pres|" on line 1
 			completions := Completion(server, ctx, docURI, 1, 11)
@@ -202,14 +167,7 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 			func(ctx SpecContext) {
 				uri := generateBlockURI("completion-test-4")
 				content := "let sensor_value = sensor * 2\nreturn sens"
-				Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
-					TextDocument: protocol.TextDocumentItem{
-						URI:        uri,
-						LanguageID: "arc",
-						Version:    1,
-						Text:       content,
-					},
-				})).To(Succeed())
+				OpenDocument(server, ctx, uri, content, "arc")
 
 				// Request completion at "sens|" on line 1
 				completions := Completion(server, ctx, uri, 1, 11)
@@ -228,20 +186,79 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 		)
 	})
 
+	Describe("Diagnostics", func() {
+		It(
+			"Should place a diagnostic on the first line at its block position",
+			func(ctx SpecContext) {
+				client := &MockClient{}
+				server.SetClient(client)
+				OpenDocument(
+					server,
+					ctx,
+					generateBlockURI("diagnostic-test-1"),
+					"return missing * 2",
+					"arc",
+				)
+				diags := client.Diagnostics()
+				Expect(diags).ToNot(BeEmpty())
+				Expect(diags[0].Range.Start).To(Equal(
+					protocol.Position{Line: 0, Character: 7},
+				))
+			},
+		)
+
+		It(
+			"Should place a parse error on the first line at its block position",
+			func(ctx SpecContext) {
+				client := &MockClient{}
+				server.SetClient(client)
+				OpenDocument(
+					server,
+					ctx,
+					generateBlockURI("diagnostic-test-2"),
+					"x := )",
+					"arc",
+				)
+				diags := client.Diagnostics()
+				Expect(diags).ToNot(BeEmpty())
+				Expect(diags[0].Range.Start).To(Equal(
+					protocol.Position{Line: 0, Character: 5},
+				))
+			},
+		)
+
+		It(
+			"Should place a positioned note on the first line at its block position",
+			func(ctx SpecContext) {
+				client := &MockClient{}
+				server.SetClient(client)
+				OpenDocument(
+					server,
+					ctx,
+					generateBlockURI("diagnostic-test-3"),
+					"x := f32(1 > 0)",
+					"arc",
+				)
+				diags := client.Diagnostics()
+				Expect(diags).To(HaveLen(1))
+				Expect(diags[0].RelatedInformation).To(HaveLen(1))
+				Expect(diags[0].RelatedInformation[0].Location.Range).To(Equal(
+					protocol.Range{
+						Start: protocol.Position{Line: 0, Character: 9},
+						End:   protocol.Position{Line: 0, Character: 14},
+					},
+				))
+			},
+		)
+	})
+
 	Describe("Definition", func() {
 		It(
 			"Should return nil for GlobalResolver symbols (no AST)",
 			func(ctx SpecContext) {
 				docURI := generateBlockURI("definition-test-1")
 				content := "return sensor * 2"
-				Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
-					TextDocument: protocol.TextDocumentItem{
-						URI:        docURI,
-						LanguageID: "arc",
-						Version:    1,
-						Text:       content,
-					},
-				})).To(Succeed())
+				OpenDocument(server, ctx, docURI, content, "arc")
 
 				// Go to definition on "sensor"
 				locations := Definition(server, ctx, docURI, 0, 7)
@@ -256,26 +273,11 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 			uri := generateBlockURI("didchange-test-1")
 			initialContent := "return sen"
 
-			Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
-				TextDocument: protocol.TextDocumentItem{
-					URI:        uri,
-					LanguageID: "arc",
-					Version:    1,
-					Text:       initialContent,
-				},
-			})).To(Succeed())
+			OpenDocument(server, ctx, uri, initialContent, "arc")
 
 			// Update content
 			newContent := "return pres"
-			Expect(server.DidChange(ctx, &protocol.DidChangeTextDocumentParams{
-				TextDocument: protocol.VersionedTextDocumentIdentifier{
-					URI:     uri,
-					Version: 2,
-				},
-				ContentChanges: []protocol.TextDocumentContentChangeEvent{
-					&protocol.TextDocumentContentChangeWholeDocument{Text: newContent},
-				},
-			})).To(Succeed())
+			ChangeDocument(server, ctx, uri, newContent, 2)
 
 			completions := Completion(server, ctx, uri, 0, 11)
 
@@ -290,14 +292,7 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 		It("Should rename local variable in block expression", func(ctx SpecContext) {
 			docURI := generateBlockURI("rename-test-1")
 			content := "x := 10\nreturn x * 2 + x"
-			Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
-				TextDocument: protocol.TextDocumentItem{
-					URI:        docURI,
-					LanguageID: "arc",
-					Version:    1,
-					Text:       content,
-				},
-			})).To(Succeed())
+			OpenDocument(server, ctx, docURI, content, "arc")
 
 			edit := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 				TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
@@ -313,18 +308,42 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 		})
 
 		It(
+			"Should replace occurrences on the first line of a block",
+			func(ctx SpecContext) {
+				docURI := generateBlockURI("rename-test-first-line")
+				content := "x := 10\ny := x + 1\nreturn y"
+				OpenDocument(server, ctx, docURI, content, "arc")
+				edit := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
+					Position:     protocol.Position{Line: 0, Character: 0},
+					NewName:      "value",
+				}))
+				Expect(edit).ToNot(BeNil())
+				Expect(edit.Changes[docURI]).To(ConsistOf(
+					protocol.TextEdit{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 0, Character: 0},
+							End:   protocol.Position{Line: 0, Character: 1},
+						},
+						NewText: "value",
+					},
+					protocol.TextEdit{
+						Range: protocol.Range{
+							Start: protocol.Position{Line: 1, Character: 5},
+							End:   protocol.Position{Line: 1, Character: 6},
+						},
+						NewText: "value",
+					},
+				))
+			},
+		)
+
+		It(
 			"Should return nil when renaming GlobalResolver symbol in block",
 			func(ctx SpecContext) {
 				docURI := generateBlockURI("rename-test-2")
 				content := "return sensor * 2"
-				Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
-					TextDocument: protocol.TextDocumentItem{
-						URI:        docURI,
-						LanguageID: "arc",
-						Version:    1,
-						Text:       content,
-					},
-				})).To(Succeed())
+				OpenDocument(server, ctx, docURI, content, "arc")
 
 				edit := MustSucceed(server.Rename(ctx, &protocol.RenameParams{
 					TextDocument: protocol.TextDocumentIdentifier{URI: docURI},
@@ -342,14 +361,7 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 			func(ctx SpecContext) {
 				uri := generateBlockURI("definition-test-1")
 				content := "return sensor * 2"
-				Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
-					TextDocument: protocol.TextDocumentItem{
-						URI:        uri,
-						LanguageID: "arc",
-						Version:    1,
-						Text:       content,
-					},
-				})).To(Succeed())
+				OpenDocument(server, ctx, uri, content, "arc")
 
 				locations := Definition(server, ctx, uri, 0, 7)
 				Expect(locations).To(BeNil())
@@ -361,14 +373,7 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 			func(ctx SpecContext) {
 				uri := generateBlockURI("definition-test-2")
 				content := "x := 10\nreturn x * 2"
-				Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
-					TextDocument: protocol.TextDocumentItem{
-						URI:        uri,
-						LanguageID: "arc",
-						Version:    1,
-						Text:       content,
-					},
-				})).To(Succeed())
+				OpenDocument(server, ctx, uri, content, "arc")
 
 				locations := Definition(server, ctx, uri, 1, 7)
 				Expect(locations).ToNot(BeNil())
@@ -383,14 +388,7 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 		It("Should return semantic tokens for block expression", func(ctx SpecContext) {
 			uri := generateBlockURI("semantic-test-1")
 			content := "x := sensor * 2"
-			Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
-				TextDocument: protocol.TextDocumentItem{
-					URI:        uri,
-					LanguageID: "arc",
-					Version:    1,
-					Text:       content,
-				},
-			})).To(Succeed())
+			OpenDocument(server, ctx, uri, content, "arc")
 
 			tokens := MustSucceed(
 				server.SemanticTokensFull(ctx, &protocol.SemanticTokensParams{
@@ -404,14 +402,7 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 		It("Should classify loop variables in for-range blocks", func(ctx SpecContext) {
 			uri := generateBlockURI("semantic-for-loop")
 			content := "for i := range(10) {\nx := i\n}"
-			Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
-				TextDocument: protocol.TextDocumentItem{
-					URI:        uri,
-					LanguageID: "arc",
-					Version:    1,
-					Text:       content,
-				},
-			})).To(Succeed())
+			OpenDocument(server, ctx, uri, content, "arc")
 
 			tokens := MustSucceed(
 				server.SemanticTokensFull(ctx, &protocol.SemanticTokensParams{
@@ -429,14 +420,7 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 			func(ctx SpecContext) {
 				uri := generateBlockURI("completion-test-5")
 				content := "let x = sensor\nlet y = x * 2\nreturn y + sen"
-				Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
-					TextDocument: protocol.TextDocumentItem{
-						URI:        uri,
-						LanguageID: "arc",
-						Version:    1,
-						Text:       content,
-					},
-				})).To(Succeed())
+				OpenDocument(server, ctx, uri, content, "arc")
 
 				completions := Completion(server, ctx, uri, 2, 14)
 				Expect(completions).ToNot(BeNil())
@@ -450,14 +434,7 @@ var _ = Describe("Block Expressions with GlobalResolver", func() {
 			func(ctx SpecContext) {
 				uri := generateBlockURI("completion-test-6")
 				content := "myVar := sensor\nmyOther := myVar * 2\nreturn my"
-				Expect(server.DidOpen(ctx, &protocol.DidOpenTextDocumentParams{
-					TextDocument: protocol.TextDocumentItem{
-						URI:        uri,
-						LanguageID: "arc",
-						Version:    1,
-						Text:       content,
-					},
-				})).To(Succeed())
+				OpenDocument(server, ctx, uri, content, "arc")
 
 				completions := Completion(server, ctx, uri, 2, 9)
 				Expect(completions).ToNot(BeNil())

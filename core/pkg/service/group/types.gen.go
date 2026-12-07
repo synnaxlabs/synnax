@@ -44,6 +44,9 @@ type Where struct {
 	Parents []resource.ID `json:"parents,omitzero" msgpack:"parents,omitempty"`
 	// Nested matches the groups that sit in a parent, or the top groups when false.
 	Nested *bool `json:"nested,omitzero" msgpack:"nested,omitempty"`
+	// AncestorsOf matches every group above any of the given groups, leaving out the
+	// given groups.
+	AncestorsOf []Key `json:"ancestors_of,omitzero" msgpack:"ancestors_of,omitempty"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

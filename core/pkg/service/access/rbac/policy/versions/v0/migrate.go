@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 format of a policy, which names its subjects.
+// Its migration saves the legacy user permissions for the RBAC migrations and deletes
+// the legacy policies.
 package v0
 
 import (
@@ -35,7 +38,7 @@ type LegacyUserMapping struct {
 
 // Migration (Phase 1) reads legacy policies with Subjects from the Policy table,
 // persists the user-to-policy mapping in KV, and deletes the legacy entries. This runs
-// before any oracle schema migrations that could re-encode entries and lose the
+// before any Oracle schema migrations that could re-encode entries and lose the
 // Subjects field.
 var Migration = migrate.New(
 	"v0.policy_conversion",
@@ -52,7 +55,7 @@ var Migration = migrate.New(
 		}
 		defer func() { err = errors.Combine(err, iter.Close()) }()
 		for iter.First(); iter.Valid(); iter.Next() {
-			v := iter.Value(ctx)
+			v := iter.Value()
 			if v == nil {
 				if err = iter.Error(); err != nil {
 					return err
@@ -87,7 +90,7 @@ var Migration = migrate.New(
 // AlreadyMigrated reports whether a Core up to v0.53 already converted the store's
 // legacy permissions to roles.
 func AlreadyMigrated(ctx context.Context, tx gorp.Tx) (bool, error) {
-	performed, closer, err := tx.Get(ctx, []byte("sy_rbac_migration_performed"))
+	performed, closer, err := tx.Get([]byte("sy_rbac_migration_performed"))
 	if err != nil {
 		return false, errors.Skip(err, query.ErrNotFound)
 	}
@@ -123,7 +126,7 @@ func buildUserMappings(legacyPolicies []Policy) []LegacyUserMapping {
 // ReadLegacyMappings reads the persisted legacy permission mapping from KV. Returns nil
 // if no mapping exists.
 func ReadLegacyMappings(ctx context.Context, tx gorp.Tx) ([]LegacyUserMapping, error) {
-	mappingBytes, closer, err := tx.Get(ctx, legacyMappingKVKey)
+	mappingBytes, closer, err := tx.Get(legacyMappingKVKey)
 	if err != nil {
 		if errors.Is(err, query.ErrNotFound) {
 			return nil, nil

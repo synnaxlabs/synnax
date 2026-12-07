@@ -13,7 +13,7 @@ import { id, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { channel } from "@/channel";
-import { device } from "@/device";
+import { etherCATSlave } from "@/ethercat/slave";
 import { task } from "@/task";
 
 /** BaseReadChannel carries the fields every EtherCAT read channel shares. */
@@ -26,8 +26,8 @@ export const baseReadChannelZ = z.object({
   disabled: z.boolean().default(false),
   /** channel is the Synnax channel that raw samples are written to. */
   channel: channel.keyZ.default(0),
-  /** device is the key of the slave device the channel reads from. */
-  device: device.keyZ.default(""),
+  /** device is the key of the slave the channel reads from, if any. */
+  device: etherCATSlave.keyZ.optional(),
 });
 export interface BaseReadChannel extends z.infer<typeof baseReadChannelZ> {}
 
@@ -47,8 +47,8 @@ export const baseWriteChannelZ = z.object({
   cmdChannelName: z.string().default(""),
   /** stateChannelName is the human-readable name of the state channel. */
   stateChannelName: z.string().default(""),
-  /** device is the key of the slave device the channel writes to. */
-  device: device.keyZ.default(""),
+  /** device is the key of the slave the channel writes to, if any. */
+  device: etherCATSlave.keyZ.optional(),
 });
 export interface BaseWriteChannel extends z.infer<typeof baseWriteChannelZ> {}
 
@@ -80,8 +80,8 @@ export const entryReadChannelZ = baseReadChannelZ.extend({
   index: zod.uint16,
   /** subIndex is the CoE object dictionary sub-index of the PDO entry. */
   subIndex: zod.uint8,
-  /** dataType is the data type of the PDO entry. */
-  dataType: z.string(),
+  /** dataType is the data type of the PDO entry. Absent until an entry is picked. */
+  dataType: z.string().min(1).optional(),
   /**
    * calibrated is true when the Driver turns the raw counts of the entry into physical
    * values, with the gain and offset that the slave stores for the entry.
@@ -134,8 +134,8 @@ export const entryWriteChannelZ = baseWriteChannelZ.extend({
   index: zod.uint16,
   /** subIndex is the CoE object dictionary sub-index of the PDO entry. */
   subIndex: zod.uint8,
-  /** dataType is the data type of the PDO entry. */
-  dataType: z.string(),
+  /** dataType is the data type of the PDO entry. Absent until an entry is picked. */
+  dataType: z.string().min(1).optional(),
   /**
    * stopValue is the value the entry takes when the task stops. The bus sends it before
    * the slaves leave OP.
@@ -183,8 +183,8 @@ export const WRITE_CHANNEL_SCHEMAS: {
  * slave.
  */
 export const slaveStartupParametersZ = z.object({
-  /** device is the key of the slave device the parameters are written to. */
-  device: device.keyZ.default(""),
+  /** device is the key of the slave the parameters are written to, if any. */
+  device: etherCATSlave.keyZ.optional(),
   /** parameters are the parameters written to the slave, in order. */
   parameters: startupParameterZ.array().default(() => []),
 });
@@ -193,8 +193,8 @@ export interface SlaveStartupParameters extends z.infer<
 > {}
 
 export const writeConfigZ = task.persistConfigZ.extend({
-  stateRate: z.number().default(25),
-  executionRate: z.number().default(1000),
+  stateRate: z.number().gt(0).default(25),
+  executionRate: z.number().gt(0).default(1000),
   channels: writeChannelZ.array().default(() => []),
 });
 export interface WriteConfig extends z.infer<typeof writeConfigZ> {}

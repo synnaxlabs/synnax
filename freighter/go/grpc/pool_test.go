@@ -106,12 +106,15 @@ var _ = Describe("Pool", func() {
 			go func() {
 				defer GinkgoRecover()
 				if err := srv.Serve(lis); !errors.Is(err, grpc.ErrServerStopped) {
-					Expect(err).To(Succeed())
+					Expect(err).ToNot(HaveOccurred())
 				}
 			}()
 			DeferCleanup(srv.GracefulStop)
-			port := lis.Addr().(*net.TCPAddr).Port
-			conn := MustSucceed(pool.Acquire(address.Newf("localhost:%d", port)))
+			tcpAddr, ok := lis.Addr().(*net.TCPAddr)
+			Expect(ok).To(BeTrue())
+			conn := MustSucceed(
+				pool.Acquire(address.Newf("localhost:%d", tcpAddr.Port)),
+			)
 			// An Unimplemented status can only come from the server, so reaching it
 			// means the handshake verified the certificate.
 			Expect(conn.Invoke(

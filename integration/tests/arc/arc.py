@@ -14,13 +14,13 @@ from typing import Unpack
 Drives the Arc program + task lifecycle directly through the Synnax Python client,
 with no Console UI or Playwright involved.
 
-Deployment note: the Arc runtime reports task status without echoing the triggering
-command's key (only ``owner`` / ``details.running``), so the client's blocking
-``task.start()`` never resolves and hangs. We send the start command asynchronously and
-wait for a status that reports the task running.
+Deployment note: each start or stop command is sent asynchronously, and the wait ends at
+the first status of the task that is not loading and reports the running state the
+command asks for.
 """
 
 from abc import abstractmethod
+from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -29,8 +29,10 @@ from pydantic import ValidationError
 import synnax as sy
 from framework.test_case import Config, TestCase, param
 from framework.utils import create_virtual_channel
-from synnax.status import Variant
+from synnax.arc.task import Performance
+from synnax.status import VARIANT_LOADING, Variant
 from tests.driver.sim_daq_case import SimDaqCase
+from tests.driver.task import run_and_expect_rejection
 from x import random_name
 
 START_TIMEOUT_SECONDS = 30
@@ -74,6 +76,8 @@ class ArcCase(SimDaqCase, TestCase):
     start_cmd_channel: str
     end_cmd_channel: str = ""
     subscribe_channels: list[str]
+    performance: Performance | None = None
+    """The performance level that run deploys arc_source at. None keeps the default."""
     rack: sy.Rack
     arc_name: str
     _arcs: list[ArcTaskHandle]
@@ -120,16 +124,21 @@ class ArcCase(SimDaqCase, TestCase):
         name_prefix: str,
         start: bool = True,
         trigger: str | None = None,
+        performance: Performance | None = None,
+        rack: sy.Rack | None = None,
     ) -> str:
-        """Create an Arc, bind it to the selected rack, and return its name.
+        """Create an Arc, bind it to rack, and return its name. A rack of None binds it
+        to the selected rack.
 
         When ``start`` is True, a start command deploys it and this blocks until the
-        runtime reports it running.
+        runtime reports it running. A performance of None keeps the default level.
         """
         name = f"{name_prefix}_{random_name()}"
         self.log(f"Creating Arc: {name}")
         arc = self.client.arcs.create(name=name, text=sy.Text(raw=source), mode="text")
-        task = self.client.arcs.update_task(arc.key, rack=self.rack.key)
+        task = self.client.arcs.update_task(
+            arc.key, rack=(rack or self.rack).key, performance=performance
+        )
         assert task is not None
         self._arcs.append(ArcTaskHandle(name=name, arc_key=arc.key, task=task))
         if start:
@@ -236,8 +245,17 @@ class ArcCase(SimDaqCase, TestCase):
         Raises AssertionError when the driver rejects the deploy, and
         TimeoutError when no status arrives in time.
         """
+        self._command_arc_task(task, "start", running=True)
+
+    def stop_arc_task(self, task: sy.task.Task) -> None:
+        """Stop the task and block until the runtime reports it stopped."""
+        self._command_arc_task(task, "stop", running=False)
+
+    def _command_arc_task(
+        self, task: sy.task.Task, command: str, *, running: bool
+    ) -> None:
         with self.client.open_streamer(["sy_status_set"]) as streamer:
-            task.execute_command("start")
+            task.execute_command(command)
             timer = sy.Timer()
             while timer.elapsed() < START_TIMEOUT_SECONDS * sy.TimeSpan.SECOND:
                 frame = streamer.read(timeout=float(START_TIMEOUT_SECONDS))
@@ -250,15 +268,46 @@ class ArcCase(SimDaqCase, TestCase):
                         status = sy.task.Status.model_validate(raw)
                     except ValidationError:
                         continue
-                    if status.owner != task.resource_id:
+                    # A loading status only acknowledges the command. One that starts a
+                    # running task with a new config still reports the old one running.
+                    if (
+                        status.owner != task.resource_id
+                        or status.variant == VARIANT_LOADING
+                    ):
                         continue
                     if status.variant == "error":
                         raise AssertionError(
-                            f"Arc task '{task.name}' failed to start: {status.message}"
+                            f"Arc task '{task.name}' failed to {command}: "
+                            f"{status.message}"
                         )
-                    if status.details is not None and status.details.running:
+                    if status.details is not None and status.details.running == running:
                         return
-        raise TimeoutError(f"timed out waiting for Arc task '{task.name}' to start")
+        raise TimeoutError(f"timed out waiting for Arc task '{task.name}' to {command}")
+
+    def _assert_configure_error(
+        self,
+        source: str,
+        *,
+        name_prefix: str,
+        substr: str,
+        expect: Sequence[str] = (),
+    ) -> None:
+        """Start an Arc expected to be rejected on deploy and verify the error."""
+        name = self.load_arc(source, name_prefix=name_prefix, start=False)
+        handle = next(h for h in self._arcs if h.name == name)
+        message = run_and_expect_rejection(
+            self.client, handle.task, timeout=30 * sy.TimeSpan.SECOND
+        )
+        if message is None:
+            self.fail(f"[{name_prefix}] deploy unexpectedly succeeded")
+        assert substr in message, (
+            f"[{name_prefix}] expected '{substr}' in error, got: {message}"
+        )
+        for expected in expect:
+            assert expected in message, (
+                f"[{name_prefix}] expected '{expected}' in error, got: {message}"
+            )
+        self.log(f"[{name_prefix}] Got expected error: {message}")
 
     def _arc(self, name: str) -> ArcTaskHandle:
         for handle in self._arcs:
@@ -282,6 +331,7 @@ class ArcCase(SimDaqCase, TestCase):
             self.arc_source,
             name_prefix=self.arc_name_prefix,
             trigger=self.start_cmd_channel,
+            performance=self.performance,
         )
         self.verify_sequence_execution()
 

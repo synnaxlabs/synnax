@@ -19,6 +19,8 @@
 #include "client/cpp/channel/types.gen.h"
 #include "client/cpp/status/json.gen.h"
 #include "client/cpp/status/proto.gen.h"
+#include "x/cpp/control/json.gen.h"
+#include "x/cpp/control/proto.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/filter/proto.gen.h"
@@ -60,7 +62,7 @@ operation_type_from_pb(::service::channel::pb::OperationType pb) {
         case ::service::channel::pb::OPERATION_TYPE_DERIVATIVE:
             return {OPERATION_TYPE_DERIVATIVE, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized OperationType protobuf value")};
+            return {{}, x::errors::Error("unrecognized OperationType protobuf value")};
     }
 }
 
@@ -82,7 +84,7 @@ order_field_from_pb(::api::channel::pb::OrderField pb) {
         case ::api::channel::pb::ORDER_FIELD_NAME:
             return {ORDER_FIELD_NAME, x::errors::NIL};
         default:
-            return {"", x::errors::Error("unrecognized OrderField protobuf value")};
+            return {{}, x::errors::Error("unrecognized OrderField protobuf value")};
     }
 }
 
@@ -100,6 +102,11 @@ inline std::pair<::service::channel::pb::TelemDataTypeSet, x::errors::Error>
 telem_data_type_set_to_proto(const ::x::filter::Set<::x::telem::DataType> &self);
 inline std::pair<::x::filter::Set<::x::telem::DataType>, x::errors::Error>
 telem_data_type_set_from_proto(const ::service::channel::pb::TelemDataTypeSet &pb);
+
+inline std::pair<::service::channel::pb::StringSet, x::errors::Error>
+string_set_to_proto(const ::x::filter::Set<std::string> &self);
+inline std::pair<::x::filter::Set<std::string>, x::errors::Error>
+string_set_from_proto(const ::service::channel::pb::StringSet &pb);
 
 inline std::pair<::service::channel::pb::KeySet, x::errors::Error>
 key_set_to_proto(const ::x::filter::Set<Key> &self) {
@@ -175,6 +182,30 @@ telem_data_type_set_from_proto(const ::service::channel::pb::TelemDataTypeSet &p
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::service::channel::pb::StringSet, x::errors::Error>
+string_set_to_proto(const ::x::filter::Set<std::string> &self) {
+    ::service::channel::pb::StringSet pb;
+    if (self.eq.has_value()) pb.set_eq(*self.eq);
+    if (self.in.has_value()) {
+        auto *wrapper = pb.mutable_in();
+        for (const auto &item: *self.in)
+            wrapper->add_values(item);
+    }
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<::x::filter::Set<std::string>, x::errors::Error>
+string_set_from_proto(const ::service::channel::pb::StringSet &pb) {
+    ::x::filter::Set<std::string> cpp;
+    if (pb.has_eq()) cpp.eq = pb.eq();
+    if (pb.has_in()) {
+        cpp.in.emplace();
+        for (const auto &item: pb.in().values())
+            cpp.in->push_back(item);
+    }
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::service::channel::pb::Operation, x::errors::Error>
 Operation::to_proto() const {
     ::service::channel::pb::Operation pb;
@@ -201,6 +232,22 @@ Operation::from_proto(const ::service::channel::pb::Operation &pb) {
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::service::channel::pb::CommandStatePair, x::errors::Error>
+CommandStatePair::to_proto() const {
+    ::service::channel::pb::CommandStatePair pb;
+    pb.set_command(this->command);
+    if (this->state.has_value()) pb.set_state(*this->state);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<CommandStatePair, x::errors::Error>
+CommandStatePair::from_proto(const ::service::channel::pb::CommandStatePair &pb) {
+    CommandStatePair cpp;
+    cpp.command = pb.command();
+    if (pb.has_state()) cpp.state = pb.state();
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::api::channel::pb::Channel, x::errors::Error>
 Channel::to_proto() const {
     ::api::channel::pb::Channel pb;
@@ -210,21 +257,26 @@ Channel::to_proto() const {
     pb.set_data_type(this->data_type.to_proto());
     pb.set_is_index(this->is_index);
     pb.set_index(this->index);
-    if (this->alias.has_value()) pb.set_alias(*this->alias);
     pb.set_virtual_(this->is_virtual);
-    pb.set_internal(this->internal);
+    pb.set_builtin(this->builtin);
     pb.set_expression(this->expression);
     for (const auto &item: this->operations) {
         auto [v, err] = item.to_proto();
         if (err) return {{}, err};
         *pb.add_operations() = v;
     }
-    pb.set_concurrency(static_cast<::x::control::pb::Concurrency>(this->concurrency));
+    {
+        auto [v, err] = ::x::control::concurrency_to_pb(this->concurrency);
+        if (err) return {{}, err};
+        pb.set_concurrency(v);
+    }
     if (this->status.has_value()) {
         auto [v, err] = this->status->to_proto();
         if (err) return {{}, err};
         *pb.mutable_status() = v;
     }
+    if (this->path.has_value()) pb.set_path(*this->path);
+    pb.set_description(this->description);
     return {pb, x::errors::NIL};
 }
 
@@ -237,21 +289,26 @@ Channel::from_proto(const ::api::channel::pb::Channel &pb) {
     cpp.data_type = ::x::telem::DataType::from_proto(pb.data_type());
     cpp.is_index = pb.is_index();
     cpp.index = pb.index();
-    if (pb.has_alias()) cpp.alias = pb.alias();
     cpp.is_virtual = pb.virtual_();
-    cpp.internal = pb.internal();
+    cpp.builtin = pb.builtin();
     cpp.expression = pb.expression();
     if (auto err = x::pb::from_proto_repeated<Operation>(
             cpp.operations,
             pb.operations()
         ))
         return {{}, err};
-    cpp.concurrency = static_cast<::x::control::Concurrency>(pb.concurrency());
+    {
+        auto [v, err] = ::x::control::concurrency_from_pb(pb.concurrency());
+        if (err) return {{}, err};
+        cpp.concurrency = v;
+    }
     if (pb.has_status()) {
         auto [v, err] = Status::from_proto(pb.status());
         if (err) return {{}, err};
         cpp.status = v;
     }
+    if (pb.has_path()) cpp.path = pb.path();
+    cpp.description = pb.description();
     return {cpp, x::errors::NIL};
 }
 
@@ -304,12 +361,17 @@ Where::to_proto() const {
         if (err) return {{}, err};
         *pb.mutable_is_index() = v;
     }
-    if (this->internal.has_value()) {
-        auto [v, err] = this->internal->to_proto();
+    if (this->builtin.has_value()) {
+        auto [v, err] = this->builtin->to_proto();
         if (err) return {{}, err};
-        *pb.mutable_internal() = v;
+        *pb.mutable_builtin() = v;
     }
     if (this->virtual_.has_value()) pb.set_virtual_(*this->virtual_);
+    if (this->path.has_value()) {
+        auto [v, err] = string_set_to_proto(*this->path);
+        if (err) return {{}, err};
+        *pb.mutable_path() = v;
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -356,12 +418,17 @@ Where::from_proto(const ::service::channel::pb::Where &pb) {
         if (err) return {{}, err};
         cpp.is_index = v;
     }
-    if (pb.has_internal()) {
-        auto [v, err] = ::x::filter::Bool::from_proto(pb.internal());
+    if (pb.has_builtin()) {
+        auto [v, err] = ::x::filter::Bool::from_proto(pb.builtin());
         if (err) return {{}, err};
-        cpp.internal = v;
+        cpp.builtin = v;
     }
     if (pb.has_virtual_()) cpp.virtual_ = pb.virtual_();
+    if (pb.has_path()) {
+        auto [v, err] = string_set_from_proto(pb.path());
+        if (err) return {{}, err};
+        cpp.path = v;
+    }
     return {cpp, x::errors::NIL};
 }
 
@@ -425,6 +492,8 @@ RetrieveRequest::to_proto() const {
     }
     if (this->limit.has_value()) pb.set_limit(*this->limit);
     pb.set_include_status(this->include_status);
+    pb.set_include_path(this->include_path);
+    pb.set_strict(this->strict);
     return {pb, x::errors::NIL};
 }
 
@@ -449,6 +518,8 @@ RetrieveRequest::from_proto(const ::api::channel::pb::RetrieveRequest &pb) {
     }
     if (pb.has_limit()) cpp.limit = pb.limit();
     cpp.include_status = pb.include_status();
+    cpp.include_path = pb.include_path();
+    cpp.strict = pb.strict();
     return {cpp, x::errors::NIL};
 }
 
@@ -460,6 +531,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_channels() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -468,6 +540,7 @@ RetrieveResponse::from_proto(const ::api::channel::pb::RetrieveResponse &pb) {
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<Channel>(cpp.channels, pb.channels()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 

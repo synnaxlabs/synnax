@@ -15,15 +15,24 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/onsi/gomega/types"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/labjack"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/labjack/versions/v2"
+	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	tasktestutil "github.com/synnaxlabs/synnax/pkg/service/task/testutil"
+	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/patch"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Service", func() {
@@ -31,39 +40,84 @@ var _ = Describe("Service", func() {
 		svc        *labjack.Service
 		channelSvc *channel.Service
 		tasks      *tasktestutil.Tasks
+		deviceKeys map[string]device.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
-			DB: db,
+		groupSvc := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+			DB:        db,
+			NameRules: channeltestutil.NameRules(),
 		}))
 		channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 			Channel: node.Channel,
+			TS:      node.Storage.TS,
+			Framer:  node.Framer,
 			DB:      db,
 			HostKey: node.Identity.HostKey,
 			Status:  statusSvc,
+			Group:   groupSvc,
 		}))
+		models := []device.Device{
+			{Name: "T4", Model: "LJM_dtT4"},
+			{Name: "T7", Model: "LJM_dtT7"},
+			{Name: "T8", Model: "LJM_dtT8"},
+		}
+		deviceKeys = map[string]device.Key{"": ""}
+		for i := range models {
+			models[i].Key = uuid.New().String()
+			deviceKeys[models[i].Name] = models[i].Key
+			models[i].Rack = rackSvc.EmbeddedKey
+			models[i].Make, models[i].Location = "LabJack", "usb"
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return devices.NewWriter(tx).CreateMany(ctx, &models)
+		})).To(Succeed())
 		svc = MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
-			DB: db,
+			DB:     db,
+			Status: statusSvc,
+			Device: devices,
 		}))
 		tasks = MustOpen(tasktestutil.OpenTasks(ctx, tasktestutil.TasksConfig{
 			DB:     db,
 			Status: statusSvc,
+			Rack:   rackSvc,
+			Device: devices,
 			Stores: svc.Stores(),
 		}))
 	})
 
 	Describe("OpenService", func() {
-		It("Should reject a config missing the DB", func(ctx SpecContext) {
-			Expect(labjack.OpenService(ctx, labjack.ServiceConfig{})).Error().
-				To(MatchError(ContainSubstring("db: must be non-nil")))
+		DescribeTable(
+			"Should reject a config missing a required field",
+			func(ctx SpecContext, field string, unset func(*labjack.ServiceConfig)) {
+				cfg := labjack.ServiceConfig{DB: db, Status: statusSvc, Device: devices}
+				unset(&cfg)
+				Expect(labjack.OpenService(ctx, cfg)).Error().
+					To(MatchError(ContainSubstring(field + ": must be non-nil")))
+			},
+			Entry("db", "db", func(c *labjack.ServiceConfig) { c.DB = nil }),
+			Entry(
+				"status",
+				"status",
+				func(c *labjack.ServiceConfig) { c.Status = nil },
+			),
+			Entry(
+				"device",
+				"device",
+				func(c *labjack.ServiceConfig) { c.Device = nil },
+			),
+		)
+
+		It("Should open the device service", func() {
+			Expect(svc.Devices).ToNot(BeNil())
 		})
 	})
 
 	Describe("Stores", func() {
 		It("Should expose one store per LabJack task type", func() {
-			types := []string{}
-			for _, s := range svc.Stores() {
-				types = append(types, s.Type())
+			stores := svc.Stores()
+			types := make([]string, len(stores))
+			for i, s := range stores {
+				types[i] = s.Type()
 			}
 			Expect(types).To(ConsistOf(
 				"labjack_read",
@@ -140,38 +194,229 @@ var _ = Describe("Service", func() {
 		})
 
 		DescribeTable(
+			"Should reject an analog range that is not positive",
+			func(ctx SpecContext, rng float64) {
+				Expect(svc.Read.Prepare(ctx, db, uuid.New(), "", msgpack.EncodedJSON{
+					"channels": []any{map[string]any{"type": "analog", "range": rng}},
+				})).Error().To(MatchError(ContainSubstring("range")))
+			},
+			Entry("zero", 0.0),
+			Entry("negative", -1.0),
+		)
+
+		readChannel := func(typ, port string, neg int) msgpack.EncodedJSON {
+			return msgpack.EncodedJSON{
+				"stream_rate": 10,
+				"channels": []any{map[string]any{
+					"type": typ, "port": port, "neg_chan": neg,
+				}},
+			}
+		}
+
+		DescribeTable(
+			"Should accept the differential pair of a negative channel",
+			func(ctx SpecContext, typ, port string, neg int) {
+				MustSucceed(svc.Read.Prepare(
+					ctx, db, uuid.New(), "", readChannel(typ, port, neg),
+				))
+			},
+			Entry("base pair", "analog", "AIN2", 3),
+			Entry("Mux80 pair", "analog", "AIN64", 72),
+			Entry("thermocouple pair", "thermocouple", "AIN0", 1),
+		)
+
+		DescribeTable(
+			"Should reject a negative channel that is not the differential pair",
+			func(ctx SpecContext, typ, port string, neg int) {
+				Expect(svc.Read.Prepare(
+					ctx, db, uuid.New(), "", readChannel(typ, port, neg),
+				)).Error().To(MatchError(ContainSubstring("neg_chan")))
+			},
+			Entry("wrong base pair", "analog", "AIN2", 5),
+			Entry("odd base positive", "analog", "AIN3", 4),
+			Entry("Mux80 negative half", "analog", "AIN56", 64),
+			Entry("past AIN12", "analog", "AIN13", 14),
+			Entry("thermocouple wrong pair", "thermocouple", "AIN0", 2),
+		)
+
+		It("Should lower a stored range to the largest range of the model", func(
+			ctx SpecContext,
+		) {
+			out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, v2.Version,
+				msgpack.EncodedJSON{
+					"device": deviceKeys["T7"],
+					"channels": []any{map[string]any{
+						"type": "analog", "key": "ai", "port": "AIN0", "range": 20,
+						"scale": map[string]any{"type": "none"},
+					}},
+				},
+			)).Normalize(ctx, db))
+			Expect(out["channels"]).To(ConsistOf(
+				HaveKeyWithValue("range", BeNumerically("==", 10)),
+			))
+		})
+
+		rangeConfig := func(dev string, rng float64) msgpack.EncodedJSON {
+			return msgpack.EncodedJSON{
+				"device":      dev,
+				"stream_rate": 10,
+				"channels": []any{map[string]any{
+					"type": "analog", "port": "AIN0", "range": rng,
+				}},
+			}
+		}
+
+		DescribeTable(
+			"Should accept an analog range the model of the device covers",
+			func(ctx SpecContext, dev string, rng float64) {
+				MustSucceed(svc.Read.Prepare(
+					ctx, db, uuid.New(), "", rangeConfig(deviceKeys[dev], rng),
+				))
+			},
+			Entry("T7 at its largest range", "T7", 10.0),
+			Entry("T8 at its largest range", "T8", 11.0),
+			Entry("T4, whose ranges are fixed", "T4", 20.0),
+			Entry("no device", "", 20.0),
+		)
+
+		DescribeTable(
+			"Should reject an analog range above the largest range of the model",
+			func(ctx SpecContext, dev string, rng float64) {
+				Expect(svc.Read.Prepare(
+					ctx, db, uuid.New(), "", rangeConfig(deviceKeys[dev], rng),
+				)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("channels.0.range")),
+				))
+			},
+			Entry("T7", "T7", 10.5),
+			Entry("T8", "T8", 12.0),
+		)
+
+		It("Should lower a stored range above the largest range of the model on open",
+			func(ctx SpecContext) {
+				fresh := DeferClose(gorp.Wrap(memkv.New()))
+				StartRun(fresh.Run)
+				freshStatus := MustOpen(status.OpenService(ctx, status.ServiceConfig{
+					DB: fresh,
+				}))
+				roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: fresh}))
+				racks := MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
+					DB:      fresh,
+					HostKey: 1,
+					Status:  freshStatus,
+					DriverRole: MustSucceed(
+						racktestutil.CreateDriverRole(ctx, fresh, roles),
+					),
+				}))
+				freshDevices := MustOpen(device.OpenService(ctx, device.ServiceConfig{
+					DB:     fresh,
+					Status: freshStatus,
+					Rack:   racks,
+				}))
+				t7 := device.Device{
+					Key:      uuid.New().String(),
+					Name:     "T7",
+					Model:    "LJM_dtT7",
+					Make:     "LabJack",
+					Location: "usb",
+					Rack:     racks.EmbeddedKey,
+				}
+				Expect(fresh.WithTx(ctx, func(tx gorp.Tx) error {
+					return freshDevices.NewWriter(tx).Create(ctx, &t7)
+				})).To(Succeed())
+				stored := v2.ReadConfig{
+					Key:    uuid.New(),
+					Device: t7.Key,
+					Channels: []v2.ReadChannel{{
+						Variant: v2.AnalogReadChannel{
+							BaseReadChannel: v2.BaseReadChannel{
+								Key:  "ai",
+								Port: "AIN0",
+							},
+							Range:   20,
+							NegChan: 199,
+							Scale:   task.Scale{Variant: task.NoneScale{}},
+						},
+					}},
+				}
+				Expect(gorp.NewCreate[uuid.UUID, v2.ReadConfig]().
+					Entry(&stored).Exec(ctx, fresh)).To(Succeed())
+				MustOpen(labjack.OpenService(ctx, labjack.ServiceConfig{
+					DB:     fresh,
+					Status: freshStatus,
+					Device: freshDevices,
+				}))
+				var got labjack.ReadConfig
+				Expect(gorp.NewRetrieve[uuid.UUID, labjack.ReadConfig]().
+					Where(gorp.MatchKeys[uuid.UUID, labjack.ReadConfig](stored.Key)).
+					Entry(&got).Exec(ctx, fresh)).To(Succeed())
+				Expect(got.Channels[0].Variant).To(
+					HaveField("Range", BeNumerically("==", 10)),
+				)
+			})
+
+		DescribeTable(
 			"Should lift a v2 negative channel",
 			func(ctx SpecContext, ch map[string]any, expected types.GomegaMatcher) {
 				ch["type"], ch["key"], ch["scale"] = "analog", "ai", map[string]any{
 					"type": "none",
 				}
-				out := MustSucceed(svc.Read.Normalize(ctx, db, v2.Version,
+				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, v2.Version,
 					msgpack.EncodedJSON{"channels": []any{ch}},
-				))
+				)).Normalize(ctx, db))
 				Expect(out["channels"]).To(ConsistOf(expected))
 			},
 			Entry("ground", map[string]any{"neg_chan": 199}, Not(HaveKey("neg_chan"))),
 			Entry("absent", map[string]any{}, Not(HaveKey("neg_chan"))),
 			Entry(
 				"pair",
-				map[string]any{"neg_chan": 3},
+				map[string]any{"port": "AIN2", "neg_chan": 3},
 				HaveKeyWithValue("neg_chan", BeNumerically("==", 3)),
 			),
 		)
 
+		DescribeTable(
+			"Should reconcile a stored channel that breaks the channel rules",
+			func(ctx SpecContext, ch map[string]any, expected types.GomegaMatcher) {
+				ch["type"], ch["key"], ch["scale"] = "analog", "ai", map[string]any{
+					"type": "none",
+				}
+				out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, v2.Version,
+					msgpack.EncodedJSON{"channels": []any{ch}},
+				)).Normalize(ctx, db))
+				Expect(out["channels"]).To(ConsistOf(expected))
+			},
+			Entry(
+				"a negative channel that is not the pair",
+				map[string]any{"port": "AIN2", "neg_chan": 5},
+				HaveKeyWithValue("neg_chan", BeNumerically("==", 3)),
+			),
+			Entry(
+				"a negative channel on a port with no pair",
+				map[string]any{"port": "AIN3", "neg_chan": 4},
+				Not(HaveKey("neg_chan")),
+			),
+			Entry(
+				"a negative range",
+				map[string]any{"range": -1},
+				HaveKeyWithValue("range", BeNumerically("==", 10)),
+			),
+		)
+
 		It("Should map a v2 backlog count of 0 to absent", func(ctx SpecContext) {
-			out := MustSucceed(svc.Read.Normalize(ctx, db, v2.Version,
+			out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, v2.Version,
 				msgpack.EncodedJSON{"device_scan_backlog_warn_on_count": 0},
-			))
+			)).Normalize(ctx, db))
 			Expect(out).ToNot(HaveKey("device_scan_backlog_warn_on_count"))
 		})
 
 		It("Should give an absent v2 TCP scan multiplier the default", func(
 			ctx SpecContext,
 		) {
-			out := MustSucceed(svc.Scan.Normalize(ctx, db, v2.Version,
+			out := MustSucceed(MustSucceed(svc.Scan.Decode(ctx, v2.Version,
 				msgpack.EncodedJSON{},
-			))
+			)).Normalize(ctx, db))
 			Expect(out["tcp_scan_multiplier"]).To(BeNumerically("==", 10))
 		})
 
@@ -197,9 +442,14 @@ var _ = Describe("Service", func() {
 		}
 		scaleOf := func(data msgpack.EncodedJSON) map[string]any {
 			GinkgoHelper()
-			channels := data["channels"].([]any)
+			channels, ok := data["channels"].([]any)
+			Expect(ok).To(BeTrue())
 			Expect(channels).To(HaveLen(1))
-			return channels[0].(map[string]any)["scale"].(map[string]any)
+			channel, ok := channels[0].(map[string]any)
+			Expect(ok).To(BeTrue())
+			scale, ok := channel["scale"].(map[string]any)
+			Expect(ok).To(BeTrue())
+			return scale
 		}
 		edit := func(ctx SpecContext, key uuid.UUID, a patch.Action) {
 			GinkgoHelper()
@@ -232,9 +482,9 @@ var _ = Describe("Service", func() {
 		})
 
 		It("Should keep a linear scale slope of 0 on import", func(ctx SpecContext) {
-			out := MustSucceed(svc.Read.Normalize(ctx, db, svc.Read.Version(),
+			out := MustSucceed(MustSucceed(svc.Read.Decode(ctx, svc.Read.Version(),
 				analog(linear(0)),
-			))
+			)).Normalize(ctx, db))
 			Expect(scaleOf(out)).To(HaveKeyWithValue("slope", BeNumerically("==", 0)))
 		})
 

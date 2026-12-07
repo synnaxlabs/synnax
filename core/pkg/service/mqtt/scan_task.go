@@ -10,13 +10,8 @@
 package mqtt
 
 import (
-	"bytes"
 	"context"
-	"encoding/json/jsontext"
-	"io"
-	"slices"
 	"time"
-	"unicode/utf8"
 	"uuid"
 
 	paho "github.com/eclipse/paho.mqtt.golang"
@@ -28,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	xjson "github.com/synnaxlabs/x/json"
+	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -49,24 +45,12 @@ const (
 	maxBrowseLimit        = 5000
 	// browsePayloadLimit is the longest payload sample, in bytes, of a browsed topic.
 	browsePayloadLimit = 256
-	// browseFieldLimit is the largest count of fields of a browsed topic.
-	browseFieldLimit = 256
-	// browseSampleLimit is the longest field sample, in bytes, of a browsed topic.
-	browseSampleLimit = 64
 )
 
 var errReconnecting = errors.New("the connection is down and tries again on its own")
 
-// browsedField is one scalar of a browsed JSON payload.
-type browsedField struct {
-	Pointer string `json:"pointer"`
-	// Type is the JSON type of the scalar: "number", "string", or "boolean".
-	Type string `json:"type"`
-	// Sample is the start of the JSON text of the scalar.
-	Sample string `json:"sample"`
-}
-
-// browsedTopic is one topic that a browse heard, with its last payload.
+// browsedTopic is one topic that a browse heard, with its last payload and the shapes
+// of its JSON messages.
 type browsedTopic struct {
 	Topic string `json:"topic"`
 	// Count is the number of messages heard, with a retained message.
@@ -78,10 +62,10 @@ type browsedTopic struct {
 	// Payload is the start of the last payload. Empty when the payload is not text.
 	Payload string `json:"payload"`
 	// Format is the format of the whole last payload.
-	Format driver.Format `json:"format"`
-	// Fields are the scalars of the whole last payload. Empty when it is not JSON.
-	Fields   []browsedField `json:"fields"`
+	Format   payload.Format `json:"format"`
 	Retained bool           `json:"retained"`
+	// Shapes are the shapes of the JSON messages heard, in the order first heard.
+	Shapes []xjson.Shape `json:"shapes"`
 }
 
 type browseResult struct {
@@ -99,7 +83,7 @@ type scanner struct {
 	device *device.Service
 }
 
-var _ driver.Scanner = (*scanner)(nil)
+var _ driver.Scanner[device.Device] = (*scanner)(nil)
 
 // Check implements driver.Scanner. A broker with running tasks reports the state of
 // their shared connection, and the error of the last edit of its properties that the
@@ -190,6 +174,7 @@ func (s *scanner) browse(ctx context.Context, args browseArgs) (browseResult, er
 	topics := make([]browsedTopic, len(heard.topics))
 	for i, t := range heard.topics {
 		t.Rate = float64(t.Count-t.retained) / heard.duration.Seconds()
+		t.infer()
 		topics[i] = t.browsedTopic
 	}
 	kept, truncated, err := driver.Fit(browseResult{}, [][]browsedTopic{topics})
@@ -212,13 +197,14 @@ func browseDuration(ms int) time.Duration {
 	return min(duration, maxBrowseDuration)
 }
 
-// browseConfig returns the broker device of a browse, its properties, and the config
-// of its client. A browse has its own client and client ID. A wildcard subscription
-// on the shared connection would overlap the subscriptions of the tasks.
+// browseConfig returns the properties of a browse's broker device and the config of its
+// client. A browse has its own client and client ID. A wildcard subscription on the
+// shared connection would overlap the subscriptions of the tasks. It returns a
+// driver.Failure when the properties of the device are not valid.
 func (s *scanner) browseConfig(
 	ctx context.Context,
 	key device.Key,
-) (device.Device, properties, clientConfig, error) {
+) (properties, clientConfig, error) {
 	var dev device.Device
 	if err := s.db.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		return s.device.NewRetrieve().
@@ -226,88 +212,20 @@ func (s *scanner) browseConfig(
 			Entry(&dev).
 			Exec(ctx, snap)
 	}); err != nil {
-		return device.Device{}, properties{}, clientConfig{}, err
+		return properties{}, clientConfig{}, err
 	}
 	props, err := parseProperties(dev)
 	if err != nil {
-		return device.Device{}, properties{}, clientConfig{}, err
+		return properties{}, clientConfig{}, err
 	}
 	cfg, err := newClientConfigOf(dev, props)
 	if err != nil {
-		return device.Device{}, properties{}, clientConfig{}, err
+		return properties{}, clientConfig{}, err
 	}
 	// A broker drops the older of two sessions with one client ID, so each browse and
 	// sample derives an ID of its own.
 	cfg.clientID = deriveClientID(uuid.New().String())
 	// A browse is never the host application, so it sets no STATE last will.
 	cfg.hostID = ""
-	return dev, props, cfg, nil
-}
-
-// payloadSample returns the start of a text payload.
-func payloadSample(payload []byte) string {
-	if !utf8.Valid(payload) {
-		return ""
-	}
-	return driver.CutText(payload, browsePayloadLimit)
-}
-
-// payloadFields returns the scalars of a JSON payload in document order, at most
-// browseFieldLimit of them. Arrays and nulls give no field. It returns no fields when
-// the payload is not JSON, is not UTF-8, or repeats a name in an object.
-func payloadFields(payload []byte) []browsedField {
-	fields := []browsedField{}
-	dec := jsontext.NewDecoder(bytes.NewReader(payload))
-	if err := appendFields(dec, nil, &fields); err != nil {
-		return []browsedField{}
-	}
-	if _, err := dec.ReadToken(); !errors.Is(err, io.EOF) {
-		return []browsedField{}
-	}
-	return fields
-}
-
-// appendFields appends the scalars of the next value of dec, at pointer, to fields.
-func appendFields(
-	dec *jsontext.Decoder,
-	pointer xjson.Pointer,
-	fields *[]browsedField,
-) error {
-	var t xjson.Type
-	switch dec.PeekKind() {
-	case '{':
-		if _, err := dec.ReadToken(); err != nil {
-			return err
-		}
-		for dec.PeekKind() != '}' {
-			name, err := dec.ReadToken()
-			if err != nil {
-				return err
-			}
-			child := append(slices.Clip(pointer), name.String())
-			if err = appendFields(dec, child, fields); err != nil {
-				return err
-			}
-		}
-		_, err := dec.ReadToken()
-		return err
-	case '"':
-		t = xjson.String
-	case '0':
-		t = xjson.Number
-	case 't', 'f':
-		t = xjson.Boolean
-	default:
-		return dec.SkipValue()
-	}
-	value, err := dec.ReadValue()
-	if err != nil || len(*fields) == browseFieldLimit {
-		return err
-	}
-	*fields = append(*fields, browsedField{
-		Pointer: pointer.String(),
-		Type:    t.String(),
-		Sample:  driver.CutText(value, browseSampleLimit),
-	})
-	return nil
+	return props, cfg, nil
 }

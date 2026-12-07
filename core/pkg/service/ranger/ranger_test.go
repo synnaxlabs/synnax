@@ -18,98 +18,109 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
+	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
-	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var _ = Describe("Ranger", func() {
 	BeforeEach(openTx)
-	Describe("RetrieveParent", func() {
-		It("Should get the parent of the range", func(ctx SpecContext) {
-			parent := ranger.Range{
-				Name:      "Parent",
-				TimeRange: telem.SecondTS.SpanRange(telem.Second),
-			}
+	Describe("Derive", func() {
+		var parent, child, leaf ranger.Range
+		BeforeEach(func(ctx SpecContext) {
+			tr := telem.SecondTS.SpanRange(telem.Second)
+			parent = ranger.Range{Name: "Parent", TimeRange: tr}
 			Expect(w.Create(ctx, &parent)).To(Succeed())
-			r := ranger.Range{
-				Name:      "Range",
-				TimeRange: telem.SecondTS.SpanRange(telem.Second),
-				Parent:    &parent.Key,
-			}
-			Expect(w.Create(ctx, &r)).To(Succeed())
-			pKey := MustSucceed(svc.RetrieveParentKey(ctx, r.Key, tx))
-			Expect(pKey).To(Equal(parent.Key))
+			child = ranger.Range{Name: "Child", TimeRange: tr, Parent: &parent.Key}
+			Expect(w.Create(ctx, &child)).To(Succeed())
+			leaf = ranger.Range{Name: "Leaf", TimeRange: tr}
+			Expect(w.Create(ctx, &leaf)).To(Succeed())
 		})
-		It("Should return an error if the range has no parent", func(ctx SpecContext) {
-			p := ranger.Range{
-				Name:      "Parent",
-				TimeRange: telem.SecondTS.SpanRange(telem.Second),
+		all := func(ranger.Key) bool { return true }
+		// withChildren returns the names of the ranges that Derive marks.
+		withChildren := func(
+			ctx SpecContext,
+			snap gorp.Snapshot,
+			visible func(ranger.Key) bool,
+		) set.Set[string] {
+			GinkgoHelper()
+			ranges := []ranger.Range{parent, child, leaf}
+			Expect(svc.Derive(ctx, snap, ranges, visible)).To(Succeed())
+			names := make(set.Set[string])
+			for _, r := range ranges {
+				if r.HasChildren {
+					names.Add(r.Name)
+				}
 			}
-			Expect(w.Create(ctx, &p)).To(Succeed())
-			Expect(
-				svc.RetrieveParentKey(ctx, p.Key, tx),
-			).Error().
-				To(MatchError(query.ErrNotFound))
-		})
-	})
+			return names
+		}
 
-	Describe("RetrieveParentKey", func() {
-		It("Should get the parent of the range through a snapshot", func(
+		It("Should mark the ranges that have nested ranges", func(ctx SpecContext) {
+			Expect(withChildren(ctx, tx, all)).To(Equal(set.New("Parent")))
+		})
+
+		It("Should see a range moved in the same transaction", func(ctx SpecContext) {
+			Expect(w.Apply(ctx, child.Key, ranger.NewSetAction(ranger.SetPayload{
+				Path:  []string{"parent"},
+				Value: leaf.Key,
+			}))).To(Succeed())
+			Expect(withChildren(ctx, tx, all)).To(Equal(set.New("Leaf")))
+		})
+
+		It("Should count only the nested ranges that visible accepts", func(
 			ctx SpecContext,
 		) {
-			parent := ranger.Range{
-				Name:      "Parent",
-				TimeRange: telem.SecondTS.SpanRange(telem.Second),
-			}
-			Expect(w.Create(ctx, &parent)).To(Succeed())
-			r := ranger.Range{
-				Name:      "Range",
+			hidden := func(k ranger.Key) bool { return k != child.Key }
+			Expect(withChildren(ctx, tx, hidden)).To(BeEmpty())
+			sibling := ranger.Range{
+				Name:      "Sibling",
 				TimeRange: telem.SecondTS.SpanRange(telem.Second),
 				Parent:    &parent.Key,
 			}
-			Expect(w.Create(ctx, &r)).To(Succeed())
-			Expect(tx.Commit(ctx)).To(Succeed())
-			DeferCleanup(func(ctx SpecContext) {
-				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-					return svc.NewWriter(tx).Delete(ctx, parent.Key)
-				})).To(Succeed())
-			})
-			var pKey uuid.UUID
-			Expect(db.WithSnapshot(ctx, func(snap gorp.Snapshot) (err error) {
-				pKey, err = svc.RetrieveParentKey(ctx, r.Key, snap)
-				return err
-			})).To(Succeed())
-			Expect(pKey).To(Equal(parent.Key))
+			Expect(w.Create(ctx, &sibling)).To(Succeed())
+			Expect(withChildren(ctx, tx, hidden)).To(Equal(set.New("Parent")))
 		})
-		It("Should get the parent key of the range", func(ctx SpecContext) {
-			parent := ranger.Range{
-				Name:      "Parent",
-				TimeRange: telem.SecondTS.SpanRange(telem.Second),
+
+		It("Should neither store nor echo the derived field", func(ctx SpecContext) {
+			stored := ranger.Range{
+				Name:        "Stored",
+				TimeRange:   telem.SecondTS.SpanRange(telem.Second),
+				HasChildren: true,
 			}
-			Expect(w.Create(ctx, &parent)).To(Succeed())
-			r := ranger.Range{
-				Name:      "Range",
-				TimeRange: telem.SecondTS.SpanRange(telem.Second),
-				Parent:    &parent.Key,
-			}
-			Expect(w.Create(ctx, &r)).To(Succeed())
-			pKey := MustSucceed(svc.RetrieveParentKey(ctx, r.Key, tx))
-			Expect(pKey).To(Equal(parent.Key))
+			Expect(w.Create(ctx, &stored)).To(Succeed())
+			Expect(stored.HasChildren).To(BeFalse())
+			var res ranger.Range
+			Expect(svc.NewRetrieve().
+				Where(ranger.MatchKeys(stored.Key)).
+				Entry(&res).
+				Exec(ctx, tx)).To(Succeed())
+			Expect(res.HasChildren).To(BeFalse())
 		})
-		It("Should return an error if the range has no parent", func(ctx SpecContext) {
-			p := ranger.Range{
-				Name:      "Parent",
-				TimeRange: telem.SecondTS.SpanRange(telem.Second),
-			}
-			Expect(w.Create(ctx, &p)).To(Succeed())
-			Expect(
-				svc.RetrieveParentKey(ctx, p.Key, tx),
-			).Error().
-				To(MatchError(query.ErrNotFound))
-		})
+
+		It(
+			"Should mark a range that its batch nests a range in",
+			func(ctx SpecContext) {
+				tr := telem.SecondTS.SpanRange(telem.Second)
+				parentKey := uuid.New()
+				batch := []ranger.Range{
+					{Key: parentKey, Name: "Parent", TimeRange: tr, HasChildren: true},
+					{
+						Name:        "Child",
+						TimeRange:   tr,
+						Parent:      &parentKey,
+						HasChildren: true,
+					},
+					{Name: "Other", TimeRange: tr, HasChildren: true},
+				}
+				Expect(w.CreateMany(ctx, &batch)).To(Succeed())
+				Expect(lo.Map(batch, func(r ranger.Range, _ int) bool {
+					return r.HasChildren
+				})).To(Equal([]bool{true, false, false}))
+			},
+		)
 	})
 
 	Describe("Retrieve", func() {
@@ -191,7 +202,7 @@ var _ = Describe("Ranger", func() {
 			},
 		)
 		It("Should retrieve ranges that have a specific label", func(ctx SpecContext) {
-			l := &label.Label{Name: "TestLabel"}
+			l := &label.Label{Name: "TestLabel", Color: labelColor}
 			Expect(labelSvc.NewWriter(tx).Create(ctx, l)).To(Succeed())
 			r1 := &ranger.Range{
 				Name:      "LabeledRange",
@@ -204,7 +215,7 @@ var _ = Describe("Ranger", func() {
 			Expect(svc.NewWriter(tx).Create(ctx, r1)).To(Succeed())
 			Expect(svc.NewWriter(tx).Create(ctx, r2)).To(Succeed())
 			Expect(
-				svc.NewWriter(tx).AddLabels(ctx, r1.Key, []label.Key{l.Key}),
+				svc.NewWriter(tx).Apply(ctx, r1.Key, insertLabel(l.Key)),
 			).To(Succeed())
 			var results []ranger.Range
 			Expect(
@@ -219,7 +230,7 @@ var _ = Describe("Ranger", func() {
 		It(
 			"Should return empty when no ranges have the specified label",
 			func(ctx SpecContext) {
-				l := &label.Label{Name: "UnusedLabel"}
+				l := &label.Label{Name: "UnusedLabel", Color: labelColor}
 				Expect(labelSvc.NewWriter(tx).Create(ctx, l)).To(Succeed())
 				r := &ranger.Range{
 					Name:      "RangeWithoutLabels",
@@ -239,8 +250,8 @@ var _ = Describe("Ranger", func() {
 		It(
 			"Should match ranges that have any of multiple provided labels",
 			func(ctx SpecContext) {
-				la := &label.Label{Name: "LabelA"}
-				lb := &label.Label{Name: "LabelB"}
+				la := &label.Label{Name: "LabelA", Color: labelColor}
+				lb := &label.Label{Name: "LabelB", Color: labelColor}
 				Expect(labelSvc.NewWriter(tx).Create(ctx, la)).To(Succeed())
 				Expect(labelSvc.NewWriter(tx).Create(ctx, lb)).To(Succeed())
 				rA := &ranger.Range{
@@ -259,12 +270,10 @@ var _ = Describe("Ranger", func() {
 				Expect(svc.NewWriter(tx).Create(ctx, rB)).To(Succeed())
 				Expect(svc.NewWriter(tx).Create(ctx, rNone)).To(Succeed())
 				Expect(
-					svc.NewWriter(tx).
-						AddLabels(ctx, rA.Key, []label.Key{la.Key}),
+					svc.NewWriter(tx).Apply(ctx, rA.Key, insertLabel(la.Key)),
 				).To(Succeed())
 				Expect(
-					svc.NewWriter(tx).
-						AddLabels(ctx, rB.Key, []label.Key{lb.Key}),
+					svc.NewWriter(tx).Apply(ctx, rB.Key, insertLabel(lb.Key)),
 				).To(Succeed())
 				var results []ranger.Range
 				Expect(
@@ -281,7 +290,7 @@ var _ = Describe("Ranger", func() {
 		It(
 			"Should compose MatchOverlaps and MatchLabels under And via Where",
 			func(ctx SpecContext) {
-				l := &label.Label{Name: "AndLabel"}
+				l := &label.Label{Name: "AndLabel", Color: labelColor}
 				Expect(labelSvc.NewWriter(tx).Create(ctx, l)).To(Succeed())
 				rHit := &ranger.Range{
 					Name: "AndHit",
@@ -308,12 +317,10 @@ var _ = Describe("Ranger", func() {
 				Expect(svc.NewWriter(tx).Create(ctx, rWrongTime)).To(Succeed())
 				Expect(svc.NewWriter(tx).Create(ctx, rWrongLabel)).To(Succeed())
 				Expect(
-					svc.NewWriter(tx).
-						AddLabels(ctx, rHit.Key, []label.Key{l.Key}),
+					svc.NewWriter(tx).Apply(ctx, rHit.Key, insertLabel(l.Key)),
 				).To(Succeed())
 				Expect(
-					svc.NewWriter(tx).
-						AddLabels(ctx, rWrongTime.Key, []label.Key{l.Key}),
+					svc.NewWriter(tx).Apply(ctx, rWrongTime.Key, insertLabel(l.Key)),
 				).To(Succeed())
 				var results []ranger.Range
 				Expect(svc.NewRetrieve().Where(ranger.And(
@@ -372,7 +379,7 @@ var _ = Describe("Ranger", func() {
 			},
 		)
 		It("Should invert a filter with Not", func(ctx SpecContext) {
-			l := &label.Label{Name: "NotLabel"}
+			l := &label.Label{Name: "NotLabel", Color: labelColor}
 			Expect(labelSvc.NewWriter(tx).Create(ctx, l)).To(Succeed())
 			rLabeled := &ranger.Range{
 				Name:      "NotLabeled",
@@ -385,8 +392,7 @@ var _ = Describe("Ranger", func() {
 			Expect(svc.NewWriter(tx).Create(ctx, rLabeled)).To(Succeed())
 			Expect(svc.NewWriter(tx).Create(ctx, rPlain)).To(Succeed())
 			Expect(
-				svc.NewWriter(tx).
-					AddLabels(ctx, rLabeled.Key, []label.Key{l.Key}),
+				svc.NewWriter(tx).Apply(ctx, rLabeled.Key, insertLabel(l.Key)),
 			).To(Succeed())
 			var results []ranger.Range
 			Expect(svc.NewRetrieve().Where(
@@ -480,3 +486,13 @@ var _ = Describe("Ranger", func() {
 		})
 	})
 })
+
+var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}
+
+// insertLabel returns the action that adds the label to a range.
+func insertLabel(l label.Key) ranger.Action {
+	return ranger.NewInsertAction(ranger.InsertPayload{
+		Path:  []string{"labels"},
+		Value: l.String(),
+	})
+}

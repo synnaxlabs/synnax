@@ -85,13 +85,15 @@ func (g *groupSizer) decimate(
 			sizes = nil
 		}
 	}()
-	if !iter.SeekFirst() || !iter.Next(telem.TimeSpanMax) {
-		return sizes, iter.Error()
+	if iter.SeekFirst() && iter.Next(telem.TimeSpanMax) {
+		for key, s := range iter.Value().Entries() {
+			sizes[key] = max(sizes[key], s.Multiple())
+		}
 	}
-	for key, s := range iter.Value().Entries() {
-		sizes[key] = max(sizes[key], s.Multiple())
+	if err = iter.Error(); err != nil {
+		return nil, err
 	}
-	return sizes, iter.Error()
+	return sizes, nil
 }
 
 // reducer reduces the series of each response with the group size of its channel. The
@@ -251,6 +253,12 @@ func (p *requestPlanner) transform(
 			return Request{}, false, err
 		}
 		p.reducer.groupSizes.Store(&sizes)
+	case CommandSeekFirst,
+		CommandSeekLast,
+		CommandSeekLE,
+		CommandSeekGE,
+		CommandValid,
+		CommandError:
 	}
 	return req, true, nil
 }

@@ -7,10 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { uuid } from "@synnaxlabs/x";
 import { eq } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import { activation, event, license, organization } from "@/server/db/schema";
+import { schema } from "@/server/db";
 import { type Memory, openMemory } from "@/server/db/testutil";
 import {
   expiryFrom,
@@ -21,11 +22,12 @@ import {
   mintSecret,
   renew,
   resolve,
+  setChannels,
   superseded,
   TERM_MS,
   unlink,
 } from "@/server/license/desktop";
-import { type Signer } from "@/server/license/sign";
+import type { Signer } from "@/server/license/sign";
 import {
   activationOf,
   HASH_A,
@@ -88,6 +90,7 @@ describe("desktop ledger", () => {
 
   const signer = () => createHarness(store).portal.signer;
   const LATER = new Date(NOW.getTime() + 60_000);
+  const STAFF = "user_staff";
 
   const linkMachine = async (fingerprint = [HASH_A], now = NOW) =>
     await link(store, signer(), {
@@ -99,18 +102,25 @@ describe("desktop ledger", () => {
     });
 
   const licenseRow = async (key: string) =>
-    (await store.query.select().from(license).where(eq(license.key, key)))[0];
+    (
+      await store.query.select().from(schema.license).where(eq(schema.license.key, key))
+    )[0];
 
   const activationRow = async (key: string) =>
-    (await store.query.select().from(activation).where(eq(activation.key, key)))[0];
+    (
+      await store.query
+        .select()
+        .from(schema.activation)
+        .where(eq(schema.activation.key, key))
+    )[0];
 
   const eventsOf = async (kind: string) =>
-    (await store.query.select().from(event)).filter((e) => e.kind === kind);
+    (await store.query.select().from(schema.event)).filter((e) => e.kind === kind);
 
   describe("link", () => {
     it("should issue a one-machine license to the personal organization", async () => {
       const linked = await linkMachine();
-      const [org] = await store.query.select().from(organization);
+      const [org] = await store.query.select().from(schema.organization);
       expect(org).toMatchObject({
         kind: "personal",
         name: "Ada Lovelace",
@@ -121,7 +131,7 @@ describe("desktop ledger", () => {
         edition: "desktop",
         term: "subscription",
         nodes: 1,
-        channels: 50,
+        channels: 55,
         label: "stand-1",
         expiresAt: expiryFrom(NOW),
         maxVersion: null,
@@ -206,6 +216,19 @@ describe("desktop ledger", () => {
       const second = await linkMachine([HASH_C]);
       expect(first.secret).not.toBe(second.secret);
     });
+
+    it("should issue the channel cap set for the user", async () => {
+      await linkMachine([HASH_A]);
+      await setChannels(store, {
+        userID: "user_a",
+        channels: 200,
+        actor: STAFF,
+        now: NOW,
+      });
+      const second = await linkMachine([HASH_C], LATER);
+      expect(second.license.channels).toBe(200);
+      expect(readKey(second.key)).toMatchObject({ channels: 200 });
+    });
   });
 
   describe("machinesFor", () => {
@@ -262,9 +285,9 @@ describe("desktop ledger", () => {
     it("should refuse a machine whose license was revoked", async () => {
       const linked = await linkMachine();
       await store.query
-        .update(license)
+        .update(schema.license)
         .set({ revokedAt: LATER })
-        .where(eq(license.key, linked.license.key));
+        .where(eq(schema.license.key, linked.license.key));
       await expect(resolve(store, linked.secret)).rejects.toMatchObject({
         status: 403,
         message: "This machine was logged out. Log in again.",
@@ -275,9 +298,9 @@ describe("desktop ledger", () => {
     it("should refuse a machine whose seat was released", async () => {
       const linked = await linkMachine();
       await store.query
-        .update(activation)
+        .update(schema.activation)
         .set({ releasedAt: LATER })
-        .where(eq(activation.key, linked.activation.key));
+        .where(eq(schema.activation.key, linked.activation.key));
       await expect(resolve(store, linked.secret)).rejects.toMatchObject({
         status: 403,
         message: "This machine was logged out. Log in again.",
@@ -374,6 +397,48 @@ describe("desktop ledger", () => {
       expect(await eventsOf("renew")).toHaveLength(0);
     });
 
+    it("should give the license the channel cap set for the user", async () => {
+      const linked = await linkMachine();
+      await store.query
+        .update(schema.organization)
+        .set({ desktopChannels: 120 })
+        .where(eq(schema.organization.key, linked.license.organization));
+      const machine = await resolve(store, linked.secret);
+      const { key, license: lic } = await renew(store, signer(), {
+        machine,
+        now: RENEWED,
+      });
+      expect(lic.channels).toBe(120);
+      expect((await licenseRow(lic.key)).channels).toBe(120);
+      expect(readKey(key)).toMatchObject({ channels: 120 });
+    });
+
+    it("should give the license the default cap when none is set", async () => {
+      const linked = await linkMachine();
+      await store.query
+        .update(schema.license)
+        .set({ channels: 50 })
+        .where(eq(schema.license.key, linked.license.key));
+      const machine = await resolve(store, linked.secret);
+      const renewed = await renew(store, signer(), { machine, now: RENEWED });
+      expect(renewed.license.channels).toBe(55);
+      expect(await eventsOf("amend")).toEqual([
+        expect.objectContaining({
+          at: RENEWED,
+          actor: linked.activation.key,
+          license: linked.license.key,
+          detail: { channels: { from: 50, to: 55 } },
+        }),
+      ]);
+    });
+
+    it("should amend nothing when the cap did not change", async () => {
+      const linked = await linkMachine();
+      const machine = await resolve(store, linked.secret);
+      await renew(store, signer(), { machine, now: RENEWED });
+      expect(await eventsOf("amend")).toHaveLength(0);
+    });
+
     it("should refuse a machine unlinked after it was resolved", async () => {
       const linked = await linkMachine();
       const machine = await resolve(store, linked.secret);
@@ -420,7 +485,7 @@ describe("desktop ledger", () => {
     it("should throw a 404 for an unknown machine", async () => {
       await expect(
         unlink(store, {
-          activationKey: crypto.randomUUID(),
+          activationKey: uuid.create(),
           actor: "user_a",
           now: NOW,
         }),
@@ -445,6 +510,99 @@ describe("desktop ledger", () => {
       });
       expect((await licenseRow(lic.key)).revokedAt).toBeNull();
       expect((await activationRow(act.key)).releasedAt).toBeNull();
+    });
+  });
+
+  describe("setChannels", () => {
+    const set = async (channels: number | null, userID = "user_a") =>
+      await setChannels(store, { userID, channels, actor: STAFF, now: LATER });
+
+    const capOf = async (org: string) =>
+      (
+        await store.query
+          .select({ desktopChannels: schema.organization.desktopChannels })
+          .from(schema.organization)
+          .where(eq(schema.organization.key, org))
+      )[0].desktopChannels;
+
+    it("should store the cap and change each license that is not revoked", async () => {
+      const kept = await linkMachine([HASH_A]);
+      const gone = await linkMachine([HASH_C]);
+      await unlink(store, {
+        activationKey: gone.activation.key,
+        actor: "user_a",
+        now: NOW,
+      });
+      await set(200);
+      expect(await capOf(kept.license.organization)).toBe(200);
+      expect((await licenseRow(kept.license.key)).channels).toBe(200);
+      expect((await licenseRow(gone.license.key)).channels).toBe(55);
+    });
+
+    it("should record the change and amend each license it changes", async () => {
+      const linked = await linkMachine();
+      await set(200);
+      expect(await eventsOf("change_desktop_channels")).toEqual([
+        expect.objectContaining({
+          at: LATER,
+          actor: STAFF,
+          organization: linked.license.organization,
+          license: null,
+          detail: { from: null, to: 200 },
+        }),
+      ]);
+      expect(await eventsOf("amend")).toEqual([
+        expect.objectContaining({
+          at: LATER,
+          actor: STAFF,
+          organization: linked.license.organization,
+          license: linked.license.key,
+          detail: { channels: { from: 55, to: 200 } },
+        }),
+      ]);
+    });
+
+    it("should allow unlimited channels", async () => {
+      const linked = await linkMachine();
+      await set(0);
+      expect((await licenseRow(linked.license.key)).channels).toBe(0);
+    });
+
+    it("should restore the default cap", async () => {
+      const linked = await linkMachine();
+      await set(200);
+      await set(null);
+      expect(await capOf(linked.license.organization)).toBeNull();
+      expect((await licenseRow(linked.license.key)).channels).toBe(55);
+    });
+
+    it("should bring a license to the cap when the cap does not change", async () => {
+      const linked = await linkMachine();
+      await store.query
+        .update(schema.license)
+        .set({ channels: 50 })
+        .where(eq(schema.license.key, linked.license.key));
+      await set(null);
+      expect((await licenseRow(linked.license.key)).channels).toBe(55);
+      expect(await eventsOf("change_desktop_channels")).toHaveLength(0);
+      expect(await eventsOf("amend")).toHaveLength(1);
+    });
+
+    it("should refuse a cap that is not a whole number of at least 0", async () => {
+      await linkMachine();
+      for (const channels of [-1, 1.5, Number.NaN, 2 ** 31])
+        await expect(set(channels)).rejects.toMatchObject({
+          status: 400,
+          message: "Channels must be a whole number, 0 for unlimited",
+        });
+      expect(await eventsOf("amend")).toHaveLength(0);
+    });
+
+    it("should throw a 404 for a user with no personal organization", async () => {
+      await expect(set(200, "user_gone")).rejects.toMatchObject({
+        status: 404,
+        message: "Personal organization not found",
+      });
     });
   });
 });

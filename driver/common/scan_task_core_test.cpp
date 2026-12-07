@@ -16,10 +16,12 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/common/scan_task.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/task/task.h"
 
 namespace driver::common {
@@ -54,6 +56,8 @@ class RecordingClusterAPI final : public ClusterAPI {
 
 public:
     std::vector<std::string> written;
+    /// @brief the error of the latest update_statuses call.
+    x::errors::Error status_err;
 
     explicit RecordingClusterAPI(const std::shared_ptr<synnax::Synnax> &client):
         api(client) {}
@@ -90,7 +94,8 @@ public:
 
     x::errors::Error
     update_statuses(std::vector<synnax::device::Status> statuses) override {
-        return this->api.update_statuses(std::move(statuses));
+        this->status_err = this->api.update_statuses(std::move(statuses));
+        return this->status_err;
     }
 
     std::pair<std::unique_ptr<pipeline::Streamer>, x::errors::Error>
@@ -134,17 +139,23 @@ TEST(TestScanTask, testWritesDeviceHierarchyOnce) {
     task.key = x::uuid::create();
     task.rack = rack.key;
     task.name = "Test Scan Task";
+    synnax::task::ScanConfig cfg;
+    cfg.rate = x::telem::HERTZ * 100;
 
     ScanTask scan_task(
         std::move(scanner),
-        std::make_shared<task::MockContext>(client),
+        std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        ),
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 100,
+        cfg,
         std::move(cluster_api)
     );
 
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
     ASSERT_EVENTUALLY_GE(scanner_ptr->reload_count.load(), 2);
     const auto scans = scanner_ptr->scan_count.load();
     ASSERT_EVENTUALLY_GE(scanner_ptr->scan_count.load(), scans + 10);
@@ -154,6 +165,52 @@ TEST(TestScanTask, testWritesDeviceHierarchyOnce) {
         cluster_api_ptr->written,
         (std::vector<std::string>{chassis.key, child.key})
     );
+}
+
+/// @brief it should send the status of a device that the first scan creates, and the
+/// Core should take it.
+TEST(TestScanTask, testSendsTheStatusOfANewDevice) {
+    const auto client = std::make_shared<synnax::Synnax>(new_test_client());
+    const auto rack = ASSERT_NIL_P(client->racks.create("scan_task_status_rack"));
+    synnax::device::Device dev{
+        .key = "new_" + std::to_string(rack.key),
+        .rack = rack.key,
+        .location = "usb",
+        .make = "test_make",
+        .model = "test_model",
+        .name = "new device",
+    };
+    synnax::device::Status status{
+        .name = dev.name,
+        .owner = synnax::device::resource_id(dev.key),
+    };
+    status.variant = synnax::status::VARIANT_SUCCESS;
+    status.message = "Device found";
+    dev.status = status;
+    auto cluster_api = std::make_unique<RecordingClusterAPI>(client);
+    const auto *cluster_api_ptr = cluster_api.get();
+    synnax::task::Task task;
+    task.key = x::uuid::create();
+    task.rack = rack.key;
+    task.name = "Test Scan Task";
+    synnax::task::ScanConfig cfg;
+    cfg.rate = x::telem::HERTZ * 100;
+    ScanTask scan_task(
+        std::make_unique<FixedScanner>(std::vector{dev}),
+        std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        ),
+        task,
+        x::breaker::Config{},
+        cfg,
+        std::move(cluster_api)
+    );
+
+    ASSERT_NIL(scan_task.init());
+    ASSERT_NIL(scan_task.scan().err);
+    EXPECT_NIL(cluster_api_ptr->status_err);
+    EXPECT_EQ(cluster_api_ptr->written, std::vector{dev.key});
 }
 
 /// @brief returns a scan task on rack that reports the devices once per scan.
@@ -166,12 +223,17 @@ std::unique_ptr<ScanTask> new_scan_task(
     task.key = x::uuid::create();
     task.rack = rack;
     task.name = "Test Scan Task";
+    synnax::task::ScanConfig cfg;
+    cfg.rate = x::telem::HERTZ * 100;
     return std::make_unique<ScanTask>(
         std::make_unique<FixedScanner>(std::move(devices)),
-        std::make_shared<task::MockContext>(client),
+        std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        ),
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 100,
+        cfg,
         std::make_unique<SynnaxClusterAPI>(client)
     );
 }
@@ -199,7 +261,7 @@ TEST(TestScanTask, testTakesOverDeviceOnOtherRack) {
     const auto scan_task = new_scan_task(client, new_rack.key, {scanned});
 
     ASSERT_NIL(scan_task->init());
-    ASSERT_NIL(scan_task->scan());
+    ASSERT_NIL(scan_task->scan().err);
     const auto got = ASSERT_NIL_P(client->devices.retrieve(dev.key));
     EXPECT_EQ(got.rack, new_rack.key);
     EXPECT_EQ(got.name, "user name");
@@ -228,7 +290,7 @@ TEST(TestScanTask, testUpdatesDeviceLocation) {
     const auto scan_task = new_scan_task(client, rack.key, {scanned});
 
     ASSERT_NIL(scan_task->init());
-    ASSERT_NIL(scan_task->scan());
+    ASSERT_NIL(scan_task->scan().err);
     const auto got = ASSERT_NIL_P(client->devices.retrieve(dev.key));
     EXPECT_EQ(got.location, "slot-2");
     EXPECT_EQ(got.name, "user name");

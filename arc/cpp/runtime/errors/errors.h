@@ -21,21 +21,27 @@ using Handler = std::function<void(const x::errors::Error &)>;
 /// @brief No-op error handler for testing.
 inline const Handler noop_handler = [](const x::errors::Error &) {};
 /// @brief Base error type for all arc runtime errors.
-const auto BASE = arc::errors::BASE.sub("runtime");
+inline const auto BASE = arc::errors::BASE.sub("runtime");
 /// @brief Queue capacity exceeded, data will be lost.
-const auto QUEUE_FULL = BASE.sub("queue_full");
+inline const auto QUEUE_FULL = BASE.sub("queue_full");
 /// @brief Input queue capacity exceeded.
-const auto QUEUE_FULL_INPUT = QUEUE_FULL.sub("input");
+inline const auto QUEUE_FULL_INPUT = QUEUE_FULL.sub("input");
 /// @brief Output queue capacity exceeded.
-const auto QUEUE_FULL_OUTPUT = QUEUE_FULL.sub("output");
+inline const auto QUEUE_FULL_OUTPUT = QUEUE_FULL.sub("output");
 /// @brief WASM code called panic(), execution cannot continue.
-const auto WASM_PANIC = BASE.sub("wasm_panic");
-/// @brief WASM execution trapped, execution cannot continue.
-const auto WASM_TRAP = BASE.sub("wasm_trap");
+inline const auto WASM_PANIC = BASE.sub("wasm_panic");
+/// @brief WASM execution trapped.
+inline const auto WASM_TRAP = BASE.sub("wasm_trap");
+/// @brief WASM execution used its whole loop budget in one cycle.
+inline const auto LOOP_BUDGET = WASM_TRAP.sub("loop_budget");
+/// @brief a node divided an integer by zero.
+inline const auto DIVIDE_BY_ZERO = BASE.sub("divide_by_zero");
+/// @brief the runtime stopped a WASM call that was still running.
+inline const auto INTERRUPTED = BASE.sub("interrupted");
 /// @brief the runtime was closed and accepts no more input.
-const auto CLOSED = BASE.sub("closed");
+inline const auto CLOSED = BASE.sub("closed");
 /// @brief Non-fatal warning base type - execution continues.
-const auto WARNING = BASE.sub("warning");
+inline const auto WARNING = BASE.sub("warning");
 /// @brief Multiple frames arrived for same channel in one cycle, older data discarded.
-const auto DATA_DROPPED = WARNING.sub("data_dropped");
+inline const auto DATA_DROPPED = WARNING.sub("data_dropped");
 }

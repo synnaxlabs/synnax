@@ -58,8 +58,8 @@ func (c ActionConfig[K, A]) Validate() error {
 	return v.Error()
 }
 
-// PublishActions creates an action channel and adds it to the channels that Start
-// writes. Call it before Start.
+// PublishActions creates an action channel and adds it to the channels that Run writes.
+// Call it before Run.
 func (p *Provider) PublishActions[K gorp.Key, A any](
 	ctx context.Context,
 	cfg ActionConfig[K, A],
@@ -82,11 +82,7 @@ type actionFeed[K gorp.Key, A any] struct {
 	ch  channel.Channel
 }
 
-func (f *actionFeed[K, A]) append(
-	_ context.Context,
-	c gorp.Commit,
-	fr framer.Frame,
-) framer.Frame {
+func (f *actionFeed[K, A]) append(c gorp.Commit, fr framer.Frame) framer.Frame {
 	batches := f.cfg.Actions.Of(c)
 	if f.cfg.Table != "" {
 		f.check(c, batches)

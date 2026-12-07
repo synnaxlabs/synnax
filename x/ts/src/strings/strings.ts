@@ -29,11 +29,12 @@ export const naturalLanguageJoin = (
   zeroLength: string = "",
 ): string => {
   if (typeof strings === "string") return strings;
-  const length = strings.length;
-  if (length === 0) return zeroLength;
-  if (length === 1) return strings[0];
-  if (length === 2) return `${strings[0]} and ${strings[1]}`;
-  return `${strings.slice(0, -1).join(", ")}, and ${strings[length - 1]}`;
+  const [first, second, ...rest] = strings;
+  if (first == null) return zeroLength;
+  if (second == null) return first;
+  const last = rest.pop();
+  if (last == null) return `${first} and ${second}`;
+  return `${[first, second, ...rest].join(", ")}, and ${last}`;
 };
 
 /**
@@ -47,45 +48,28 @@ export const naturalLanguageJoin = (
  * ```typescript
  * createShortIdentifiers("John Doe"); // ["jd", "j_d", "johdoe", "joh_doe"]
  * createShortIdentifiers("Alice 123");
- * // ["a1", "a_1", "a123", "a_12_3", "ali123", "ali_123"]
+ * // ["a1", "a_1", "a123", "a_123", "ali123", "ali_123"]
  * createShortIdentifiers("Bob"); // ["bob"]
  * ```
  */
 export const createShortIdentifiers = (name: string): string[] => {
-  const words = name.split(" ");
+  const words = name
+    .split(" ")
+    .filter((word) => word !== "")
+    .map((word) => word.toLowerCase().replace(/-/g, "_"));
   const identifiers = new Set<string>();
-
-  const initials = words.map((word) => word.charAt(0).toLowerCase()).join("");
-  identifiers.add(initials.replace(/-/g, "_"));
-  identifiers.add(initials.replace(/(.)(.)/g, "$1_$2").replace(/-/g, "_")); // Insert underscores
-
-  const regex = /\d+/g;
-  const hasNumbers = name.match(regex);
-
-  if (hasNumbers)
-    words.forEach((word, index) => {
-      if (regex.test(word)) {
-        const abbreviatedWords = words
-          .map((w, i) => (i !== index ? w.charAt(0).toLowerCase() : w))
-          .join("");
-        identifiers.add(abbreviatedWords.replace(/-/g, "_"));
-        identifiers.add(
-          abbreviatedWords.replace(/(.)(.)/g, "$1_$2").replace(/-/g, "_"),
-        ); // Insert underscores
-      }
-    });
-
-  const wordAbbreviations = words.map((word) =>
-    (word.length > 3 ? word.substring(0, 3) : word).toLowerCase(),
-  );
-  identifiers.add(wordAbbreviations.join("").replace(/-/g, "_"));
-  identifiers.add(wordAbbreviations.join("_").replace(/-/g, "_"));
-
-  const filteredIdentifiers = Array.from(identifiers).filter(
+  const add = (parts: string[]) => {
+    identifiers.add(parts.join(""));
+    identifiers.add(parts.join("_"));
+  };
+  add(words.map((word) => word.charAt(0)));
+  words.forEach((word, index) => {
+    if (/\d/.test(word)) add(words.map((w, i) => (i === index ? w : w.charAt(0))));
+  });
+  add(words.map((word) => word.substring(0, 3)));
+  return Array.from(identifiers).filter(
     (id) => id.length >= 2 && id.length <= 12 && /^[a-zA-Z]\w*$/.test(id),
   );
-
-  return filteredIdentifiers;
 };
 
 /**
@@ -124,3 +108,137 @@ export const escapeHTML = (s: string): string =>
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+
+/** Capitalizes the first character of the given string. */
+export const capitalize = (str: string): string => {
+  if (str.length === 0) return str;
+  return str.charAt(0).toUpperCase() + str.slice(1);
+};
+
+/** Converts a string to kebab-case, splitting on spaces, camelCase, and capitals. */
+export const toKebab = (str: string): string =>
+  str
+    .replace(/[\s_]+/g, "-")
+    .replace(
+      /([a-z0-9])([A-Z])/g,
+      (_, p1: string, p2: string) => `${p1}-${p2.toLowerCase()}`,
+    )
+    .toLowerCase();
+
+/** Splits snake_case, kebab-case, camelCase, and PascalCase into spaced words. */
+const splitWords = (str: string): string => {
+  let result = str.replace(/[_-]/g, " ");
+
+  // Insert spaces before capital letters (for camelCase/PascalCase)
+  // but not at the start or when there are consecutive capitals
+  result = result.replace(
+    /([a-z0-9])([A-Z])/g,
+    (_, p1: string, p2: string) => `${p1} ${p2}`,
+  );
+
+  // Handle consecutive capitals (e.g., "XMLParser" -> "XML Parser")
+  result = result.replace(
+    /([A-Z]+)([A-Z][a-z])/g,
+    (_, p1: string, p2: string) => `${p1} ${p2}`,
+  );
+
+  return result.replace(/\s+/g, " ").trim();
+};
+
+/** Converts a string to proper noun format, capitalizing every word. */
+export const toProperNoun = (str: string): string => {
+  if (str.length === 0) return str;
+  return splitWords(str).replace(/\b\w/g, (char) => char.toUpperCase());
+};
+
+const ACRONYM_REGEX = /^[A-Z0-9]{2,}$/;
+
+/** Converts a string to sentence case. Acronyms keep their casing. */
+export const toSentence = (str: string): string => {
+  const spaced = splitWords(str);
+  if (spaced.length === 0) return spaced;
+  const words = spaced.split(" ");
+  return words
+    .map((word, i) => {
+      if (ACRONYM_REGEX.test(word)) return word;
+      const lower = word.toLowerCase();
+      return i === 0 ? lower.charAt(0).toUpperCase() + lower.slice(1) : lower;
+    })
+    .join(" ");
+};
+
+/**
+ * Formats a count with a noun that agrees with it.
+ *
+ * @param n - The count.
+ * @param noun - The singular noun.
+ * @param plural - The plural noun. Defaults to the noun with an "s" added.
+ * @returns the count followed by the noun, singular only when the count is 1.
+ *
+ * @example
+ * ```typescript
+ * count(1, "cell"); // "1 cell"
+ * count(3, "cell"); // "3 cells"
+ * count(0, "entry", "entries"); // "0 entries"
+ * ```
+ */
+export const count = (n: number, noun: string, plural: string = `${noun}s`): string =>
+  `${n} ${n === 1 ? noun : plural}`;
+
+/**
+ * Formats a float as the shortest text that parses back to it at the given width. The
+ * text is in exponent notation below 1e-6 or from 1e21 (1e-7, 1e+21). NaN is NaN, and
+ * infinities are Infinity and -Infinity. It matches the float text of every Synnax
+ * runtime.
+ *
+ * @param value - The float to format.
+ * @param bits - The width of the float, 32 or 64.
+ * @returns The text of value.
+ */
+export const formatFloat = (value: number, bits: 32 | 64 = 64): string => {
+  const f32 = Math.fround(value);
+  if (Object.is(value, -0) || (bits === 32 && Object.is(f32, -0))) return "-0";
+  if (bits === 64 || !Number.isFinite(value)) return String(value);
+  const exact = exactDecimal(f32);
+  for (let p = 1; p <= 9; p++) {
+    const parsed =
+      exact.digits.length === p + 1 && exact.digits.endsWith("5")
+        ? roundTieToEven(exact, p)
+        : parseFloat(f32.toPrecision(p));
+    if (Math.fround(parsed) === f32) return String(parsed);
+  }
+  return String(f32);
+};
+
+interface ExactDecimal {
+  negative: boolean;
+  digits: string;
+  exponent: number;
+}
+
+// The exact value of a finite float32 as digits × 10^exponent, without trailing zeros.
+const exactDecimal = (f32: number): ExactDecimal => {
+  const view = new DataView(new ArrayBuffer(4));
+  view.setFloat32(0, f32);
+  const bits = view.getUint32(0);
+  const biased = (bits >>> 23) & 0xff;
+  const fraction = bits & 0x7fffff;
+  const mantissa = BigInt(biased === 0 ? fraction : fraction | 0x800000);
+  const power = (biased === 0 ? 1 : biased) - 150;
+  let digits =
+    power >= 0
+      ? (mantissa << BigInt(power)).toString()
+      : (mantissa * 5n ** BigInt(-power)).toString();
+  let exponent = Math.min(power, 0);
+  const trimmed = digits.replace(/0+$/, "");
+  exponent += digits.length - trimmed.length;
+  digits = trimmed;
+  return { negative: bits >>> 31 === 1, digits, exponent };
+};
+
+// toPrecision rounds a tie up. The other runtimes round it to the even digit.
+const roundTieToEven = ({ negative, digits, exponent }: ExactDecimal, p: number) => {
+  const head = BigInt(digits.slice(0, p));
+  const even = head % 2n === 0n ? head : head + 1n;
+  return parseFloat(`${negative ? "-" : ""}${even}e${exponent + 1}`);
+};

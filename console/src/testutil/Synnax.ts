@@ -11,5 +11,5 @@ export {
   createAsyncSynnaxWrapper,
   createSynnaxWrapper,
   disableActEnvironment,
-  renderHookSuspended,
+  pickOption,
 } from "@synnaxlabs/pluto/testutil";

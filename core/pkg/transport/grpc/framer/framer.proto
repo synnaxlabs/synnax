@@ -11,17 +11,11 @@ syntax = "proto3";
 
 package grpc.framer;
 
-import "google/protobuf/empty.proto";
 import "x/go/control/pb/control.proto";
 import "x/go/errors/errors.proto";
 import "x/go/telem/pb/frame.proto";
-import "x/go/telem/pb/telem.proto";
 
 option go_package = "github.com/synnaxlabs/synnax/pkg/transport/grpc/framer";
-
-service FrameIteratorService {
-  rpc Exec(stream IteratorRequest) returns (stream IteratorResponse) {}
-}
 
 service FrameWriterService {
   rpc Exec(stream WriterRequest) returns (stream WriterResponse) {}
@@ -29,25 +23,6 @@ service FrameWriterService {
 
 service FrameStreamerService {
   rpc Exec(stream StreamerRequest) returns (stream StreamerResponse) {}
-}
-
-message IteratorRequest {
-  int32 command = 1;
-  int64 span = 2;
-  x.telem.pb.TimeRange range = 3;
-  int64 stamp = 4;
-  repeated uint32 keys = 5;
-  int64 chunk_size = 6;
-}
-
-message IteratorResponse {
-  int32 variant = 1;
-  int32 command = 2;
-  x.telem.pb.Frame frame = 3;
-  bool ack = 5;
-  int32 seq_num = 6;
-  errors.PBPayload error = 7;
-  bytes buffer = 8;
 }
 
 message WriterConfig {
@@ -86,20 +61,13 @@ message StreamerRequest {
   double throttle_rate_hz = 4;
   repeated uint32 exclude_groups = 5;
   bool ack_requested = 6;
+  bool missed_requested = 7;
+  repeated uint32 untimed_keys = 8;
 }
 
 message StreamerResponse {
   x.telem.pb.Frame frame = 1;
   bytes buffer = 2;
   bool ack = 3;
-}
-
-service FrameDeleteService {
-  rpc Exec(DeleteRequest) returns (google.protobuf.Empty) {}
-}
-
-message DeleteRequest {
-  repeated uint32 keys = 1;
-  repeated string names = 2;
-  x.telem.pb.TimeRange bounds = 3;
+  bool missed = 4;
 }

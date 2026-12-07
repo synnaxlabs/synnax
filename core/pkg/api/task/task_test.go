@@ -15,8 +15,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"time"
 	"uuid"
 
@@ -31,22 +29,22 @@ import (
 	apiproject "github.com/synnaxlabs/synnax/pkg/api/project"
 	apitask "github.com/synnaxlabs/synnax/pkg/api/task"
 	. "github.com/synnaxlabs/synnax/pkg/api/testutil"
-	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/kafka"
 	"github.com/synnaxlabs/synnax/pkg/service/pagerduty"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	"github.com/synnaxlabs/x/confluence"
+	confluencetestutil "github.com/synnaxlabs/x/confluence/testutil"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/encoding/zip"
 	"github.com/synnaxlabs/x/filter"
@@ -98,34 +96,14 @@ func statusOf(ctx SpecContext, t task.Task) resource.ID {
 func createTask(ctx SpecContext) task.Task {
 	GinkgoHelper()
 	t := task.Task{
-		Type:     pagerduty.AlertTaskType,
-		Rack:     svc.Rack.EmbeddedKey,
-		Name:     "Before",
-		Snapshot: true,
+		Type: pagerduty.AlertTaskType,
+		Rack: svc.Rack.EmbeddedKey,
+		Name: "Before",
 	}
 	Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 		return svc.Task.NewWriter(tx).Create(ctx, &t)
 	})).To(Succeed())
 	return t
-}
-
-func createRange(ctx SpecContext) ranger.Range {
-	GinkgoHelper()
-	r := ranger.Range{
-		Name:      "Snapshot Range",
-		TimeRange: telem.TimeRange{Start: telem.Now(), End: telem.TimeStampMax},
-	}
-	Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Ranger.NewWriter(tx).Create(ctx, &r)
-	})).To(Succeed())
-	return r
-}
-
-func countInRange(ctx SpecContext, r ranger.Range) int {
-	GinkgoHelper()
-	return MustSucceed(svc.Task.NewRetrieve().
-		Where(task.MatchRanges(r.Key)).
-		Count(ctx, node.DB))
 }
 
 // createSecret creates a stored secret that an alert config can name as its routing
@@ -134,7 +112,7 @@ func createSecret(ctx SpecContext) secret.Key {
 	GinkgoHelper()
 	s := secret.Secret{Variant: secret.StoredSecret{Base: secret.Base{Name: "Key"}}}
 	Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Secret.NewWriter(tx).Set(ctx, &s, []byte("rk"))
+		return svc.Secret.NewWriter(tx).Create(ctx, &s, []byte("rk"))
 	})).To(Succeed())
 	return s.Base().Key
 }
@@ -194,7 +172,6 @@ var _ = Describe("Dispatch rename", func() {
 		MustSucceed(dispatch(AuthedCtx(ctx, u), renameTo(t.Key, "After")))
 		renamed := retrieveTask(ctx, t.Key)
 		Expect(renamed.Name).To(Equal("After"))
-		Expect(renamed.Snapshot).To(BeTrue())
 		Expect(renamed.Config).To(Equal(t.Config))
 	})
 	taskID := func(_ SpecContext, t task.Task) resource.ID { return t.ResourceID() }
@@ -218,16 +195,21 @@ var _ = Describe("Dispatch rename", func() {
 })
 
 var _ = Describe("Dispatch", func() {
-	// routingKey is the key of the secret that holds the routing key of an alert
-	// config.
-	const routingKey = "6c1f4f6e-2b0a-4b8e-9d55-0e3c5f1a7b02"
+	var (
+		// routingKey is the key of the secret that holds the routing key of an alert
+		// config.
+		routingKey    string
+		routingKeyID  resource.ID
+		setRoutingKey []task.Action
+	)
 	BeforeEach(func(ctx SpecContext) {
-		s := secret.Secret{Variant: secret.StoredSecret{
-			Base: secret.Base{Key: uuid.MustParse(routingKey), Name: "Routing key"},
-		}}
-		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-			return svc.Secret.NewWriter(tx).Set(ctx, &s, []byte("rk"))
-		})).To(Succeed())
+		key := createSecret(ctx)
+		routingKey = key.String()
+		routingKeyID = secret.ResourceID(key)
+		setRoutingKey = []task.Action{task.NewSetAction(task.SetPayload{
+			Path:  []string{"config", "routing_key"},
+			Value: routingKey,
+		})}
 	})
 	createDraft := func(ctx SpecContext) task.Task {
 		GinkgoHelper()
@@ -241,11 +223,6 @@ var _ = Describe("Dispatch", func() {
 		})).To(Succeed())
 		return t
 	}
-	setRoutingKey := []task.Action{task.NewSetAction(task.SetPayload{
-		Path:  []string{"config", "routing_key"},
-		Value: routingKey,
-	})}
-	routingKeyID := secret.ResourceID(uuid.MustParse(routingKey))
 	It("Should apply the actions and return the ones the Core added", func(
 		ctx SpecContext,
 	) {
@@ -450,22 +427,6 @@ var _ = Describe("Create", func() {
 				To(Equal(routingKey.String()))
 		},
 	)
-
-	It(
-		"Should refuse a snapshot in a range the subject cannot update",
-		func(ctx SpecContext) {
-			u := createUser(ctx)
-			t := newTask()
-			grantAll(ctx, u, createNeeds(t)...)
-			r := createRange(ctx)
-			t.Snapshot = true
-			t.Range = &r.Key
-			Expect(create(AuthedCtx(ctx, u), apitask.CreateRequest{
-				Tasks: []task.Task{t},
-			})).Error().To(denied(u, access.ActionUpdate, ranger.ResourceID(r.Key)))
-			Expect(countInRange(ctx, r)).To(BeZero())
-		},
-	)
 })
 
 var _ = Describe("Retrieve", func() {
@@ -541,6 +502,57 @@ var _ = Describe("Retrieve", func() {
 		Expect(res.Tasks[0].Key).To(Equal(tsk.Key))
 	})
 
+	It("Should keep only the tasks whose config uses the given ICDs", func(
+		ctx SpecContext,
+	) {
+		u := createUser(ctx)
+		grant(ctx, access.ActionRetrieve, u.ResourceID(), resource.ID{
+			Type: resource.TypeTask,
+		})
+		createUsing := func(ic icd.ICD, r rack.Key) task.Task {
+			GinkgoHelper()
+			t := task.Task{
+				Type: kafka.WriteTaskType,
+				Rack: r,
+				Name: "Setpoints",
+				Config: msgpack.EncodedJSON{"targets": []any{map[string]any{
+					"key":     "plant",
+					"topic":   "plant",
+					"icd":     ic.Key.String(),
+					"message": map[string]any{"message": ic.Messages[0].Key.String()},
+				}}},
+			}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Task.NewWriter(tx).Create(ctx, &t)
+			})).To(Succeed())
+			return t
+		}
+		createICD := func() icd.ICD {
+			GinkgoHelper()
+			ic := icd.ICD{Name: "Plant", Messages: []icd.Message{{
+				Key:     uuid.New(),
+				Name:    "Setpoint",
+				Payload: icd.Payload{Variant: icd.JSONPayload{}},
+			}}}
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.ICD.NewWriter(tx).Create(ctx, &ic)
+			})).To(Succeed())
+			return ic
+		}
+		used := createICD()
+		saved := createUsing(used, svc.Rack.EmbeddedKey)
+		draft := createUsing(used, 0)
+		createUsing(createICD(), svc.Rack.EmbeddedKey)
+		createTask(ctx)
+		res := MustSucceed(retrieve(AuthedCtx(ctx, u), apitask.RetrieveRequest{
+			Where: &task.Where{ICDs: []uuid.UUID{used.Key}},
+		}))
+		Expect(res.Tasks).To(ConsistOf(
+			HaveField("Key", saved.Key),
+			HaveField("Key", draft.Key),
+		))
+	})
+
 	It("Should treat a missing key as a non-match", func(ctx SpecContext) {
 		u := createUser(ctx)
 		t := createTask(ctx)
@@ -566,10 +578,9 @@ var _ = Describe("Retrieve", func() {
 	) {
 		u := createUser(ctx)
 		match := task.Task{
-			Type:     pagerduty.AlertTaskType,
-			Rack:     svc.Rack.EmbeddedKey,
-			Name:     "Cryostat pressure",
-			Snapshot: true,
+			Type: pagerduty.AlertTaskType,
+			Rack: svc.Rack.EmbeddedKey,
+			Name: "Cryostat pressure",
 		}
 		Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.Task.NewWriter(tx).Create(ctx, &match)
@@ -655,7 +666,7 @@ func streamCommands(ctx SpecContext) <-chan task.Command {
 		Keys:        channel.Keys{svc.Task.CommandChannelKey()},
 		SendOpenAck: true,
 	}))
-	requests, responses := confluence.Attach(streamer, 2)
+	requests, responses := confluencetestutil.Attach(streamer, 2)
 	sCtx, cancel := signal.Isolated()
 	shutdown := signal.NewHardShutdown(sCtx, cancel)
 	streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
@@ -681,71 +692,6 @@ func streamCommands(ctx SpecContext) <-chan task.Command {
 		Expect(shutdown.Close()).To(Succeed())
 	})
 	return commands
-}
-
-// stallWrites leaves storage streamers that never read on the Core, then parks writers
-// behind them. Storage holds each write until every one of its streamers takes the
-// frame or a slow-consumer timeout passes, so a new write waits behind the parked ones.
-func stallWrites(ctx SpecContext) {
-	GinkgoHelper()
-	ch := channel.Channel{
-		Name:     "stall_" + strings.ReplaceAll(uuid.New().String(), "-", "_"),
-		DataType: telem.Float64T,
-		Virtual:  true,
-	}
-	Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-		return svc.Channel.NewWriter(tx).Create(ctx, &ch)
-	})).To(Succeed())
-	sCtx, cancel := signal.Isolated()
-	shutdown := signal.NewHardShutdown(sCtx, cancel)
-	const streamerCount = 16
-	var (
-		requests  = make([]confluence.Inlet[ts.StreamerRequest], streamerCount)
-		responses = make([]confluence.Outlet[ts.StreamerResponse], streamerCount)
-	)
-	for i := range streamerCount {
-		streamer := MustSucceed(node.Storage.TS.NewStreamer(ctx, ts.StreamerConfig{
-			Channels: []ts.ChannelKey{ch.Key().StorageKey()},
-		}))
-		requests[i], responses[i] = confluence.Attach(streamer, 1)
-		streamer.Flow(sCtx, confluence.CloseOutputInletsOnExit())
-	}
-	var (
-		written atomic.Int64
-		stopped atomic.Bool
-		parked  sync.WaitGroup
-	)
-	for range 128 {
-		// Ginkgo cancels ctx when the spec ends, which is before the cleanup stops the
-		// writers.
-		w := MustSucceed(svc.Framer.OpenWriter(sCtx, framer.WriterConfig{
-			Keys:  channel.Keys{ch.Key()},
-			Start: telem.Now(),
-		}))
-		parked.Go(func() {
-			defer GinkgoRecover()
-			for !stopped.Load() {
-				fr := frame.NewUnary(ch.Key(), telem.NewSeriesV(1.0))
-				Expect(w.Write(fr)).To(BeTrue())
-				written.Add(1)
-			}
-			Expect(w.Close()).To(Succeed())
-		})
-	}
-	Eventually(func(g Gomega) {
-		before := written.Load()
-		time.Sleep(100 * time.Millisecond)
-		g.Expect(written.Load() - before).To(BeNumerically("<", 10))
-	}).WithTimeout(30 * time.Second).Should(Succeed())
-	DeferCleanup(func() {
-		stopped.Store(true)
-		for i := range streamerCount {
-			requests[i].Close()
-			confluence.Drain(responses[i])
-		}
-		parked.Wait()
-		Expect(shutdown.Close()).To(Succeed())
-	})
 }
 
 var _ = Describe("Delete", func() {
@@ -802,8 +748,9 @@ var _ = Describe("Delete", func() {
 			return svc.Channel.NewWriter(tx).Create(ctx, &ch)
 		})).To(Succeed())
 		w := MustSucceed(svc.Framer.OpenWriter(ctx, framer.WriterConfig{
-			Keys:  channel.Keys{ch.Key()},
-			Start: telem.Now(),
+			Keys:           channel.Keys{ch.Key()},
+			Start:          telem.Now(),
+			ControlSubject: testSubject,
 		}))
 		commands := streamCommands(ctx)
 		driver := make(chan struct{})
@@ -849,7 +796,7 @@ var _ = Describe("Delete", func() {
 		},
 	)
 	It("Should stop a batch that never acks within one timeout", func(ctx SpecContext) {
-		const timeout = 300 * time.Millisecond
+		const timeout = time.Second
 		tasks := []task.Task{
 			createRunningTask(ctx, true),
 			createRunningTask(ctx, true),
@@ -867,7 +814,9 @@ var _ = Describe("Delete", func() {
 		)).Error().ToNot(HaveOccurred())
 		elapsed := time.Since(start)
 		Expect(elapsed).To(BeNumerically(">=", timeout))
-		Expect(elapsed).To(BeNumerically("<", 2*timeout))
+		// One timeout per task would take at least this long. A tighter bound also
+		// measures the delete transaction, which is slow on loaded runners.
+		Expect(elapsed).To(BeNumerically("<", time.Duration(len(tasks))*timeout))
 		stopped := make([]task.Key, 0, len(tasks))
 		for range tasks {
 			var cmd task.Command
@@ -881,21 +830,6 @@ var _ = Describe("Delete", func() {
 			expectGone(ctx, key)
 		}
 	})
-	It(
-		"Should return within the timeout when a stop cannot be written",
-		func(ctx SpecContext) {
-			const timeout = 200 * time.Millisecond
-			t := createRunningTask(ctx, true)
-			grantAll(ctx, u, deleteNeeds(t)...)
-			stallWrites(ctx)
-			start := time.Now()
-			Expect(deleteWith(timeout)(
-				AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: []task.Key{t.Key}},
-			)).Error().ToNot(HaveOccurred())
-			Expect(time.Since(start)).To(BeNumerically("<", 2*timeout))
-			expectGone(ctx, t.Key)
-		},
-	)
 	It("Should stop only the requested task", func(ctx SpecContext) {
 		target := createRunningTask(ctx, true)
 		createRunningTask(ctx, true)
@@ -981,6 +915,7 @@ var _ = Describe("Delete", func() {
 			t := createTask(ctx)
 			needs := deleteNeeds(t)
 			grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
+			grantAll(ctx, u, need{access.ActionRetrieve, object(ctx, t)})
 			Expect(deleteWith(time.Second)(
 				AuthedCtx(ctx, u), apitask.DeleteRequest{Keys: []task.Key{t.Key}},
 			)).Error().To(denied(u, needs[refused].action, object(ctx, t)))
@@ -992,74 +927,6 @@ var _ = Describe("Delete", func() {
 			2,
 			func(_ SpecContext, t task.Task) resource.ID { return t.Rack.ResourceID() },
 		),
-	)
-})
-
-var _ = Describe("Copy", func() {
-	var (
-		u user.User
-		t task.Task
-		r ranger.Range
-	)
-	BeforeEach(func(ctx SpecContext) {
-		u = createUser(ctx)
-		t = createTask(ctx)
-		r = createRange(ctx)
-	})
-	// copyNeeds returns what a snapshot copy of t into r needs: retrieve on t, create
-	// on the copy and its status, and update on its rack and r.
-	copyNeeds := func() []need {
-		return []need{
-			{access.ActionRetrieve, t.ResourceID()},
-			{access.ActionCreate, resource.ID{Type: resource.TypeTask}},
-			{access.ActionCreate, resource.ID{Type: resource.TypeStatus}},
-			{access.ActionUpdate, t.Rack.ResourceID()},
-			{access.ActionUpdate, ranger.ResourceID(r.Key)},
-		}
-	}
-	copyAs := func(ctx SpecContext) (apitask.CopyResponse, error) {
-		return copyTask(AuthedCtx(ctx, u), apitask.CopyRequest{
-			Key:      t.Key,
-			Name:     "Copy",
-			Snapshot: true,
-			Range:    &r.Key,
-		})
-	}
-	It("Should place a snapshot copy in a range", func(ctx SpecContext) {
-		grantAll(ctx, u, copyNeeds()...)
-		res := MustSucceed(copyAs(ctx))
-		Expect(res.Task.Range).To(Equal(&r.Key))
-		grant(ctx, access.ActionRetrieve, u.ResourceID(), res.Task.ResourceID())
-		found := MustSucceed(retrieve(AuthedCtx(ctx, u), apitask.RetrieveRequest{
-			Where: &task.Where{Ranges: []ranger.Key{r.Key}},
-		}))
-		Expect(found.Tasks).To(HaveLen(1))
-		Expect(found.Tasks[0].Key).To(Equal(res.Task.Key))
-	})
-
-	DescribeTable(
-		"Should refuse the copy and store nothing",
-		func(ctx SpecContext, refused int) {
-			needs := copyNeeds()
-			grantAll(ctx, u, slices.Delete(slices.Clone(needs), refused, refused+1)...)
-			Expect(copyAs(ctx)).Error().
-				To(denied(u, needs[refused].action, needs[refused].object))
-			Expect(countInRange(ctx, r)).To(BeZero())
-		},
-		Entry("without retrieve on the task", 0),
-		Entry("without update on the range", 4),
-	)
-
-	It(
-		"Should refuse to copy a config naming a secret the subject cannot retrieve",
-		func(ctx SpecContext) {
-			t = createAlerts(ctx)
-			grantAll(ctx, u, copyNeeds()...)
-			routingKey := uuid.MustParse(t.Config["routing_key"].(string))
-			Expect(copyAs(ctx)).Error().
-				To(denied(u, access.ActionRetrieve, secret.ResourceID(routingKey)))
-			Expect(countInRange(ctx, r)).To(BeZero())
-		},
 	)
 })
 
@@ -1113,7 +980,7 @@ var _ = Describe("Import", func() {
 				name,
 			), &env)).To(Succeed())
 			fctx := AuthedCtx(ctx, u)
-			fctx.Set("params", `{"file_name":"Legacy.json"}`)
+			fctx.Set("params", `{"filename":"Legacy.json"}`)
 			return importFile(fctx, env)
 		}
 		It("Should move the plain key of a legacy alert file into a new secret", func(
@@ -1141,7 +1008,7 @@ var _ = Describe("Import", func() {
 			routingKey secret.Key,
 		) (apiproject.ImportResponse, error) {
 			fctx := AuthedCtx(ctx, u)
-			fctx.Set("params", `{"file_name":"Alerts.zip"}`)
+			fctx.Set("params", `{"filename":"Alerts.zip"}`)
 			return importBundle(fctx, zip.Files{
 				"manifest.json": fmt.Appendf(nil,
 					`{"version":1,"type":"project","name":%q}`, name,

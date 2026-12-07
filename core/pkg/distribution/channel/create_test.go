@@ -46,7 +46,7 @@ var _ = Describe("Allocate", Ordered, func() {
 			}))
 			Expect(out[0].LocalKey).ToNot(BeZero())
 			Expect(out[0].Key().Lease()).To(Equal(host))
-			Expect(n.Storage.TS.RetrieveChannel(ctx, out[0].Key().StorageKey())).
+			Expect(n.Storage.TS.RetrieveChannel(ctx, uint32(out[0].Key()))).
 				Error().To(MatchError(query.ErrNotFound))
 		},
 	)
@@ -104,25 +104,17 @@ var _ = Describe("Allocate", Ordered, func() {
 	)
 })
 
-var _ = Describe("Create", Ordered, func() {
-	var n testutil.Node
+var _ = Describe("Issued", Ordered, func() {
+	var (
+		n      testutil.Node
+		leased channel.Channel
+		free   channel.Channel
+	)
 	BeforeAll(func(ctx SpecContext) {
 		ShouldNotLeakGoroutines()
 		n = testutil.NewNode(ctx)
-	})
-
-	It("Should create the storage channel of a host channel", func(ctx SpecContext) {
 		out := MustSucceed(n.Channel.Allocate(ctx, []channel.Channel{
-			{Name: "host", DataType: telem.TimestampT, IsIndex: true},
-		}))
-		Expect(n.Channel.Create(ctx, out)).To(Succeed())
-		stored := MustSucceed(
-			n.Storage.TS.RetrieveChannel(ctx, out[0].Key().StorageKey()),
-		)
-		Expect(stored.Name).To(Equal("host"))
-	})
-	It("Should not register a free channel in storage", func(ctx SpecContext) {
-		out := MustSucceed(n.Channel.Allocate(ctx, []channel.Channel{
+			{Name: "leased", DataType: telem.TimestampT, IsIndex: true},
 			{
 				Name:        "free",
 				DataType:    telem.Float32T,
@@ -130,17 +122,36 @@ var _ = Describe("Create", Ordered, func() {
 				Virtual:     true,
 			},
 		}))
-		Expect(n.Channel.Create(ctx, out)).To(Succeed())
-		Expect(n.Storage.TS.RetrieveChannel(ctx, out[0].Key().StorageKey())).
-			Error().To(MatchError(query.ErrNotFound))
+		leased, free = out[0], out[1]
 	})
-	It("Should return the error of a failed storage create", func(ctx SpecContext) {
-		out := MustSucceed(n.Channel.Allocate(ctx, []channel.Channel{
-			{Name: "no-index", DataType: telem.Float32T},
-		}))
-		Expect(n.Channel.Create(ctx, out)).
-			To(MatchError(ContainSubstring("non-indexed channel must have an index")))
-	})
+
+	DescribeTable(
+		"Should report whether a key was issued",
+		func(key func() channel.Key, issued bool) {
+			Expect(n.Channel.Issued(key())).To(Equal(issued))
+		},
+		Entry(
+			"an allocated host key",
+			func() channel.Key { return leased.Key() },
+			true,
+		),
+		Entry("an allocated free key", func() channel.Key { return free.Key() }, true),
+		Entry("a host key above the counter", func() channel.Key {
+			return channel.NewKey(leased.Leaseholder, leased.LocalKey+1)
+		}, false),
+		Entry("a free key above the counter", func() channel.Key {
+			return channel.NewKey(node.KeyFree, free.LocalKey+1)
+		}, false),
+		Entry("a zero local key", func() channel.Key {
+			return channel.NewKey(leased.Leaseholder, 0)
+		}, false),
+		Entry("a key leased to another node", func() channel.Key {
+			return channel.NewKey(node.Key(99), leased.LocalKey+1000)
+		}, true),
+		Entry("a key with lease 0", func() channel.Key {
+			return channel.NewKey(0, 42)
+		}, false),
+	)
 })
 
 var _ = Describe("Free key counter", func() {
@@ -148,7 +159,7 @@ var _ = Describe("Free key counter", func() {
 		store := DeferClose(storagetestutil.OpenLayer(ctx))
 		create := func() channel.LocalKey {
 			GinkgoHelper()
-			n := testutil.OpenNode(ctx, distribution.LayerConfig{Storage: store})
+			n := testutil.OpenNode(ctx, distribution.LayerConfig{Storage: store.Layer})
 			defer func() { Expect(n.Close()).To(Succeed()) }()
 			out := MustSucceed(n.Channel.Allocate(ctx, []channel.Channel{{
 				Name:        "free",
@@ -160,5 +171,52 @@ var _ = Describe("Free key counter", func() {
 		}
 		first := create()
 		Expect(create()).To(BeNumerically(">", first))
+	})
+})
+
+var _ = Describe("Reserve", Ordered, func() {
+	var (
+		n    testutil.Node
+		host node.Key
+	)
+	BeforeAll(func(ctx SpecContext) {
+		ShouldNotLeakGoroutines()
+		n = testutil.NewNode(ctx)
+		host = n.Identity.HostKey
+	})
+	allocate := func(ctx SpecContext, ch channel.Channel) channel.Key {
+		GinkgoHelper()
+		return MustSucceed(n.Channel.Allocate(ctx, []channel.Channel{ch}))[0].Key()
+	}
+	leased := channel.Channel{Name: "leased", DataType: telem.TimestampT, IsIndex: true}
+	free := channel.Channel{
+		Name:        "free",
+		DataType:    telem.Float32T,
+		Leaseholder: node.KeyFree,
+		Virtual:     true,
+	}
+
+	It("Should allocate past the highest reserved key of the host", func(
+		ctx SpecContext,
+	) {
+		last := allocate(ctx, leased).LocalKey()
+		Expect(n.Channel.Reserve(ctx, channel.Keys{
+			channel.NewKey(host, last+5),
+			channel.NewKey(host, last+3),
+		})).To(Succeed())
+		Expect(allocate(ctx, leased).LocalKey()).To(Equal(last + 6))
+	})
+
+	It("Should not lower the counter, and raise nothing for a free key or a key of "+
+		"another node", func(ctx SpecContext) {
+		last := allocate(ctx, leased).LocalKey()
+		lastFree := allocate(ctx, free).LocalKey()
+		Expect(n.Channel.Reserve(ctx, channel.Keys{
+			channel.NewKey(host, 1),
+			channel.NewKey(host+1, last+50),
+			channel.NewKey(node.KeyFree, lastFree+50),
+		})).To(Succeed())
+		Expect(allocate(ctx, leased).LocalKey()).To(Equal(last + 1))
+		Expect(allocate(ctx, free).LocalKey()).To(Equal(lastFree + 1))
 	})
 })

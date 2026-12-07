@@ -11,18 +11,20 @@ package deleter_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/iterator"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -42,8 +44,9 @@ var _ = Describe("Deleter", Ordered, func() {
 				var i *iterator.Iterator
 				BeforeEach(func(ctx SpecContext) {
 					w := MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
-						Keys:  s.keys,
-						Start: 10 * telem.SecondTS,
+						Keys:           s.keys,
+						Start:          10 * telem.SecondTS,
+						ControlSubject: testSubject,
 					}))
 					Expect(w.Write(frame.NewMulti(
 						s.keys,
@@ -57,7 +60,7 @@ var _ = Describe("Deleter", Ordered, func() {
 					Expect(w.Close()).To(Succeed())
 					i = MustOpen(
 						s.dist.Framer.OpenIterator(
-							ctx,
+							GinkgoT().Context(),
 							iterator.Config{
 								Keys:   s.keys,
 								Bounds: telem.TimeRangeMax,
@@ -152,6 +155,25 @@ var _ = Describe("Deleter", Ordered, func() {
 					Expect(i.Value().Get(s.keys[0]).Len()).To(BeZero())
 					Expect(i.Value().Get(s.keys[1]).Len()).To(Equal(int64(3)))
 				})
+				It("Should skip virtual channels", func(ctx SpecContext) {
+					virtual := channel.Channel{
+						Name:        "virtual",
+						DataType:    telem.Float32T,
+						Leaseholder: s.dist.Host.Key,
+						Virtual:     true,
+					}
+					created := MustSucceed(
+						s.dist.CreateChannels(ctx, []channel.Channel{virtual}),
+					)
+					keys := channel.Keys{s.keys[0], created[0].Key()}
+					Expect(
+						s.dist.Framer.DeleteTimeRange(ctx, keys, telem.TimeRangeMax),
+					).To(Succeed())
+					Expect(i.SeekFirst()).To(BeTrue())
+					Expect(i.Next(telem.TimeSpanMax)).To(BeTrue())
+					Expect(i.Value().Get(s.keys[0]).Len()).To(BeZero())
+					Expect(i.Value().Get(s.keys[1]).Len()).To(Equal(int64(3)))
+				})
 				It(
 					"Should be a no-op when no keys are provided",
 					func(ctx SpecContext) {
@@ -165,6 +187,30 @@ var _ = Describe("Deleter", Ordered, func() {
 				)
 			})
 		})
+		Describe("Held time range", func() {
+			It("Should refuse a delete that reaches the time range of an open writer, "+
+				"naming the writer and the time range it holds", func(ctx SpecContext) {
+				subject := control.Subject{Key: "holder", Name: "Holder"}
+				w := MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
+					ControlSubject: subject,
+					Keys:           s.keys,
+					Start:          10 * telem.SecondTS,
+				}))
+				Expect(s.dist.Framer.DeleteTimeRange(
+					ctx,
+					s.keys[:1],
+					(5 * telem.SecondTS).Range(30*telem.SecondTS),
+				)).To(SatisfyAll(
+					MatchError(control.ErrUnauthorized),
+					MatchError(ContainSubstring(fmt.Sprintf(
+						"cannot access time range %v because writer %v holds it",
+						(10*telem.SecondTS).Range(30*telem.SecondTS),
+						subject,
+					))),
+				))
+				Expect(w.Close()).To(Succeed())
+			})
+		})
 		Describe("Channel not found", func() {
 			Specify("By key", func(ctx SpecContext) {
 				Expect(
@@ -173,10 +219,25 @@ var _ = Describe("Deleter", Ordered, func() {
 						channel.Keys{10},
 						telem.TimeRangeMax,
 					),
-				).To(MatchError(ts.ErrChannelNotFound))
+				).To(MatchError(cesium.ErrChannelNotFound))
 			})
 		})
 	}
+})
+
+var _ = Describe("No channel resolver", func() {
+	It("Should refuse a delete of a channel that is not free", func(ctx SpecContext) {
+		n := testutil.NewNode(ctx)
+		ch := MustSucceed(n.CreateChannels(ctx, newChannelSet()[:1]))[0]
+		n.Framer.SetChannelResolver(nil)
+		Expect(n.Framer.DeleteTimeRange(
+			ctx,
+			channel.Keys{ch.Key()},
+			telem.TimeRangeMax,
+		)).To(MatchError(
+			"cannot delete a time range: no channel resolver configured",
+		))
+	})
 })
 
 type scenario struct {
@@ -213,7 +274,7 @@ func newChannelSet() []channel.Channel {
 func storageScenario(ctx context.Context) scenario {
 	GinkgoHelper()
 	channels := newChannelSet()
-	dist := testutil.OpenNode(ctx)
+	dist := testutil.OpenNode(GinkgoT().Context())
 	channels = MustSucceed(dist.CreateChannels(ctx, channels))
 	keys := channel.KeysFromChannels(channels)
 	names := lo.Map(channels, func(ch channel.Channel, _ int) string { return ch.Name })

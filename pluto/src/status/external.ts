@@ -8,7 +8,9 @@
 // included in the file licenses/APL.txt.
 
 export * from "@/status/Aggregator";
+export * from "@/status/Indicator";
 export * from "@/status/queries";
 export * from "@/status/Select";
 export * from "@/status/SelectMultipleVariants";
 export * from "@/status/SelectVariant";
+export * from "@/status/variantItems";

@@ -9,9 +9,13 @@
 
 #pragma once
 
+#include <algorithm>
+#include <cctype>
 #include <charconv>
+#include <concepts>
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -80,6 +84,30 @@ public:
         }
     }
 
+    /// @brief parses an optional field, so a caller can tell an unset variable from one
+    /// set to the default. A bool must be true, false, 1, or 0 in any case; any other
+    /// value binds a field error.
+    /// @returns default_value when the variable is unset or its value is invalid.
+    template<typename O>
+        requires std::same_as<O, std::optional<typename O::value_type>>
+    O field(const std::string &name, const O &default_value) {
+        const auto screaming_name = caseconv::snake_to_scream(this->prefix + name);
+        const char *value = std::getenv(screaming_name.c_str());
+        if (value == nullptr) return default_value;
+        using T = O::value_type;
+        if constexpr (std::is_same_v<T, bool>) {
+            std::string lower(value);
+            std::ranges::transform(lower, lower.begin(), [](const unsigned char c) {
+                return static_cast<char>(std::tolower(c));
+            });
+            if (lower == "true" || lower == "1") return true;
+            if (lower == "false" || lower == "0") return false;
+            this->field_err(name, screaming_name + " must be true, false, 1, or 0");
+            return default_value;
+        } else
+            return this->field<T>(name, T{});
+    }
+
     /// @brief binds an error to the given field name.
     void field_err(const std::string &name, const std::string &message) {
         this->errors.emplace_back(errors::VALIDATION, name + ": " + message);
@@ -87,7 +115,7 @@ public:
 
     /// @brief binds an error to the given field name from an existing error.
     void field_err(const std::string &name, const errors::Error &err) {
-        this->field_err(name, err.data);
+        this->field_err(name, err.data());
     }
 
     /// @returns true if no errors have been accumulated.
@@ -134,13 +162,15 @@ inline errors::Error load_file(const std::string &path) {
     std::istringstream lines(content);
     std::string line;
     while (std::getline(lines, line)) {
-        const auto entry = strings::trim(line);
+        const std::string entry(strings::trim(line));
         if (entry.empty() || entry.front() == '#') continue;
         const auto eq = entry.find('=');
         if (eq == std::string::npos) continue;
-        const auto name = strings::trim(entry.substr(0, eq));
+        const std::string name(strings::trim(entry.substr(0, eq)));
         if (name.empty() || std::getenv(name.c_str()) != nullptr) continue;
-        const auto value = strings::unquote(strings::trim(entry.substr(eq + 1)));
+        const auto value = strings::unquote(
+            std::string(strings::trim(entry.substr(eq + 1)))
+        );
         if (set(name, value) != 0)
             return errors::Error("failed to set " + name + " from " + path);
         VLOG(1) << "Loaded " << name << " from " << path;

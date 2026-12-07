@@ -1,0 +1,539 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package writer
+
+import (
+	"context"
+	"slices"
+	"sync"
+
+	"github.com/synnaxlabs/alamos"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
+	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer/controller"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/observe"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
+)
+
+type (
+	// ControlState is the state of control over one channel.
+	ControlState = controller.State
+	// ControlUpdate is a batch of control transfers.
+	ControlUpdate = control.Update[channel.Key]
+	transfer      = controller.Transfer
+	gate          = controller.Gate
+)
+
+// controls holds the controller of each channel that a session writes, and notifies
+// handlers of every control transfer.
+type controls struct {
+	ins     alamos.Instrumentation
+	updates observe.Observer[ControlUpdate]
+	byKey   map[channel.Key]*controlled
+	mu      sync.Mutex
+}
+
+// controlled is the controller of one channel, with the number of gates on it.
+type controlled struct {
+	c *controller.Controller
+	// index is the index of the channel, or zero.
+	index channel.Key
+	gates int
+	// clock is the entry of an index, or nil.
+	clock *clockEntry
+}
+
+// clockEntry returns the entry of the clock ch, creating it with the controller of ch.
+// It holds the controller as a gate does, until releaseClocks.
+func (cs *controls) clockEntry(ch cesium.Channel) (*clockEntry, error) {
+	ctl, err := cs.acquire(ch)
+	if err != nil {
+		return nil, err
+	}
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	if ctl.clock == nil {
+		ctl.clock = &clockEntry{
+			clock:   ch.Key,
+			ctl:     ctl,
+			members: make(map[string]*clockMember),
+			ins:     cs.ins,
+		}
+	}
+	return ctl.clock, nil
+}
+
+// releaseClocks drops the hold of each handle of ws on the controller of its clock,
+// which clockEntry takes.
+func (cs *controls) releaseClocks(ws []*clockWriter) {
+	for _, c := range ws {
+		if c.entry != nil {
+			cs.release(channel.Key(c.clock))
+		}
+	}
+}
+
+func newControls(ins alamos.Instrumentation) *controls {
+	return &controls{
+		ins:     ins,
+		updates: observe.New[ControlUpdate](),
+		byKey:   make(map[channel.Key]*controlled),
+	}
+}
+
+// acquire returns the controller of ch, creating it with the concurrency of ch.
+func (cs *controls) acquire(ch cesium.Channel) (*controlled, error) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	key := channel.Key(ch.Key)
+	if c, ok := cs.byKey[key]; ok {
+		c.gates++
+		return c, nil
+	}
+	concurrency := control.Concurrency(ch.Concurrency)
+	if ch.Virtual {
+		concurrency = control.ConcurrencyShared
+	}
+	c, err := controller.New(controller.Config{Key: key, Concurrency: concurrency})
+	if err != nil {
+		return nil, err
+	}
+	ctl := &controlled{c: c, index: channel.Key(ch.Index), gates: 1}
+	cs.byKey[key] = ctl
+	return ctl, nil
+}
+
+// release drops one gate from the controller of key, and the controller with its last
+// gate.
+func (cs *controls) release(key channel.Key) {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	if c, ok := cs.byKey[key]; ok {
+		if c.gates--; c.gates == 0 {
+			delete(cs.byKey, key)
+		}
+	}
+}
+
+// states returns the state of control over each channel that a gate controls.
+func (cs *controls) states() []ControlState {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	states := make([]ControlState, 0, len(cs.byKey))
+	for _, c := range cs.byKey {
+		if s := c.c.LeadingState(); s != nil {
+			states = append(states, *s)
+		}
+	}
+	return states
+}
+
+// heldIndexed reports whether a gate controls a channel indexed by index that written
+// does not hold.
+func (cs *controls) heldIndexed(index channel.Key, written set.Set[channel.Key]) bool {
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+	for key, c := range cs.byKey {
+		if c.index != index || key == index || written.Contains(key) {
+			continue
+		}
+		if c.c.LeadingState() != nil {
+			return true
+		}
+	}
+	return false
+}
+
+func (cs *controls) notify(transfers []transfer) {
+	transfers = slices.DeleteFunc(
+		transfers,
+		func(t transfer) bool { return !t.Occurred() },
+	)
+	if len(transfers) > 0 {
+		cs.updates.Notify(context.Background(), ControlUpdate{Transfers: transfers})
+	}
+}
+
+// gates is the hold of one session on the control of its channels. A persist only
+// session holds no gates: it commands nothing.
+type gates struct {
+	controls *controls
+	byKey    map[channel.Key]*gate
+	groups   map[channel.Key]*group
+	// written holds the channels that the session writes.
+	written set.Set[channel.Key]
+	// flight is the running write, which marks each gate whose control it reads.
+	flight *controller.Flight
+	// dropped holds the leased channels of the running write that lost control while it
+	// waited, and that it no longer sends.
+	dropped channel.Keys
+	// sent holds the keys of each clock whose call the running write has begun.
+	sent [][]cesium.ChannelKey
+}
+
+// group is the index of the session and the data channels it indexes.
+type group struct {
+	// dataAuth is the last authority of each data channel. The index takes the highest
+	// unless a SetAuthority names it.
+	dataAuth map[channel.Key]control.Authority
+	// written is true when the session writes the index.
+	written bool
+}
+
+// openGates opens a gate on each channel of cfg that the session writes, indexes and
+// virtual channels first, and returns the transfers of the opens. On an error it
+// releases the gates it opened.
+func (cs *controls) openGates(
+	cfg Config,
+	channels []cesium.Channel,
+) (g *gates, transfers []transfer, err error) {
+	g = &gates{
+		controls: cs,
+		byKey:    make(map[channel.Key]*gate, len(channels)),
+		groups:   make(map[channel.Key]*group),
+		written:  set.New[channel.Key](),
+		flight:   controller.NewFlight(),
+	}
+	defer func() {
+		if err != nil {
+			g.release()
+			g, transfers = nil, nil
+		}
+	}()
+	byKey := make(map[channel.Key]cesium.Channel, len(channels))
+	for _, ch := range channels {
+		byKey[channel.Key(ch.Key)] = ch
+	}
+	if cfg.Start.IsZero() {
+		cfg.Start = telem.Now()
+	}
+	persistOnly := cfg.Mode == ModePersistOnly
+	for i, key := range cfg.Keys {
+		ch, ok := byKey[key]
+		if !ok {
+			return g, transfers, errors.Newf("no channel for key %v of the writer", key)
+		}
+		if (!ch.Virtual && !ch.IsIndex) || (ch.Virtual && persistOnly) {
+			continue
+		}
+		if transfers, err = g.open(cfg, i, ch, transfers); err != nil {
+			return g, transfers, err
+		}
+		if ch.IsIndex {
+			g.group(key).written = true
+		}
+	}
+	for i, key := range cfg.Keys {
+		ch := byKey[key]
+		if ch.Virtual || ch.IsIndex || ch.Index == 0 {
+			continue
+		}
+		if transfers, err = g.open(cfg, i, ch, transfers); err != nil {
+			return g, transfers, err
+		}
+		if grp := g.group(channel.Key(ch.Index)); grp.written {
+			grp.dataAuth[key] = cfg.Authorities[i]
+		}
+	}
+	return g, transfers, nil
+}
+
+// open opens the gate of the session on ch, the channel at position i of cfg, and
+// appends its transfer to transfers. A persist only session opens no gate.
+func (g *gates) open(
+	cfg Config,
+	i int,
+	ch cesium.Channel,
+	transfers []transfer,
+) ([]transfer, error) {
+	g.written.Add(channel.Key(ch.Key))
+	if cfg.Mode == ModePersistOnly {
+		return transfers, nil
+	}
+	ctl, err := g.controls.acquire(ch)
+	if err != nil {
+		return transfers, err
+	}
+	key := channel.Key(ch.Key)
+	gt, t, err := ctl.c.OpenGate(controller.GateConfig{
+		TimeRange:             cfg.Start.Range(telem.TimeStampMax),
+		Subject:               cfg.ControlSubject,
+		Authority:             cfg.Authorities[i],
+		ErrOnUnauthorizedOpen: cfg.ErrOnUnauthorized,
+		Flight:                g.flight,
+	})
+	if err != nil {
+		g.controls.release(key)
+		return transfers, channel.Error{Key: key, Err: err}
+	}
+	g.byKey[key] = gt
+	return append(transfers, t), nil
+}
+
+func (g *gates) group(index channel.Key) *group {
+	grp, ok := g.groups[index]
+	if !ok {
+		grp = &group{dataAuth: make(map[channel.Key]control.Authority)}
+		g.groups[index] = grp
+	}
+	return grp
+}
+
+// lacks reports whether the session lacks control of key. It takes only the read lock
+// of the channel's region, which no caller holds while it calls Cesium, so Cesium can
+// call it under a claim lock.
+func (g *gates) lacks(key cesium.ChannelKey) bool {
+	gt, ok := g.byKey[channel.Key(key)]
+	return ok && !gt.Authorized()
+}
+
+// skipWrite reports whether a write skips key because the session lacks control of it.
+// When the session has control, skipWrite marks the write of key in flight until end.
+// Like lacks, it takes only the read lock of the channel's region.
+func (g *gates) skipWrite(key cesium.ChannelKey) bool {
+	gt, ok := g.byKey[channel.Key(key)]
+	return ok && !gt.Enter()
+}
+
+// exclude returns fr without the channels that the write lacks control of, and true
+// when it left one out. It marks the channels it keeps, as skipWrite does.
+func (g *gates) exclude(fr frame.Frame) (frame.Frame, bool) {
+	var refused channel.Keys
+	for rawI, key := range fr.RawKeys() {
+		if !fr.ShouldExcludeRaw(rawI) && g.skipWrite(uint32(key)) {
+			refused = append(refused, key)
+		}
+	}
+	return fr.ExcludeKeys(refused), len(refused) > 0
+}
+
+// drain waits until the writes that lost control to the running write end. The caller
+// holds no lock. Before each wait, drain drops the channels that the running write lost
+// and has not sent to Cesium, and keeps the others until the write ends. When a dropped
+// channel is in unwritten, the keys of the clock that the write calls Cesium for next,
+// drain returns true at once, and the caller reads control of that clock again. drain
+// adds each other dropped channel, which is leased, to dropped. When drain returns
+// false, the write begins the call of unwritten.
+func (g *gates) drain(
+	ctx context.Context,
+	unwritten []cesium.ChannelKey,
+) (bool, error) {
+	for {
+		pending := g.flight.Pending()
+		if pending == nil {
+			if unwritten != nil {
+				g.sent = append(g.sent, unwritten)
+			}
+			return false, nil
+		}
+		start := len(g.dropped)
+		g.dropped = g.flight.Drop(g.dropped, g.isSent)
+		others := slices.DeleteFunc(g.dropped[start:], func(key channel.Key) bool {
+			return slices.Contains(unwritten, uint32(key))
+		})
+		reread := start+len(others) < len(g.dropped)
+		g.dropped = g.dropped[:start+len(others)]
+		if reread {
+			return true, nil
+		}
+		select {
+		case <-pending:
+		case <-g.flight.Lost():
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+	}
+}
+
+// discard returns fr without the channels that the running write dropped.
+func (g *gates) discard(fr frame.Frame) frame.Frame {
+	if len(g.dropped) == 0 {
+		return fr
+	}
+	return fr.ExcludeKeys(g.dropped)
+}
+
+// isSent reports whether the running write has begun the call of the clock of key.
+func (g *gates) isSent(key channel.Key) bool {
+	for _, keys := range g.sent {
+		if slices.Contains(keys, uint32(key)) {
+			return true
+		}
+	}
+	return false
+}
+
+// end ends the running write, so that no other write waits for it.
+func (g *gates) end() {
+	g.flight.End()
+	g.dropped = g.dropped[:0]
+	g.sent = g.sent[:0]
+}
+
+// setAuthority sets the authority of the session over its channels. Naming a data
+// channel also moves its written index to the highest authority across the index's data
+// channels, unless cfg names the index too. It returns an error when the authority
+// count is neither 1 nor the channel count.
+func (g *gates) setAuthority(cfg Config) ([]transfer, error) {
+	if len(cfg.Authorities) == 0 {
+		return nil, nil
+	}
+	if len(cfg.Authorities) != 1 && len(cfg.Authorities) != len(cfg.Keys) {
+		return nil, errors.Wrap(
+			validate.ErrValidation,
+			"authority count must be 1 or equal to channel count",
+		)
+	}
+	auths := g.authorities(cfg)
+	transfers := make([]transfer, 0, len(auths))
+	for key, gt := range g.byKey {
+		if auth, ok := auths[key]; ok {
+			transfers = append(transfers, gt.SetAuthority(auth))
+		}
+	}
+	return transfers, nil
+}
+
+// authorities returns the authority that cfg sets on each channel, and the authority it
+// moves each written index to.
+func (g *gates) authorities(cfg Config) map[channel.Key]control.Authority {
+	auths := make(map[channel.Key]control.Authority, len(g.byKey))
+	if len(cfg.Keys) == 0 {
+		for key := range g.byKey {
+			auths[key] = cfg.Authorities[0]
+		}
+		for _, grp := range g.groups {
+			for k := range grp.dataAuth {
+				grp.dataAuth[k] = cfg.Authorities[0]
+			}
+		}
+		return auths
+	}
+	explicit := set.New[channel.Key]()
+	for i, key := range cfg.Keys {
+		auth := cfg.Authorities[0]
+		if len(cfg.Authorities) > 1 {
+			auth = cfg.Authorities[i]
+		}
+		auths[key] = auth
+		if _, isIndex := g.groups[key]; isIndex {
+			explicit.Add(key)
+			continue
+		}
+		for _, grp := range g.groups {
+			if _, ok := grp.dataAuth[key]; ok {
+				grp.dataAuth[key] = auth
+			}
+		}
+	}
+	for index, grp := range g.groups {
+		if !grp.written || explicit.Contains(index) || len(grp.dataAuth) == 0 {
+			continue
+		}
+		var highest control.Authority
+		for _, a := range grp.dataAuth {
+			highest = max(highest, a)
+		}
+		auths[index] = highest
+	}
+	return auths
+}
+
+// endsDomain reports whether the session writes the index clock, and whether it refuses
+// to end the domain of clock because another session controls a channel that clock
+// indexes. A caller with an entry on clock holds its read lock, so that no transfer on
+// the clock lands before the end.
+func (g *gates) endsDomain(clock cesium.ChannelKey) (writes, refused bool) {
+	index := channel.Key(clock)
+	grp, ok := g.groups[index]
+	if !ok || !grp.written {
+		return false, false
+	}
+	return true, g.controls.heldIndexed(index, g.written)
+}
+
+// release releases every gate of the session and returns the transfers.
+func (g *gates) release() []transfer {
+	transfers := make([]transfer, 0, len(g.byKey))
+	for key, gt := range g.byKey {
+		t := gt.Release()
+		transfers = append(transfers, t)
+		g.controls.release(key)
+	}
+	g.byKey = nil
+	return transfers
+}
+
+// nameHolder names, in a cesium.HeldError refusal, the writer that holds the part of
+// the refused time range that the call reached, and that part. An open reaches the
+// nanosecond at its start when it persists only, and otherwise its start to the end of
+// time. It names the holder that controls the channel, or else the only holder, and
+// otherwise "a writer". A refused write or commit stays a validation error, and a
+// refused open or delete wraps control.ErrUnauthorized. It returns any other error
+// unchanged.
+func (cs *controls) nameHolder(err error) error {
+	held, ok := errors.AsType[cesium.HeldError](err)
+	if !ok {
+		return err
+	}
+	return cs.name(err, held, held.Reached)
+}
+
+// name names the holder of held, the refusal in err, as the holder of tr.
+func (cs *controls) name(err error, held cesium.HeldError, tr telem.TimeRange) error {
+	var chErr cesium.ChannelError
+	if !errors.As(err, &chErr) {
+		return err
+	}
+	holder := "a writer"
+	if subject, ok := cs.holder(channel.Key(chErr.Key), held.Holders); ok {
+		holder = "writer " + subject.String()
+	}
+	if errors.Is(err, validate.ErrValidation) {
+		return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Wrapf(
+			validate.ErrValidation,
+			"cannot write to time range %v because %s holds it",
+			tr,
+			holder,
+		)}
+	}
+	return channel.Error{Key: channel.Key(chErr.Key), Err: errors.Wrapf(
+		control.ErrUnauthorized,
+		"cannot access time range %v because %s holds it",
+		tr,
+		holder,
+	)}
+}
+
+// holder returns the subject among holders that controls key, or else the only holder.
+func (cs *controls) holder(key channel.Key, holders []any) (control.Subject, bool) {
+	cs.mu.Lock()
+	c, ok := cs.byKey[key]
+	cs.mu.Unlock()
+	if ok {
+		if state := c.c.LeadingState(); state != nil {
+			for _, h := range holders {
+				if s, ok := h.(control.Subject); ok && s.Key == state.Subject.Key {
+					return s, true
+				}
+			}
+		}
+	}
+	if len(holders) != 1 {
+		return control.Subject{}, false
+	}
+	s, ok := holders[0].(control.Subject)
+	return s, ok
+}

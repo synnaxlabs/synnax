@@ -13,6 +13,9 @@
     "telemetry",
     "control systems"
   ],
+  "engines": {
+    "node": "^22.20 || >=24.5"
+  },
   "scripts": {
     "build": "vite build",
     "check-types": "tsc --noEmit",
@@ -24,6 +27,7 @@
   },
   "dependencies": {
     "@synnaxlabs/x": "catalog:",
+    "undici": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -46,6 +50,9 @@
     "!**/*.bench.*",
     "!dist/eslint.config.*"
   ],
+  "browser": {
+    "undici": false
+  },
   "exports": {
     ".": {
       "types": "./dist/src/index.d.ts",

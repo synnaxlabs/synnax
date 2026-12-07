@@ -12,6 +12,8 @@
 package device
 
 import (
+	"strconv"
+
 	legacydevice "github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -43,7 +45,7 @@ func (o OrderField) IsValid() bool {
 
 // Order is a sort of devices.
 type Order struct {
-	// Field is the field to sort by. Records with equal values sort by key.
+	// Field is the field to sort by. Records with equal values sort in storage order.
 	Field OrderField `json:"field" msgpack:"field"`
 	// Descending sorts from the greatest value to the least.
 	Descending bool `json:"descending" msgpack:"descending"`
@@ -63,7 +65,7 @@ type RetrieveRequest struct {
 	Where *legacydevice.Where `json:"where,omitzero" msgpack:"where,omitempty"`
 	// SearchTerm keeps the devices that match the term, closest match first.
 	SearchTerm string `json:"search_term" msgpack:"search_term"`
-	// Order sorts the devices. An absent order sorts them by key.
+	// Order sorts the devices. An absent order returns them in no set order.
 	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
 	// After starts the devices strictly past this position in their order.
 	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
@@ -87,4 +89,17 @@ func (r RetrieveRequest) Validate() error {
 type RetrieveResponse struct {
 	// Devices are the devices the request selects.
 	Devices []legacydevice.Device `json:"devices" msgpack:"devices"`
+	// Seq is the number of the last commit that the retrieve reads. The response holds
+	// each action batch with a seq at or below it.
+	Seq uint64 `json:"seq" msgpack:"seq"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r RetrieveResponse) Validate() error {
+	v := validate.New("RetrieveResponse")
+	for i := range r.Devices {
+		v.Exec(func() error { return validate.PathedError(r.Devices[i].Validate(), "devices", strconv.Itoa(i)) })
+	}
+	return v.Error()
 }

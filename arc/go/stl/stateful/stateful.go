@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package stateful defines the host functions that load and store stateful variables.
+// They keep the value of a variable across executions of a node.
 package stateful
 
 import (
@@ -22,12 +24,11 @@ import (
 	"github.com/tetratelabs/wazero"
 )
 
-// Host is the runtime host-side support for the state module: it registers
-// the WASM host bindings (load_*, store_*, load_series_*, store_series_*)
-// and holds the per-program state maps. Stateful depends on the series and
-// strings ProgramStates because some state operations allocate values
-// through them (e.g. store_str stores a string handle from the strings
-// ProgramState).
+// Host is the runtime host-side support for the state module: it registers the WASM
+// host bindings (load_*, store_*, load_series_*, store_series_*, set_series_element_*)
+// and holds the per-program state maps. Stateful depends on the series and strings
+// ProgramStates because some state operations allocate values through them (e.g.
+// store_str stores a string handle from the strings ProgramState).
 type Host struct {
 	series  *series.ProgramState
 	strings *strings.ProgramState
@@ -44,7 +45,7 @@ type Host struct {
 	stateI64    map[string]map[uint32]int64
 	stateF32    map[string]map[uint32]float32
 	stateF64    map[string]map[uint32]float64
-	stateBool   map[string]map[uint32]bool //nolint:set
+	stateBool   map[string]map[uint32]uint8
 	stateString map[string]map[uint32]string
 	stateSeries map[string]map[uint32]telem.Series
 }
@@ -95,7 +96,7 @@ func NewHost(
 		stateI64:    make(map[string]map[uint32]int64),
 		stateF32:    make(map[string]map[uint32]float32),
 		stateF64:    make(map[string]map[uint32]float64),
-		stateBool:   make(map[string]map[uint32]bool), //nolint:set
+		stateBool:   make(map[string]map[uint32]uint8),
 		stateString: make(map[string]map[uint32]string),
 		stateSeries: make(map[string]map[uint32]telem.Series),
 	}
@@ -115,17 +116,17 @@ func NewHost(
 	bindScalarF64(builder, h)
 	bindScalarBool(builder, h)
 	bindStr(builder, h)
-	bindSeries(builder, h, "u8")
-	bindSeries(builder, h, "u16")
-	bindSeries(builder, h, "u32")
-	bindSeries(builder, h, "u64")
-	bindSeries(builder, h, "i8")
-	bindSeries(builder, h, "i16")
-	bindSeries(builder, h, "i32")
-	bindSeries(builder, h, "i64")
-	bindSeries(builder, h, "f32")
-	bindSeries(builder, h, "f64")
-	bindSeries(builder, h, "bool")
+	bindSeries(builder, h, "u8", setSample[uint8, uint32])
+	bindSeries(builder, h, "u16", setSample[uint16, uint32])
+	bindSeries(builder, h, "u32", setSample[uint32, uint32])
+	bindSeries(builder, h, "u64", setSample[uint64, uint64])
+	bindSeries(builder, h, "i8", setSample[int8, uint32])
+	bindSeries(builder, h, "i16", setSample[int16, uint32])
+	bindSeries(builder, h, "i32", setSample[int32, uint32])
+	bindSeries(builder, h, "i64", setSample[int64, uint64])
+	bindSeries(builder, h, "f32", setSample[float32, float32])
+	bindSeries(builder, h, "f64", setSample[float64, float64])
+	bindSeries(builder, h, "bool", setBool)
 	if _, err := builder.Instantiate(ctx); err != nil {
 		return nil, err
 	}
@@ -173,6 +174,16 @@ func NewSymbols() []*symbol.Symbol {
 				{Name: "handle", Type: types.I32()},
 			},
 			nil,
+		),
+		symbol.InternalHostFunc(
+			"set_series_element",
+			types.Params{
+				{Name: "id", Type: types.I32()},
+				{Name: "handle", Type: types.I32()},
+				{Name: "idx", Type: types.I32()},
+				{Name: "value", Type: types.Variable("T", &numConstraint)},
+			},
+			types.Params{{Name: "handle", Type: types.I32()}},
 		),
 	)
 	return []*symbol.Symbol{mod}
@@ -258,16 +269,13 @@ func bindScalarBool(builder wazero.HostModuleBuilder, h *Host) {
 			key := h.currentNodeKey
 			inner, ok := h.stateBool[key]
 			if !ok {
-				inner = make(map[uint32]bool) //nolint:set
+				inner = make(map[uint32]uint8)
 				h.stateBool[key] = inner
 			}
 			if value, ok := inner[varID]; ok {
-				if value {
-					return 1
-				}
-				return 0
+				return uint32(value)
 			}
-			inner[varID] = initValue != 0
+			inner[varID] = toBool(initValue)
 			return initValue
 		}).Export("load_bool")
 	builder.NewFunctionBuilder().
@@ -275,11 +283,18 @@ func bindScalarBool(builder wazero.HostModuleBuilder, h *Host) {
 			key := h.currentNodeKey
 			inner, ok := h.stateBool[key]
 			if !ok {
-				inner = make(map[uint32]bool) //nolint:set
+				inner = make(map[uint32]uint8)
 				h.stateBool[key] = inner
 			}
-			inner[varID] = value != 0
+			inner[varID] = toBool(value)
 		}).Export("store_bool")
+}
+
+func toBool(v uint32) uint8 {
+	if v != 0 {
+		return 1
+	}
+	return 0
 }
 
 func bindScalarF32(builder wazero.HostModuleBuilder, h *Host) {
@@ -369,7 +384,28 @@ func bindStr(builder wazero.HostModuleBuilder, h *Host) {
 		}).Export("store_str")
 }
 
-func bindSeries(builder wazero.HostModuleBuilder, h *Host, suffix string) {
+type sample interface {
+	uint8 | uint16 | uint32 | uint64 | int8 | int16 | int32 | int64 | float32 | float64
+}
+
+type wasmValue interface {
+	uint32 | uint64 | float32 | float64
+}
+
+// setSample writes v to sample i of s as a T.
+func setSample[T sample, W wasmValue](s telem.Series, i int, v W) {
+	s.SetValueAt(i, T(v))
+}
+
+// setBool writes v to sample i of the bool series s.
+func setBool(s telem.Series, i int, v uint32) { s.SetValueAt(i, v != 0) }
+
+func bindSeries[W wasmValue](
+	builder wazero.HostModuleBuilder,
+	h *Host,
+	suffix string,
+	set func(telem.Series, int, W),
+) {
 	builder.NewFunctionBuilder().
 		WithFunc(func(_ context.Context, varID, initHandle uint32) uint32 {
 			key := h.currentNodeKey
@@ -398,4 +434,14 @@ func bindSeries(builder wazero.HostModuleBuilder, h *Host, suffix string) {
 				inner[varID] = s.DeepCopy()
 			}
 		}).Export("store_series_" + suffix)
+	builder.NewFunctionBuilder().
+		WithFunc(func(_ context.Context, varID, handle, index uint32, value W) uint32 {
+			if s, ok := h.series.Get(handle); ok {
+				set(s, series.MustIndex(s, index), value)
+			}
+			if s, ok := h.stateSeries[h.currentNodeKey][varID]; ok {
+				set(s, series.MustIndex(s, index), value)
+			}
+			return handle
+		}).Export("set_series_element_" + suffix)
 }

@@ -88,14 +88,22 @@ Status struct {
 
 - `kind place | use`: Required. `place` says where the dependent sits, and `use` says
   what the dependent depends on.
-- `on_delete cascade | restrict | detach`: Required. `cascade` deletes the dependent.
-  `restrict` refuses the delete while the dependent exists. `detach` keeps the dependent
-  and removes the target: it clears an optional scalar, writes zero to a scalar with a
-  zero default, and removes an array element. A required field in an array element
-  detaches by removing the element. Oracle refuses `detach` on any other field.
+- `on_delete cascade | restrict | detach | inline`: Required. `cascade` deletes the
+  dependent. `restrict` refuses the delete while the dependent exists. `detach` keeps
+  the dependent and removes the target: it clears an optional scalar, writes zero to a
+  scalar with a zero default, and removes an array element. A required field in an array
+  element detaches by removing the element. Oracle refuses `detach` on any other field.
+  `inline` keeps the dependent and sets the union that holds the key to the variant that
+  the target's `Inline()` method returns. Oracle allows it only on a required key of a
+  union variant that a field holds.
 - `types`: Required on a `resource.ID` field, and allowed only there.
 - `unique`: At most one dependent per target. A field that holds no target is exempt.
 - `acyclic`: A chain of references in one table must not come back to its start.
+
+_(Amended by RFC 0119 §4.3: `on_delete` gains `weak`, which keeps the dependent
+unchanged when its target is deleted. A channel reference may also declare
+`direction read | write`. Oracle writes it into an opaque tag on the reference, which
+Gorp stores and returns with each dependent and never reads.)_
 
 A nil value, an empty array, and a zero scalar with a zero default (`= 0`, `= ""`) hold
 no target. A new reference uses `X?`. The zero rule exists for the stored task configs
@@ -143,7 +151,9 @@ stored entry already holds, so a rename reads no targets. Only queries that a `T
 builds are checked. Package-level queries such as `gorp.NewCreate` skip the checks, as
 they skip indexes. `Table.NewUncheckedWriter` keeps the indexes current and skips the
 checks and the delete plan. It is for migrations that write before their target tables
-open.
+open. _(Amended by RFC 0119 §4.3: Gorp does not check that the target of a `weak`
+reference exists. It checks only that the key was issued, through an optional predicate
+of the target table, so the reference can hold a deleted target.)_
 
 **Reverse index**: Each reference keeps an in-memory index from target to dependents,
 with one entry per array element, and a set of the entries that hold no target
@@ -386,8 +396,9 @@ PagerDuty `status` key) and `channel.index`. Each phase stacks on the one before
 4. The device chassis policy: `cascade` for discovered modules, or `detach` for
    hand-made chassis.
 5. Whether `group.scope` can go once each group has a parent or a member.
-6. Whether a task config keeps `restrict` on its channels and devices, or moves to
-   `detach` with a binding the task form shows as broken.
+6. Answered: a task config keeps `restrict` on its channels and devices, and the impact
+   plan offers an explicit `drop` that removes each entry that holds a deleted record
+   (RFC 0119 §4.11).
 
 ## 8 What this RFC does not cover
 
@@ -399,4 +410,5 @@ PagerDuty `status` key) and `channel.index`. Each phase stacks on the one before
 - Template bindings. A later RFC builds them on these references.
 - Channel keys held in schematic symbol props, table cells, Arc programs,
   `alias.channel`, calculated channel expressions, and device property maps. Each stays
-  unchecked.
+  unchecked. _(Amended by RFC 0119 §4.3: schematic symbols, table cells, Arc programs,
+  and calculations now hold tracked references to channels.)_

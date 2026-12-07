@@ -8,9 +8,9 @@
 // included in the file licenses/APL.txt.
 
 #include <algorithm>
-#include <format>
-#include <map>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "absl/log/log.h"
 
@@ -24,6 +24,8 @@
 #include "driver/ethercat/ethercat.h"
 #include "driver/ethercat/read_task.h"
 #include "driver/ethercat/scan_task.h"
+#include "driver/ethercat/slaves.h"
+#include "driver/ethercat/soem/filter.h"
 #include "driver/ethercat/soem/master.h"
 #include "driver/ethercat/write_task.h"
 
@@ -35,6 +37,10 @@
 
 namespace driver::ethercat {
 namespace {
+/// @brief the percent of a task operation's timeout that a bus start may use. The rest
+/// covers the scan and the reads before the start.
+constexpr int64_t START_SHARE_PERCENT = 75;
+
 #ifdef _WIN32
 const std::string PCAP_LIB_NAME = "wpcap.dll";
 #elif defined(__APPLE__)
@@ -72,78 +78,49 @@ std::unique_ptr<master::Manager> default_manager() {
     return std::make_unique<soem::Manager>();
 }
 
-/// @brief returns the settings saved for each slave on the network, keyed by position.
-/// Its errors call the network name.
-/// @returns errors::SLAVE_CONFIG_ERROR when a slave on the network has invalid
-/// properties, since the bus starts every slave on it, or when two devices at one
-/// position have different settings.
-std::pair<std::map<uint16_t, slave::Config>, x::errors::Error> slave_configs(
+/// @brief returns the settings saved for the slaves on the bus of the master of rack
+/// on network. Its errors call the network name.
+std::pair<std::vector<engine::SavedSlave>, x::errors::Error> slave_configs(
     const std::shared_ptr<synnax::Synnax> &client,
     const synnax::rack::Key rack,
     const std::string &network,
     const std::string &name
 ) {
-    auto [devices, dev_err] = client->devices.retrieve(
-        synnax::device::Where{
-            .make = DEVICE_MAKE,
-            .model = SLAVE_DEVICE_MODEL,
-            .rack = rack,
-        }
+    const auto read_err = [&name](const x::errors::Error &err) {
+        return x::errors::Error(
+            err,
+            "The Driver could not read the module settings for " + name +
+                " from the Core: " + err.data()
+        );
+    };
+    auto [masters, m_err] = client->ethercat.masters.retrieve(
+        synnax::ethercat::master::Where{.interface = network, .rack = rack}
     );
-    if (dev_err)
-        return {
-            {},
-            x::errors::Error(
-                dev_err,
-                "The Driver could not read the slave settings for " + name +
-                    " from the Core: " + dev_err.data
-            )
-        };
-    std::map<uint16_t, slave::Config> configs;
-    std::map<uint16_t, std::string> labels;
-    for (const auto &dev: devices) {
-        auto parser = x::json::Parser(dev.properties);
-        const auto props = slave::Properties::parse(parser);
-        if (props.network != network) continue;
-        if (parser.error())
-            return {
-                {},
-                x::errors::Error(
-                    errors::SLAVE_CONFIG_ERROR,
-                    dev.name + " has invalid properties. Every slave on " + name +
-                        " starts with the bus, so fix them before you start the "
-                        "task.\n" +
-                        common::config_err_description(parser.error())
-                )
-            };
-        const auto label = props.serial == 0
-                             ? dev.name
-                             : std::format("{} (serial {})", dev.name, props.serial);
-        const auto &config = props.config;
-        const auto [it, added] = configs.emplace(props.position, config);
-        if (added) {
-            labels[props.position] = label;
-            continue;
-        }
-        if (it->second == config) continue;
-        const auto [first, second] = std::minmax(labels[props.position], label);
-        return {
-            {},
-            x::errors::Error(
-                errors::SLAVE_CONFIG_ERROR,
-                std::format(
-                    "{} and {} are both saved at position {} on {} with different "
-                    "settings. Give them the same settings, or delete the device that "
-                    "is no longer on the bus.",
-                    first,
-                    second,
-                    props.position,
-                    name
-                )
-            )
-        };
+    if (m_err) return {{}, read_err(m_err)};
+    if (masters.empty()) return {{}, x::errors::NIL};
+    auto [slaves, s_err] = client->ethercat.slaves.retrieve(
+        synnax::ethercat::slave::Where{.master = masters.front().key}
+    );
+    if (s_err) return {{}, read_err(s_err)};
+    const auto &order = masters.front().slaves;
+    std::vector<engine::SavedSlave> saved;
+    for (const auto &s: slaves) {
+        const auto at = std::ranges::find(order, s.key);
+        // A slave that its master does not list is off the bus.
+        if (at == order.end()) continue;
+        saved.push_back({
+            .identity =
+                {
+                    .position = static_cast<uint16_t>(at - order.begin() + 1),
+                    .vendor_id = s.vendor_id,
+                    .product_code = s.product_code,
+                    .serial = s.serial,
+                    .name = s.name,
+                },
+            .config = config(s),
+        });
     }
-    return {configs, x::errors::NIL};
+    return {std::move(saved), x::errors::NIL};
 }
 }
 
@@ -176,7 +153,7 @@ Factory::Factory(
                 return slave_configs(client, rack, network, name);
             },
             std::move(rt_manager),
-            op_timeout
+            op_timeout * START_SHARE_PERCENT / 100
         )
     ) {}
 
@@ -195,7 +172,11 @@ std::pair<common::ConfigureResult, x::errors::Error> Factory::configure_read(
         task,
         ctx,
         common::unlimited_retry_config(task.name),
-        std::make_unique<ReadTaskSource>(eng, std::move(cfg))
+        std::make_unique<ReadTaskSource>(
+            eng,
+            std::move(cfg),
+            std::make_unique<StartSteps>(ctx, task)
+        )
     );
     return {std::move(result), x::errors::NIL};
 }
@@ -214,7 +195,11 @@ std::pair<common::ConfigureResult, x::errors::Error> Factory::configure_write(
         task,
         ctx,
         x::breaker::default_config(task.name),
-        std::make_unique<WriteTaskSink>(eng, std::move(cfg))
+        std::make_unique<WriteTaskSink>(
+            eng,
+            std::move(cfg),
+            std::make_unique<StartSteps>(ctx, task)
+        )
     );
     return {std::move(result), x::errors::NIL};
 }
@@ -227,15 +212,21 @@ std::pair<common::ConfigureResult, x::errors::Error> Factory::configure_scan(
     x::json::Parser parser(task.config);
     ScanTaskConfig cfg(parser);
     if (parser.error()) return {std::move(result), parser.error()};
-    result.auto_start = !cfg.disabled;
+    result.auto_start = true;
     if (auto err = this->pool->check_available()) return {std::move(result), err};
-    auto scanner = std::make_unique<Scanner>(ctx, task, cfg, this->pool);
+    auto scanner = std::make_unique<Scanner>(
+        ctx,
+        task,
+        cfg,
+        this->pool,
+        soem::disable_dewesoft_filter
+    );
     result.task = std::make_unique<common::ScanTask>(
         std::move(scanner),
         ctx,
         task,
         x::breaker::default_config(task.name),
-        cfg.rate
+        cfg
     );
     return {std::move(result), x::errors::NIL};
 }
@@ -243,7 +234,8 @@ std::pair<common::ConfigureResult, x::errors::Error> Factory::configure_scan(
 std::pair<std::unique_ptr<task::Task>, bool> Factory::configure_task(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
-    const std::string &cmd_key
+    const std::string &cmd_key,
+    x::breaker::Breaker &cancel
 ) {
     if (!task.type.starts_with(INTEGRATION_NAME)) return {nullptr, false};
     std::pair<common::ConfigureResult, x::errors::Error> res;
@@ -255,13 +247,14 @@ std::pair<std::unique_ptr<task::Task>, bool> Factory::configure_task(
         res = this->configure_scan(ctx, task);
     else
         return {nullptr, false};
-    return common::handle_config_err(ctx, task, std::move(res), cmd_key);
+    return common::handle_config_err(ctx, task, std::move(res), cmd_key, cancel);
 }
 
 std::vector<std::pair<synnax::task::Task, std::unique_ptr<task::Task>>>
 Factory::configure_initial_tasks(
     const std::shared_ptr<task::Context> &ctx,
-    const synnax::rack::Rack &rack
+    const synnax::rack::Rack &rack,
+    x::breaker::Breaker &cancel
 ) {
     return common::configure_initial_factory_tasks(
         this,
@@ -269,7 +262,8 @@ Factory::configure_initial_tasks(
         rack,
         "EtherCAT Scanner",
         SCAN_TASK_TYPE,
-        INTEGRATION_NAME
+        INTEGRATION_NAME,
+        cancel
     );
 }
 

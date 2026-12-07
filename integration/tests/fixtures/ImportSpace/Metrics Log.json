@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "channels": [
     {
-      "channel": "{{channel:sy_node_1_metrics_cpu_percentage}}",
+      "channel": "{{channel:Metrics.sy_node_1_metrics_cpu_percentage}}",
       "color": "",
       "notation": "standard",
       "precision": -1,

@@ -11,6 +11,7 @@ package check
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/synnaxlabs/oracle/pipeline"
 	"github.com/synnaxlabs/x/diagnostics"
@@ -18,7 +19,7 @@ import (
 	"go.lsp.dev/protocol"
 )
 
-// AnalyzeGate surfaces every analyzer diagnostic the pipeline collected. Errors fail
+// analyzeGate surfaces every analyzer diagnostic the pipeline collected. Errors fail
 // the gate. Warnings, info, and hints are reported but only fail the gate when
 // WarningsAsErrors is set.
 //
@@ -79,8 +80,10 @@ func severityFromDiagnostic(
 			return SeverityError
 		}
 		return SeverityWarning
-	default:
+	case protocol.DiagnosticSeverityInformation, protocol.DiagnosticSeverityHint:
 		return SeverityInfo
+	default:
+		panic(fmt.Sprintf("unknown diagnostic severity %d", s))
 	}
 }
 

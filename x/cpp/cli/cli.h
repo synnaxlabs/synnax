@@ -10,9 +10,6 @@
 #pragma once
 
 #ifdef _WIN32
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
 #include <windows.h>
 #else
 #include <termios.h>
@@ -21,7 +18,9 @@
 
 #include <iostream>
 #include <optional>
+#include <stdexcept>
 #include <string>
+#include <utility>
 
 /// @brief provides utilities for building interactive CLI applications.
 namespace x::cli {
@@ -144,9 +143,12 @@ inline T prompt(
                 return std::stod(input);
             else if constexpr (std::is_same_v<T, long>)
                 return std::stol(input);
-            else if constexpr (std::is_same_v<T, unsigned short>)
-                return static_cast<unsigned short>(std::stoul(input));
-            else
+            else if constexpr (std::is_same_v<T, unsigned short>) {
+                const long value = std::stol(input);
+                if (!std::in_range<unsigned short>(value))
+                    throw std::out_of_range("value does not fit in unsigned short");
+                return static_cast<unsigned short>(value);
+            } else
                 static_assert(sizeof(T) == 0, "Unsupported numeric type");
         } catch (const std::exception &) {
             if (!in) return default_value.value_or(T{});

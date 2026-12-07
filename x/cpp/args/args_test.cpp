@@ -7,6 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <string>
+#include <vector>
+
 #include "gtest/gtest.h"
 
 #include "x/cpp/args/args.h"
@@ -77,6 +83,82 @@ TEST_F(ArgsTest, TestRequiredIntegerInvalidFormat) {
     cleanup(argc, argv);
 }
 
+/// @brief it should return an error when an integer argument does not fit the type.
+TEST_F(ArgsTest, TestIntegerOutOfRange) {
+    parser = Parser(std::vector<std::string>{"program", "--port", "70000"});
+    parser.field<std::uint16_t>("--port", 9090);
+    ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
+    ASSERT_EQ(
+        parser.error().message(),
+        "[sy.validation] --port: must be between 0 and 65535"
+    );
+}
+
+/// @brief it should return an error when an unsigned argument is negative.
+TEST_F(ArgsTest, TestUnsignedNegative) {
+    parser = Parser(std::vector<std::string>{"program", "--max-retries", "-1"});
+    parser.field<std::uint32_t>("--max-retries", 5);
+    ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
+    ASSERT_EQ(
+        parser.error().message(),
+        "[sy.validation] --max-retries: must be between 0 and 4294967295"
+    );
+}
+
+/// @brief it should return an error when an integer argument has trailing text.
+TEST_F(ArgsTest, TestIntegerTrailingText) {
+    parser = Parser(std::vector<std::string>{"program", "--count", "42abc"});
+    const auto count = parser.field<int>("--count");
+    ASSERT_EQ(count, 0);
+    ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
+    ASSERT_EQ(parser.error().message(), "[sy.validation] --count: Invalid value");
+}
+
+/// @brief it should return an error when an integer in a list has trailing text.
+TEST_F(ArgsTest, TestIntegerListTrailingText) {
+    parser = Parser(std::vector<std::string>{"program", "--numbers=1,2x,3"});
+    const auto numbers = parser.field<std::vector<int>>("numbers");
+    ASSERT_TRUE(numbers.empty());
+    ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
+}
+
+/// @brief it should parse an unsigned 64-bit argument at its maximum.
+TEST_F(ArgsTest, TestUint64Max) {
+    parser = Parser(std::vector<std::string>{"program", "--n", "18446744073709551615"});
+    const auto n = parser.field<std::uint64_t>("--n");
+    ASSERT_NIL(parser.error());
+    ASSERT_EQ(n, std::numeric_limits<std::uint64_t>::max());
+}
+
+/// @brief it should return an error when an unsigned 64-bit argument is too large.
+TEST_F(ArgsTest, TestUint64OutOfRange) {
+    parser = Parser(std::vector<std::string>{"program", "--n", "18446744073709551616"});
+    parser.field<std::uint64_t>("--n");
+    ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
+    ASSERT_EQ(
+        parser.error().message(),
+        "[sy.validation] --n: must be between 0 and 18446744073709551615"
+    );
+}
+
+/// @brief it should return an error when a floating-point argument has trailing text.
+TEST_F(ArgsTest, TestFloatTrailingText) {
+    parser = Parser(std::vector<std::string>{"program", "--timeout", "30m"});
+    const auto timeout = parser.field<double>("--timeout");
+    ASSERT_EQ(timeout, 0);
+    ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
+    ASSERT_EQ(parser.error().message(), "[sy.validation] --timeout: Invalid value");
+}
+
+/// @brief it should return an error when a number in a floating-point list has
+/// trailing text.
+TEST_F(ArgsTest, TestFloatListTrailingText) {
+    parser = Parser(std::vector<std::string>{"program", "--values=1.5,2.5x"});
+    const auto values = parser.field<std::vector<double>>("values");
+    ASSERT_TRUE(values.empty());
+    ASSERT_OCCURRED_AS(parser.error(), errors::VALIDATION);
+}
+
 /// @brief it should return the default value when an optional argument is missing.
 TEST_F(ArgsTest, TestOptionalWithDefault) {
     auto [argc, argv] = make_args({"program"});
@@ -85,6 +167,18 @@ TEST_F(ArgsTest, TestOptionalWithDefault) {
     ASSERT_NIL(parser.error());
     ASSERT_EQ(count, 100);
     cleanup(argc, argv);
+}
+
+/// @brief it should tell a missing argument from one set to the default.
+TEST_F(ArgsTest, TestOptionalType) {
+    const std::optional<bool> unset;
+    parser = Parser(std::vector<std::string>{"program"});
+    ASSERT_EQ(parser.field("--secure", unset), std::nullopt);
+    parser = Parser(std::vector<std::string>{"program", "--secure", "false"});
+    ASSERT_EQ(parser.field("--secure", unset), false);
+    parser = Parser(std::vector<std::string>{"program", "--secure", "true"});
+    ASSERT_EQ(parser.field("--secure", unset), true);
+    ASSERT_NIL(parser.error());
 }
 
 /// @brief it should use the provided value over the default for optional arguments.

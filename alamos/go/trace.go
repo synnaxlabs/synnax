@@ -16,6 +16,7 @@ import (
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/validate"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 	oteltrace "go.opentelemetry.io/otel/trace"
 )
@@ -28,8 +29,6 @@ type Span interface {
 	// to Error if the error is non-nil. If exclude is provided, the status will only be
 	// set if the error is not one of the excluded errors.
 	Error(err error, exclude ...error) error
-	// Status sets the span's status.
-	Status(status Status)
 	// EndWith combines Error and End, and also returns the given err unmodified.
 	EndWith(err error, exclude ...error) error
 	// End ends the span.
@@ -39,10 +38,12 @@ type Span interface {
 // TracingConfig is the configuration for a Tracer.
 type TracingConfig struct {
 	// OtelProvider sets the open telemetry tracing provider used to create spans.
+	//
 	// [REQUIRED]
 	OtelProvider oteltrace.TracerProvider
 	// OtelPropagator sets the open telemetry propagator used to propagate spans across
 	// process boundaries.
+	//
 	// [REQUIRED]
 	OtelPropagator propagation.TextMapPropagator
 	// Filter is a function that is called to determine if a span should be created for
@@ -51,12 +52,7 @@ type TracingConfig struct {
 	Filter EnvironmentFilter
 }
 
-var (
-	_                    config.Config[TracingConfig] = (*TracingConfig)(nil)
-	defaultTracingConfig                              = TracingConfig{
-		Filter: thresholdEnvFilter(EnvironmentBench),
-	}
-)
+var _ config.Config[TracingConfig] = (*TracingConfig)(nil)
 
 // Validate implements config.Config.
 func (c TracingConfig) Validate() error {
@@ -80,20 +76,22 @@ func (c TracingConfig) Override(other TracingConfig) TracingConfig {
 // be used as part of Instrumentation. To creat a Tracer, use NewTracer and pass
 // it in a call to alamos.New using the WithTracer option.
 type Tracer struct {
-	config      TracingConfig
-	_otelTracer oteltrace.Tracer
-	meta        InstrumentationMeta
+	config TracingConfig
+	otel   oteltrace.Tracer
+	meta   InstrumentationMeta
 }
 
-// NewTracer initializes a new devTracer using the given configuration. If no
+// NewTracer initializes a new Tracer using the given configuration. If no
 // configuration is provided, NewTracer will return a validation error. If you want a
-// no-op devTracer, simply use a nil pointer.
+// no-op Tracer, use a nil pointer.
 func NewTracer(configs ...TracingConfig) (*Tracer, error) {
-	cfg, err := config.New(defaultTracingConfig, configs...)
+	cfg, err := config.New(TracingConfig{
+		Filter: thresholdEnvFilter(EnvironmentBench),
+	}, configs...)
 	if err != nil {
 		return nil, err
 	}
-	return &Tracer{config: cfg}, nil
+	return &Tracer{config: cfg, otel: cfg.OtelProvider.Tracer("")}, nil
 }
 
 // Debug starts a span at the debug level with the given key. If the context is already
@@ -125,27 +123,20 @@ func (t *Tracer) Trace(
 		return ctx, nopSpan{}
 	}
 	spanKey := t.meta.extendPath(key)
-	ctx, otel := t.otelTracer().Start(ctx, spanKey)
+	ctx, otel := t.otel.Start(ctx, spanKey)
 	return ctx, span{
 		key:  spanKey,
 		otel: otel,
 	}
 }
 
-func (t *Tracer) otelTracer() oteltrace.Tracer {
-	if t._otelTracer == nil {
-		t._otelTracer = t.config.OtelProvider.Tracer(t.meta.Key)
-	}
-	return t._otelTracer
-}
-
 // Transfer transfers the trace from the source context to the target context.
 // Transfer should be used sparingly, and is typically only used when preventing
 // the propagation of context cancellation but the preservation of tracing:
 //
-//	def myFunc(ctx context.Context) {
+//	func myFunc(ctx context.Context) {
 //		// Transfer the trace so the given context cant be used for cancellation,
-//		ctx = alamos.Transfer(ctx, context.Background())
+//		ctx = ins.T.Transfer(ctx, context.Background())
 //		// Will never return.
 //		<-ctx.Done()
 //	}
@@ -155,7 +146,11 @@ func (t *Tracer) Transfer(source, target context.Context) context.Context {
 
 func (t *Tracer) child(meta InstrumentationMeta) (nt *Tracer) {
 	if t != nil {
-		nt = &Tracer{meta: meta, config: t.config}
+		nt = &Tracer{
+			meta:   meta,
+			config: t.config,
+			otel:   t.config.OtelProvider.Tracer(meta.Key),
+		}
 	}
 	return nt
 }
@@ -173,18 +168,13 @@ func (s span) Key() string { return s.key }
 // Error implements Span.
 func (s span) Error(err error, exclude ...error) error {
 	if err == nil {
-		return err
+		return nil
 	}
 	s.otel.RecordError(err)
 	if !errors.IsAny(err, exclude...) {
-		s.Status(statusError)
+		s.otel.SetStatus(codes.Error, "")
 	}
 	return err
-}
-
-// Status implements Span.
-func (s span) Status(status Status) {
-	s.otel.SetStatus(status.otel(), "")
 }
 
 // End implements Span.
@@ -199,16 +189,12 @@ func (s span) EndWith(err error, exclude ...error) error {
 	return err
 }
 
-// nopSpan is a span that does nothing.
 type nopSpan struct{}
 
 func (s nopSpan) Key() string { return "" }
 
 // Error implements Span.
 func (s nopSpan) Error(err error, _ ...error) error { return err }
-
-// Status implements Span.
-func (s nopSpan) Status(_ Status) {}
 
 // End implements Span.
 func (s nopSpan) End() {}

@@ -33,6 +33,10 @@ func CursorToPB(r ranger.Cursor) (*Cursor, error) {
 		v := int64(*r.TimeRangeStart)
 		pb.TimeRangeStart = &v
 	}
+	if r.TimeRangeEnd != nil {
+		v := int64(*r.TimeRangeEnd)
+		pb.TimeRangeEnd = &v
+	}
 	return pb, nil
 }
 
@@ -53,6 +57,10 @@ func CursorFromPB(pb *Cursor) (ranger.Cursor, error) {
 	if pb.TimeRangeStart != nil {
 		v := telem.TimeStamp(*pb.TimeRangeStart)
 		r.TimeRangeStart = &v
+	}
+	if pb.TimeRangeEnd != nil {
+		v := telem.TimeStamp(*pb.TimeRangeEnd)
+		r.TimeRangeEnd = &v
 	}
 	return r, nil
 }
@@ -246,22 +254,29 @@ func RetrieveResponseToPB(r ranger.RetrieveResponse) (*RetrieveResponse, error) 
 		return nil, err
 	}
 	pb := &RetrieveResponse{
+		Seq:    r.Seq,
 		Ranges: rangesVal,
 	}
 	return pb, nil
 }
 
 // RetrieveResponseFromPB converts RetrieveResponse to RetrieveResponse.
+//
+// A message that pb omits keeps its schema default. Proto cannot tell an omitted scalar
+// from a zero one, so a scalar keeps the value that pb holds.
 func RetrieveResponseFromPB(pb *RetrieveResponse) (ranger.RetrieveResponse, error) {
 	var r ranger.RetrieveResponse
 	if pb == nil {
 		return r, nil
 	}
+	defaults.Prefill(&r)
 	var err error
 	r.Ranges, err = rangerpb.RangesFromPB(pb.Ranges)
 	if err != nil {
 		return ranger.RetrieveResponse{}, err
 	}
+	r.Seq = pb.Seq
+	defaults.FillGroups(&r)
 	return r, nil
 }
 
@@ -298,6 +313,8 @@ func OrderFieldToPB(v ranger.OrderField) (OrderField, error) {
 		return OrderField_ORDER_FIELD_NAME, nil
 	case ranger.OrderFieldTimeRangeStart:
 		return OrderField_ORDER_FIELD_TIME_RANGE_START, nil
+	case ranger.OrderFieldTimeRangeEnd:
+		return OrderField_ORDER_FIELD_TIME_RANGE_END, nil
 	default:
 		return 0, errors.Newf("unrecognized ranger.OrderField value: %v", v)
 	}
@@ -310,6 +327,8 @@ func OrderFieldFromPB(v OrderField) (ranger.OrderField, error) {
 		return ranger.OrderFieldName, nil
 	case OrderField_ORDER_FIELD_TIME_RANGE_START:
 		return ranger.OrderFieldTimeRangeStart, nil
+	case OrderField_ORDER_FIELD_TIME_RANGE_END:
+		return ranger.OrderFieldTimeRangeEnd, nil
 	default:
 		return ranger.OrderField(""), errors.Newf("unrecognized OrderField value: %v", v)
 	}

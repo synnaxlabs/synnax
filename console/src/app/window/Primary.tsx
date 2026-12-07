@@ -11,33 +11,47 @@ import "@/app/window/Primary.css";
 
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Code, OS } from "@synnaxlabs/pluto";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
+import { Command } from "@/app/command";
 import { Link } from "@/app/link";
+import { Menu } from "@/app/menu";
 import { Mosaic } from "@/app/mosaic";
 import { Nav } from "@/app/nav";
 import { Notifications } from "@/app/notifications";
-import { Triggers } from "@/app/triggers";
-import { Guard } from "@/app/window/Guard";
+import { Guard } from "@/app/window/guard";
 import { Device } from "@/feature/device";
+import { EtherCAT } from "@/feature/ethercat";
+import { LabJack } from "@/feature/labjack";
+import { NI } from "@/feature/ni";
 import { Panel } from "@/feature/panel";
 import { Persist } from "@/feature/persist";
+import { Project } from "@/feature/project";
+import { FLAGS } from "@/flags";
 import { CSS } from "@/platform/css";
 import { Session } from "@/session";
 
+const useListenForLabJackDevices = FLAGS.typedLabJackDevices
+  ? LabJack.Device.useListenForChanges
+  : () => {};
+
 const SideEffect = (): null => {
   Device.useListenForChanges();
+  EtherCAT.Slave.useListenForChanges();
+  NI.Device.useListenForChanges();
+  useListenForLabJackDevices();
+  EtherCAT.Device.useListenForReplacements();
   Notifications.useForward();
   Link.useDeep();
   Persist.useStoreStatus();
-  Triggers.use();
   return null;
 };
 
-// Mounts inside the guard: tear-off reads the required project selectors, and the
-// Monaco preload waits until the workspace has started.
+// Mounts inside the guard: tear-off and the tab title read the required project
+// selectors, and the Monaco preload waits until the workspace has started.
 const ProjectSideEffect = (): null => {
   Panel.useTearOff();
+  Project.useBrowserTabTitle();
   Code.usePreload();
   return null;
 };
@@ -49,10 +63,15 @@ const ProjectSideEffect = (): null => {
 export const Primary = (): ReactElement => {
   const os = OS.use();
   const fullWidthTop = os === "macOS" && Session.Runtime.ENGINE === "tauri";
+  const menu = Menu.useCommandKeys();
   return (
     <>
       <SideEffect />
-      <Guard>
+      <Command.Handlers menu={menu} />
+      <Command.Sheet />
+      <Menu.Bar />
+      <Guard.Guard>
+        <Command.WorkspaceHandlers menu={menu} />
         <ProjectSideEffect />
         <div
           className={CSS.cls(
@@ -70,7 +89,7 @@ export const Primary = (): ReactElement => {
             <Nav.Drawer.Bottom />
           </Flex.Box>
         </div>
-      </Guard>
+      </Guard.Guard>
     </>
   );
 };

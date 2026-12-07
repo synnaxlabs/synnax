@@ -9,6 +9,7 @@
 
 #include <cerrno>
 #include <chrono>
+#include <memory>
 #include <thread>
 
 #include "gtest/gtest.h"
@@ -22,14 +23,26 @@
 #include "driver/common/scan_task.h"
 #include "driver/modbus/scan_task.h"
 #include "driver/modbus/testutil/slave.h"
+#include "driver/outbox/testutil/testutil.h"
 
 namespace driver::modbus {
+namespace {
+/// @returns a context of a scan task with no client and an empty outbox.
+std::shared_ptr<task::MockContext> scan_context() {
+    return std::make_shared<task::MockContext>(
+        nullptr,
+        ::driver::outbox::testutil::open({})
+    );
+}
+}
+
 /// @brief it should successfully test connection to Modbus device.
 TEST(ScanTask, testConnection) {
+    x::breaker::Breaker cancel;
     auto slave = testutil::Slave(testutil::SlaveConfig{.port = 1664});
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
 
     synnax::task::Task t;
     t.key = x::uuid::create();
@@ -43,7 +56,7 @@ TEST(ScanTask, testConnection) {
         ctx,
         t,
         x::breaker::default_config(t.name),
-        cfg.rate
+        cfg
     );
 
     auto conn_cfg = device::ConnectionConfig{"127.0.0.1", 1664};
@@ -55,7 +68,9 @@ TEST(ScanTask, testConnection) {
         .args = cmd_args
     };
 
-    scan_task->exec(cmd);
+    cancel.start();
+    scan_task->exec(cmd, cancel);
+    cancel.stop();
     ASSERT_EQ(ctx->statuses.size(), 1);
     auto first = ctx->statuses[0];
     EXPECT_EQ(first.variant, synnax::status::VARIANT_SUCCESS);
@@ -65,7 +80,7 @@ TEST(ScanTask, testConnection) {
 }
 
 TEST(ScanTask, testConfigReturnsCorrectValues) {
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
     t.type = "modbus_scan";
@@ -78,7 +93,7 @@ TEST(ScanTask, testConfigReturnsCorrectValues) {
 }
 
 TEST(ScanTask, testExecReturnsFalseForUnknownCommand) {
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
     t.type = "modbus_scan";
@@ -95,7 +110,7 @@ TEST(ScanTask, testScanChecksDeviceHealth) {
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
     t.type = "modbus_scan";
@@ -130,7 +145,7 @@ TEST(ScanTask, testScanChecksDeviceHealth) {
 }
 
 TEST(ScanTask, testScanReportsDisconnectedDevice) {
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
     t.type = "modbus_scan";
@@ -165,11 +180,13 @@ TEST(ScanTask, testScanReportsDisconnectedDevice) {
 }
 
 namespace {
-/// @returns a Modbus device on the local test slave.
+/// @returns a Modbus device on the local test slave. A timeout runs from the send, so
+/// a slow accept counts against it. Only a silent unit should take a short one.
 synnax::device::Device local_device(
     const std::string &key,
     const int port,
-    const int unit_id = MODBUS_TCP_SLAVE
+    const int unit_id = MODBUS_TCP_SLAVE,
+    const int timeout_ms = 10000
 ) {
     synnax::device::Device dev;
     dev.key = key;
@@ -182,7 +199,7 @@ synnax::device::Device local_device(
           {"swap_bytes", false},
           {"swap_words", false},
           {"unit_id", unit_id},
-          {"timeout_ms", 50},
+          {"timeout_ms", timeout_ms},
           {"retries", 0}}}
     };
     return dev;
@@ -205,7 +222,7 @@ TEST(ScanTask, testScanKeepsConnectionOpen) {
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
     synnax::task::Task t;
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
     const auto dev = local_device("kept", 1660);
@@ -227,7 +244,7 @@ TEST(ScanTask, testScanSkipsProbeAfterTaskReply) {
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
     synnax::task::Task t;
     auto devs = std::make_shared<device::Manager>();
     Scanner scanner(ctx, t, devs);
@@ -256,11 +273,11 @@ TEST(ScanTask, testScanReportsSilentUnit) {
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
     synnax::task::Task t;
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
 
-    const auto status = scan(scanner, local_device("silent", 1662, 5))[0]
+    const auto status = scan(scanner, local_device("silent", 1662, 5, 50))[0]
                             .status.value();
     EXPECT_EQ(status.variant, synnax::status::VARIANT_WARNING);
     EXPECT_EQ(status.message, "Failed to reach device");
@@ -275,7 +292,7 @@ TEST(ScanTask, testScanReportsRequestStats) {
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
     synnax::task::Task t;
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
     const auto dev = local_device("counted", 1678);
@@ -302,12 +319,11 @@ TEST(ScanTask, testConnectionDuringSlowScan) {
     testutil::Slave live(testutil::SlaveConfig{.port = 1667});
     ASSERT_NIL(live.start());
     x::defer::defer stop_live([&live] { live.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
-    auto slow = local_device("slow", 1666, 5);
-    slow.properties["connection"]["timeout_ms"] = 2000;
+    const auto slow = local_device("slow", 1666, 5, 2000);
     std::thread scanning([&] { scan(scanner, slow); });
     x::defer::defer join([&scanning] { scanning.join(); });
     std::this_thread::sleep_for(std::chrono::milliseconds(200));
@@ -335,7 +351,7 @@ TEST(ScanTask, testConnectionWaitsRequestDelay) {
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
     auto devs = std::make_shared<device::Manager>();
@@ -371,11 +387,11 @@ TEST(ScanTask, testConnectionFailsForSilentUnit) {
     testutil::Slave slave(slave_cfg);
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
-    auto ctx = std::make_shared<task::MockContext>(nullptr);
+    auto ctx = scan_context();
     synnax::task::Task t;
     t.key = x::uuid::create();
     Scanner scanner(ctx, t, std::make_shared<device::Manager>());
-    const auto dev = local_device("silent", 1663, 5);
+    const auto dev = local_device("silent", 1663, 5, 50);
     synnax::task::Command cmd{
         .task = t.key,
         .type = TEST_CONNECTION_CMD_TYPE,

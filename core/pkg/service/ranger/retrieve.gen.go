@@ -14,8 +14,10 @@ package ranger
 import (
 	"context"
 	"slices"
+	"strconv"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -33,8 +35,10 @@ const tableName = "range"
 type indexes struct {
 	name           *gorp.SortedIndex[Key, Range, string]
 	timeRangeStart *gorp.SortedIndex[Key, Range, telem.TimeStamp]
+	timeRangeEnd   *gorp.SortedIndex[Key, Range, telem.TimeStamp]
 	labels         *gorp.KeyReference[Key, Range, label.Key]
 	parent         *gorp.KeyReference[Key, Range, Key]
+	colorKey       *gorp.KeyReference[Key, Range, color.Key]
 	search         *gorp.SearchIndex[Key, Range]
 }
 
@@ -51,6 +55,10 @@ func newIndexes() indexes {
 			"time_range_start",
 			func(e *Range) telem.TimeStamp { return e.TimeRange.Start },
 		),
+		timeRangeEnd: gorp.NewSortedIndex[Key, Range, telem.TimeStamp](
+			"time_range_end",
+			func(e *Range) telem.TimeStamp { return e.TimeRange.End },
+		),
 		labels: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Range, label.Key]{
 			Name:     "labels",
 			Table:    "label",
@@ -59,10 +67,36 @@ func newIndexes() indexes {
 			Targets: func(e *Range) []label.Key {
 				return e.Labels
 			},
+			Locate: func(e *Range, t label.Key) []string {
+				for i, v := range e.Labels {
+					if v == t {
+						return []string{"labels", strconv.Itoa(i)}
+					}
+				}
+				return nil
+			},
 			Detach: func(e *Range, t label.Key) {
 				e.Labels = slices.DeleteFunc(e.Labels, func(v label.Key) bool {
 					return v == t
 				})
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Range,
+				to map[label.Key]label.Key,
+			) error {
+				e.Labels = gorp.RetargetEach(
+					e.Labels,
+					to,
+					func(k1 label.Key) label.Key {
+						return k1
+					},
+					func(k1 *label.Key, t label.Key) {
+						*k1 = t
+					},
+				)
+				return nil
 			},
 		}),
 		parent: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Range, Key]{
@@ -76,6 +110,79 @@ func newIndexes() indexes {
 					return nil
 				}
 				return []Key{*e.Parent}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Range,
+				to map[Key]Key,
+			) error {
+				if e.Parent != nil {
+					if t, ok := to[*e.Parent]; ok {
+						*e.Parent = t
+					}
+				}
+				return nil
+			},
+		}),
+		colorKey: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Range, color.Key]{
+			Name:     "color.key",
+			Table:    "color",
+			OnDelete: gorp.Inline,
+			Kind:     gorp.Use,
+			Targets: func(e *Range) []color.Key {
+				var targets []color.Key
+				if e.Color != nil {
+					switch v1 := e.Color.Variant.(type) {
+					case color.NamedRef:
+						targets = append(targets, v1.Key)
+					}
+				}
+				return targets
+			},
+			Detach: func(e *Range, t color.Key) {
+				if e.Color != nil {
+					if v3, ok := e.Color.Variant.(color.NamedRef); ok && v3.Key == t {
+						e.Color = nil
+					}
+				}
+			},
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Range,
+				to map[color.Key]color.Key,
+			) error {
+				if e.Color != nil {
+					switch v4 := e.Color.Variant.(type) {
+					case color.NamedRef:
+						if t, ok := to[v4.Key]; ok {
+							v4.Key = t
+						}
+						e.Color.Variant = v4
+					}
+				}
+				return nil
+			},
+			Inline: func(
+				ctx context.Context,
+				tx gorp.Tx,
+				e *Range,
+				t color.Key,
+			) error {
+				var target color.Named
+				if err := gorp.NewRetrieve[color.Key, color.Named]().
+					Where(gorp.MatchKeys[color.Key, color.Named](t)).
+					Entry(&target).
+					Exec(ctx, tx); err != nil {
+					return err
+				}
+				if e.Color != nil {
+					if v2, ok := e.Color.Variant.(color.NamedRef); ok && v2.Key == t {
+						e.Color.Variant = target.Inline()
+					}
+				}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Range](
@@ -93,6 +200,7 @@ func (i indexes) all() []gorp.Index[Key, Range] {
 	return []gorp.Index[Key, Range]{
 		i.name,
 		i.timeRangeStart,
+		i.timeRangeEnd,
 		i.search,
 	}
 }
@@ -103,6 +211,7 @@ func (i indexes) references() []gorp.Reference[Key, Range] {
 	return []gorp.Reference[Key, Range]{
 		i.labels,
 		i.parent,
+		i.colorKey,
 	}
 }
 
@@ -123,7 +232,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Range] {
 		return r.indexes.name.Ordered(dir)
@@ -145,7 +254,7 @@ func OrderByNameAfter(
 	}
 }
 
-// OrderByTimeRangeStart returns an Order by time_range_start, then by key.
+// OrderByTimeRangeStart returns an Order by time_range_start, then in storage order.
 func OrderByTimeRangeStart(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Range] {
 		return r.indexes.timeRangeStart.Ordered(dir)
@@ -161,6 +270,25 @@ func OrderByTimeRangeStartAfter(
 ) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Range] {
 		return r.indexes.timeRangeStart.Ordered(dir).After(value, key)
+	}
+}
+
+// OrderByTimeRangeEnd returns an Order by time_range_end, then in storage order.
+func OrderByTimeRangeEnd(dir gorp.Direction) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, Range] {
+		return r.indexes.timeRangeEnd.Ordered(dir)
+	}
+}
+
+// OrderByTimeRangeEndAfter returns an Order like OrderByTimeRangeEnd that starts
+// strictly past the position of value and key.
+func OrderByTimeRangeEndAfter(
+	dir gorp.Direction,
+	value telem.TimeStamp,
+	key Key,
+) Order {
+	return func(r Retrieve) gorp.OrderQuery[Key, Range] {
+		return r.indexes.timeRangeEnd.Ordered(dir).After(value, key)
 	}
 }
 
@@ -296,8 +424,8 @@ func (r Retrieve) Entries(es *[]Range) Retrieve {
 // Limit sets the maximum number of ranges to return.
 func (r Retrieve) Limit(limit int) Retrieve { r.gorp = r.gorp.Limit(limit); return r }
 
-// After starts the query strictly past key in key order. It panics on a query with an
-// OrderBy, since an Order carries its own cursor.
+// After starts the query strictly past key in storage order. It panics on a query with
+// an OrderBy, since an Order carries its own cursor.
 func (r Retrieve) After(key Key) Retrieve {
 	r.gorp = r.gorp.After(key)
 	return r

@@ -18,13 +18,15 @@ import {
   type Release,
   Releases,
   tag,
+  train,
 } from "@/util/releases";
 
-const release = (tag_name: string, prerelease = false, draft = false): Release => ({
-  tag_name,
-  prerelease,
-  draft,
-});
+const release = (
+  tag_name: string,
+  prerelease = false,
+  draft = false,
+  published_at: string | null = null,
+): Release => ({ tag_name, prerelease, draft, published_at });
 
 const RELEASES: Release[] = [
   release("console/v0.58.3"),
@@ -53,6 +55,13 @@ describe("releases", () => {
       expect(manifestURL("desktop", "1.2.0")).toEqual(
         "https://github.com/synnaxlabs/synnax/releases/download/desktop/v1.2.0/latest.json",
       );
+    });
+  });
+
+  describe("train", () => {
+    it("should keep the major and minor version", () => {
+      expect(train("0.61.4")).toEqual("0.61");
+      expect(train("1.0.0-rc.1")).toEqual("1.0");
     });
   });
 
@@ -143,23 +152,65 @@ describe("releases", () => {
       expect(fetch).toHaveBeenCalledTimes(2);
     });
 
-    it("should send the token", async () => {
+    it("should send the token from the source", async () => {
       const fetch = vi.fn<typeof globalThis.fetch>(async () => respond(RELEASES));
-      await new Releases({ fetch, token: "abc" }).latest("core");
+      const token = async (): Promise<string> => "abc";
+      await new Releases({ fetch, token }).latest("core");
       expect(fetch.mock.calls[0]?.[1]?.headers).toMatchObject({
         Authorization: "Bearer abc",
       });
+    });
+
+    it("should send no authorization without a token source", async () => {
+      const fetch = vi.fn<typeof globalThis.fetch>(async () => respond(RELEASES));
+      await new Releases({ fetch }).latest("core");
+      expect(fetch.mock.calls[0]?.[1]?.headers).not.toHaveProperty("Authorization");
+    });
+
+    const retry = { maxRetries: 2, sleepFn: async (): Promise<void> => {} };
+
+    it("should retry a page that fails with a server error", async () => {
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(respond(null, 502))
+        .mockResolvedValueOnce(respond(null, 503))
+        .mockResolvedValueOnce(respond(RELEASES));
+      expect(await new Releases({ fetch, retry }).latest("core")).toEqual("0.58.2");
+      expect(fetch).toHaveBeenCalledTimes(3);
+    });
+
+    it("should give each page its own retries", async () => {
+      const fetch = vi
+        .fn()
+        .mockResolvedValueOnce(respond(null, 502))
+        .mockResolvedValueOnce(respond(null, 502))
+        .mockResolvedValueOnce(respond([release("core/v0.59.0")], 200, "p2"))
+        .mockResolvedValueOnce(respond(null, 502))
+        .mockResolvedValueOnce(respond(null, 502))
+        .mockResolvedValueOnce(respond([release("synnax-v0.58.2")]));
+      expect(await new Releases({ fetch, retry }).latest("core")).toEqual("0.59.0");
+      expect(fetch).toHaveBeenCalledTimes(6);
+    });
+
+    it("should not retry a page that fails with a client error", async () => {
+      const fetch = vi.fn(async () => respond(null, 403));
+      await expect(new Releases({ fetch, retry }).latest("core")).rejects.toThrow(
+        "403",
+      );
+      expect(fetch).toHaveBeenCalledTimes(1);
     });
 
     it("should throw on an API error and retry on the next lookup", async () => {
       const fetch = vi
         .fn()
         .mockResolvedValueOnce(respond(null, 503))
+        .mockResolvedValueOnce(respond(null, 503))
+        .mockResolvedValueOnce(respond(null, 503))
         .mockResolvedValueOnce(respond(RELEASES));
-      const releases = new Releases({ fetch });
+      const releases = new Releases({ fetch, retry });
       await expect(releases.latest("core")).rejects.toThrow("503");
       expect(await releases.latest("core")).toEqual("0.58.2");
-      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(fetch).toHaveBeenCalledTimes(4);
     });
 
     it("should follow pagination while pages list product releases", async () => {
@@ -173,6 +224,58 @@ describe("releases", () => {
       expect(fetch).toHaveBeenCalledTimes(3);
       expect(fetch.mock.calls[1]?.[0]).toEqual("p2");
       expect(fetch.mock.calls[2]?.[0]).toEqual("p3");
+    });
+
+    describe("publishedAt", () => {
+      const PUBLISHED = "2026-10-08T01:18:23Z";
+
+      it("should return when the stable release was published", async () => {
+        const fetch = vi.fn(async () =>
+          respond([release("core/v0.59.0", false, false, PUBLISHED)]),
+        );
+        expect(await new Releases({ fetch }).publishedAt("core", "0.59.0")).toEqual(
+          new Date(PUBLISHED),
+        );
+      });
+
+      it("should find a release on a later page", async () => {
+        const fetch = vi
+          .fn()
+          .mockResolvedValueOnce(respond([release("core/v0.61.0")], 200, "p2"))
+          .mockResolvedValueOnce(
+            respond([release("core/v0.59.0", false, false, PUBLISHED)], 200, "p3"),
+          )
+          .mockResolvedValueOnce(respond([release("synnax-v0.58.2")]));
+        expect(await new Releases({ fetch }).publishedAt("core", "0.59.0")).toEqual(
+          new Date(PUBLISHED),
+        );
+      });
+
+      it("should return null for a version with no release", async () => {
+        const fetch = vi.fn(async () => respond(RELEASES));
+        expect(await new Releases({ fetch }).publishedAt("core", "0.62.0")).toBeNull();
+      });
+
+      it("should return null for a draft, a candidate, and a pre-release", async () => {
+        const fetch = vi.fn(async () =>
+          respond([
+            release("core/v0.62.0", false, true),
+            release("core/v0.63.0-rc.1", false, false, PUBLISHED),
+            release("core/v0.64.0", true, false, PUBLISHED),
+          ]),
+        );
+        const releases = new Releases({ fetch });
+        expect(await releases.publishedAt("core", "0.62.0")).toBeNull();
+        expect(await releases.publishedAt("core", "0.63.0-rc.1")).toBeNull();
+        expect(await releases.publishedAt("core", "0.64.0")).toBeNull();
+      });
+
+      it("should return null for another product's release", async () => {
+        const fetch = vi.fn(async () =>
+          respond([release("console/v0.59.0", false, false, PUBLISHED)]),
+        );
+        expect(await new Releases({ fetch }).publishedAt("core", "0.59.0")).toBeNull();
+      });
     });
 
     it("should stop at the last page", async () => {
@@ -211,6 +314,17 @@ describe("releases", () => {
       expect(await releases.trains("core")).toEqual(["0.60", "0.59"]);
     });
 
+    it("should include candidates on a train for next", async () => {
+      const listing = [
+        release("core/v0.60.1"),
+        release("core/v0.60.2-rc.1", true),
+        release("core/v0.61.0"),
+      ];
+      const releases = new Releases({ fetch: vi.fn(async () => respond(listing)) });
+      expect(await releases.onTrain("core", "0.60")).toEqual("0.60.1");
+      expect(await releases.onTrain("core", "0.60", "next")).toEqual("0.60.2-rc.1");
+    });
+
     it("should take the newest release without a train", async () => {
       const listing = [release("core/v0.59.3"), release("core/v0.60.1")];
       const releases = new Releases({ fetch: vi.fn(async () => respond(listing)) });
@@ -225,6 +339,39 @@ describe("releases", () => {
       await expect(releases.documented("core")).rejects.toThrow(
         "GitHub lists no stable core release on train 0.59",
       );
+    });
+
+    describe("previous", () => {
+      const listing = [
+        release("core/v0.62.1"),
+        release("core/v0.61.4"),
+        release("core/v0.61.0"),
+        release("core/v0.59.2"),
+        release("core/v0.63.0-rc.1", true),
+      ];
+
+      it("should return the newest release on the train before the newest", async () => {
+        const releases = new Releases({ fetch: vi.fn(async () => respond(listing)) });
+        expect(await releases.previous("core")).toEqual("0.61.4");
+      });
+
+      it("should skip a train with no stable release", async () => {
+        const releases = new Releases({
+          fetch: vi.fn(async () => respond(listing)),
+          train: "0.61",
+        });
+        expect(await releases.previous("core")).toEqual("0.59.2");
+      });
+
+      it("should throw when no earlier train has a release", async () => {
+        const releases = new Releases({
+          fetch: vi.fn(async () => respond(listing)),
+          train: "0.59",
+        });
+        await expect(releases.previous("core")).rejects.toThrow(
+          "GitHub lists no stable core release before 0.59",
+        );
+      });
     });
 
     it("should throw when the product has no release", async () => {

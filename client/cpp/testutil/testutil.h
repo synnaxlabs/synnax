@@ -9,8 +9,10 @@
 
 #pragma once
 
+#include <cstdint>
 #include <random>
 #include <string>
+#include <vector>
 
 #include "client/cpp/synnax.h"
 
@@ -25,13 +27,22 @@ const std::string SYNTHETIC_TASK_TYPE = "opc_scan";
 /// tells apart at the same time. Its configuration has the same shape.
 const std::string ALT_SYNTHETIC_TASK_TYPE = "labjack_scan";
 
-/// @brief returns the config of the Core that tests connect to: SYNNAX_HOST and
-/// SYNNAX_PORT when set, else localhost:9090, in insecure mode.
-/// @throws std::runtime_error if SYNNAX_PORT is not a port number.
+/// @brief returns the config of the Core that tests connect to: SYNNAX_TEST_HOST and
+/// SYNNAX_TEST_PORT when set, else localhost:9090, in insecure mode.
+/// @throws std::runtime_error if SYNNAX_TEST_PORT is not a port number.
 extern synnax::Config test_client_config();
 
 /// @brief instantiates a new client for the Core named by test_client_config.
 extern synnax::Synnax new_test_client();
+
+/// @brief returns a frame client that sends to 127.0.0.1:port without a login, so its
+/// first request is the open under test.
+synnax::framer::Client unauthenticated_framer_client(uint16_t port);
+
+/// @returns the config of a client for the Core named by test_client_config that signs
+/// in as the rack with key, through a new API key that client creates.
+extern synnax::Config
+rack_client_config(const synnax::Synnax &client, synnax::rack::Key key);
 
 /// @brief creates a new random generator for a test suite, and outputs the seed to
 /// stdout for reproducibility.
@@ -49,6 +60,14 @@ synnax::channel::Channel create_virtual_channel(
 
 std::pair<synnax::channel::Channel, synnax::channel::Channel>
 create_indexed_pair(synnax::Synnax &client);
+
+/// @brief returns the config of a writer on keys that starts at start and holds
+/// absolute authority on each key, under a subject with the given name.
+synnax::framer::WriterConfig absolute_writer_config(
+    const std::vector<synnax::channel::Key> &keys,
+    x::telem::TimeStamp start,
+    const std::string &subject = "test_writer"
+);
 
 /// @brief asserts that actual holds the same channels and series as expected, in any
 /// channel order.

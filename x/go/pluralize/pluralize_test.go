@@ -14,12 +14,14 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/pluralize"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestPluralize(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Pluralize Suite", SuiteConfig())
 }
 
@@ -171,6 +173,7 @@ var _ = Describe("Pluralize", func() {
 			Expect(pluralize.String("software")).To(Equal("software"))
 			Expect(pluralize.String("hardware")).To(Equal("hardware"))
 			Expect(pluralize.String("firmware")).To(Equal("firmware"))
+			Expect(pluralize.String("chassis")).To(Equal("chassis"))
 		})
 	})
 

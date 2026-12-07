@@ -25,6 +25,7 @@ import threading
 
 import synnax as sy
 from framework.test_case import TestCase
+from framework.utils import hold
 
 PROBE_TIMEOUT = 2 * sy.TimeSpan.SECOND
 NUM_THREADS = 20
@@ -58,7 +59,6 @@ class WriterOpenCloseStress(TestCase):
         self._stop = threading.Event()
         threads: list[threading.Thread] = []
 
-        # Start writer threads
         for _ in range(NUM_THREADS):
             t = threading.Thread(target=self._stress_loop, daemon=True)
             t.start()
@@ -81,7 +81,7 @@ class WriterOpenCloseStress(TestCase):
                 )
 
             self.log(f"  [{ts}] OK latency={latency}")
-            sy.sleep(200 * sy.TimeSpan.MILLISECOND)  # noqa: TID251 probe interval
+            hold(200 * sy.TimeSpan.MILLISECOND, reason="probe interval")
 
         self._stop.set()
         for t in threads:
@@ -106,7 +106,7 @@ class WriterOpenCloseStress(TestCase):
                 if self._interval is not None:
                     remaining = self._interval - op_timer.elapsed()
                     if remaining > sy.TimeSpan(0):
-                        sy.sleep(remaining)  # noqa: TID251 paces the writes
+                        hold(remaining, reason="paces the writes")
         finally:
             client.close()
 

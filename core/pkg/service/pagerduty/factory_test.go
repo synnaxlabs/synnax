@@ -30,25 +30,34 @@ var _ = Describe("Factory", func() {
 	Describe("Config", func() {
 		Describe("Validate", func() {
 			It("Should return an error when DB is nil", func() {
-				cfg := pd.FactoryConfig{Status: statusSvc, Sender: newMockSender()}
+				cfg := pd.FactoryConfig{
+					Channel: channelSvc,
+					Status:  statusSvc,
+					Sender:  newMockSender(),
+				}
 				Expect(cfg.Validate()).To(MatchError(ContainSubstring("db")))
 			})
 
 			It("Should return an error when Status is nil", func() {
-				cfg := pd.FactoryConfig{DB: db, Sender: newMockSender()}
+				cfg := pd.FactoryConfig{
+					Channel: channelSvc,
+					DB:      db,
+					Sender:  newMockSender(),
+				}
 				Expect(cfg.Validate()).To(MatchError(ContainSubstring("status")))
 			})
 
 			It("Should return an error when Sender is nil", func() {
-				cfg := pd.FactoryConfig{DB: db, Status: statusSvc}
+				cfg := pd.FactoryConfig{Channel: channelSvc, DB: db, Status: statusSvc}
 				Expect(cfg.Validate()).To(MatchError(ContainSubstring("sender")))
 			})
 
 			It("Should return an error when Secret is nil", func() {
 				cfg := pd.FactoryConfig{
-					DB:     db,
-					Status: statusSvc,
-					Sender: newMockSender(),
+					Channel: channelSvc,
+					DB:      db,
+					Status:  statusSvc,
+					Sender:  newMockSender(),
 				}
 				Expect(cfg.Validate()).To(MatchError(ContainSubstring("secret")))
 			})
@@ -64,10 +73,11 @@ var _ = Describe("Factory", func() {
 
 			It("Should succeed when every required field is set", func() {
 				cfg := pd.FactoryConfig{
-					DB:     db,
-					Status: statusSvc,
-					Secret: secretSvc,
-					Sender: newMockSender(),
+					Channel: channelSvc,
+					DB:      db,
+					Status:  statusSvc,
+					Secret:  secretSvc,
+					Sender:  newMockSender(),
 				}
 				Expect(cfg.Validate()).To(Succeed())
 			})
@@ -77,10 +87,11 @@ var _ = Describe("Factory", func() {
 			It("Should override nil fields with the provided values", func() {
 				sender := newMockSender()
 				cfg := pd.FactoryConfig{}.Override(pd.FactoryConfig{
-					DB:     db,
-					Status: statusSvc,
-					Secret: secretSvc,
-					Sender: sender,
+					Channel: channelSvc,
+					DB:      db,
+					Status:  statusSvc,
+					Secret:  secretSvc,
+					Sender:  sender,
 				})
 				Expect(cfg.DB).To(Equal(db))
 				Expect(cfg.Status).To(Equal(statusSvc))
@@ -92,8 +103,9 @@ var _ = Describe("Factory", func() {
 				func() {
 					sender := newMockSender()
 					cfg := pd.FactoryConfig{
-						Status: statusSvc,
-						Sender: sender,
+						Channel: channelSvc,
+						Status:  statusSvc,
+						Sender:  sender,
 					}.Override(pd.FactoryConfig{})
 					Expect(cfg.Status).To(Equal(statusSvc))
 					Expect(cfg.Sender).To(Equal(sender))
@@ -103,18 +115,28 @@ var _ = Describe("Factory", func() {
 	})
 
 	Describe("New", func() {
-		It("Should fail when Status is nil", func() {
-			Expect(pd.NewFactory(pd.FactoryConfig{
-				Sender: newMockSender(),
-			})).Error().To(MatchError(ContainSubstring("status")))
-		})
-
-		It("Should use the default event sender when Sender is nil", func() {
+		It("Should fail when Channel is nil", func() {
 			Expect(pd.NewFactory(pd.FactoryConfig{
 				DB:     db,
 				Status: statusSvc,
 				Secret: secretSvc,
-			})).ToNot(BeNil())
+			})).Error().To(MatchError(ContainSubstring("channel: must be non-nil")))
+		})
+
+		It("Should fail when Status is nil", func() {
+			Expect(pd.NewFactory(pd.FactoryConfig{
+				Channel: channelSvc,
+				Sender:  newMockSender(),
+			})).Error().To(MatchError(ContainSubstring("status")))
+		})
+
+		It("Should fail when Sender is nil", func() {
+			Expect(pd.NewFactory(pd.FactoryConfig{
+				Channel: channelSvc,
+				DB:      db,
+				Status:  statusSvc,
+				Secret:  secretSvc,
+			})).Error().To(MatchError(ContainSubstring("sender")))
 		})
 	})
 
@@ -128,10 +150,11 @@ var _ = Describe("Factory", func() {
 		BeforeEach(func(ctx SpecContext) {
 			sender = newMockSender()
 			factory = MustSucceed(pd.NewFactory(pd.FactoryConfig{
-				DB:     db,
-				Status: statusSvc,
-				Secret: secretSvc,
-				Sender: sender,
+				Channel: channelSvc,
+				DB:      db,
+				Status:  statusSvc,
+				Secret:  secretSvc,
+				Sender:  sender,
 			}))
 			routingKey = createRoutingKey(ctx, strings.Repeat("a", 32))
 		})
@@ -170,7 +193,9 @@ var _ = Describe("Factory", func() {
 						Config: cfg,
 					})
 					Expect(factory.ConfigureTask(ctx, t, "cmd-1")).Error().
-						To(MatchError(ContainSubstring("routing_key: required")))
+						To(MatchError(ContainSubstring(
+							"routing_key: the task has no routing key",
+						)))
 				},
 			)
 
@@ -220,24 +245,26 @@ var _ = Describe("Factory", func() {
 						Alerts:     []pd.Alert{{Status: "test-status"}},
 					})
 					tsk := MustSucceed(factory.ConfigureTask(ctx, t, cmdKey))
+					StartRun(tsk.Run)
 					Expect(tsk).ToNot(BeNil())
 					var stat task.Status
 					Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
 						Entry(&stat).Exec(ctx, db)).To(MatchError(query.ErrNotFound))
-					Expect(tsk.Stop(true)).To(Succeed())
+					Expect(tsk.Stop()).To(Succeed())
 				},
 				Entry("driven by a start command", "cmd-1"),
 				Entry("at boot", driver.NoCommand),
 			)
 
-			It("Should configure and auto-start a task", func(ctx context.Context) {
+			It("Should auto-start a task at boot", func(ctx context.Context) {
 				t := storeTask(ctx, "PagerDuty Test", pd.TaskConfig{
 					AutoStart:  true,
 					RoutingKey: &routingKey,
 					Alerts:     []pd.Alert{{Status: "test-status"}},
 				})
-				tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
+				tsk := MustSucceed(factory.ConfigureTask(ctx, t, driver.NoCommand))
+				StartRun(tsk.Run)
 				Expect(tsk).ToNot(BeNil())
 				var stat task.Status
 				Expect(statusSvc.NewRetrieve[task.StatusDetails]().
@@ -246,10 +273,27 @@ var _ = Describe("Factory", func() {
 				Expect(stat.Variant).To(BeEquivalentTo("success"))
 				Expect(stat.Message).To(Equal("Started task"))
 				Expect(stat.Details.Running).To(BeTrue())
-				Expect(tsk.Stop(true)).To(Succeed())
+				Expect(tsk.Stop()).To(Succeed())
 			})
 
-			It("Should answer the start command when an auto-start fails",
+			It("Should leave the start to the start command of a deploy",
+				func(ctx context.Context) {
+					t := storeTask(ctx, "PagerDuty Test", pd.TaskConfig{
+						AutoStart:  true,
+						RoutingKey: &routingKey,
+						Alerts:     []pd.Alert{{Status: "test-status"}},
+					})
+					tsk := MustSucceed(factory.ConfigureTask(ctx, t, "cmd-1"))
+					StartRun(tsk.Run)
+					Expect(statusSvc.NewRetrieve[task.StatusDetails]().
+						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
+						Entry(&task.Status{}).
+						Exec(ctx, db)).To(MatchError(query.ErrNotFound))
+					Expect(tsk.Stop()).To(Succeed())
+				},
+			)
+
+			It("Should report an auto-start that fails at boot",
 				func(ctx context.Context) {
 					short := createRoutingKey(ctx, "tooshort")
 					t := storeTask(ctx, "PagerDuty Test", pd.TaskConfig{
@@ -257,7 +301,7 @@ var _ = Describe("Factory", func() {
 						RoutingKey: &short,
 						Alerts:     []pd.Alert{{Status: "test-status"}},
 					})
-					Expect(factory.ConfigureTask(ctx, t, "cmd-1")).Error().
+					Expect(factory.ConfigureTask(ctx, t, driver.NoCommand)).Error().
 						To(MatchError(ContainSubstring(
 							"routing_key: must be exactly 32 characters",
 						)))
@@ -267,12 +311,11 @@ var _ = Describe("Factory", func() {
 						Entry(&stat).Exec(ctx, db)).To(Succeed())
 					Expect(stat.Variant).To(BeEquivalentTo("error"))
 					Expect(stat.Message).To(Equal("Failed to start task"))
-					Expect(stat.Details.Cmd).To(Equal("cmd-1"))
 					Expect(stat.Details.Running).To(BeFalse())
 				},
 			)
 
-			It("Should not write a status for an invalid config at boot",
+			It("Should write an error status for an invalid config at boot",
 				func(ctx context.Context) {
 					cfg := encodeConfig(pd.TaskConfig{
 						Alerts: []pd.Alert{{Status: "test-status"}},
@@ -286,7 +329,9 @@ var _ = Describe("Factory", func() {
 					var stat task.Status
 					Expect(statusSvc.NewRetrieve[task.StatusDetails]().
 						Where(status.MatchOwners[task.StatusDetails](t.ResourceID())).
-						Entry(&stat).Exec(ctx, db)).To(MatchError(query.ErrNotFound))
+						Entry(&stat).Exec(ctx, db)).To(Succeed())
+					Expect(stat.Variant).To(BeEquivalentTo("error"))
+					Expect(stat.Message).To(Equal("Failed to configure task"))
 				},
 			)
 
@@ -308,7 +353,10 @@ var _ = Describe("Factory", func() {
 						Entry(&stat).Exec(ctx, db)).To(Succeed())
 					Expect(stat.Variant).To(BeEquivalentTo("error"))
 					Expect(stat.Message).To(Equal("Failed to configure task"))
-					Expect(stat.Description).To(ContainSubstring("routing_key"))
+					Expect(stat.Description).To(Equal(
+						"The task has no routing key. Change the config, then deploy " +
+							"the task.",
+					))
 				},
 			)
 
@@ -320,6 +368,7 @@ var _ = Describe("Factory", func() {
 						Alerts:     []pd.Alert{{Status: "test-status"}},
 					})
 					tsk := MustSucceed(factory.ConfigureTask(ctx, t, driver.NoCommand))
+					StartRun(tsk.Run)
 					Expect(tsk).ToNot(BeNil())
 					var stat task.Status
 					Expect(statusSvc.NewRetrieve[task.StatusDetails]().
@@ -328,7 +377,7 @@ var _ = Describe("Factory", func() {
 					Expect(stat.Variant).To(BeEquivalentTo("success"))
 					Expect(stat.Message).To(Equal("Started task"))
 					Expect(stat.Details.Running).To(BeTrue())
-					Expect(tsk.Stop(true)).To(Succeed())
+					Expect(tsk.Stop()).To(Succeed())
 				},
 			)
 		})

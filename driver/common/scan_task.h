@@ -10,6 +10,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <mutex>
 #include <optional>
 #include <ranges>
@@ -62,7 +63,7 @@ inline x::json::json merge_device_properties(
 
 /// @brief common scan task configuration shared across device discovery tasks.
 /// Wraps the schema-generated scan config (rate, disabled) so the field set has a
-/// single definition in the oracle schema.
+/// single definition in the Oracle schema.
 struct ScanTaskConfig : ::synnax::task::ScanConfig {
     ScanTaskConfig() = default;
 
@@ -72,7 +73,7 @@ struct ScanTaskConfig : ::synnax::task::ScanConfig {
 
 /// @brief returned by a scanner whose scan failed in part, together with the devices it
 /// found. The scan task keeps the devices and reports the error as a warning.
-const x::errors::Error PARTIAL_SCAN_ERROR = driver::errors::BASE_ERROR.sub(
+inline const x::errors::Error PARTIAL_SCAN_ERROR = driver::errors::BASE_ERROR.sub(
     "partial_scan"
 );
 
@@ -88,10 +89,13 @@ struct ScannerContext {
 /// @brief Configuration for a scanner, defining its make and signal monitoring
 /// behavior.
 struct ScannerConfig {
-    /// @brief The make/integration name for device filtering (e.g., "opc", "ni").
-    std::string make;
+    /// @brief the make of the devices that the scan task keeps in the device table,
+    /// such as "opc". Absent for a scanner that keeps its own resources.
+    std::optional<std::string> make;
     /// @brief Log prefix for this scanner (e.g., "[opc] ", "[ni] ").
     std::string log_prefix;
+    /// @brief the names of the channels whose frames go to Scanner::on_signal.
+    std::vector<std::string> signals;
 };
 
 struct Scanner {
@@ -111,7 +115,15 @@ struct Scanner {
     virtual std::pair<std::vector<synnax::device::Device>, x::errors::Error>
     scan(const ScannerContext &ctx) = 0;
 
-    /// @brief Optional: Handle custom commands. Return true if handled.
+    /// @brief returns the data that the status of the scan task carries, such as a
+    /// problem of the last scan that the user can fix from the Console. The scan task
+    /// reads it right after each scan(), and sends it with the result of that scan.
+    [[nodiscard]] virtual std::optional<x::json::json::object_t> status_data() const {
+        return std::nullopt;
+    }
+
+    /// @brief handles a command that the scan task does not know. Returns true when it
+    /// handled the command and answered it with its own status.
     virtual bool exec(
         synnax::task::Command &cmd,
         const synnax::task::Task &task,
@@ -122,6 +134,12 @@ struct Scanner {
 
     /// @brief Called when a device is set/updated via the signal channel.
     virtual void on_device_set(const synnax::device::Device &dev) {}
+
+    /// @brief called from the signal thread with each series that a channel in
+    /// config().signals carries. It runs concurrently with scan() and exec(), so the
+    /// scanner synchronizes its own state.
+    virtual void
+    on_signal(const synnax::channel::Channel &ch, const x::telem::Series &series) {}
 };
 
 struct ClusterAPI {
@@ -222,9 +240,27 @@ struct SynnaxClusterAPI final : ClusterAPI {
 class ScanTask final : public task::Task, public pipeline::Base {
     const synnax::task::Task task;
     x::loop::Timer timer;
+    const bool is_disabled;
     std::unique_ptr<Scanner> scanner;
     std::shared_ptr<task::Context> ctx;
+    /// @brief guards status, start_cmd, and stop_cmd. The scan thread and the command
+    /// thread both send the status.
+    std::mutex status_mu;
+    /// @brief the status of the task. It never holds a command key, so a status sent
+    /// by one thread cannot answer the command of the other.
     synnax::task::Status status;
+    /// @brief the key of the start command that run() answers.
+    std::string start_cmd = driver::task::NO_COMMAND;
+    /// @brief the key of the stop command that run() answers.
+    std::string stop_cmd = driver::task::NO_COMMAND;
+    /// @brief whether the scanner answered a command with a status of its own since the
+    /// last scan started.
+    std::atomic<bool> status_replaced = false;
+    /// @brief the error of a scan, with the scanner data read right after it.
+    struct ScanResult {
+        x::errors::Error err;
+        std::optional<x::json::json::object_t> data;
+    };
     ScannerContext scanner_ctx;
     std::unique_ptr<ClusterAPI> client;
     std::unordered_map<std::string, synnax::device::Device> dev_states;
@@ -244,45 +280,110 @@ class ScanTask final : public task::Task, public pipeline::Base {
     // Signal monitoring infrastructure
     synnax::channel::Channel device_set_channel;
     synnax::channel::Channel device_delete_channel;
+    /// @brief the channels of config().signals by key.
+    std::unordered_map<synnax::channel::Key, synnax::channel::Channel> scanner_signals;
     std::unique_ptr<pipeline::Streamer> signal_streamer;
     std::thread signal_thread;
     std::mutex mu;
 
-    /// @brief sends the current status, then clears the command key so later
-    /// unsolicited updates do not claim it.
-    void send_status() {
+    /// @brief sends the current status as the answer to cmd_key.
+    void send_status(const std::string &cmd_key) {
+        std::lock_guard lock(this->status_mu);
+        this->send_status_locked(cmd_key);
+    }
+
+    /// @brief implements send_status. Requires status_mu.
+    void send_status_locked(const std::string &cmd_key) {
         this->status.time = x::telem::TimeStamp::now();
+        this->status.details.cmd = cmd_key;
         this->ctx->set_status(this->status);
         this->status.details.cmd = driver::task::NO_COMMAND;
     }
 
-    /// @brief sets the status variant and text, then sends it.
+    /// @brief sets the variant, text, and scanner data of the status, then sends it as
+    /// the answer to cmd_key.
     void send_status(
+        const std::string &cmd_key,
         const std::string &variant,
         const std::string &message,
-        const std::string &description = ""
+        const std::string &description = "",
+        const std::optional<x::json::json::object_t> &data = std::nullopt
+    ) {
+        std::lock_guard lock(this->status_mu);
+        this->set_status_locked(cmd_key, variant, message, description, data);
+    }
+
+    /// @brief implements send_status with a new variant and text. Requires status_mu.
+    void set_status_locked(
+        const std::string &cmd_key,
+        const std::string &variant,
+        const std::string &message,
+        const std::string &description = "",
+        const std::optional<x::json::json::object_t> &data = std::nullopt
     ) {
         this->status.variant = variant;
         this->status.message = message;
         this->status.description = description;
-        this->send_status();
+        this->status.details.data = data;
+        this->send_status_locked(cmd_key);
+    }
+
+    /// @brief sets whether the status shows the scan task as running.
+    void set_running(const bool running) {
+        std::lock_guard lock(this->status_mu);
+        this->status.details.running = running;
+    }
+
+    void set_cmd(std::string &cmd, const std::string &key) {
+        std::lock_guard lock(this->status_mu);
+        cmd = key;
+    }
+
+    /// @brief returns cmd and clears it.
+    std::string take_cmd(std::string &cmd) {
+        std::lock_guard lock(this->status_mu);
+        return std::exchange(cmd, driver::task::NO_COMMAND);
+    }
+
+    /// @brief answers a start or a stop that changes nothing with the disabled status,
+    /// or with the current status when the scan task is enabled.
+    void send_unchanged(const std::string &cmd_key) {
+        if (this->is_disabled)
+            this->send_status(
+                cmd_key,
+                synnax::status::VARIANT_DISABLED,
+                "Scanner disabled",
+                "Enable the scanner to scan for devices."
+            );
+        else
+            this->send_status(cmd_key);
     }
 
     /// @brief sends a warning when the scan error changes, and a success once scans
-    /// recover.
-    void report_scan(const x::errors::Error &err) {
+    /// recover. replaced is whether a command answer replaced the status before the
+    /// scan started, since a scan that started earlier can report stale data.
+    void report_scan(const ScanResult &res, const bool replaced) {
+        const auto &[err, data] = res;
+        std::lock_guard lock(this->status_mu);
         if (err) {
-            if (this->status.variant == synnax::status::VARIANT_WARNING &&
-                this->status.description == err.data)
+            if (!replaced && this->status.variant == synnax::status::VARIANT_WARNING &&
+                this->status.description == err.data() &&
+                this->status.details.data == data)
                 return;
             LOG(WARNING) << this->log_prefix << "failed to scan for devices: " << err;
-            this->send_status(
+            this->set_status_locked(
+                driver::task::NO_COMMAND,
                 synnax::status::VARIANT_WARNING,
                 "Failed to scan for devices",
-                err.data
+                err.data(),
+                data
             );
-        } else if (this->status.variant != synnax::status::VARIANT_SUCCESS)
-            this->send_status(synnax::status::VARIANT_SUCCESS, "Scan task running");
+        } else if (replaced || this->status.variant != synnax::status::VARIANT_SUCCESS)
+            this->set_status_locked(
+                driver::task::NO_COMMAND,
+                synnax::status::VARIANT_SUCCESS,
+                "Scan task running"
+            );
     }
 
     [[nodiscard]] bool update_threshold_exceeded(const std::string &dev_key) {
@@ -411,29 +512,41 @@ class ScanTask final : public task::Task, public pipeline::Base {
 
     /// @brief Starts signal monitoring thread for device set/delete events.
     x::errors::Error start_signal_monitoring() {
-        auto [channels, err] = this->client->retrieve_channels(
-            {synnax::device::SET_CHANNEL, synnax::device::DELETE_CHANNEL}
-        );
+        const auto cfg = this->scanner->config();
+        auto names = cfg.signals;
+        if (cfg.make.has_value()) {
+            names.push_back(synnax::device::SET_CHANNEL);
+            names.push_back(synnax::device::DELETE_CHANNEL);
+        }
+        if (names.empty()) return x::errors::NIL;
+        auto [channels, err] = this->client->retrieve_channels(names);
         if (err) return err;
 
+        std::vector<synnax::channel::Key> keys;
+        for (const auto &name: names)
+            if (std::ranges::none_of(channels, [&](const auto &ch) {
+                    return ch.name == name;
+                }))
+                LOG(WARNING) << this->log_prefix << "signal channel " << name
+                             << " does not exist";
         for (const auto &ch: channels) {
-            if (ch.name == synnax::device::SET_CHANNEL)
+            keys.push_back(ch.key);
+            if (std::ranges::find(cfg.signals, ch.name) != cfg.signals.end())
+                this->scanner_signals[ch.key] = ch;
+            else if (ch.name == synnax::device::SET_CHANNEL)
                 this->device_set_channel = ch;
             else if (ch.name == synnax::device::DELETE_CHANNEL)
                 this->device_delete_channel = ch;
         }
+        if (keys.empty()) return x::errors::NIL;
 
         auto [s, open_err] = this->client->open_streamer(
-            synnax::framer::StreamerConfig{
-                .channels = {device_set_channel.key, device_delete_channel.key}
-            }
+            synnax::framer::StreamerConfig{.channels = keys}
         );
         if (open_err) return open_err;
         this->signal_streamer = std::move(s);
         this->signal_thread = std::thread([this]() { this->signal_thread_run(); });
-        VLOG(1) << this->log_prefix
-                << "started signal monitoring for devices with make: "
-                << this->scanner->config().make;
+        VLOG(1) << this->log_prefix << "started signal monitoring";
         return x::errors::NIL;
     }
 
@@ -450,7 +563,7 @@ class ScanTask final : public task::Task, public pipeline::Base {
     void signal_thread_run() {
         x::thread::set_name((this->task.name + ":sig").c_str());
         const auto rack_key = this->task.rack;
-        const auto make = this->scanner->config().make;
+        const auto make = this->scanner->config().make.value_or("");
 
         do {
             auto [frame, read_err] = this->signal_streamer->read();
@@ -460,7 +573,10 @@ class ScanTask final : public task::Task, public pipeline::Base {
                 const auto &ch_key = frame.channels->at(i);
                 const auto &series = frame.series->at(i);
 
-                if (ch_key == this->device_set_channel.key) {
+                if (const auto sig = this->scanner_signals.find(ch_key);
+                    sig != this->scanner_signals.end())
+                    this->scanner->on_signal(sig->second, series);
+                else if (ch_key == this->device_set_channel.key) {
                     for (const auto &dev_json: series.strings()) {
                         auto parser = x::json::Parser(dev_json);
                         auto parsed_dev = synnax::device::Device::parse(parser);
@@ -501,12 +617,13 @@ public:
         const std::shared_ptr<task::Context> &ctx,
         const synnax::task::Task &task,
         const x::breaker::Config &breaker_config,
-        const x::telem::Rate scan_rate,
+        const synnax::task::ScanConfig &cfg,
         std::unique_ptr<ClusterAPI> client
     ):
         Base(breaker_config, task.name),
         task(task),
-        timer(scan_rate),
+        timer(cfg.rate),
+        is_disabled(cfg.disabled),
         scanner(std::move(scanner)),
         ctx(ctx),
         client(std::move(client)),
@@ -525,23 +642,25 @@ public:
         const std::shared_ptr<task::Context> &ctx,
         const synnax::task::Task &task,
         const x::breaker::Config &breaker_config,
-        const x::telem::Rate scan_rate
+        const synnax::task::ScanConfig &cfg
     ):
         ScanTask(
             std::move(scanner),
             ctx,
             task,
             breaker_config,
-            scan_rate,
+            cfg,
             std::make_unique<SynnaxClusterAPI>(ctx->client)
         ) {}
 
     /// @brief Initializes the scan task by loading remote devices into dev_states.
     /// This is called automatically by run(), but can be called separately for testing.
     x::errors::Error init() {
+        const auto make = this->scanner->config().make;
+        if (!make.has_value()) return x::errors::NIL;
         auto [remote_devs_vec, ret_err] = this->client->retrieve_devices(
             this->task.rack,
-            this->scanner->config().make
+            *make
         );
         if (ret_err) return ret_err;
         for (const auto &dev: remote_devs_vec)
@@ -550,21 +669,23 @@ public:
     }
 
     void run() override {
-        this->status.details.running = false;
+        this->set_running(false);
         if (const auto err = this->init()) {
             this->send_status(
+                this->take_cmd(this->start_cmd),
                 synnax::status::VARIANT_ERROR,
                 "Failed to start scan task",
-                err.data
+                err.data()
             );
             return;
         }
 
         if (const auto err = this->scanner->start()) {
             this->send_status(
+                this->take_cmd(this->start_cmd),
                 synnax::status::VARIANT_ERROR,
                 "Failed to start scan task",
-                err.data
+                err.data()
             );
             return;
         }
@@ -573,83 +694,104 @@ public:
             LOG(WARNING) << this->log_prefix
                          << "failed to start signal monitoring: " << err;
 
-        this->status.details.running = true;
-        this->send_status(synnax::status::VARIANT_SUCCESS, "Started scan task");
+        this->set_running(true);
+        this->send_status(
+            this->take_cmd(this->start_cmd),
+            synnax::status::VARIANT_SUCCESS,
+            "Started scan task"
+        );
         while (this->breaker.running()) {
-            this->report_scan(this->scan());
+            const bool replaced = this->status_replaced.exchange(false);
+            this->report_scan(this->scan(), replaced);
             this->timer.wait(this->breaker);
         }
 
         this->stop_signal_monitoring();
-        this->status.details.running = false;
+        this->set_running(false);
         if (const auto err = this->scanner->stop())
             this->send_status(
+                this->take_cmd(this->stop_cmd),
                 synnax::status::VARIANT_ERROR,
                 "Failed to stop scan task",
-                err.data
+                err.data()
             );
         else
-            this->send_status(synnax::status::VARIANT_SUCCESS, "Stopped scan task");
+            this->send_status(
+                this->take_cmd(this->stop_cmd),
+                synnax::status::VARIANT_SUCCESS,
+                "Stopped scan task"
+            );
     }
 
     void stopped_with_err(const x::errors::Error &err) override {
-        this->status.details.running = false;
+        this->set_running(false);
         this->send_status(
+            this->take_cmd(this->start_cmd),
             synnax::status::VARIANT_ERROR,
             "Failed to scan for devices",
-            err.data
+            err.data()
         );
     }
 
-    void exec(synnax::task::Command &cmd) override {
-        this->status.details.cmd = cmd.key;
+    void exec(synnax::task::Command &cmd, x::breaker::Breaker &) override {
         // run() writes the status that answers a start or a stop. A command that
-        // changes nothing never reaches it, so the current status answers instead.
-        if (cmd.type == STOP_CMD_TYPE) {
-            if (!this->stop()) this->send_status();
+        // changes nothing never reaches it, so exec answers it here.
+        if (cmd.type == synnax::task::STOP_CMD_TYPE) {
+            this->set_cmd(this->stop_cmd, cmd.key);
+            if (!this->stop()) this->send_unchanged(this->take_cmd(this->stop_cmd));
             return;
         }
         if (cmd.type == synnax::task::START_CMD_TYPE) {
-            if (!this->start()) this->send_status();
+            this->set_cmd(this->start_cmd, cmd.key);
+            if (!this->start()) this->send_unchanged(this->take_cmd(this->start_cmd));
             return;
         }
         if (cmd.type == common::SCAN_CMD_TYPE) {
-            if (const auto err = this->scan())
+            if (const auto [err, data] = this->scan(); err)
                 this->send_status(
+                    cmd.key,
                     err.matches(PARTIAL_SCAN_ERROR) ? synnax::status::VARIANT_WARNING
                                                     : synnax::status::VARIANT_ERROR,
                     "Failed to scan for devices",
-                    err.data
+                    err.data(),
+                    data
                 );
             else
-                this->send_status(synnax::status::VARIANT_SUCCESS, "Scan complete");
+                this->send_status(
+                    cmd.key,
+                    synnax::status::VARIANT_SUCCESS,
+                    "Scan complete"
+                );
             return;
         }
         // The scanner answers the commands it handles with its own status.
         if (this->scanner->exec(cmd, this->task, this->ctx)) {
-            this->status.details.cmd = driver::task::NO_COMMAND;
+            this->status_replaced = true;
             return;
         }
         LOG(ERROR) << this->log_prefix << "unknown command type: " << cmd.type;
         this->send_status(
+            cmd.key,
             synnax::status::VARIANT_ERROR,
             "Failed to execute command",
             "Unknown command type '" + cmd.type + "'."
         );
     }
 
-    x::errors::Error scan() {
+    ScanResult scan() {
         x::errors::Error scan_err;
+        std::optional<x::json::json::object_t> data;
         std::vector<synnax::device::Device> to_create;
         std::vector<Update> to_update;
-        std::vector<synnax::device::Status> statuses;
+        std::vector<std::pair<std::string, synnax::device::Status>> statuses;
         {
             std::lock_guard lock(this->mu);
 
             // Step 1: Scanner produces list of devices.
             this->scanner_ctx.devices = &this->dev_states;
             auto [scanned_devs, err] = this->scanner->scan(scanner_ctx);
-            if (err && !err.matches(PARTIAL_SCAN_ERROR)) return err;
+            data = this->scanner->status_data();
+            if (err && !err.matches(PARTIAL_SCAN_ERROR)) return {err, data};
             scan_err = err;
             this->scanner_ctx.count++;
 
@@ -675,7 +817,7 @@ public:
             std::unordered_map<std::string, synnax::device::Device> stored;
             if (!untracked.empty()) {
                 auto [devs, retrieve_err] = this->client->retrieve_devices(untracked);
-                if (retrieve_err) return retrieve_err;
+                if (retrieve_err) return {retrieve_err, data};
                 stored = synnax::device::map_device_keys(devs);
             }
 
@@ -729,25 +871,64 @@ public:
             }
 
             statuses.reserve(this->dev_states.size());
-            for (auto &info: this->dev_states | std::views::values)
-                if (info.status.has_value()) statuses.push_back(*info.status);
+            for (auto &[key, info]: this->dev_states)
+                if (info.status.has_value()) statuses.emplace_back(key, *info.status);
         }
 
-        if (const auto state_err = this->client->update_statuses(statuses))
-            LOG(ERROR) << this->log_prefix
-                       << "failed to propagate statuses: " << state_err;
-
+        // The Core rejects the status of a device that it does not hold, so statuses go
+        // after the creates, and not for the devices that create() and update() drop.
         const auto create_err = this->create(to_create);
         const auto update_err = this->update(to_update);
-        if (create_err) return create_err;
-        if (update_err) return update_err;
-        return scan_err;
+        std::vector<synnax::device::Status> held;
+        {
+            std::lock_guard lock(this->mu);
+            for (auto &[key, status]: statuses)
+                if (this->dev_states.contains(key)) held.push_back(std::move(status));
+        }
+        if (const auto state_err = this->client->update_statuses(held))
+            LOG(ERROR) << this->log_prefix
+                       << "failed to propagate statuses: " << state_err;
+        if (create_err) return {create_err, data};
+        if (update_err) return {update_err, data};
+        return {scan_err, data};
     }
 
     std::string name() const override { return this->task.name; }
+
+    [[nodiscard]] bool disabled() const override { return this->is_disabled; }
+
+    /// @brief starts the scan loop. A disabled scan task never starts.
+    /// @returns false if the scan task is disabled or already running.
+    bool start() override { return !this->is_disabled && Base::start(); }
 
     using driver::pipeline::Base::stop;
 
     void stop(bool will_reconfigure) override { driver::pipeline::Base::stop(); }
 };
+
+/// @brief parses a scan task config of type Config from task, and returns a scan task
+/// that runs the scanner that create_scanner builds from the config. The task starts as
+/// soon as it is configured.
+/// @param create_scanner takes the parsed config and returns a
+/// std::unique_ptr<Scanner>.
+template<typename Config, typename CreateScanner>
+std::pair<ConfigureResult, x::errors::Error> configure_scan(
+    const std::shared_ptr<task::Context> &ctx,
+    const synnax::task::Task &task,
+    const CreateScanner &create_scanner
+) {
+    ConfigureResult result;
+    x::json::Parser parser(task.config);
+    Config cfg(parser);
+    if (parser.error()) return {std::move(result), parser.error()};
+    result.task = std::make_unique<ScanTask>(
+        create_scanner(cfg),
+        ctx,
+        task,
+        x::breaker::default_config(task.name),
+        cfg
+    );
+    result.auto_start = true;
+    return {std::move(result), x::errors::NIL};
+}
 }

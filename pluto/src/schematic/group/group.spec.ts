@@ -8,80 +8,109 @@
 // included in the file licenses/APL.txt.
 
 import { schematic } from "@synnaxlabs/client";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 
-import {
-  buildParentOf,
-  canGroup,
-  canUngroup,
-  closure,
-  createActions,
-  drillIn,
-  fanOutMoves,
-  lockMembers,
-  remapMembers,
-  shielded,
-  ungroupActions,
-  withMembers,
-} from "@/schematic/group/group";
+import { Group } from "@/schematic/group";
 import { Node } from "@/schematic/node";
+import type { Diagram } from "@/vis/diagram";
 
-const node = (key: string, x = 0, y = 0): schematic.Node => ({
+const box = schematic.nodeConfigZ.parse({ variant: "box" });
+
+const groupConfig = (): Node.GroupBox.Config => ({
+  variant: Node.GroupBox.VARIANT,
+  name: "",
+});
+
+const node = (
+  key: string,
+  x = 0,
+  y = 0,
+  parent?: string,
+  config: schematic.NodeConfig = box,
+): schematic.Node => ({
   key,
   position: { x, y },
   zIndex: 0,
-});
-
-const groupConfig = (members: string[]): Node.GroupBox.Config => ({
-  variant: Node.GroupBox.VARIANT,
-  members,
   locked: false,
+  config,
+  ...(parent != null && { parent }),
 });
 
-const doc = (
-  nodes: schematic.Node[],
-  configs: Record<string, schematic.ElementConfig>,
-): schematic.Schematic => ({ nodes, configs }) as schematic.Schematic;
+const group = (key: string, x = 0, y = 0, parent?: string): schematic.Node =>
+  node(key, x, y, parent, groupConfig());
+
+const doc = (nodes: schematic.Node[]): schematic.Schematic =>
+  schematic.schematicZ.parse({ name: "doc", nodes });
+
+const configsByKey = (
+  nodes: readonly schematic.Node[],
+): Record<string, schematic.ElementConfig> =>
+  Object.fromEntries(nodes.map((n) => [n.key, n.config]));
 
 // outer holds mid1 (which holds inner1) and mid2, side stands alone, and l1, l2,
 // and l3 are loose symbols.
-const forest: Record<string, Node.GroupBox.Config> = {
-  outer: groupConfig(["mid1", "mid2", "s1"]),
-  mid1: groupConfig(["inner1", "s2", "s3"]),
-  inner1: groupConfig(["s6", "s7"]),
-  mid2: groupConfig(["s4", "s5"]),
-  side: groupConfig(["s8", "s9"]),
-};
 const forestNodes = [
-  node("outer"),
-  node("mid1", 10, 10),
-  node("inner1", 20, 20),
-  node("mid2", 30, 30),
-  node("side", 40, 40),
-  node("s1", 1, 1),
-  node("s2", 2, 2),
-  node("s3", 3, 3),
-  node("s4", 4, 4),
-  node("s5", 5, 5),
-  node("s6", 6, 6),
-  node("s7", 7, 7),
-  node("s8", 8, 8),
-  node("s9", 9, 9),
+  group("outer"),
+  group("mid1", 10, 10, "outer"),
+  group("inner1", 20, 20, "mid1"),
+  group("mid2", 30, 30, "outer"),
+  group("side", 40, 40),
+  node("s1", 1, 1, "outer"),
+  node("s2", 2, 2, "mid1"),
+  node("s3", 3, 3, "mid1"),
+  node("s4", 4, 4, "mid2"),
+  node("s5", 5, 5, "mid2"),
+  node("s6", 6, 6, "inner1"),
+  node("s7", 7, 7, "inner1"),
+  node("s8", 8, 8, "side"),
+  node("s9", 9, 9, "side"),
   node("l1", 50, 50),
   node("l2", 60, 60),
   node("l3", 70, 70),
 ];
-const forestParentOf = buildParentOf(forest);
+const forest = configsByKey(forestNodes);
+const forestParentOf = Group.buildParentOf(forestNodes);
+const unlocked: ReadonlySet<string> = new Set();
 
-const withLocked = (key: string): Record<string, Node.GroupBox.Config> => ({
-  ...forest,
-  [key]: { ...forest[key], locked: true },
+const pipe = (key: string, from: string, to: string): schematic.Edge =>
+  schematic.edgeZ.parse({
+    key,
+    source: { node: from, param: "1" },
+    target: { node: to, param: "2" },
+    config: { variant: "pipe" },
+  });
+
+// e1 joins two members of inner1, e2 joins inner1 to mid1, e3 joins mid1 to mid2, e4
+// leaves outer for side, e5 joins two members of side, and e6 joins two loose symbols.
+const forestLines = [
+  pipe("e1", "s6", "s7"),
+  pipe("e2", "s6", "s2"),
+  pipe("e3", "s2", "s4"),
+  pipe("e4", "s1", "s8"),
+  pipe("e5", "s8", "s9"),
+  pipe("e6", "l1", "l2"),
+];
+
+const lock = (nodes: schematic.Node[], ...keys: string[]): schematic.Node[] =>
+  nodes.map((n) => (keys.includes(n.key) ? { ...n, locked: true } : n));
+
+const move = (key: string, x: number, y: number): Diagram.NodeChange => ({
+  type: "position",
+  key,
+  position: { x, y },
+  dragging: true,
 });
+
+// Applies the actions with the client reducer, as a dispatch does.
+const reduce = (
+  nodes: schematic.Node[],
+  actions: schematic.Action[],
+): schematic.Node[] => schematic.reduceAll(doc(nodes), actions).next.nodes;
 
 describe("group", () => {
   describe("buildParentOf", () => {
-    it("should map each member to its group across the forest", () => {
-      const parentOf = buildParentOf(forest);
+    it("should map each grouped node to its group across the forest", () => {
+      const parentOf = Group.buildParentOf(forestNodes);
       expect(parentOf.size).toEqual(12);
       expect(parentOf.get("mid1")).toEqual("outer");
       expect(parentOf.get("mid2")).toEqual("outer");
@@ -92,50 +121,53 @@ describe("group", () => {
       expect(parentOf.has("outer")).toEqual(false);
       expect(parentOf.has("l1")).toEqual(false);
     });
+  });
 
-    it("should ignore non-group configs", () => {
-      expect(
-        buildParentOf({ v: Node.createConfig({ variant: "value" }) }).size,
-      ).toEqual(0);
-    });
-
-    it("should keep the first group when two claim the same member", () => {
-      const configs = { g1: groupConfig(["a"]), g2: groupConfig(["a"]) };
-      expect(buildParentOf(configs).get("a")).toEqual("g1");
+  describe("childrenOf", () => {
+    it("should list the children of each group in node order", () => {
+      const children = Group.childrenOf(forestParentOf);
+      expect(children.get("outer")).toEqual(["mid1", "mid2", "s1"]);
+      expect(children.get("mid1")).toEqual(["inner1", "s2", "s3"]);
+      expect(children.get("side")).toEqual(["s8", "s9"]);
+      expect(children.has("l1")).toEqual(false);
     });
   });
 
   describe("canGroup", () => {
     it("should allow three loose symbols", () => {
-      expect(canGroup(["l1", "l2", "l3"], forestNodes, forestParentOf)).toEqual(true);
-    });
-
-    it("should reject a single symbol", () => {
-      expect(canGroup(["s6"], forestNodes, forestParentOf)).toEqual(false);
-    });
-
-    it("should reject a group selected with its members", () => {
-      const selected = withMembers(["outer"], forest);
-      expect(canGroup(selected, forestNodes, forestParentOf)).toEqual(false);
-    });
-
-    it("should reject members that resolve to the same outermost group", () => {
-      expect(canGroup(["s6", "s4", "s2", "s1"], forestNodes, forestParentOf)).toEqual(
-        false,
+      expect(Group.canGroup(["l1", "l2", "l3"], forestNodes, forestParentOf)).toEqual(
+        true,
       );
     });
 
+    it("should reject a single symbol", () => {
+      expect(Group.canGroup(["s6"], forestNodes, forestParentOf)).toEqual(false);
+    });
+
+    it("should reject a group selected with its members", () => {
+      const selected = Group.withMembers(["outer"], forestParentOf);
+      expect(Group.canGroup(selected, forestNodes, forestParentOf)).toEqual(false);
+    });
+
+    it("should reject members that resolve to the same outermost group", () => {
+      expect(
+        Group.canGroup(["s6", "s4", "s2", "s1"], forestNodes, forestParentOf),
+      ).toEqual(false);
+    });
+
     it("should allow deep members of different groups", () => {
-      expect(canGroup(["s6", "s8"], forestNodes, forestParentOf)).toEqual(true);
+      expect(Group.canGroup(["s6", "s8"], forestNodes, forestParentOf)).toEqual(true);
     });
 
     it("should allow a whole group plus a loose symbol", () => {
-      const selected = [...withMembers(["side"], forest), "l1"];
-      expect(canGroup(selected, forestNodes, forestParentOf)).toEqual(true);
+      const selected = [...Group.withMembers(["side"], forestParentOf), "l1"];
+      expect(Group.canGroup(selected, forestNodes, forestParentOf)).toEqual(true);
     });
 
     it("should ignore keys without nodes", () => {
-      expect(canGroup(["s6", "edge1"], forestNodes, forestParentOf)).toEqual(false);
+      expect(Group.canGroup(["s6", "edge1"], forestNodes, forestParentOf)).toEqual(
+        false,
+      );
     });
   });
 
@@ -149,46 +181,42 @@ describe("group", () => {
     ];
 
     it("should insert a group anchored at the members' min corner", () => {
-      const result = createActions({
+      const result = Group.createActions({
         selected: ["c", "a", "e", "b", "d"],
         nodes: flatNodes,
-        configs: {},
       });
       const inserted = result?.actions[0];
-      expect(result?.actions).toHaveLength(1);
       expect(inserted).toMatchObject({
         type: "set_node",
         setNode: {
-          node: { position: { x: -60, y: -65 }, zIndex: -1 },
-          config: {
-            variant: "group_box",
-            members: ["c", "a", "e", "b", "d"],
+          node: {
+            position: { x: -60, y: -65 },
+            zIndex: -1,
+            config: { variant: "group_box" },
           },
         },
       });
-      if (inserted?.type === "set_node")
-        expect(result?.selection).toEqual([
-          inserted.setNode.node.key,
-          "c",
-          "a",
-          "e",
-          "b",
-          "d",
-        ]);
+      assert(inserted?.type === "set_node");
+      const { key } = inserted.setNode.node;
+      expect(result?.actions.slice(1)).toEqual(
+        ["c", "a", "e", "b", "d"].map((m) =>
+          schematic.set({ path: ["nodes", m, "parent"], value: key }),
+        ),
+      );
+      expect(result?.selection).toEqual([key, "c", "a", "e", "b", "d"]);
     });
 
     it("should group a member's outermost group, not the member", () => {
-      const result = createActions({
+      const result = Group.createActions({
         selected: ["s6", "l1", "s8"],
         nodes: forestNodes,
-        configs: forest,
       });
       expect(result?.actions[0]).toMatchObject({
-        setNode: {
-          node: { position: { x: -20, y: -40 } },
-          config: { members: ["outer", "l1", "side"] },
-        },
+        setNode: { node: { position: { x: -20, y: -40 } } },
       });
+      expect(
+        result?.actions.slice(1).map((a) => (a.type === "set" ? a.set.path[1] : null)),
+      ).toEqual(["outer", "l1", "side"]);
       expect(result?.selection.slice(1)).toEqual([
         "outer",
         "l1",
@@ -209,51 +237,22 @@ describe("group", () => {
     });
 
     it("should return null when the selection resolves to one symbol", () => {
-      const result = createActions({
-        selected: ["l1"],
-        nodes: forestNodes,
-        configs: forest,
-      });
+      const result = Group.createActions({ selected: ["l1"], nodes: forestNodes });
       expect(result).toBeNull();
     });
 
     it("should return null when the selection holds one group and its members", () => {
-      const result = createActions({
-        selected: withMembers(["side"], forest),
+      const result = Group.createActions({
+        selected: Group.withMembers(["side"], forestParentOf),
         nodes: forestNodes,
-        configs: forest,
       });
       expect(result).toBeNull();
-    });
-  });
-
-  describe("remapMembers", () => {
-    it("should rewrite members onto pasted keys", () => {
-      const config = groupConfig(["m1", "m2", "m3", "m4", "m5"]);
-      const remap = { m1: "n1", m2: "n2", m3: "n3", m4: "n4", m5: "n5" };
-      expect(remapMembers(config, remap)).toEqual({
-        ...config,
-        members: ["n1", "n2", "n3", "n4", "n5"],
-      });
-    });
-
-    it("should drop members that were not pasted", () => {
-      const config = groupConfig(["m1", "m2", "m3", "m4", "m5"]);
-      expect(remapMembers(config, { m2: "n2", m5: "n5" })).toMatchObject({
-        members: ["n2", "n5"],
-      });
-    });
-
-    it("should pass non-group configs through", () => {
-      const config = Node.createConfig({ variant: "value" });
-      expect(remapMembers(config, { a: "a2" })).toBe(config);
-      expect(remapMembers(undefined, { a: "a2" })).toBeUndefined();
     });
   });
 
   describe("withMembers", () => {
     it("should add a selected group's members recursively", () => {
-      expect(withMembers(["outer"], forest)).toEqual([
+      expect(Group.withMembers(["outer"], forestParentOf)).toEqual([
         "outer",
         "mid1",
         "inner1",
@@ -269,7 +268,7 @@ describe("group", () => {
     });
 
     it("should close over each selected key", () => {
-      expect(withMembers(["inner1", "l1", "side"], forest)).toEqual([
+      expect(Group.withMembers(["inner1", "l1", "side"], forestParentOf)).toEqual([
         "inner1",
         "l1",
         "side",
@@ -281,18 +280,17 @@ describe("group", () => {
     });
 
     it("should not duplicate a member already selected", () => {
-      expect(withMembers(["s6", "inner1"], forest)).toEqual(["s6", "inner1", "s7"]);
-    });
-
-    it("should terminate when corrupt data forms a cycle", () => {
-      const configs = { g1: groupConfig(["g2"]), g2: groupConfig(["g1"]) };
-      expect(withMembers(["g1"], configs)).toEqual(["g1", "g2"]);
+      expect(Group.withMembers(["s6", "inner1"], forestParentOf)).toEqual([
+        "s6",
+        "inner1",
+        "s7",
+      ]);
     });
   });
 
   describe("fanOutMoves", () => {
     it("should apply a moved group's delta to every symbol inside it", () => {
-      const actions = fanOutMoves(doc(forestNodes, forest), [
+      const actions = Group.fanOutMoves(doc(forestNodes), [
         schematic.setNodePosition({ key: "outer", position: { x: 5, y: -5 } }),
       ]);
       expect(actions.slice(1)).toEqual([
@@ -310,7 +308,7 @@ describe("group", () => {
     });
 
     it("should fan out each moved group in a batch", () => {
-      const actions = fanOutMoves(doc(forestNodes, forest), [
+      const actions = Group.fanOutMoves(doc(forestNodes), [
         schematic.setNodePosition({ key: "mid2", position: { x: 31, y: 31 } }),
         schematic.setNodePosition({ key: "side", position: { x: 42, y: 38 } }),
       ]);
@@ -323,7 +321,7 @@ describe("group", () => {
     });
 
     it("should skip keys already moved in the batch", () => {
-      const actions = fanOutMoves(doc(forestNodes, forest), [
+      const actions = Group.fanOutMoves(doc(forestNodes), [
         schematic.setNodePosition({ key: "mid1", position: { x: 20, y: 10 } }),
         schematic.setNodePosition({ key: "s2", position: { x: 0, y: 0 } }),
       ]);
@@ -334,7 +332,7 @@ describe("group", () => {
     });
 
     it("should fan out even when the delta is zero", () => {
-      const actions = fanOutMoves(doc(forestNodes, forest), [
+      const actions = Group.fanOutMoves(doc(forestNodes), [
         schematic.setNodePosition({ key: "inner1", position: { x: 20, y: 20 } }),
       ]);
       expect(actions.slice(1)).toEqual([
@@ -348,41 +346,153 @@ describe("group", () => {
         schematic.setNodePosition({ key: "l1", position: { x: 1, y: 1 } }),
         schematic.setNodePosition({ key: "s2", position: { x: 2, y: 3 } }),
       ];
-      expect(fanOutMoves(doc(forestNodes, forest), input)).toEqual(input);
+      expect(Group.fanOutMoves(doc(forestNodes), input)).toEqual(input);
     });
 
     it("should return batches without position changes unchanged", () => {
       const input = [schematic.removeNode({ key: "s2" })];
-      expect(fanOutMoves(doc(forestNodes, forest), input)).toBe(input);
+      expect(Group.fanOutMoves(doc(forestNodes), input)).toBe(input);
     });
   });
 
-  describe("lockMembers", () => {
-    it("should mark every grouped symbol as non-draggable", () => {
-      const locked = lockMembers(forestNodes, forestParentOf, forest);
-      locked.forEach((n, i) => {
-        if (forestParentOf.has(n.key))
-          expect(n).toEqual({ ...forestNodes[i], draggable: false });
+  describe("pinnedOf", () => {
+    it("should pin a locked group, everything inside it, and the lines it holds", () => {
+      const pinned = Group.pinnedOf(lock(forestNodes, "mid1"), forestLines);
+      expect(pinned).toEqual(
+        new Set(["mid1", "inner1", "s6", "s7", "s2", "s3", "e1", "e2"]),
+      );
+    });
+
+    it("should pin a locked symbol but no line that touches it", () => {
+      expect(Group.pinnedOf(lock(forestNodes, "l1"), forestLines)).toEqual(
+        new Set(["l1"]),
+      );
+    });
+
+    it("should pin nothing when nothing is locked", () => {
+      expect(Group.pinnedOf(forestNodes, forestLines).size).toBe(0);
+    });
+  });
+
+  describe("pinNodes", () => {
+    it("should make each pinned node neither draggable nor selectable", () => {
+      const pinned = Group.pinNodes(forestNodes, new Set(["l1", "side"]));
+      pinned.forEach((n, i) => {
+        if (n.key === "l1" || n.key === "side")
+          expect(n).toEqual({ ...forestNodes[i], draggable: false, selectable: false });
         else expect(n).toBe(forestNodes[i]);
       });
     });
 
-    it("should return the input unchanged when there are no groups", () => {
-      expect(lockMembers(forestNodes, new Map(), {})).toBe(forestNodes);
+    it("should return the input when nothing is pinned", () => {
+      expect(Group.pinNodes(forestNodes, unlocked)).toBe(forestNodes);
+    });
+  });
+
+  describe("pinLines", () => {
+    it("should make each pinned line not selectable", () => {
+      const pinned = Group.pinLines(forestLines, new Set(["e5"]));
+      expect(pinned.filter((e) => e.selectable === false).map((e) => e.key)).toEqual([
+        "e5",
+      ]);
     });
 
-    it("should mark a locked group's box as non-draggable", () => {
-      const locked = lockMembers(forestNodes, forestParentOf, withLocked("side"));
-      const byKey = new Map(locked.map((n) => [n.key, n]));
-      expect(byKey.get("side")?.draggable).toBe(false);
-      expect(byKey.get("outer")?.draggable).toBeUndefined();
-      expect(byKey.get("l1")?.draggable).toBeUndefined();
+    it("should return the input when nothing is pinned", () => {
+      expect(Group.pinLines(forestLines, unlocked)).toBe(forestLines);
+    });
+  });
+
+  describe("lockedOf", () => {
+    it("should return the keys of the locked nodes", () => {
+      const nodes = [{ ...group("g1"), locked: true }, group("g2"), node("s1")];
+      expect(Group.lockedOf(nodes)).toEqual(new Set(["g1"]));
+    });
+  });
+
+  describe("isLocked", () => {
+    const params = (keys: string[], nodes: schematic.Node[]) => ({
+      keys,
+      parentOf: forestParentOf,
+      lines: forestLines,
+      pinned: Group.pinnedOf(nodes, forestLines),
+    });
+
+    it("should be true when each symbol and group that acts alone is pinned", () => {
+      const nodes = lock(forestNodes, "mid1", "l1");
+      expect(Group.isLocked(params(["mid1", "s2", "e1", "l1"], nodes))).toBe(true);
+    });
+
+    it("should be false when one of them is not pinned", () => {
+      expect(Group.isLocked(params(["l1", "l2"], lock(forestNodes, "l1")))).toBe(false);
+    });
+
+    it("should be false for lines alone", () => {
+      expect(Group.isLocked(params(["e6"], lock(forestNodes, "l1")))).toBe(false);
+    });
+  });
+
+  describe("lockActions", () => {
+    it("should lock each symbol and group that acts alone, and no line", () => {
+      const keys = ["mid1", "s2", "l1", "e6"];
+      const actions = Group.lockActions({
+        nodes: forestNodes,
+        lines: forestLines,
+        keys,
+      });
+      expect(Group.lockedOf(reduce(forestNodes, actions))).toEqual(
+        new Set(["mid1", "l1"]),
+      );
+    });
+
+    it("should unlock the keys when each of them is locked", () => {
+      const nodes = lock(forestNodes, "l1", "l2");
+      const keys = ["l1", "l2"];
+      const actions = Group.lockActions({ nodes, lines: forestLines, keys });
+      expect(Group.lockedOf(reduce(nodes, actions)).size).toBe(0);
+    });
+
+    it("should lock all of the keys when only some of them are locked", () => {
+      const nodes = lock(forestNodes, "l1");
+      const keys = ["l1", "l2"];
+      const actions = Group.lockActions({ nodes, lines: forestLines, keys });
+      expect(actions).toHaveLength(1);
+      expect(Group.lockedOf(reduce(nodes, actions))).toEqual(new Set(["l1", "l2"]));
+    });
+
+    it("should set the lock it is given, with no action for a node that has it", () => {
+      const nodes = lock(forestNodes, "l1");
+      const params = { nodes, lines: forestLines, keys: ["l1"] };
+      expect(Group.lockActions({ ...params, locked: true })).toEqual([]);
+      const actions = Group.lockActions({ ...params, locked: false });
+      expect(Group.lockedOf(reduce(nodes, actions)).size).toBe(0);
+    });
+  });
+
+  describe("unlockActions", () => {
+    it("should unlock every locked node", () => {
+      const nodes = lock(forestNodes, "mid1", "l1");
+      expect(Group.lockedOf(reduce(nodes, Group.unlockActions(nodes))).size).toBe(0);
+    });
+
+    it("should return no action when nothing is locked", () => {
+      expect(Group.unlockActions(forestNodes)).toEqual([]);
+    });
+  });
+
+  describe("lockHolderOf", () => {
+    it("should return a locked member of a group that is not locked", () => {
+      expect(Group.lockHolderOf("s6", forestParentOf, new Set(["s6"]))).toBe("s6");
+    });
+
+    it("should return the outermost locked group around the key", () => {
+      const locked = new Set(["inner1", "mid1", "s6"]);
+      expect(Group.lockHolderOf("s6", forestParentOf, locked)).toBe("mid1");
     });
   });
 
   describe("closure", () => {
     it("should expand a deep member to its outermost group and its contents", () => {
-      expect(closure(["s6"], forestParentOf, forest)).toEqual([
+      expect(Group.closure(["s6"], forestParentOf)).toEqual([
         "outer",
         "mid1",
         "inner1",
@@ -398,11 +508,11 @@ describe("group", () => {
     });
 
     it("should pass loose symbols through", () => {
-      expect(closure(["l1", "l2"], forestParentOf, forest)).toEqual(["l1", "l2"]);
+      expect(Group.closure(["l1", "l2"], forestParentOf)).toEqual(["l1", "l2"]);
     });
 
     it("should not duplicate a group clicked alongside its member", () => {
-      expect(closure(["s8", "side"], forestParentOf, forest)).toEqual([
+      expect(Group.closure(["s8", "side"], forestParentOf)).toEqual([
         "side",
         "s8",
         "s9",
@@ -410,7 +520,7 @@ describe("group", () => {
     });
 
     it("should expand each root of a multi-group selection", () => {
-      expect(closure(["s6", "l1", "s8"], forestParentOf, forest)).toEqual([
+      expect(Group.closure(["s6", "l1", "s8"], forestParentOf)).toEqual([
         "outer",
         "l1",
         "side",
@@ -428,20 +538,37 @@ describe("group", () => {
         "s9",
       ]);
     });
+  });
 
-    it("should terminate when corrupt data forms a parent cycle", () => {
-      const configs = { g1: groupConfig(["g2"]), g2: groupConfig(["g1"]) };
-      expect(closure(["g1"], buildParentOf(configs), configs)).toEqual(["g2", "g1"]);
+  describe("closure in a focus", () => {
+    it("should resolve a key to the item of the focus that holds it", () => {
+      expect(Group.closure(["s6"], forestParentOf, "mid1")).toEqual([
+        "inner1",
+        "s6",
+        "s7",
+      ]);
+    });
+
+    it("should keep a direct member of the focus alone", () => {
+      expect(Group.closure(["s2"], forestParentOf, "mid1")).toEqual(["s2"]);
+    });
+
+    it("should resolve a key outside the focus to its outermost group", () => {
+      expect(Group.closure(["s8"], forestParentOf, "mid1")).toEqual([
+        "side",
+        "s8",
+        "s9",
+      ]);
     });
   });
 
   describe("drillIn", () => {
     it("should select a grouped member alone", () => {
-      expect(drillIn("s6", forestParentOf, forest)).toEqual(["s6"]);
+      expect(Group.drillIn("s6", forestParentOf, unlocked)).toEqual(["s6"]);
     });
 
     it("should select a nested group with its members", () => {
-      expect(drillIn("mid1", forestParentOf, forest)).toEqual([
+      expect(Group.drillIn("mid1", forestParentOf, unlocked)).toEqual([
         "mid1",
         "inner1",
         "s6",
@@ -452,93 +579,438 @@ describe("group", () => {
     });
 
     it("should not drill into an outermost group", () => {
-      expect(drillIn("outer", forestParentOf, forest)).toBeNull();
+      expect(Group.drillIn("outer", forestParentOf, unlocked)).toBeNull();
     });
 
     it("should not drill into a loose symbol", () => {
-      expect(drillIn("l1", forestParentOf, forest)).toBeNull();
+      expect(Group.drillIn("l1", forestParentOf, unlocked)).toBeNull();
     });
 
     it("should not drill into an unknown key", () => {
-      expect(drillIn("nope", forestParentOf, forest)).toBeNull();
+      expect(Group.drillIn("nope", forestParentOf, unlocked)).toBeNull();
     });
 
     it("should not drill under a locked root group", () => {
-      const configs = withLocked("outer");
-      expect(drillIn("s6", forestParentOf, configs)).toBeNull();
-      expect(drillIn("mid1", forestParentOf, configs)).toBeNull();
+      const locked = new Set(["outer"]);
+      expect(Group.drillIn("s6", forestParentOf, locked)).toBeNull();
+      expect(Group.drillIn("mid1", forestParentOf, locked)).toBeNull();
     });
 
     it("should not drill under a locked inner group", () => {
-      const configs = withLocked("mid1");
-      expect(drillIn("s2", forestParentOf, configs)).toBeNull();
-      expect(drillIn("s6", forestParentOf, configs)).toBeNull();
-      expect(drillIn("s4", forestParentOf, configs)).toEqual(["s4"]);
+      const locked = new Set(["mid1"]);
+      expect(Group.drillIn("s2", forestParentOf, locked)).toBeNull();
+      expect(Group.drillIn("s6", forestParentOf, locked)).toBeNull();
+      expect(Group.drillIn("s4", forestParentOf, locked)).toEqual(["s4"]);
     });
 
     it("should still drill in a sibling unlocked group", () => {
-      expect(drillIn("s8", forestParentOf, withLocked("outer"))).toEqual(["s8"]);
+      expect(Group.drillIn("s8", forestParentOf, new Set(["outer"]))).toEqual(["s8"]);
     });
   });
 
-  describe("shielded", () => {
-    it("should shield members of a locked group but not the box itself", () => {
-      const keys = ["side", "s8", "s9", "l1"];
-      expect(shielded(keys, forestParentOf, withLocked("side"))).toEqual(
-        new Set(["s8", "s9"]),
+  describe("ownerOf", () => {
+    it("should return the innermost group that holds both ends", () => {
+      const [e1, e2, e3, e4, e5, e6] = forestLines;
+      expect(Group.ownerOf(e1, forestParentOf)).toBe("inner1");
+      expect(Group.ownerOf(e2, forestParentOf)).toBe("mid1");
+      expect(Group.ownerOf(e3, forestParentOf)).toBe("outer");
+      expect(Group.ownerOf(e5, forestParentOf)).toBe("side");
+      expect(Group.ownerOf(e4, forestParentOf)).toBeNull();
+      expect(Group.ownerOf(e6, forestParentOf)).toBeNull();
+    });
+  });
+
+  describe("holdersOf", () => {
+    it("should return the owner and each group above it", () => {
+      expect(Group.holdersOf(forestLines[0], forestParentOf)).toEqual([
+        "inner1",
+        "mid1",
+        "outer",
+      ]);
+      expect(Group.holdersOf(forestLines[3], forestParentOf)).toEqual([]);
+    });
+  });
+
+  describe("coveredLines", () => {
+    it("should return the lines that a group among the keys holds", () => {
+      expect(Group.coveredLines(["mid1"], forestParentOf, forestLines)).toEqual(
+        new Set(["e1", "e2"]),
+      );
+      expect(Group.coveredLines(["side", "l1"], forestParentOf, forestLines)).toEqual(
+        new Set(["e5"]),
       );
     });
 
-    it("should shield the whole subtree of a locked outer group", () => {
-      const keys = withMembers(["outer"], forest);
-      expect(shielded(keys, forestParentOf, withLocked("outer"))).toEqual(
-        new Set(keys.filter((k) => k !== "outer")),
+    it("should cover no line for symbols alone", () => {
+      expect(Group.coveredLines(["l1", "l2"], forestParentOf, forestLines).size).toBe(
+        0,
       );
     });
+  });
 
-    it("should shield nothing when no group is locked", () => {
-      expect(shielded(withMembers(["side"], forest), forestParentOf, forest)).toEqual(
-        new Set(),
+  describe("withLines", () => {
+    it("should add the lines that a selected group holds", () => {
+      expect(
+        Group.withLines(["side", "s8", "s9"], forestParentOf, forestLines),
+      ).toEqual(["side", "s8", "s9", "e5"]);
+    });
+
+    it("should not add a line between loose symbols", () => {
+      expect(Group.withLines(["l1", "l2"], forestParentOf, forestLines)).toEqual([
+        "l1",
+        "l2",
+      ]);
+    });
+  });
+
+  describe("rootOf", () => {
+    it("should return the outermost group that holds the key", () => {
+      expect(Group.rootOf(forestParentOf, "s6")).toBe("outer");
+      expect(Group.rootOf(forestParentOf, "s8")).toBe("side");
+    });
+
+    it("should return a key that no group holds", () => {
+      expect(Group.rootOf(forestParentOf, "l1")).toBe("l1");
+      expect(Group.rootOf(forestParentOf, "outer")).toBe("outer");
+    });
+  });
+
+  describe("straightenableOf", () => {
+    const keysOf = (lines: schematic.Edge[]): string[] => lines.map((l) => l.key);
+
+    it("should return the lines with one end in the selection", () => {
+      expect(
+        keysOf(Group.straightenableOf(["l1"], forestLines, forestParentOf, unlocked)),
+      ).toEqual(["e6"]);
+    });
+
+    it("should count a member of a selected group as in the selection", () => {
+      expect(
+        keysOf(Group.straightenableOf(["side"], forestLines, forestParentOf, unlocked)),
+      ).toEqual(["e4"]);
+    });
+
+    it("should return a selected line with both ends in the selection", () => {
+      expect(
+        keysOf(
+          Group.straightenableOf(
+            ["l1", "l2", "e6"],
+            forestLines,
+            forestParentOf,
+            unlocked,
+          ),
+        ),
+      ).toEqual(["e6"]);
+    });
+
+    it("should count a pinned key as outside the selection", () => {
+      expect(
+        keysOf(
+          Group.straightenableOf(
+            ["l1", "l2"],
+            forestLines,
+            forestParentOf,
+            new Set(["l2"]),
+          ),
+        ),
+      ).toEqual(["e6"]);
+      expect(
+        keysOf(
+          Group.straightenableOf(["e6"], forestLines, forestParentOf, new Set(["e6"])),
+        ),
+      ).toEqual([]);
+    });
+  });
+
+  describe("unitsOf", () => {
+    it("should drop the members and lines that a selected group holds", () => {
+      const selected = [
+        ...Group.withLines(
+          Group.withMembers(["mid1"], forestParentOf),
+          forestParentOf,
+          forestLines,
+        ),
+        "l1",
+        "e6",
+      ];
+      expect(Group.unitsOf(selected, forestParentOf, forestLines)).toEqual([
+        "mid1",
+        "l1",
+        "e6",
+      ]);
+    });
+
+    it("should keep a member selected without its group", () => {
+      expect(Group.unitsOf(["s6", "e1"], forestParentOf, forestLines)).toEqual([
+        "s6",
+        "e1",
+      ]);
+    });
+  });
+
+  describe("isInside", () => {
+    it("should find a key at any depth of a group", () => {
+      expect(Group.isInside("s6", "outer", forestParentOf)).toBe(true);
+      expect(Group.isInside("s6", "mid2", forestParentOf)).toBe(false);
+      expect(Group.isInside("outer", "outer", forestParentOf)).toBe(false);
+    });
+  });
+
+  describe("focusOf", () => {
+    it("should keep the focus while the selection is inside it", () => {
+      expect(Group.focusOf("mid1", ["s2"], forestParentOf)).toBe("mid1");
+      expect(Group.focusOf("mid1", ["s6", "l1"], forestParentOf)).toBe("mid1");
+    });
+
+    it("should leave the focus when the selection takes its box", () => {
+      expect(Group.focusOf("mid1", ["mid1", "s2"], forestParentOf)).toBeNull();
+    });
+
+    it("should leave the focus when the selection is outside it", () => {
+      expect(Group.focusOf("mid1", ["l1"], forestParentOf)).toBeNull();
+      expect(Group.focusOf("mid1", [], forestParentOf)).toBeNull();
+      expect(Group.focusOf(null, ["s2"], forestParentOf)).toBeNull();
+    });
+  });
+
+  describe("retargetMoves", () => {
+    const retarget = (
+      changes: Diagram.NodeChange[],
+      selected: string[] = [],
+      focus: string | null = null,
+    ) =>
+      Group.retargetMoves({
+        changes,
+        nodes: forestNodes,
+        parentOf: forestParentOf,
+        selected: new Set(selected),
+        focus,
+      });
+
+    it("should move the outermost group of a member that no selection holds", () => {
+      expect(retarget([move("s6", 7, 8)])).toEqual([move("outer", 1, 2)]);
+    });
+
+    it("should move the outermost selected group around the member", () => {
+      const selected = Group.withMembers(["mid1"], forestParentOf);
+      expect(retarget([move("s6", 7, 8)], selected)).toEqual([move("mid1", 11, 12)]);
+    });
+
+    it("should move the group of a member selected without it outside a focus", () => {
+      expect(retarget([move("s6", 7, 8)], ["s6"])).toEqual([move("outer", 1, 2)]);
+    });
+
+    it("should move a selected junction alone outside a focus", () => {
+      const tee = node(
+        "t",
+        5,
+        5,
+        "outer",
+        schematic.nodeConfigZ.parse({
+          variant: "symbol",
+          spec: { type: "builtin", name: "cross_junction" },
+          orientation: "left",
+        }),
+      );
+      expect(
+        Group.retargetMoves({
+          changes: [move("t", 9, 9)],
+          nodes: [...forestNodes, tee],
+          parentOf: Group.buildParentOf([...forestNodes, tee]),
+          selected: new Set(["t"]),
+          focus: null,
+        }),
+      ).toEqual([move("t", 9, 9)]);
+    });
+
+    it("should move a selected group by itself outside a focus", () => {
+      const selected = Group.withMembers(["mid1"], forestParentOf);
+      expect(retarget([move("mid1", 11, 12)], selected)).toEqual([
+        move("mid1", 11, 12),
+      ]);
+    });
+
+    it("should move a member alone inside its focus", () => {
+      expect(retarget([move("s6", 7, 8)], ["s6"], "inner1")).toEqual([
+        move("s6", 7, 8),
+      ]);
+    });
+
+    it("should move the group under the focus that holds the member", () => {
+      expect(retarget([move("s6", 7, 8)], ["inner1"], "mid1")).toEqual([
+        move("inner1", 21, 22),
+      ]);
+    });
+
+    it("should let the change of a moved group win over its members", () => {
+      expect(retarget([move("outer", 1, 1), move("s1", 9, 9)])).toEqual([
+        move("outer", 1, 1),
+      ]);
+    });
+
+    it("should move a group once for two of its members", () => {
+      expect(retarget([move("s8", 9, 9), move("s9", 10, 10)])).toEqual([
+        move("side", 41, 41),
+      ]);
+    });
+
+    it("should pass loose symbols and other changes through", () => {
+      const changes: Diagram.NodeChange[] = [
+        move("l1", 1, 1),
+        { type: "select", key: "s6", selected: true },
+      ];
+      expect(retarget(changes)).toEqual(changes);
+    });
+  });
+
+  describe("refitBoxes", () => {
+    const { PADDING, TOP_PADDING } = Node.GroupBox;
+
+    it("should move the box of a moved member to the top left of its members", () => {
+      const moveS8 = schematic.setNodePosition({
+        key: "s8",
+        position: { x: 20, y: 0 },
+      });
+      expect(Group.refitBoxes(doc(forestNodes), [moveS8])).toEqual([
+        moveS8,
+        schematic.setNodePosition({
+          key: "side",
+          position: { x: 9 - PADDING, y: -TOP_PADDING },
+        }),
+      ]);
+    });
+
+    it("should refit each box above the moved member in turn", () => {
+      const moveS6 = schematic.setNodePosition({ key: "s6", position: { x: 0, y: 0 } });
+      const actions = Group.refitBoxes(doc(forestNodes), [moveS6]);
+      expect(
+        actions.map((a) => (a.type === "set_node_position" ? a.setNodePosition : null)),
+      ).toEqual([
+        { key: "s6", position: { x: 0, y: 0 } },
+        { key: "inner1", position: { x: -PADDING, y: -TOP_PADDING } },
+        { key: "mid1", position: { x: -2 * PADDING, y: -2 * TOP_PADDING } },
+        { key: "outer", position: { x: -3 * PADDING, y: -3 * TOP_PADDING } },
+      ]);
+    });
+
+    it("should not refit a box that moves in the same batch", () => {
+      const input = [
+        schematic.setNodePosition({ key: "side", position: { x: 50, y: 50 } }),
+        schematic.setNodePosition({ key: "s8", position: { x: 18, y: 18 } }),
+      ];
+      expect(Group.refitBoxes(doc(forestNodes), input)).toEqual(input);
+    });
+
+    it("should return batches without position changes unchanged", () => {
+      const input = [schematic.removeNode({ key: "s2" })];
+      expect(Group.refitBoxes(doc(forestNodes), input)).toBe(input);
+    });
+
+    const refitPositions = (actions: schematic.Action[]) =>
+      actions.flatMap((a) =>
+        a.type === "set_node_position" ? [a.setNodePosition] : [],
+      );
+
+    it("should refit the box a node leaves and the box it joins", () => {
+      // s8 leaves side for mid2, which holds s4 and s5 at 4 and 5. Then outer fits the
+      // new place of mid2.
+      const input = [schematic.set({ path: ["nodes", "s8", "parent"], value: "mid2" })];
+      expect(refitPositions(Group.refitBoxes(doc(forestNodes), input))).toEqual([
+        { key: "mid2", position: { x: 4 - PADDING, y: 4 - TOP_PADDING } },
+        { key: "side", position: { x: 9 - PADDING, y: 9 - TOP_PADDING } },
+        { key: "outer", position: { x: 4 - 2 * PADDING, y: 4 - 2 * TOP_PADDING } },
+      ]);
+    });
+
+    it("should refit a box that a node leaves for the top level", () => {
+      const input = [schematic.remove({ path: ["nodes", "s8"], key: "parent" })];
+      expect(refitPositions(Group.refitBoxes(doc(forestNodes), input))).toEqual([
+        { key: "side", position: { x: 9 - PADDING, y: 9 - TOP_PADDING } },
+      ]);
+    });
+
+    it("should refit a box from its new members, innermost first", () => {
+      // l1 at 50 joins inner1, deep inside outer, and leaves no box behind.
+      const input = [
+        schematic.set({ path: ["nodes", "l1", "parent"], value: "inner1" }),
+      ];
+      expect(
+        refitPositions(Group.refitBoxes(doc(forestNodes), input)).map((p) => p.key),
+      ).toEqual(["inner1", "mid1", "outer"]);
+    });
+
+    it("should not refit a box that the batch removes", () => {
+      const input = [
+        schematic.set({ path: ["nodes", "s8", "parent"], value: "mid2" }),
+        schematic.set({ path: ["nodes", "s9", "parent"], value: "mid2" }),
+        schematic.removeNode({ key: "side" }),
+      ];
+      expect(
+        refitPositions(Group.refitBoxes(doc(forestNodes), input)).map((p) => p.key),
+      ).toEqual(["mid2", "outer"]);
+    });
+
+    it("should refit the boxes above a box that the batch removes", () => {
+      // s6 and s7 leave inner1 for the top level, and inner1 goes away, so mid1 now
+      // holds only s2 and s3, and outer fits the new place of mid1.
+      const input = [
+        schematic.remove({ path: ["nodes", "s6"], key: "parent" }),
+        schematic.remove({ path: ["nodes", "s7"], key: "parent" }),
+        schematic.removeNode({ key: "inner1" }),
+      ];
+      expect(refitPositions(Group.refitBoxes(doc(forestNodes), input))).toEqual([
+        { key: "mid1", position: { x: 2 - PADDING, y: 2 - TOP_PADDING } },
+        { key: "outer", position: { x: 2 - 2 * PADDING, y: 2 - 2 * TOP_PADDING } },
+      ]);
+    });
+
+    it("should not refit a box that the batch adds", () => {
+      const result = Group.createActions({
+        selected: ["l1", "l2"],
+        nodes: forestNodes,
+      });
+      assert(result != null);
+      expect(Group.refitBoxes(doc(forestNodes), result.actions)).toEqual(
+        result.actions,
       );
     });
   });
 
   describe("canUngroup", () => {
     it("should allow a selection that includes a group", () => {
-      expect(canUngroup(["l1", "mid2", "s4"], forest)).toEqual(true);
+      expect(Group.canUngroup(["l1", "mid2", "s4"], forest)).toEqual(true);
     });
 
     it("should reject members selected without their groups", () => {
-      expect(canUngroup(["s6", "s7", "s2", "s9"], forest)).toEqual(false);
+      expect(Group.canUngroup(["s6", "s7", "s2", "s9"], forest)).toEqual(false);
     });
 
     it("should reject a selection with no groups", () => {
-      expect(canUngroup(["l1", "l2"], forest)).toEqual(false);
+      expect(Group.canUngroup(["l1", "l2"], forest)).toEqual(false);
     });
   });
 
   describe("ungroupActions", () => {
     it("should remove a selected group and free its members", () => {
-      const result = ungroupActions(withMembers(["side"], forest), forest);
+      const result = Group.ungroupActions(
+        Group.withMembers(["side"], forestParentOf),
+        forestNodes,
+      );
       expect(result?.actions).toEqual([schematic.removeNode({ key: "side" })]);
       expect(result?.freed).toEqual(["s8", "s9"]);
     });
 
     it("should target a selected member's immediate group", () => {
-      const result = ungroupActions(["s6"], forest);
-      expect(result?.actions).toEqual([
-        schematic.set({
-          path: ["configs", "mid1", "members"],
-          value: ["s6", "s7", "s2", "s3"],
-          guards: [{ path: ["configs", "mid1", "variant"], value: "group_box" }],
-        }),
-        schematic.removeNode({ key: "inner1" }),
-      ]);
+      const result = Group.ungroupActions(["s6"], forestNodes);
+      expect(result?.actions).toEqual([schematic.removeNode({ key: "inner1" })]);
       expect(result?.freed).toEqual(["s6", "s7"]);
     });
 
     it("should remove only the outermost group of a closed selection", () => {
-      const result = ungroupActions(withMembers(["outer"], forest), forest);
+      const result = Group.ungroupActions(
+        Group.withMembers(["outer"], forestParentOf),
+        forestNodes,
+      );
       expect(result?.actions).toEqual([schematic.removeNode({ key: "outer" })]);
       expect(result?.freed).toEqual([
         "mid1",
@@ -555,76 +1027,68 @@ describe("group", () => {
     });
 
     it("should promote a removed middle group's members into its parent", () => {
-      const result = ungroupActions(withMembers(["mid1"], forest), forest);
-      expect(result?.actions).toEqual([
-        schematic.set({
-          path: ["configs", "outer", "members"],
-          value: ["inner1", "s2", "s3", "mid2", "s1"],
-          guards: [{ path: ["configs", "outer", "variant"], value: "group_box" }],
-        }),
-        schematic.removeNode({ key: "mid1" }),
-      ]);
+      const result = Group.ungroupActions(
+        Group.withMembers(["mid1"], forestParentOf),
+        forestNodes,
+      );
+      expect(result?.actions).toEqual([schematic.removeNode({ key: "mid1" })]);
       expect(result?.freed).toEqual(["inner1", "s2", "s3", "s6", "s7"]);
+      const parentOf = Group.buildParentOf(reduce(forestNodes, result?.actions ?? []));
+      expect(parentOf.get("inner1")).toEqual("outer");
+      expect(parentOf.get("s2")).toEqual("outer");
+      expect(parentOf.get("s6")).toEqual("inner1");
     });
 
     it("should peel a chain one layer per ungroup", () => {
-      let configs: Record<string, Node.GroupBox.Config> = { ...forest };
-      let selected = withMembers(["outer"], configs);
+      let nodes = forestNodes;
+      let selected = Group.withMembers(["outer"], forestParentOf);
       const layers: string[][] = [];
       while (layers.length < 3) {
-        const result = ungroupActions(selected, configs);
+        const result = Group.ungroupActions(selected, nodes);
         expect(result).not.toBeNull();
         if (result == null) break;
-        const removed = result.actions.flatMap((a) =>
-          a.type === "remove_node" ? [a.removeNode.key] : [],
+        layers.push(
+          result.actions.flatMap((a) =>
+            a.type === "remove_node" ? [a.removeNode.key] : [],
+          ),
         );
-        layers.push(removed);
-        configs = Object.fromEntries(
-          Object.entries(configs).filter(([key]) => !removed.includes(key)),
-        );
+        nodes = reduce(nodes, result.actions);
         selected = result.freed;
       }
       expect(layers).toEqual([["outer"], ["mid1", "mid2"], ["inner1"]]);
-      expect(ungroupActions(selected, configs)).toBeNull();
+      expect(Group.ungroupActions(selected, nodes)).toBeNull();
     });
 
     it("should return null when the selection touches no group", () => {
-      expect(ungroupActions(["l1", "l2"], forest)).toBeNull();
+      expect(Group.ungroupActions(["l1", "l2"], forestNodes)).toBeNull();
     });
   });
 
   describe("grouping cycle", () => {
     it("should release members on ungroup and reclaim them on regroup", () => {
-      const remaining: Record<string, schematic.ElementConfig> = {
-        g: groupConfig(["a", "b"]),
-      };
-      expect(buildParentOf(remaining).has("a")).toEqual(true);
-      const ungrouped = ungroupActions(["g", "a", "b"], remaining);
-      ungrouped?.actions.forEach((a) => {
-        if (a.type === "remove_node") delete remaining[a.removeNode.key];
-      });
-      expect(buildParentOf(remaining).has("a")).toEqual(false);
-      const regrouped = createActions({
-        selected: ["a", "b"],
-        nodes: [node("a"), node("b", 50, 50)],
-        configs: remaining,
-      });
+      let nodes = [group("g"), node("a", 0, 0, "g"), node("b", 50, 50, "g")];
+      const ungrouped = Group.ungroupActions(["g", "a", "b"], nodes);
+      nodes = reduce(nodes, ungrouped?.actions ?? []);
+      expect(Group.buildParentOf(nodes).has("a")).toEqual(false);
+      const regrouped = Group.createActions({ selected: ["a", "b"], nodes });
       const action = regrouped?.actions[0];
-      expect(action?.type).toEqual("set_node");
-      if (action?.type !== "set_node") return;
-      const { node: groupNode, config } = action.setNode;
-      if (config != null) remaining[groupNode.key] = config;
-      expect(buildParentOf(remaining).get("a")).toEqual(groupNode.key);
+      assert(action?.type === "set_node");
+      nodes = reduce(nodes, regrouped?.actions ?? []);
+      expect(Group.buildParentOf(nodes).get("a")).toEqual(action.setNode.node.key);
     });
 
-    it("should keep an inner group's members claimed after the outer ungroups", () => {
-      const configs = { outer: groupConfig(["inner", "c"]), inner: groupConfig(["a"]) };
-      const result = ungroupActions(withMembers(["outer"], configs), configs);
-      const remaining: Record<string, schematic.ElementConfig> = { ...configs };
-      result?.actions.forEach((a) => {
-        if (a.type === "remove_node") delete remaining[a.removeNode.key];
-      });
-      const parentOf = buildParentOf(remaining);
+    it("should keep an inner group's members after the outer ungroups", () => {
+      const nodes = [
+        group("outer"),
+        group("inner", 0, 0, "outer"),
+        node("c", 0, 0, "outer"),
+        node("a", 0, 0, "inner"),
+      ];
+      const result = Group.ungroupActions(
+        Group.withMembers(["outer"], Group.buildParentOf(nodes)),
+        nodes,
+      );
+      const parentOf = Group.buildParentOf(reduce(nodes, result?.actions ?? []));
       expect(parentOf.get("a")).toEqual("inner");
       expect(parentOf.has("inner")).toEqual(false);
     });

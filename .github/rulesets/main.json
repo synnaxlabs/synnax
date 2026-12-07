@@ -8,9 +8,7 @@
       "exclude": []
     }
   },
-  "bypass_actors": [
-    { "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always" }
-  ],
+  "bypass_actors": [],
   "rules": [
     { "type": "deletion" },
     { "type": "non_fast_forward" },
@@ -45,7 +43,11 @@
       "parameters": {
         "do_not_enforce_on_create": false,
         "strict_required_status_checks_policy": false,
-        "required_status_checks": [{ "context": "Review gate" }, { "context": "OK" }]
+        "required_status_checks": [
+          { "context": "Review gate" },
+          { "context": "OK" },
+          { "context": "CodeQL gate" }
+        ]
       }
     },
     {
@@ -53,11 +55,11 @@
       "parameters": {
         "merge_method": "SQUASH",
         "grouping_strategy": "ALLGREEN",
-        "max_entries_to_build": 10,
-        "max_entries_to_merge": 10,
+        "max_entries_to_build": 15,
+        "max_entries_to_merge": 30,
         "min_entries_to_merge": 1,
         "min_entries_to_merge_wait_minutes": 5,
-        "check_response_timeout_minutes": 150
+        "check_response_timeout_minutes": 120
       }
     }
   ]

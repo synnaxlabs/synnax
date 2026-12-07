@@ -9,7 +9,6 @@
 
 import "schemas/synnax/device"
 import "schemas/synnax/rack"
-import "schemas/synnax/ranger"
 import "schemas/synnax/status"
 import "schemas/x/filter"
 import "schemas/x/patch"
@@ -105,20 +104,10 @@ Task struct<
     internal    bool = false {
         @doc value "is true if this is an internal system task."
     }
-    snapshot    bool = false {
-        @doc value "is true if this task is an immutable snapshot copy of another task."
-    }
     status      Status<StatusData>? {
         @doc value  "is the current execution status of the task."
         @go marshal omit
         @include
-    }
-    range       ranger.Key?         {
-        @cpp omit
-        @doc value     "is the range the task is a snapshot in, if any."
-        @pb omit
-        @ref kind      place
-        @ref on_delete cascade
     }
 
     action Create {
@@ -144,6 +133,7 @@ Task struct<
         hardware operations such as reading sensor data, writing control signals, or
         scanning for devices.
     """
+    @go entry
     @go marshal
     @go migrate
     @py name                 "Payload"
@@ -160,14 +150,13 @@ Where filter Task {
     type
     rack
     internal
-    snapshot
-    ranges   ranger.Key[] {
-        @cpp omit
-        @doc value "matches the tasks that are snapshots in any of the given ranges."
-    }
-    arcs     uuid[]       {
+    arcs     uuid[] {
         @cpp omit
         @doc value "matches the tasks that run any of the Arcs with the given keys."
+    }
+    icds     uuid[] {
+        @cpp omit
+        @doc value "matches the tasks that use any of the ICDs with the given keys."
     }
 
     @doc value         "is a filter that selects tasks."
@@ -202,7 +191,8 @@ Command struct {
         """
     }
 
-    @doc value "is a command to execute on a task in the Driver system."
+    @doc value  "is a command to execute on a task in the Driver system."
+    @go marshal
 }
 
 KeyedConfig struct {
@@ -212,6 +202,7 @@ KeyedConfig struct {
     }
 
     @doc value "is the base for every stored task configuration record."
+    @go entry
     @pb omit
 }
 
@@ -234,12 +225,11 @@ PersistConfig struct extends StartConfig {
 }
 
 ReadConfig struct extends PersistConfig {
-    sample_rate telem.Rate = 10 {
-        @doc value   "is the per-channel hardware sample rate, in Hertz."
-        @ts type     "number"
-        @validate gt 0
+    sample_rate telem.Rate = 10Hz {
+        @doc value "is the per-channel hardware sample rate, in Hertz."
+        @ts type   "number"
     }
-    stream_rate telem.Rate = 5 {
+    stream_rate telem.Rate = 5Hz {
         @doc value "is the rate at which samples are streamed to Synnax, in Hertz."
         @ts type   "number"
     }
@@ -260,10 +250,9 @@ WriteConfig struct extends PersistConfig {
 }
 
 ScanConfig struct extends KeyedConfig {
-    rate     telem.Rate = 0.2 {
-        @doc value   "is the rate at which the scan runs, in Hertz."
-        @ts type     "number"
-        @validate gt 0
+    rate     telem.Rate = 0.2Hz {
+        @doc value "is the rate at which the scan runs, in Hertz."
+        @ts type   "number"
     }
     disabled bool = false {
         @doc value "is true when scanning is paused."

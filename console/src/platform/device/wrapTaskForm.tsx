@@ -11,14 +11,13 @@ import { device } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Access } from "@synnaxlabs/pluto";
 import { deep, primitive } from "@synnaxlabs/x";
-import { type FC } from "react";
+import type { FC } from "react";
 
 import {
   NoneSelected,
   type NoneSelectedParams,
   Unconfigured,
 } from "@/platform/device/Empty";
-import { Task } from "@/platform/task";
 
 const path = deep.path<{ config: { device: device.Key } }>();
 
@@ -48,7 +47,6 @@ export const wrapTaskForm = <
   Content,
 }: WrapTaskFormParams<D>): FC<{}> => {
   const Configured = ({ deviceKey }: { deviceKey: device.Key }) => {
-    const isSnapshot = Task.useIsSnapshot();
     const canUpdate = Access.useUpdateGranted(device.resourceID(deviceKey));
     const configure = useConfigure();
     const dev = use({ key: deviceKey });
@@ -56,7 +54,7 @@ export const wrapTaskForm = <
       return (
         <Unconfigured
           device={dev}
-          canConfigure={!isSnapshot && canUpdate}
+          canConfigure={canUpdate}
           onConfigure={(deviceKey) => configure({ deviceKey })}
         />
       );

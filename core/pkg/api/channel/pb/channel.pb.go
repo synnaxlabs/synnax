@@ -39,16 +39,19 @@ const (
 type OrderField int32
 
 const (
-	OrderField_ORDER_FIELD_NAME OrderField = 0
+	OrderField_ORDER_FIELD_UNSPECIFIED OrderField = 0
+	OrderField_ORDER_FIELD_NAME        OrderField = 1
 )
 
 // Enum value maps for OrderField.
 var (
 	OrderField_name = map[int32]string{
-		0: "ORDER_FIELD_NAME",
+		0: "ORDER_FIELD_UNSPECIFIED",
+		1: "ORDER_FIELD_NAME",
 	}
 	OrderField_value = map[string]int32{
-		"ORDER_FIELD_NAME": 0,
+		"ORDER_FIELD_UNSPECIFIED": 0,
+		"ORDER_FIELD_NAME":        1,
 	}
 )
 
@@ -101,26 +104,30 @@ type Channel struct {
 	// index is the channel used to index this channel's values, associating each value
 	// with a timestamp.
 	Index uint32 `protobuf:"varint,6,opt,name=index,proto3" json:"index,omitempty"`
-	// alias is an optional alternate name for the channel within a specific context.
-	Alias *string `protobuf:"bytes,7,opt,name=alias,proto3,oneof" json:"alias,omitempty"`
 	// virtual is true if this channel does not store data in the database but can still
 	// be used for streaming purposes.
-	Virtual bool `protobuf:"varint,8,opt,name=virtual,proto3" json:"virtual,omitempty"`
-	// internal is true if this is a system channel hidden from normal user queries.
-	Internal bool `protobuf:"varint,9,opt,name=internal,proto3" json:"internal,omitempty"`
+	Virtual bool `protobuf:"varint,7,opt,name=virtual,proto3" json:"virtual,omitempty"`
+	// builtin is true for a channel that a Core service makes for its own work.
+	Builtin bool `protobuf:"varint,8,opt,name=builtin,proto3" json:"builtin,omitempty"`
 	// expression is an Arc expression for calculated channels. If set, the channel is
 	// automatically configured as virtual.
-	Expression string `protobuf:"bytes,10,opt,name=expression,proto3" json:"expression,omitempty"`
+	Expression string `protobuf:"bytes,9,opt,name=expression,proto3" json:"expression,omitempty"`
 	// operations contains optional aggregation operations (min, max, avg, derivative)
 	// applied to channel data over time or triggered by a reset channel.
-	Operations []*pb.Operation `protobuf:"bytes,11,rep,name=operations,proto3" json:"operations,omitempty"`
+	Operations []*pb.Operation `protobuf:"bytes,10,rep,name=operations,proto3" json:"operations,omitempty"`
 	// concurrency sets the policy for concurrent writes to the channel's data. Only
 	// virtual channels can have a policy of shared concurrency.
-	Concurrency pb1.Concurrency `protobuf:"varint,12,opt,name=concurrency,proto3,enum=x.control.pb.Concurrency" json:"concurrency,omitempty"`
+	Concurrency pb1.Concurrency `protobuf:"varint,11,opt,name=concurrency,proto3,enum=x.control.pb.Concurrency" json:"concurrency,omitempty"`
 	// status is the current operational status of the channel.
-	Status *pb2.Status `protobuf:"bytes,13,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb2.Status `protobuf:"bytes,12,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	// group is the group the channel sits in, if any.
-	Group         *string `protobuf:"bytes,14,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	Group *string `protobuf:"bytes,13,opt,name=group,proto3,oneof" json:"group,omitempty"`
+	// path is the names of the channel's folders from the top, then its name, joined by
+	// '.'. It is filled only when a retrieve request asks for it, and only when the
+	// caller can retrieve every folder on it.
+	Path *string `protobuf:"bytes,15,opt,name=path,proto3,oneof" json:"path,omitempty"`
+	// description is free text that says what the channel holds.
+	Description   string `protobuf:"bytes,16,opt,name=description,proto3" json:"description,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -197,13 +204,6 @@ func (x *Channel) GetIndex() uint32 {
 	return 0
 }
 
-func (x *Channel) GetAlias() string {
-	if x != nil && x.Alias != nil {
-		return *x.Alias
-	}
-	return ""
-}
-
 func (x *Channel) GetVirtual() bool {
 	if x != nil {
 		return x.Virtual
@@ -211,9 +211,9 @@ func (x *Channel) GetVirtual() bool {
 	return false
 }
 
-func (x *Channel) GetInternal() bool {
+func (x *Channel) GetBuiltin() bool {
 	if x != nil {
-		return x.Internal
+		return x.Builtin
 	}
 	return false
 }
@@ -249,6 +249,20 @@ func (x *Channel) GetStatus() *pb2.Status {
 func (x *Channel) GetGroup() string {
 	if x != nil && x.Group != nil {
 		return *x.Group
+	}
+	return ""
+}
+
+func (x *Channel) GetPath() string {
+	if x != nil && x.Path != nil {
+		return *x.Path
+	}
+	return ""
+}
+
+func (x *Channel) GetDescription() string {
+	if x != nil {
+		return x.Description
 	}
 	return ""
 }
@@ -312,7 +326,7 @@ func (x *Cursor) GetName() string {
 // Order is a sort of channels.
 type Order struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// field is the field to sort by. Records with equal values sort by key.
+	// field is the field to sort by. Records with equal values sort in storage order.
 	Field OrderField `protobuf:"varint,1,opt,name=field,proto3,enum=api.channel.pb.OrderField" json:"field,omitempty"`
 	// descending sorts from the greatest value to the least.
 	Descending    bool `protobuf:"varint,2,opt,name=descending,proto3" json:"descending,omitempty"`
@@ -354,7 +368,7 @@ func (x *Order) GetField() OrderField {
 	if x != nil {
 		return x.Field
 	}
-	return OrderField_ORDER_FIELD_NAME
+	return OrderField_ORDER_FIELD_UNSPECIFIED
 }
 
 func (x *Order) GetDescending() bool {
@@ -371,7 +385,7 @@ type RetrieveRequest struct {
 	Where *pb.Where `protobuf:"bytes,1,opt,name=where,proto3,oneof" json:"where,omitempty"`
 	// search_term keeps the channels that match the term, closest match first.
 	SearchTerm string `protobuf:"bytes,2,opt,name=search_term,json=searchTerm,proto3" json:"search_term,omitempty"`
-	// order sorts the channels. An absent order sorts them by key.
+	// order sorts the channels. An absent order returns them in no set order.
 	Order *Order `protobuf:"bytes,3,opt,name=order,proto3,oneof" json:"order,omitempty"`
 	// after starts the channels strictly past this position in their order.
 	After *Cursor `protobuf:"bytes,4,opt,name=after,proto3,oneof" json:"after,omitempty"`
@@ -379,6 +393,14 @@ type RetrieveRequest struct {
 	Limit *uint32 `protobuf:"varint,5,opt,name=limit,proto3,oneof" json:"limit,omitempty"`
 	// include_status includes the status of each record.
 	IncludeStatus bool `protobuf:"varint,6,opt,name=include_status,json=includeStatus,proto3" json:"include_status,omitempty"`
+	// include_path includes the path of each record.
+	IncludePath bool `protobuf:"varint,8,opt,name=include_path,json=includePath,proto3" json:"include_path,omitempty"`
+	// strict looks up each key, name, and path of the where as the Core does: a name is
+	// the channel of that name at the top level, and a missing one fails as not found. A
+	// strict where holds only key, name, and path matches, at the top level or as the
+	// branches of one or. A strict retrieve takes no search term, order, cursor, or
+	// limit.
+	Strict        bool `protobuf:"varint,9,opt,name=strict,proto3" json:"strict,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -455,11 +477,28 @@ func (x *RetrieveRequest) GetIncludeStatus() bool {
 	return false
 }
 
+func (x *RetrieveRequest) GetIncludePath() bool {
+	if x != nil {
+		return x.IncludePath
+	}
+	return false
+}
+
+func (x *RetrieveRequest) GetStrict() bool {
+	if x != nil {
+		return x.Strict
+	}
+	return false
+}
+
 // RetrieveResponse holds the channels a RetrieveRequest selects.
 type RetrieveResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// channels are the channels the request selects.
-	Channels      []*Channel `protobuf:"bytes,1,rep,name=channels,proto3" json:"channels,omitempty"`
+	Channels []*Channel `protobuf:"bytes,1,rep,name=channels,proto3" json:"channels,omitempty"`
+	// seq is the number of the last commit that the retrieve reads. The response holds
+	// each action batch with a seq at or below it.
+	Seq           uint64 `protobuf:"varint,2,opt,name=seq,proto3" json:"seq,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -501,34 +540,42 @@ func (x *RetrieveResponse) GetChannels() []*Channel {
 	return nil
 }
 
+func (x *RetrieveResponse) GetSeq() uint64 {
+	if x != nil {
+		return x.Seq
+	}
+	return 0
+}
+
 var File_core_pkg_api_channel_pb_channel_proto protoreflect.FileDescriptor
 
 const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\n" +
-	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1dx/go/control/pb/control.proto\"\xfe\x03\n" +
+	"%core/pkg/api/channel/pb/channel.proto\x12\x0eapi.channel.pb\x1a)core/pkg/service/channel/pb/channel.proto\x1a'core/pkg/service/status/pb/status.proto\x1a\x1dx/go/control/pb/control.proto\"\xa1\x04\n" +
 	"\aChannel\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12 \n" +
 	"\vleaseholder\x18\x03 \x01(\rR\vleaseholder\x12\x1b\n" +
 	"\tdata_type\x18\x04 \x01(\tR\bdataType\x12\x19\n" +
 	"\bis_index\x18\x05 \x01(\bR\aisIndex\x12\x14\n" +
-	"\x05index\x18\x06 \x01(\rR\x05index\x12\x19\n" +
-	"\x05alias\x18\a \x01(\tH\x00R\x05alias\x88\x01\x01\x12\x18\n" +
-	"\avirtual\x18\b \x01(\bR\avirtual\x12\x1a\n" +
-	"\binternal\x18\t \x01(\bR\binternal\x12\x1e\n" +
+	"\x05index\x18\x06 \x01(\rR\x05index\x12\x18\n" +
+	"\avirtual\x18\a \x01(\bR\avirtual\x12\x18\n" +
+	"\abuiltin\x18\b \x01(\bR\abuiltin\x12\x1e\n" +
 	"\n" +
-	"expression\x18\n" +
-	" \x01(\tR\n" +
+	"expression\x18\t \x01(\tR\n" +
 	"expression\x12=\n" +
 	"\n" +
-	"operations\x18\v \x03(\v2\x1d.service.channel.pb.OperationR\n" +
+	"operations\x18\n" +
+	" \x03(\v2\x1d.service.channel.pb.OperationR\n" +
 	"operations\x12;\n" +
-	"\vconcurrency\x18\f \x01(\x0e2\x19.x.control.pb.ConcurrencyR\vconcurrency\x126\n" +
-	"\x06status\x18\r \x01(\v2\x19.service.status.pb.StatusH\x01R\x06status\x88\x01\x01\x12\x19\n" +
-	"\x05group\x18\x0e \x01(\tH\x02R\x05group\x88\x01\x01B\b\n" +
-	"\x06_aliasB\t\n" +
+	"\vconcurrency\x18\v \x01(\x0e2\x19.x.control.pb.ConcurrencyR\vconcurrency\x126\n" +
+	"\x06status\x18\f \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\r \x01(\tH\x01R\x05group\x88\x01\x01\x12\x17\n" +
+	"\x04path\x18\x0f \x01(\tH\x02R\x04path\x88\x01\x01\x12 \n" +
+	"\vdescription\x18\x10 \x01(\tR\vdescriptionB\t\n" +
 	"\a_statusB\b\n" +
-	"\x06_group\"<\n" +
+	"\x06_groupB\a\n" +
+	"\x05_pathJ\x04\b\x0e\x10\x0f\"<\n" +
 	"\x06Cursor\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\rR\x03key\x12\x17\n" +
 	"\x04name\x18\x02 \x01(\tH\x00R\x04name\x88\x01\x01B\a\n" +
@@ -537,7 +584,7 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\x05field\x18\x01 \x01(\x0e2\x1a.api.channel.pb.OrderFieldR\x05field\x12\x1e\n" +
 	"\n" +
 	"descending\x18\x02 \x01(\bR\n" +
-	"descending\"\xb7\x02\n" +
+	"descending\"\xf8\x02\n" +
 	"\x0fRetrieveRequest\x124\n" +
 	"\x05where\x18\x01 \x01(\v2\x19.service.channel.pb.WhereH\x00R\x05where\x88\x01\x01\x12\x1f\n" +
 	"\vsearch_term\x18\x02 \x01(\tR\n" +
@@ -545,16 +592,20 @@ const file_core_pkg_api_channel_pb_channel_proto_rawDesc = "" +
 	"\x05order\x18\x03 \x01(\v2\x15.api.channel.pb.OrderH\x01R\x05order\x88\x01\x01\x121\n" +
 	"\x05after\x18\x04 \x01(\v2\x16.api.channel.pb.CursorH\x02R\x05after\x88\x01\x01\x12\x19\n" +
 	"\x05limit\x18\x05 \x01(\rH\x03R\x05limit\x88\x01\x01\x12%\n" +
-	"\x0einclude_status\x18\x06 \x01(\bR\rincludeStatusB\b\n" +
+	"\x0einclude_status\x18\x06 \x01(\bR\rincludeStatus\x12!\n" +
+	"\finclude_path\x18\b \x01(\bR\vincludePath\x12\x16\n" +
+	"\x06strict\x18\t \x01(\bR\x06strictB\b\n" +
 	"\x06_whereB\b\n" +
 	"\x06_orderB\b\n" +
 	"\x06_afterB\b\n" +
-	"\x06_limit\"G\n" +
+	"\x06_limitJ\x04\b\a\x10\b\"Y\n" +
 	"\x10RetrieveResponse\x123\n" +
-	"\bchannels\x18\x01 \x03(\v2\x17.api.channel.pb.ChannelR\bchannels*\"\n" +
+	"\bchannels\x18\x01 \x03(\v2\x17.api.channel.pb.ChannelR\bchannels\x12\x10\n" +
+	"\x03seq\x18\x02 \x01(\x04R\x03seq*?\n" +
 	"\n" +
-	"OrderField\x12\x14\n" +
-	"\x10ORDER_FIELD_NAME\x10\x00B\xad\x01\n" +
+	"OrderField\x12\x1b\n" +
+	"\x17ORDER_FIELD_UNSPECIFIED\x10\x00\x12\x14\n" +
+	"\x10ORDER_FIELD_NAME\x10\x01B\xad\x01\n" +
 	"\x12com.api.channel.pbB\fChannelProtoP\x01Z/github.com/synnaxlabs/synnax/pkg/api/channel/pb\xa2\x02\x03ACP\xaa\x02\x0eApi.Channel.Pb\xca\x02\x0eApi\\Channel\\Pb\xe2\x02\x1aApi\\Channel\\Pb\\GPBMetadata\xea\x02\x10Api::Channel::Pbb\x06proto3"
 
 var (

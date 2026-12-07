@@ -14,7 +14,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status as PStatus } from "@synnaxlabs/lyra/status";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/platform/css";
 
@@ -100,7 +100,13 @@ export const Status = ({
               {message}
             </Text.Text>
             {!expanded && hasDescription && (
-              <Text.Text level="small" color={9} overflow="wrap" lineClamp={2}>
+              <Text.Text
+                level="small"
+                color={9}
+                overflow="wrap"
+                lineClamp={2}
+                className={CSS.BE("task-status", "summary")}
+              >
                 {stat.description}
               </Text.Text>
             )}
@@ -114,6 +120,7 @@ export const Status = ({
               color={9}
               format="time"
               displayTimeZone="local"
+              variant="numeric"
             >
               {stat.time}
             </Telem.Text.TimeStamp>
@@ -131,12 +138,7 @@ export const Status = ({
       </Flex.Box>
       <ExpansionIcon className={CSS.BE("task-status", "expand-indicator")} />
       {expanded && hasDescription && (
-        <Text.Text
-          level="p"
-          color={9}
-          variant="code"
-          className={CSS.BE("task-status", "description")}
-        >
+        <Text.Text level="p" color={9} className={CSS.BE("task-status", "description")}>
           {stat.description}
         </Text.Text>
       )}

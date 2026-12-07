@@ -49,6 +49,9 @@ export type Content<
   Result = unknown,
 > = ComponentType<ContentProps<Params, Result>>;
 
+/** Resolves true to let a modal close, or false to keep it open. */
+export type Guard = () => Promise<boolean>;
+
 /**
  * A single open modal. Its render and dismiss closures already have the modal's params
  * and result type bound (at push time, where they are known), so the entry itself is
@@ -61,8 +64,15 @@ export interface Entry {
   key: string;
   /** Renders the modal's content with its bound params and close callback. */
   render: () => ReactNode;
-  /** Dismisses the modal, resolving its caller with null. */
+  /**
+   * Dismisses the modal, resolving its caller with null. Does nothing while busy. With
+   * a guard, it dismisses only when the guard resolves true.
+   */
   dismiss: () => void;
+  /** Marks the modal busy or idle. */
+  setBusy: (busy: boolean) => void;
+  /** Sets the guard that a dismiss asks first, or removes it. */
+  setGuard: (guard: Guard | undefined) => void;
 }
 
 type Listener = () => void;
@@ -106,26 +116,44 @@ export class Store {
     // params is only absent when every field is optional (see optional.Arg in the
     // factory), so an empty object is a valid Params.
     const bound = params ?? ({} as Params);
+    let busy = false;
+    let guard: Guard | undefined;
     const settle = (result?: Result): void => {
       this.emit(this.stack.filter((e) => e.key !== key));
       resolve(result ?? null);
     };
-    const entry = {
+    const entry: Entry = {
       key,
       render: () => <Component {...bound} close={settle} />,
-      dismiss: settle,
+      dismiss: () => {
+        if (busy) return;
+        if (guard == null) return settle();
+        void guard().then((allowed) => {
+          if (allowed) settle();
+        });
+      },
+      setBusy: (next) => {
+        busy = next;
+      },
+      setGuard: (next) => {
+        guard = next;
+      },
     };
     this.emit([...this.stack, entry]);
   }
 
-  /** closeTop dismisses the topmost open modal, resolving its caller with null. */
+  /** closeTop dismisses the topmost open modal unless it is busy. */
   closeTop(): void {
     this.stack.at(-1)?.dismiss();
   }
 
-  /** clear dismisses every open modal, resolving each caller with null. */
+  /** clear dismisses every open modal, busy and guarded ones included. */
   clear(): void {
-    this.stack.forEach((e) => e.dismiss());
+    this.stack.forEach((e) => {
+      e.setBusy(false);
+      e.setGuard(undefined);
+      e.dismiss();
+    });
   }
 }
 

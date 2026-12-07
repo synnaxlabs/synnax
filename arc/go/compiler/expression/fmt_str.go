@@ -15,14 +15,15 @@ import (
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
-// EmitFmtSegments lowers the segments the analyzer stored for strTerm into WASM on
+// emitFmtSegments lowers the segments the analyzer stored for strTerm into WASM on
 // ctx.Writer: literals emit string.from_literal, and placeholders compile the
 // expressions the analyzer parsed and typed. Assumes the analyzer has already run
 // literal.FmtStrValidateSpec on every placeholder spec; the compiler emits spec bytes
 // verbatim without revalidation.
-func EmitFmtSegments[T antlr.ParserRuleContext](
+func emitFmtSegments[T antlr.ParserRuleContext](
 	ctx context.Context[T],
 	strTerm antlr.TerminalNode,
 ) (types.Type, error) {
@@ -111,8 +112,8 @@ func emitFmtSegment[T antlr.ParserRuleContext](
 func emitSpecBytes[T antlr.ParserRuleContext](ctx context.Context[T], spec string) {
 	specBytes := []byte(spec)
 	offset := ctx.Module.AddData(specBytes)
-	ctx.Writer.WriteI32Const(int32(offset))
-	ctx.Writer.WriteI32Const(int32(len(specBytes)))
+	ctx.Writer.WriteI32Const(xmath.Reinterpret[int32](offset))
+	ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](len(specBytes)))
 }
 
 func emitLiteralSegment[T antlr.ParserRuleContext](
@@ -121,7 +122,7 @@ func emitLiteralSegment[T antlr.ParserRuleContext](
 ) {
 	bytes := []byte(text)
 	offset := ctx.Module.AddData(bytes)
-	ctx.Writer.WriteI32Const(int32(offset))
-	ctx.Writer.WriteI32Const(int32(len(bytes)))
+	ctx.Writer.WriteI32Const(xmath.Reinterpret[int32](offset))
+	ctx.Writer.WriteI32Const(xmath.MustNarrow[int32](len(bytes)))
 	ctx.Resolver.EmitStringFromLiteral(ctx.Writer, ctx.WriterID)
 }

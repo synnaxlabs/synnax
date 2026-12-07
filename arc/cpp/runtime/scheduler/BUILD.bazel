@@ -51,6 +51,7 @@ cc_test(
         "jump_test.cpp",
         "kind_test.cpp",
         "scheduler_test.cpp",
+        "scope_test.cpp",
         "transition_test.cpp",
     ],
     deps = [
@@ -65,6 +66,7 @@ cc_test(
         "//x/cpp/errors",
         "//x/cpp/telem",
         "//x/cpp/testutil",
+        "@abseil-cpp//absl/log:scoped_mock_log",
         "@googletest//:gtest_main",
     ],
 )

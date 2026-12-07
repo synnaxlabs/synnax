@@ -16,11 +16,14 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	servicecolor "github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var _ = Describe("Actions", func() {
@@ -33,6 +36,7 @@ var _ = Describe("Actions", func() {
 	)
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
+		StartRun(db.Run)
 		labels = MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		svc = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		rec = &Recorder[status.Key, status.Action]{}
@@ -48,16 +52,16 @@ var _ = Describe("Actions", func() {
 			return svc.NewWriter(tx).Set(ctx, &stored)
 		})).To(Succeed())
 	})
-	// sets returns the statuses that the recorded set actions carry, decoded from the
-	// JSON that the action channel sends.
+	// sets returns the statuses that the recorded create actions carry, decoded from
+	// the JSON that the action channel sends.
 	sets := func() []status.Status[any] {
 		GinkgoHelper()
 		var out []status.Status[any]
 		for _, f := range rec.Snapshot() {
 			for _, a := range f.Actions {
-				Expect(a.Type).To(Equal(status.ActionTypeSet))
+				Expect(a.Type).To(Equal(status.ActionTypeCreate))
 				var s status.Status[any]
-				Expect(json.Unmarshal(MustSucceed(json.Marshal(a.Set.Status)), &s)).
+				Expect(json.Unmarshal(MustSucceed(json.Marshal(a.Create.Status)), &s)).
 					To(Succeed())
 				out = append(out, s)
 			}
@@ -65,30 +69,37 @@ var _ = Describe("Actions", func() {
 		return out
 	}
 
-	It("Should attach a set that holds the stored status", func() {
+	It("Should attach a create that holds the stored status", func() {
 		Expect(sets()).To(Equal([]status.Status[any]{stored}))
 	})
 
-	It("Should attach a set of the status a label delete leaves", func(
+	It("Should attach a create of the status a label delete leaves", func(
 		ctx SpecContext,
 	) {
-		l := label.Label{Name: "Critical"}
+		l := label.Label{Name: "Critical", Color: labelColor}
+		labeled := status.Status[any]{
+			Name:    "Valve",
+			Variant: status.VariantSuccess,
+			Message: "Valve open",
+			Time:    telem.SecondTS,
+		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			if err := labels.NewWriter(tx).Create(ctx, &l); err != nil {
 				return err
 			}
-			return svc.NewWriter(tx).AddLabels(ctx, stored.Key, []label.Key{l.Key})
+			labeled.Labels = []label.Key{l.Key}
+			return svc.NewWriter(tx).Set(ctx, &labeled)
 		})).To(Succeed())
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return labels.NewWriter(tx).Delete(ctx, l.Key)
 		})).To(Succeed())
-		expected := stored
+		expected := labeled
 		expected.Labels = []label.Key{}
 		got := sets()
 		Expect(got[len(got)-1]).To(Equal(expected))
 	})
 
-	It("Should attach a set that holds the renamed status", func(ctx SpecContext) {
+	It("Should attach a create that holds the renamed status", func(ctx SpecContext) {
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			return svc.NewWriter(tx).Rename(ctx, stored.Key, "Valve")
 		})).To(Succeed())
@@ -97,25 +108,56 @@ var _ = Describe("Actions", func() {
 		Expect(sets()).To(Equal([]status.Status[any]{stored, renamed}))
 	})
 
-	It("Should attach a set that holds the labeled status", func(ctx SpecContext) {
-		l := label.Label{Name: "Critical"}
-		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			if err := labels.NewWriter(tx).Create(ctx, &l); err != nil {
-				return err
-			}
-			return svc.NewWriter(tx).AddLabels(ctx, stored.Key, []label.Key{l.Key})
-		})).To(Succeed())
-		labeled := stored
-		labeled.Labels = []label.Key{l.Key}
-		Expect(sets()).To(Equal([]status.Status[any]{stored, labeled}))
-	})
-
-	It("Should replace the whole status when reduced", func() {
-		next := stored
-		next.Message = "Pump stopped"
+	It("Should reject a create when reduced", func() {
 		Expect(status.Reduce(
 			stored,
-			status.NewSetAction(status.SetPayload{Status: next}),
-		)).To(Equal(next))
+			status.NewCreateAction(status.CreatePayload{Status: stored}),
+		)).Error().To(MatchError(validate.ErrValidation))
+	})
+
+	Describe("Apply", func() {
+		rename := status.NewSetAction(status.SetPayload{
+			Path:  []string{"name"},
+			Value: "Valve",
+		})
+
+		It("Should store the result and attach the actions", func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).WithDispatchKey("dk").
+					Apply(ctx, stored.Key, rename)
+			})).To(Succeed())
+			var got status.Status[any]
+			Expect(svc.NewRetrieve[any]().
+				Where(status.MatchKeys[any](stored.Key)).
+				Entry(&got).
+				Exec(ctx, db)).To(Succeed())
+			Expect(got.Name).To(Equal("Valve"))
+			Expect(got.Details).To(HaveKeyWithValue("rpm", 1200.0))
+			frames := rec.Snapshot()
+			last := frames[len(frames)-1]
+			Expect(last.DispatchKey).To(Equal("dk"))
+			Expect(last.Actions).To(Equal([]status.Action{rename}))
+		})
+
+		It("Should reject a path that is not patched", func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Apply(
+					ctx,
+					stored.Key,
+					status.NewSetAction(status.SetPayload{
+						Path:  []string{"message"},
+						Value: "Pump stopped",
+					}),
+				)
+			})).To(MatchError(validate.ErrValidation))
+		})
+
+		It("Should return not found for a missing status", func(ctx SpecContext) {
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).Apply(ctx, "missing", rename)
+			})).To(MatchError(query.ErrNotFound))
+		})
 	})
 })
+
+var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}

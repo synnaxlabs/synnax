@@ -12,28 +12,43 @@ import {
   type group,
   project,
   query,
-  type ranger,
   type resource,
   type Synnax,
   UnexpectedError,
 } from "@synnaxlabs/client";
-import { array, deep, type record, verbs } from "@synnaxlabs/x";
+import { array, deep, record, verbs } from "@synnaxlabs/x";
 import type z from "zod";
 
 import { Flux } from "@/flux";
 
 const RESOURCE_NAME = "project";
+const PLURAL_RESOURCE_NAME = "projects";
 
 export type RetrieveQuery = {
   key: project.Key;
 };
 
-export const { use } = Flux.createRetrieve<RetrieveQuery, project.Project>({
+export const { use, useResult } = Flux.createRetrieve<RetrieveQuery, project.Project>({
   name: RESOURCE_NAME,
   retrieve: async ({ client, query }) => await client.projects.retrieve(query),
   onChange: ({ client, query }, handler) =>
     client.projects.watch(query).onChange(handler),
   getCached: ({ client, query }) => client.projects.watch(query).getCached(),
+});
+
+export type RetrieveMultipleQuery = {
+  keys: project.Key[];
+};
+
+export const { use: useMultiple, useResult: useResultMultiple } = Flux.createRetrieve<
+  RetrieveMultipleQuery,
+  project.Project[]
+>({
+  name: PLURAL_RESOURCE_NAME,
+  retrieve: async ({ client, query: { keys } }) => await client.projects.retrieve(keys),
+  onChange: ({ client, query: { keys } }, handler) =>
+    client.projects.watch(keys).onChange(handler),
+  getCached: ({ client, query: { keys } }) => client.projects.watch(keys).getCached(),
 });
 
 export type DeleteParams = project.Key | project.Key[];
@@ -106,7 +121,6 @@ export interface VisualizationQuery {
   groups?: group.Key[];
   grouped?: boolean;
   projects?: project.Key[];
-  ranges?: ranger.Key[];
 }
 
 /** The calls that every visualization client answers. */
@@ -114,7 +128,7 @@ export interface VisualizationClient {
   retrieve(query: VisualizationQuery): Promise<Visualization[]>;
   watch(
     query: VisualizationQuery & { order?: { field: "name" } },
-  ): query.List<Visualization, unknown>;
+  ): query.list.List<Visualization, unknown>;
   readonly setProjectRequest: project.MoveRequest<string>;
 }
 
@@ -130,7 +144,7 @@ export const VISUALIZATIONS: Record<
   panel: (client) => client.panels,
 };
 
-export const VISUALIZATION_TYPES = Object.keys(VISUALIZATIONS) as VisualizationType[];
+export const VISUALIZATION_TYPES = record.keys(VISUALIZATIONS);
 
 export const isVisualizationType = (type: resource.Type): type is VisualizationType =>
   type in VISUALIZATIONS;
@@ -171,3 +185,55 @@ export const retrieveSiblings = async (
   );
   return siblings.flat().filter(({ key }) => key !== resourceID.key);
 };
+
+/** How many visualizations of each type a project holds. */
+export type Contents = Record<VisualizationType, number>;
+
+type ContentWindow = query.list.Window<Visualization, unknown>;
+
+const contentLists = (client: Synnax, key: project.Key) =>
+  VISUALIZATION_TYPES.map((type) =>
+    VISUALIZATIONS[type](client).watch({ projects: [key] }),
+  );
+
+const count = (windows: ContentWindow[]): Contents =>
+  Object.fromEntries(
+    VISUALIZATION_TYPES.map((type, i) => [type, windows[i].records.length]),
+  ) as Contents;
+
+// Undefined until every list holds a window, so a partial count never shows.
+const countCached = (
+  lists: query.list.List<Visualization, unknown>[],
+): Contents | undefined => {
+  const windows: ContentWindow[] = [];
+  for (const list of lists) {
+    const window = list.getCached();
+    if (window == null) return undefined;
+    windows.push(window);
+  }
+  return count(windows);
+};
+
+/**
+ * Counts the visualizations of each type in a project, kept current as they are
+ * created, moved, and deleted.
+ */
+export const { useResult: useResultContents } = Flux.createRetrieve<
+  RetrieveQuery,
+  Contents
+>({
+  name: RESOURCE_NAME,
+  retrieve: async ({ client, query: { key } }) =>
+    count(
+      await Promise.all(
+        contentLists(client, key).map(async (list) => await list.retrieve()),
+      ),
+    ),
+  onChange: ({ client, query: { key } }, handler) => {
+    const lists = contentLists(client, key);
+    const stops = lists.map((list) => list.onChange(() => handler(countCached(lists))));
+    return () => stops.forEach((stop) => stop());
+  },
+  getCached: ({ client, query: { key } }) => countCached(contentLists(client, key)),
+  equal: (prev, next) => VISUALIZATION_TYPES.every((type) => prev[type] === next[type]),
+});

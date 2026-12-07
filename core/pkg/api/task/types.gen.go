@@ -12,6 +12,8 @@
 package task
 
 import (
+	"strconv"
+
 	servicetask "github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -43,7 +45,7 @@ func (o OrderField) IsValid() bool {
 
 // Order is a sort of tasks.
 type Order struct {
-	// Field is the field to sort by. Records with equal values sort by key.
+	// Field is the field to sort by. Records with equal values sort in storage order.
 	Field OrderField `json:"field" msgpack:"field"`
 	// Descending sorts from the greatest value to the least.
 	Descending bool `json:"descending" msgpack:"descending"`
@@ -63,7 +65,7 @@ type RetrieveRequest struct {
 	Where *servicetask.Where `json:"where,omitzero" msgpack:"where,omitempty"`
 	// SearchTerm keeps the tasks that match the term, closest match first.
 	SearchTerm string `json:"search_term" msgpack:"search_term"`
-	// Order sorts the tasks. An absent order sorts them by key.
+	// Order sorts the tasks. An absent order returns them in no set order.
 	Order *Order `json:"order,omitzero" msgpack:"order,omitempty"`
 	// After starts the tasks strictly past this position in their order.
 	After *Cursor `json:"after,omitzero" msgpack:"after,omitempty"`
@@ -87,4 +89,17 @@ func (r RetrieveRequest) Validate() error {
 type RetrieveResponse struct {
 	// Tasks are the tasks the request selects.
 	Tasks []servicetask.Task `json:"tasks" msgpack:"tasks"`
+	// Seq is the number of the last commit that the retrieve reads. The response holds
+	// each action batch with a seq at or below it.
+	Seq uint64 `json:"seq" msgpack:"seq"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r RetrieveResponse) Validate() error {
+	v := validate.New("RetrieveResponse")
+	for i := range r.Tasks {
+		v.Exec(func() error { return validate.PathedError(r.Tasks[i].Validate(), "tasks", strconv.Itoa(i)) })
+	}
+	return v.Error()
 }

@@ -7,11 +7,11 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { Cursor } from "@synnaxlabs/lyra/cursor";
 import { useCombinedStateAndRef, useStateRef } from "@synnaxlabs/lyra/hooks";
-import { useMemoCompare } from "@synnaxlabs/lyra/memo";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import type { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { findParent } from "@synnaxlabs/lyra/util";
-import { box, type dimensions, location, record, scale, xy } from "@synnaxlabs/x";
+import { bounds, box, type dimensions, location, scale, xy } from "@synnaxlabs/x";
 import {
   type ForwardedRef,
   type RefObject,
@@ -26,41 +26,84 @@ export interface UseEvent {
   box: box.Box;
   cursor: xy.XY;
   mode: Mode;
-  stage: Triggers.Stage;
+  stage: Stage;
 }
+
+/** The part of a gesture an event reports: its press, a move, or its release. */
+export type Stage = "start" | "during" | "end";
 
 export type UseHandler = (e: UseEvent) => void;
 
-export type UseTriggers = Triggers.ModeConfig<TriggerMode>;
+/** A mouse button, as `PointerEvent.button` numbers them. */
+export type MouseButton = "left" | "middle" | "right";
+
+const MOUSE_BUTTONS: MouseButton[] = ["left", "middle", "right"];
+const LEFT_BUTTON = 0;
+const RIGHT_BUTTON = 2;
+
+/**
+ * A key held with a mouse button. Mod shows as Command on macOS and Control elsewhere,
+ * but either key holds it on every platform.
+ */
+export type Modifier = "Shift" | "Alt" | "Mod";
+
+/** A press of a mouse button, alone or with one modifier key. */
+export interface Gesture {
+  button: MouseButton;
+  modifier?: Modifier;
+}
+
+const GESTURE_MODES = ["zoom", "pan", "select", "zoomReset"] as const;
+type GestureMode = (typeof GESTURE_MODES)[number];
+
+/** The gestures that start each mode. */
+export type Gestures = Record<GestureMode, Gesture[]>;
 
 export interface UseRefValue {
   reset: () => void;
-  /** Moves the view to b without emitting a change, for a view set elsewhere. */
-  sync: (b: box.Box) => void;
+  /**
+   * Moves the view to view without emitting a change. Masks selection, a box in the
+   * space of view, or clears the mask when selection is zero.
+   */
+  sync: (view: box.Box, selection?: box.Box) => void;
 }
 
 export interface UseProps {
-  triggers?: UseTriggers;
+  gestures?: Gestures;
   onChange?: UseHandler;
   resetOnDoubleClick?: boolean;
   threshold?: dimensions.Dimensions;
+  /**
+   * The home view. Each new box, even one equal to the last, resets the view and clears
+   * the mask.
+   */
   initial?: box.Box;
   ref?: RefObject<UseRefValue | undefined> | ForwardedRef<UseRefValue | undefined>;
+  /**
+   * Called as a select drag starts, with the x of the press in the decimal space of the
+   * view. Resolves to the x bounds, in the same space, that the drag stays inside. The
+   * drag commits once it resolves. It must not reject: it handles its own errors.
+   */
+  selectBound?: (x: number) => Promise<bounds.Bounds>;
 }
 
 export interface UseReturn {
+  /** The mode a left drag would start now, for the cursor. */
   mode: Mode;
   maskBox: box.Box;
   ref: React.RefObject<HTMLDivElement | null>;
+  /** Ends the drag in progress and clears the mask, without a change to the view. */
+  cancel: () => void;
+  /** Whether a drag is in progress or a mask is shown, so a cancel does something. */
+  cancelable: boolean;
 }
 
-// We truncate the viewport box at tiered precisions to simplify diffing logs, reduce
-// unnecessary re-renders, and prevent floating point errors.
+// Tiered truncation of the viewport box simplifies log diffs, cuts re-renders, and
+// prevents floating point errors.
 const HIGH_TRUNC_PRECISION = 11;
 const LOW_TRUNC_PRECISION = 6;
-// The threshold for the cursor to move before we trigger a pan calculation to update
-// the viewport. This prevents unnecessary re-renders, although increasing this value
-// also decreases the smoothness of the pan.
+// The cursor moves this far before a pan updates the viewport. A larger value cuts
+// re-renders but makes the pan less smooth.
 const CURSOR_TRANSLATION_THRESHOLD = 2; // px
 // The threshold at which an action is considered a click, and not a drag.
 const CLICK_THRESHOLD = 5; // px
@@ -73,8 +116,6 @@ const isClick = (b: box.Box): boolean =>
 const isSmallZoom = (selection: box.Box): boolean =>
   Math.min(box.width(selection), box.height(selection)) < MIN_ZOOM_SPAN;
 
-type StringLiteral<T> = T extends string ? (string extends T ? never : T) : never;
-
 const calculateTruncPrecision = (b: box.Box): number => {
   const width: number = box.width(b);
   const height: number = box.height(b);
@@ -83,136 +124,282 @@ const calculateTruncPrecision = (b: box.Box): number => {
   return LOW_TRUNC_PRECISION;
 };
 
-const TRIGGER_MODES = ["zoom", "pan", "select", "zoomReset", "cancel"] as const;
-export const MODES = [...TRIGGER_MODES, "click"] as const;
+export const MODES = ["zoom", "pan", "select", "zoomReset", "cancel", "click"] as const;
 export const modeZ = z.enum(MODES);
-export type Mode = StringLiteral<(typeof MODES)[number]>;
-type TriggerMode = StringLiteral<(typeof TRIGGER_MODES)[number]>;
+export type Mode = (typeof MODES)[number];
 export const MASK_MODES: Mode[] = ["zoom", "select"];
 
-export const ZOOM_DEFAULT_TRIGGERS: UseTriggers = {
-  defaultMode: "zoom",
-  modes: {
-    zoom: [["MouseLeft"]],
-    zoomReset: [["MouseLeft", "Control"]],
-    pan: [["MouseLeft", "Shift"], ["MouseMiddle"]],
-    select: [["MouseLeft", "Alt"], ["MouseRight"]],
-    cancel: [Triggers.ESCAPE],
+const LEFT: Gesture = { button: "left" };
+const MIDDLE: Gesture = { button: "middle" };
+const RIGHT: Gesture = { button: "right" };
+const LEFT_SHIFT: Gesture = { button: "left", modifier: "Shift" };
+const LEFT_ALT: Gesture = { button: "left", modifier: "Alt" };
+const LEFT_MOD: Gesture = { button: "left", modifier: "Mod" };
+
+export const ZOOM_GESTURES: Gestures = {
+  zoom: [LEFT],
+  pan: [LEFT_SHIFT, MIDDLE],
+  select: [LEFT_ALT, RIGHT],
+  zoomReset: [LEFT_MOD],
+};
+
+export const PAN_GESTURES: Gestures = {
+  pan: [LEFT, MIDDLE],
+  zoom: [LEFT_SHIFT],
+  select: [LEFT_ALT],
+  zoomReset: [LEFT_MOD],
+};
+
+export const SELECT_GESTURES: Gestures = {
+  select: [LEFT],
+  pan: [LEFT_SHIFT, MIDDLE],
+  zoom: [LEFT_ALT],
+  zoomReset: [LEFT_MOD],
+};
+
+export const DEFAULT_GESTURES: Record<Mode, Gestures> = {
+  zoom: ZOOM_GESTURES,
+  pan: PAN_GESTURES,
+  select: SELECT_GESTURES,
+  zoomReset: ZOOM_GESTURES,
+  click: ZOOM_GESTURES,
+  cancel: ZOOM_GESTURES,
+};
+
+const NO_MODIFIERS: Cursor.Modifiers = {
+  shiftKey: false,
+  altKey: false,
+  ctrlKey: false,
+  metaKey: false,
+};
+
+const holds = (modifier: Modifier, e: Cursor.Modifiers): boolean => {
+  if (modifier === "Shift") return e.shiftKey;
+  if (modifier === "Alt") return e.altKey;
+  return e.ctrlKey || e.metaKey;
+};
+
+/**
+ * @returns the mode that a press of a button, numbered as `PointerEvent.button` numbers
+ * it, starts with the modifiers of e, or null when no gesture uses the button. A
+ * gesture whose modifier e holds wins over a plain one.
+ */
+export const modeOf = (
+  gestures: Gestures,
+  button: number,
+  e: Cursor.Modifiers,
+): GestureMode | null => {
+  const name = MOUSE_BUTTONS[button];
+  let plain: GestureMode | null = null;
+  for (const mode of GESTURE_MODES)
+    for (const gesture of gestures[mode]) {
+      if (gesture.button !== name) continue;
+      if (gesture.modifier != null) {
+        if (holds(gesture.modifier, e)) return mode;
+      } else if (plain == null) plain = mode;
+    }
+  return plain;
+};
+
+const CLICKS: Record<MouseButton, string> = {
+  left: "Click",
+  middle: "Middle click",
+  right: "Right click",
+};
+
+const DRAGS: Record<MouseButton, string> = {
+  left: "Drag",
+  middle: "Middle drag",
+  right: "Right drag",
+};
+
+const chordOf = (key: string, modifier?: Modifier): Shortcut.Binding => [
+  {
+    key,
+    mod: modifier === "Mod",
+    alt: modifier === "Alt",
+    shift: modifier === "Shift",
+    control: false,
   },
-};
+];
 
-export const PAN_DEFAULT_TRIGGERS: UseTriggers = {
-  defaultMode: "pan",
-  modes: {
-    pan: [["MouseLeft"], ["MouseMiddle"]],
-    zoom: [["MouseLeft", "Shift"]],
-    zoomReset: [["MouseLeft", "Control"]],
-    select: [["MouseLeft", "Alt"]],
-    cancel: [Triggers.ESCAPE],
+/** @returns a click of the gesture as a binding, for {@link Shortcut.Text} to print. */
+export const bindingOf = ({ button, modifier }: Gesture): Shortcut.Binding =>
+  chordOf(CLICKS[button], modifier);
+
+/** @returns a drag of the gesture as a binding, for {@link Shortcut.Text} to print. */
+export const dragBindingOf = ({ button, modifier }: Gesture): Shortcut.Binding =>
+  chordOf(DRAGS[button], modifier);
+
+/**
+ * @returns a scroll with the modifier as a binding, for {@link Shortcut.Text} to print.
+ */
+export const scrollBindingOf = (modifier?: Modifier): Shortcut.Binding =>
+  chordOf("Scroll", modifier);
+
+/** A gesture as a person reads it, such as "Pan" on Shift+Drag. */
+export interface GestureDescription {
+  /** Unique among the gestures of one view. */
+  key: string;
+  name: string;
+  bindings: Shortcut.Binding[];
+}
+
+// A scroll with each of these keys held zooms along one axis only.
+const ZOOM_X_MODIFIER: Modifier = "Alt";
+const ZOOM_Y_MODIFIER: Modifier = "Mod";
+
+/**
+ * @returns the mouse gestures of a viewport with the gestures, as a person reads them.
+ */
+export const describeGestures = ({
+  zoom,
+  pan,
+  select,
+  zoomReset,
+}: Gestures): GestureDescription[] => [
+  { key: "zoom-area", name: "Zoom to an area", bindings: zoom.map(dragBindingOf) },
+  { key: "pan", name: "Pan", bindings: pan.map(dragBindingOf) },
+  { key: "select", name: "Select a span", bindings: select.map(dragBindingOf) },
+  { key: "reset", name: "Reset the zoom", bindings: zoomReset.map(bindingOf) },
+  { key: "zoom", name: "Zoom", bindings: [scrollBindingOf()] },
+  {
+    key: "zoom-x",
+    name: "Zoom along X",
+    bindings: [scrollBindingOf(ZOOM_X_MODIFIER)],
   },
-};
-
-export const SELECT_DEFAULT_TRIGGERS: UseTriggers = {
-  defaultMode: "select",
-  modes: {
-    select: [["MouseLeft"]],
-    pan: [["MouseLeft", "Shift"], ["MouseMiddle"]],
-    zoom: [["MouseLeft", "Alt"]],
-    zoomReset: [["MouseLeft", "Control"]],
-    cancel: [Triggers.ESCAPE],
+  {
+    key: "zoom-y",
+    name: "Zoom along Y",
+    bindings: [scrollBindingOf(ZOOM_Y_MODIFIER)],
   },
-};
+];
 
-export const DEFAULT_TRIGGERS: Record<Mode, UseTriggers> = {
-  zoom: ZOOM_DEFAULT_TRIGGERS,
-  pan: PAN_DEFAULT_TRIGGERS,
-  select: SELECT_DEFAULT_TRIGGERS,
-  zoomReset: ZOOM_DEFAULT_TRIGGERS,
-  click: ZOOM_DEFAULT_TRIGGERS,
-  cancel: ZOOM_DEFAULT_TRIGGERS,
-};
-
-const purgeMouseTriggers = ({ defaultMode, modes }: UseTriggers): UseTriggers => ({
-  defaultMode,
-  modes: record.map(modes, (triggers) =>
-    triggers.map((t) => t.filter((k) => k !== "MouseLeft")).filter((t) => t.length > 0),
-  ),
-});
+/** @returns the PointerEvent.button numbers that start a gesture. */
+const buttonsOf = (gestures: Gestures): number[] =>
+  MOUSE_BUTTONS.flatMap((button, i) =>
+    GESTURE_MODES.some((mode) => gestures[mode].some((g) => g.button === button))
+      ? [i]
+      : [],
+  );
 
 const D = box.construct(0, 0, 1, 1, location.TOP_LEFT);
 
 const DEFAULT_THRESHOLD = { width: 30, height: 50 };
 
+interface DragEvent {
+  stage: Stage;
+  box: box.Box;
+  cursor: xy.XY;
+  /** The button of the press, as `PointerEvent.button` numbers it. */
+  button: number;
+  modifiers: Cursor.Modifiers;
+}
+
 export const use = ({
   onChange,
-  triggers: initialTriggers,
+  gestures = ZOOM_GESTURES,
   initial = D,
   threshold = DEFAULT_THRESHOLD,
   ref,
+  selectBound,
 }: UseProps): UseReturn => {
-  const defaultMode = initialTriggers?.defaultMode ?? "zoom";
-
+  const defaultMode = modeOf(gestures, LEFT_BUTTON, NO_MODIFIERS) ?? "zoom";
+  const modifiers = Cursor.useModifiersRef();
   const [maskBox, setMaskBox, maskBoxRef] = useCombinedStateAndRef<box.Box>(box.ZERO);
-  const [maskMode, setMaskMode] = useState<Mode>(defaultMode);
+  // The button of the drag in progress, or null when none is.
+  const [dragButton, setDragButton, dragButtonRef] = useCombinedStateAndRef<
+    number | null
+  >(null);
+  // The bound of the select drag in progress, or null when none is.
+  const dragBoundRef = useRef<DragBound | null>(null);
+  const [previewMode, setPreviewMode] = useState<Mode>(defaultMode);
   const [stateRef, setStateRef] = useStateRef<box.Box>(initial);
-  // We store the START of the previous pan in statRef, which means that even if the
-  // viewport didn't change significantly, our equality comparison will still trigger a
-  // re-render. So we track the previous pan update in this ref here, that stores the
-  // result of the previous pan update.
+  // The cursor of the last pan change. Each change re-renders, so a pan sends one only
+  // once the cursor moves CURSOR_TRANSLATION_THRESHOLD or more from this point.
   const prevCursorRef = useRef<xy.XY>(xy.ZERO);
   const canvasRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(
-    () => setStateRef(() => box.truncate(initial, calculateTruncPrecision(initial))),
-    [initial],
-  );
-  useEffect(() => setMaskMode(defaultMode), [defaultMode]);
-
-  const [triggerConfig, reducedTriggerConfig, purgedTriggers, reducedPurgedTriggers] =
-    useMemoCompare(
-      (): [UseTriggers, Triggers.Trigger[], UseTriggers, Triggers.Trigger[]] => {
-        const config: UseTriggers = {
-          ...DEFAULT_TRIGGERS[defaultMode],
-          ...initialTriggers,
-        };
-        const reducedTriggers = Triggers.flattenConfig(config);
-        const mouseTriggers = purgeMouseTriggers(config);
-        return [
-          config,
-          reducedTriggers,
-          mouseTriggers,
-          Triggers.flattenConfig(mouseTriggers),
-        ];
-      },
-      Triggers.compareModeConfigs,
-      [initialTriggers],
-    );
+  useEffect(() => {
+    setMaskBox(box.ZERO);
+    setStateRef(() => box.truncate(initial, calculateTruncPrecision(initial)));
+  }, [initial]);
+  useEffect(() => setPreviewMode(defaultMode), [defaultMode]);
 
   const handleZoomSelect = (
     selection: box.Box,
     prev: box.Box,
     canvas: box.Box,
-  ): box.Box | null => {
+  ): box.Box => {
     const next = constructScale(prev, canvas).box(selection);
     return box.truncate(next, calculateTruncPrecision(next));
   };
 
-  const handleDrag: Triggers.DragCallback = ({
-    box: box_,
-    triggers,
-    stage,
-    cursor,
-  }): void => {
-    if (canvasRef.current == null) return;
-    const mode = Triggers.determineMode<TriggerMode>(triggerConfig, triggers);
-    const canvas = box.construct(canvasRef.current);
-    if (mode == null) return;
+  // selectionOf returns the box of a drag clipped to the canvas, grown to full size
+  // where it is thin, and held inside the x bound.
+  const selectionOf = (b: box.Box, canvas: box.Box, bound: bounds.Bounds): box.Box =>
+    clampX(
+      fullSize(threshold, box.intersection(b, canvas), canvas),
+      constructScale(stateRef.current, canvas).reverse(),
+      bound,
+    );
 
-    if (mode === "cancel") {
-      setMaskBox(box.ZERO);
-      onChange?.({ box: stateRef.current, mode, stage, cursor });
+  // endDrag commits a drag that ended, with its selection held inside bound.
+  const endDrag = (
+    { box: box_, button, cursor, mode, canvas }: EndedDrag,
+    bound: bounds.Bounds,
+  ): void => {
+    const stage = "end";
+    const selection = selectionOf(box_, canvas, bound);
+    const isClick_ = isClick(box_) || (mode === "zoom" && isSmallZoom(selection));
+    if (isClick_ && mode === "zoom") setMaskBox(box.ZERO);
+    const isContext = button === RIGHT_BUTTON;
+    // This prevents clicks from being registered as a drag
+    if (isClick_ && !isContext) {
+      onChange?.({ box: stateRef.current, mode: "click", stage, cursor });
       return;
     }
+    setStateRef((prev) => {
+      if (mode === "pan") {
+        const next = handlePan(box_, prev, canvas);
+        if (next === null || box.equals(next, prev)) return prev;
+        onChange?.({ box: next, mode, stage, cursor });
+        return next;
+      }
+      // The bound holds the exact edges of the selection, which the rounding of the
+      // selection could move.
+      const next = clampX(
+        handleZoomSelect(selection, prev, canvas),
+        scale.XY.IDENTITY,
+        bound,
+      );
+      if (isContext && !box.areaIsZero(maskBoxRef.current)) return prev;
+      onChange?.({ box: next, mode, stage, cursor });
+
+      if (mode === "zoom") {
+        setMaskBox(box.ZERO);
+        return next;
+      }
+      if (!isClick_) setMaskBox(toMask(selection, canvas));
+      return box.truncate(prev, calculateTruncPrecision(prev));
+    });
+  };
+
+  // The mode of each event comes from the button of the press and the modifiers of the
+  // event, so a key pressed or released during a drag changes its mode.
+  const handleDrag = ({
+    stage,
+    box: box_,
+    cursor,
+    button,
+    modifiers: held,
+  }: DragEvent): void => {
+    if (canvasRef.current == null) return;
+    const mode = modeOf(gestures, button, held);
+    const canvas = box.construct(canvasRef.current);
+    // A drag can end in any mode. A select end clears its bound once it reads it.
+    if (stage === "end" && mode !== "select") dragBoundRef.current = null;
+    if (mode == null) return;
 
     if (mode === "zoomReset") {
       setMaskBox(box.ZERO);
@@ -220,45 +407,35 @@ export const use = ({
       return setStateRef(box.DECIMAL);
     }
 
-    const selection = fullSize(threshold, box.intersection(box_, canvas), canvas);
+    // A drag that starts as another mode can end as a select, so the bound loads at the
+    // first select event, from where the drag started.
+    if (mode === "select" && dragBoundRef.current == null && selectBound != null) {
+      const x = constructScale(stateRef.current, canvas).x.pos(box_.one.x);
+      const drag: DragBound = { bound: null, loaded: selectBound(x) };
+      void drag.loaded.then((b) => (drag.bound = b));
+      dragBoundRef.current = drag;
+    }
+    if (stage === "end") {
+      const drag = dragBoundRef.current;
+      dragBoundRef.current = null;
+      const args = { box: box_, button, cursor, mode, canvas };
+      // A select drag that ends before its bound arrives commits once it does.
+      if (drag != null && drag.bound == null)
+        void drag.loaded.then((b) => endDrag(args, b));
+      else endDrag(args, drag?.bound ?? bounds.INFINITE);
+      return;
+    }
+    const bound =
+      mode === "select"
+        ? (dragBoundRef.current?.bound ?? bounds.INFINITE)
+        : bounds.INFINITE;
+    const selection = selectionOf(box_, canvas, bound);
     const isClick_ = isClick(box_) || (mode === "zoom" && isSmallZoom(selection));
     if (isClick_ && mode === "zoom") setMaskBox(box.ZERO);
 
-    if (stage === "end") {
-      const isContext = triggers.find((t) => t.includes("MouseRight"));
-      // This prevents clicks from being registered as a drag
-      if (isClick_ && !isContext) {
-        onChange?.({ box: stateRef.current, mode: "click", stage, cursor });
-        return;
-      }
-      return setStateRef((prev) => {
-        if (mode === "pan") {
-          const next = handlePan(box_, prev, canvas);
-          if (next === null || box.equals(next, prev)) return prev;
-          onChange?.({ box: next, mode, stage, cursor });
-          return next;
-        }
-        const next = handleZoomSelect(selection, prev, canvas);
-        if (next === null || (isContext && !box.areaIsZero(maskBoxRef.current)))
-          return prev;
-        onChange?.({ box: next, mode, stage, cursor });
-
-        if (mode === "zoom") {
-          setMaskBox(box.ZERO);
-          return next;
-        }
-        return box.truncate(prev, calculateTruncPrecision(prev));
-      });
-    }
-
     if (MASK_MODES.includes(mode)) {
       if (isClick_) return;
-      return setMaskBox(
-        scale.XY.scale(canvas)
-          .clamp(canvas)
-          .translate({ x: -box.left(canvas), y: -box.top(canvas) })
-          .box(selection),
-      );
+      return setMaskBox(toMask(selection, canvas));
     }
 
     setMaskBox((prev) => (!box.areaIsZero(prev) ? box.ZERO : prev));
@@ -268,6 +445,59 @@ export const use = ({
     const next = handlePan(box_, stateRef.current, canvas);
     onChange?.({ box: next, mode, stage, cursor });
   };
+
+  const cancel = (): void => {
+    setDragButton(null);
+    dragBoundRef.current = null;
+    setMaskBox(box.ZERO);
+    onChange?.({
+      box: stateRef.current,
+      mode: "cancel",
+      stage: "end",
+      cursor: xy.ZERO,
+    });
+  };
+
+  Cursor.useVirtualDrag({
+    ref: canvasRef,
+    buttons: buttonsOf(gestures),
+    targetMustBeElement: true,
+    onStart: (start, _, e) => {
+      setDragButton(e.button);
+      handleDrag({
+        stage: "start",
+        box: box.construct(start),
+        cursor: start,
+        button: e.button,
+        modifiers: e,
+      });
+    },
+    onMove: (b, e) => {
+      const button = dragButtonRef.current;
+      if (button == null) return;
+      handleDrag({
+        stage: "during",
+        box: b,
+        cursor: xy.construct(e),
+        button,
+        modifiers: e,
+      });
+    },
+    onEnd: (b, e) => {
+      const button = dragButtonRef.current;
+      // A cancel already ended the drag.
+      if (button == null) return;
+      if (e.type === "pointercancel") return cancel();
+      setDragButton(null);
+      handleDrag({
+        stage: "end",
+        box: b,
+        cursor: xy.construct(e),
+        button,
+        modifiers: e,
+      });
+    },
+  });
 
   useImperativeHandle(
     ref,
@@ -282,13 +512,17 @@ export const use = ({
           cursor: xy.ZERO,
         });
       },
-      sync: (b) => setStateRef(b),
+      sync: (view, selection = box.ZERO) => {
+        setStateRef(view);
+        const canvas = canvasRef.current;
+        if (canvas == null || box.areaIsZero(selection)) return setMaskBox(box.ZERO);
+        const canvasBox = box.construct(canvas);
+        const pixels = constructScale(view, canvasBox).reverse().box(selection);
+        setMaskBox(toMask(pixels, canvasBox));
+      },
     }),
     [onChange],
   );
-
-  const verticalTrigger = Triggers.useHeldRef({ triggers: [["Control"]] });
-  const horizontalTrigger = Triggers.useHeldRef({ triggers: [["Alt"]] });
 
   useEffect(() => {
     const handler = (e: WheelEvent): void => {
@@ -309,15 +543,17 @@ export const use = ({
       else sf += 0.035;
       const s2 = constructScale(stateRef.current, canvasBox);
       const cursor = s2.pos(xy.construct(e));
-      const s = scale.XY.magnify({
-        x: verticalTrigger.current.held ? 1 : sf,
-        y: horizontalTrigger.current.held ? 1 : sf,
-      });
+      // The keys come from the last key or pointer event, not the wheel event: a
+      // trackpad pinch sends wheel events that hold Control.
+      const holdX = holds(ZOOM_Y_MODIFIER, modifiers.current);
+      const holdY = holds(ZOOM_X_MODIFIER, modifiers.current);
+      const s = scale.XY.magnify({ x: holdX ? 1 : sf, y: holdY ? 1 : sf });
       let next = s.box(stateRef.current);
       next = box.translate(next, {
-        x: verticalTrigger.current.held ? 0 : cursor.x * (1 - sf),
-        y: horizontalTrigger.current.held ? 0 : cursor.y * (1 - sf),
+        x: holdX ? 0 : cursor.x * (1 - sf),
+        y: holdY ? 0 : cursor.y * (1 - sf),
       });
+      setMaskBox(box.ZERO);
       setStateRef(next);
       onChange?.({
         stage: "end",
@@ -330,35 +566,74 @@ export const use = ({
     return () => window.removeEventListener("wheel", handler);
   }, [setStateRef, onChange]);
 
-  Triggers.useDrag({
-    bound: canvasRef,
-    onDrag: handleDrag,
-    triggers: reducedTriggerConfig,
-    loose: true,
-  });
-
-  const handleKeyTrigger = ({ triggers, stage }: Triggers.UseEvent) => {
-    if (stage === "end") return setMaskMode(defaultMode);
-    const mode = Triggers.determineMode<TriggerMode>(purgedTriggers, triggers);
-    if (mode == null) return;
-    setMaskMode(mode);
-  };
-
-  Triggers.use({
-    triggers: reducedPurgedTriggers,
-    callback: handleKeyTrigger,
-    region: canvasRef,
-  });
+  // The cursor shows the mode that a left drag would start, while the pointer is over
+  // the canvas.
+  useEffect(() => {
+    let over = false;
+    const preview = (e: Cursor.Modifiers): void =>
+      setPreviewMode(
+        over ? (modeOf(gestures, LEFT_BUTTON, e) ?? defaultMode) : defaultMode,
+      );
+    const handleMove = (e: PointerEvent): void => {
+      const canvas = canvasRef.current;
+      over = canvas != null && e.target instanceof Node && canvas.contains(e.target);
+      preview(e);
+    };
+    const reset = (): void => setPreviewMode(defaultMode);
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    window.addEventListener("pointermove", handleMove, { signal });
+    window.addEventListener("keydown", preview, { signal });
+    window.addEventListener("keyup", preview, { signal });
+    window.addEventListener("blur", reset, { signal });
+    return () => listeners.abort();
+  }, [gestures, defaultMode]);
 
   return {
     maskBox,
     ref: canvasRef,
-    mode: maskMode,
+    mode: previewMode,
+    cancel,
+    cancelable: dragButton != null || !box.areaIsZero(maskBox),
   };
 };
 
+interface DragBound {
+  bound: bounds.Bounds | null;
+  loaded: Promise<bounds.Bounds>;
+}
+
+interface EndedDrag {
+  box: box.Box;
+  button: number;
+  cursor: xy.XY;
+  mode: GestureMode;
+  canvas: box.Box;
+}
+
+// toMask returns the mask of a selection in pixels, clipped to the canvas, from the top
+// left of the canvas.
+const toMask = (selection: box.Box, canvas: box.Box): box.Box =>
+  scale.XY.scale(canvas)
+    .clamp(canvas)
+    .translate({ x: -box.left(canvas), y: -box.top(canvas) })
+    .box(selection);
+
 const constructScale = (prev: box.Box, canvas: box.Box): scale.XY =>
   scale.XY.scale(canvas).clamp(canvas).scale(prev);
+
+// clampX limits the x of b, in pixels, to bound, in the space toPixels maps from.
+const clampX = (b: box.Box, toPixels: scale.XY, bound: bounds.Bounds): box.Box => {
+  if (bound.lower === -Infinity && bound.upper === Infinity) return b;
+  const lower = Number.isFinite(bound.lower) ? toPixels.x.pos(bound.lower) : -Infinity;
+  const upper = Number.isFinite(bound.upper) ? toPixels.x.pos(bound.upper) : Infinity;
+  const clamp = (x: number) => Math.min(Math.max(x, lower), upper);
+  return {
+    ...b,
+    one: { ...b.one, x: clamp(b.one.x) },
+    two: { ...b.two, x: clamp(b.two.x) },
+  };
+};
 
 const handlePan = (b: box.Box, prev: box.Box, canvas: box.Box): box.Box => {
   let dims = box.signedDims(constructScale(prev, canvas).box(b));

@@ -235,3 +235,17 @@ CustomChecks:
           - BindName: member
             Message: name a member without a _ or m_ prefix or a _ suffix
             Level: Warning
+    # A const in a header gets one copy per source file. An inline function can read a
+    # copy that static initialization has not built yet, and an unbuilt error is nil.
+    - Name: inline-error-constant
+      Query: |
+          match varDecl(
+              hasDeclContext(anyOf(namespaceDecl(), translationUnitDecl())),
+              isExpansionInFileMatching("[.]h$"),
+              unless(isInline()),
+              hasType(qualType(hasUnqualifiedDesugaredType(recordType(hasDeclaration(
+                  cxxRecordDecl(hasName("::x::errors::Error")))))))).bind("constant")
+      Diagnostic:
+          - BindName: constant
+            Message: define an x::errors::Error constant in a header as inline
+            Level: Warning

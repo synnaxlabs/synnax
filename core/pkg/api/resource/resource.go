@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package resource lets clients of the Core API search for and retrieve resources of
+// any type.
 package resource
 
 import (
@@ -27,11 +29,7 @@ type ServiceConfig struct {
 	Resource *resource.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the resource API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -53,7 +51,7 @@ type Service struct {
 
 // NewService opens a Service with the given configuration.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -65,18 +63,18 @@ type (
 	SearchRequest struct {
 		// SearchTerm is the text that a resource must match. An empty term lists
 		// resources in order of type.
-		SearchTerm string `json:"search_term" msgpack:"search_term"`
+		SearchTerm string `json:"search_term"`
 		// Types limits the search to resources of these types. Empty searches every
 		// type.
-		Types []resource.Type `json:"types" msgpack:"types"`
+		Types []resource.Type `json:"types"`
 		// Limit is the maximum number of resources to return, at most 1000. Zero
 		// returns at most 100.
-		Limit int `json:"limit" msgpack:"limit"`
+		Limit int `json:"limit"`
 	}
 	// SearchResponse holds the resources that match a SearchRequest, closest match
 	// first.
 	SearchResponse struct {
-		Resources []resource.Resource `json:"resources" msgpack:"resources"`
+		Resources []resource.Resource `json:"resources"`
 	}
 )
 
@@ -102,12 +100,12 @@ func (s *Service) Search(
 type (
 	// RetrieveRequest names the resources that Retrieve returns.
 	RetrieveRequest struct {
-		IDs []resource.ID `json:"ids" msgpack:"ids"`
+		IDs []resource.ID `json:"ids"`
 	}
 	// RetrieveResponse holds the resources that a RetrieveRequest names, in the order
 	// of its IDs. It leaves out each ID that names no resource.
 	RetrieveResponse struct {
-		Resources []resource.Resource `json:"resources" msgpack:"resources"`
+		Resources []resource.Resource `json:"resources"`
 	}
 )
 

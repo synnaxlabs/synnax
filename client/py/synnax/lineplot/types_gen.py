@@ -11,14 +11,20 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel, group as group_, project as project_, ranger
+from synnax import (
+    channel,
+    color as color_,
+    group as group_,
+    project as project_,
+    ranger,
+)
 from synnax.resource import ID
-from x import color as color_, filter, spatial, text
+from x import filter, spatial, text
 from x.filter import shorthand
 
 AXIS_KEY_X1: Literal["x1"] = "x1"
@@ -42,6 +48,13 @@ TICK_TYPE_TIME: Literal["time"] = "time"
 
 
 TickType = Literal["linear", "time"]
+
+TIME_MODE_ABSOLUTE: Literal["absolute"] = "absolute"
+
+TIME_MODE_RELATIVE: Literal["relative"] = "relative"
+
+
+TimeMode = Literal["absolute", "relative"]
 
 Y_AXIS_KEY_Y1: Literal["y1"] = "y1"
 
@@ -132,10 +145,18 @@ class Channels(BaseModel):
 
     x1: channel.Key = Field(default=channel.Key(0), ge=0, le=4294967295)
     x2: channel.Key = Field(default=channel.Key(0), ge=0, le=4294967295)
-    y1: list[channel.Key] = Field(default_factory=list)
-    y2: list[channel.Key] = Field(default_factory=list)
-    y3: list[channel.Key] = Field(default_factory=list)
-    y4: list[channel.Key] = Field(default_factory=list)
+    y1: list[Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    y2: list[Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    y3: list[Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
+    y4: list[Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=list
+    )
 
 
 class ManualBounds(BaseModel):
@@ -167,8 +188,9 @@ class Line(BaseModel):
         x_channel: Is the channel plotted on the x-axis, or 0 to plot against time.
         label: Is the user-specified line label. Null means derive from the channel name
             at render time; non-null is an override.
-        color: Is the line color. When null, the Console assigns one from the
-            visualization palette at render time.
+        color: Is the line color, a named color or a fixed color. A write with no color
+            gets the series color that the fewest other lines use, and a tie goes to the
+            first.
         stroke_width: Is the line stroke width in pixels.
         aggregation: Selects how the line reduces the samples of one pixel group.
         detail: Selects how many sample groups the line draws per pixel column.
@@ -179,8 +201,8 @@ class Line(BaseModel):
     y_channel: channel.Key = Field(ge=0, le=4294967295)
     x_channel: channel.Key = Field(default=channel.Key(0), ge=0, le=4294967295)
     label: str | None = None
-    color: color_.Color | None = None
-    stroke_width: float = Field(default=2, ge=1)
+    color: color_.Ref | None = None
+    stroke_width: float = Field(default=2, ge=1, allow_inf_nan=False)
     aggregation: Aggregation = "min_max"
     detail: Detail = "medium"
 
@@ -191,8 +213,9 @@ class Rule(BaseModel):
     Attributes:
         key: Is the unique rule identifier within the line plot.
         label: Is the human-readable label rendered alongside the rule.
-        color: Is the display color of the rule. When null, the Console assigns a
-            default at render time.
+        color: Is the display color of the rule, a named color or a fixed color. A write
+            with no color gets the series color that the fewest other rules use, and a
+            tie goes to the first.
         axis: Is the axis the rule is anchored to.
         line_width: Is the rule line width in pixels.
         line_dash: Is the dash length in pixels; 0 renders a solid line.
@@ -202,7 +225,7 @@ class Rule(BaseModel):
 
     key: str
     label: str
-    color: color_.Color | None = None
+    color: color_.Ref | None = None
     axis: AxisKey
     line_width: float = 1
     line_dash: float = 0
@@ -214,7 +237,7 @@ class Order(BaseModel):
     """Is a sort of line plots.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -232,8 +255,7 @@ class Where(BaseModel):
         key: Selects by key.
         groups: Matches the line plots in any of the given groups.
         grouped: Matches the line plots in a group, or in no group when false.
-        projects: Matches the line plots owned by any of the given projects.
-        ranges: Matches the line plots owned by any of the given ranges.
+        projects: Matches the line plots in any of the given projects.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -245,9 +267,8 @@ class Where(BaseModel):
     groups: list[group_.Key] | None = None
     grouped: bool | None = None
     projects: list[project_.Key] | None = None
-    ranges: list[ranger.Key] | None = None
 
-    @field_validator("groups", "projects", "ranges", mode="before")
+    @field_validator("groups", "projects", mode="before")
     @classmethod
     def _read_lists(cls, value: Any) -> Any:
         return shorthand.read_list(value)
@@ -265,7 +286,6 @@ WhereInput = TypedDict(
         "groups": group_.Key | list[group_.Key],
         "grouped": bool,
         "projects": project_.Key | list[project_.Key],
-        "ranges": ranger.Key | list[ranger.Key],
     },
     total=False,
 )
@@ -292,25 +312,25 @@ class Axis(BaseModel):
         label: Is the human-readable label rendered along the axis.
         label_direction: Is the orientation in which the label text is laid out.
         label_level: Is the typography level of the label.
-        bounds: Is the value-space window of the axis. When the matching entry in
-            manual_bounds is false the field is overwritten locally on every render;
-            otherwise it is the user-set fixed bound.
+        bounds: Is the value-space window of the axis. Absent while both edges are auto.
+            An edge whose matching entry in manual_bounds is false is overwritten
+            locally on every render; a manual edge is the user-set bound.
         manual_bounds: Controls per-edge manual bound override.
         tick_spacing: Is the target pixel distance between adjacent tick marks.
         type: Selects the tick label style. Null means default (linear). X-axes
             typically carry "time" when bound to a timestamp channel.
+        time_mode: Selects where an x axis draws the ranges. Null is absolute.
     """
 
     key: AxisKey
     label: str = ""
     label_direction: spatial.Direction = "x"
     label_level: text.Level = "small"
-    bounds: spatial.Bounds = Field(
-        default_factory=lambda: spatial.Bounds(lower=0, upper=0)
-    )
+    bounds: spatial.ClosedBounds | None = None
     manual_bounds: ManualBounds = Field(default_factory=lambda: ManualBounds())
     tick_spacing: float = 75
     type: TickType | None = None
+    time_mode: TimeMode | None = None
 
 
 class RetrieveRequest(BaseModel):
@@ -319,7 +339,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the line plots to retrieve. An absent where selects all of them.
         search_term: Keeps the line plots that match the term, closest match first.
-        order: Sorts the line plots. An absent order sorts them by key.
+        order: Sorts the line plots. An absent order returns them in no set order.
         after: Starts the line plots strictly past this position in their order.
         limit: Is the most line plots to return.
     """
@@ -371,14 +391,11 @@ class LinePlot(BaseModel):
             y-channel across every range the plot shows.
         rules: Holds annotation rules drawn over the plot.
         group: Is the group the line plot sits in, if any.
-        project: Is the project that owns the line plot, if any. Exactly one of project
-            and range is set.
-        range: Is the range that owns the line plot, if any. Exactly one of project and
-            range is set.
+        project: Is the project that holds the line plot.
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str
+    name: str = Field(min_length=1)
     title: Title = Field(default_factory=lambda: Title())
     legend: Legend = Field(default_factory=lambda: Legend())
     channels: Channels = Field(default_factory=lambda: Channels())
@@ -388,7 +405,6 @@ class LinePlot(BaseModel):
     rules: list[Rule] = Field(default_factory=list)
     group: group_.Key | None = None
     project: project_.Key | None = None
-    range: ranger.Key | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -400,9 +416,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         line_plots: Are the line plots the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     line_plots: list[LinePlot] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

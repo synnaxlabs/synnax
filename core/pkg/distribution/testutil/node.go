@@ -7,10 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package testutil opens a memory-backed Core with a running distribution layer for
+// specs.
 package testutil
 
 import (
 	"context"
+	"io"
 
 	"github.com/onsi/ginkgo/v2"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
@@ -22,23 +25,25 @@ import (
 	"github.com/synnaxlabs/x/testutil"
 )
 
-// Node is a memory-backed Core: a distribution layer and the storage layer it persists
-// to.
+// Node is a memory-backed Core: a running distribution layer and the storage layer it
+// persists to.
 type Node struct {
 	// Layer is the distribution layer of the node.
 	*distribution.Layer
 	// Storage is the storage layer of the node.
 	Storage *storage.Layer
-	// storageOwned is true when the Node opened Storage.
-	storageOwned bool
+	// ownedStorage is Storage when the Node opened it, and nil otherwise.
+	ownedStorage io.Closer
+	close        func() error
+	records      *records
 }
 
-// Close closes the distribution layer, then the storage layer if the Node opened it. It
-// shadows the embedded Layer.Close.
+// Close stops the run of the distribution layer and closes it, then closes the storage
+// layer if the Node opened it. It shadows the embedded Layer.Close.
 func (n Node) Close() error {
-	err := n.Layer.Close()
-	if n.storageOwned {
-		err = errors.Join(err, n.Storage.Close())
+	err := n.close()
+	if n.ownedStorage != nil {
+		err = errors.Join(err, n.ownedStorage.Close())
 	}
 	return err
 }
@@ -53,23 +58,36 @@ func (n Node) CreateChannels(
 	if err != nil {
 		return nil, err
 	}
-	if err = n.Channel.Create(ctx, allocated); err != nil {
+	stored := channel.ToStorage(allocated)
+	if err = n.Storage.TS.CreateChannel(ctx, stored...); err != nil {
 		return nil, err
 	}
+	n.records.add(allocated)
 	return allocated, nil
 }
 
 // NewNode opens a Node and registers its teardown via testutil.DeferClose. It must be
 // called from within a Ginkgo node; use OpenNode from plain Go tests and benchmarks.
+// The Node runs until the teardown, even when ctx ends first.
 func NewNode(ctx context.Context, overrides ...distribution.LayerConfig) Node {
 	ginkgo.GinkgoHelper()
-	return testutil.DeferClose(OpenNode(ctx, overrides...))
+	return testutil.DeferClose(openNode(ctx, ginkgo.GinkgoT().Context(), overrides...))
 }
 
 // OpenNode opens a Node. The overrides are layered on top of the base
 // distribution.LayerConfig. The Node opens its own storage layer unless an override
-// passes one, which the caller then closes. The caller closes the returned Node.
+// passes one, which the caller then closes and runs. The Node runs until Close or until
+// ctx ends, so ctx must outlive the Node. The caller closes the returned Node.
 func OpenNode(ctx context.Context, overrides ...distribution.LayerConfig) Node {
+	ginkgo.GinkgoHelper()
+	return openNode(ctx, ctx, overrides...)
+}
+
+func openNode(
+	ctx context.Context,
+	life context.Context,
+	overrides ...distribution.LayerConfig,
+) Node {
 	ginkgo.GinkgoHelper()
 	var n Node
 	for _, o := range overrides {
@@ -78,13 +96,16 @@ func OpenNode(ctx context.Context, overrides ...distribution.LayerConfig) Node {
 		}
 	}
 	if n.Storage == nil {
-		n.Storage = storagetestutil.OpenLayer(ctx)
-		n.storageOwned = true
+		owned := storagetestutil.OpenLayer(life)
+		n.Storage, n.ownedStorage = owned.Layer, owned
 	}
 	addr := address.Address("localhost:0")
 	cfg := distribution.LayerConfig{Storage: n.Storage, AdvertiseAddress: addr}
 	cfgs := append([]distribution.LayerConfig{cfg}, overrides...)
 	n.Layer = testutil.MustSucceed(distribution.OpenLayer(ctx, cfgs...))
-	n.Framer.SetFreeIndexResolver(nopFreeIndexResolver{})
+	n.records = &records{byKey: make(map[channel.Key]channel.Channel)}
+	n.Framer.SetChannelResolver(n.records)
+	stop := testutil.GoRun(life, n.Run)
+	n.close = func() error { return errors.Join(stop(), n.Layer.Close(life)) }
 	return n
 }

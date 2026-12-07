@@ -21,6 +21,7 @@ import (
 	. "github.com/synnaxlabs/arc/lsp/testutil"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
+	. "github.com/synnaxlabs/arc/symbol/testutil"
 	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
@@ -168,6 +169,46 @@ var _ = Describe("CodeAction", func() {
 					"    t0 := time.now() /* when\n" +
 					"       the valve\n" +
 					"       opened */\n" +
+					"    stage a {\n" +
+					"        true => next\n" +
+					"    }\n" +
+					"    stage b {\n" +
+					"        time.wait(1s)\n" +
+					"    }\n" +
+					"}\n\n" +
+					"true => main\n",
+			))
+		})
+
+		It("should move a dashed-name declaration", func(ctx SpecContext) {
+			server, uri, client = SetupTestServerWithClient(
+				lsp.Config{AllowDashedNames: true},
+			)
+			content := "import time\n\n" +
+				"sequence main {\n" +
+				"    stage a {\n" +
+				"        true => next\n" +
+				"    }\n" +
+				"    valve-2a := 1\n" +
+				"    stage b {\n" +
+				"        time.wait(1s)\n" +
+				"    }\n" +
+				"}\n\n" +
+				"true => main\n"
+			OpenArcDocument(server, ctx, uri, content)
+			diags := client.Diagnostics()
+			Expect(diags).To(HaveLen(1))
+			Expect(
+				DiagnosticCode(diags[0]),
+			).To(Equal(string(codes.DeclarationAfterStep.Code)))
+			actions := asCodeActions(
+				MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
+			)
+			Expect(actions).To(HaveLen(1))
+			Expect(applyEdits(content, actions[0].Edit.Changes[uri])).To(Equal(
+				"import time\n\n" +
+					"sequence main {\n" +
+					"    valve-2a := 1\n" +
 					"    stage a {\n" +
 					"        true => next\n" +
 					"    }\n" +
@@ -490,6 +531,40 @@ var _ = Describe("CodeAction", func() {
 		})
 	})
 
+	Describe("Export outside module quick fix", func() {
+		It("should remove export from the declaration", func(ctx SpecContext) {
+			content := "export func test() i64 { return 0 }\n"
+			OpenArcDocument(server, ctx, uri, content)
+
+			diags := client.Diagnostics()
+			Expect(diags).To(HaveLen(1))
+			Expect(
+				DiagnosticCode(diags[0]),
+			).To(Equal(string(codes.ExportOutsideModule.Code)))
+
+			actions := asCodeActions(
+				MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
+			)
+			Expect(actions).To(HaveLen(1))
+
+			action := actions[0]
+			Expect(action.Title).To(Equal("Remove export"))
+			Expect(action.Kind).To(HaveValue(Equal(protocol.CodeActionKindQuickFix)))
+			Expect(action.IsPreferred).To(HaveValue(BeTrue()))
+			Expect(action.Diagnostics).To(ConsistOf(diags[0]))
+
+			edits := action.Edit.Changes[uri]
+			Expect(edits).To(HaveLen(1))
+			Expect(xlsp.ApplyIncrementalChange(
+				content,
+				&protocol.TextDocumentContentChangePartial{
+					Range: edits[0].Range,
+					Text:  edits[0].NewText,
+				},
+			)).To(Equal("func test() i64 { return 0 }\n"))
+		})
+	})
+
 	Describe("Deprecated symbol quick fix", func() {
 		filterByCode := func(diags []protocol.Diagnostic, code string) []protocol.Diagnostic {
 			out := make([]protocol.Diagnostic, 0, len(diags))
@@ -643,6 +718,34 @@ var _ = Describe("CodeAction", func() {
 				Expect(
 					edits[0].Range.Start,
 				).To(Equal(protocol.Position{Line: 0, Character: 0}))
+			},
+		)
+
+		It(
+			"should add an import when a channel has the name of the module",
+			func(ctx SpecContext) {
+				server, uri, client = SetupTestServerWithClient(lsp.Config{
+					NewRoot: func() *symbol.Symbol {
+						return NewRoot(StaticResolver{{
+							Name: "math",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F64()),
+							ID:   44,
+						}})
+					},
+				})
+				OpenArcDocument(
+					server,
+					ctx,
+					uri,
+					"sequence main {\n    math.avg()\n}\n",
+				)
+				diags := client.Diagnostics()
+				Expect(diags).ToNot(BeEmpty())
+				actions := asCodeActions(
+					MustSucceed(server.CodeAction(ctx, codeActionParams(diags))),
+				)
+				Expect(findActionByTitle(actions, "Add import 'math'")).ToNot(BeNil())
 			},
 		)
 

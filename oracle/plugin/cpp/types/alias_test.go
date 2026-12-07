@@ -105,12 +105,11 @@ Corners Quad
 
 var _ = Describe("C++ aliases", func() {
 	DescribeTable("Should generate a use of an alias as a use of its target",
-		func(ctx SpecContext, use string, expected ...string) {
+		func(use string, expected ...string) {
 			loader := NewMockFileLoader().
 				Add("schemas/x/telem", aliasTelem).
 				Add("schemas/base", aliasBase)
 			resp := MustGenerate(
-				ctx,
 				aliasHead+use,
 				"test",
 				loader,
@@ -147,7 +146,8 @@ var _ = Describe("C++ aliases", func() {
 			Panel struct {
 				signal Signal = none
 			}
-		`, "Signal signal = ::synnax::base::NoneSignal{};"),
+		`, "Signal signal = ::synnax::base::Signal{"+
+			"std::in_place_type<::synnax::base::NoneSignal>};"),
 		Entry("a borrowed enum's members", `
 			Proof union on method Method {
 				password Credentials

@@ -35,6 +35,22 @@ cc_test(
 )
 
 cc_test(
+    name = "keepalive_test",
+    size = "small",
+    srcs = ["keepalive_test.cpp"],
+    target_compatible_with = select({
+        "@platforms//os:windows": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    deps = [
+        "//freighter/cpp/grpc/testutil:server",
+        "//freighter/cpp/grpc/testutil:service_grpc",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "tls_test",
     size = "small",
     srcs = ["tls_test.cpp"],
@@ -44,6 +60,14 @@ cc_test(
         "//freighter/cpp/grpc/testutil:test_key.pem",
         "//freighter/cpp/grpc/testutil:test_leaf_cert.pem",
         "//freighter/cpp/grpc/testutil:test_leaf_key.pem",
+        "//freighter/cpp/grpc/testutil:test_ml_dsa_ca_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_ml_dsa_leaf_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_ml_dsa_leaf_key.pem",
+        "//freighter/cpp/grpc/testutil:test_ml_dsa_signed_rsa_leaf_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_ml_dsa_signed_rsa_leaf_key.pem",
+        "//freighter/cpp/grpc/testutil:test_rsa_ca_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_rsa_signed_ml_dsa_leaf_cert.pem",
+        "//freighter/cpp/grpc/testutil:test_rsa_signed_ml_dsa_leaf_key.pem",
     ],
     deps = [
         "//freighter/cpp/grpc/testutil:server",

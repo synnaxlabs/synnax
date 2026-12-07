@@ -31,6 +31,7 @@ import (
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/arc/directory"
+	calctestutil "github.com/synnaxlabs/synnax/pkg/service/calculation/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -38,11 +39,13 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIArc(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Arc Suite", SuiteConfig())
 }
 
@@ -57,13 +60,14 @@ var (
 	userSvc    *user.Service
 	arcSvc     *arc.Service
 	channelSvc *channel.Service
+	creator    calctestutil.Creator
 	taskSvc    *task.Service
 	statusSvc  *status.Service
 	apiSvc     *apiarc.Service
 	// The routes, bound as the API layer binds them.
 	create     freighter.UnaryHandler[apiarc.CreateRequest, apiarc.CreateResponse]
 	del        freighter.UnaryHandler[apiarc.DeleteRequest, struct{}]
-	dispatch   freighter.UnaryHandler[apiarc.DispatchRequest, struct{}]
+	dispatch   freighter.UnaryHandler[apiarc.DispatchRequest, apiarc.DispatchResponse]
 	updateTask freighter.UnaryHandler[
 		apiarc.UpdateTaskRequest,
 		apiarc.UpdateTaskResponse,
@@ -74,7 +78,7 @@ var (
 	]
 	dispatchDirectory freighter.UnaryHandler[
 		apiarc.DispatchDirectoryRequest,
-		struct{},
+		apiarc.DispatchDirectoryResponse,
 	]
 	deleteDirectory freighter.UnaryHandler[apiarc.DeleteDirectoryRequest, struct{}]
 	retrieve        freighter.UnaryHandler[
@@ -84,6 +88,10 @@ var (
 	retrieveDirectories freighter.UnaryHandler[
 		apiarcdirectory.RetrieveRequest,
 		apiarcdirectory.RetrieveResponse,
+	]
+	calculations freighter.UnaryHandler[
+		apiarc.CalculationsRequest,
+		apiarc.CalculationsResponse,
 	]
 	author   user.User
 	rackSvc  *rack.Service
@@ -96,30 +104,35 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node = testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	rbacSvc = svc.RBAC
 	userSvc = svc.User
 	rackSvc = svc.Rack
 	taskSvc = svc.Task
 	channelSvc = svc.Channel
+	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
 	arcSvc = svc.Arc
 	statusSvc = svc.Status
 	apiChannelSvc := MustSucceed(apichannel.NewService(apichannel.ServiceConfig{
+		Holders: svc.TaskHolders,
 		DB:      db,
 		RBAC:    rbacSvc,
 		Channel: channelSvc,
 		Status:  svc.Status,
-		Alias:   svc.Alias,
+		Impact:  svc.Impact,
+		Tree:    svc.Tree,
 	}))
 	binder = MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: rbacSvc,
-		Held: apiauth.HeldTables(),
+		Holders: svc.TaskHolders,
+		DB:      db,
+		RBAC:    rbacSvc,
+		Held:    apiauth.HeldTables(),
 	}))
 	apiSvc = MustSucceed(apiarc.NewService(apiarc.ServiceConfig{
 		DB:              db,
 		Arc:             arcSvc,
 		Status:          statusSvc,
+		Channel:         channelSvc,
 		RBAC:            rbacSvc,
 		DispatchChannel: bind.Write(binder, apiChannelSvc.Dispatch),
 		Stopper:         svc.TaskStopper,
@@ -133,6 +146,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	deleteDirectory = bind.Write(binder, apiSvc.DeleteDirectory)
 	retrieve = apiSvc.Compiled(bind.Read(binder, apiSvc.Retrieve))
 	retrieveDirectories = bind.Read(binder, apiSvc.RetrieveDirectories)
+	calculations = apiSvc.Calculations(bind.Read(binder, apiSvc.CheckCalculations))
 	var r directory.Directory
 	Expect(arcSvc.NewDirectoryRetrieve().
 		Where(directory.MatchNested(false)).

@@ -7,8 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import type { ethercat } from "@synnaxlabs/client";
+
 import { type Address, sameAddress } from "@/feature/ethercat/device/settings";
-import { type SlaveProperties } from "@/feature/ethercat/device/types";
+
+/** The fields of a slave that its setup depends on. */
+type Scanned = Pick<ethercat.slave.Slave, "settings" | "pdos">;
 
 /**
  * How the scan found a slave set up:
@@ -32,8 +36,10 @@ interface Marked {
 }
 
 /** @returns each entry of the catalog that only one program reads. */
-const markedEntries = (props: SlaveProperties): Marked[] =>
-  (props.settings?.channels ?? []).flatMap(({ entries }) =>
+const markedEntries = (
+  settings: ethercat.slave.Settings | null | undefined,
+): Marked[] =>
+  (settings?.channels ?? []).flatMap(({ entries }) =>
     entries.flatMap((address) =>
       address.onlyReadBy == null ? [] : [{ address, reader: address.onlyReadBy }],
     ),
@@ -43,47 +49,45 @@ const markedEntries = (props: SlaveProperties): Marked[] =>
  * @returns the one program that reads the input entry at the address, or null when
  * Synnax can read it.
  */
-export const onlyReaderOf = (props: SlaveProperties, address: Address): string | null =>
-  markedEntries(props).find((m) => sameAddress(m.address, address))?.reader ??
+export const onlyReaderOf = (props: Scanned, address: Address): string | null =>
+  markedEntries(props.settings).find((m) => sameAddress(m.address, address))?.reader ??
   props.settings?.mode?.onlyReadBy ??
   null;
 
 /** @returns whether other software sets up the slave, so Synnax writes no settings. */
-export const isShared = (props: SlaveProperties): boolean =>
+export const isShared = (props: Scanned): boolean =>
   props.settings?.mode?.shared === true;
 
 /** @returns the software that sets up the slave, or null when Synnax does. */
-export const setUpBy = (props: SlaveProperties): string | null => {
-  const mode = props.settings?.mode;
+export const setUpBy = (
+  settings: ethercat.slave.Settings | null | undefined,
+): string | null => {
+  const mode = settings?.mode;
   if (mode?.shared !== true) return null;
   // A Driver before the bus and the software were in the mode names neither.
   return (
     mode.sharedWith ??
     mode.onlyReadBy ??
-    markedEntries(props)[0]?.reader ??
+    markedEntries(settings)[0]?.reader ??
     "other software"
   );
 };
 
 /** @returns whether the Driver can switch the slave to Synnax only. */
-export const canSwitch = (props: SlaveProperties): boolean =>
+export const canSwitch = (props: Scanned): boolean =>
   (props.settings?.mode?.switch.length ?? 0) > 0;
 
-/** @returns whether a scan can tell that a switch to Synnax took effect. */
-export const confirmsSwitch = (props: SlaveProperties): boolean =>
-  markedEntries(props).length > 0;
-
 /** @returns how the scan found the slave set up. */
-export const of = (props: SlaveProperties): Setup => {
+export const of = (props: Scanned): Setup => {
   const mode = props.settings?.mode;
-  const sent = markedEntries(props).find((m) =>
+  const sent = markedEntries(props.settings).find((m) =>
     props.pdos.inputs.some((e) => sameAddress(e, m.address)),
   );
   if (sent != null && mode?.switch.length === 0)
     return { kind: "switched", reader: sent.reader };
   const onlyReader = sent?.reader ?? mode?.onlyReadBy;
   if (onlyReader != null) return { kind: "other", reader: onlyReader };
-  const reader = setUpBy(props);
+  const reader = setUpBy(props.settings);
   if (reader != null) return { kind: "shared", reader };
   if (mode?.bus === 2) return { kind: "bus" };
   return { kind: "synnax" };

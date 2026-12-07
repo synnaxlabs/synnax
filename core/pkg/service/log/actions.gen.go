@@ -13,7 +13,7 @@ package log
 
 import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	"github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/x/notation"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
@@ -98,12 +98,12 @@ type SetChannelEntryPayload struct {
 	Entry ChannelEntry `json:"entry" msgpack:"entry"`
 }
 
-// SetChannelColorPayload sets the display color of the entry identified by channel. The
-// zero color resets it to the text color of the log. No-op when no entry references the
-// channel.
+// SetChannelColorPayload sets the display color of the entry identified by channel, a
+// named color or a fixed color. Absent resets it to the text color of the log. No-op
+// when no entry references the channel.
 type SetChannelColorPayload struct {
 	Channel channel.Key `json:"channel" msgpack:"channel"`
-	Color   color.Color `json:"color" msgpack:"color"`
+	Color   *color.Ref  `json:"color,omitzero" msgpack:"color,omitempty"`
 }
 
 // SetChannelNotationPayload sets the numeric notation of the entry identified by
@@ -151,7 +151,7 @@ type SwapChannelPayload struct {
 	To   channel.Key `json:"to" msgpack:"to"`
 }
 
-// SetTimestampPrecisionPayload sets the precision of displayed timestamps (0-3).
+// SetTimestampPrecisionPayload sets the precision of displayed timestamps (0-9).
 type SetTimestampPrecisionPayload struct {
 	TimestampPrecision uint8 `json:"timestamp_precision" msgpack:"timestamp_precision"`
 }

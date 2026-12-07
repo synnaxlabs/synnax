@@ -16,15 +16,21 @@ cc_library(
         "@platforms//os:windows": [
             "error_windows.cpp",
             "serial_windows.cpp",
+            "tcp_windows.cpp",
         ],
         "//conditions:default": [
             "error_posix.cpp",
             "serial_posix.cpp",
+            "tcp_posix.cpp",
         ],
-    }),
-    hdrs = ["device.h"],
+    }) + ["server.cpp"],
+    hdrs = [
+        "device.h",
+        "server.h",
+    ],
     visibility = ["//visibility:public"],
     deps = [
+        "//client/cpp/modbus/server",
         "//driver/errors",
         "//vendor/libmodbus",
         "//x/cpp/errors",
@@ -41,6 +47,15 @@ cc_test(
         ":device",
         "//driver/modbus/testutil",
         "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "server_test",
+    srcs = ["server_test.cpp"],
+    deps = [
+        ":device",
         "@googletest//:gtest_main",
     ],
 )

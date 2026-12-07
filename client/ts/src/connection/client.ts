@@ -14,8 +14,8 @@ import {
   type CrudeTimeSpan,
   type destructor,
   errors,
-  migrate,
   observe,
+  semver,
   sync,
   TimeSpan,
   TimeStamp,
@@ -24,17 +24,13 @@ import {
 import { z } from "zod";
 
 import { auth } from "@/auth";
+import { lifecycle } from "@/connection/lifecycle";
 import {
-  advance,
   awaitConnected,
   type Config,
-  createInitialStatus,
   DEFAULT_ESCALATE_AFTER,
-  type Event,
   type Handle,
   type Info,
-  isSelfHealing,
-  reduce,
   type Status,
 } from "@/connection/status";
 import {
@@ -92,9 +88,9 @@ export interface CheckParams {
  * result into a status. Never throws: failures land in the returned status.
  */
 export const check = async (params: CheckParams): Promise<Status> => {
-  const { host, port, secure = false, name } = params;
+  const { host, port, secure = true, name } = params;
   const endpoint = new url.URL({ host, port: Number(port) });
-  const transport = new Transport(endpoint, {}, secure);
+  const transport = new Transport({ url: endpoint, secure });
   transport.use(errorsMiddleware);
   const cfg: Config = {
     clientVersion: __VERSION__,
@@ -103,13 +99,13 @@ export const check = async (params: CheckParams): Promise<Status> => {
     requiresStream: false,
     name,
   };
-  const initial = createInitialStatus(cfg);
+  const initial = lifecycle.createInitialStatus(cfg);
   try {
     const info = await sendCheck(transport.unaryNoRetry);
-    return reduce(initial, { type: "check.success", info }, cfg);
+    return lifecycle.reduce(initial, { type: "check.success", info }, cfg);
   } catch (err) {
     const error = errors.fromUnknown(err);
-    return reduce(initial, { type: "check.failure", error, attempt: 1 }, cfg);
+    return lifecycle.reduce(initial, { type: "check.failure", error, attempt: 1 }, cfg);
   }
 };
 
@@ -126,7 +122,7 @@ const modeFor = ({ variant, details }: Status): Mode => {
     case "disabled":
       return "idle";
     case "error":
-      return isSelfHealing(details.reason) ? "checking" : "idle";
+      return lifecycle.isSelfHealing(details.reason) ? "checking" : "idle";
     default:
       return "checking";
   }
@@ -147,7 +143,7 @@ const DEFAULT_RETRY: breaker.Config = {
  * (check results, retry scheduling) the client observes itself.
  */
 export type FactEvent = Extract<
-  Event,
+  lifecycle.Event,
   {
     type:
       | "auth.success"
@@ -238,6 +234,8 @@ export class Client implements Handle {
   private probeCountdown = 0;
   private brk: breaker.Breaker | null = null;
   private versionWarned = false;
+  // The Core this host last warned about clock skew with, or null when in sync.
+  private skewedCluster: string | null = null;
 
   constructor({
     unary,
@@ -269,7 +267,7 @@ export class Client implements Handle {
     this.deniedStreamProbeAfter = deniedStreamProbeAfter;
     this.stream = stream;
     this.onInternalError = onInternalError;
-    this.current = createInitialStatus(this.config);
+    this.current = lifecycle.createInitialStatus(this.config);
     this.loop = this.run().catch((err: unknown) =>
       this.onInternalError(new Error("connection check loop failed", { cause: err })),
     );
@@ -363,10 +361,10 @@ export class Client implements Handle {
    * Folds the event into the status, notifies observers, and applies the
    * transition's side effects.
    */
-  private dispatch(event: Event): void {
+  private dispatch(event: lifecycle.Event): void {
     if (this.closed) return;
     const prev = this.current;
-    const [next, changed] = advance(prev, event, this.config);
+    const [next, changed] = lifecycle.advance(prev, event, this.config);
     this.current = next;
     if (changed) this.observer.notify(next);
     // a new cluster at the connection's address voids everything learned from
@@ -425,13 +423,17 @@ export class Client implements Handle {
     return true;
   }
 
-  private async runCheck(): Promise<void> {
+  /**
+   * Runs one check. Returns whether the Core answered healthy and the connection
+   * waits only on the change stream.
+   */
+  private async runCheck(): Promise<boolean> {
     const generation = this.generation;
     const prevKey = this.current.details.clusterKey;
     this.dispatch({ type: "check.started" });
     try {
       const info = await sendCheck(this.unary);
-      if (generation !== this.generation || this.closed) return;
+      if (generation !== this.generation || this.closed) return false;
       this.attempts = 0;
       this.dispatch({ type: "check.success", info });
       this.warn(this.current.details);
@@ -453,10 +455,11 @@ export class Client implements Handle {
             new Error("failed to bring up change stream", { cause: err }),
           );
         });
+      return this.current.variant === "loading";
     } catch (err) {
-      if (generation !== this.generation || this.closed) return;
+      if (generation !== this.generation || this.closed) return false;
       const info = await this.checkTokenless(err);
-      if (generation !== this.generation || this.closed) return;
+      if (generation !== this.generation || this.closed) return false;
       this.attempts += 1;
       this.dispatch({
         type: "check.failure",
@@ -467,6 +470,7 @@ export class Client implements Handle {
       // an incompatible Core answered, so its checks do not count toward escalation
       const { variant, details } = this.current;
       if (variant === "error" && details.reason === "incompatible") this.attempts = 0;
+      return false;
     }
   }
 
@@ -501,10 +505,11 @@ export class Client implements Handle {
     this.brk = brk;
     while (!this.closed)
       if (this.mode === "checking") {
-        await this.runCheck();
+        const awaitingStream = await this.runCheck();
         if (this.closed) return;
         if (this.mode !== "checking") continue;
-        if (await brk.wait()) continue;
+        // a healthy Core with a dark stream backs off without using the budget
+        if (await brk.wait({ exempt: awaitingStream })) continue;
         // finite budget exhausted: park until retryNow or a mode change
         this.dispatch({ type: "retry.exhausted" });
         if (this.closed) return;
@@ -518,24 +523,29 @@ export class Client implements Handle {
   }
 
   private warn({
+    clusterKey,
     clockSkew,
     clockSkewExceeded,
     clientServerCompatible,
     clientVersion,
     nodeVersion,
   }: Status["details"]): void {
-    if (clockSkewExceeded) {
+    if (clockSkewExceeded && this.skewedCluster !== clusterKey) {
+      this.skewedCluster = clusterKey;
       const direction = clockSkew.valueOf() > 0n ? "ahead of" : "behind";
       console.warn(
         `Measured excessive clock skew between this host and the Synnax Core. ` +
           `This host is ${direction} the Synnax Core by approximately ` +
           `${clockSkew.abs().toString()}.`,
       );
+    } else if (!clockSkewExceeded && this.skewedCluster != null) {
+      this.skewedCluster = null;
+      console.info("The clock of this host is back in sync with the Synnax Core.");
     }
     if (clientServerCompatible || this.versionWarned) return;
     this.versionWarned = true;
     const clientIsNewer =
-      nodeVersion == null || migrate.semVerNewer(clientVersion, nodeVersion);
+      nodeVersion == null || semver.newer(clientVersion, nodeVersion);
     const toUpgrade = clientIsNewer ? "Core" : "client";
     console.warn(
       `The Synnax Core version ${nodeVersion != null ? `${nodeVersion} ` : ""}is too ` +

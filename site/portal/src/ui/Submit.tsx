@@ -8,22 +8,23 @@
 // included in the file licenses/APL.txt.
 
 import { Button } from "@synnaxlabs/lyra/button";
-import { type PropsWithChildren, type ReactElement } from "react";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
+import type { PropsWithChildren, ReactElement } from "react";
 
-import { type Action } from "@/ui/useAction";
+import type { Action } from "@/ui/useAction";
 
 export interface SubmitProps extends PropsWithChildren {
   action: Action;
 }
 
-/** Submit is a form's primary button. It runs `action` on click or Ctrl+Enter. */
+/** Submit is a form's primary button. It runs `action` on click or on Mod+Enter. */
 export const Submit = ({ action, children }: SubmitProps): ReactElement => (
   <Button.Button
     variant="filled"
     onClick={action.run}
     status={action.loading ? "loading" : undefined}
-    trigger={["Control", "Enter"]}
-    triggerIndicator
+    command={Shortcut.SUBMIT_COMMAND}
+    shortcut
   >
     {children}
   </Button.Button>

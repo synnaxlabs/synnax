@@ -7,23 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type log } from "@synnaxlabs/client";
-import { type Menu } from "@synnaxlabs/lyra/menu";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
-import { type ReactElement } from "react";
+import type { log } from "@synnaxlabs/client";
+import type { Menu } from "@synnaxlabs/lyra/menu";
+import type { ReactElement } from "react";
 
-import { streamMultiChannelLog } from "@/log/aether/telem/sources";
+import { streamMultiChannelLog } from "@/log/aether";
 import { Base, type BaseProps } from "@/log/Base";
 import { use, useRedo, useUndo } from "@/log/queries";
 import { useKey } from "@/log/Suspended";
 
-const useUndoRedo = (
-  key: log.Key,
-  enabled?: Triggers.Condition,
-): Menu.UndoRedoItemsProps => {
+const useUndoRedo = (key: log.Key): Menu.UndoRedoItemsProps => {
   const { undo, canUndo } = useUndo({ key });
   const { redo, canRedo } = useRedo({ key });
-  Triggers.useUndoRedo({ undo, redo, enabled });
   return { undo, redo, canUndo, canRedo };
 };
 
@@ -39,10 +34,10 @@ export interface LogProps extends Omit<
 
 // Log is the connected log visualization. It reads the full log document from the
 // Pluto flux store keyed by the surrounding Log scope, builds the streaming telemetry
-// source internally, and renders the Base primitive. Cmd+Z / Cmd+Shift+Z are wired to
-// undo and redo, gated by enableTriggers. The component suspends until the record is in
-// cache, so callers must render it within a Log.Suspended boundary.
-export const Log = ({ enableTriggers, ...rest }: LogProps): ReactElement | null => {
+// source internally, and renders the Base primitive with undo and redo for the log. The
+// component suspends until the record is in cache, so callers must render it within a
+// Log.Suspended boundary.
+export const Log = (props: LogProps): ReactElement | null => {
   const key = useKey();
   const {
     channels,
@@ -51,7 +46,7 @@ export const Log = ({ enableTriggers, ...rest }: LogProps): ReactElement | null 
     timestampPrecision,
     timeZone,
   } = use({ key });
-  const undoRedo = useUndoRedo(key, enableTriggers);
+  const undoRedo = useUndoRedo(key);
   const telem = streamMultiChannelLog({ channels: [] });
   return (
     <Base
@@ -61,9 +56,8 @@ export const Log = ({ enableTriggers, ...rest }: LogProps): ReactElement | null 
       timestampsHidden={timestampsHidden}
       timestampPrecision={timestampPrecision}
       timeZone={timeZone}
-      enableTriggers={enableTriggers}
       undoRedo={undoRedo}
-      {...rest}
+      {...props}
     />
   );
 };

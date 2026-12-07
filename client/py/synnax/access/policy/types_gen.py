@@ -34,7 +34,7 @@ class Order(BaseModel):
     """Is a sort of policies.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -57,7 +57,7 @@ class Policy(BaseModel):
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str
+    name: str = Field(min_length=1)
     objects: list[resource.ID] = Field(default_factory=list)
     actions: list[action.Action] = Field(default_factory=list)
     internal: bool = False
@@ -131,9 +131,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         policies: Are the policies the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     policies: list[Policy] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 class RetrieveRequest(BaseModel):
@@ -142,7 +145,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the policies to retrieve. An absent where selects all of them.
         search_term: Keeps the policies that match the term, closest match first.
-        order: Sorts the policies. An absent order sorts them by key.
+        order: Sorts the policies. An absent order returns them in no set order.
         after: Starts the policies strictly past this position in their order.
         limit: Is the most policies to return.
     """

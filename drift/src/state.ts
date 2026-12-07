@@ -48,7 +48,7 @@ export const sliceStateZ = z.object({
 /** The Slice State */
 export interface SliceState extends z.infer<typeof sliceStateZ> {}
 
-/** State of a store with a drift slice */
+/** State of a store with a Drift slice */
 export interface StoreState {
   drift: SliceState;
 }
@@ -105,7 +105,7 @@ export type SetWindowErrorPayload = KeyPayload & { message: string };
 export type SetWindowDecorationsPayload = KeyPayload & BooleanPayload;
 export type SetConfigPayload = Partial<Config>;
 
-/** Type representing all possible actions that are drift related. */
+/** Type representing all possible actions that are Drift related. */
 export type Payload =
   | LabelPayload
   | CreateWindowPayload
@@ -134,7 +134,7 @@ export type Payload =
   | SetConfigPayload
   | ReloadWindowPayload;
 
-/** Type representing all possible actions that are drift related. */
+/** Type representing all possible actions that are Drift related. */
 export type Action = PayloadAction<Payload>;
 
 // For some reason, delaying the reload causes Tauri to crash less
@@ -320,10 +320,10 @@ const reduceCreateWindow = (
 
   if (s.config.enablePrerender && !alreadyHasPreRender(s)) {
     log(s.config.debug, "creating pre-render window");
-    s.windows[prerenderLabel] = deep.copy({
+    s.windows[prerenderLabel] = {
       ...s.config.defaultWindowProps,
       ...INITIAL_PRERENDER_WINDOW_STATE,
-    });
+    };
   }
   groupEnd(s.config.debug);
 };
@@ -379,19 +379,27 @@ const reduceCenterWindow = assertLabel<CenterWindowPayload>(
 );
 
 const reduceSetWindowPosition = assertLabel<SetWindowPositionPayload>((s, a) => {
-  s.windows[a.payload.label].position = a.payload.position;
+  const win = s.windows[a.payload.label];
+  if (win == null) return;
+  win.position = a.payload.position;
 });
 
 const reduceSetWindowSize = assertLabel<SetWindowSizePayload>((s, a) => {
-  s.windows[a.payload.label].size = a.payload.size;
+  const win = s.windows[a.payload.label];
+  if (win == null) return;
+  win.size = a.payload.size;
 });
 
 const reduceSetWindowMinSize = assertLabel<SetWindowMinSizePayload>((s, a) => {
-  s.windows[a.payload.label].minSize = a.payload.size;
+  const win = s.windows[a.payload.label];
+  if (win == null) return;
+  win.minSize = a.payload.size;
 });
 
 const reduceSetWindowMaxSize = assertLabel<SetWindowMaxSizePayload>((s, a) => {
-  s.windows[a.payload.label].maxSize = a.payload.size;
+  const win = s.windows[a.payload.label];
+  if (win == null) return;
+  win.maxSize = a.payload.size;
 });
 
 const reduceSetWindowResizable = assignBool("resizable");
@@ -399,7 +407,9 @@ const reduceSetWindowSkipTaskbar = assignBool("skipTaskbar");
 const reduceSetWindowAlwaysOnTop = assignBool("alwaysOnTop");
 
 const reduceSetWindowTitle = assertLabel<SetWindowTitlePayload>((s, a) => {
-  s.windows[a.payload.label].title = a.payload.title;
+  const win = s.windows[a.payload.label];
+  if (win == null) return;
+  win.title = a.payload.title;
 });
 
 const reduceSetWindowDecorations = assignBool("decorations");
@@ -561,7 +571,7 @@ export const ensureOrdinals = (s: SliceState): void => {
 };
 
 /**
- * @returns true if the given action type is a drift action.
+ * @returns true if the given action type is a Drift action.
  * @param type - The action type to check.
  */
 export const isDriftAction = (type: string): boolean => type.startsWith(SLICE_NAME);

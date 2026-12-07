@@ -12,7 +12,8 @@ from typing import Any, Literal, overload
 from pydantic import BaseModel
 
 from freighter import Empty, UnaryClient
-from synnax import group as group_, project as project_, ranger
+from synnax import group as group_, project as project_
+from synnax.log import actions_gen
 from synnax.log.types_gen import (
     Key,
     Log,
@@ -21,7 +22,7 @@ from synnax.log.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -34,28 +35,8 @@ class _CreateResponse(BaseModel):
     logs: list[Log]
 
 
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
-class _SetPayload(BaseModel):
-    path: list[str]
-    value: Any
-
-
-class _SetAction(BaseModel):
-    type: Literal["set"] = "set"
-    set: _SetPayload
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[_SetAction]
-
-
 class Client:
-    """Client for creating, retrieving, renaming, and deleting logs in a Synnax Core.
+    """Client for creating, retrieving, editing, and deleting logs in a Synnax Core.
 
     A log is a Console visualization that displays the samples of a set of channels as
     timestamped rows.
@@ -84,15 +65,14 @@ class Client:
     ) -> Log | list[Log]:
         """Create one or more logs.
 
-        :param logs: A single log or a list of them. Each one belongs to exactly one of
-            a project and a range. When omitted, a log is created from the ``name`` and
-            ``project`` keyword arguments.
+        :param logs: A single log or a list of them. Each one belongs to a project.
+            When omitted, a log is created from the ``name`` and ``project`` keyword
+            arguments.
         :param name: The name of the log to create when ``logs`` is omitted.
-        :param project: The key of the project that owns the log when ``logs`` is
+        :param project: The key of the project that holds the log when ``logs`` is
             omitted.
         :returns: The created log, or a list of created logs when ``logs`` is a list.
-        :raises ValidationError: If a log does not belong to exactly one of a project
-            and a range.
+        :raises ValidationError: If a log does not belong to a project.
         """
         is_single = not isinstance(logs, list)
         if logs is None:
@@ -107,7 +87,6 @@ class Client:
         *,
         key: Key,
         projects: project_.Key | list[project_.Key] = ...,
-        ranges: ranger.Key | list[ranger.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -123,7 +102,6 @@ class Client:
         *,
         key: filter.SetInput[Key] = ...,
         projects: project_.Key | list[project_.Key] = ...,
-        ranges: ranger.Key | list[ranger.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -140,7 +118,6 @@ class Client:
         *,
         key: list[Key] | filter.SetDict[Key] | filter.Set[Key] = ...,
         projects: project_.Key | list[project_.Key] = ...,
-        ranges: ranger.Key | list[ranger.Key] = ...,
         groups: group_.Key | list[group_.Key] = ...,
         grouped: bool = ...,
         and_: list[WhereInput] = ...,
@@ -171,7 +148,6 @@ class Client:
         :param where: A filter tree that the logs must also match.
         :param keys: Keeps logs with one of these keys.
         :param projects: Keeps the logs owned by any of these projects.
-        :param ranges: Keeps the logs owned by any of these ranges.
         :param groups: Keeps logs in any of these groups.
         :param grouped: Keeps only logs in a group when True, and only logs in no group
             when False.
@@ -196,8 +172,23 @@ class Client:
         :param key: The key of the log to rename.
         :param name: The new name for the log.
         """
-        action = _SetAction(set=_SetPayload(path=["name"], value=name))
-        req = _DispatchRequest(key=key, actions=[action])
+        payload = actions_gen.SetPayload(path=["name"], value=name)
+        self.dispatch(key, actions_gen.set(payload))
+
+    def dispatch(
+        self, key: Key, actions: actions_gen.Action | list[actions_gen.Action]
+    ) -> None:
+        """Applies actions to a log, in order, in one transaction.
+
+        :param key: The key of the log.
+        :param actions: The actions to apply, such as ``log.add_channel`` and
+            ``log.set_channel_alias``.
+        :raises NotFoundError: If no log has the given key.
+        :raises ValidationError: If an action is invalid.
+        """
+        req = DispatchRequest[Key, actions_gen.Action](
+            key=key, actions=normalize(actions)
+        )
         self._client.send("/log/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -205,4 +196,6 @@ class Client:
 
         :param keys: A single log key or a list of keys to delete.
         """
-        self._client.send("/log/delete", _DeleteRequest(keys=normalize(keys)), Empty)
+        self._client.send(
+            "/log/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
+        )

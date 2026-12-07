@@ -9,9 +9,12 @@
 
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
+import "schemas/x/filter"
+import "schemas/x/patch"
 
 @cpp output "client/cpp/ni/chassis"
 @go output  "core/pkg/service/ni/chassis"
+@pb
 @py output  "client/py/synnax/ni/chassis"
 @ts output  "client/ts/src/ni/chassis"
 
@@ -22,14 +25,16 @@ Chassis struct {
     }
     rack          rack.Key {
         @doc value     "is the key of the rack the chassis is connected to."
+        @patch
         @ref kind      place
         @ref on_delete restrict
     }
     name          string   {
-        @doc value         "is a human-readable name for the chassis."
+        @doc value    "is a human-readable name for the chassis."
         @filter
+        @index sorted
+        @patch
         @search
-        @validate required
     }
     serial        string = "" {
         @doc value    """
@@ -37,27 +42,47 @@ Chassis struct {
         """
         @filter
         @index lookup
+        @patch
     }
     resource_name string   {
-        @doc value         """
+        @doc value    """
             is the NI-MAX resource name of the chassis, a GUID that survives renames.
         """
         @filter
         @index lookup
-        @validate required
+        @patch
     }
     model         string   {
-        @doc value         "is the product name of the chassis."
+        @doc value "is the product name of the chassis."
         @filter
-        @validate required
+        @patch
     }
     status        Status?  {
         @doc value  "is the current operational status of the chassis."
         @go marshal omit
+        @include
     }
+
+    action Create {
+        chassis Chassis
+
+        @doc value """
+            replaces the chassis with the given created state. Emitted by the Core when
+            a chassis is created; clients never dispatch it.
+        """
+    }
+
+    action Set = patch.Set
+
+    action Remove = patch.Remove
+
+    action Insert = patch.Insert
+
+    action Move = patch.Move
 
     @create
     @doc value     "is an NI chassis that holds device modules."
+    @go entry      "ni_chassis"
     @go marshal
     @go migrate
     @resource type "ni_chassis"
@@ -66,6 +91,18 @@ Chassis struct {
 
 Key = uuid {
     @doc value "uniquely identifies an NI chassis."
+}
+
+Where filter Chassis {
+    key
+    name
+    serial
+    resource_name
+    model
+    rack
+
+    @doc value         "is a filter that selects NI chassis."
+    @go request_output "core/pkg/api/ni/chassis"
 }
 
 StatusDetails struct {
@@ -81,4 +118,28 @@ StatusDetails struct {
 
 Status = status.Status<StatusDetails> {
     @doc value "is the operational status of a chassis."
+}
+
+Identity struct {
+    rack          rack.Key {
+        @doc value         "is the key of the rack the chassis is connected to."
+        @validate required
+    }
+    serial        string = "" {
+        @doc value """
+            is the serial number of the chassis. Empty on simulated hardware.
+        """
+    }
+    resource_name string   {
+        @doc value         """
+            is the NI-MAX resource name of the chassis, a GUID that survives renames.
+        """
+        @validate required
+    }
+    model         string   {
+        @doc value         "is the product name of the chassis."
+        @validate required
+    }
+
+    @doc value "holds the chassis fields that the scanner owns."
 }

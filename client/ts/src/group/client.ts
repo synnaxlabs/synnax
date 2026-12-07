@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
+import type { UnaryClient } from "@synnaxlabs/freighter";
 import { array, type destructor, filter, zod } from "@synnaxlabs/x";
 import z from "zod";
 
 import { actions } from "@/actions";
-import { type batch } from "@/batch";
+import type { batch } from "@/batch";
 import { createOf, reduceAll } from "@/group/actions";
 import {
   type Action,
@@ -22,7 +22,7 @@ import {
   set,
   setParent,
 } from "@/group/actions.gen";
-import { type MemberType } from "@/group/members.gen";
+import type { MemberType } from "@/group/members.gen";
 import { isMember } from "@/group/move";
 import {
   type Group,
@@ -48,13 +48,14 @@ import { resource } from "@/resource";
 export const ACTION_CHANNEL_NAME = "sy_group_action_set";
 export const DELETE_CHANNEL_NAME = "sy_group_delete";
 
-const createReqZ = z.object({
+const newZ = z.object({
   key: keyZ.optional(),
   name: z.string(),
   scope: resource.typeZ.optional(),
   parent: resource.idZ.optional(),
 });
-const createResZ = z.object({ group: groupZ });
+const createReqZ = z.object({ groups: newZ.array() });
+const createResZ = z.object({ groups: groupZ.array() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 const emptyResZ = z.object({});
 
@@ -65,9 +66,8 @@ const retrieveMultiParamsZ = z.union([
     retrieveInputZ(retrieveRequestZ.omit({ where: true }).shape),
   ),
 ]);
-const retrieveAncestorsReqZ = z.object({ keys: keyZ.array() });
 
-export interface CreateParams extends z.input<typeof createReqZ> {}
+export interface CreateParams extends z.input<typeof newZ> {}
 export type RetrieveMultipleParams = query.RequestInput<typeof retrieveMultiParamsZ>;
 
 export interface ClientConfig {
@@ -103,6 +103,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(cfg.unary, "/group/dispatch", dispatchReqZ, dispatchResZ),
       reduce: reduceAll,
       createOf,
@@ -131,8 +132,9 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
    * group to the cache.
    */
   createRequest(params: CreateParams): batch.Request<z.infer<typeof createReqZ>> {
-    const payload = zod.parse(createReqZ, params, { label: "group create request" });
-    const { key, name, scope, parent } = payload;
+    const created = zod.parse(newZ, params, { label: "group create request" });
+    const payload = { groups: [created] };
+    const { key, name, scope, parent } = created;
     if (key == null || scope == null) return { endpoint: "/group/create", payload };
     return {
       endpoint: "/group/create",
@@ -155,24 +157,32 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
   }
 
   /**
+   * Builds a request that renames a group. The group's controller holds the rename as
+   * pending until its echo arrives.
+   */
+  renameRequest(
+    key: Key,
+    name: string,
+  ): batch.Request<Required<actions.DispatchPayload<Key, Action>>> {
+    const action = set({ path: ["name"], value: name });
+    return this.dispatcher.request("/group/dispatch", key, [action], dispatchResZ);
+  }
+
+  /**
    * Builds one batch entry per group that moves it under the parent, or to the top
-   * level when the parent is null or undefined. The cache write of each entry moves its
-   * cached group.
+   * level when the parent is null or undefined. The group's controller holds each move
+   * as pending until its echo arrives.
    */
   setParentRequest(
     keys: Key | Key[],
     parent?: resource.ID | null,
-  ): batch.Request<actions.DispatchPayload<Key, Action>>[] {
+  ): batch.Request<Required<actions.DispatchPayload<Key, Action>>>[] {
     const action = setParent({ parent: parent ?? undefined });
-    return array.toArray(keys).map((key) => ({
-      endpoint: "/group/dispatch",
-      payload: { key, actions: [action] },
-      apply: () => {
-        const prev = this.store.get(key)?.parent;
-        query.partialUpdate(this.store, key, { parent: parent ?? undefined });
-        return () => query.partialUpdate(this.store, key, { parent: prev });
-      },
-    }));
+    return array
+      .toArray(keys)
+      .map((key) =>
+        this.dispatcher.request("/group/dispatch", key, [action], dispatchResZ),
+      );
   }
 
   /**
@@ -183,12 +193,10 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
    * @throws {Error} if a resource is of a type that cannot sit in a group.
    */
   moveRequests(ids: resource.ID[], parent?: resource.ID): batch.Request[] {
-    const byType = new Map<resource.Type, string[]>();
-    ids.forEach(({ type, key }) =>
-      byType.set(type, [...(byType.get(type) ?? []), key]),
-    );
+    const byType = Map.groupBy(ids, ({ type }) => type);
     const to = parent?.type === "group" ? parent.key : undefined;
-    return [...byType].flatMap(([type, keys]) => {
+    return [...byType].flatMap(([type, members]) => {
+      const keys = members.map(({ key }) => key);
       if (type === "group") return this.setParentRequest(keys, parent);
       if (!isMember(type)) throw new Error(`a ${type} cannot sit in a group`);
       return this.cfg.setGroup[type](keys, to);
@@ -203,7 +211,9 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
    */
   async create(params: CreateParams): Promise<Group> {
     const { endpoint, payload, apply } = this.createRequest(params);
-    const { group } = await query.optimistic({
+    const {
+      groups: [group],
+    } = await query.optimistic({
       rollbacks: apply == null ? [] : [apply()],
       commit: async () =>
         await this.cfg.unary.send(endpoint, payload, createReqZ, createResZ),
@@ -252,23 +262,6 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
   }
 
   /**
-   * Retrieves every group above the groups that is not one of them, each once. The
-   * chain stops at a project or rack, which the topmost group names as its parent.
-   */
-  async retrieveAncestors(keys: Key | Key[]): Promise<Group[]> {
-    return await this.store.track(async (since) => {
-      const { groups } = await this.cfg.unary.send(
-        "/group/retrieve-ancestors",
-        { keys: array.toArray(keys) },
-        retrieveAncestorsReqZ,
-        retrieveResponseZ,
-      );
-      this.store.ingest(groups, { since });
-      return groups;
-    });
-  }
-
-  /**
    * Returns every cached group above the groups that is not one of them, each once, or
    * undefined when a group on the chain is not cached.
    */
@@ -289,6 +282,34 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
       }
     }
     return ancestors;
+  }
+
+  /**
+   * Returns the cached group and each cached group above it, from the group up, and
+   * whether the chain is complete: it is not when a group on it is not cached or the
+   * chain comes back to a group it passed. The chain stops at a group whose parent is
+   * not a group.
+   */
+  getCachedChain(key: Key): { groups: Group[]; complete: boolean } {
+    const groups: Group[] = [];
+    const passed = new Set<Key>();
+    for (let at: Key | undefined = key; at != null;) {
+      const g: Group | undefined = this.store.get(at);
+      if (g == null || passed.has(at)) return { groups, complete: false };
+      passed.add(at);
+      groups.push(g);
+      at = g.parent?.type === "group" ? g.parent.key : undefined;
+    }
+    return { groups, complete: true };
+  }
+
+  /**
+   * Returns the names of the group and of each group above it, from the top, or
+   * undefined when its cached chain is not complete.
+   */
+  getCachedPath(key: Key): string[] | undefined {
+    const { groups, complete } = this.getCachedChain(key);
+    return complete ? groups.map(({ name }) => name).reverse() : undefined;
   }
 
   /**
@@ -316,13 +337,15 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Gr
     apply?.();
   }
 
-  private async execRetrieve(req: z.input<typeof retrieveRequestZ>): Promise<Group[]> {
+  private async execRetrieve(
+    req: z.input<typeof retrieveRequestZ>,
+  ): Promise<query.Answer<Group>> {
     const res = await this.cfg.unary.send(
       "/group/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.groups;
+    return { records: res.groups, seq: res.seq };
   }
 }

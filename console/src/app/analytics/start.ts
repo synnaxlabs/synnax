@@ -11,7 +11,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { v7 } from "uuid";
 
 import { watchAccount } from "@/app/analytics/account";
-import { follow } from "@/app/analytics/core";
+import { Core } from "@/app/analytics/core";
 import { type Install, retrieveInstall } from "@/app/analytics/install";
 import { create, type Params, type SharedSession } from "@/app/analytics/posthog";
 import { Analytics } from "@/platform/analytics";
@@ -33,15 +33,16 @@ export const start = (store: Session.Store): Analytics.Sink => {
   // and runs one embedded Core.
   if (Session.Runtime.isMainWindow()) {
     void open(sink, install);
-    void follow(sink);
+    void Core.follow(sink);
   }
   return sink;
 };
 
-/** Names the install that PostHog reports as. */
-const identify = async (install: Promise<Install>): Promise<Params> => ({
-  installID: (await install).id,
-});
+/** Names the install that PostHog reports as, and the version it runs. */
+const identify = async (install: Promise<Install>): Promise<Params> => {
+  const [{ id }, version] = await Promise.all([install, getVersion()]);
+  return { installID: id, version };
+};
 
 /**
  * Keeps the PostHog session in the store, where every window sees it. The main window
@@ -81,15 +82,11 @@ const storeSession = (store: Session.Store): SharedSession => {
   return { join, current, share, subscribe };
 };
 
-/**
- * Reports the launch, and a reset that ran before it, once the install and the version
- * of the app are known.
- */
+/** Reports the launch, and a reset that ran before it, once the install is known. */
 const open = async (sink: Analytics.Sink, install: Promise<Install>): Promise<void> => {
   try {
-    const [record, version] = await Promise.all([install, getVersion()]);
+    const record = await install;
     sink.capture("app_opened", {
-      version,
       os: record.os,
       arch: record.arch,
       first_launch: record.firstLaunch,

@@ -11,30 +11,12 @@
 
 import { tokens } from "@synnaxlabs/arc";
 import { experimental_AstroContainer as AstroContainer } from "astro/container";
-import { type Element, type Root } from "hast";
+import type { Element } from "hast";
 import { fromHtml } from "hast-util-from-html";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import Item from "@/components/field/Item.astro";
-
-const elements = (node: Root | Element): Element[] =>
-  node.children.flatMap((child) =>
-    child.type === "element" ? [child, ...elements(child)] : [],
-  );
-
-const text = (node: Element): string =>
-  node.children
-    .map((child) =>
-      child.type === "text" ? child.value : child.type === "element" ? text(child) : "",
-    )
-    .join("")
-    .replace(/\s+/g, " ")
-    .trim();
-
-const hasClass = (node: Element, name: string): boolean => {
-  const { className } = node.properties;
-  return Array.isArray(className) && className.includes(name);
-};
+import { elements, hasClass, text } from "@/testutil/hast";
 
 interface Rendered {
   /** The first element with the class. Throws when there is none. */

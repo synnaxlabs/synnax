@@ -19,6 +19,7 @@ import { box, type deep } from "@synnaxlabs/x";
 import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
+import { Section } from "@/platform/section";
 import { DetailsHeader } from "@/platform/task/views/DetailsHeader";
 
 export interface PanesProps {
@@ -28,7 +29,10 @@ export interface PanesProps {
   list: ReactNode;
   /** Sits at the end of the list's header, such as a switch between views. */
   listActions?: ReactNode;
-  /** The form path of the selected item, or null when nothing is selected. */
+  /**
+   * The form path of the selected item, or null when nothing is selected or the item
+   * has no path, such as a group.
+   */
   detailsPath: deep.Target<unknown> | null;
   /** Names the selected item in the details header. */
   title?: ReactNode;
@@ -127,7 +131,7 @@ export const Panes = ({
       )}
     >
       <Flex.Box y empty inert={!visible} className={CSS.BE("panes", "list")}>
-        <Header.Header>
+        <Section.Header>
           <Flex.Box x align="center" gap="small" className={CSS.BE("panes", "title")}>
             {toggle}
             <Header.Title weight={500} color={10}>
@@ -135,7 +139,7 @@ export const Panes = ({
             </Header.Title>
           </Flex.Box>
           {listActions != null && <Header.Actions>{listActions}</Header.Actions>}
-        </Header.Header>
+        </Section.Header>
         {list}
       </Flex.Box>
       <Divider.Divider y />

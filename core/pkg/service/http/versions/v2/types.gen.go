@@ -15,16 +15,27 @@ import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"reflect"
+	"regexp"
 	"strconv"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
 	device "github.com/synnaxlabs/synnax/pkg/service/legacy/device/versions/v0"
 	task "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
 	"github.com/synnaxlabs/x/errors"
+	http "github.com/synnaxlabs/x/http/versions/v0"
+	payload "github.com/synnaxlabs/x/payload/versions/v0"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
 	"github.com/synnaxlabs/x/validate"
 	vmsgpack "github.com/vmihailenco/msgpack/v5"
 )
+
+var validatePattern0 = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
+
+var validatePattern1 = regexp.MustCompile("^([^[:cntrl:]]|[[:blank:]])*$")
+
+var validatePattern2 = regexp.MustCompile("^(/([^~/]|~[01])*)*$")
+
+var validatePattern3 = regexp.MustCompile("^[^?#[:space:]]*$")
 
 // Method is the HTTP method used when requesting an endpoint.
 type Method string
@@ -96,12 +107,32 @@ type Header struct {
 	Value string `json:"value" msgpack:"value"`
 }
 
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (h Header) Validate() error {
+	v := validate.New("Header")
+	v.NotEmptyString("name", h.Name)
+	if h.Name != "" {
+		v.Ternary("name", !validatePattern0.MatchString(string(h.Name)), "Header name must be a token: letters, digits, and !#$%&'*+-.^_`|~")
+	}
+	v.Ternary("value", !validatePattern1.MatchString(string(h.Value)), "Header value must not hold a line break or other control character")
+	return v.Error()
+}
+
 // QueryParam is a single URL query parameter sent with a request.
 type QueryParam struct {
 	// Parameter is the parameter name, unique within a request.
 	Parameter string `json:"parameter" msgpack:"parameter"`
 	// Value is the parameter value.
 	Value string `json:"value" msgpack:"value"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (q QueryParam) Validate() error {
+	v := validate.New("QueryParam")
+	v.NotEmptyString("parameter", q.Parameter)
+	return v.Error()
 }
 
 // EnumEntry maps a string label in a JSON body to a numeric channel value for
@@ -124,7 +155,7 @@ type ReadField struct {
 	// Channel is the Synnax channel the extracted value is written to.
 	Channel channel.Key `json:"channel" msgpack:"channel"`
 	// Pointer is the JSON Pointer to the value within the response body.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
 	// DataType is the data type of the extracted value.
 	DataType telem.DataType `json:"data_type" msgpack:"data_type"`
 	// TimeFormat is the encoding of the JSON value when the target channel holds
@@ -132,13 +163,6 @@ type ReadField struct {
 	TimeFormat *TimeFormat `json:"time_format,omitzero" msgpack:"time_format,omitempty"`
 	// EnumValues maps string labels in the response to numeric channel values.
 	EnumValues []EnumEntry `json:"enum_values" msgpack:"enum_values"`
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (r *ReadField) ApplyDefaults() {
-	if r.DataType == "" {
-		r.DataType = "float64"
-	}
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -165,6 +189,17 @@ func (r *ReadField) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 	return dec.Decode((*plain)(r))
 }
 
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (r ReadField) Validate() error {
+	v := validate.New("ReadField")
+	if r.TimeFormat != nil {
+		v.Ternaryf("time_format", !r.TimeFormat.IsValid(), "invalid time_format: %v", *r.TimeFormat)
+	}
+	v.Ternary("pointer", !validatePattern2.MatchString(string(r.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
+	return v.Error()
+}
+
 // ReadEndpoint is a single HTTP endpoint polled by a read task.
 type ReadEndpoint struct {
 	// Key uniquely identifies the endpoint within the task.
@@ -172,7 +207,7 @@ type ReadEndpoint struct {
 	// Method is the HTTP method used to poll the endpoint.
 	Method Method `json:"method" msgpack:"method"`
 	// Path is the URL path appended to the device's base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path http.Path `json:"path" msgpack:"path"`
 	// Headers contains additional headers merged into the request.
 	Headers []Header `json:"headers" msgpack:"headers"`
 	// QueryParams contains query parameters appended to the request URL.
@@ -184,16 +219,6 @@ type ReadEndpoint struct {
 	// Index is the key of the field whose channel indexes the others. Empty when the
 	// task stamps samples on arrival.
 	Index string `json:"index" msgpack:"index"`
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (r *ReadEndpoint) ApplyDefaults() {
-	if r.Method == "" {
-		r.Method = MethodGet
-	}
-	for i := range r.Fields {
-		r.Fields[i].ApplyDefaults()
-	}
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -225,6 +250,18 @@ func (r *ReadEndpoint) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (r ReadEndpoint) Validate() error {
 	v := validate.New("ReadEndpoint")
 	v.Ternaryf("method", !r.Method.IsValid(), "invalid method: %v", r.Method)
+	v.Ternary("path", !validatePattern3.MatchString(string(r.Path)), "Path must not hold a query, a fragment, or whitespace")
+	for i := range r.Headers {
+		v.Exec(func() error { return validate.PathedError(r.Headers[i].Validate(), "headers", strconv.Itoa(i)) })
+	}
+	for i := range r.QueryParams {
+		v.Exec(func() error {
+			return validate.PathedError(r.QueryParams[i].Validate(), "query_params", strconv.Itoa(i))
+		})
+	}
+	for i := range r.Fields {
+		v.Exec(func() error { return validate.PathedError(r.Fields[i].Validate(), "fields", strconv.Itoa(i)) })
+	}
 	return v.Error()
 }
 
@@ -238,16 +275,6 @@ type ReadConfig struct {
 	Rate telem.Rate `json:"rate" msgpack:"rate"`
 	// Endpoints contains the endpoints to poll.
 	Endpoints []ReadEndpoint `json:"endpoints" msgpack:"endpoints"`
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (r *ReadConfig) ApplyDefaults() {
-	if r.Rate == 0 {
-		r.Rate = 1
-	}
-	for i := range r.Endpoints {
-		r.Endpoints[i].ApplyDefaults()
-	}
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -278,6 +305,7 @@ func (r *ReadConfig) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 // schema constraints.
 func (r ReadConfig) Validate() error {
 	v := validate.New("ReadConfig")
+	v.GreaterThanEq("rate", r.Rate, 0)
 	for i := range r.Endpoints {
 		v.Exec(func() error { return validate.PathedError(r.Endpoints[i].Validate(), "endpoints", strconv.Itoa(i)) })
 	}
@@ -333,7 +361,7 @@ type ChannelField struct {
 	// Pointer is the JSON Pointer where the channel value is placed in the body. An
 	// empty pointer sends the bare value as the entire body, in which case the endpoint
 	// may not declare any additional fields.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
 	// JSONType is the JSON type the channel value is serialized as.
 	JSONType JSONType `json:"json_type" msgpack:"json_type"`
 	// Channel is the Synnax command channel that triggers the request.
@@ -348,16 +376,6 @@ type ChannelField struct {
 	// EnumValues maps numeric channel values to string labels. Only valid when
 	// json_type is 'string'.
 	EnumValues []EnumEntry `json:"enum_values" msgpack:"enum_values"`
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (c *ChannelField) ApplyDefaults() {
-	if c.JSONType == "" {
-		c.JSONType = JSONTypeNumber
-	}
-	if c.DataType == "" {
-		c.DataType = "float64"
-	}
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -390,6 +408,10 @@ func (c *ChannelField) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (c ChannelField) Validate() error {
 	v := validate.New("ChannelField")
 	v.Ternaryf("json_type", !c.JSONType.IsValid(), "invalid json_type: %v", c.JSONType)
+	if c.TimeFormat != nil {
+		v.Ternaryf("time_format", !c.TimeFormat.IsValid(), "invalid time_format: %v", *c.TimeFormat)
+	}
+	v.Ternary("pointer", !validatePattern2.MatchString(string(c.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
 	return v.Error()
 }
 
@@ -398,7 +420,15 @@ type BaseWriteField struct {
 	// Key uniquely identifies the field within the endpoint.
 	Key string `json:"key" msgpack:"key"`
 	// Pointer is the JSON Pointer where the value is placed in the body.
-	Pointer string `json:"pointer" msgpack:"pointer"`
+	Pointer payload.Pointer `json:"pointer" msgpack:"pointer"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (b BaseWriteField) Validate() error {
+	v := validate.New("BaseWriteField")
+	v.Ternary("pointer", !validatePattern2.MatchString(string(b.Pointer)), "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1")
+	return v.Error()
 }
 
 // WriteFieldType is the "type" value that selects a variant of WriteField.
@@ -432,18 +462,12 @@ func (s *StaticWriteField) SetDefaults() {
 	s.JSONType = JSONTypeNumber
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *StaticWriteField) ApplyDefaults() {
-	if s.JSONType == "" {
-		s.JSONType = JSONTypeNumber
-	}
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (s StaticWriteField) Validate() error {
 	v := validate.New("StaticWriteField")
 	v.Ternaryf("json_type", !s.JSONType.IsValid(), "invalid json_type: %v", s.JSONType)
+	v.Exec(s.BaseWriteField.Validate)
 	return v.Error()
 }
 
@@ -463,18 +487,15 @@ func (g *GeneratedWriteField) SetDefaults() {
 	g.Generator = GeneratorTypeUUID
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (g *GeneratedWriteField) ApplyDefaults() {
-	if g.Generator == "" {
-		g.Generator = GeneratorTypeUUID
-	}
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (g GeneratedWriteField) Validate() error {
 	v := validate.New("GeneratedWriteField")
 	v.Ternaryf("generator", !g.Generator.IsValid(), "invalid generator: %v", g.Generator)
+	if g.TimeFormat != nil {
+		v.Ternaryf("time_format", !g.TimeFormat.IsValid(), "invalid time_format: %v", *g.TimeFormat)
+	}
+	v.Exec(g.BaseWriteField.Validate)
 	return v.Error()
 }
 
@@ -565,29 +586,18 @@ func (u WriteField) Type() WriteFieldType {
 	return ""
 }
 
-// ApplyDefaults fills the active variant's zero-valued fields with their
-// schema-declared defaults.
-func (u *WriteField) ApplyDefaults() {
-	switch variant := u.Variant.(type) {
-	case StaticWriteField:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	case GeneratedWriteField:
-		variant.ApplyDefaults()
-		u.Variant = variant
-	}
-}
-
-// Validate returns an error wrapping validate.ErrValidation if the active variant
-// violates its schema constraints.
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
 func (u WriteField) Validate() error {
+	v := validate.New("WriteField")
+	v.Ternary("type", u.Variant == nil, "required")
 	switch variant := u.Variant.(type) {
 	case StaticWriteField:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	case GeneratedWriteField:
-		return variant.Validate()
+		v.Exec(variant.Validate)
 	}
-	return nil
+	return v.Error()
 }
 
 // Base returns the fields every variant shares, or the zero value if Variant is nil.
@@ -624,7 +634,7 @@ type WriteEndpoint struct {
 	// Method is the HTTP method used to send the request.
 	Method Method `json:"method" msgpack:"method"`
 	// Path is the URL path appended to the device's base URL.
-	Path string `json:"path" msgpack:"path"`
+	Path http.Path `json:"path" msgpack:"path"`
 	// Headers contains additional headers merged into the request.
 	Headers []Header `json:"headers" msgpack:"headers"`
 	// QueryParams contains query parameters appended to the request URL.
@@ -633,17 +643,6 @@ type WriteEndpoint struct {
 	Channel ChannelField `json:"channel" msgpack:"channel"`
 	// Fields contains additional static or generated body fields.
 	Fields []WriteField `json:"fields" msgpack:"fields"`
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (w *WriteEndpoint) ApplyDefaults() {
-	if w.Method == "" {
-		w.Method = MethodPost
-	}
-	w.Channel.ApplyDefaults()
-	for i := range w.Fields {
-		w.Fields[i].ApplyDefaults()
-	}
 }
 
 // SetDefaults sets every field that has a schema default to that default.
@@ -676,6 +675,15 @@ func (w *WriteEndpoint) DecodeMsgpack(dec *vmsgpack.Decoder) error {
 func (w WriteEndpoint) Validate() error {
 	v := validate.New("WriteEndpoint")
 	v.Ternaryf("method", !w.Method.IsValid(), "invalid method: %v", w.Method)
+	v.Ternary("path", !validatePattern3.MatchString(string(w.Path)), "Path must not hold a query, a fragment, or whitespace")
+	for i := range w.Headers {
+		v.Exec(func() error { return validate.PathedError(w.Headers[i].Validate(), "headers", strconv.Itoa(i)) })
+	}
+	for i := range w.QueryParams {
+		v.Exec(func() error {
+			return validate.PathedError(w.QueryParams[i].Validate(), "query_params", strconv.Itoa(i))
+		})
+	}
 	v.Exec(func() error { return validate.PathedError(w.Channel.Validate(), "channel") })
 	for i := range w.Fields {
 		v.Exec(func() error { return validate.PathedError(w.Fields[i].Validate(), "fields", strconv.Itoa(i)) })
@@ -693,13 +701,6 @@ type WriteConfig struct {
 	Endpoints []WriteEndpoint `json:"endpoints" msgpack:"endpoints"`
 }
 
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (w *WriteConfig) ApplyDefaults() {
-	for i := range w.Endpoints {
-		w.Endpoints[i].ApplyDefaults()
-	}
-}
-
 // Validate returns an error wrapping validate.ErrValidation if any field violates its
 // schema constraints.
 func (w WriteConfig) Validate() error {
@@ -713,11 +714,6 @@ func (w WriteConfig) Validate() error {
 // ScanConfig configures an HTTP scan task.
 type ScanConfig struct {
 	task.ScanConfig
-}
-
-// ApplyDefaults fills zero-valued fields with their schema-declared defaults.
-func (s *ScanConfig) ApplyDefaults() {
-	s.ScanConfig.ApplyDefaults()
 }
 
 // SetDefaults sets every field that has a schema default to that default.

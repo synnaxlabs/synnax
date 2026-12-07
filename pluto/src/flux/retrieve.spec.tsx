@@ -17,10 +17,17 @@ import {
 import {
   createSeverableProxy,
   createTestClient,
-  TEST_CLIENT_PARAMS,
+  testClientParams,
 } from "@synnaxlabs/client/testutil";
-import { color, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
-import { act, fireEvent, render, renderHook, waitFor } from "@testing-library/react";
+import { array, color, id, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  waitFor,
+} from "@testing-library/react";
 import {
   type FC,
   type PropsWithChildren,
@@ -37,11 +44,29 @@ import { Status } from "@/status";
 import { status } from "@/status/aether";
 import { Synnax } from "@/synnax";
 import { synnax } from "@/synnax/aether";
-import { createAetherProvider } from "@/testutil/Aether";
-import { createSynnaxWrapper } from "@/testutil/Synnax";
+import { createAetherProvider, createSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
 const Wrapper = createSynnaxWrapper({ client });
+
+/**
+ * Renders the children in a suspense boundary that shows the loading text while they
+ * suspend, and the message of an error they throw under the test ID "error".
+ */
+const renderInBoundary = (children: ReactElement, loading: string) =>
+  render(
+    <Wrapper>
+      <Errors.SuspenseBoundary
+        loading={<div>{loading}</div>}
+        FallbackComponent={({ error }) => (
+          <div data-testid="error">{error.message}</div>
+        )}
+      >
+        {children}
+      </Errors.SuspenseBoundary>
+    </Wrapper>,
+    { onCaughtError: quiet },
+  );
 
 // The client brings its change stream up in the background, and the connection epoch
 // advance that lands with it discards every settled failure a test is holding. Let the
@@ -59,7 +84,7 @@ const createLiveWrapper = (port: number): FC<PropsWithChildren> => {
     ...status.REGISTRY,
   });
   const connParams = {
-    ...TEST_CLIENT_PARAMS,
+    ...testClientParams(),
     // The proxy listens on this machine, even when the Core runs on another.
     host: "localhost",
     port,
@@ -191,19 +216,7 @@ describe("use", () => {
 
     let utils!: ReturnType<typeof render>;
     await act(async () => {
-      utils = render(
-        <Wrapper>
-          <Errors.SuspenseBoundary
-            loading={<div>loading-3</div>}
-            FallbackComponent={({ error }) => (
-              <div data-testid="error">{error.message}</div>
-            )}
-          >
-            <Display />
-          </Errors.SuspenseBoundary>
-        </Wrapper>,
-        { onCaughtError: quiet },
-      );
+      utils = renderInBoundary(<Display />, "loading-3");
     });
 
     // Drain microtasks so the rejected promise propagates to the error boundary.
@@ -231,19 +244,7 @@ describe("use", () => {
 
     let utils!: ReturnType<typeof render>;
     await act(async () => {
-      utils = render(
-        <Wrapper>
-          <Errors.SuspenseBoundary
-            loading={<div>loading-cached-error</div>}
-            FallbackComponent={({ error }) => (
-              <div data-testid="error">{error.message}</div>
-            )}
-          >
-            <Display />
-          </Errors.SuspenseBoundary>
-        </Wrapper>,
-        { onCaughtError: quiet },
-      );
+      utils = renderInBoundary(<Display />, "loading-cached-error");
     });
 
     await act(async () => {
@@ -374,6 +375,91 @@ describe("use", () => {
     expect(retrieve).toHaveBeenCalledTimes(2);
   });
 
+  describe("a change that lands after a suspended refetch answers", () => {
+    // Refetches, then lands `change` after the refetch answers with 2 and before React
+    // renders the hook with that answer. Each later fetch waits for its answer.
+    const renderChangeAfterRefetch = async (
+      key: string,
+      change: query.Cached<number> | undefined,
+    ) => {
+      let capturedHandler: query.ChangeHandler<number> | null = null;
+      let cached: query.Cached<number> | undefined;
+      const answers: ((value: number) => void)[] = [];
+      const retrieve = vi.fn(async () => {
+        if (retrieve.mock.calls.length === 1) {
+          cached = 1;
+          return 1;
+        }
+        return await new Promise<number>((resolve) => {
+          answers.push((value) => {
+            cached = value;
+            resolve(value);
+          });
+        });
+      });
+      const { use } = Flux.createRetrieve<{ key: string }, number>({
+        name: "Number",
+        retrieve,
+        onChange: (_, handler) => {
+          capturedHandler = handler;
+          return () => {};
+        },
+        getCached: () => cached,
+      });
+
+      const Display = (): ReactElement => {
+        const value = use({ key });
+        return <div data-testid="value">{value}</div>;
+      };
+
+      let utils!: ReturnType<typeof render>;
+      await act(async () => {
+        utils = renderInBoundary(<Display />, "loading");
+      });
+      await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("1"));
+
+      await act(async () => {
+        cached = undefined;
+        capturedHandler!(undefined);
+      });
+      await waitFor(() => expect(retrieve).toHaveBeenCalledTimes(2));
+
+      await act(async () => {
+        answers[0](2);
+        await sleep.sleep(TimeSpan.ZERO);
+        cached = change;
+        capturedHandler!(change);
+      });
+      return { utils, retrieve, answers };
+    };
+
+    it("shows the change", async () => {
+      const { utils } = await renderChangeAfterRefetch("change-after-refetch", 3);
+      await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("3"));
+    });
+
+    it("refetches for an invalidation", async () => {
+      const { utils, retrieve, answers } = await renderChangeAfterRefetch(
+        "invalidate-after-refetch",
+        undefined,
+      );
+      await waitFor(() => expect(retrieve).toHaveBeenCalledTimes(3));
+      await act(async () => answers[1](3));
+      await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("3"));
+      expect(retrieve).toHaveBeenCalledTimes(3);
+    });
+
+    it("throws a deleted error for a delete", async () => {
+      const { utils } = await renderChangeAfterRefetch(
+        "delete-after-refetch",
+        new query.Deleted<number>(2, TimeStamp.now()),
+      );
+      await waitFor(() =>
+        expect(utils.queryByTestId("error")?.textContent).toBe("Number was deleted"),
+      );
+    });
+  });
+
   describe("suspended mount replay", () => {
     // The reader renders a hook after the read, whose slot only exists if the
     // replayed attempt resumes through the same `use` call it suspended on. The
@@ -440,6 +526,54 @@ describe("use", () => {
       });
       expect(await mountThroughTransition(use, "replay-settled")).toEqual([]);
     });
+
+    it("should replay a cached read that comes before a suspending read", async () => {
+      const { use: useCached } = Flux.createRetrieve<{ key: string }, number>({
+        name: "Number",
+        retrieve: async () => 3,
+        getCached: () => 3,
+      });
+      const { use: useFetched } = Flux.createRetrieve<{ key: string }, number>({
+        name: "Number",
+        retrieve: async () => 4,
+      });
+      const useBoth = ({ key }: { key: string }): number =>
+        useCached({ key }) + useFetched({ key });
+      expect(await mountThroughTransition(useBoth, "replay-cached-first")).toEqual([]);
+    });
+
+    it("should replay a settled read that comes before a suspending read", async () => {
+      const { use: useSettled } = Flux.createRetrieve<{ key: string }, number>({
+        name: "Number",
+        retrieve: async () => 7,
+      });
+      const { use: useFetched } = Flux.createRetrieve<{ key: string }, number>({
+        name: "Number",
+        retrieve: async () => 0,
+      });
+      const key = "replay-settled-first";
+      expect(await mountThroughTransition(useSettled, key)).toEqual([]);
+      cleanup();
+      const useBoth = (q: { key: string }): number => useSettled(q) + useFetched(q);
+      expect(await mountThroughTransition(useBoth, key)).toEqual([]);
+    });
+
+    it("should replay a cached ensure that comes before a suspending read", async () => {
+      const { useEnsure } = Flux.createRetrieve<{ key: string }, number>({
+        name: "Number",
+        retrieve: async () => 3,
+        getCached: () => 3,
+      });
+      const { use: useFetched } = Flux.createRetrieve<{ key: string }, number>({
+        name: "Number",
+        retrieve: async () => 7,
+      });
+      const useBoth = (q: { key: string }): number => {
+        useEnsure(q);
+        return useFetched(q);
+      };
+      expect(await mountThroughTransition(useBoth, "replay-ensure-first")).toEqual([]);
+    });
   });
 
   describe("suspended mount retry", () => {
@@ -501,9 +635,6 @@ describe("use", () => {
   });
 
   describe("equal", () => {
-    const sameNumbers = (a: number[], b: number[]): boolean =>
-      a.length === b.length && a.every((v, i) => v === b[i]);
-
     interface Harness {
       utils: ReturnType<typeof render>;
       seen: number[][];
@@ -524,7 +655,7 @@ describe("use", () => {
           return () => {};
         },
         getCached: () => [...source],
-        equal: sameNumbers,
+        equal: array.equal,
       });
 
       const seen: number[][] = [];
@@ -572,23 +703,23 @@ describe("use", () => {
 
     it("hands back the previous answer when the next one compares equal", async () => {
       const { utils, seen, push } = await renderProjection("equal-hold");
-      const before = seen[seen.length - 1];
+      const before = seen.at(-1);
       const renders = seen.length;
 
       await push([1, 2]);
 
       expect(utils.queryByTestId("error")).toBeNull();
       expect(seen.length).toEqual(renders);
-      expect(seen[seen.length - 1]).toBe(before);
+      expect(seen.at(-1)).toBe(before);
     });
 
     it("hands back the next answer when it compares unequal", async () => {
       const { utils, seen, push } = await renderProjection("equal-change");
-      const before = seen[seen.length - 1];
+      const before = seen.at(-1);
 
       await push([1, 2, 3]);
 
-      expect(seen[seen.length - 1]).not.toBe(before);
+      expect(seen.at(-1)).not.toBe(before);
       expect(utils.queryByTestId("value")?.textContent).toEqual("1,2,3");
     });
 
@@ -599,7 +730,7 @@ describe("use", () => {
         retrieve: async () => [1, 2],
         onChange: () => () => {},
         getCached: () => tombstone,
-        equal: sameNumbers,
+        equal: array.equal,
       });
 
       const Display = (): ReactElement => {
@@ -642,7 +773,7 @@ describe("use", () => {
           return () => {};
         },
         getCached: () => cached,
-        equal: sameNumbers,
+        equal: array.equal,
       });
 
       const Display = (): ReactElement => {
@@ -701,7 +832,7 @@ describe("use", () => {
       });
 
       expect(utils.queryByTestId("value")?.textContent).toEqual("4,5");
-      expect(seen[seen.length - 1]).toBe(cached);
+      expect(seen.at(-1)).toBe(cached);
     });
 
     it("settles a composed answer when no comparator is given", async () => {
@@ -733,7 +864,7 @@ describe("use", () => {
 
       expect(utils.queryByTestId("value")?.textContent).toEqual("4,5");
       expect(seen.length).toBeLessThan(10);
-      expect(seen[seen.length - 1]).toBe(seen[0]);
+      expect(seen.at(-1)).toBe(seen[0]);
     });
   });
 
@@ -767,25 +898,13 @@ describe("use", () => {
       };
       let utils!: ReturnType<typeof render>;
       await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary
-              loading={<div>waiting</div>}
-              FallbackComponent={({ error }) => (
-                <div data-testid="error">{error.message}</div>
-              )}
-            >
-              <Display />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-          { onCaughtError: quiet },
-        );
+        utils = renderInBoundary(<Display />, "waiting");
       });
       return { utils, retrieve };
     };
 
     it("resolves once a retry reaches the Core", async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {
         const { utils, retrieve } = await renderUnreachable("retry-reached", 2);
         expect(utils.queryByText("waiting")).toBeTruthy();
@@ -802,7 +921,7 @@ describe("use", () => {
     });
 
     it("settles the failure once the attempts run out", async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {
         const { utils, retrieve } = await renderUnreachable("retry-exhausted", 10);
 
@@ -909,7 +1028,7 @@ describe("use", () => {
     });
 
     it("rejects with the not-found error after the wait expires, without refetching", async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {
         const { utils, retrieve } = await renderNotFound("nf-timeout");
         expect(utils.queryByText("waiting")).toBeTruthy();
@@ -961,7 +1080,7 @@ describe("use", () => {
         );
       };
       let utils!: ReturnType<typeof render>;
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       try {
         await act(async () => {
           utils = render(
@@ -996,7 +1115,7 @@ describe("use", () => {
     });
 
     it("stays on the settled not-found when the boundary resets without invalidating", async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
       let utils!: ReturnType<typeof render>;
       let retrieve!: ReturnType<typeof vi.fn>;
       try {
@@ -1059,19 +1178,7 @@ describe("use", () => {
 
       let utils!: ReturnType<typeof render>;
       await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary
-              loading={<div>waiting</div>}
-              FallbackComponent={({ error }) => (
-                <div data-testid="error">{error.message}</div>
-              )}
-            >
-              <Display />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-          { onCaughtError: quiet },
-        );
+        utils = renderInBoundary(<Display />, "waiting");
       });
 
       await waitFor(() =>
@@ -1098,19 +1205,7 @@ describe("use", () => {
 
       let utils!: ReturnType<typeof render>;
       await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary
-              loading={<div>waiting</div>}
-              FallbackComponent={({ error }) => (
-                <div data-testid="error">{error.message}</div>
-              )}
-            >
-              <Display />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-          { onCaughtError: quiet },
-        );
+        utils = renderInBoundary(<Display />, "waiting");
       });
 
       await act(async () => {
@@ -1141,19 +1236,7 @@ describe("use", () => {
 
       let utils!: ReturnType<typeof render>;
       await act(async () => {
-        utils = render(
-          <Wrapper>
-            <Errors.SuspenseBoundary
-              loading={<div>waiting</div>}
-              FallbackComponent={({ error }) => (
-                <div data-testid="error">{error.message}</div>
-              )}
-            >
-              <Display />
-            </Errors.SuspenseBoundary>
-          </Wrapper>,
-          { onCaughtError: quiet },
-        );
+        utils = renderInBoundary(<Display />, "waiting");
       });
 
       await act(async () => {
@@ -1172,8 +1255,8 @@ describe("use", () => {
     let mounted: ReturnType<typeof render> | undefined;
     try {
       const [first, second] = await client.labels.create([
-        { name: `first-${id.create()}`, color: "#000000" },
-        { name: `second-${id.create()}`, color: "#000000" },
+        { name: `first-${id.create()}`, color: { type: "fixed", value: "#000000" } },
+        { name: `second-${id.create()}`, color: { type: "fixed", value: "#000000" } },
       ]);
       const { use } = Flux.createRetrieve<{ key: string }, string>({
         name: "Label",
@@ -1269,19 +1352,7 @@ describe("useEnsure", () => {
 
     let utils!: ReturnType<typeof render>;
     await act(async () => {
-      utils = render(
-        <Wrapper>
-          <Errors.SuspenseBoundary
-            loading={<div>loading-ensure-error</div>}
-            FallbackComponent={({ error }) => (
-              <div data-testid="error">{error.message}</div>
-            )}
-          >
-            <Display />
-          </Errors.SuspenseBoundary>
-        </Wrapper>,
-        { onCaughtError: quiet },
-      );
+      utils = renderInBoundary(<Display />, "loading-ensure-error");
     });
 
     await act(async () => {
@@ -1289,6 +1360,55 @@ describe("useEnsure", () => {
     });
 
     expect(utils.queryByTestId("error")?.textContent).toBe("Failed to retrieve Number");
+    expect(retrieve).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes a change that lands after the fetch fails, before the replay", async () => {
+    const cached = new Map<string, number>([["a", 1]]);
+    let fail: (error: Error) => void = () => {};
+    const retrieve = vi.fn(
+      async () =>
+        await new Promise<number>((_, reject) => {
+          fail = reject;
+        }),
+    );
+    const { useEnsure } = Flux.createRetrieve<{ key: string }, number>({
+      name: "Number",
+      retrieve,
+      getCached: ({ query: { key } }) => cached.get(key),
+    });
+    const Display = ({ k }: { k: string }): ReactElement => {
+      useEnsure({ key: k });
+      return <div data-testid="value">{k}</div>;
+    };
+    const tree = (k: string): ReactElement => (
+      <Wrapper>
+        <Errors.SuspenseBoundary
+          loading={<div>loading</div>}
+          FallbackComponent={({ error }) => (
+            <div data-testid="error">{error.message}</div>
+          )}
+        >
+          <Display k={k} />
+        </Errors.SuspenseBoundary>
+      </Wrapper>
+    );
+    let utils!: ReturnType<typeof render>;
+    await act(async () => {
+      utils = render(tree("a"), { onCaughtError: quiet });
+    });
+    expect(utils.queryByTestId("value")?.textContent).toBe("a");
+    await act(async () => {
+      utils.rerender(tree("b"));
+    });
+    await waitFor(() => expect(retrieve).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      fail(new Error("boom"));
+      await sleep.sleep(TimeSpan.ZERO);
+      cached.set("b", 3);
+    });
+    await waitFor(() => expect(utils.queryByTestId("value")?.textContent).toBe("b"));
+    expect(utils.queryByTestId("error")).toBeNull();
     expect(retrieve).toHaveBeenCalledTimes(1);
   });
 });
@@ -1340,7 +1460,7 @@ describe("useTombstone", () => {
   it("reads a deletion as a value and clears it once the record returns", async () => {
     const lbl = await client.labels.create({
       name: "Tombstone Label",
-      color: color.construct("#000000"),
+      color: { type: "fixed", value: color.construct("#000000") },
     });
     let cached: query.Cached<label.Label> | undefined = lbl;
     let handler: query.ChangeHandler<label.Label> | null = null;
@@ -1508,10 +1628,7 @@ describe("createSelector", () => {
 
   it("keeps the previous identity when the selected slice is equal", () => {
     const harness = createHarness({ name: "same", value: 1 });
-    const useNames = harness.createSelector(
-      (data) => [data.name],
-      (a, b) => a.length === b.length && a.every((v, i) => v === b[i]),
-    );
+    const useNames = harness.createSelector((data) => [data.name], array.equal);
     const { result } = renderHook(() => useNames({ key: "a" }), { wrapper: Wrapper });
     const first = result.current;
     act(() => harness.set({ name: "same", value: 2 }));
@@ -1580,6 +1697,34 @@ describe("createSelector", () => {
     expect(result.current).toEqual("alpha");
     rerender({ index: 1 });
     expect(result.current).toEqual("beta");
+  });
+
+  it("passes the connected client to the projection", () => {
+    const harness = createHarness({ name: "cached", value: 1 });
+    const useName = harness.createSelector((data, _, c) =>
+      c === client ? data.name : "other client",
+    );
+    const { result } = renderHook(() => useName({ key: "a" }), { wrapper: Wrapper });
+    expect(result.current).toEqual("cached");
+  });
+
+  it("projects again for a new client on the same answer", () => {
+    const harness = createHarness({ name: "cached", value: 1 });
+    const useOwner = harness.createSelector((_, __, c) =>
+      c === client ? "first" : "second",
+    );
+    let current = client;
+    const { result, rerender } = renderHook(() => useOwner({ key: "a" }), {
+      wrapper: ({ children }) => (
+        <Wrapper>
+          <Synnax.TestProvider client={current}>{children}</Synnax.TestProvider>
+        </Wrapper>
+      ),
+    });
+    expect(result.current).toEqual("first");
+    current = createTestClient();
+    rerender();
+    expect(result.current).toEqual("second");
   });
 
   it("refuses to mint when the definition has no cache read", () => {
@@ -1721,11 +1866,20 @@ describe("createResultSelector", () => {
     expect(result.current).toBe(first);
   });
 
+  it("passes the connected client to the projection", () => {
+    const harness = createHarness({ name: "cached", value: 1 });
+    const useName = harness.createResultSelector((data, _, c) =>
+      c === client ? data.name : "other client",
+    );
+    const { result } = renderHook(() => useName({ key: "a" }), { wrapper: Wrapper });
+    expect(result.current.data).toEqual("cached");
+  });
+
   it("compares slices with the provided equality", () => {
     const harness = createHarness({ name: "a,b", value: 1 });
     const useParts = harness.createResultSelector(
       (data) => data.name.split(","),
-      (a, b) => a.length === b.length && a.every((v, i) => v === b[i]),
+      array.equal,
     );
     const { result } = renderHook(() => useParts({ key: "a" }), { wrapper: Wrapper });
     const first = result.current;
@@ -1857,8 +2011,8 @@ describe("useResult", () => {
 
   it("serves an all-cached keys query on the first render without a fetch", async () => {
     const [first, second] = await client.labels.create([
-      { name: `keys-a-${id.create()}`, color: "#000000" },
-      { name: `keys-b-${id.create()}`, color: "#000000" },
+      { name: `keys-a-${id.create()}`, color: { type: "fixed", value: "#000000" } },
+      { name: `keys-b-${id.create()}`, color: { type: "fixed", value: "#000000" } },
     ]);
     await client.labels.retrieve(first.key);
     await client.labels.retrieve(second.key);
@@ -1886,8 +2040,8 @@ describe("useResult", () => {
 
   it("re-renders a composed keys answer when a member changes", async () => {
     const [first, second] = await client.labels.create([
-      { name: `live-a-${id.create()}`, color: "#000000" },
-      { name: `live-b-${id.create()}`, color: "#000000" },
+      { name: `live-a-${id.create()}`, color: { type: "fixed", value: "#000000" } },
+      { name: `live-b-${id.create()}`, color: { type: "fixed", value: "#000000" } },
     ]);
     await client.labels.retrieve(first.key);
     await client.labels.retrieve(second.key);

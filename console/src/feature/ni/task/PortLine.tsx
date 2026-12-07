@@ -10,12 +10,14 @@
 import { Form } from "@synnaxlabs/lyra/form";
 import { List } from "@synnaxlabs/lyra/list";
 import { deep } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
-import { type DigitalChannel } from "@/feature/ni/task/types";
+import { Device } from "@/feature/ni/device";
+import type { DigitalChannel } from "@/feature/ni/task/types";
 
-/** The port and line columns of a digital task's record table. */
-export const PORT_LINE_COLUMNS: List.Column[] = [
+/** The device, port, and line columns of a digital task's record table. */
+export const LINE_COLUMNS: List.Column[] = [
+  { name: "Device", width: "36rem", field: true },
   { name: "Port", width: "18rem", field: true },
   { name: "Line", width: "18rem", field: true },
 ];
@@ -36,17 +38,25 @@ const NumberCell = ({ path, label }: NumberCellProps): ReactElement => (
   </List.Cell>
 );
 
-export interface PortLineCellsProps<C extends DigitalChannel> {
+export interface LineCellsProps<C extends DigitalChannel> {
   path: deep.Target<C>;
 }
 
-/** The port and line cells of a digital channel. */
-export const PortLineCells = <C extends DigitalChannel>({
+/** The device, port, and line cells of a digital channel. */
+export const LineCells = <C extends DigitalChannel>({
   path,
-}: PortLineCellsProps<C>): ReactElement => {
-  const { port, line } = deep.widen<DigitalChannel>(path);
+}: LineCellsProps<C>): ReactElement => {
+  const { device, port, line } = deep.widen<DigitalChannel>(path);
   return (
     <>
+      <List.Cell>
+        <Device.Select
+          path={device}
+          showLabel={false}
+          showHelpText={false}
+          variant="shadow"
+        />
+      </List.Cell>
       <NumberCell path={port} label="Port" />
       <NumberCell path={line} label="Line" />
     </>

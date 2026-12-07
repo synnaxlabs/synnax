@@ -16,7 +16,7 @@ import { capture } from "@/index";
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
-  await capture.login(session);
+  await capture.logIn(session);
 
   await capture.createComponent(session, "Schematic");
   await session.waitFor(page.locator(".pluto-diagram").first());
@@ -26,7 +26,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   session.startRecording();
   await session.hold(1800);
 
-  await session.click(capture.toolbarButton(page, "group", "add"), { zoom: false });
+  await session.click(capture.toolbarButton(page, "group-create"), { zoom: false });
   const name = page.locator(capture.MODAL).getByPlaceholder("Name").first();
   await session.waitFor(name);
   await session.hold(600);

@@ -19,6 +19,10 @@ import (
 const (
 	// ActionTypeCreate is the Type of an Action that carries CreatePayload.
 	ActionTypeCreate = "create"
+	// ActionTypeReplacePem is the Type of an Action that carries ReplacePemPayload.
+	ActionTypeReplacePem = "replace_pem"
+	// ActionTypePemChanged is the Type of an Action that carries PemChangedPayload.
+	ActionTypePemChanged = "pem_changed"
 	// ActionTypeSet is the Type of an Action that carries SetPayload.
 	ActionTypeSet = "set"
 	// ActionTypeRemove is the Type of an Action that carries RemovePayload.
@@ -33,6 +37,20 @@ const (
 // Core when a certificate is created or replaced; clients never dispatch it.
 type CreatePayload struct {
 	Certificate Certificate `json:"certificate" msgpack:"certificate"`
+}
+
+// ReplacePemPayload replaces the PEM of a stored certificate. The new leaf must match
+// the saved private key, if there is one. The Core broadcasts pem_changed in place of
+// this action.
+type ReplacePemPayload struct {
+	Pem string `json:"pem" msgpack:"pem"`
+}
+
+// PemChangedPayload reports that the PEM of a certificate changed. Emitted by the Core
+// in place of replace_pem; clients never dispatch it.
+type PemChangedPayload struct {
+	Pem     string  `json:"pem" msgpack:"pem"`
+	Details Details `json:"details" msgpack:"details"`
 }
 
 // SetPayload replaces the value at a path. It creates the absent objects on the path,
@@ -52,12 +70,14 @@ type MovePayload patch.Move
 // Action is a discriminated union for all Certificate mutations. Type names
 // the variant; the matching pointer field carries the payload and others are nil.
 type Action struct {
-	Type   string         `json:"type" msgpack:"type"`
-	Create *CreatePayload `json:"create,omitzero" msgpack:"create,omitempty"`
-	Set    *SetPayload    `json:"set,omitzero" msgpack:"set,omitempty"`
-	Remove *RemovePayload `json:"remove,omitzero" msgpack:"remove,omitempty"`
-	Insert *InsertPayload `json:"insert,omitzero" msgpack:"insert,omitempty"`
-	Move   *MovePayload   `json:"move,omitzero" msgpack:"move,omitempty"`
+	Type       string             `json:"type" msgpack:"type"`
+	Create     *CreatePayload     `json:"create,omitzero" msgpack:"create,omitempty"`
+	ReplacePem *ReplacePemPayload `json:"replace_pem,omitzero" msgpack:"replace_pem,omitempty"`
+	PemChanged *PemChangedPayload `json:"pem_changed,omitzero" msgpack:"pem_changed,omitempty"`
+	Set        *SetPayload        `json:"set,omitzero" msgpack:"set,omitempty"`
+	Remove     *RemovePayload     `json:"remove,omitzero" msgpack:"remove,omitempty"`
+	Insert     *InsertPayload     `json:"insert,omitzero" msgpack:"insert,omitempty"`
+	Move       *MovePayload       `json:"move,omitzero" msgpack:"move,omitempty"`
 }
 
 // Reduce applies the given actions sequentially to state by dispatching on each
@@ -73,6 +93,16 @@ func Reduce(state Certificate, actions ...Action) (Certificate, error) {
 				return Certificate{}, union.MissingPayload(a.Type)
 			}
 			state, err = a.Create.Handle(state)
+		case ActionTypeReplacePem:
+			if a.ReplacePem == nil {
+				return Certificate{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.ReplacePem.Handle(state)
+		case ActionTypePemChanged:
+			if a.PemChanged == nil {
+				return Certificate{}, union.MissingPayload(a.Type)
+			}
+			state, err = a.PemChanged.Handle(state)
 		case ActionTypeSet:
 			if a.Set == nil {
 				return Certificate{}, union.MissingPayload(a.Type)
@@ -106,6 +136,16 @@ func Reduce(state Certificate, actions ...Action) (Certificate, error) {
 // NewCreateAction wraps a CreatePayload in an Action envelope.
 func NewCreateAction(p CreatePayload) Action {
 	return Action{Type: ActionTypeCreate, Create: &p}
+}
+
+// NewReplacePemAction wraps a ReplacePemPayload in an Action envelope.
+func NewReplacePemAction(p ReplacePemPayload) Action {
+	return Action{Type: ActionTypeReplacePem, ReplacePem: &p}
+}
+
+// NewPemChangedAction wraps a PemChangedPayload in an Action envelope.
+func NewPemChangedAction(p PemChangedPayload) Action {
+	return Action{Type: ActionTypePemChanged, PemChanged: &p}
 }
 
 // NewSetAction wraps a SetPayload in an Action envelope.

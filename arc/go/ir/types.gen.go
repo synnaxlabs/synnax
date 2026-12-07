@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/arc/types"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/validate"
+	"strconv"
 )
 
 // Handle is a reference to a specific parameter on a specific node in the dataflow
@@ -58,30 +59,52 @@ type Edges []Edge
 // ScopeMode defines the concurrency model of a Scope.
 type ScopeMode uint8
 
-//go:generate stringer -type=ScopeMode
+//go:generate go tool stringer -type=ScopeMode
 
 const (
 	// ScopeModeUnspecified has no mode set.
-	ScopeModeUnspecified ScopeMode = iota
+	ScopeModeUnspecified ScopeMode = 0
 	// ScopeModeParallel runs every member of the scope in strata.
-	ScopeModeParallel
+	ScopeModeParallel ScopeMode = 1
 	// ScopeModeSequential runs one step of the scope at a time.
-	ScopeModeSequential
+	ScopeModeSequential ScopeMode = 2
 )
+
+// IsValid reports whether s is one of the defined ScopeMode
+// values.
+func (s ScopeMode) IsValid() bool {
+	switch s {
+	case ScopeModeUnspecified, ScopeModeParallel, ScopeModeSequential:
+		return true
+	default:
+		return false
+	}
+}
 
 // Liveness defines whether a Scope is continuously active or must be activated.
 type Liveness uint8
 
-//go:generate stringer -type=Liveness
+//go:generate go tool stringer -type=Liveness
 
 const (
 	// LivenessUnspecified has no liveness set.
-	LivenessUnspecified Liveness = iota
+	LivenessUnspecified Liveness = 0
 	// LivenessAlways activates the scope with its parent.
-	LivenessAlways
+	LivenessAlways Liveness = 1
 	// LivenessGated activates the scope when one of its activations fires.
-	LivenessGated
+	LivenessGated Liveness = 2
 )
+
+// IsValid reports whether l is one of the defined Liveness
+// values.
+func (l Liveness) IsValid() bool {
+	switch l {
+	case LivenessUnspecified, LivenessAlways, LivenessGated:
+		return true
+	default:
+		return false
+	}
+}
 
 // TargetType is the "type" value that selects a variant of Target.
 type TargetType string
@@ -222,6 +245,14 @@ func (u Target) Type() TargetType {
 	return ""
 }
 
+// Validate returns an error wrapping validate.ErrValidation if no variant is active or
+// the active variant violates its schema constraints.
+func (u Target) Validate() error {
+	v := validate.New("Target")
+	v.Ternary("type", u.Variant == nil, "required")
+	return v.Error()
+}
+
 // Transition is a declarative state-transition rule on a sequential Scope, or an exit
 // from a parallel Scope.
 type Transition struct {
@@ -234,6 +265,15 @@ type Transition struct {
 	Target Target `json:"target" msgpack:"target"`
 }
 
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (t Transition) Validate() error {
+	v := validate.New("Transition")
+	v.Ternaryf("kind", !t.Kind.IsValid(), "invalid kind: %v", t.Kind)
+	v.Exec(func() error { return validate.PathedError(t.Target.Validate(), "target") })
+	return v.Error()
+}
+
 // Activation is a handle that activates a gated Scope without leaving any scope.
 type Activation struct {
 	// On is the dataflow handle whose output activates the scope.
@@ -241,6 +281,14 @@ type Activation struct {
 	// Kind is conditional when only a truthy output activates the scope (`=>`), and
 	// continuous when every output does (`->`).
 	Kind EdgeKind `json:"kind" msgpack:"kind"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (a Activation) Validate() error {
+	v := validate.New("Activation")
+	v.Ternaryf("kind", !a.Kind.IsValid(), "invalid kind: %v", a.Kind)
+	return v.Error()
 }
 
 // Member is a tagged union representing a single child of a Scope. Exactly one of
@@ -252,6 +300,16 @@ type Member struct {
 	NodeKey *string `json:"node_key,omitzero" msgpack:"node_key,omitempty"`
 	// Scope is set when this member is a nested scope.
 	Scope *Scope `json:"scope,omitzero" msgpack:"scope,omitempty"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (m Member) Validate() error {
+	v := validate.New("Member")
+	if m.Scope != nil {
+		v.Exec(func() error { return validate.PathedError(m.Scope.Validate(), "scope") })
+	}
+	return v.Error()
 }
 
 // Members is an ordered collection of Scope members, one per position.
@@ -281,6 +339,31 @@ type Scope struct {
 	Transitions []Transition `json:"transitions" msgpack:"transitions"`
 }
 
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (s Scope) Validate() error {
+	v := validate.New("Scope")
+	v.Ternaryf("mode", !s.Mode.IsValid(), "invalid mode: %v", s.Mode)
+	v.Ternaryf("liveness", !s.Liveness.IsValid(), "invalid liveness: %v", s.Liveness)
+	for i := range s.Activations {
+		v.Exec(func() error { return validate.PathedError(s.Activations[i].Validate(), "activations", strconv.Itoa(i)) })
+	}
+	for i := range s.Strata {
+		for j := range s.Strata[i] {
+			v.Exec(func() error {
+				return validate.PathedError(s.Strata[i][j].Validate(), "strata", strconv.Itoa(i), strconv.Itoa(j))
+			})
+		}
+	}
+	for i := range s.Steps {
+		v.Exec(func() error { return validate.PathedError(s.Steps[i].Validate(), "steps", strconv.Itoa(i)) })
+	}
+	for i := range s.Transitions {
+		v.Exec(func() error { return validate.PathedError(s.Transitions[i].Validate(), "transitions", strconv.Itoa(i)) })
+	}
+	return v.Error()
+}
+
 // Node is a concrete instantiation of a function with typed parameters and values.
 type Node struct {
 	// Key is the unique identifier for this node instance.
@@ -293,6 +376,19 @@ type Node struct {
 	Outputs types.Params `json:"outputs" msgpack:"outputs"`
 	// Channels contains channel read/write mappings.
 	Channels types.Channels `json:"channels" msgpack:"channels"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (n Node) Validate() error {
+	v := validate.New("Node")
+	for i := range n.Inputs {
+		v.Exec(func() error { return validate.PathedError(n.Inputs[i].Validate(), "inputs", strconv.Itoa(i)) })
+	}
+	for i := range n.Outputs {
+		v.Exec(func() error { return validate.PathedError(n.Outputs[i].Validate(), "outputs", strconv.Itoa(i)) })
+	}
+	return v.Error()
 }
 
 // Nodes is a collection of node instantiations in an Arc module.
@@ -324,4 +420,21 @@ type IR struct {
 	Symbols    *symbol.Symbol                         `json:"-"`
 	TypeMap    map[antlr.ParserRuleContext]types.Type `json:"-"`
 	FmtStrings parser.FmtStrings                      `json:"-"`
+}
+
+// Validate returns an error wrapping validate.ErrValidation if any field violates its
+// schema constraints.
+func (ir IR) Validate() error {
+	v := validate.New("IR")
+	for i := range ir.Functions {
+		v.Exec(func() error { return validate.PathedError(ir.Functions[i].Validate(), "functions", strconv.Itoa(i)) })
+	}
+	for i := range ir.Nodes {
+		v.Exec(func() error { return validate.PathedError(ir.Nodes[i].Validate(), "nodes", strconv.Itoa(i)) })
+	}
+	for i := range ir.Edges {
+		v.Exec(func() error { return validate.PathedError(ir.Edges[i].Validate(), "edges", strconv.Itoa(i)) })
+	}
+	v.Exec(func() error { return validate.PathedError(ir.Root.Validate(), "root") })
+	return v.Error()
 }

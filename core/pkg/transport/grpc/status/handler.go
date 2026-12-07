@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package status serves the status API routes over gRPC. It translates requests and
+// responses between protobuf and API types.
 package status
 
 import (
@@ -18,7 +20,9 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/status/pb"
 	svcstatus "github.com/synnaxlabs/synnax/pkg/service/status"
 	statuspb "github.com/synnaxlabs/synnax/pkg/service/status/pb"
+	"github.com/synnaxlabs/x/errors"
 	xpb "github.com/synnaxlabs/x/pb"
+	"github.com/synnaxlabs/x/telem"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -26,7 +30,6 @@ type (
 	setRequestTranslator             struct{}
 	setResponseTranslator            struct{}
 	retrieveRequestTranslator        struct{}
-	retrieveResponseTranslator       struct{}
 	deleteRequestTranslator          struct{}
 	setByKeyOrNameRequestTranslator  struct{}
 	setByKeyOrNameResponseTranslator struct{}
@@ -64,9 +67,6 @@ var (
 		nil,
 	)
 	_ grpc.Translator[status.RetrieveRequest, *RetrieveRequest] = (*retrieveRequestTranslator)(
-		nil,
-	)
-	_ grpc.Translator[status.RetrieveResponse, *pb.RetrieveResponse] = (*retrieveResponseTranslator)(
 		nil,
 	)
 	_ grpc.Translator[status.DeleteRequest, *DeleteRequest] = (*deleteRequestTranslator)(
@@ -147,20 +147,6 @@ func (retrieveRequestTranslator) Backward(
 	return pb.RetrieveRequestFromPB(msg.Request)
 }
 
-func (retrieveResponseTranslator) Forward(
-	_ context.Context,
-	msg status.RetrieveResponse,
-) (*pb.RetrieveResponse, error) {
-	return pb.RetrieveResponseToPB(msg)
-}
-
-func (retrieveResponseTranslator) Backward(
-	_ context.Context,
-	msg *pb.RetrieveResponse,
-) (status.RetrieveResponse, error) {
-	return pb.RetrieveResponseFromPB(msg)
-}
-
 func (deleteRequestTranslator) Forward(
 	_ context.Context,
 	msg status.DeleteRequest,
@@ -183,6 +169,7 @@ func (setByKeyOrNameRequestTranslator) Forward(
 		KeyOrName: msg.KeyOrName,
 		Message:   msg.Message,
 		Variant:   string(msg.Variant),
+		Time:      int64(msg.Time),
 	}, nil
 }
 
@@ -194,6 +181,7 @@ func (setByKeyOrNameRequestTranslator) Backward(
 		KeyOrName: msg.KeyOrName,
 		Message:   msg.Message,
 		Variant:   svcstatus.Variant(msg.Variant),
+		Time:      telem.TimeStamp(msg.Time),
 	}, nil
 }
 
@@ -217,26 +205,32 @@ func (setByKeyOrNameResponseTranslator) Backward(
 	}, nil
 }
 
-func New(t *api.Transport) grpc.BindableTransport {
+func New(t *api.Transport, errs *errors.Codec) grpc.BindableTransport {
 	s := &setServer{
 		RequestTranslator:  setRequestTranslator{},
 		ResponseTranslator: setResponseTranslator{},
 		ServiceDesc:        &StatusSetService_ServiceDesc,
+		Errors:             errs,
 	}
 	r := &retrieveServer{
-		RequestTranslator:  retrieveRequestTranslator{},
-		ResponseTranslator: retrieveResponseTranslator{},
-		ServiceDesc:        &StatusRetrieveService_ServiceDesc,
+		RequestTranslator: retrieveRequestTranslator{},
+		ResponseTranslator: grpc.ForwardFunc[status.RetrieveResponse, *pb.RetrieveResponse](
+			pb.RetrieveResponseToPB,
+		),
+		ServiceDesc: &StatusRetrieveService_ServiceDesc,
+		Errors:      errs,
 	}
 	d := &deleteServer{
 		RequestTranslator:  deleteRequestTranslator{},
 		ResponseTranslator: grpc.EmptyTranslator{},
 		ServiceDesc:        &StatusDeleteService_ServiceDesc,
+		Errors:             errs,
 	}
 	sbkn := &setByKeyOrNameServer{
 		RequestTranslator:  setByKeyOrNameRequestTranslator{},
 		ResponseTranslator: setByKeyOrNameResponseTranslator{},
 		ServiceDesc:        &StatusSetByKeyOrNameService_ServiceDesc,
+		Errors:             errs,
 	}
 	t.StatusSet = s
 	t.StatusRetrieve = r

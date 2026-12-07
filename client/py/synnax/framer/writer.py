@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Literal, NoReturn, TypeAlias, cast, overload, override
+from typing import Literal, NoReturn, TypeAlias, overload, override
 from uuid import uuid4
 
 from pydantic import BaseModel
@@ -20,7 +20,7 @@ from freighter import (
     EOF,
     ExceptionPayload,
     Stream,
-    WebsocketClient,
+    StreamClient,
 )
 from freighter.transport import P
 from freighter.websocket import Message
@@ -32,7 +32,7 @@ from synnax.framer.codec import (
 )
 from synnax.framer.frame import CrudeFrame, FramePayload, K
 from synnax.telem import CrudeSeries, CrudeTimeStamp, TimeSpan, TimeStamp
-from x.control import Authority, CrudeAuthority, Subject
+from x.control import Authority, CrudeAuthority
 from x.exceptions import Error, Registry
 from x.lists import normalize
 from x.params import deprecate_positional
@@ -60,9 +60,18 @@ CrudeWriterMode: TypeAlias = (
 )
 
 
+class WriterSubject(BaseModel):
+    """The control subject that a writer opens with. The Core names a subject that has
+    no name after the user or API key that the client logged in with."""
+
+    key: str
+    name: str = ""
+    group: int = 0
+
+
 class WriterConfig(BaseModel):
     authorities: list[int] = [Authority.ABSOLUTE]
-    control_subject: Subject = Subject(name="", key=str(uuid4()))
+    control_subject: WriterSubject | None = None
     start: TimeStamp | None = None
     keys: list[channel.Key]
     mode: WriterMode = WriterMode.PERSIST_STREAM
@@ -115,12 +124,11 @@ class _WSWriterCodec(WSCodec):
 
     @override
     def decode(self, data: bytes, pld_t: type[P]) -> P:
-        if data[0] == LOW_PERF_SPECIAL_CHAR:
-            return self.lower_perf_codec.decode(data[1:], pld_t)
-        frame = self.codec.decode(data, offset=1)
-        msg: Message[WriterRequest] = Message(type="data")
-        msg.payload = WriterRequest(command=WriterCommand.WRITE, frame=frame)
-        return cast(P, msg)
+        if data[0] != LOW_PERF_SPECIAL_CHAR:
+            raise ValueError(
+                "received a high-performance data frame on the writer response stream"
+            )
+        return self.lower_perf_codec.decode(data[1:], pld_t)
 
 
 def _parse_writer_mode(mode: CrudeWriterMode) -> WriterMode:
@@ -138,9 +146,6 @@ def _parse_writer_mode(mode: CrudeWriterMode) -> WriterMode:
         except ValueError:
             pass
     raise ValueError(f"invalid writer mode {mode}")
-
-
-_ALWAYS_INDEX_PERSIST_ON_AUTO_COMMIT: TimeSpan = TimeSpan(-1)
 
 
 class WriterClosed(Error): ...
@@ -199,7 +204,7 @@ class Writer:
         self,
         *,
         start: CrudeTimeStamp | None,
-        client: WebsocketClient,
+        client: StreamClient,
         registry: Registry,
         adapter: WriteFrameAdapter,
         name: str = "",
@@ -217,7 +222,7 @@ class Writer:
         client = client.with_codec(_WSWriterCodec(adapter.codec))
         self._stream = client.stream("/frame/write", WriterRequest, WriterResponse)
         config = WriterConfig(
-            control_subject=Subject(name=name, key=str(uuid4()), group=group),
+            control_subject=WriterSubject(name=name, key=str(uuid4()), group=group),
             keys=self._adapter.keys,
             start=None if self.start is None else TimeStamp(self.start),
             authorities=normalize(authorities),
@@ -470,5 +475,5 @@ class Writer:
     def __enter__(self) -> Writer:
         return self
 
-    def __exit__(self, exc_type: object, exc_value: object, traceback: object) -> None:
+    def __exit__(self, *_: object) -> None:
         self.close()

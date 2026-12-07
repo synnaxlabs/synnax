@@ -15,6 +15,7 @@ import socket
 import ssl
 from pathlib import Path
 from typing import override
+from uuid import UUID, uuid5
 
 from asyncua import ua
 from asyncua.client.client import Client
@@ -30,7 +31,7 @@ from cryptography.x509.oid import ExtendedKeyUsageOID
 
 import synnax as sy
 from examples.simulators.device_sim import DeviceSim
-from synnax import opcua
+from synnax import certificate, opcua, secret
 
 ARRAY_COUNT = 5
 DEFAULT_ARRAY_SIZE = 5
@@ -52,6 +53,52 @@ def read_server_certificate() -> str:
     when it starts with encryption."""
     der = (CERT_DIR / "server-certificate.der").read_bytes()
     return ssl.DER_cert_to_PEM_cert(der)
+
+
+# A fixed key, so that each device creation reuses the server certificate instead of
+# adding one.
+SERVER_CERTIFICATE_KEY = UUID("4cf6f0fe-ef6b-462b-b358-081b64c1094d")
+# The client certificate key derives from the certificate file, so regenerated files
+# get a new certificate and unchanged files reuse the saved one.
+CLIENT_CERTIFICATE_NAMESPACE = UUID("0d39be54-6541-45bc-ac8d-4606a6d467c3")
+
+
+def create_certificates(client: sy.Synnax) -> tuple[UUID, UUID]:
+    """Saves the certificates of the simulator in the Core: the server certificate to
+    trust, and the client certificate with its private key. A saved server certificate
+    takes the PEM that the server wrote last.
+
+    :returns: The keys of the server and client certificates.
+    """
+    client_pem = ssl.DER_cert_to_PEM_cert(
+        (CERT_DIR / "client-certificate.der").read_bytes()
+    )
+    client_key = uuid5(CLIENT_CERTIFICATE_NAMESPACE, client_pem)
+    saved = {
+        c.key
+        for c in client.certificates.retrieve(keys=[SERVER_CERTIFICATE_KEY, client_key])
+    }
+    server_pem = read_server_certificate()
+    if SERVER_CERTIFICATE_KEY in saved:
+        client.certificates.replace_pem(SERVER_CERTIFICATE_KEY, server_pem)
+    else:
+        client.certificates.create(
+            certificate.NewStored(
+                key=SERVER_CERTIFICATE_KEY,
+                name="OPC UA simulator server certificate",
+                pem=server_pem,
+            )
+        )
+    if client_key not in saved:
+        client.certificates.create(
+            certificate.NewStored(
+                key=client_key,
+                name="OPC UA simulator client certificate",
+                pem=client_pem,
+                private_key_pem=(CERT_DIR / "client-private-key.pem").read_text(),
+            )
+        )
+    return SERVER_CERTIFICATE_KEY, client_key
 
 
 async def write_array_dimensions(node: Node, size: int) -> None:
@@ -419,7 +466,7 @@ class OPCUASim(DeviceSim):
 
     @override
     @staticmethod
-    def create_device(rack_key: int) -> opcua.Device:
+    def create_device(client: sy.Synnax, rack_key: int) -> opcua.Device:
         return opcua.Device(
             endpoint=OPCUASim.endpoint,
             name=OPCUASim.device_name,
@@ -455,7 +502,8 @@ class OPCUATLSSim(OPCUASim):
 
     @override
     @staticmethod
-    def create_device(rack_key: int) -> opcua.Device:
+    def create_device(client: sy.Synnax, rack_key: int) -> opcua.Device:
+        server_certificate, client_certificate = create_certificates(client)
         return opcua.Device(
             endpoint=OPCUATLSSim.endpoint,
             name=OPCUATLSSim.device_name,
@@ -463,9 +511,8 @@ class OPCUATLSSim(OPCUASim):
             rack=rack_key,
             security_mode="SignAndEncrypt",
             security_policy="Basic256Sha256",
-            server_cert=read_server_certificate(),
-            client_cert=str(CERT_DIR / "client-certificate.der"),
-            client_private_key=str(CERT_DIR / "client-private-key.pem"),
+            server_certificate=server_certificate,
+            client_certificate=client_certificate,
         )
 
 
@@ -483,7 +530,7 @@ class OPCUATLSDriverCertificateSim(OPCUATLSSim):
 
     @override
     @staticmethod
-    def create_device(rack_key: int) -> opcua.Device:
+    def create_device(client: sy.Synnax, rack_key: int) -> opcua.Device:
         return opcua.Device(
             endpoint=OPCUATLSDriverCertificateSim.endpoint,
             name=OPCUATLSDriverCertificateSim.device_name,
@@ -496,6 +543,8 @@ class OPCUATLSDriverCertificateSim(OPCUATLSSim):
 
 TLS_AUTH_USERNAME = "testuser"
 TLS_AUTH_PASSWORD = "testpass"
+# A fixed key, so that each device creation reuses one secret instead of adding one.
+TLS_AUTH_PASSWORD_KEY = UUID("6f1d0a52-3c1e-4c55-9a43-1b2a7e5d9c20")
 
 
 class OPCUATLSAuthSim(OPCUASim):
@@ -526,7 +575,16 @@ class OPCUATLSAuthSim(OPCUASim):
 
     @override
     @staticmethod
-    def create_device(rack_key: int) -> opcua.Device:
+    def create_device(client: sy.Synnax, rack_key: int) -> opcua.Device:
+        server_certificate, client_certificate = create_certificates(client)
+        if not client.secrets.retrieve(keys=[TLS_AUTH_PASSWORD_KEY]):
+            client.secrets.create(
+                secret.NewStored(
+                    key=TLS_AUTH_PASSWORD_KEY,
+                    name=f"{OPCUATLSAuthSim.device_name} password",
+                    value=TLS_AUTH_PASSWORD,
+                )
+            )
         return opcua.Device(
             endpoint=OPCUATLSAuthSim.endpoint,
             name=OPCUATLSAuthSim.device_name,
@@ -534,9 +592,8 @@ class OPCUATLSAuthSim(OPCUASim):
             rack=rack_key,
             security_mode="SignAndEncrypt",
             security_policy="Basic256Sha256",
-            server_cert=read_server_certificate(),
-            client_cert=str(CERT_DIR / "client-certificate.der"),
-            client_private_key=str(CERT_DIR / "client-private-key.pem"),
+            server_certificate=server_certificate,
+            client_certificate=client_certificate,
             username=TLS_AUTH_USERNAME,
-            password=TLS_AUTH_PASSWORD,
+            password=TLS_AUTH_PASSWORD_KEY,
         )

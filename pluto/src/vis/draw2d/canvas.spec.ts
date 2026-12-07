@@ -11,10 +11,7 @@ import { scale, xy } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { text } from "@/text/aether";
-import {
-  domRadii,
-  SugaredOffscreenCanvasRenderingContext2D,
-} from "@/vis/draw2d/canvas";
+import { domRadii, SugaredOffscreenCanvasRenderingContext2D } from "@/vis/draw2d";
 
 /** The properties the wrapper caches, so a repeat set never reaches the canvas. */
 const CACHED_PROPS = [
@@ -73,6 +70,7 @@ interface FakeContext {
   restore: Mock<() => void>;
   translate: Mock<(x: number, y: number) => void>;
   scale: Mock<(x: number, y: number) => void>;
+  drawImage: Mock<(image: unknown, ...args: number[]) => void>;
   createLinearGradient: Mock<
     (x0: number, y0: number, x1: number, y1: number) => FakeGradient
   >;
@@ -147,6 +145,7 @@ const createFakeContext = (): FakeContext => {
     }),
     translate: vi.fn(),
     scale: vi.fn(),
+    drawImage: vi.fn(),
     createLinearGradient: vi.fn((): FakeGradient => {
       const stops: FakeGradient["stops"] = [];
       return { stops, addColorStop: (offset, color) => stops.push([offset, color]) };
@@ -290,6 +289,12 @@ describe("SugaredOffscreenCanvasRenderingContext2D", () => {
       expect(fake.lineTo).toHaveBeenCalledWith(6, 12);
     });
 
+    it("should scale the points of a linear gradient", () => {
+      const [ctx, fake] = create(doubled);
+      ctx.createLinearGradient(1, 2, 3, 4);
+      expect(fake.createLinearGradient).toHaveBeenCalledWith(2, 6, 6, 12);
+    });
+
     it("should scale every line dash segment", () => {
       const [ctx, fake] = create(doubled);
       ctx.setLineDash([1, 2, 3]);
@@ -336,6 +341,36 @@ describe("SugaredOffscreenCanvasRenderingContext2D", () => {
       ctx.fillStyle = "#ff0000";
       scaled.fillStyle = "#ff0000";
       expect(fake.writesTo("fillStyle")).toEqual(["#ff0000"]);
+    });
+  });
+
+  describe("deviceScale", () => {
+    const magnify = (k: number): scale.XY => scale.XY.magnify(xy.construct(k, k));
+
+    it("should be the dpr at the root", () => {
+      const [ctx] = create(scale.XY.IDENTITY, 2);
+      expect(ctx.deviceScale).toEqual(2);
+    });
+
+    it("should multiply the magnification of every wrapping context", () => {
+      const [ctx] = create(scale.XY.IDENTITY, 2);
+      expect(ctx.applyScale(magnify(1.5)).applyScale(magnify(2)).deviceScale).toEqual(
+        6,
+      );
+    });
+
+    it("should follow a dpr that changes after the wrap", () => {
+      const [ctx] = create(scale.XY.IDENTITY, 1);
+      const scaled = ctx.applyScale(magnify(2));
+      ctx.scale(3, 3);
+      expect(scaled.deviceScale).toEqual(6);
+    });
+
+    it("should stay positive under an inverted scale", () => {
+      const [ctx] = create(scale.XY.IDENTITY, 2);
+      expect(ctx.applyScale(scale.XY.magnify(xy.construct(-2, 2))).deviceScale).toEqual(
+        4,
+      );
     });
   });
 
@@ -519,6 +554,53 @@ describe("SugaredOffscreenCanvasRenderingContext2D", () => {
           "Text can fade only from a solid fill color",
         );
       });
+    });
+
+    describe("atlas scale", () => {
+      class StubCanvas {
+        constructor(
+          readonly width: number,
+          readonly height: number,
+        ) {}
+        getContext() {
+          return {
+            font: "",
+            textAlign: "left",
+            textBaseline: "alphabetic",
+            fillStyle: "",
+            scale: () => {},
+            clearRect: () => {},
+            fillText: () => {},
+            measureText: () => METRICS,
+          };
+        }
+      }
+      beforeEach(() => vi.stubGlobal("OffscreenCanvas", StubCanvas));
+      afterEach(() => vi.unstubAllGlobals());
+
+      // The width an atlas copy reads for a glyph, which grows with the atlas scale.
+      const sourceWidth = (dpr: number, zoom: number): number => {
+        const [root, fake] = create(scale.XY.IDENTITY, dpr);
+        const ctx = root.applyScale(scale.XY.magnify(xy.construct(zoom, zoom)));
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText("1", 0, 0, undefined, { useAtlas: true });
+        return fake.drawImage.mock.calls[0][3];
+      };
+
+      it.each([
+        [1, 1, 2],
+        [2, 1, 2],
+        [2, 1.5, 4],
+        [2, 2, 4],
+        [2, 3, 8],
+        [2, 4, 8],
+        [1, 3, 4],
+      ])(
+        "should read text at dpr %s and zoom %s from the %sx atlas",
+        (dpr, zoom, k) => {
+          expect(sourceWidth(dpr, zoom)).toEqual((sourceWidth(1, 1) * k) / 2);
+        },
+      );
     });
 
     describe("atlas fallback", () => {

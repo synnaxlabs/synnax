@@ -15,6 +15,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/cesium"
+	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution"
 	"github.com/synnaxlabs/synnax/pkg/distribution/channel"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
@@ -22,10 +24,10 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/writer"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/storage"
-	"github.com/synnaxlabs/synnax/pkg/storage/ts"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/testutil/memkv"
 )
@@ -38,9 +40,10 @@ var _ = Describe("Iterator", func() {
 				ShouldNotLeakGoroutines()
 				s = DeferClose(openScenario(ctx))
 				writer := MustSucceed(s.dist.Framer.OpenWriter(ctx, writer.Config{
-					Keys:  s.keys,
-					Start: 10 * telem.SecondTS,
-					Sync:  new(true),
+					Keys:           s.keys,
+					Start:          10 * telem.SecondTS,
+					Sync:           new(true),
+					ControlSubject: testSubject,
 				}))
 				writeBatch := func(ts ...telem.TimeStamp) {
 					GinkgoHelper()
@@ -74,12 +77,12 @@ var _ = Describe("Iterator", func() {
 					Expect(iter.Next(4 * telem.Second)).To(BeTrue())
 					Expect(
 						iter.Value().SeriesAt(0),
-					).To(telem.MatchWrittenSeries(telem.NewSeriesSecondsTSV(10, 11, 12, 13)))
+					).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(10, 11, 12, 13)))
 					Expect(iter.SeekLast()).To(BeTrue())
 					Expect(iter.Prev(6 * telem.Second)).To(BeTrue())
 					Expect(
 						iter.Value().SeriesAt(0),
-					).To(telem.MatchWrittenSeries(telem.NewSeriesSecondsTSV(17, 18, 19, 20, 21, 22)))
+					).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(17, 18, 19, 20, 21, 22)))
 
 					Expect(iter.SeekGE(100 * telem.SecondTS)).To(BeFalse())
 					Expect(iter.Valid()).To(BeFalse())
@@ -87,7 +90,7 @@ var _ = Describe("Iterator", func() {
 					Expect(iter.Prev(2 * telem.Second)).To(BeTrue())
 					Expect(
 						iter.Value().SeriesAt(0),
-					).To(telem.MatchWrittenSeries(telem.NewSeriesSecondsTSV(21, 22)))
+					).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(21, 22)))
 
 					Expect(iter.SeekLE(0 * telem.SecondTS)).To(BeFalse())
 					Expect(iter.Valid()).To(BeFalse())
@@ -95,7 +98,7 @@ var _ = Describe("Iterator", func() {
 					Expect(iter.Next(20 * telem.Second)).To(BeTrue())
 					Expect(
 						iter.Value().SeriesAt(0),
-					).To(telem.MatchWrittenSeries(telem.NewSeriesSecondsTSV(13, 14, 15, 16, 17, 18, 19, 20, 21, 22)))
+					).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(13, 14, 15, 16, 17, 18, 19, 20, 21, 22)))
 
 					Expect(iter.Close()).To(Succeed())
 				},
@@ -113,7 +116,7 @@ var _ = Describe("Iterator", func() {
 				Expect(iter.SeekFirst()).To(BeTrue())
 				Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
 				for _, series := range iter.Value().SeriesI() {
-					Expect(series).To(telem.MatchSeriesData(
+					Expect(series).To(MatchSeriesData(
 						telem.NewSeriesSecondsTSV(10, 17, 18, 22),
 					))
 					Expect(series.AlignmentMultiple).To(Equal(uint32(4)))
@@ -132,15 +135,15 @@ var _ = Describe("Iterator", func() {
 				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
 				Expect(
 					iter.Value().SeriesAt(0),
-				).To(telem.MatchWrittenSeries(telem.NewSeriesSecondsTSV(10, 11, 12)))
+				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(10, 11, 12)))
 				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
 				Expect(
 					iter.Value().SeriesAt(0),
-				).To(telem.MatchWrittenSeries(telem.NewSeriesSecondsTSV(13, 14, 15)))
+				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(13, 14, 15)))
 				Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
 				Expect(
 					iter.Value().SeriesAt(0),
-				).To(telem.MatchWrittenSeries(telem.NewSeriesSecondsTSV(16, 17, 18)))
+				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(16, 17, 18)))
 
 				Expect(iter.Close()).To(Succeed())
 			})
@@ -155,23 +158,23 @@ var _ = Describe("Iterator", func() {
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 				Expect(
 					iter.Value().SeriesAt(0),
-				).To(telem.MatchWrittenSeries(telem.NewSeriesSecondsTSV(20, 21, 22)))
+				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(20, 21, 22)))
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 				Expect(
 					iter.Value().SeriesAt(0),
-				).To(telem.MatchWrittenSeries(telem.NewSeriesSecondsTSV(17, 18, 19)))
+				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(17, 18, 19)))
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 				Expect(
 					iter.Value().SeriesAt(0),
-				).To(telem.MatchWrittenSeries(telem.NewSeriesSecondsTSV(14, 15, 16)))
+				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(14, 15, 16)))
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 				Expect(
 					iter.Value().SeriesAt(0),
-				).To(telem.MatchWrittenSeries(telem.NewSeriesSecondsTSV(11, 12, 13)))
+				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(11, 12, 13)))
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeTrue())
 				Expect(
 					iter.Value().SeriesAt(0),
-				).To(telem.MatchWrittenSeries(telem.NewSeriesSecondsTSV(10)))
+				).To(MatchWrittenSeries(telem.NewSeriesSecondsTSV(10)))
 				Expect(iter.Prev(iterator.AutoSpan)).To(BeFalse())
 				Expect(iter.Close()).To(Succeed())
 			})
@@ -188,7 +191,7 @@ var _ = Describe("Iterator", func() {
 				Expect(iter.Next(20 * telem.Second)).To(BeTrue())
 				Expect(
 					iter.Value().SeriesAt(0),
-				).To(telem.MatchSeriesData(telem.NewSeriesSecondsTSV(10, 13, 16, 19, 22)))
+				).To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 13, 16, 19, 22)))
 				Expect(
 					iter.Value().SeriesAt(0).AlignmentMultiple,
 				).To(Equal(uint32(3)))
@@ -214,13 +217,32 @@ var _ = Describe("Close", func() {
 	})
 })
 
+var _ = Describe("Context", func() {
+	It("Should stop the iterator when the open context ends", func(ctx SpecContext) {
+		s := DeferClose(openScenario(ctx))
+		openCtx, cancel := context.WithCancel(ctx)
+		iter := MustSucceed(s.dist.Framer.OpenIterator(openCtx, iterator.Config{
+			Keys:   s.keys,
+			Bounds: telem.TimeRangeMax,
+		}))
+		cancel()
+		Eventually(iter.Error).Should(MatchError(context.Canceled))
+		Expect(iter.SeekFirst()).To(BeFalse())
+		Expect(iter.Close()).To(MatchError(context.Canceled))
+		Expect(iter.Close()).To(Succeed())
+	})
+})
+
 var _ = Describe("Read failure", func() {
 	It("Should return the read error from Close", func(ctx SpecContext) {
 		faulty := WrapFaultyFS(xfs.NewMem())
+		kv := DeferClose(memkv.New())
 		store := &storage.Layer{
-			KV: DeferClose(memkv.New()),
-			TS: DeferClose(MustSucceed(ts.Open(ctx, ts.Config{FS: faulty}))),
+			KV:   kv,
+			Gorp: gorp.Wrap(kv),
+			TS:   DeferClose(MustSucceed(cesium.Open(ctx, "", cesium.WithFS(faulty)))),
 		}
+		StartRun(store.Run)
 		host := testutil.NewNode(ctx, distribution.LayerConfig{Storage: store})
 		channels := MustSucceed(host.CreateChannels(ctx, []channel.Channel{{
 			Name:     "failure",
@@ -229,9 +251,10 @@ var _ = Describe("Read failure", func() {
 		}}))
 		keys := channel.KeysFromChannels(channels)
 		w := MustSucceed(host.Framer.OpenWriter(ctx, writer.Config{
-			Keys:  keys,
-			Start: 10 * telem.SecondTS,
-			Sync:  new(true),
+			Keys:           keys,
+			Start:          10 * telem.SecondTS,
+			Sync:           new(true),
+			ControlSubject: testSubject,
 		}))
 		series := make([]telem.Series, len(keys))
 		for i := range keys {
@@ -251,6 +274,126 @@ var _ = Describe("Read failure", func() {
 		}
 		Expect(iter.Close()).To(MatchError(ContainSubstring(ErrFault.Error())))
 		Expect(iter.Close()).To(Succeed())
+	})
+})
+
+var _ = Describe("Time", func() {
+	var (
+		dist        testutil.Node
+		index, data channel.Channel
+	)
+	BeforeEach(func(ctx SpecContext) {
+		dist = testutil.NewNode(ctx)
+		index = MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
+			Name:     "clock",
+			IsIndex:  true,
+			DataType: telem.TimestampT,
+		}}))[0]
+		data = MustSucceed(dist.CreateChannels(ctx, []channel.Channel{{
+			Name:       "clocked",
+			DataType:   telem.Float32T,
+			LocalIndex: index.LocalKey,
+		}}))[0]
+		keys := channel.Keys{index.Key(), data.Key()}
+		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
+			Keys:           keys,
+			Start:          10 * telem.SecondTS,
+			Sync:           new(true),
+			ControlSubject: testSubject,
+		}))
+		Expect(w.Write(frame.NewMulti(keys, []telem.Series{
+			telem.NewSeriesSecondsTSV(10, 11, 12),
+			telem.NewSeriesV[float32](1, 2, 3),
+		}))).To(BeTrue())
+		MustCommit(w)
+		Expect(w.Close()).To(Succeed())
+	})
+	// read returns the frame of the first auto span of a read of cfg.
+	read := func(ctx SpecContext, cfg iterator.Config) frame.Frame {
+		GinkgoHelper()
+		cfg.Bounds = telem.TimeRangeMax
+		iter := MustSucceed(dist.Framer.OpenIterator(ctx, cfg))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		Expect(iter.Next(iterator.AutoSpan)).To(BeTrue())
+		fr := iter.Value()
+		Expect(iter.Close()).To(Succeed())
+		return fr
+	}
+
+	It("Should send the stamps of a data channel's index with its series", func(
+		ctx SpecContext,
+	) {
+		fr := read(ctx, iterator.Config{Keys: channel.Keys{data.Key()}})
+		values := fr.Get(data.Key()).Series
+		Expect(values).To(HaveLen(1))
+		stamps := fr.Get(index.Key()).Series
+		Expect(stamps).To(HaveLen(1))
+		Expect(stamps[0].AlignmentBounds()).To(Equal(values[0].AlignmentBounds()))
+		Expect(stamps[0]).To(MatchSeriesData(telem.NewSeriesSecondsTSV(10, 11, 12)))
+	})
+
+	It("Should send no time for an untimed key", func(ctx SpecContext) {
+		fr := read(ctx, iterator.Config{
+			Keys:        channel.Keys{data.Key()},
+			UntimedKeys: channel.Keys{data.Key()},
+		})
+		Expect(fr.KeysSlice()).To(Equal([]channel.Key{data.Key()}))
+	})
+
+	It("Should send a requested index at the alignments of each series that it times "+
+		"in a read of a fixed span", func(ctx SpecContext) {
+		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+			Keys:   channel.Keys{index.Key(), data.Key()},
+			Bounds: telem.TimeRangeMax,
+		}))
+		Expect(iter.SeekFirst()).To(BeTrue())
+		var timed int
+		for iter.Next(2 * telem.Second) {
+			fr := iter.Value()
+			for _, s := range fr.Get(data.Key()).Series {
+				Expect(fr.Get(index.Key()).Series).To(ContainElement(WithTransform(
+					telem.Series.AlignmentBounds,
+					Equal(s.AlignmentBounds()),
+				)))
+				timed++
+			}
+		}
+		Expect(iter.Close()).To(Succeed())
+		Expect(timed).To(Equal(2))
+	})
+
+	It("Should send each sample of a requested index once beside a key it times", func(
+		ctx SpecContext,
+	) {
+		w := MustSucceed(dist.Framer.OpenWriter(ctx, writer.Config{
+			Keys:           channel.Keys{index.Key()},
+			Start:          5 * telem.SecondTS,
+			Sync:           new(true),
+			ControlSubject: testSubject,
+		}))
+		Expect(w.Write(frame.NewUnary(
+			index.Key(),
+			telem.NewSeriesSecondsTSV(5, 6, 7),
+		))).To(BeTrue())
+		MustCommit(w)
+		Expect(w.Close()).To(Succeed())
+		iter := MustSucceed(dist.Framer.OpenIterator(ctx, iterator.Config{
+			Keys:      channel.Keys{index.Key(), data.Key()},
+			Bounds:    telem.TimeRangeMax,
+			ChunkSize: 3,
+		}))
+		var fr frame.Frame
+		Expect(iter.SeekFirst()).To(BeTrue())
+		for iter.Next(iterator.AutoSpan) {
+			fr = fr.Extend(iter.Value())
+		}
+		Expect(iter.Close()).To(Succeed())
+		Expect(fr.Get(index.Key()).Data()).To(Equal(
+			telem.NewSeriesSecondsTSV(5, 6, 7, 10, 11, 12).Data,
+		))
+		Expect(fr.Get(data.Key()).Data()).To(Equal(
+			telem.NewSeriesV[float32](1, 2, 3).Data,
+		))
 	})
 })
 
@@ -276,7 +419,7 @@ func newChannelSet() []channel.Channel {
 func openScenario(ctx context.Context) scenario {
 	GinkgoHelper()
 	channels := newChannelSet()
-	dist := testutil.OpenNode(ctx)
+	dist := testutil.OpenNode(GinkgoT().Context())
 	channels = MustSucceed(dist.CreateChannels(ctx, channels))
 	keys := channel.KeysFromChannels(channels)
 	return scenario{

@@ -21,8 +21,8 @@ import {
 } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { type channel } from "@/channel";
-import { UnexpectedError, ValidationError } from "@/errors";
+import { channel } from "@/channel";
+import { NotFoundError, UnexpectedError, ValidationError } from "@/errors";
 
 type ColumnType = "key" | "name" | null;
 
@@ -62,6 +62,13 @@ export type CrudeFrame =
   | Record<channel.Key | channel.Name, Series[] | Series>;
 
 /**
+ * Adds series to the time of its clock in frame. A read adds the time of the channels
+ * it reads, and a time series is never a channel of the frame. The framer does not
+ * export it.
+ */
+export let addTime: (frame: Frame, series: Series) => void;
+
+/**
  * A frame is a collection of series mapped to a particular channel. Frames
  * can be keyed by channel name or channel key, but not both.
  *
@@ -99,6 +106,17 @@ export type CrudeFrame =
 export class Frame {
   readonly columns: channel.Key[] | channel.Name[] = [];
   readonly series: Series[] = [];
+  // #times holds the time series of each clock, by clock key, once the frame holds one.
+  #times: Map<number, Series[]> | undefined;
+
+  static {
+    addTime = (frame, series) => {
+      frame.#times ??= new Map();
+      const held = frame.#times.get(series.clock);
+      if (held == null) frame.#times.set(series.clock, [series]);
+      else held.push(series);
+    };
+  }
 
   constructor(
     columnsOrData: channel.PrimitiveParams | CrudeFrame = [],
@@ -107,6 +125,7 @@ export class Frame {
     if (columnsOrData instanceof Frame) {
       this.columns = columnsOrData.columns;
       this.series = columnsOrData.series;
+      this.#times = columnsOrData.#times;
       return;
     }
 
@@ -119,17 +138,14 @@ export class Frame {
 
     if (isObject) {
       if ("keys" in columnsOrData && "series" in columnsOrData) {
-        const data_ = columnsOrData as Payload;
-        data_.series ??= [];
-        data_.keys ??= [];
+        const data_ = frameZ.parse(columnsOrData);
         const series = data_.series.map((a) => seriesFromPayload(a));
         validateMatchedColsAndSeries(data_.keys, series);
         this.columns = data_.keys.slice();
         this.series = series;
       } else
         Object.entries(columnsOrData).forEach(([k, v]) => {
-          const key = parseInt(k, 10);
-          const col = isNaN(key) ? k : key;
+          const col = channel.lookupOf(k);
           array.toArray(v).forEach((s) => this.push(col, s));
         });
       return;
@@ -210,9 +226,8 @@ export class Frame {
   }
 
   /**
-   * @returns true if the frame is vertical. Vertical frames are strongly aligned and
-   * have on or more channels, but ONLY a single array per channel. Synnax requires
-   * that all frames written to the database are vertical.
+   * @returns true if the frame is vertical: it holds one series per channel. Synnax
+   * requires that all frames written to the database are vertical.
    */
   get isVertical(): boolean {
     return this.uniqueColumns.length === this.columns.length;
@@ -237,10 +252,8 @@ export class Frame {
   }
 
   /**
-   * @returns true if the frame is weakly aligned. A frame is weakly aligned if it meets
-   * the time range occupied by all series of a particular channel is the same for all
-   * channels in the frame. This means that the series for a particular channel can have
-   * gaps between them.
+   * @returns true if the frame is weakly aligned: the series of each channel span the
+   * same time range. The series of a channel can have gaps between them.
    */
   get isWeaklyAligned(): boolean {
     if (this.columns.length <= 1) return true;
@@ -290,6 +303,56 @@ export class Frame {
     return new MultiSeries(this.series.filter((_, i) => this.columns[i] === key));
   }
 
+  /**
+   * @returns the time of the channel: one time series for each series of the channel,
+   * with the same length.
+   * @throws {NotFoundError} if the frame holds no time for the channel: the read marked
+   * it untimed, or it has no index.
+   */
+  time(channel: channel.Key | channel.Name): MultiSeries;
+
+  /**
+   * @returns the time series of one series of the frame, with the same length.
+   * @throws {NotFoundError} if the frame holds no time for the series.
+   */
+  time(series: Series): Series;
+
+  time(target: channel.Key | channel.Name | Series): MultiSeries | Series {
+    if (target instanceof Series) return this.timeOf(target, "the series");
+    return new MultiSeries(
+      this.get(target).series.map((s) => this.timeOf(s, target.toString())),
+    );
+  }
+
+  // Adds the time series that other holds to the frame's own.
+  private keepTimes(other: Frame): void {
+    other.#times?.forEach((series, clock) => {
+      this.#times ??= new Map();
+      const held = this.#times.get(clock);
+      if (held == null) this.#times.set(clock, [...series]);
+      else held.push(...series.filter((s) => !held.includes(s)));
+    });
+  }
+
+  private timeOf(series: Series, name: string): Series {
+    for (const time of this.#times?.get(series.clock) ?? []) {
+      const step = time.alignmentMultiple;
+      const start = series.alignment - time.alignment;
+      if (step !== series.alignmentMultiple || start < 0n || start % step !== 0n)
+        continue;
+      const offset = Number(start / step);
+      if (offset + series.length <= time.length)
+        return time.sub(offset, offset + series.length);
+    }
+    if (series.clock === 0)
+      throw new NotFoundError(
+        `The frame holds no time for ${name}, which has no index`,
+      );
+    throw new NotFoundError(
+      `The frame holds no time for ${name}. The read marked it untimed`,
+    );
+  }
+
   /** Pushes a set of series for the given channel onto the frame. */
   push(key: channel.Key | channel.Name, ...v: Series[]): void;
 
@@ -308,6 +371,7 @@ export class Frame {
         this.series.push(s);
         (this.columns as channel.Key[]).push(keyOrFrame.columns[i] as channel.Key);
       });
+      this.keepTimes(keyOrFrame);
       return;
     }
     if (typeof keyOrFrame === "string" && this.colType === "key")
@@ -325,10 +389,13 @@ export class Frame {
    * and the provided frame.
    */
   concat(frame: Frame): Frame {
-    return new Frame([...this.columns, ...frame.columns] as channel.Key[], [
+    const out = new Frame([...this.columns, ...frame.columns] as channel.Key[], [
       ...this.series,
       ...frame.series,
     ]);
+    out.keepTimes(this);
+    out.keepTimes(frame);
+    return out;
   }
 
   /**
@@ -343,7 +410,8 @@ export class Frame {
 
   /**
    * @returns a new frame containing the mapped output of the provided function.
-   * @param fn - a function that takes a channel key and series and returns a boolean.
+   * @param fn - a function that takes a channel key, series, and index, and returns a
+   * new key and series.
    */
   map(
     fn: (
@@ -354,6 +422,7 @@ export class Frame {
   ): Frame {
     const frame = new Frame();
     this.forEach((k, arr, i) => frame.push(...fn(k, arr, i)));
+    frame.keepTimes(this);
     return frame;
   }
 
@@ -369,6 +438,7 @@ export class Frame {
       const [newK, newArr, keep] = fn(k, arr, i);
       if (keep) frame.push(newK, newArr);
     });
+    frame.keepTimes(this);
     return frame;
   }
 
@@ -424,6 +494,7 @@ export class Frame {
       const a = this.series[i];
       if (fn(k, a, i)) frame.push(k, a);
     });
+    frame.keepTimes(this);
     return frame;
   }
 
@@ -481,7 +552,7 @@ export interface CrudePayload extends z.input<typeof frameZ> {}
 
 /** Rebuilds a {@link Series} from its wire form. */
 export const seriesFromPayload = (series: SeriesPayload): Series => {
-  const { dataType, data, timeRange, alignment, alignmentMultiple } = series;
+  const { dataType, data, timeRange, alignment, alignmentMultiple, clock } = series;
   return new Series({
     data,
     dataType,
@@ -489,6 +560,7 @@ export const seriesFromPayload = (series: SeriesPayload): Series => {
     glBufferUsage: "static",
     alignment,
     alignmentMultiple,
+    clock,
   });
 };
 
@@ -498,8 +570,12 @@ export const seriesToPayload = (series: Series): SeriesPayload => {
   return {
     timeRange: series.timeRange,
     dataType: series.dataType,
-    data: new Uint8Array(data.buffer, data.byteOffset, data.byteLength),
+    data:
+      data.byteOffset === 0 && data.byteLength === data.buffer.byteLength
+        ? data.buffer
+        : data.slice().buffer,
     alignment: series.alignment,
     alignmentMultiple: series.alignmentMultiple,
+    clock: series.clock === 0 ? undefined : series.clock,
   };
 };

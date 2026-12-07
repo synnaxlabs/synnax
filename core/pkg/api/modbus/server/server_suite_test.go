@@ -1,0 +1,96 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package server_test
+
+import (
+	"context"
+	"testing"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/freighter"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
+	apiserver "github.com/synnaxlabs/synnax/pkg/api/modbus/server"
+	apitestutil "github.com/synnaxlabs/synnax/pkg/api/testutil"
+	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
+	"github.com/synnaxlabs/x/net"
+	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+func TestAPIModbusServer(t *testing.T) {
+	RegisterFailHandler(Fail)
+	RunSpecs(t, "API Modbus Server Suite", SuiteConfig())
+}
+
+var _ = ShouldNotLeakGoroutinesPerSpec()
+
+var (
+	db     *gorp.DB
+	svc    *service.Layer
+	apiSvc *apiserver.Service
+	// These handlers run their routes as the API layer binds them.
+	create   freighter.UnaryHandler[apiserver.CreateRequest, apiserver.CreateResponse]
+	del      freighter.UnaryHandler[apiserver.DeleteRequest, struct{}]
+	dispatch freighter.UnaryHandler[apiserver.DispatchRequest, struct{}]
+	retrieve freighter.UnaryHandler[
+		apiserver.RetrieveRequest,
+		apiserver.RetrieveResponse,
+	]
+)
+
+var _ = BeforeSuite(func(ctx SpecContext) {
+	ShouldNotLeakGoroutines()
+	node := testutil.NewNode(ctx)
+	db = node.DB
+	svc = svctestutil.StartLayer(ctx, node)
+	apiSvc = MustSucceed(apiserver.NewService(apiserver.ServiceConfig{
+		Server: svc.Modbus.Servers,
+		Status: svc.Status,
+	}))
+	binder := apitestutil.NewBinder(node.DB, svc)
+	create = bind.Write(binder, apiSvc.Create)
+	del = bind.Write(binder, apiSvc.Delete)
+	dispatch = bind.Write(binder, apiSvc.Dispatch)
+	retrieve = bind.Read(binder, apiSvc.Retrieve)
+})
+
+// tcp returns a TCP connection to host on the Modbus port.
+func tcp(host string) server.Connection {
+	return server.Connection{Variant: server.TCPConnection{
+		Timeout: telem.Second,
+		Retries: 1,
+		Address: net.Address{Host: host},
+		UnitID:  255,
+	}}
+}
+
+// createChannels creates count virtual float64 channels and returns their keys.
+func createChannels(ctx context.Context, count int) channel.Keys {
+	GinkgoHelper()
+	channels := make([]channel.Channel, count)
+	for i := range channels {
+		channels[i] = channel.Channel{
+			Name:     channeltestutil.UniqueChannelName(),
+			DataType: telem.Float64T,
+			Virtual:  true,
+		}
+	}
+	Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+		return svc.Channel.NewWriter(tx).CreateMany(ctx, &channels)
+	})).To(Succeed())
+	return channel.KeysFromChannels(channels)
+}

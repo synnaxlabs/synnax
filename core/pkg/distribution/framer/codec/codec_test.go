@@ -14,9 +14,11 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -29,6 +31,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -103,7 +106,7 @@ var _ = Describe("Codec", func() {
 		cdc := codec.NewStatic(channels, dataTypes)
 		encoded := MustSucceed(cdc.Encode(ctx, fr))
 		decoded := MustSucceed(cdc.Decode(encoded))
-		Expect(fr.Frame).To(telem.MatchFrame(decoded.Frame))
+		Expect(fr.Frame).To(MatchFrame(decoded.Frame))
 	},
 		Entry("Empty Frame", channel.Keys{}, []telem.DataType{}, framer.Frame{}),
 		Entry("All Channels Present, In Order",
@@ -389,9 +392,10 @@ var _ = Describe("Codec", func() {
 				s1 := telem.NewSeriesV[int32](1, 2, 3)
 				s1.TimeRange = telem.NewRangeSeconds(1, 12)
 				s1.Alignment = 7
+				rng := rand.New(rand.NewPCG(1, 2))
 				float32Data := make([]float32, 5000)
 				for i := range float32Data {
-					float32Data[i] = 1.234 + float32(i)*rand.Float32()
+					float32Data[i] = 1.234 + float32(i)*rng.Float32()
 				}
 				s2 := telem.NewSeries(float32Data)
 				s2.TimeRange = telem.NewRangeSeconds(3, 5)
@@ -410,7 +414,7 @@ var _ = Describe("Codec", func() {
 				cdc := codec.NewStatic(keys, dataTypes)
 				encoded := MustSucceed(cdc.Encode(ctx, originalFrame))
 				decoded := MustSucceed(cdc.Decode(encoded))
-				Expect(originalFrame.Frame).To(telem.MatchFrame(decoded.Frame))
+				Expect(originalFrame.Frame).To(MatchFrame(decoded.Frame))
 			},
 		)
 	})
@@ -479,24 +483,11 @@ var _ = Describe("Codec", func() {
 
 	Describe("Error Handling", func() {
 		It(
-			"Should return a validation error when a series has the wrong data type",
-			func(ctx SpecContext) {
-				c := codec.NewStatic(
-					[]channel.Key{1},
-					[]telem.DataType{telem.Uint8T},
-				)
-				fr := frame.NewUnary(1, telem.NewSeriesSecondsTSV(1, 2, 3))
-				encoded, err := c.Encode(ctx, fr)
-				Expect(encoded).To(BeEmpty())
-				Expect(err).To(MatchError(validate.ErrValidation))
-			},
-		)
-		It(
 			"Should reject a frame with a key the decoder does not know",
 			func(ctx SpecContext) {
 				dataTypes := []telem.DataType{telem.Int32T, telem.Int32T, telem.Int32T}
-				enc := codec.NewStatic(channel.Keys{1, 2, 3}, dataTypes)
-				dec := codec.NewStatic(channel.Keys{1, 2}, dataTypes[:2])
+				enc := codec.NewStatic(channel.Keys{1, 3, 4}, dataTypes)
+				dec := codec.NewStatic(channel.Keys{1, 2, 4}, dataTypes)
 				encoded := MustSucceed(enc.Encode(ctx, frame.NewMulti(
 					channel.Keys{1, 3},
 					[]telem.Series{
@@ -504,28 +495,160 @@ var _ = Describe("Codec", func() {
 						telem.NewSeriesV[int32](2),
 					},
 				)))
-				Expect(dec.Decode(encoded)).Error().
-					To(MatchError("unknown channel key: 3"))
+				Expect(dec.Decode(encoded)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError("unknown channel key: 3: validation error"),
+				))
 			},
 		)
 	})
 
-	Describe("Extended Flags", func() {
-		It(
-			"Should reject a frame that sets the extended flags bit",
-			func(ctx SpecContext) {
-				c := codec.NewStatic(channel.Keys{1}, []telem.DataType{telem.Int32T})
-				encoded := MustSucceed(
-					c.Encode(ctx, frame.NewUnary(1, telem.NewSeriesV[int32](1))),
+	Describe("Oversized lengths", func() {
+		DescribeTable("Should fail without allocating a length the frame does not hold",
+			func(ctx SpecContext, dataType telem.DataType, series telem.Series) {
+				c := codec.NewStatic(channel.Keys{1}, []telem.DataType{dataType})
+				MustSucceed(
+					c.Decode(MustSucceed(c.Encode(ctx, frame.NewUnary(1, series)))),
 				)
-				encoded[0] |= 1 << 7
-				Expect(c.Decode(encoded)).Error().To(SatisfyAll(
-					MatchError(validate.ErrValidation),
-					MatchError(
-						"remote sent an extended flags byte, which this codec does not support: validation error",
+				encoded := MustSucceed(c.Encode(ctx, frame.NewUnary(1, series)))
+				// In a frame after the first of its state, the flags byte and the
+				// sequence number come before the length.
+				telem.ByteOrder.PutUint32(encoded[5:9], math.MaxUint32)
+				var before, after runtime.MemStats
+				runtime.ReadMemStats(&before)
+				Expect(c.Decode(encoded)).Error().
+					To(invalid("remote sent a frame that ends early"))
+				runtime.ReadMemStats(&after)
+				Expect(after.TotalAlloc - before.TotalAlloc).
+					To(BeNumerically("<", 8<<20))
+			},
+			Entry("fixed density", telem.Float64T, telem.NewSeriesV(1.0)),
+			Entry("variable density", telem.StringT, telem.NewSeriesV("a")),
+			Entry("boolean", telem.BooleanT, telem.NewSeriesV(true)),
+		)
+
+		Describe("Decode limit", func() {
+			booleans := func(n int) telem.Series {
+				return telem.Series{DataType: telem.BooleanT, Data: make([]byte, n)}
+			}
+			encode := func(ctx context.Context, series ...telem.Series) []byte {
+				GinkgoHelper()
+				keys := channel.Keys{1, 2}[:len(series)]
+				dataTypes := []telem.DataType{telem.BooleanT, telem.BooleanT}
+				enc := codec.NewStatic(keys, dataTypes[:len(series)])
+				return MustSucceed(enc.Encode(ctx, frame.NewMulti(keys, series)))
+			}
+			decoder := func(channels int) *codec.Codec {
+				return codec.NewStatic(
+					channel.Keys{1, 2}[:channels],
+					[]telem.DataType{telem.BooleanT, telem.BooleanT}[:channels],
+					codec.WithDecodeLimit(1<<20+codec.SeriesOverhead),
+				)
+			}
+
+			It("Should reject booleans whose unpacked size passes the limit", func(
+				ctx SpecContext,
+			) {
+				encoded := encode(ctx, booleans(1<<20+1))
+				Expect(len(encoded)).To(BeNumerically("<", 1<<18))
+				var before, after runtime.MemStats
+				runtime.ReadMemStats(&before)
+				Expect(decoder(1).Decode(encoded)).Error().
+					To(MatchError(validate.ErrValidation))
+				runtime.ReadMemStats(&after)
+				Expect(after.TotalAlloc - before.TotalAlloc).
+					To(BeNumerically("<", 1<<20))
+			})
+
+			DescribeTable(
+				"Should count the decoded size of each data type",
+				func(ctx SpecContext, dataType telem.DataType, fits, passes telem.Series) {
+					enc := codec.NewStatic(channel.Keys{1}, []telem.DataType{dataType})
+					dec := codec.NewStatic(
+						channel.Keys{1},
+						[]telem.DataType{dataType},
+						codec.WithDecodeLimit(int64(fits.Size())+codec.SeriesOverhead),
+					)
+					MustSucceed(dec.Decode(
+						MustSucceed(enc.Encode(ctx, frame.NewUnary(1, fits))),
+					))
+					Expect(dec.Decode(
+						MustSucceed(enc.Encode(ctx, frame.NewUnary(1, passes))),
+					)).Error().To(MatchError(validate.ErrValidation))
+				},
+				Entry(
+					"fixed size, 8 bytes a sample",
+					telem.Float64T,
+					telem.NewSeries(make([]float64, 128)),
+					telem.NewSeries(make([]float64, 129)),
+				),
+				Entry(
+					"variable size, by encoded bytes",
+					telem.StringT,
+					telem.NewSeriesV(strings.Repeat("a", 1<<10)),
+					telem.NewSeriesV(strings.Repeat("a", 1<<10+1)),
+				),
+			)
+
+			It("Should count every series of a frame against the limit", func(
+				ctx SpecContext,
+			) {
+				encoded := encode(ctx, booleans(1<<19), booleans(1<<19+1))
+				Expect(decoder(2).Decode(encoded)).Error().
+					To(MatchError(validate.ErrValidation))
+			})
+
+			It("Should count a fixed overhead for each series", func(
+				ctx SpecContext,
+			) {
+				dataTypes := []telem.DataType{
+					telem.BooleanT,
+					telem.BooleanT,
+					telem.BooleanT,
+					telem.BooleanT,
+				}
+				all := channel.Keys{1, 2, 3, 4}
+				encoded := MustSucceed(codec.NewStatic(all, dataTypes).Encode(
+					ctx,
+					frame.NewMulti(
+						channel.Keys{1, 2, 3},
+						[]telem.Series{booleans(0), booleans(0), booleans(0)},
 					),
 				))
+				newDecoder := func(limit int64) *codec.Codec {
+					return codec.NewStatic(all, dataTypes, codec.WithDecodeLimit(limit))
+				}
+				decoded := MustSucceed(
+					newDecoder(3 * codec.SeriesOverhead).Decode(encoded),
+				)
+				Expect(decoded.Count()).To(Equal(3))
+				Expect(newDecoder(3*codec.SeriesOverhead - 1).Decode(encoded)).Error().
+					To(MatchError(validate.ErrValidation))
+			})
+
+			It("Should decode a frame at the limit", func(ctx SpecContext) {
+				decoded := MustSucceed(decoder(1).Decode(encode(ctx, booleans(1<<20))))
+				Expect(decoded.Get(1).Series[0].Len()).To(Equal(int64(1 << 20)))
+			})
+		})
+
+		DescribeTable("Should decode a series that spans several read chunks",
+			func(ctx SpecContext, dataType telem.DataType, series telem.Series) {
+				c := codec.NewStatic(channel.Keys{1}, []telem.DataType{dataType})
+				fr := frame.NewUnary(1, series)
+				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, fr))))
+				Expect(decoded.Get(1).Series[0].Data).To(Equal(series.Data))
 			},
+			Entry(
+				"fixed density",
+				telem.Uint8T,
+				telem.NewSeries(stepBytes(3<<20+17)),
+			),
+			Entry(
+				"boolean",
+				telem.BooleanT,
+				telem.Series{DataType: telem.BooleanT, Data: alternating(9<<20 + 3)},
+			),
 		)
 	})
 
@@ -538,8 +661,10 @@ var _ = Describe("Codec", func() {
 					[]telem.DataType{telem.TimestampT},
 				)
 				fr := frame.NewUnary(1, telem.NewSeriesV[int64](1778020940471336961))
-				encoded := MustSucceed(c.Encode(ctx, fr))
-				Expect(encoded).ToNot(BeEmpty())
+				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, fr))))
+				s := decoded.Get(1).Series[0]
+				Expect(s.DataType).To(Equal(telem.TimestampT))
+				Expect(s.Data).To(Equal(fr.Get(1).Series[0].Data))
 			},
 		)
 
@@ -551,8 +676,10 @@ var _ = Describe("Codec", func() {
 					[]telem.DataType{telem.Int64T},
 				)
 				fr := frame.NewUnary(1, telem.NewSeriesSecondsTSV(1, 2, 3))
-				encoded := MustSucceed(c.Encode(ctx, fr))
-				Expect(encoded).ToNot(BeEmpty())
+				decoded := MustSucceed(c.Decode(MustSucceed(c.Encode(ctx, fr))))
+				s := decoded.Get(1).Series[0]
+				Expect(s.DataType).To(Equal(telem.Int64T))
+				Expect(s.Data).To(Equal(fr.Get(1).Series[0].Data))
 			},
 		)
 	})
@@ -579,7 +706,7 @@ var _ = Describe("Codec", func() {
 				)
 				encoded := MustSucceed(codec.Encode(ctx, fr))
 				decoded := MustSucceed(codec.Decode(encoded))
-				Expect(fr.Frame).To(telem.MatchFrame(decoded.Frame))
+				Expect(fr.Frame).To(MatchFrame(decoded.Frame))
 			},
 		)
 
@@ -636,7 +763,7 @@ var _ = Describe("Codec", func() {
 				frame1 := frame.NewUnary(idxCh, telem.NewSeriesSecondsTSV(1, 2, 3))
 				encoded := MustSucceed(encoder.Encode(ctx, frame1))
 				decoded := MustSucceed(decoder.Decode(encoded))
-				Expect(decoded.Frame).To(telem.MatchFrame(frame1.Frame))
+				Expect(decoded.Frame).To(MatchFrame(frame1.Frame))
 
 				By(
 					"Correctly using the previous encoding state when the two codecs are out of sync",
@@ -645,7 +772,7 @@ var _ = Describe("Codec", func() {
 
 				encoded = MustSucceed(encoder.Encode(ctx, frame1))
 				decoded = MustSucceed(decoder.Decode(encoded))
-				Expect(decoded.Frame).To(telem.MatchFrame(frame1.Frame))
+				Expect(decoded.Frame).To(MatchFrame(frame1.Frame))
 
 				By(
 					"Correctly using he most up to date state after the codec are in sync again",
@@ -658,7 +785,7 @@ var _ = Describe("Codec", func() {
 				frame2 := frame.NewUnary(dataCh, telem.NewSeriesV[float32](1, 2, 3, 4))
 				encoded = MustSucceed(encoder.Encode(ctx, frame2))
 				decoded = MustSucceed(decoder.Decode(encoded))
-				Expect(decoded.Frame).To(telem.MatchFrame(frame2.Frame))
+				Expect(decoded.Frame).To(MatchFrame(frame2.Frame))
 			},
 		)
 
@@ -787,7 +914,7 @@ var _ = Describe("Codec", func() {
 					},
 				)
 				decoded := MustSucceed(dec.Decode(MustSucceed(enc.Encode(ctx, fr))))
-				Expect(decoded.Frame).To(telem.MatchFrame(fr.Frame))
+				Expect(decoded.Frame).To(MatchFrame(fr.Frame))
 			},
 		)
 
@@ -820,7 +947,7 @@ var _ = Describe("Codec", func() {
 				DeferCleanup(func() {
 					close(stop)
 					Eventually(stopped).Should(BeClosed())
-					Expect(encodeErr).To(Succeed())
+					Expect(encodeErr).ToNot(HaveOccurred())
 				})
 				// Encodes in a loop beside Update, as a stream's sending routine does,
 				// so an update can land in the middle of an encode. An assertion per
@@ -840,7 +967,15 @@ var _ = Describe("Codec", func() {
 						}
 						encodeMu.Lock()
 						buf.Reset()
-						encodeErr = enc.EncodeStream(ctx, &buf, framer.Frame{})
+						// Every frame of a state reaches the decoder in order, as on a
+						// stream, since the first frame of a state declares its types.
+						if encodeErr = enc.EncodeStream(
+							ctx,
+							&buf,
+							framer.Frame{},
+						); encodeErr == nil {
+							_, encodeErr = dec.Decode(buf.Bytes())
+						}
 						encodeMu.Unlock()
 					}
 				}()
@@ -850,16 +985,15 @@ var _ = Describe("Codec", func() {
 					if i%2 == 0 {
 						keys = both
 					}
-					Expect(enc.Update(ctx, keys)).To(Succeed())
 					Expect(dec.Update(ctx, keys)).To(Succeed())
+					Expect(enc.Update(ctx, keys)).To(Succeed())
 					checking.Store(true)
-					encoded := func() []byte {
+					decoded := func() framer.Frame {
 						encodeMu.Lock()
 						defer encodeMu.Unlock()
-						return MustSucceed(enc.Encode(ctx, fr))
+						return MustSucceed(dec.Decode(MustSucceed(enc.Encode(ctx, fr))))
 					}()
 					checking.Store(false)
-					decoded := MustSucceed(dec.Decode(encoded))
 					if (decoded.Get(idxCh).Len() > 0) != (len(keys) == 2) {
 						mismatches++
 					}
@@ -892,7 +1026,7 @@ var _ = Describe("Codec", func() {
 						)
 						encoded := MustSucceed(encoder.Encode(ctx, frame1))
 						decoded := MustSucceed(decoder.Decode(encoded))
-						Expect(decoded.Frame).To(telem.MatchFrame(frame1.Frame))
+						Expect(decoded.Frame).To(MatchFrame(frame1.Frame))
 
 						Expect(decoder.Update(ctx, []channel.Key{dataCh})).To(Succeed())
 						Expect(encoder.Update(ctx, []channel.Key{dataCh})).To(Succeed())
@@ -929,7 +1063,7 @@ var _ = Describe("Codec", func() {
 						)
 						encoded := MustSucceed(encoder.Encode(ctx, frame1))
 						decoded := MustSucceed(decoder.Decode(encoded))
-						Expect(decoded.Frame).To(telem.MatchFrame(frame1.Frame))
+						Expect(decoded.Frame).To(MatchFrame(frame1.Frame))
 
 						Expect(decoder.Update(ctx, []channel.Key{dataCh})).To(Succeed())
 						Expect(encoder.Update(ctx, []channel.Key{dataCh})).To(Succeed())
@@ -975,7 +1109,7 @@ var _ = Describe("Codec", func() {
 				)
 				encoded1 := MustSucceed(codec.Encode(ctx, largeFrame))
 				decoded1 := MustSucceed(codec.Decode(encoded1))
-				Expect(largeFrame.Frame).To(telem.MatchFrame(decoded1.Frame))
+				Expect(largeFrame.Frame).To(MatchFrame(decoded1.Frame))
 
 				smallFrame := frame.NewMulti(
 					channel.Keys{2, 4},
@@ -986,7 +1120,7 @@ var _ = Describe("Codec", func() {
 				)
 				encoded2 := MustSucceed(codec.Encode(ctx, smallFrame))
 				decoded2 := MustSucceed(codec.Decode(encoded2))
-				Expect(smallFrame.Frame).To(telem.MatchFrame(decoded2.Frame))
+				Expect(smallFrame.Frame).To(MatchFrame(decoded2.Frame))
 
 				anotherLargeFrame := frame.NewMulti(
 					channel.Keys{4, 2, 1, 3},
@@ -999,12 +1133,12 @@ var _ = Describe("Codec", func() {
 				)
 				encoded3 := MustSucceed(codec.Encode(ctx, anotherLargeFrame))
 				decoded3 := MustSucceed(codec.Decode(encoded3))
-				Expect(anotherLargeFrame.Frame).To(telem.MatchFrame(decoded3.Frame))
+				Expect(anotherLargeFrame.Frame).To(MatchFrame(decoded3.Frame))
 
 				emptyFrame := frame.Frame{}
 				encoded4 := MustSucceed(codec.Encode(ctx, emptyFrame))
 				decoded4 := MustSucceed(codec.Decode(encoded4))
-				Expect(emptyFrame.Frame).To(telem.MatchFrame(decoded4.Frame))
+				Expect(emptyFrame.Frame).To(MatchFrame(decoded4.Frame))
 			},
 		)
 	})
@@ -1048,7 +1182,7 @@ var _ = Describe("Codec", func() {
 				ch30Series := decoded.Get(30)
 				Expect(ch30Series.Series).To(HaveLen(2))
 
-				Expect(frame.Frame).To(telem.MatchFrame(decoded.Frame))
+				Expect(frame.Frame).To(MatchFrame(decoded.Frame))
 			},
 		)
 	})
@@ -1084,7 +1218,7 @@ var _ = Describe("Codec", func() {
 
 				encoded := MustSucceed(codec.Encode(ctx, frame))
 				decoded := MustSucceed(codec.Decode(encoded))
-				Expect(frame.Frame).To(telem.MatchFrame(decoded.Frame))
+				Expect(frame.Frame).To(MatchFrame(decoded.Frame))
 			},
 		)
 
@@ -1109,7 +1243,7 @@ var _ = Describe("Codec", func() {
 				)
 				encoded1 := MustSucceed(codec.Encode(ctx, frame1))
 				decoded1 := MustSucceed(codec.Decode(encoded1))
-				Expect(frame1.Frame).To(telem.MatchFrame(decoded1.Frame))
+				Expect(frame1.Frame).To(MatchFrame(decoded1.Frame))
 
 				emptyFrame := frame.Frame{}
 				encoded2 := MustSucceed(codec.Encode(ctx, emptyFrame))
@@ -1125,7 +1259,7 @@ var _ = Describe("Codec", func() {
 				)
 				encoded3 := MustSucceed(codec.Encode(ctx, frame3))
 				decoded3 := MustSucceed(codec.Decode(encoded3))
-				Expect(frame3.Frame).To(telem.MatchFrame(decoded3.Frame))
+				Expect(frame3.Frame).To(MatchFrame(decoded3.Frame))
 			},
 		)
 
@@ -1150,12 +1284,12 @@ var _ = Describe("Codec", func() {
 				)
 				encoded1 := MustSucceed(codec.Encode(ctx, multiFrame))
 				decoded1 := MustSucceed(codec.Decode(encoded1))
-				Expect(multiFrame.Frame).To(telem.MatchFrame(decoded1.Frame))
+				Expect(multiFrame.Frame).To(MatchFrame(decoded1.Frame))
 
 				singleFrame := frame.NewUnary(200, telem.NewSeriesV(9.999))
 				encoded2 := MustSucceed(codec.Encode(ctx, singleFrame))
 				decoded2 := MustSucceed(codec.Decode(encoded2))
-				Expect(singleFrame.Frame).To(telem.MatchFrame(decoded2.Frame))
+				Expect(singleFrame.Frame).To(MatchFrame(decoded2.Frame))
 			},
 		)
 	})
@@ -1501,10 +1635,10 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.KeysSlice()).To(Equal([]channel.Key{2, 2}))
 				Expect(
 					decoded.SeriesAt(0),
-				).To(telem.MatchSeriesData(telem.NewSeriesV[float64](10)))
+				).To(MatchSeriesData(telem.NewSeriesV[float64](10)))
 				Expect(
 					decoded.SeriesAt(1),
-				).To(telem.MatchSeriesData(telem.NewSeriesV[float64](20, 21)))
+				).To(MatchSeriesData(telem.NewSeriesV[float64](20, 21)))
 			},
 		)
 
@@ -1538,12 +1672,12 @@ var _ = Describe("Codec", func() {
 				Expect(decoded.Count()).To(Equal(4))
 				idx := decoded.Get(1)
 				Expect(idx.Series).To(HaveLen(2))
-				Expect(idx.Series[0]).To(telem.MatchSeriesData(idxA))
-				Expect(idx.Series[1]).To(telem.MatchSeriesData(idxB))
+				Expect(idx.Series[0]).To(MatchSeriesData(idxA))
+				Expect(idx.Series[1]).To(MatchSeriesData(idxB))
 				dat := decoded.Get(2)
 				Expect(dat.Series).To(HaveLen(2))
-				Expect(dat.Series[0]).To(telem.MatchSeriesData(datA))
-				Expect(dat.Series[1]).To(telem.MatchSeriesData(datB))
+				Expect(dat.Series[0]).To(MatchSeriesData(datA))
+				Expect(dat.Series[1]).To(MatchSeriesData(datB))
 			},
 		)
 	})
@@ -1578,10 +1712,10 @@ var _ = Describe("Codec", func() {
 
 		Describe("Name Resolution", func() {
 			It(
-				"Should include the resolved channel name in a data type mismatch error",
+				"Should include the resolved channel name in a missing type code error",
 				func(ctx SpecContext) {
 					c := codec.NewDynamic(configResolver{
-						dataTypes: map[channel.Key]telem.DataType{777: telem.Uint8T},
+						dataTypes: map[channel.Key]telem.DataType{777: ""},
 						name:      "my-channel",
 					})
 					Expect(c.Update(ctx, []channel.Key{777})).To(Succeed())
@@ -1597,7 +1731,7 @@ var _ = Describe("Codec", func() {
 				"Should fall back to the key string when the resolver returns an empty name",
 				func(ctx SpecContext) {
 					c := codec.NewDynamic(configResolver{
-						dataTypes: map[channel.Key]telem.DataType{777: telem.Uint8T},
+						dataTypes: map[channel.Key]telem.DataType{777: ""},
 						name:      "",
 					})
 					Expect(c.Update(ctx, []channel.Key{777})).To(Succeed())
@@ -1641,7 +1775,7 @@ var _ = Describe("Bool Bit Packing", func() {
 			copy(encoded[len(encoded)-len(packed):], packed)
 			decoded := MustSucceed(newCodec().Decode(encoded))
 			Expect(decoded.SeriesAt(0)).To(
-				telem.MatchSeriesData(telem.NewSeriesV(samples...)),
+				MatchSeriesData(telem.NewSeriesV(samples...)),
 			)
 		})
 	})
@@ -1654,7 +1788,7 @@ var _ = Describe("Bool Bit Packing", func() {
 			Expect(encoded).To(HaveLen(header + (len(samples)+7)/8))
 			decoded := MustSucceed(newCodec().Decode(encoded))
 			Expect(decoded.SeriesAt(0)).To(
-				telem.MatchSeriesData(telem.NewSeriesV(samples...)),
+				MatchSeriesData(telem.NewSeriesV(samples...)),
 			)
 		},
 		Entry("empty", []bool{}),
@@ -1711,6 +1845,24 @@ func BenchmarkJSONEncode(b *testing.B) {
 	}
 }
 
+// steadyFrame returns fr encoded after the first frame of the state, which cd has
+// decoded, so a decode benchmark measures the frame that a stream sends most.
+func steadyFrame(b *testing.B, cd *codec.Codec, fr framer.Frame) []byte {
+	b.Helper()
+	first, err := cd.Encode(b.Context(), fr)
+	if err != nil {
+		b.Fatal(err)
+	}
+	if _, err = cd.Decode(first); err != nil {
+		b.Fatal(err)
+	}
+	encoded, err := cd.Encode(b.Context(), fr)
+	if err != nil {
+		b.Fatal(err)
+	}
+	return encoded
+}
+
 func BenchmarkDecode(b *testing.B) {
 	var (
 		dataTypes = []telem.DataType{"int32"}
@@ -1721,11 +1873,7 @@ func BenchmarkDecode(b *testing.B) {
 		)
 		cd = codec.NewStatic(keys, dataTypes)
 	)
-	encoded, err := cd.Encode(b.Context(), fr)
-	if err != nil {
-		b.Fatal(err)
-	}
-	r := bytes.NewReader(encoded)
+	r := bytes.NewReader(steadyFrame(b, cd, fr))
 	for b.Loop() {
 		if _, err := r.Seek(0, 0); err != nil {
 			b.Fatalf("failed to seek: %v", err)
@@ -1733,6 +1881,60 @@ func BenchmarkDecode(b *testing.B) {
 		if fr, err := cd.DecodeStream(r); err != nil || fr.Empty() {
 			b.Fatalf("failed to decode stream: %v", err)
 		}
+	}
+}
+
+// gateShapes are the [channels, samples per channel] frame shapes of the codec gate.
+var gateShapes = [][2]int{{1, 3}, {100, 10}, {1000, 1}}
+
+// shapeOf returns a codec of n float32 channels and a frame with a series of the given
+// number of samples for each.
+func shapeOf(n, samples int) (*codec.Codec, framer.Frame) {
+	keys := make(channel.Keys, n)
+	dataTypes := make([]telem.DataType, n)
+	series := make([]telem.Series, n)
+	for i := range keys {
+		keys[i] = channel.Key(i + 1)
+		dataTypes[i] = telem.Float32T
+		series[i] = telem.NewSeries(make([]float32, samples))
+	}
+	return codec.NewStatic(keys, dataTypes), frame.NewMulti(keys, series)
+}
+
+// BenchmarkEncodeShapes encodes a steady frame at each gate shape.
+func BenchmarkEncodeShapes(b *testing.B) {
+	for _, sh := range gateShapes {
+		b.Run(fmt.Sprintf("%dx%d", sh[0], sh[1]), func(b *testing.B) {
+			cd, fr := shapeOf(sh[0], sh[1])
+			steadyFrame(b, cd, fr)
+			w := bytes.NewBuffer(nil)
+			b.ReportAllocs()
+			for b.Loop() {
+				if err := cd.EncodeStream(b.Context(), w, fr); err != nil {
+					b.Fatal(err)
+				}
+				w.Reset()
+			}
+		})
+	}
+}
+
+// BenchmarkDecodeShapes decodes a steady frame at each gate shape.
+func BenchmarkDecodeShapes(b *testing.B) {
+	for _, sh := range gateShapes {
+		b.Run(fmt.Sprintf("%dx%d", sh[0], sh[1]), func(b *testing.B) {
+			cd, fr := shapeOf(sh[0], sh[1])
+			r := bytes.NewReader(steadyFrame(b, cd, fr))
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := r.Seek(0, 0); err != nil {
+					b.Fatal(err)
+				}
+				if _, err := cd.DecodeStream(r); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
 	}
 }
 
@@ -1753,7 +1955,7 @@ func BenchmarkJSONDecode(b *testing.B) {
 	}
 }
 
-// Benchmark alignment compression with single series (no benefit expected)
+// Benchmark alignment compression with single series (no benefit expected).
 func BenchmarkAlignmentCompression_SingleSeries(b *testing.B) {
 	keys := channel.Keys{1}
 	dataTypes := []telem.DataType{telem.Int32T}
@@ -1769,7 +1971,7 @@ func BenchmarkAlignmentCompression_SingleSeries(b *testing.B) {
 	})
 }
 
-// Benchmark alignment compression with two contiguous series
+// Benchmark alignment compression with two contiguous series.
 func BenchmarkAlignmentCompression_TwoContiguous(b *testing.B) {
 	keys := channel.Keys{1}
 	dataTypes := []telem.DataType{telem.Int32T}
@@ -1791,7 +1993,7 @@ func BenchmarkAlignmentCompression_TwoContiguous(b *testing.B) {
 	})
 }
 
-// Benchmark alignment compression with many contiguous series (best case)
+// Benchmark alignment compression with many contiguous series (best case).
 func BenchmarkAlignmentCompression_ManyContiguous(b *testing.B) {
 	keys := channel.Keys{1}
 	dataTypes := []telem.DataType{telem.Int32T}
@@ -1818,7 +2020,7 @@ func BenchmarkAlignmentCompression_ManyContiguous(b *testing.B) {
 	})
 }
 
-// Benchmark alignment compression with mixed contiguous/non-contiguous
+// Benchmark alignment compression with mixed contiguous/non-contiguous.
 func BenchmarkAlignmentCompression_MixedContiguity(b *testing.B) {
 	keys := channel.Keys{1}
 	dataTypes := []telem.DataType{telem.Int32T}
@@ -1853,7 +2055,7 @@ func BenchmarkAlignmentCompression_MixedContiguity(b *testing.B) {
 	})
 }
 
-// Benchmark alignment compression with multiple channels
+// Benchmark alignment compression with multiple channels.
 func BenchmarkAlignmentCompression_MultiChannel(b *testing.B) {
 	keys := channel.Keys{1, 2, 3}
 	dataTypes := []telem.DataType{telem.Int32T, telem.Float32T, telem.Uint8T}
@@ -1895,7 +2097,7 @@ func BenchmarkAlignmentCompression_MultiChannel(b *testing.B) {
 	})
 }
 
-// Benchmark bandwidth savings - measure encoded size
+// Benchmark bandwidth savings - measure encoded size.
 func BenchmarkAlignmentCompression_BandwidthSavings(b *testing.B) {
 	keys := channel.Keys{1}
 	dataTypes := []telem.DataType{telem.Int32T}
@@ -2028,11 +2230,7 @@ func BenchmarkStreamerFrame_Decode(b *testing.B) {
 		b.Run(fmt.Sprintf("channels=%d/allFull", nc), func(b *testing.B) {
 			keys, dataTypes, fr := makeStreamerFrame(nc, nc, 100)
 			cd := codec.NewStatic(keys, dataTypes)
-			encoded, err := cd.Encode(b.Context(), fr)
-			if err != nil {
-				b.Fatalf("encode: %v", err)
-			}
-			r := bytes.NewReader(encoded)
+			r := bytes.NewReader(steadyFrame(b, cd, fr))
 			b.ReportAllocs()
 			for b.Loop() {
 				if _, err := r.Seek(0, 0); err != nil {
@@ -2102,11 +2300,7 @@ func BenchmarkIteratorFrame_Decode(b *testing.B) {
 		b.Run(name, func(b *testing.B) {
 			keys, dataTypes, fr := makeIteratorFrame(c.channels, c.domains, c.samples)
 			cd := codec.NewStatic(keys, dataTypes)
-			encoded, err := cd.Encode(b.Context(), fr)
-			if err != nil {
-				b.Fatalf("encode: %v", err)
-			}
-			r := bytes.NewReader(encoded)
+			r := bytes.NewReader(steadyFrame(b, cd, fr))
 			b.ReportAllocs()
 			for b.Loop() {
 				if _, err := r.Seek(0, 0); err != nil {
@@ -2140,4 +2334,49 @@ func BenchmarkIteratorFrame_RoundTrip(b *testing.B) {
 			b.Fatalf("decode: %v", err)
 		}
 	}
+}
+
+func FuzzDecodeStream(f *testing.F) {
+	keys := channel.Keys{1, 2, 3}
+	dataTypes := []telem.DataType{telem.Float64T, telem.StringT, telem.BooleanT}
+	enc := codec.NewStatic(keys, dataTypes)
+	seed, err := enc.Encode(f.Context(), frame.NewMulti(
+		keys,
+		[]telem.Series{
+			telem.NewSeriesV(1.0, 2.0),
+			telem.NewSeriesV("a", "b"),
+			telem.NewSeriesV(true, false),
+		},
+	))
+	if err != nil {
+		f.Fatal(err)
+	}
+	f.Add(seed)
+	f.Fuzz(func(t *testing.T, data []byte) {
+		dec := codec.NewStatic(keys, dataTypes)
+		// Any frame may fail to decode. It must not panic or allocate a length that
+		// the frame does not hold.
+		fr, err := dec.DecodeStream(bytes.NewReader(data))
+		if err != nil && !fr.Empty() {
+			t.Fatalf("decode returned a frame with error %v", err)
+		}
+	})
+}
+
+// stepBytes returns n bytes that count up from zero and wrap.
+func stepBytes(n int) []uint8 {
+	data := make([]uint8, n)
+	for i := range data {
+		data[i] = uint8(i)
+	}
+	return data
+}
+
+// alternating returns n boolean samples, one per byte, that alternate true and false.
+func alternating(n int) []byte {
+	data := make([]byte, n)
+	for i := range data {
+		data[i] = byte(i % 2)
+	}
+	return data
 }

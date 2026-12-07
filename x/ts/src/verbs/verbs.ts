@@ -38,16 +38,10 @@ export const CREATE: Verbs = {
   participle: "creating",
 };
 
-export const SNAPSHOT: Verbs = {
-  present: "snapshot",
-  past: "snapshotted",
-  participle: "snapshotting",
-};
-
-export const COPY: Verbs = {
-  present: "copy",
-  past: "copied",
-  participle: "copying",
+export const REPLACE: Verbs = {
+  present: "replace",
+  past: "replaced",
+  participle: "replacing",
 };
 
 export const SET: Verbs = {
@@ -60,4 +54,16 @@ export const SAVE: Verbs = {
   present: "save",
   past: "saved",
   participle: "saving",
+};
+
+export const LINK: Verbs = {
+  present: "link",
+  past: "linked",
+  participle: "linking",
+};
+
+export const UNLINK: Verbs = {
+  present: "unlink",
+  past: "unlinked",
+  participle: "unlinking",
 };

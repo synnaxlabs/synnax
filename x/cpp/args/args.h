@@ -9,8 +9,15 @@
 
 #pragma once
 
+#include <charconv>
+#include <concepts>
+#include <limits>
+#include <optional>
+#include <stdexcept>
 #include <string>
+#include <system_error>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "x/cpp/caseconv/caseconv.h"
@@ -31,8 +38,8 @@ namespace x::args {
 /// - Snake case is automatically converted to kebab case: my_arg -> --my-arg
 ///
 /// You're required to specify both the short and long form for an argument. So you
-/// need to do p.flag("--arm", "-a") in order to match "-a" as well as "--arm".
-/// "--arm" won't auto-match "-a".
+/// need to do p.flag("--arm", "-a") to match "-a" as well as "--arm". "--arm" won't
+/// auto-match "-a".
 ///
 /// Example usage:
 /// @code
@@ -127,6 +134,61 @@ class Parser {
         return result;
     }
 
+    enum class IntegerRead { VALID, NOT_A_NUMBER, OUT_OF_RANGE };
+
+    /// @brief reads all of text as a base-10 integer, then checks that it fits T.
+    template<std::integral T>
+    static std::pair<T, IntegerRead> read_integer(const std::string &text) {
+        const char *begin = text.data();
+        const char *end = begin + text.size();
+        long long wide = 0;
+        const auto [ptr, ec] = std::from_chars(begin, end, wide);
+        if (ec == std::errc{} && ptr == end) {
+            if (std::in_range<T>(wide))
+                return {static_cast<T>(wide), IntegerRead::VALID};
+            return {T(), IntegerRead::OUT_OF_RANGE};
+        }
+        if (ec != std::errc::result_out_of_range || ptr != end)
+            return {T(), IntegerRead::NOT_A_NUMBER};
+        unsigned long long uwide = 0;
+        const auto [uptr, uec] = std::from_chars(begin, end, uwide);
+        if (uec == std::errc{} && uptr == end && std::in_range<T>(uwide))
+            return {static_cast<T>(uwide), IntegerRead::VALID};
+        return {T(), IntegerRead::OUT_OF_RANGE};
+    }
+
+    /// @brief reads all of text as a floating-point number.
+    /// @throws std::invalid_argument when text holds anything after the number.
+    template<std::floating_point T>
+    static T read_float(const std::string &text) {
+        std::size_t pos = 0;
+        const long double parsed = std::stold(text, &pos);
+        if (pos != text.size())
+            throw std::invalid_argument("trailing text after number");
+        return static_cast<T>(parsed);
+    }
+
+    /// @brief parses value as an integer of type T, and binds an error to name when
+    /// value is not one or does not fit T.
+    /// @returns the integer, and whether value held one that fits T.
+    template<std::integral T>
+    std::pair<T, bool> parse_integer(
+        const std::string &value,
+        const std::string &name,
+        const char *error_msg
+    ) {
+        const auto [parsed, read] = read_integer<T>(value);
+        if (read == IntegerRead::OUT_OF_RANGE)
+            this->field_err(
+                name,
+                "must be between " + std::to_string(+std::numeric_limits<T>::min()) +
+                    " and " + std::to_string(+std::numeric_limits<T>::max())
+            );
+        else if (read == IntegerRead::NOT_A_NUMBER)
+            this->field_err(name, error_msg);
+        return {parsed, read == IntegerRead::VALID};
+    }
+
     template<typename T>
     T parse_value(
         const std::string &value,
@@ -139,9 +201,9 @@ class Parser {
             else if constexpr (std::is_same_v<T, std::vector<std::string>>)
                 return split_by_comma(value);
             else if constexpr (std::is_floating_point_v<T>)
-                return static_cast<T>(std::stold(value));
+                return read_float<T>(value);
             else if constexpr (std::is_integral_v<T> && !std::is_same_v<T, bool>)
-                return static_cast<T>(std::stoll(value));
+                return parse_integer<T>(value, name, error_msg).first;
             else if constexpr (std::is_same_v<T, bool>)
                 return value == "true" || value == "1";
             else if constexpr (std::is_same_v<T, const char *>)
@@ -150,15 +212,18 @@ class Parser {
                 const auto strings = split_by_comma(value);
                 std::vector<int> result;
                 result.reserve(strings.size());
-                for (const auto &s: strings)
-                    result.push_back(std::stoi(s));
+                for (const auto &s: strings) {
+                    const auto [parsed, ok] = parse_integer<int>(s, name, error_msg);
+                    if (!ok) return {};
+                    result.push_back(parsed);
+                }
                 return result;
             } else if constexpr (std::is_same_v<T, std::vector<double>>) {
                 const auto strings = split_by_comma(value);
                 std::vector<double> result;
                 result.reserve(strings.size());
                 for (const auto &s: strings)
-                    result.push_back(std::stod(s));
+                    result.push_back(read_float<double>(s));
                 return result;
             }
 
@@ -218,6 +283,17 @@ public:
         return parse_value<T>(value, name, "Invalid value");
     }
 
+    /// @brief parses an optional argument, so a caller can tell a missing argument from
+    /// one set to the default.
+    /// @returns default_value when the argument is missing.
+    template<typename O>
+        requires std::same_as<O, std::optional<typename O::value_type>>
+    O field(const std::string &name, const O &default_value) {
+        const auto [value, found] = find_arg(name);
+        if (!found) return default_value;
+        return parse_value<typename O::value_type>(value, name, "Invalid value");
+    }
+
     /// @brief convenience overload for string optional arguments with const char*
     /// defaults.
     std::string field(const std::string &name, const char *default_value) {
@@ -231,7 +307,7 @@ public:
 
     /// @brief binds an error to the given field name from an existing error.
     void field_err(const std::string &name, const errors::Error &err) {
-        this->field_err(name, err.data);
+        this->field_err(name, err.data());
     }
 
     /// @returns true if no errors have been accumulated.

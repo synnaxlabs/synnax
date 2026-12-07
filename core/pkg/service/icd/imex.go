@@ -1,0 +1,300 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package icd
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"uuid"
+
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
+	enumerationversions "github.com/synnaxlabs/synnax/pkg/service/enumeration/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/versions"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
+	"github.com/synnaxlabs/synnax/pkg/service/imex"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/x/encoding/msgpack"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/set"
+	"github.com/synnaxlabs/x/validate"
+	"go.uber.org/zap"
+)
+
+var _ imex.ImportExporter = (*Service)(nil)
+
+// Type implements imex.ImportExporter.
+func (s *Service) Type() resource.Type { return resource.TypeICD }
+
+// Match reports false: ICDs have no Console-era file shape to recognize.
+func (*Service) Match(map[string]any) bool { return false }
+
+// file is the body of an ICD file: the ICD and each enumeration that its fields link.
+type file struct {
+	ICD
+	EnumerationVersion imex.Version              `json:"enumeration_version"`
+	Enumerations       []enumeration.Enumeration `json:"enumerations"`
+}
+
+// carried is the part of an ICD file that holds its enumerations, each one at
+// EnumerationVersion.
+type carried struct {
+	EnumerationVersion imex.Version          `json:"enumeration_version"`
+	Enumerations       []msgpack.EncodedJSON `json:"enumerations"`
+}
+
+// Export retrieves the ICD identified by id from snap and serializes it with each
+// enumeration that its fields link, stamping versions.Latest. It returns
+// query.ErrNotFound if no ICD has id.Key.
+func (s *Service) Export(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	id resource.ID,
+) (imex.Envelope, error) {
+	key, err := uuid.Parse(id.Key)
+	if err != nil {
+		return imex.Envelope{}, err
+	}
+	f := file{EnumerationVersion: enumerationversions.EnumerationLadder.Latest}
+	if err = s.NewRetrieve().
+		Where(MatchKeys(key)).
+		Entry(&f.ICD).
+		Exec(ctx, snap); err != nil {
+		return imex.Envelope{}, err
+	}
+	if err = s.enumerations.NewRetrieve().
+		Where(enumeration.MatchKeys(linkedEnumerations(f.ICD)...)).
+		Entries(&f.Enumerations).
+		Exec(ctx, snap); err != nil {
+		return imex.Envelope{}, err
+	}
+	env := imex.Envelope{
+		Version: versions.Latest, Type: string(s.Type()), Name: f.Name,
+	}
+	if err = env.Encode(f); err != nil {
+		return imex.Envelope{}, err
+	}
+	return env, nil
+}
+
+// Decode decodes env into a new ICD that its Write persists. The key on the wire is
+// discarded so every import mints a new resource; message and field keys are kept, so
+// references to them survive. Each field links a stored enumeration: the one with the
+// key that the file gives it, when opts.Retrievable allows it and it holds each entry
+// that a word names with the same key and value, and otherwise a new copy of the
+// enumeration that the file carries. Each number and boolean field of a v0 file with
+// enum values gets a new enumeration, as at upgrade, shared with equal values of the
+// same file. Decode returns a path-scoped validation error when a field links an
+// enumeration that the file does not carry, or two carried enumerations share a key.
+// The Write ignores opts.Parent and opts.Group: an ICD has no parent and no group.
+func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, error) {
+	ic, err := versions.DecodeImExEnvelope(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	old, isOld, err := versions.DecodeV0(env)
+	if err != nil {
+		return nil, err
+	}
+	enumerations, err := decodeEnumerations(ctx, env)
+	if err != nil {
+		return nil, err
+	}
+	if err = checkCarried(ic, enumerations); err != nil {
+		return nil, err
+	}
+	return func(
+		ctx context.Context,
+		tx gorp.Tx,
+		opts imex.ImportOptions,
+	) (resource.ID, error) {
+		if err := s.linkEnumerations(
+			ctx, tx, &ic, enumerations, opts.Retrievable,
+		); err != nil {
+			return resource.ID{}, err
+		}
+		if isOld {
+			if err := v1.InternStates(
+				ctx,
+				&ic,
+				old,
+				nil,
+				s.enumerations.NewWriter(tx).NewInterner().Intern,
+				s.noteImport(ic.Name),
+			); err != nil {
+				return resource.ID{}, err
+			}
+		}
+		if err := s.NewWriter(tx).Create(ctx, &ic); err != nil {
+			return resource.ID{}, err
+		}
+		return ResourceID(ic.Key), nil
+	}, nil
+}
+
+// noteImport returns the note for v1.InternStates that logs each change to a field of
+// the imported ICD named name.
+func (s *Service) noteImport(name string) func(path, change string) {
+	return func(path, change string) {
+		s.ins.L.Warn(
+			"changed an imported ICD field to states",
+			zap.String("icd", name),
+			zap.String("field", path),
+			zap.String("change", change),
+		)
+	}
+}
+
+// decodeEnumerations returns the enumerations that env carries, lifted to the current
+// shape.
+func decodeEnumerations(
+	ctx context.Context,
+	env imex.Envelope,
+) ([]enumeration.Enumeration, error) {
+	c, err := env.Decode[carried]()
+	if err != nil {
+		return nil, err
+	}
+	ladder := enumerationversions.EnumerationLadder
+	if len(c.Enumerations) > 0 && c.EnumerationVersion > ladder.Latest {
+		return nil, validate.PathedError(errors.Wrapf(
+			validate.ErrValidation,
+			"enumeration version %d is newer than this Core supports (latest: %d)",
+			c.EnumerationVersion,
+			ladder.Latest,
+		), "enumeration_version")
+	}
+	out := make([]enumeration.Enumeration, len(c.Enumerations))
+	for i, data := range c.Enumerations {
+		if out[i], err = ladder.Decode(
+			ctx, c.EnumerationVersion, data,
+		); err != nil {
+			return nil, validate.PathedError(err, "enumerations", strconv.Itoa(i))
+		}
+	}
+	return out, nil
+}
+
+// checkCarried returns a path-scoped validation error when two of the enumerations
+// share a key, or a field of ic links an enumeration that they lack.
+func checkCarried(ic ICD, enumerations []enumeration.Enumeration) error {
+	keys := make(set.Set[enumeration.Key], len(enumerations))
+	for i, en := range enumerations {
+		if keys.Contains(en.Key) {
+			return validate.PathedError(errors.Wrapf(
+				validate.ErrValidation,
+				"another enumeration has the key %s",
+				en.Key,
+			), "enumerations", strconv.Itoa(i), "key")
+		}
+		keys.Add(en.Key)
+	}
+	for _, f := range linkedFields(ic) {
+		if !keys.Contains(f.states.Enumeration) {
+			return validate.PathedError(errors.Wrapf(
+				validate.ErrValidation,
+				"the file carries no enumeration %s",
+				f.states.Enumeration,
+			), slices.Concat(f.indexPath, []string{"enumeration"})...)
+		}
+	}
+	return nil
+}
+
+// linkEnumerations moves each field of ic from the carried enumeration that it links to
+// a stored one: the enumeration with the same key when reusable, and otherwise a copy
+// of the carried one without the named colors that tx lacks. A copy keeps the carried
+// key when no record holds it, so a later import of the file reuses the copy. Fields
+// that link one enumeration share one copy. Errors from a copy are rooted at its
+// carried index.
+func (s *Service) linkEnumerations(
+	ctx context.Context,
+	tx gorp.Tx,
+	ic *ICD,
+	enumerations []enumeration.Enumeration,
+	retrievable func(resource.ID) bool,
+) error {
+	fields := linkedFields(*ic)
+	read := newEnumerationReader(ctx, tx, s.enumerations)
+	to := make(map[enumeration.Key]enumeration.Key)
+	for _, f := range fields {
+		k := f.states.Enumeration
+		if _, ok := to[k]; ok {
+			continue
+		}
+		i := slices.IndexFunc(enumerations, func(en enumeration.Enumeration) bool {
+			return en.Key == k
+		})
+		en := enumerations[i]
+		stored, err := read(k)
+		held := err == nil
+		if !held && !errors.Is(err, query.ErrNotFound) {
+			return err
+		}
+		if held && reusable(en, stored, usedEntries(fields, k), retrievable) {
+			to[k] = k
+			continue
+		}
+		if held {
+			en.Key = uuid.Nil()
+		}
+		if err = s.enumerations.DropDangling(ctx, tx, &en); err != nil {
+			return err
+		}
+		copies := []enumeration.Enumeration{en}
+		if err = s.enumerations.NewWriter(tx).CreateMany(ctx, copies); err != nil {
+			return validate.PathedError(err, "enumerations", strconv.Itoa(i))
+		}
+		to[k] = copies[0].Key
+	}
+	for _, f := range fields {
+		f.states.Enumeration = to[f.states.Enumeration]
+	}
+	return nil
+}
+
+// reusable reports whether retrievable allows stored, the enumeration with the key of
+// en, and stored holds each entry in used with the key and value that en gives it. A
+// nil retrievable allows none.
+func reusable(
+	en enumeration.Enumeration,
+	stored enumeration.Enumeration,
+	used set.Set[string],
+	retrievable func(resource.ID) bool,
+) bool {
+	if retrievable == nil || !retrievable(enumeration.ResourceID(en.Key)) {
+		return false
+	}
+	inFile, inStore := entryValues(en), entryValues(stored)
+	for k := range used {
+		want, ok := inFile[k]
+		if got, held := inStore[k]; !ok || !held || got != want {
+			return false
+		}
+	}
+	return true
+}
+
+// usedEntries returns the key of each entry that a word of a field in fields names in
+// the enumeration with key k.
+func usedEntries(fields []linkedField, k enumeration.Key) set.Set[string] {
+	used := make(set.Set[string])
+	for _, f := range fields {
+		if f.states.Enumeration != k {
+			continue
+		}
+		for _, w := range f.states.Words {
+			used.Add(w.Entry)
+		}
+	}
+	return used
+}

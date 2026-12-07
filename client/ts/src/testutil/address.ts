@@ -7,11 +7,25 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { inject } from "vitest";
+
+declare module "vitest" {
+  export interface ProvidedContext {
+    /** The Core that live-Core specs connect to. */
+    synnaxTestCore?: { host: string; port: number };
+  }
+}
+
 /**
- * The Core that specs connect to: `SYNNAX_HOST` and `SYNNAX_PORT` when set, else
- * localhost:9090.
+ * @returns the Core that specs connect to, as the Vitest project provides it in
+ * `synnaxTestCore`.
+ * @throws in a Vitest project that provides no `synnaxTestCore`.
  */
-export const TEST_CORE_ADDRESS = {
-  host: process.env.SYNNAX_HOST ?? "localhost",
-  port: Number(process.env.SYNNAX_PORT ?? 9090),
+export const testCoreAddress = (): { host: string; port: number } => {
+  const core = inject("synnaxTestCore");
+  if (core == null)
+    throw new Error(
+      "no test Core address: provide synnaxTestCore in the Vitest project",
+    );
+  return core;
 };

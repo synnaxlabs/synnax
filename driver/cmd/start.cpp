@@ -38,7 +38,7 @@ int start(x::args::Parser &args) {
     r.start(args, x::shutdown::signal_shutdown);
     x::shutdown::listen(sig_stop_enabled, stdin_stop_enabled);
     LOG(INFO) << x::log::BLUE()
-              << "stopping driver. This can take up to 5 seconds. Please be patient"
+              << "stopping the Driver. This can take up to 5 seconds. Please be patient"
               << x::log::RESET();
     const auto err = r.stop();
     if (err)

@@ -526,6 +526,7 @@ MinMaxVal struct {
     min_val float64 = 0 {
         @default group "range"
         @doc value     "is the minimum expected value, in scaled units."
+        @go validate   lt max_val "Minimum value must be less than maximum value"
     }
     max_val float64 = 1 {
         @default group "range"
@@ -1622,6 +1623,7 @@ AnalogReadConfig struct extends task.ReadConfig {
     @doc value  """
         configures an NI analog read task. Each channel carries its own device.
     """
+    @go entry   "ni_analog_read_config"
     @go imex    body
     @go marshal
     @go migrate
@@ -1635,17 +1637,18 @@ CounterReadConfig struct extends task.ReadConfig {
     @doc value  """
         configures an NI counter read task. Each channel carries its own device.
     """
+    @go entry   "ni_counter_read_config"
     @go imex    body
     @go marshal
     @go migrate
 }
 
 WriteConfig struct extends task.WriteConfig {
-    state_rate telem.Rate = 10 {
+    state_rate telem.Rate = 10Hz {
         @doc value   """
             is the rate at which output state is reported to Synnax, in Hertz.
         """
-        @validate gt 0
+        @validate gt 0Hz
     }
 
     @doc value  "carries the configuration fields shared by NI write tasks."
@@ -1658,6 +1661,7 @@ AnalogWriteConfig struct extends WriteConfig {
     }
 
     @doc value  "configures an NI analog write task."
+    @go entry   "ni_analog_write_config"
     @go imex    body
     @go marshal
     @go migrate
@@ -1672,6 +1676,7 @@ DigitalReadConfig struct extends task.ReadConfig {
     }
 
     @doc value  "configures an NI digital read task."
+    @go entry   "ni_digital_read_config"
     @go imex    body
     @go marshal
     @go migrate
@@ -1683,6 +1688,7 @@ DigitalWriteConfig struct extends WriteConfig {
     }
 
     @doc value  "configures an NI digital write task."
+    @go entry   "ni_digital_write_config"
     @go imex    body
     @go marshal
     @go migrate
@@ -1694,6 +1700,7 @@ ScanConfig struct extends task.ScanConfig {
     }
 
     @doc value  "configures the NI device scanner task."
+    @go entry   "ni_scanner_config"
     @go imex    body
     @go marshal
     @go migrate

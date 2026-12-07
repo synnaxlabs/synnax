@@ -13,34 +13,37 @@ import {
   type UnaryClient,
   Unreachable,
 } from "@synnaxlabs/freighter";
-import { type breaker, observe, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
+import { type breaker, observe, sleep, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { auth } from "@/auth";
 import { connection } from "@/connection";
-import { advance, createInitialStatus, type Event, reduce } from "@/connection/status";
+import { lifecycle } from "@/connection/lifecycle";
 import {
   AccessDeniedError,
+  APIKeyUnavailableError,
   AuthError,
   DisconnectedError,
   ExpiredLicenseError,
+  InvalidCredentialsError,
   MissingCredentialsError,
   MissingLicenseError,
   SessionEndedError,
 } from "@/index";
 import { license } from "@/license";
 import { query } from "@/query";
-import { TEST_CLIENT_PARAMS, TEST_CREDENTIALS } from "@/testutil";
+import { TEST_CREDENTIALS, testClientParams } from "@/testutil";
 import { Transport } from "@/transport";
 
 const liveUnary = (): UnaryClient => {
-  const transport = new Transport(
-    new url.URL({
-      host: TEST_CLIENT_PARAMS.host,
-      port: Number(TEST_CLIENT_PARAMS.port),
+  const transport = new Transport({
+    url: new url.URL({
+      host: testClientParams().host,
+      port: Number(testClientParams().port),
     }),
-  );
+    secure: false,
+  });
   const client = new auth.Client(transport.unary, { credentials: TEST_CREDENTIALS });
   transport.use(client.middleware());
   return transport.unary;
@@ -68,6 +71,8 @@ interface ScriptedUnary extends UnaryClient {
   setClusterKey: (key: string) => void;
   /** Changes the license state answered by later checks. */
   setLicense: (state: license.State) => void;
+  /** Changes how far this host's clock appears ahead of the cluster's. */
+  setSkew: (skew: TimeSpan) => void;
 }
 
 /** A unary whose reachability and cluster identity change mid-test. */
@@ -83,13 +88,14 @@ const createScriptedUnary = ({
   let key = clusterKey;
   let down = failing;
   let state = license;
+  let skew = TimeSpan.ZERO;
   return {
     send: vi.fn().mockImplementation(async () => {
       if (down) throw new Unreachable({ message: "server down" });
       return {
         clusterKey: key,
         nodeVersion: __VERSION__,
-        nodeTime: TimeStamp.now(),
+        nodeTime: TimeStamp.now().sub(skew),
         license: state,
       };
     }),
@@ -97,6 +103,7 @@ const createScriptedUnary = ({
     setFailing: (next) => (down = next),
     setClusterKey: (next) => (key = next),
     setLicense: (next) => (state = next),
+    setSkew: (next) => (skew = next),
   };
 };
 
@@ -162,6 +169,8 @@ const createCore060Unary = (core: Core060 = { upgraded: false }): UnaryClient =>
   };
 };
 
+const POLL = { timeout: 10_000, interval: 1 };
+
 const FAST_RETRY: breaker.Config = { baseInterval: TimeSpan.milliseconds(1), scale: 1 };
 
 const createConfig = (
@@ -186,10 +195,13 @@ const createInfo = (overrides: Partial<connection.Info> = {}): connection.Info =
 });
 
 /** Folds events over an initial status, mirroring the client's dispatch. */
-const apply = (config: connection.Config, ...events: Event[]): connection.Status =>
+const apply = (
+  config: connection.Config,
+  ...events: lifecycle.Event[]
+): connection.Status =>
   events.reduce(
-    (status, event) => reduce(status, event, config),
-    createInitialStatus(config),
+    (status, event) => lifecycle.reduce(status, event, config),
+    lifecycle.createInitialStatus(config),
   );
 
 /** Reads the error reason, or undefined when the status is not an error. */
@@ -210,9 +222,6 @@ const createClient = (
     heartbeatInterval,
     ...overrides,
   });
-
-const sleep = async (span: TimeSpan): Promise<void> =>
-  await new Promise((resolve) => setTimeout(resolve, span.milliseconds));
 
 describe("connection", () => {
   describe("version compatibility", () => {
@@ -256,8 +265,9 @@ describe("connection", () => {
   describe("check", () => {
     it("should return a success status against a live cluster", async () => {
       const status = await connection.check({
-        host: TEST_CLIENT_PARAMS.host,
-        port: TEST_CLIENT_PARAMS.port,
+        host: testClientParams().host,
+        port: testClientParams().port,
+        secure: false,
         name: "test-cluster",
       });
       expect(status.variant).toEqual("success");
@@ -267,10 +277,11 @@ describe("connection", () => {
 
     it("should include the client version in the check", async () => {
       const status = await connection.check({
-        host: TEST_CLIENT_PARAMS.host,
-        port: TEST_CLIENT_PARAMS.port,
+        host: testClientParams().host,
+        port: testClientParams().port,
+        secure: false,
       });
-      expect(status.details.clientVersion).toBeDefined();
+      expect(status.details.clientVersion).toBe(__VERSION__);
       expect(status.details.clientServerCompatible).toBe(true);
     });
 
@@ -285,9 +296,16 @@ describe("connection", () => {
 
     it("should return an error status against a dead port", async () => {
       const status = await connection.check({
-        host: TEST_CLIENT_PARAMS.host,
+        host: testClientParams().host,
         port: 9999,
+        secure: false,
       });
+      expect(status.variant).toEqual("error");
+    });
+
+    it("should use TLS when secure is left out", async () => {
+      const { host, port } = testClientParams();
+      const status = await connection.check({ host, port });
       expect(status.variant).toEqual("error");
     });
   });
@@ -305,6 +323,80 @@ describe("connection", () => {
         expect.stringContaining("excessive clock skew"),
       );
       warn.mockRestore();
+    });
+
+    const createSkewed = () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const info = vi.spyOn(console, "info").mockImplementation(() => {});
+      const unary = createScriptedUnary();
+      const send = vi.mocked(unary.send);
+      const client = createClient(unary);
+      // checks run in sequence, so the second check sent after a change starts only
+      // once the first has finished
+      const passChecks = async (skew?: TimeSpan): Promise<void> => {
+        if (skew != null) unary.setSkew(skew);
+        const target = send.mock.calls.length + 2;
+        await expect
+          .poll(() => send.mock.calls.length, POLL)
+          .toBeGreaterThanOrEqual(target);
+      };
+      const close = async (): Promise<void> => {
+        await client.close();
+        warn.mockRestore();
+        info.mockRestore();
+      };
+      return { warn, info, unary, client, passChecks, close };
+    };
+
+    it("should warn only when skew starts and log once when it ends", async () => {
+      const { warn, info, passChecks, close } = createSkewed();
+      await passChecks(TimeSpan.hours(1));
+      await passChecks(TimeSpan.hours(2));
+      await passChecks(TimeSpan.hours(3));
+      expect(warn).toHaveBeenCalledOnce();
+      expect(info).not.toHaveBeenCalled();
+      await passChecks(TimeSpan.ZERO);
+      await passChecks();
+      expect(info).toHaveBeenCalledOnce();
+      expect(info).toHaveBeenCalledWith(expect.stringContaining("back in sync"));
+      await passChecks(TimeSpan.hours(1));
+      expect(warn).toHaveBeenCalledTimes(2);
+      await close();
+    });
+
+    it("should stay skewed until skew falls below half the threshold", async () => {
+      const { warn, info, passChecks, close } = createSkewed();
+      for (const ms of [1500, 900, 1100, 800, 650, 1050, 600])
+        await passChecks(TimeSpan.milliseconds(ms));
+      expect(warn).toHaveBeenCalledOnce();
+      expect(info).not.toHaveBeenCalled();
+      await passChecks(TimeSpan.milliseconds(300));
+      expect(info).toHaveBeenCalledOnce();
+      await close();
+    });
+
+    it("should warn again when a new Core answers with skew", async () => {
+      const { warn, unary, passChecks, close } = createSkewed();
+      await passChecks(TimeSpan.hours(1));
+      expect(warn).toHaveBeenCalledOnce();
+      unary.setClusterKey("other");
+      await passChecks();
+      expect(warn).toHaveBeenCalledTimes(2);
+      await close();
+    });
+
+    it("should not warn again on a reconnect to the same Core", async () => {
+      const { warn, info, unary, client, passChecks, close } = createSkewed();
+      await passChecks(TimeSpan.hours(1));
+      unary.setFailing(true);
+      await expect.poll(() => client.status.variant, POLL).toEqual("error");
+      unary.setFailing(false);
+      await expect.poll(() => client.status.variant, POLL).toEqual("success");
+      await passChecks();
+      expect(client.status.details.clockSkewExceeded).toBe(true);
+      expect(warn).toHaveBeenCalledOnce();
+      expect(info).not.toHaveBeenCalled();
+      await close();
     });
 
     it("should not flag skew within threshold", async () => {
@@ -342,7 +434,7 @@ describe("connection", () => {
 
   describe("reduce", () => {
     it("should start in loading", () => {
-      const initial = createInitialStatus(createConfig());
+      const initial = lifecycle.createInitialStatus(createConfig());
       expect(initial.variant).toEqual("loading");
       expect(initial.message).toEqual("Connecting");
     });
@@ -352,16 +444,16 @@ describe("connection", () => {
       const error = new Unreachable({ message: "server down" });
       const parked = apply(config, { type: "check.failure", error, attempt: 1 });
       expect(parked.variant).toEqual("error");
-      const checking = reduce(parked, { type: "check.started" }, config);
+      const checking = lifecycle.reduce(parked, { type: "check.started" }, config);
       expect(checking.variant).toEqual("error");
       expect(checking.details.checking).toBe(true);
-      const failed = reduce(
+      const failed = lifecycle.reduce(
         checking,
         { type: "check.failure", error, attempt: 2 },
         config,
       );
       expect(failed.details.checking).toBe(false);
-      const succeeded = reduce(
+      const succeeded = lifecycle.reduce(
         checking,
         { type: "check.success", info: createInfo() },
         config,
@@ -386,7 +478,7 @@ describe("connection", () => {
       const checked = apply(config, { type: "check.success", info: createInfo() });
       expect(checked.variant).toEqual("loading");
       expect(checked.details.authenticated).toBe(true);
-      const live = reduce(checked, { type: "stream.live" }, config);
+      const live = lifecycle.reduce(checked, { type: "stream.live" }, config);
       expect(live.variant).toEqual("success");
       expect(live.details.streamLive).toBe(true);
     });
@@ -398,7 +490,7 @@ describe("connection", () => {
       expect(parked.variant).toEqual("error");
       // reachable again: the error must lift, or its short circuit starves
       // the stream reopen that success waits on
-      const checked = reduce(
+      const checked = lifecycle.reduce(
         parked,
         { type: "check.success", info: createInfo() },
         config,
@@ -406,7 +498,7 @@ describe("connection", () => {
       expect(checked.variant).toEqual("loading");
       expect(checked.message).toEqual("Reconnecting");
       expect(reasonOf(checked)).toBeUndefined();
-      const live = reduce(checked, { type: "stream.live" }, config);
+      const live = lifecycle.reduce(checked, { type: "stream.live" }, config);
       expect(live.variant).toEqual("success");
     });
 
@@ -415,7 +507,7 @@ describe("connection", () => {
       const error = new Unreachable({ message: "server down" });
       const first = apply(config, { type: "check.failure", error, attempt: 1 });
       expect(first.variant).toEqual("loading");
-      const second = reduce(
+      const second = lifecycle.reduce(
         first,
         { type: "check.failure", error, attempt: 2 },
         config,
@@ -428,7 +520,7 @@ describe("connection", () => {
       const config = createConfig({ escalateAfter: 100 });
       const error = new Unreachable({ message: "server down" });
       const failed = apply(config, { type: "check.failure", error, attempt: 1 });
-      const exhausted = reduce(failed, { type: "retry.exhausted" }, config);
+      const exhausted = lifecycle.reduce(failed, { type: "retry.exhausted" }, config);
       expect(exhausted.variant).toEqual("error");
       expect(exhausted.message).toEqual("Cannot reach Core");
       expect(exhausted.description).toEqual("server down");
@@ -444,7 +536,7 @@ describe("connection", () => {
         { type: "stream.live" },
       );
       expect(connected.variant).toEqual("success");
-      const dropped = reduce(
+      const dropped = lifecycle.reduce(
         connected,
         { type: "stream.drop", error: new Error("socket died") },
         config,
@@ -452,7 +544,7 @@ describe("connection", () => {
       expect(dropped.variant).toEqual("loading");
       expect(dropped.message).toEqual("Reconnecting");
       expect(dropped.details.streamLive).toBe(false);
-      const reopened = reduce(dropped, { type: "stream.live" }, config);
+      const reopened = lifecycle.reduce(dropped, { type: "stream.live" }, config);
       expect(reopened.variant).toEqual("success");
     });
 
@@ -471,13 +563,43 @@ describe("connection", () => {
       expect(denied.details.streamDenied).toBe(true);
       expect(denied.details.streamLive).toBe(false);
       // later checks must not drag the settled denial back into loading
-      const checked = reduce(
+      const checked = lifecycle.reduce(
         denied,
         { type: "check.success", info: createInfo() },
         config,
       );
       expect(checked.variant).toEqual("warning");
       expect(checked.details.streamDenied).toBe(true);
+    });
+
+    it("should reconnect when the Core stops answering a denied connection", () => {
+      const config = createConfig({ requiresStream: true, escalateAfter: 2 });
+      const denied = apply(
+        config,
+        { type: "check.success", info: createInfo() },
+        { type: "stream.denied" },
+      );
+      const error = new Unreachable({ message: "server down" });
+      const reconnecting = lifecycle.reduce(
+        denied,
+        { type: "check.failure", error, attempt: 1 },
+        config,
+      );
+      expect(reconnecting.variant).toEqual("loading");
+      expect(reconnecting.message).toEqual("Reconnecting");
+      const unreachable = lifecycle.reduce(
+        reconnecting,
+        { type: "check.failure", error, attempt: 2 },
+        config,
+      );
+      expect(unreachable.variant).toEqual("error");
+      const recovered = lifecycle.reduce(
+        unreachable,
+        { type: "check.success", info: createInfo() },
+        config,
+      );
+      expect(recovered.variant).toEqual("warning");
+      expect(recovered.details.streamDenied).toBe(true);
     });
 
     it("should clear a denial when the stream comes up or credentials change", () => {
@@ -487,11 +609,15 @@ describe("connection", () => {
         { type: "check.success", info: createInfo() },
         { type: "stream.denied" },
       );
-      const live = reduce(denied, { type: "stream.live" }, config);
+      const live = lifecycle.reduce(denied, { type: "stream.live" }, config);
       expect(live.variant).toEqual("success");
       expect(live.details.streamDenied).toBe(false);
       expect(live.description).toEqual("");
-      const replaced = reduce(denied, { type: "credentials.replaced" }, config);
+      const replaced = lifecycle.reduce(
+        denied,
+        { type: "credentials.replaced" },
+        config,
+      );
       expect(replaced.variant).toEqual("loading");
       expect(replaced.details.streamDenied).toBe(false);
     });
@@ -504,10 +630,10 @@ describe("connection", () => {
         { type: "credentials.replaced" },
       );
       expect(replaced.details.authenticated).toBe(false);
-      const live = reduce(replaced, { type: "stream.live" }, config);
+      const live = lifecycle.reduce(replaced, { type: "stream.live" }, config);
       expect(live.variant).toEqual("loading");
       expect(live.details.streamLive).toBe(true);
-      const checked = reduce(
+      const checked = lifecycle.reduce(
         live,
         { type: "check.success", info: createInfo() },
         config,
@@ -518,7 +644,7 @@ describe("connection", () => {
     it("should degrade to reconnecting when a heartbeat fails while connected", () => {
       const config = createConfig();
       const connected = apply(config, { type: "check.success", info: createInfo() });
-      const degraded = reduce(
+      const degraded = lifecycle.reduce(
         connected,
         {
           type: "check.failure",
@@ -542,12 +668,38 @@ describe("connection", () => {
       expect(rejected.description).toEqual("invalid credentials");
       expect(reasonOf(rejected)).toEqual("auth");
       expect(rejected.details.authenticated).toBe(false);
-      const retrying = reduce(rejected, { type: "retry.requested" }, config);
+      const retrying = lifecycle.reduce(rejected, { type: "retry.requested" }, config);
       expect(retrying.variant).toEqual("error");
       expect(reasonOf(retrying)).toEqual("auth");
-      const replaced = reduce(rejected, { type: "credentials.replaced" }, config);
+      const replaced = lifecycle.reduce(
+        rejected,
+        { type: "credentials.replaced" },
+        config,
+      );
       expect(replaced.variant).toEqual("loading");
       expect(reasonOf(replaced)).toBeUndefined();
+    });
+
+    it("should come back up when a login succeeds after an auth failure", () => {
+      const status = apply(
+        createConfig(),
+        { type: "auth.failure", error: new AuthError("no key") },
+        { type: "auth.success", session: "a" },
+      );
+      expect(status.variant).toEqual("loading");
+      expect(reasonOf(status)).toBeUndefined();
+      expect(status.details.error).toBeUndefined();
+      expect(status.details.session).toEqual("a");
+    });
+
+    it("should replace the reason of an auth failure when a key fails to load", () => {
+      const status = apply(
+        createConfig(),
+        { type: "auth.failure", error: new InvalidCredentialsError("bad key") },
+        { type: "auth.failure", error: new APIKeyUnavailableError("not running") },
+      );
+      expect(reasonOf(status)).toEqual("auth");
+      expect(status.description).toEqual("not running");
     });
 
     it("should store the session key on auth success", () => {
@@ -621,7 +773,7 @@ describe("connection", () => {
         type: "check.success",
         info: createInfo({ license: "missing" }),
       });
-      const licensed = reduce(
+      const licensed = lifecycle.reduce(
         unlicensed,
         { type: "check.success", info: createInfo() },
         config,
@@ -637,7 +789,7 @@ describe("connection", () => {
         type: "check.success",
         info: createInfo({ license: "missing" }),
       });
-      const checked = reduce(
+      const checked = lifecycle.reduce(
         unlicensed,
         { type: "check.success", info: createInfo() },
         config,
@@ -653,13 +805,17 @@ describe("connection", () => {
         info: createInfo({ license: "missing" }),
       });
       const error = new Unreachable({ message: "server down" });
-      const once = reduce(
+      const once = lifecycle.reduce(
         unlicensed,
         { type: "check.failure", error, attempt: 1 },
         config,
       );
       expect(once.variant).toEqual("loading");
-      const twice = reduce(once, { type: "check.failure", error, attempt: 2 }, config);
+      const twice = lifecycle.reduce(
+        once,
+        { type: "check.failure", error, attempt: 2 },
+        config,
+      );
       expect(reasonOf(twice)).toEqual("unreachable");
       expect(twice.message).toEqual("Cannot reach Core");
       expect(twice.description).toEqual("server down");
@@ -672,7 +828,11 @@ describe("connection", () => {
         type: "check.success",
         info: createInfo({ license: "missing" }),
       });
-      const retrying = reduce(unlicensed, { type: "retry.requested" }, config);
+      const retrying = lifecycle.reduce(
+        unlicensed,
+        { type: "retry.requested" },
+        config,
+      );
       expect(retrying.variant).toEqual("loading");
     });
 
@@ -684,7 +844,7 @@ describe("connection", () => {
         attempt: 1,
       });
       expect(reasonOf(failed)).toEqual("unreachable");
-      const retrying = reduce(failed, { type: "retry.requested" }, config);
+      const retrying = lifecycle.reduce(failed, { type: "retry.requested" }, config);
       expect(retrying.variant).toEqual("loading");
     });
 
@@ -701,7 +861,7 @@ describe("connection", () => {
 
     it("should mirror epochs into the status", () => {
       const config = createConfig();
-      expect(createInitialStatus(config).details.epoch).toBe(0);
+      expect(lifecycle.createInitialStatus(config).details.epoch).toBe(0);
       expect(apply(config, { type: "epoch.advanced", epoch: 2 }).details.epoch).toBe(2);
     });
 
@@ -714,7 +874,7 @@ describe("connection", () => {
         { type: "epoch.advanced", epoch: 1 },
       );
       expect(connected.variant).toEqual("success");
-      const replaced = reduce(
+      const replaced = lifecycle.reduce(
         connected,
         {
           type: "check.success",
@@ -739,7 +899,7 @@ describe("connection", () => {
         { type: "retry.exhausted" },
       );
       expect(parked.variant).toEqual("error");
-      const replaced = reduce(
+      const replaced = lifecycle.reduce(
         parked,
         {
           type: "check.success",
@@ -756,7 +916,7 @@ describe("connection", () => {
       const config = createConfig();
       const closed = apply(config, { type: "closed" });
       expect(closed.variant).toEqual("disabled");
-      const after = reduce(
+      const after = lifecycle.reduce(
         closed,
         { type: "check.success", info: createInfo() },
         config,
@@ -784,8 +944,11 @@ describe("connection", () => {
       apply(config, { type: "retry.scheduled", attempt: 1, nextAt }),
     );
 
-    const expectQuiet = (prev: connection.Status, event: Event): connection.Status => {
-      const [next, changed] = advance(prev, event, config);
+    const expectQuiet = (
+      prev: connection.Status,
+      event: lifecycle.Event,
+    ): connection.Status => {
+      const [next, changed] = lifecycle.advance(prev, event, config);
       expect(changed).toBe(false);
       expect(next.time).toBe(prev.time);
       return next;
@@ -806,7 +969,7 @@ describe("connection", () => {
     });
 
     it("should ignore error identity churn", () => {
-      const failure = (attempt: number): Event => ({
+      const failure = (attempt: number): lifecycle.Event => ({
         type: "check.failure",
         error: new Unreachable({ message: "down" }),
         attempt,
@@ -830,7 +993,7 @@ describe("connection", () => {
           { type: "retry.exhausted" },
         ),
       );
-      const changes: [string, connection.Status, Event][] = [
+      const changes: [string, connection.Status, lifecycle.Event][] = [
         ["variant", base, { type: "stream.drop" }],
         ["checking", base, { type: "check.started" }],
         ["streamLive", base, { type: "stream.live" }],
@@ -885,7 +1048,7 @@ describe("connection", () => {
         ],
       ];
       changes.forEach(([field, prev, event]) => {
-        const [next, changed] = advance(prev, event, config);
+        const [next, changed] = lifecycle.advance(prev, event, config);
         expect(changed, field).toBe(true);
         expect(next.time.after(prev.time), field).toBe(true);
       });
@@ -911,7 +1074,7 @@ describe("connection", () => {
         "checking",
         "license",
       ];
-      const authError = reduce(
+      const authError = lifecycle.reduce(
         authenticated,
         { type: "auth.failure", error: new AuthError("bad password") },
         config,
@@ -982,10 +1145,10 @@ describe("connection", () => {
       );
       const send = unary.send as ReturnType<typeof vi.fn>;
       const calls = send.mock.calls.length;
-      await sleep(TimeSpan.milliseconds(20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       expect(send.mock.calls.length).toBe(calls);
       client.retryNow();
-      await sleep(TimeSpan.milliseconds(20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       expect(send.mock.calls.length).toBeGreaterThan(calls);
       await client.close();
     });
@@ -1001,12 +1164,12 @@ describe("connection", () => {
       const send = unary.send as ReturnType<typeof vi.fn>;
       // the mode switch into heartbeat may fire one buffered check; settle
       // before measuring quiescence
-      await sleep(TimeSpan.milliseconds(30));
+      await sleep.sleep(TimeSpan.milliseconds(30));
       const calls = send.mock.calls.length;
-      await sleep(TimeSpan.milliseconds(30));
+      await sleep.sleep(TimeSpan.milliseconds(30));
       expect(send.mock.calls.length).toBe(calls);
       client.retryNow();
-      await sleep(TimeSpan.milliseconds(30));
+      await sleep.sleep(TimeSpan.milliseconds(30));
       expect(send.mock.calls.length).toBeGreaterThan(calls);
       await client.close();
     });
@@ -1023,7 +1186,7 @@ describe("connection", () => {
       expect(client.status.variant).toEqual("disabled");
       const send = unary.send as ReturnType<typeof vi.fn>;
       const calls = send.mock.calls.length;
-      await sleep(TimeSpan.milliseconds(20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       expect(send.mock.calls.length).toBe(calls);
     });
 
@@ -1225,7 +1388,7 @@ describe("connection", () => {
       client.notify({ type: "auth.failure", error: new AuthError("bad password") });
       const send = unary.send as ReturnType<typeof vi.fn>;
       const calls = send.mock.calls.length;
-      await sleep(TimeSpan.milliseconds(60));
+      await sleep.sleep(TimeSpan.milliseconds(60));
       expect(send.mock.calls.length).toBe(calls);
       await client.close();
     });
@@ -1241,9 +1404,30 @@ describe("connection", () => {
       client.notify({ type: "auth.failure", error: new AuthError("bad password") });
       const send = unary.send as ReturnType<typeof vi.fn>;
       const calls = send.mock.calls.length;
-      await sleep(TimeSpan.milliseconds(30));
+      await sleep.sleep(TimeSpan.milliseconds(30));
       expect(send.mock.calls.length).toBe(calls);
       client.notify({ type: "credentials.replaced" });
+      await observe.until(
+        client,
+        () => client.status,
+        (s) => s.variant === "success",
+      );
+      expect(send.mock.calls.length).toBeGreaterThan(calls);
+      await client.close();
+    });
+
+    it("should check again when a login succeeds after an auth failure", async () => {
+      const unary = mockUnary(() => TimeStamp.now());
+      const client = createClient(unary);
+      await observe.until(
+        client,
+        () => client.status,
+        (s) => s.variant === "success",
+      );
+      client.notify({ type: "auth.failure", error: new AuthError("no key") });
+      const send = vi.mocked(unary.send);
+      const calls = send.mock.calls.length;
+      client.notify({ type: "auth.success", session: "a" });
       await observe.until(
         client,
         () => client.status,
@@ -1271,7 +1455,7 @@ describe("connection", () => {
         TimeSpan.seconds(60),
       );
       const send = unary.send as ReturnType<typeof vi.fn>;
-      while (send.mock.calls.length === 0) await sleep(TimeSpan.milliseconds(1));
+      await expect.poll(() => send.mock.calls.length, POLL).toBeGreaterThan(0);
       // the stream opens behind the auth middleware, so a login lands first
       client.notify({ type: "auth.success", session: "session" });
       client.notify({ type: "stream.live" });
@@ -1279,7 +1463,7 @@ describe("connection", () => {
       // the check issued before the stream came up fails late: it was aimed
       // at the old state and must not degrade the new one
       rejectCheck?.(new Unreachable({ message: "stale" }));
-      await sleep(TimeSpan.milliseconds(20));
+      await sleep.sleep(TimeSpan.milliseconds(20));
       expect(client.status.variant).toEqual("success");
       const closing = client.close();
       rejectCheck?.(new Unreachable({ message: "shutdown" }));
@@ -1315,7 +1499,7 @@ describe("connection", () => {
         () => client.status,
         (s) => s.details.clusterKey === "second",
       );
-      while (calls.length < 2) await sleep(TimeSpan.milliseconds(1));
+      await expect.poll(() => calls.length, POLL).toBeGreaterThanOrEqual(2);
       expect(calls.slice(0, 2)).toEqual(["reset", "ensure"]);
       await client.close();
     });
@@ -1332,10 +1516,81 @@ describe("connection", () => {
         () => client.status,
         (s) => s.details.authenticated,
       );
-      while (ensured.mock.calls.length === 0) await sleep(TimeSpan.milliseconds(1));
+      await expect.poll(() => ensured.mock.calls.length, POLL).toBeGreaterThan(0);
       expect(client.status.variant).toEqual("loading");
       client.notify({ type: "stream.live" });
       expect(client.status.variant).toEqual("success");
+      await client.close();
+    });
+
+    it("should not spend a finite budget on checks that succeed", async () => {
+      const unary = mockUnary(() => TimeStamp.now());
+      const client = createClient(
+        unary,
+        {
+          requiresStream: true,
+          stream: { reset: async () => {}, ensure: async () => {} },
+        },
+        { baseInterval: TimeSpan.milliseconds(5), scale: 1, maxRetries: 2 },
+      );
+      const send = unary.send as ReturnType<typeof vi.fn>;
+      await expect.poll(() => send.mock.calls.length, POLL).toBeGreaterThanOrEqual(6);
+      expect(client.status.variant).toEqual("loading");
+      client.notify({ type: "stream.live" });
+      expect(client.status.variant).toEqual("success");
+      await client.close();
+    });
+
+    it("should not exhaust a zero budget on checks that succeed", async () => {
+      const unary = mockUnary(() => TimeStamp.now());
+      const client = createClient(
+        unary,
+        {
+          requiresStream: true,
+          stream: { reset: async () => {}, ensure: async () => {} },
+        },
+        { baseInterval: TimeSpan.milliseconds(5), scale: 1, maxRetries: 0 },
+      );
+      const send = unary.send as ReturnType<typeof vi.fn>;
+      await expect.poll(() => send.mock.calls.length, POLL).toBeGreaterThanOrEqual(3);
+      expect(client.status.variant).toEqual("loading");
+      await client.close();
+    });
+
+    it("should back off to maxInterval while the stream stays dark", async () => {
+      const unary = mockUnary(() => TimeStamp.now());
+      const client = createClient(
+        unary,
+        {
+          requiresStream: true,
+          stream: { reset: async () => {}, ensure: async () => {} },
+        },
+        {
+          baseInterval: TimeSpan.milliseconds(5),
+          maxInterval: TimeSpan.milliseconds(40),
+          scale: 2,
+          jitter: 0,
+        },
+      );
+      const intervals: number[] = [];
+      client.onChange(({ time, details: { retry } }) => {
+        if (retry != null) intervals.push(retry.nextAt.span(time).milliseconds);
+      });
+      await expect.poll(() => Math.max(0, ...intervals), POLL).toBeGreaterThan(35);
+      expect(client.status.variant).toEqual("loading");
+      await client.close();
+    });
+
+    it("should back off and park an unlicensed Core on a finite budget", async () => {
+      const unary = createScriptedUnary({ license: "missing" });
+      const client = createClient(unary, {}, { ...FAST_RETRY, maxRetries: 3 });
+      const send = unary.send as ReturnType<typeof vi.fn>;
+      await expect.poll(() => send.mock.calls.length, POLL).toBeGreaterThanOrEqual(4);
+      await sleep.sleep(TimeSpan.milliseconds(30));
+      const calls = send.mock.calls.length;
+      await sleep.sleep(TimeSpan.milliseconds(30));
+      expect(send.mock.calls.length).toBe(calls);
+      expect(reasonOf(client.status)).toEqual("unlicensed");
       await client.close();
     });
 
@@ -1347,10 +1602,10 @@ describe("connection", () => {
         stream: { reset: async () => {}, ensure: ensured },
       });
       const send = unary.send as ReturnType<typeof vi.fn>;
-      while (send.mock.calls.length < 3) await sleep(TimeSpan.milliseconds(1));
+      await expect.poll(() => send.mock.calls.length, POLL).toBeGreaterThanOrEqual(3);
       expect(ensured).not.toHaveBeenCalled();
       unary.setLicense("ok");
-      while (ensured.mock.calls.length === 0) await sleep(TimeSpan.milliseconds(1));
+      await expect.poll(() => ensured.mock.calls.length, POLL).toBeGreaterThan(0);
       await client.close();
     });
 
@@ -1383,7 +1638,7 @@ describe("connection", () => {
       expect(client.status.variant).toEqual("warning");
       expect(probes).toEqual(1);
       const checksAtDenial = checks;
-      while (probes < 2) await sleep(TimeSpan.milliseconds(1));
+      await expect.poll(() => probes, POLL).toBeGreaterThanOrEqual(2);
       expect(checks - checksAtDenial).toBeGreaterThanOrEqual(3);
       expect(internal).toHaveLength(1);
       expect(AccessDeniedError.matches(internal[0])).toBe(true);
@@ -1401,8 +1656,8 @@ describe("connection", () => {
         stream: { reset: async () => {}, ensure: ensured },
         onInternalError: (error) => internal.push(error),
       });
-      while (ensured.mock.calls.length === 0) await sleep(TimeSpan.milliseconds(1));
-      await sleep(TimeSpan.milliseconds(5));
+      await expect.poll(() => ensured.mock.calls.length, POLL).toBeGreaterThan(0);
+      await sleep.sleep(TimeSpan.milliseconds(5));
       expect(internal).toEqual([]);
       await client.close();
     });
@@ -1477,7 +1732,7 @@ describe("connection", () => {
         () => client.status,
         (s) => s.details.clusterKey === "second",
       );
-      while (internal.length === 0) await sleep(TimeSpan.milliseconds(1));
+      await expect.poll(() => internal.length, POLL).toBeGreaterThan(0);
       expect(internal[0].message).toEqual(
         "failed to reset cache after cluster replacement",
       );
@@ -1523,12 +1778,11 @@ describe("connection", () => {
       const mw = client.middleware();
       const next = vi.fn(async (ctx: Context) => ctx);
       await mw(createUnaryContext("/api/v1/connectivity/check"), next);
-      await mw(createUnaryContext("/api/v1/auth/login"), next);
       await mw(createUnaryContext("/api/v1/auth/session/create"), next);
       await mw(createUnaryContext("/api/v1/auth/session/renew"), next);
       await mw(createUnaryContext("/api/v1/auth/session/retrieve"), next);
       await mw(createUnaryContext("/api/v1/auth/session/delete"), next);
-      expect(next).toHaveBeenCalledTimes(6);
+      expect(next).toHaveBeenCalledTimes(5);
       await client.close();
     });
 
@@ -1580,10 +1834,12 @@ describe("connection", () => {
         () => client.status,
         (s) => s.details.clusterKey === "second",
       );
-      while (calls.length === 0) await sleep(TimeSpan.milliseconds(1));
+      await expect.poll(() => calls.length, POLL).toBeGreaterThan(0);
       const send = unary.send as ReturnType<typeof vi.fn>;
       const sent = send.mock.calls.length;
-      while (send.mock.calls.length < sent + 3) await sleep(TimeSpan.milliseconds(1));
+      await expect
+        .poll(() => send.mock.calls.length, POLL)
+        .toBeGreaterThanOrEqual(sent + 3);
       expect(calls).toEqual(["reset"]);
       await client.close();
     });

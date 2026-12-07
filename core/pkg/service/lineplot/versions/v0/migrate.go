@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the frozen version 0 format of a stored line plot, which keeps its
+// body as an untyped blob. Migrations read it to re-key stored line plots and re-encode
+// them from MessagePack to Orc.
 package v0
 
 import "github.com/synnaxlabs/gorp/migrate"

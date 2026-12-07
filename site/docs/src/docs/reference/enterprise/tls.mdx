@@ -1,0 +1,277 @@
+---
+title: "Set up TLS"
+description:
+  "Start a Synnax Core that encrypts every connection with a TLS certificate."
+platforms: ["Linux", "Docker"]
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Note } from "@/components/note";
+import { Platform } from "@/components/platform";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+A Synnax Core started without `--insecure` encrypts every connection with TLS. It needs
+a certificate for the name that clients use to reach it.
+
+That name is the host in `--listen`, such as `synnax.example.com` in
+`--listen=synnax.example.com:9090`. The Core binds the port on all network interfaces,
+whatever the host is. The host must be a name or address that clients can reach, so do
+not use `0.0.0.0`. Use `localhost` only when every client runs on the same computer.
+
+`--insecure` turns off TLS only. Users still log in.
+
+<Divider.Divider x />
+
+## Choose a certificate
+
+| Certificate                                         | Use it when                                         | Clients                                                                                     |
+| --------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| [Self-signed](#use-a-self-signed-certificate)       | You have no certificate authority.                  | Each client computer must [install the CA certificate](/reference/enterprise/certificates). |
+| [From your organization](#use-your-own-certificate) | Your organization issues certificates to its hosts. | Computers that already trust your organization's CA need nothing.                           |
+| [From a public CA](#use-your-own-certificate)       | The Core has a public DNS name.                     | Clients trust it already.                                                                   |
+
+<Divider.Divider x />
+
+## Use a self-signed certificate
+
+1. Start the Core with `--auto-cert`:
+
+   ```bash
+   synnax start --listen=synnax.example.com:9090 --auto-cert
+   ```
+
+   The Core creates a certificate authority (CA) and a certificate for the `--listen`
+   host. It writes `ca.crt`, `ca.key`, `node.crt`, and `node.key` to
+   `/usr/local/synnax/certs`. To use a different folder, set `--certs-dir`.
+
+2. [Install `ca.crt`](/reference/enterprise/certificates) on each client computer.
+
+The certificate covers only the `--listen` host. It does not cover `localhost` or other
+names of the computer. If you change the host, the next start replaces `node.crt` and
+`node.key` with a pair signed by the same CA, so clients need no new CA certificate.
+
+By default, the Core makes RSA-3072 keys. Earlier releases made RSA-2048 keys. The Core
+keeps and serves the files that an earlier release made. To get RSA-3072 keys, move
+`ca.crt`, `ca.key`, `node.crt`, and `node.key` out of the certificate folder, start the
+Core, and install the new `ca.crt` on each client computer.
+
+<Note.Note variant="warning">
+  `--auto-cert` replaces a `node.crt` that does not cover the `--listen` host, that
+  `ca.crt` did not sign, or whose subject matches its issuer, even one you supplied. Do
+  not use it with your own certificate.
+</Note.Note>
+
+In Docker, the certificate folder is inside the container. Mount a volume at
+`/usr/local/synnax/certs`, or a new container makes a new CA and every client must
+install it again:
+
+```bash
+docker run --name synnax -p 9090:9090 --mac-address 02:5a:00:00:00:01 \
+  -v synnax-data:/synnax/synnax-data -v synnax-certs:/usr/local/synnax/certs \
+  synnaxlabs/synnax --listen=synnax.example.com:9090 --auto-cert
+```
+
+To create the files without starting the Core, run `synnax cert ca`, then
+`synnax cert node synnax.example.com`. `synnax cert node` does not replace files that
+exist.
+
+<Divider.Divider x />
+
+## Use your own certificate
+
+1. Put the certificate and its private key, both in PEM format, in one folder. The
+   certificate must cover the `--listen` host.
+2. Start the Core with the folder and the two filenames:
+
+   ```bash
+   synnax start --listen=synnax.example.com:9090 \
+     --certs-dir=/etc/synnax/certs --node-cert=synnax.crt --node-key=synnax.key
+   ```
+
+If the certificate does not cover the host, the Core does not start. It logs an error
+such as
+`serves a certificate that does not cover that host; no client can verify it: x509: certificate is valid for localhost, not synnax.example.com`.
+
+Do not use a CA with an ECDSA P-256 key. From March 15, 2027,
+[Chrome intends to stop trusting these CA keys](https://blog.google/security/keeping-https-connections-safe-in-chrome/),
+so use a CA with an RSA, P-384, or [ML-DSA](#use-ml-dsa-certificates) key. For a new RSA
+CA, use 3072 bits or more, because NIST deprecates 2048-bit RSA after 2030.
+
+The Core needs no CA files for your own certificate. When you replace the certificate
+files, the Core uses the new files for the next connection, with no restart.
+
+### Example: Let's Encrypt
+
+Get a certificate for the domain with [Certbot](https://certbot.eff.org/). The domain
+must have a public DNS record. The Core then reads the files in place, in
+`/etc/letsencrypt/live/<domain>`.
+
+The Core serves a renewed certificate at once. Its embedded Driver and its sessions keep
+the files the Core read at start, so restart the Core after each renewal. Certbot runs
+each program in `/etc/letsencrypt/renewal-hooks/deploy` after a renewal.
+
+<Platform.Tabs exclude={["Windows", "macOS"]}>
+<Fragment slot="Linux">
+
+For a Core that runs as the `synnax` user, as in
+[Run the Core as a service](/reference/enterprise/service):
+
+1. Let the `synnax` group read the private key. Certbot keeps the group and mode at each
+   renewal:
+
+   ```bash
+   sudo chmod 0755 /etc/letsencrypt/live /etc/letsencrypt/archive
+   sudo chgrp synnax /etc/letsencrypt/live/synnax.example.com/privkey.pem
+   sudo chmod 0640 /etc/letsencrypt/live/synnax.example.com/privkey.pem
+   ```
+
+2. Start the Core with the Certbot files. Do not use `--auto-cert`:
+
+   ```bash
+   synnax start --listen=synnax.example.com:9090 \
+     --certs-dir=/etc/letsencrypt/live/synnax.example.com \
+     --node-cert=fullchain.pem --node-key=privkey.pem
+   ```
+
+3. Restart the Core after each renewal:
+
+   ```bash
+   printf '#!/bin/sh\nsystemctl restart synnax\n' \
+     | sudo tee /etc/letsencrypt/renewal-hooks/deploy/restart-synnax
+   sudo chmod +x /etc/letsencrypt/renewal-hooks/deploy/restart-synnax
+   ```
+
+</Fragment>
+<Fragment slot="Docker">
+
+The Core in the image runs as user and group `65532`.
+
+1. Let group `65532` read the private key. Certbot keeps the group and mode at each
+   renewal:
+
+   ```bash
+   sudo chmod 0755 /etc/letsencrypt/live /etc/letsencrypt/archive
+   sudo chgrp 65532 /etc/letsencrypt/live/synnax.example.com/privkey.pem
+   sudo chmod 0640 /etc/letsencrypt/live/synnax.example.com/privkey.pem
+   ```
+
+2. Mount all of `/etc/letsencrypt` read-only, so the links in `live` resolve, and start
+   the Core with the Certbot files. Do not use `--auto-cert`:
+
+   ```bash
+   docker run -d --name synnax -p 9090:9090 --mac-address 02:5a:00:00:00:01 \
+     --stop-timeout 30 \
+     -v synnax-data:/synnax/synnax-data -v /etc/letsencrypt:/etc/letsencrypt:ro \
+     synnaxlabs/synnax --listen=synnax.example.com:9090 \
+     --certs-dir=/etc/letsencrypt/live/synnax.example.com \
+     --node-cert=fullchain.pem --node-key=privkey.pem
+   ```
+
+3. Restart the container after each renewal:
+
+   ```bash
+   printf '#!/bin/sh\ndocker restart synnax\n' \
+     | sudo tee /etc/letsencrypt/renewal-hooks/deploy/restart-synnax
+   sudo chmod +x /etc/letsencrypt/renewal-hooks/deploy/restart-synnax
+   ```
+
+</Fragment>
+</Platform.Tabs>
+
+<Divider.Divider x />
+
+## Use ML-DSA certificates
+
+ML-DSA is a post-quantum signature algorithm, defined in FIPS 204. By default,
+`--auto-cert` makes RSA-3072 keys. To make ML-DSA keys, set `--key-algorithm`:
+
+```bash
+synnax start --listen=synnax.example.com:9090 --auto-cert \
+  --key-algorithm=ml-dsa-65
+```
+
+The values are `rsa`, `ml-dsa-44`, `ml-dsa-65`, and `ml-dsa-87`. `--key-size` sets the
+size of RSA keys only. `synnax cert ca` and `synnax cert node` take the same flag.
+
+The Core uses `--key-algorithm` for each key that it makes: a new CA, a new or replaced
+`node.crt`, and the certificate of each `auto` listener at each start. It does not
+change a CA that exists, so a Core with an RSA CA and an ML-DSA flag serves ML-DSA
+certificates signed by the RSA CA. To change the algorithm of a Core that has
+certificates, move `ca.crt`, `ca.key`, `node.crt`, and `node.key` out of the certificate
+folder, then start the Core. The Core makes a new CA, so
+[install the new `ca.crt`](/reference/enterprise/certificates) on each client computer.
+
+<Note.Note variant="warning">
+  Many clients cannot connect to a Core with an ML-DSA certificate. The TLS handshake
+  fails before the client logs in. Use ML-DSA only when every client in the table below
+  supports it.
+</Note.Note>
+
+| Client                               | ML-DSA support                                                                                                          |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Python client                        | Yes, when Python uses OpenSSL 3.5 or later. On macOS, also set [`ca_cert`](/reference/client/connect#connect-with-tls). |
+| TypeScript client in Node.js         | Yes, with Node.js 22.20 or later.                                                                                       |
+| The Driver and the C++ client        | Yes, with version 0.63 or later. Earlier versions fail the TLS handshake.                                               |
+| Console and Safari on macOS          | No.                                                                                                                     |
+| Console on Windows, Chrome, and Edge | Not confirmed.                                                                                                          |
+| Console on Linux                     | Only when the system has GnuTLS 3.8.10 or later, built with ML-DSA support.                                             |
+
+To see the OpenSSL version of Python, run
+`python -c "import ssl; print(ssl.OPENSSL_VERSION)"`. On macOS, the operating system
+store does not accept ML-DSA certificates, so the Python client must get `ca.crt` in
+`ca_cert`.
+
+<Divider.Divider x />
+
+## Require hybrid key exchange
+
+The Core offers X25519MLKEM768, a hybrid post-quantum key exchange, but it also accepts
+clients that use only classical key exchange. Traffic from those clients is open to
+decryption in the future by a quantum computer. To refuse those clients, set
+`--hybrid-key-exchange-required`:
+
+```bash
+synnax start --listen=synnax.example.com:9090 --auto-cert \
+  --hybrid-key-exchange-required
+```
+
+Each listener then accepts only TLS 1.3 with X25519MLKEM768. A client that does not
+offer it fails the TLS handshake before it logs in. The Core logs one warning for each
+remote host that it refuses. You cannot use the option with `--insecure`.
+
+The embedded Driver offers X25519MLKEM768, so it connects. Before you set the option,
+make sure that each other client runtime offers it. See
+[Post-quantum key exchange](/reference/client/connect#post-quantum-key-exchange).
+
+<Divider.Divider x />
+
+## Watch certificate expiry
+
+Every hour, the Core reports the expiry of each CA certificate and of the certificate
+that each listener serves as a status. A CA status is named `CA certificate <hex>`, with
+the first 8 hex digits of the CA's SHA-256 fingerprint, and a listener status is named
+`Certificate of <address>`. Each status is "Certificate valid" until 30 days before the
+certificate expires, then "Certificate expires soon", and then "Certificate expired".
+The description gives the date. The certificates that `--auto-cert` makes are valid for
+one year.
+
+When a CA in the CA file, or a CA in the chain that a listener serves, has an ECDSA
+P-256 key, the status is "CA uses a P-256 key". From March 15, 2027, Chrome intends to
+stop trusting these CAs. Google has not said if this applies to a CA that your
+organization installs. Before then, get a certificate from a CA that does not use a
+P-256 key. When the certificate also expires soon or has expired, the status keeps that
+message, and the description tells about both problems.
+
+<Divider.Divider x />
+
+## Connect to the Core
+
+- **Console** -> when you add the Core, turn on **Secure**. See
+  [Connect the Console](/reference/enterprise/console#add-a-core).
+- **Browser** -> use `https://`, for example `https://synnax.example.com:9090`.
+- **Client libraries** -> set `secure` to true. See
+  [Connect with TLS](/reference/client/connect#connect-with-tls).
+
+For more than one address with different certificates, see
+[Serve multiple listeners](/reference/enterprise/listeners).

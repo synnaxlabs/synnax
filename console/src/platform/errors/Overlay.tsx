@@ -14,7 +14,7 @@ import { CSS as PCSS } from "@synnaxlabs/lyra/css";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Errors, OS, Synnax } from "@synnaxlabs/pluto";
-import { type record, type runtime } from "@synnaxlabs/x";
+import type { record, runtime } from "@synnaxlabs/x";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { type PropsWithChildren, type ReactElement, useEffect, useState } from "react";
@@ -32,9 +32,7 @@ interface ExtraErrorInfo extends record.Unknown {
 }
 
 const useExtraErrorInfo = (): ExtraErrorInfo => {
-  // These hooks must be called unconditionally per React rules.
-  // If they throw, the error bubbles to OverlayWithoutStore which is fine.
-  // We use optional chaining when building extraInfo to handle undefined values.
+  // A throw from these hooks bubbles to OverlayWithoutStore.
   const consoleVersion = Session.Version.use();
   const connectionStatus = Synnax.useConnectionStatus();
   const extraInfo: ExtraErrorInfo = {
@@ -102,7 +100,7 @@ const handleMinimize = windowAction("minimize");
 const handleMaximize = windowAction("maximize");
 
 interface WindowControlsProps {
-  os: runtime.OS;
+  os?: runtime.OS;
 }
 
 const WindowControls = ({ os }: WindowControlsProps): ReactElement | null => {

@@ -16,6 +16,7 @@ import (
 	"strconv"
 
 	"github.com/synnaxlabs/x/errors"
+	xstrconv "github.com/synnaxlabs/x/strconv"
 )
 
 // AppendSampleText appends the text form of sample to dst and returns the extended
@@ -28,10 +29,10 @@ func AppendSampleText(dst []byte, dt DataType, sample []byte) ([]byte, error) {
 	switch dt {
 	case Float64T:
 		v := math.Float64frombits(ByteOrder.Uint64(sample))
-		return appendFloatText(dst, v, 64), nil
+		return xstrconv.AppendFloat(dst, v, 64), nil
 	case Float32T:
 		v := math.Float32frombits(ByteOrder.Uint32(sample))
-		return appendFloatText(dst, float64(v), 32), nil
+		return xstrconv.AppendFloat(dst, float64(v), 32), nil
 	case Int64T, TimestampT:
 		return strconv.AppendInt(dst, int64(ByteOrder.Uint64(sample)), 10), nil
 	case Int32T:
@@ -49,11 +50,7 @@ func AppendSampleText(dst []byte, dt DataType, sample []byte) ([]byte, error) {
 	case Uint8T, BooleanT:
 		return strconv.AppendUint(dst, uint64(sample[0]), 10), nil
 	case UUIDT:
-		dst = hex.AppendEncode(dst, sample[:4])
-		dst = hex.AppendEncode(append(dst, '-'), sample[4:6])
-		dst = hex.AppendEncode(append(dst, '-'), sample[6:8])
-		dst = hex.AppendEncode(append(dst, '-'), sample[8:10])
-		return hex.AppendEncode(append(dst, '-'), sample[10:16]), nil
+		return appendUUIDText(dst, sample), nil
 	case StringT, JSONT:
 		return append(dst, sample...), nil
 	case BytesT:
@@ -63,21 +60,14 @@ func AppendSampleText(dst []byte, dt DataType, sample []byte) ([]byte, error) {
 	}
 }
 
-func appendFloatText(dst []byte, v float64, bitSize int) []byte {
-	if math.IsInf(v, 1) {
-		return append(dst, "Infinity"...)
-	}
-	if math.IsInf(v, -1) {
-		return append(dst, "-Infinity"...)
-	}
-	if a := math.Abs(v); a != 0 && (a < 1e-6 || a >= 1e21) {
-		dst = strconv.AppendFloat(dst, v, 'e', -1, bitSize)
-		// strconv pads a one-digit exponent with a zero.
-		if n := len(dst); dst[n-2] == '0' && (dst[n-3] == '+' || dst[n-3] == '-') {
-			dst[n-2] = dst[n-1]
-			dst = dst[:n-1]
-		}
-		return dst
-	}
-	return strconv.AppendFloat(dst, v, 'f', -1, bitSize)
+// uuidTextSize is the size of the canonical text of a UUID.
+const uuidTextSize = 36
+
+// appendUUIDText appends the canonical text of the UUID in sample to dst.
+func appendUUIDText(dst, sample []byte) []byte {
+	dst = hex.AppendEncode(dst, sample[:4])
+	dst = hex.AppendEncode(append(dst, '-'), sample[4:6])
+	dst = hex.AppendEncode(append(dst, '-'), sample[6:8])
+	dst = hex.AppendEncode(append(dst, '-'), sample[8:10])
+	return hex.AppendEncode(append(dst, '-'), sample[10:16])
 }

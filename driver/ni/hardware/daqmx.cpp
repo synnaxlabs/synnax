@@ -17,7 +17,7 @@ Base::Base(TaskHandle task_handle, std::shared_ptr<ni::daqmx::SugaredAPI> dmx):
 
 Base::~Base() {
     if (const auto err = this->dmx->ClearTask(this->task_handle))
-        LOG(ERROR) << "[ni] unexpected failure to clear daqmx task: " << err;
+        LOG(ERROR) << "[ni] unexpected failure to clear NI-DAQmx task: " << err;
 }
 
 x::errors::Error Base::start() {
@@ -28,6 +28,10 @@ x::errors::Error Base::start() {
 x::errors::Error Base::stop() {
     if (!this->running.exchange(false)) return x::errors::NIL;
     return this->dmx->StopTask(this->task_handle);
+}
+
+x::errors::Error Base::abort() {
+    return this->dmx->TaskControl(this->task_handle, DAQmx_Val_Task_Abort);
 }
 
 DigitalWriter::DigitalWriter(

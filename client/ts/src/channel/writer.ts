@@ -7,14 +7,16 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
-import { type DataType } from "@synnaxlabs/x";
+import type { UnaryClient } from "@synnaxlabs/freighter";
+import type { DataType } from "@synnaxlabs/x";
 import { z } from "zod";
 
-import { keyZ, nameZ, type New, type Payload, payloadZ } from "@/channel/types.gen";
+import type { New } from "@/channel/payload";
+import { type Key, keyZ, nameZ, type Payload, payloadZ } from "@/channel/types.gen";
 
 const createReqZ = z.object({
-  channels: payloadZ.array(),
+  // A path is never written: the Core computes it from the folders.
+  channels: payloadZ.omit({ path: true }).array(),
   retrieveIfNameExists: z.boolean(),
 });
 const createResZ = z.object({ channels: payloadZ.array() });
@@ -23,7 +25,7 @@ const deleteReqZ = z.object({
   keys: keyZ.array().optional(),
   names: nameZ.array().optional(),
 });
-const deleteResZ = z.object({});
+const deleteResZ = z.object({ keys: keyZ.array().default(() => []) });
 
 export interface DeleteProps extends z.input<typeof deleteReqZ> {}
 
@@ -50,7 +52,18 @@ export class Writer {
     return created;
   }
 
-  async delete(props: DeleteProps): Promise<void> {
-    await this.client.send("/channel/delete", props, deleteReqZ, deleteResZ);
+  /**
+   * Deletes the channels at the keys and the paths of props, which the Core reads.
+   * @returns the key of each channel that the Core deleted, the unused index of each
+   * deleted calculated channel included.
+   */
+  async delete(props: DeleteProps): Promise<Key[]> {
+    const { keys } = await this.client.send(
+      "/channel/delete",
+      props,
+      deleteReqZ,
+      deleteResZ,
+    );
+    return keys;
   }
 }

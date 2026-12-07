@@ -9,7 +9,13 @@
 
 export * from "@/telem/aggregation";
 export * from "@/telem/clockSkew";
-export { type GLBufferController } from "@/telem/gl";
+export * from "@/telem/dataType";
+export * from "@/telem/density";
+export type { GLBufferController } from "@/telem/gl";
 export * from "@/telem/series";
-export * from "@/telem/telem";
+export * from "@/telem/size";
+export * from "@/telem/time";
+export * from "@/telem/typedArray";
 export * from "@/telem/types.gen";
+export * from "@/telem/value";
+export * from "@/telem/window";

@@ -26,6 +26,7 @@ cc_test(
     srcs = ["testutil_test.cpp"],
     tags = ["no-asan"],  # Tests ASSERT_EVENTUALLY_* macros with timeouts - timing-sensitive
     deps = [
+        "//x/cpp/defer",
         "//x/cpp/errors",
         "//x/cpp/testutil",
         "@googletest//:gtest_main",

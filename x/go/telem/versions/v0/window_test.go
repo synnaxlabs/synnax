@@ -21,9 +21,9 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-var _ = Describe("Window", func() {
-	dynamic := telem.Window{Variant: telem.DynamicWindow{TimeSpan: telem.TimeSpan(60)}}
-	static := telem.Window{
+var (
+	dynamic = telem.Window{Variant: telem.DynamicWindow{TimeSpan: telem.TimeSpan(60)}}
+	static  = telem.Window{
 		Variant: telem.StaticWindow{
 			TimeRange: telem.TimeRange{
 				Start: telem.TimeStamp(2),
@@ -31,7 +31,9 @@ var _ = Describe("Window", func() {
 			},
 		},
 	}
+)
 
+var _ = Describe("Window", func() {
 	Describe("MarshalJSON", func() {
 		It("Should tag the dynamic variant", func() {
 			b := MustSucceed(json.Marshal(dynamic))
@@ -130,7 +132,7 @@ var _ = Describe("Window", func() {
 				w := orc.NewWriter(0)
 				Expect(win.EncodeOrc(w)).To(Succeed())
 				full := w.Bytes()
-				for i := range len(full) {
+				for i := range full {
 					r := orc.NewReader(nil)
 					r.ResetBytes(full[:i])
 					var decoded telem.Window

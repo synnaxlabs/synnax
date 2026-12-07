@@ -11,7 +11,6 @@ package calculation
 
 import (
 	"context"
-	"io"
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
@@ -21,6 +20,7 @@ import (
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/confluence"
 	"github.com/synnaxlabs/x/confluence/plumber"
+	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/signal"
@@ -30,14 +30,17 @@ import (
 )
 
 type group struct {
-	shutdown         io.Closer
+	wait             func() error
+	cancel           context.CancelFunc
 	streamerRequests confluence.Inlet[framer.StreamerRequest]
 	Calculators      []*calculator.Calculator
 }
 
 func (g *group) Close() error {
 	g.streamerRequests.Close()
-	return g.shutdown.Close()
+	err := g.wait()
+	g.cancel()
+	return err
 }
 
 type groupConfig struct {
@@ -46,6 +49,9 @@ type groupConfig struct {
 	writer      *writer.Service
 	report      calculator.Report
 	calculators calculator.Group
+	// restartInterval is how long the group waits before it restarts a pipeline that
+	// panicked.
+	restartInterval telem.TimeSpan
 }
 
 var _ config.Config[groupConfig] = (*groupConfig)(nil)
@@ -56,6 +62,7 @@ func (c groupConfig) Override(other groupConfig) groupConfig {
 	c.writer = override.Nil(c.writer, other.writer)
 	c.calculators = override.Slice(c.calculators, other.calculators)
 	c.report = override.Nil(c.report, other.report)
+	c.restartInterval = override.Numeric(c.restartInterval, other.restartInterval)
 	return c
 }
 
@@ -65,6 +72,7 @@ func (c groupConfig) Validate() error {
 	v.NotNil("writer", c.writer)
 	v.NotEmptySlice("calculators", c.calculators)
 	v.NotNil("report", c.report)
+	v.Positive("restart_interval", c.restartInterval)
 	return v.Error()
 }
 
@@ -76,6 +84,7 @@ const (
 	writerObserverAddr        address.Address = "writer_observer"
 )
 
+// openGroup opens a group whose pipeline runs on ctx until the group closes.
 func openGroup(ctx context.Context, cfgs ...groupConfig) (*group, error) {
 	cfg, err := config.New(groupConfig{}, cfgs...)
 	if err != nil {
@@ -96,31 +105,68 @@ func openGroup(ctx context.Context, cfgs ...groupConfig) (*group, error) {
 		SendOpenAck: new(true),
 	})
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, cfg.calculators.Close())
 	}
 
 	wrt, err := cfg.writer.NewStream(ctx, writer.Config{
-		Keys:  writeKeys,
-		Start: telem.Now(),
+		ControlSubject: control.Subject{Name: "Calculation"},
+		Keys:           writeKeys,
+		Start:          telem.Now(),
 	})
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(err, cfg.calculators.Close())
 	}
-
-	p := plumber.New()
-	p.SetSource[framer.StreamerResponse](streamerAddr, strm)
-	p.SetSegment[framer.WriterRequest, framer.WriterResponse](writerAddr, wrt)
 
 	streamerRequests := confluence.NewStream[framer.StreamerRequest](10)
 	strm.InFrom(streamerRequests)
 	opened := make(chan struct{})
-	c := &transform{
+	p := newGroupPipeline(cfg, strm, wrt, &transform{
 		streamerRequests: streamerRequests,
 		calculators:      cfg.calculators,
 		report:           cfg.report,
 		opened:           opened,
-	}
+	})
+	sCtx, cancel := signal.WithCancel(
+		ctx,
+		signal.WithInstrumentation(cfg.Instrumentation),
+	)
+	p.Flow(
+		sCtx,
+		confluence.CloseOutputInletsOnExit(),
+		confluence.WithRetryOnPanic(),
+		confluence.WithBaseRetryInterval(cfg.restartInterval.Duration()),
+	)
 
+	g := &group{
+		wait:             sCtx.Wait,
+		cancel:           cancel,
+		streamerRequests: streamerRequests,
+		Calculators:      cfg.calculators,
+	}
+	// Waiting for the source streamer's open ack means a source write issued after
+	// openGroup returns reaches the calculators.
+	select {
+	case <-opened:
+	case <-ctx.Done():
+		return nil, errors.Join(ctx.Err(), g.Close())
+	}
+	cfg.L.Debug("group pipeline opened successfully",
+		zap.Int("calculator_count", len(cfg.calculators)),
+	)
+	return g, nil
+}
+
+// newGroupPipeline returns a pipeline that streams the reads of the calculators of the
+// group into c and writes its output with wrt.
+func newGroupPipeline(
+	cfg groupConfig,
+	strm framer.Streamer,
+	wrt writer.StreamWriter,
+	c *transform,
+) *plumber.Pipeline {
+	p := plumber.New()
+	p.SetSource[framer.StreamerResponse](streamerAddr, strm)
+	p.SetSegment[framer.WriterRequest, framer.WriterResponse](writerAddr, wrt)
 	p.SetSegment[framer.StreamerResponse, framer.WriterRequest](calculatorAddr, c)
 	o := confluence.NewObservableSubscriber[framer.WriterResponse]()
 	o.OnChange(func(ctx context.Context, res framer.WriterResponse) {
@@ -142,23 +188,5 @@ func openGroup(ctx context.Context, cfgs ...groupConfig) (*group, error) {
 		writerObserverAddr,
 		defaultPipelineBufferSize,
 	)
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(cfg.Instrumentation))
-	p.Flow(sCtx, confluence.CloseOutputInletsOnExit(), confluence.WithRetryOnPanic())
-
-	g := &group{
-		shutdown:         signal.NewGracefulShutdown(sCtx, cancel),
-		streamerRequests: streamerRequests,
-		Calculators:      cfg.calculators,
-	}
-	// Waiting for the source streamer's open ack means a source write issued after
-	// openGroup returns reaches the calculators.
-	select {
-	case <-opened:
-	case <-ctx.Done():
-		return nil, errors.Join(ctx.Err(), g.Close())
-	}
-	cfg.L.Debug("group pipeline opened successfully",
-		zap.Int("calculator_count", len(cfg.calculators)),
-	)
-	return g, nil
+	return p
 }

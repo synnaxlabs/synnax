@@ -10,17 +10,17 @@
 import "@/platform/core/list/List.css";
 
 import { connection } from "@synnaxlabs/client";
+import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Header } from "@synnaxlabs/lyra/header";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { type Input } from "@synnaxlabs/lyra/input";
+import type { Input } from "@synnaxlabs/lyra/input";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import { type ReactElement, useState } from "react";
 
-import { Button } from "@/platform/button";
 import { Clipboard } from "@/platform/clipboard";
 import { ContextMenu } from "@/platform/context-menu";
 import { Item, nameID } from "@/platform/core/list/Item";
@@ -42,27 +42,23 @@ export const List = ({ value, onChange, ...rest }: ListProps): ReactElement => {
   const handleLink = Link.useCopyToClipboard();
   const copy = Clipboard.useCopy();
   const openConnect = useConnectModal();
-  const allCores = cores.toSorted((a, b) => a.name.localeCompare(b.name));
-  const keys = allCores.map((c) => c.key);
+  const keys = Session.Core.useSelectOrder();
 
   const handleRemove = (key: string): void => {
-    if (key === value) {
-      const nextCore = allCores.find((c) => c.key !== key);
-      onChange(nextCore?.key);
-    }
+    if (key === value) onChange(keys.find((k) => k !== key));
     dispatch(Session.Core.remove(key));
   };
 
   const handleRename = (key: string): void => Text.edit(nameID(key));
 
   const handleCopyAddress = (key: string): void => {
-    const core = allCores.find((c) => c.key === key);
+    const core = cores.find((c) => c.key === key);
     if (core == null) return;
     copy(`${core.host}:${core.port}`, "Core address", core.name);
   };
 
   const handleRetest = async (key: string): Promise<void> => {
-    const core = allCores.find((c) => c.key === key);
+    const core = cores.find((c) => c.key === key);
     if (core == null) return;
     setTesting(key);
     const status = await connection.check({
@@ -114,7 +110,7 @@ export const List = ({ value, onChange, ...rest }: ListProps): ReactElement => {
         </Menu.Item>
         <Link.CopyContextMenuItem
           onClick={() => {
-            const core = allCores.find((c) => c.key === key);
+            const core = cores.find((c) => c.key === key);
             if (core == null) return;
             handleLink({ clusterKey: core.clusterKey, name: core.name });
           }}

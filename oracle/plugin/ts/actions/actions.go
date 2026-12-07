@@ -37,13 +37,13 @@ import (
 
 // Options configures the actions plugin output.
 type Options struct {
-	// FileNamePattern is the basename written for each output package.
-	FileNamePattern string
+	// FilenamePattern is the basename written for each output package.
+	FilenamePattern string
 }
 
 // DefaultOptions returns the production defaults: actions.gen.ts.
 func DefaultOptions() Options {
-	return Options{FileNamePattern: "actions.gen.ts"}
+	return Options{FilenamePattern: "actions.gen.ts"}
 }
 
 // Plugin emits the generated TS action codec.
@@ -60,7 +60,10 @@ func (*Plugin) Requires() []string { return []string{"ts/types"} }
 // that declares actions. It skips types without actions and types that TS hand-writes
 // or omits.
 func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
-	req = req.OmitFields("ts")
+	req, err := tstypes.Request(req)
+	if err != nil {
+		return nil, err
+	}
 	resp := &plugin.Response{Files: make([]plugin.File, 0)}
 	types := append(req.Resolutions.StructTypes(), req.Resolutions.UnionTypes()...)
 	for _, typ := range types {
@@ -77,7 +80,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 			return nil, err
 		}
 		resp.Files = append(resp.Files, plugin.File{
-			Path:    outputPath + "/" + p.opts.FileNamePattern,
+			Path:    outputPath + "/" + p.opts.FilenamePattern,
 			Content: content,
 		})
 	}

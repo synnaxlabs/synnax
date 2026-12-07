@@ -7,11 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type KeyboardEventHandler,
-  type MouseEventHandler,
-  type ReactElement,
-} from "react";
+import type { KeyboardEventHandler, MouseEventHandler, ReactElement } from "react";
 
 import { Button } from "@/button";
 import { CSS } from "@/css";
@@ -19,7 +15,6 @@ import { Menu } from "@/menu";
 import { Select } from "@/select";
 import { KEY_ATTRIBUTE, panelID, tabID, useFrameID } from "@/tabs/Frame";
 import { useSelectorContext, type Variant } from "@/tabs/Selector";
-import { Triggers } from "@/triggers";
 
 const PILL_BUTTON_PROPS = {
   variant: "outlined",
@@ -39,10 +34,17 @@ const CHIP_BUTTON_PROPS = {
   rounded: true,
 } as const satisfies Partial<Button.ButtonProps<"div">>;
 
+const TEXT_BUTTON_PROPS = {
+  variant: "text",
+  bordered: false,
+  rounded: "medium",
+} as const satisfies Partial<Button.ButtonProps<"div">>;
+
 const BUTTON_PROPS = {
   default: DEFAULT_BUTTON_PROPS,
   pill: PILL_BUTTON_PROPS,
   chip: CHIP_BUTTON_PROPS,
+  text: TEXT_BUTTON_PROPS,
 } as const satisfies Record<Variant, Partial<Button.ButtonProps<"div">>>;
 
 export interface TabProps extends Omit<Button.ButtonProps<"div">, "el" | "id"> {
@@ -71,6 +73,7 @@ export const Tab = ({
   const frameID = useFrameID("Tabs.Tab");
   const { size, variant } = useSelectorContext("Tabs.Tab");
   const { selected, focused, head, onSelect } = Select.useItemState(itemKey);
+  const reselectNoop = Select.useReselectNoop();
   const handleClick: MouseEventHandler<HTMLDivElement> = (e) => {
     onClick?.(e);
     onSelect();
@@ -78,7 +81,7 @@ export const Tab = ({
   const handleKeyDown: KeyboardEventHandler<HTMLDivElement> = (e) => {
     onKeyDown?.(e);
     if (e.target !== e.currentTarget || e.defaultPrevented) return;
-    const key = Triggers.eventKey(e);
+    const { key } = e;
     if (onClose != null && (key === "Delete" || key === "Backspace")) {
       e.preventDefault();
       onClose();
@@ -107,7 +110,7 @@ export const Tab = ({
       align="center"
       empty
       square={false}
-      preventClick={head}
+      preventClick={head && reselectNoop}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
       {...BUTTON_PROPS[variant]}

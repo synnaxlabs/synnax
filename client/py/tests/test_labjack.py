@@ -7,16 +7,18 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-from collections.abc import Callable, Iterator
-from typing import cast
+from collections.abc import Iterator
+from typing import ClassVar
+from uuid import UUID
 
 import pytest
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 import synnax as sy
 from tests.json_value import obj
 from tests.task_targets import TaskTargets
 from x.strings import random_name
+from x.testutil import untyped
 
 
 @pytest.mark.labjack
@@ -191,7 +193,7 @@ class TestLabJackReadTask:
             )
 
         # Invalid thermocouple type
-        channel = cast(Callable[..., object], sy.labjack.ThermocoupleReadChannel)
+        channel = untyped(sy.labjack.ThermocoupleReadChannel)
         with pytest.raises(ValidationError):
             channel(
                 type="thermocouple",
@@ -235,6 +237,7 @@ class TestLabJackReadTask:
         )
         task_targets.attach(task.config)
         created_task = client.tasks.create(
+            rack=task_targets.rack,
             name="test-labjack-read-task",
             type="labjack_read",
             config=task.config,
@@ -412,6 +415,7 @@ class TestLabJackWriteTask:
         )
         task_targets.attach(task.config)
         created_task = client.tasks.create(
+            rack=task_targets.rack,
             name="test-labjack-write-task",
             type="labjack_write",
             config=task.config,
@@ -450,6 +454,7 @@ class TestLabJackWriteTask:
 
         task_targets.attach(original_task.config)
         created_task = client.tasks.create(
+            rack=task_targets.rack,
             name="test-round-trip",
             type="labjack_write",
             config=original_task.config,
@@ -482,7 +487,13 @@ class TestLabJackDevice:
 
     def test_key_is_serial_number(self) -> None:
         """Should key the device by its serial number, as the Driver's scanner does."""
-        device = sy.labjack.Device(model=sy.labjack.T8, serial_number=480010003)
+        device = sy.labjack.Device(
+            name="Test Device",
+            location="Test Location",
+            rack=1,
+            model=sy.labjack.T8,
+            serial_number=480010003,
+        )
         assert device.key == "480010003"
         assert device.make == "LabJack"
         assert device.model == "LJM_dtT8"
@@ -490,8 +501,8 @@ class TestLabJackDevice:
     def test_invalid_model(self) -> None:
         """Should reject a model that Synnax does not support."""
         with pytest.raises(ValueError, match="Invalid model 'LJM_dtDIGIT'"):
-            sy.labjack.Device(
-                model=cast(sy.labjack.SUPPORTED_MODELS, "LJM_dtDIGIT"),
+            untyped(sy.labjack.Device)(
+                model="LJM_dtDIGIT",
                 serial_number=1,
             )
 
@@ -520,7 +531,6 @@ class TestLabJackDevicePropertyUpdates:
         """Test that configuring a ReadTask updates device properties with channel
         mappings.
         """
-        # Create channels
         suffix = random_name()
         time_ch = client.channels.create(
             name=f"labjack_time_{suffix}",
@@ -546,7 +556,6 @@ class TestLabJackDevicePropertyUpdates:
             index=time_ch.key,
         )
 
-        # Create task with multiple channel types
         task = sy.labjack.ReadTask(
             name="Test Read Task",
             device=device.key,
@@ -576,7 +585,6 @@ class TestLabJackDevicePropertyUpdates:
         # Trigger device property update
         task.update_device_properties(client.devices)
 
-        # Retrieve device and check properties
         updated_device = client.devices.retrieve(key=device.key)
         props = updated_device.properties
 
@@ -591,7 +599,6 @@ class TestLabJackDevicePropertyUpdates:
         """
         suffix = random_name()
 
-        # Create command and state channels
         cmd_time = client.channels.create(
             name=f"cmd_time_{suffix}",
             data_type=sy.DataType.TIMESTAMP,
@@ -628,7 +635,6 @@ class TestLabJackDevicePropertyUpdates:
             index=state_time.key,
         )
 
-        # Create write task
         task = sy.labjack.WriteTask(
             name="Test Write Task",
             device=device.key,
@@ -652,7 +658,6 @@ class TestLabJackDevicePropertyUpdates:
         # Trigger device property update
         task.update_device_properties(client.devices)
 
-        # Retrieve device and check properties
         updated_device = client.devices.retrieve(key=device.key)
         props = updated_device.properties
 
@@ -662,3 +667,103 @@ class TestLabJackDevicePropertyUpdates:
         assert obj(props, "DO", "channels") == {
             "DIO4": {"command": fio4_cmd.key, "state": fio4_state.key}
         }
+
+
+@pytest.mark.labjack
+class TestLabJackDeviceResource:
+    """Tests for the typed LabJack device resource."""
+
+    KEY = UUID("11111111-1111-4111-8111-111111111111")
+    DEVICE: ClassVar[dict[str, object]] = {
+        "rack": 1,
+        "name": "T7-0001",
+        "serial": 470010001,
+        "connection": "LJM_ctUSB",
+        "model": "t7",
+        "ports": {"model": "t7"},
+    }
+
+    def test_parses_the_ports_of_the_model(self) -> None:
+        """Should parse the ports that the model names and leave it unconfigured."""
+        device = TypeAdapter(sy.labjack.device.Device).validate_python(self.DEVICE)
+        assert isinstance(device.ports, sy.labjack.device.T7Ports)
+        assert not device.ports.mux80_attached
+        assert device.ports.analog_input == {}
+        assert device.ports.digital_output == {}
+        assert device.identifier == ""
+        assert device.read_index is None
+
+    def test_parses_the_port_maps(self) -> None:
+        """Should parse the port maps of a device."""
+        device = TypeAdapter(sy.labjack.device.Device).validate_python(
+            {
+                **self.DEVICE,
+                "ports": {
+                    "model": "t7",
+                    "analog_input": {"AIN0": 1, "AIN48": 2},
+                    "digital_output": {"DIO22": {"command": 3, "state": 4}},
+                },
+            }
+        )
+        assert isinstance(device.ports, sy.labjack.device.T7Ports)
+        assert device.ports.analog_input == {"AIN0": 1, "AIN48": 2}
+        assert device.ports.digital_output["DIO22"].state == 4
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            {"model": "t9"},
+            {"ports": {"model": "t9"}},
+            {"ports": {"model": "t4", "digital_input": {"DIO0": 5}}},
+            {"connection": "LJM_ctTCP"},
+            {"serial": None},
+        ],
+    )
+    def test_rejects_an_invalid_device(self, change: dict[str, object]) -> None:
+        """Should reject an unknown model, ports, or connection, a missing serial, and a
+        port of another model.
+        """
+        data = {k: v for k, v in {**self.DEVICE, **change}.items() if v is not None}
+        with pytest.raises(ValidationError):
+            TypeAdapter(sy.labjack.device.Device).validate_python(data)
+
+    def test_parses_a_set_action(self) -> None:
+        """Should parse a set action on the ports of a device."""
+        action = TypeAdapter(sy.labjack.device.Action).validate_python(
+            {"type": "set", "set": {"path": ["ports", "mux80_attached"], "value": True}}
+        )
+        assert isinstance(action, sy.labjack.device.SetAction)
+        assert action.set.path == ["ports", "mux80_attached"]
+
+    def test_round_trips_a_where(self) -> None:
+        """Should keep a nested where through JSON with its operator aliases."""
+        raw = {
+            "and": [
+                {"name": {"eq": "T7 bench"}},
+                {"not": {"model": {"in": ["t4"]}}},
+            ]
+        }
+        where = sy.labjack.device.Where.model_validate(raw)
+        assert where.and_ is not None
+        assert where.and_[1].not_ is not None
+        dumped = where.model_dump(by_alias=True, exclude_none=True)
+        assert sy.labjack.device.Where.model_validate(dumped) == where
+
+    def test_rejects_an_unknown_where_field(self) -> None:
+        """Should reject a where on a field that the filter does not have."""
+        with pytest.raises(ValidationError):
+            sy.labjack.device.Where.model_validate({"connection": {"eq": "x"}})
+
+    def test_parses_a_retrieve_request(self) -> None:
+        """Should parse a retrieve request with a where and a cursor."""
+        req = sy.labjack.device.RetrieveRequest.model_validate(
+            {"where": {"rack": {"eq": 1}}, "after": {"key": str(self.KEY)}}
+        )
+        assert req.where is not None
+        assert req.after is not None
+        assert req.after.key == self.KEY
+
+    def test_resource_id(self) -> None:
+        """Should name the device by its key under the labjack_device type."""
+        assert sy.labjack.device.resource_id(self.KEY).type == "labjack_device"
+        assert sy.labjack.device.resource_id(self.KEY).key == str(self.KEY)

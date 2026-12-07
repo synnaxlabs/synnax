@@ -12,6 +12,7 @@ import { z } from "zod";
 
 import { caseconv } from "@/caseconv";
 import { record } from "@/record";
+import { strings } from "@/strings";
 
 test("caseconv string conversion", async ({ bench }) => {
   const longSnake = Array.from({ length: 20 }, (_, i) => `segment_${i}`).join("_");
@@ -19,47 +20,47 @@ test("caseconv string conversion", async ({ bench }) => {
 
   await bench.compare(
     bench("snakeToCamel - no conversion needed", () => {
-      caseconv.snakeToCamel("alreadyCamelCase");
+      caseconv.snakeToCamelKey("alreadyCamelCase");
     }),
 
     bench("camelToSnake - no conversion needed", () => {
-      caseconv.camelToSnake("already_snake_case");
+      caseconv.camelToSnakeKey("already_snake_case");
     }),
 
     bench("snakeToCamel - short string", () => {
-      caseconv.snakeToCamel("channel_key_name");
+      caseconv.snakeToCamelKey("channel_key_name");
     }),
 
     bench("camelToSnake - short string", () => {
-      caseconv.camelToSnake("channelKeyName");
+      caseconv.camelToSnakeKey("channelKeyName");
     }),
 
     bench("snakeToCamel - long string (20 segments)", () => {
-      caseconv.snakeToCamel(longSnake);
+      caseconv.snakeToCamelKey(longSnake);
     }),
 
     bench("camelToSnake - long string (20 segments)", () => {
-      caseconv.camelToSnake(longCamel);
+      caseconv.camelToSnakeKey(longCamel);
     }),
 
     bench("snakeToCamel - OPC UA NodeId", () => {
-      caseconv.snakeToCamel("ns=2;s=Temperature.Sensor.Value");
+      caseconv.snakeToCamelKey("ns=2;s=Temperature.Sensor.Value");
     }),
 
     bench("toKebab - from camelCase", () => {
-      caseconv.toKebab("channelKeyName");
+      strings.toKebab("channelKeyName");
     }),
 
     bench("toKebab - from snake_case", () => {
-      caseconv.toKebab("channel_key_name");
+      strings.toKebab("channel_key_name");
     }),
 
     bench("toProperNoun - from snake_case", () => {
-      caseconv.toProperNoun("temperature_sensor_value");
+      strings.toProperNoun("temperature_sensor_value");
     }),
 
     bench("toProperNoun - consecutive capitals", () => {
-      caseconv.toProperNoun("XMLParserDocument");
+      strings.toProperNoun("XMLParserDocument");
     }),
   );
 });

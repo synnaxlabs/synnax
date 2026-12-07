@@ -51,7 +51,7 @@ pressure = client.channels.create(
     data_type=sy.DataType.FLOAT64,
     retrieve_if_name_exists=True,
 )
-# An enum field turns a string in the payload into a number.
+# A field with words turns a word in the payload into the value of its entry.
 running = client.channels.create(
     name="mqtt_running",
     index=mqtt_time.key,
@@ -59,33 +59,53 @@ running = client.channels.create(
     retrieve_if_name_exists=True,
 )
 
+# The enumeration names the states of the plant.
+plant_state = client.enumerations.create(
+    name="Plant State",
+    entries=[
+        sy.enumeration.Entry(key="idle", value=0, name="Idle"),
+        sy.enumeration.Entry(key="running", value=1, name="Running"),
+    ],
+)
+
+# The ICD describes the payload. The read task binds its fields to channels.
+temperature_field = sy.icd.FloatJSONField(name="Temperature", pointer="/temperature")
+pressure_field = sy.icd.FloatJSONField(name="Pressure", pointer="/pressure")
+state_field = sy.icd.UnsignedJSONField(
+    name="Running",
+    pointer="/state",
+    states=sy.icd.States(
+        enumeration=plant_state.key,
+        words=[
+            sy.icd.Word(text="idle", entry="idle"),
+            sy.icd.Word(text="running", entry="running"),
+        ],
+    ),
+)
+sensors = sy.icd.Message(
+    name="Sensors",
+    payload=sy.icd.JSONPayload(fields=[temperature_field, pressure_field, state_field]),
+)
+plant = client.icds.create(name="MQTT Plant", messages=[sensors])
+
 tsk = mqtt.ReadTask(
     name="MQTT Py - Read Task",
     device=dev.key,
     entries=[
         mqtt.PlainReadEntry(
             topic="plant/sensors",
-            fields=[
-                mqtt.ReadField(
-                    pointer="/temperature",
-                    channel=temperature.key,
-                    data_type=sy.DataType.FLOAT64,
-                    name="Temperature",
-                ),
-                mqtt.ReadField(
-                    pointer="/pressure",
-                    channel=pressure.key,
-                    data_type=sy.DataType.FLOAT64,
-                    name="Pressure",
-                ),
-                mqtt.ReadField(
-                    pointer="/state",
-                    channel=running.key,
-                    data_type=sy.DataType.UINT8,
-                    name="Running",
-                    enum_values=[
-                        mqtt.EnumEntry(label="idle", value=0),
-                        mqtt.EnumEntry(label="running", value=1),
+            icd=plant.key,
+            messages=[
+                sy.icd.ReadMessage(
+                    message=sensors.key,
+                    bindings=[
+                        sy.icd.ReadBinding(
+                            field=temperature_field.key, channel=temperature.key
+                        ),
+                        sy.icd.ReadBinding(
+                            field=pressure_field.key, channel=pressure.key
+                        ),
+                        sy.icd.ReadBinding(field=state_field.key, channel=running.key),
                     ],
                 ),
             ],

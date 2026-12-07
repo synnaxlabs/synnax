@@ -28,12 +28,18 @@ var (
 	ErrRangeNotFound = errors.Wrap(query.ErrNotFound, "time range not found")
 	// ErrDBClosed is returned when an operation is attempted on a closed DB.
 	ErrDBClosed = resource.NewClosedError("domain.db")
+	// errChanged is returned by Iterator.OpenReader when GC moved the iterator's domain
+	// and a delete changed it since the iterator reached it. A new seek clears it.
+	errChanged = errors.New("domain changed since the iterator reached it")
 	// ErrFileLimit is returned when the DB needs a new file but already holds the
 	// maximum of 65535 files.
 	ErrFileLimit = errors.New("domain DB holds the maximum number of files")
 	// ErrOffsetOverflow is returned by a commit whose data would end past the 32-bit
 	// file offset limit.
 	ErrOffsetOverflow = errors.New("domain data ends past the 32-bit file offset limit")
+	// ErrTorn marks an error of Config.ErrorHandler: Open dropped the domains that a
+	// crash left torn, with their data.
+	ErrTorn = errors.New("torn domains")
 )
 
 // NewRangeWriteConflictError creates a new error returned when existing data in the

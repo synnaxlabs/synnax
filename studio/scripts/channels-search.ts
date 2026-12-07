@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Locator, type Page } from "playwright";
+import type { Locator, Page } from "playwright";
 
 import { capture, fixtures } from "@/index";
 
@@ -54,7 +54,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   const oxTank = await fixtures.sineTelemetry({ prefix: "ox_tank", base: 40 });
   try {
     const { page } = session;
-    await capture.login(session);
+    await capture.logIn(session);
     await capture.clearPanel(session);
     await capture.openToolbar(session, "channel");
     await capture.resizeToolbar(session, 400);

@@ -12,6 +12,7 @@ package http
 import (
 	"bufio"
 	"compress/gzip"
+	"context"
 	"io"
 	"sync"
 
@@ -81,8 +82,8 @@ func WithStreamingResponse(compressed ...http.Encoder) UnaryServerOption {
 
 func newUnaryServerOptions(opts []UnaryServerOption) unaryServerOptions {
 	so := unaryServerOptions{
-		requestDecoders:  defaultDecoders,
-		responseEncoders: defaultEncoders,
+		requestDecoders:  []http.Decoder{json.Codec},
+		responseEncoders: []http.Encoder{json.Codec},
 	}
 	for _, opt := range opts {
 		opt(&so)
@@ -93,8 +94,8 @@ func newUnaryServerOptions(opts []UnaryServerOption) unaryServerOptions {
 type unaryServer[RQ, RS freighter.Payload] struct {
 	alamos.Instrumentation
 	unaryServerOptions
+	errs   *errors.Codec
 	handle freighter.UnaryHandler[RQ, RS]
-	path   string
 	freighter.MiddlewareCollector
 }
 
@@ -154,12 +155,16 @@ func (s *unaryServer[RQ, RS]) fiberHandler(fCtx fiber.Ctx) error {
 			return oCtx, err
 		}),
 	)
+	// fasthttp cancels a request's context only when the server shuts down.
+	if errors.Is(err, context.Canceled) && fCtx.RequestCtx().Err() != nil {
+		err = freighter.ErrInterrupted
+	}
 	// A middleware can fail after the handler succeeds. No encoder then receives res,
 	// so nothing else releases what it holds.
 	if closer, ok := any(res).(io.Closer); ok && handled && err != nil {
 		err = errors.Combine(err, closer.Close())
 	}
-	fErr := errors.Encode(fCtx.RequestCtx(), err, false)
+	fErr := s.errs.Encode(err, false)
 	if fErr.Type == errors.TypeNil {
 		setResponseCtx(fCtx, oMD)
 		if s.streaming {
@@ -265,7 +270,7 @@ func (s *unaryServer[RQ, RS]) streamAndWrite(
 	case <-started:
 	case err := <-done:
 		if err != nil {
-			return s.writeError(c, errors.Encode(c.RequestCtx(), err, false))
+			return s.writeError(c, s.errs.Encode(err, false))
 		}
 	}
 	if gz != nil {

@@ -12,7 +12,7 @@
 #include <limits>
 #include <optional>
 
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 
 #include "driver/ethercat/channel/channel.h"
 #include "driver/ethercat/telem/telem.h"
@@ -28,22 +28,27 @@ std::string bytes(const size_t n) {
 }
 
 /// @brief returns the entry at an address on slave, with the slave's bit length and
-/// data_type. Accumulates a field error under path and returns nullopt when the slave
-/// lacks the entry or data_type does not fit it.
-std::optional<pdo::Entry> bind(
+/// data_type. Accumulates a field error under path and returns nullopt when data_type
+/// is absent, the slave lacks the entry, or data_type does not fit it.
+std::optional<pdo::Entry> bind_entry(
     const bool is_input,
     const uint16_t index,
     const uint8_t sub_index,
-    const x::telem::DataType &data_type,
+    const std::optional<x::telem::DataType> &picked,
     const slave::Properties &slave,
     const x::json::Parser &parser,
     const std::string &path
 ) {
+    if (!picked) {
+        parser.field_err(path + "data_type", "pick an entry for the channel");
+        return std::nullopt;
+    }
+    const auto &data_type = *picked;
     const auto pdo = slave.find_pdo(index, sub_index, is_input);
     if (!pdo) {
         parser.field_err(
             path + "index",
-            "slave " + slave.name + " has no " + direction(is_input) + " entry at " +
+            "module " + slave.name + " has no " + direction(is_input) + " entry at " +
                 telem::format_index_sub_index(index, sub_index)
         );
         return std::nullopt;
@@ -61,7 +66,7 @@ std::optional<pdo::Entry> bind(
         x::telem::UINT8_T,
     };
     const auto entry = "entry " + telem::format_index_sub_index(index, sub_index) +
-                       " on slave " + slave.name;
+                       " on module " + slave.name;
     const auto width = telem::infer_type_from_bit_length(pdo->bit_length).density();
     const auto pick = "Pick a " + std::to_string(width) + " byte ";
     if (!data_type.matches(NUMBER_TYPES)) {
@@ -123,7 +128,7 @@ void reject_unresolved(
         addresses.push_back(std::move(addr));
         labels.push_back(std::move(label));
     }
-    const auto on_slave = " on slave " + slave.name;
+    const auto on_slave = " on module " + slave.name;
     const auto dir = direction(is_input);
     std::string msg = "'" + name + "' matches ";
     if (labels.empty())
@@ -150,7 +155,7 @@ void check_stop_value(
         parser.field_err(
             path + "stop_value",
             std::format(
-                "stop value {} does not fit entry {} on slave {}. Pick {}.",
+                "stop value {} does not fit entry {} on module {}. Pick {}.",
                 v,
                 telem::format_index_sub_index(entry.index, entry.sub_index),
                 slave.name,
@@ -252,7 +257,8 @@ std::unique_ptr<Input> make_input(
         return nullptr;
     }
     const auto &c = std::get<::synnax::ethercat::EntryReadChannel>(cfg);
-    const auto entry = bind(true, c.index, c.sub_index, c.data_type, slave, parser, "");
+    const auto
+        entry = bind_entry(true, c.index, c.sub_index, c.data_type, slave, parser, "");
     if (!entry) return nullptr;
     auto input = std::make_unique<Input>(Input{
         .entry = *entry,
@@ -266,7 +272,7 @@ std::unique_ptr<Input> make_input(
         parser.field_err(
             "calibrated",
             "the catalog gives no calibration for entry " +
-                telem::format_index_sub_index(c.index, c.sub_index) + " on slave " +
+                telem::format_index_sub_index(c.index, c.sub_index) + " on module " +
                 slave.name
         );
         return nullptr;
@@ -275,7 +281,7 @@ std::unique_ptr<Input> make_input(
         parser.field_err(
             "index",
             "the catalog gives " + found->second.name() + " samples for entry " +
-                telem::format_index_sub_index(c.index, c.sub_index) + " on slave " +
+                telem::format_index_sub_index(c.index, c.sub_index) + " on module " +
                 slave.name + ", but the entry holds " +
                 std::to_string(entry->bit_length) + " bits"
         );
@@ -297,8 +303,15 @@ std::unique_ptr<Output> make_output(
         return nullptr;
     }
     const auto &c = std::get<::synnax::ethercat::EntryWriteChannel>(cfg);
-    const auto
-        entry = bind(false, c.index, c.sub_index, c.data_type, slave, parser, path);
+    const auto entry = bind_entry(
+        false,
+        c.index,
+        c.sub_index,
+        c.data_type,
+        slave,
+        parser,
+        path
+    );
     if (!entry) return nullptr;
     auto out = std::make_unique<Output>(Output{
         .entry = *entry,
@@ -326,8 +339,8 @@ void Claims::claim(
     parser.field_err(
         path + "index",
         "another channel already uses entry " +
-            telem::format_index_sub_index(entry.index, entry.sub_index) + " on slave " +
-            slave.name
+            telem::format_index_sub_index(entry.index, entry.sub_index) +
+            " on module " + slave.name
     );
 }
 }

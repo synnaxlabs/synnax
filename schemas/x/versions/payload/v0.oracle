@@ -9,6 +9,14 @@
 
 import "schemas/x/versions/telem/v0"
 
+Pointer = string {
+    @doc value   """
+        is a JSON Pointer to a value within a JSON document. The empty pointer is the
+        whole document.
+    """
+    @go validate pattern "^(/([^~/]|~[01])*)*$" "Pointer must be empty or a JSON Pointer that starts with / and escapes ~ as ~0 and / as ~1"
+}
+
 Kind enum {
     float     = "float" {
         @doc value "is a floating point number."
@@ -59,6 +67,20 @@ TimeFormat enum {
     }
 
     @doc value "is the encoding of a timestamp value within a payload."
+}
+
+Format enum {
+    json   = "json" {
+        @doc value "is one JSON value."
+    }
+    text   = "text" {
+        @doc value "is UTF-8 text."
+    }
+    binary = "binary" {
+        @doc value "is raw bytes."
+    }
+
+    @doc value "is the encoding of a whole payload."
 }
 
 Float float64 {
@@ -241,13 +263,13 @@ EnumEntry struct {
 
 JSONType enum {
     number  = "number" {
-        @doc value "writes the value as a JSON number."
+        @doc value "is a JSON number."
     }
     string  = "string" {
-        @doc value "writes the value as a JSON string."
+        @doc value "is a JSON string."
     }
     boolean = "boolean" {
-        @doc value "writes the value as a JSON boolean."
+        @doc value "is a JSON boolean."
     }
 
     @doc value "is the JSON type a channel value is serialized as in a payload."

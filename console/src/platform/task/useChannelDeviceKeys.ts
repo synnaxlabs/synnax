@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type device } from "@synnaxlabs/client";
+import type { device } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { type deep, primitive, unique } from "@synnaxlabs/x";
 
 interface DeviceEntry {
-  device: device.Key;
+  device?: device.Key;
 }
 
 /** The distinct device keys the form's channel entries name, sorted. */
@@ -22,6 +22,6 @@ export const useChannelDeviceKeys = (
   const state = Form.useFieldState(path, { optional: true });
   return unique
     .unique((state?.value ?? []).map(({ device }) => device))
-    .filter(primitive.isNonZero)
+    .filter((key): key is device.Key => key != null && primitive.isNonZero(key))
     .sort();
 };

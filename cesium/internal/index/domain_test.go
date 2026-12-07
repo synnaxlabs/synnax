@@ -53,11 +53,11 @@ var _ = Describe("Domain", func() {
 					db.OpenWriter(ctx, domain.WriterConfig{Start: 10 * telem.SecondTS}),
 				)
 				MustSucceed(w.Write(telem.NewSeriesSecondsTSV(10, 11, 16, 17).Data))
-				Expect(w.Commit(ctx, 17*telem.SecondTS+1)).To(Succeed())
+				Expect(w.Commit(ctx, 17*telem.SecondTS+1, nil)).To(Succeed())
 				MustSucceed(w.Write(telem.NewSeriesSecondsTSV(18, 19, 20, 22).Data))
-				Expect(w.Commit(ctx, 22*telem.SecondTS+1)).To(Succeed())
+				Expect(w.Commit(ctx, 22*telem.SecondTS+1, nil)).To(Succeed())
 				MustSucceed(w.Write(telem.NewSeriesSecondsTSV(25, 26).Data))
-				Expect(w.Commit(ctx, 26*telem.SecondTS+1)).To(Succeed())
+				Expect(w.Commit(ctx, 26*telem.SecondTS+1, nil)).To(Succeed())
 				Expect(w.Close()).To(Succeed())
 				Expect(testutil.WriteDomain(
 					ctx,
@@ -301,6 +301,12 @@ var _ = Describe("Domain", func() {
 							index.Between[int64](10, 12),
 							nil,
 						),
+						Entry(
+							"Exact, start in domain, end at the end of a later domain",
+							(15*telem.SecondTS).Range(30*telem.SecondTS+1),
+							index.Between[int64](6, 7),
+							nil,
+						),
 					)
 				})
 
@@ -316,6 +322,7 @@ var _ = Describe("Domain", func() {
 					) {
 						actual, e := idx2.Distance(ctx, tr, true)
 						if err == nil {
+							Expect(e).ToNot(HaveOccurred())
 							Expect(actual.Approximation).To(Equal(expected))
 						} else {
 							Expect(e).To(MatchError(err))
@@ -335,6 +342,16 @@ var _ = Describe("Domain", func() {
 							(16*telem.SecondTS).Range(32*telem.SecondTS),
 							index.Exactly[int64](0),
 							index.ErrDiscontinuous,
+						),
+						Entry("end at the end of a later domain",
+							(16*telem.SecondTS).Range(22*telem.SecondTS+1),
+							index.Between[int64](5, 6),
+							nil,
+						),
+						Entry("end at the end of the effective domain",
+							(16*telem.SecondTS).Range(26*telem.SecondTS+1),
+							index.Between[int64](7, 8),
+							nil,
 						),
 						Entry(
 							"inexact",
@@ -450,7 +467,7 @@ var _ = Describe("Domain", func() {
 						Entry(
 							"past the run",
 							20*telem.SecondTS,
-							int64(2),
+							int64(3),
 							21*telem.SecondTS,
 						),
 					)
@@ -686,6 +703,115 @@ var _ = Describe("Domain", func() {
 			})
 
 			Describe("Stamp", func() {
+				// writeAdjacent writes three domains that touch end to end.
+				writeAdjacent := func(ctx SpecContext) {
+					GinkgoHelper()
+					Expect(testutil.WriteDomain(
+						ctx,
+						db,
+						(1 * telem.SecondTS).Range(19*telem.SecondTS+1),
+						telem.NewSeriesSecondsTSV(1, 2, 3, 5, 7, 9, 15, 19).Data,
+					)).To(Succeed())
+
+					Expect(testutil.WriteDomain(
+						ctx,
+						db,
+						(19*telem.SecondTS + 1).Range(26*telem.SecondTS+1),
+						telem.NewSeriesSecondsTSV(20, 21, 22, 23, 25, 26).Data,
+					)).To(Succeed())
+
+					Expect(testutil.WriteDomain(
+						ctx,
+						db,
+						(26*telem.SecondTS + 1).Range(35*telem.SecondTS+1),
+						telem.NewSeriesSecondsTSV(27, 29, 30, 31, 32, 34, 35).Data,
+					)).To(Succeed())
+				}
+				// writeQuasiContinuous writes the adjacent domains and one after a gap.
+				writeQuasiContinuous := func(ctx SpecContext) {
+					writeAdjacent(ctx)
+					Expect(testutil.WriteDomain(
+						ctx,
+						db,
+						(40 * telem.SecondTS).Range(45*telem.SecondTS+1),
+						telem.NewSeriesSecondsTSV(40, 41, 45).Data,
+					)).To(Succeed())
+				}
+				// writeDiscontinuous writes three domains with gaps between them.
+				writeDiscontinuous := func(ctx SpecContext) {
+					Expect(testutil.WriteDomain(
+						ctx,
+						db,
+						(1 * telem.SecondTS).Range(20*telem.SecondTS+1),
+						telem.NewSeriesSecondsTSV(1, 2, 3, 5, 7, 9, 15, 19, 20).Data,
+					)).To(Succeed())
+					Expect(testutil.WriteDomain(
+						ctx,
+						db,
+						(30 * telem.SecondTS).Range(40*telem.SecondTS+1),
+						telem.NewSeriesSecondsTSV(
+							30,
+							31,
+							32,
+							33,
+							34,
+							35,
+							36,
+							37,
+							38,
+							39,
+							40,
+						).Data,
+					)).To(Succeed())
+					Expect(testutil.WriteDomain(
+						ctx,
+						db,
+						(55 * telem.SecondTS).Range(65*telem.SecondTS+1),
+						telem.NewSeriesSecondsTSV(
+							55,
+							56,
+							57,
+							58,
+							59,
+							60,
+							61,
+							62,
+							63,
+							64,
+							65,
+						).Data,
+					)).To(Succeed())
+				}
+				// expectStamp returns a table body that checks idx.Stamp against the
+				// expected approximation and error.
+				expectStamp := func(continuous bool) func(
+					SpecContext,
+					telem.TimeStamp,
+					int,
+					index.TimeStampApproximation,
+					error,
+				) {
+					return func(
+						ctx SpecContext,
+						start telem.TimeStamp,
+						distance int,
+						expected index.TimeStampApproximation,
+						expectedErr error,
+					) {
+						actual, err := idx.Stamp(
+							ctx,
+							start,
+							int64(distance),
+							continuous,
+						)
+						if expectedErr != nil {
+							Expect(err).To(MatchError(expectedErr))
+						} else {
+							Expect(err).ToNot(HaveOccurred())
+						}
+						Expect(actual).To(Equal(expected))
+					}
+				}
 				Context("Forward", func() {
 					Context("Continuous", func() {
 						BeforeEach(func(ctx SpecContext) {
@@ -705,20 +831,7 @@ var _ = Describe("Domain", func() {
 								).Data,
 							)).To(Succeed())
 						})
-						DescribeTable("Continuous", func(ctx SpecContext,
-							start telem.TimeStamp,
-							distance int,
-							expected index.TimeStampApproximation,
-							expectedErr error,
-						) {
-							actual, err := idx.Stamp(ctx, start, int64(distance), true)
-							if expectedErr != nil {
-								Expect(err).To(MatchError(expectedErr))
-							} else {
-								Expect(err).ToNot(HaveOccurred())
-							}
-							Expect(actual).To(Equal(expected))
-						},
+						DescribeTable("Continuous", expectStamp(true),
 							Entry("Zero zero",
 								0*telem.SecondTS,
 								0,
@@ -771,73 +884,10 @@ var _ = Describe("Domain", func() {
 					})
 
 					Context("Quasi-Continuous (Many Continuous domains)", func() {
-						BeforeEach(func(ctx SpecContext) {
-							Expect(testutil.WriteDomain(
-								ctx,
-								db,
-								(1 * telem.SecondTS).Range(19*telem.SecondTS+1),
-								telem.NewSeriesSecondsTSV(
-									1,
-									2,
-									3,
-									5,
-									7,
-									9,
-									15,
-									19,
-								).Data,
-							)).To(Succeed())
-
-							Expect(testutil.WriteDomain(
-								ctx,
-								db,
-								(19*telem.SecondTS + 1).Range(26*telem.SecondTS+1),
-								telem.NewSeriesSecondsTSV(20, 21, 22, 23, 25, 26).Data,
-							)).To(Succeed())
-
-							Expect(testutil.WriteDomain(
-								ctx,
-								db,
-								(26*telem.SecondTS + 1).Range(35*telem.SecondTS+1),
-								telem.NewSeriesSecondsTSV(
-									27,
-									29,
-									30,
-									31,
-									32,
-									34,
-									35,
-								).Data,
-							)).To(Succeed())
-
-							Expect(testutil.WriteDomain(
-								ctx,
-								db,
-								(40 * telem.SecondTS).Range(45*telem.SecondTS+1),
-								telem.NewSeriesSecondsTSV(40, 41, 45).Data,
-							)).To(Succeed())
-						})
+						BeforeEach(writeQuasiContinuous)
 						DescribeTable(
 							"Quasi-continuous",
-							func(ctx SpecContext,
-								start telem.TimeStamp,
-								distance int,
-								expected index.TimeStampApproximation,
-								expectedErr error,
-							) {
-								actual, err := idx.Stamp(
-									ctx,
-									start,
-									int64(distance),
-									true,
-								)
-								if expectedErr != nil {
-									Expect(err).To(MatchError(expectedErr))
-								} else {
-									Expect(err).ToNot(HaveOccurred())
-								}
-								Expect(actual).To(Equal(expected))
-							},
+							expectStamp(true),
 							Entry("Empty range",
 								19*telem.SecondTS+1,
 								0,
@@ -941,43 +991,7 @@ var _ = Describe("Domain", func() {
 					Specify(
 						"Quasi-Continuous Without Ending Domain",
 						func(ctx SpecContext) {
-							Expect(testutil.WriteDomain(
-								ctx,
-								db,
-								(1 * telem.SecondTS).Range(19*telem.SecondTS+1),
-								telem.NewSeriesSecondsTSV(
-									1,
-									2,
-									3,
-									5,
-									7,
-									9,
-									15,
-									19,
-								).Data,
-							)).To(Succeed())
-
-							Expect(testutil.WriteDomain(
-								ctx,
-								db,
-								(19*telem.SecondTS + 1).Range(26*telem.SecondTS+1),
-								telem.NewSeriesSecondsTSV(20, 21, 22, 23, 25, 26).Data,
-							)).To(Succeed())
-
-							Expect(testutil.WriteDomain(
-								ctx,
-								db,
-								(26*telem.SecondTS + 1).Range(35*telem.SecondTS+1),
-								telem.NewSeriesSecondsTSV(
-									27,
-									29,
-									30,
-									31,
-									32,
-									34,
-									35,
-								).Data,
-							)).To(Succeed())
+							writeAdjacent(ctx)
 
 							Expect(
 								MustSucceed(idx.Stamp(ctx, 25*telem.SecondTS, 8, true)),
@@ -1000,74 +1014,8 @@ var _ = Describe("Domain", func() {
 					)
 
 					Context("Discontinuous", func() {
-						BeforeEach(func(ctx SpecContext) {
-							Expect(testutil.WriteDomain(
-								ctx,
-								db,
-								(1 * telem.SecondTS).Range(20*telem.SecondTS+1),
-								telem.NewSeriesSecondsTSV(
-									1,
-									2,
-									3,
-									5,
-									7,
-									9,
-									15,
-									19,
-									20,
-								).Data,
-							)).To(Succeed())
-							Expect(testutil.WriteDomain(
-								ctx,
-								db,
-								(30 * telem.SecondTS).Range(40*telem.SecondTS+1),
-								telem.NewSeriesSecondsTSV(
-									30,
-									31,
-									32,
-									33,
-									34,
-									35,
-									36,
-									37,
-									38,
-									39,
-									40,
-								).Data,
-							)).To(Succeed())
-							Expect(testutil.WriteDomain(
-								ctx,
-								db,
-								(55 * telem.SecondTS).Range(65*telem.SecondTS+1),
-								telem.NewSeriesSecondsTSV(
-									55,
-									56,
-									57,
-									58,
-									59,
-									60,
-									61,
-									62,
-									63,
-									64,
-									65,
-								).Data,
-							)).To(Succeed())
-						})
-						DescribeTable("Discontinuous", func(ctx SpecContext,
-							start telem.TimeStamp,
-							distance int,
-							expected index.TimeStampApproximation,
-							expectedErr error,
-						) {
-							actual, err := idx.Stamp(ctx, start, int64(distance), false)
-							if expectedErr != nil {
-								Expect(err).To(MatchError(expectedErr))
-							} else {
-								Expect(err).ToNot(HaveOccurred())
-							}
-							Expect(actual).To(Equal(expected))
-						},
+						BeforeEach(writeDiscontinuous)
+						DescribeTable("Discontinuous", expectStamp(false),
 							Entry("Crossing TimeRange",
 								2*telem.SecondTS,
 								15,
@@ -1121,20 +1069,7 @@ var _ = Describe("Domain", func() {
 								).Data,
 							)).To(Succeed())
 						})
-						DescribeTable("Continuous", func(ctx SpecContext,
-							start telem.TimeStamp,
-							distance int,
-							expected index.TimeStampApproximation,
-							expectedErr error,
-						) {
-							actual, err := idx.Stamp(ctx, start, int64(distance), true)
-							if expectedErr != nil {
-								Expect(err).To(MatchError(expectedErr))
-							} else {
-								Expect(err).ToNot(HaveOccurred())
-							}
-							Expect(actual).To(Equal(expected))
-						},
+						DescribeTable("Continuous", expectStamp(true),
 							Entry("Ref in range and exact, distance in range",
 								7*telem.SecondTS,
 								-3,
@@ -1169,73 +1104,10 @@ var _ = Describe("Domain", func() {
 					})
 
 					Context("Quasi-Continuous (Many Continuous domains)", func() {
-						BeforeEach(func(ctx SpecContext) {
-							Expect(testutil.WriteDomain(
-								ctx,
-								db,
-								(1 * telem.SecondTS).Range(19*telem.SecondTS+1),
-								telem.NewSeriesSecondsTSV(
-									1,
-									2,
-									3,
-									5,
-									7,
-									9,
-									15,
-									19,
-								).Data,
-							)).To(Succeed())
-
-							Expect(testutil.WriteDomain(
-								ctx,
-								db,
-								(19*telem.SecondTS + 1).Range(26*telem.SecondTS+1),
-								telem.NewSeriesSecondsTSV(20, 21, 22, 23, 25, 26).Data,
-							)).To(Succeed())
-
-							Expect(testutil.WriteDomain(
-								ctx,
-								db,
-								(26*telem.SecondTS + 1).Range(35*telem.SecondTS+1),
-								telem.NewSeriesSecondsTSV(
-									27,
-									29,
-									30,
-									31,
-									32,
-									34,
-									35,
-								).Data,
-							)).To(Succeed())
-
-							Expect(testutil.WriteDomain(
-								ctx,
-								db,
-								(40 * telem.SecondTS).Range(45*telem.SecondTS+1),
-								telem.NewSeriesSecondsTSV(40, 41, 45).Data,
-							)).To(Succeed())
-						})
+						BeforeEach(writeQuasiContinuous)
 						DescribeTable(
 							"Quasi-continuous",
-							func(ctx SpecContext,
-								start telem.TimeStamp,
-								distance int,
-								expected index.TimeStampApproximation,
-								expectedErr error,
-							) {
-								actual, err := idx.Stamp(
-									ctx,
-									start,
-									int64(distance),
-									true,
-								)
-								if expectedErr != nil {
-									Expect(err).To(MatchError(expectedErr))
-								} else {
-									Expect(err).ToNot(HaveOccurred())
-								}
-								Expect(actual).To(Equal(expected))
-							},
+							expectStamp(true),
 							Entry("Empty range",
 								19*telem.SecondTS+1,
 								0,
@@ -1337,74 +1209,8 @@ var _ = Describe("Domain", func() {
 					})
 
 					Context("Discontinuous", func() {
-						BeforeEach(func(ctx SpecContext) {
-							Expect(testutil.WriteDomain(
-								ctx,
-								db,
-								(1 * telem.SecondTS).Range(20*telem.SecondTS+1),
-								telem.NewSeriesSecondsTSV(
-									1,
-									2,
-									3,
-									5,
-									7,
-									9,
-									15,
-									19,
-									20,
-								).Data,
-							)).To(Succeed())
-							Expect(testutil.WriteDomain(
-								ctx,
-								db,
-								(30 * telem.SecondTS).Range(40*telem.SecondTS+1),
-								telem.NewSeriesSecondsTSV(
-									30,
-									31,
-									32,
-									33,
-									34,
-									35,
-									36,
-									37,
-									38,
-									39,
-									40,
-								).Data,
-							)).To(Succeed())
-							Expect(testutil.WriteDomain(
-								ctx,
-								db,
-								(55 * telem.SecondTS).Range(65*telem.SecondTS+1),
-								telem.NewSeriesSecondsTSV(
-									55,
-									56,
-									57,
-									58,
-									59,
-									60,
-									61,
-									62,
-									63,
-									64,
-									65,
-								).Data,
-							)).To(Succeed())
-						})
-						DescribeTable("Discontinuous", func(ctx SpecContext,
-							start telem.TimeStamp,
-							distance int,
-							expected index.TimeStampApproximation,
-							expectedErr error,
-						) {
-							actual, err := idx.Stamp(ctx, start, int64(distance), false)
-							if expectedErr != nil {
-								Expect(err).To(MatchError(expectedErr))
-							} else {
-								Expect(err).ToNot(HaveOccurred())
-							}
-							Expect(actual).To(Equal(expected))
-						},
+						BeforeEach(writeDiscontinuous)
+						DescribeTable("Discontinuous", expectStamp(false),
 							Entry("Crossing TimeRange",
 								37*telem.SecondTS,
 								-15,
@@ -1465,8 +1271,11 @@ type failReadFS struct {
 
 func (fs *failReadFS) Open(name string, flag int) (xfs.File, error) {
 	f, err := fs.FS.Open(name, flag)
-	if err != nil || name == "index.domain" {
-		return f, err
+	if err != nil {
+		return nil, err
+	}
+	if name == "index.domain" {
+		return f, nil
 	}
 	return &failReadFile{File: f, fs: fs}, nil
 }
@@ -1527,4 +1336,74 @@ var _ = Describe("Domain lookup errors", func() {
 				Error().To(MatchError(ErrFault))
 		},
 	)
+})
+
+// failOpenFS fails every Open of the file named failName once armed.
+type failOpenFS struct {
+	xfs.FS
+	armed    atomic.Bool
+	failName string
+}
+
+func (fs *failOpenFS) Open(name string, flag int) (xfs.File, error) {
+	if fs.armed.Load() && name == fs.failName {
+		return nil, ErrFault
+	}
+	return fs.FS.Open(name, flag)
+}
+
+var _ = Describe("Domain reader reopen errors", func() {
+	var (
+		fs  *failOpenFS
+		idx *index.Domain
+	)
+	BeforeEach(func(ctx SpecContext) {
+		fs = &failOpenFS{FS: MustSucceed(xfs.NewMem().Sub("index"))}
+		db := MustOpen(domain.Open(domain.Config{
+			FS:              fs,
+			FileSize:        1 * telem.Byte,
+			Instrumentation: PanicLogger(),
+		}))
+		Expect(testutil.WriteDomain(
+			ctx,
+			db,
+			(1 * telem.SecondTS).Range(2*telem.SecondTS+1),
+			telem.NewSeriesSecondsTSV(1, 2).Data,
+		)).To(Succeed())
+		Expect(testutil.WriteDomain(
+			ctx,
+			db,
+			(3 * telem.SecondTS).Range(4*telem.SecondTS+1),
+			telem.NewSeriesSecondsTSV(3, 4).Data,
+		)).To(Succeed())
+		idx = &index.Domain{DB: db}
+	})
+
+	It("Should return the error of a failed reopen in Distance", func(ctx SpecContext) {
+		fs.failName = "2.domain"
+		fs.armed.Store(true)
+		Expect(idx.Distance(
+			ctx,
+			(1 * telem.SecondTS).Range(4*telem.SecondTS),
+			!index.MustBeContinuous,
+		)).Error().To(MatchError(ErrFault))
+	})
+
+	It("Should return the error of a failed reopen in a forward Stamp", func(
+		ctx SpecContext,
+	) {
+		fs.failName = "2.domain"
+		fs.armed.Store(true)
+		Expect(idx.Stamp(ctx, 1*telem.SecondTS, 3, !index.MustBeContinuous)).
+			Error().To(MatchError(ErrFault))
+	})
+
+	It("Should return the error of a failed reopen in a backward Stamp", func(
+		ctx SpecContext,
+	) {
+		fs.failName = "1.domain"
+		fs.armed.Store(true)
+		Expect(idx.Stamp(ctx, 4*telem.SecondTS, -3, !index.MustBeContinuous)).
+			Error().To(MatchError(ErrFault))
+	})
 })

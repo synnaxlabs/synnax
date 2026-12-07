@@ -10,10 +10,10 @@
 import "@/tag/Tag.css";
 
 import { color, type optional } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { Button } from "@/button";
-import { type Component } from "@/component";
+import type { Component } from "@/component";
 import { CSS } from "@/css";
 import { Icon } from "@/icon";
 import { Text } from "@/text";
@@ -41,7 +41,7 @@ export const Tag = ({
   ...rest
 }: TagProps): ReactElement => {
   const cssColor = color.cssString(pColor);
-  if (icon == null && pColor != null) icon = <Icon.Circle color={cssColor} />;
+  if (icon == null && pColor != null) icon = <Icon.Dot color={cssColor} />;
   const closeIcon =
     onClose == null ? undefined : (
       <Button.Close
@@ -59,6 +59,7 @@ export const Tag = ({
         CSS.B("tag"),
         CSS.M("reveals"),
         onClose != null && CSS.BM("tag", "closeable"),
+        rest.onClick == null && CSS.BM("tag", "passive"),
       )}
       size={size}
       // Tags are metadata, so a small tag prints a level below a small control's label.
@@ -67,6 +68,8 @@ export const Tag = ({
       align="center"
       gap="small"
       onDragStart={onDragStart}
+      // A tag with no action of its own is part of what holds it, such as a trigger.
+      propagateClick={rest.onClick == null}
       {...rest}
     >
       {icon}

@@ -7,41 +7,125 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <string>
+#include <vector>
+
 #include "gtest/gtest.h"
 
-#include "client/cpp/ni/chassis/json.gen.h"
-#include "client/cpp/ni/device/json.gen.h"
+#include "client/cpp/synnax.h"
+#include "client/cpp/testutil/testutil.h"
 #include "x/cpp/testutil/testutil.h"
 
 namespace synnax::ni::device {
-/// @brief it should round trip a map of command and state channel pairs through JSON.
-TEST(OutputPorts, RoundTripsChannels) {
-    const OutputPorts ports{
-        .state_index = 1,
-        .channels = {{"ao0", CommandStatePair{.command = 2, .state = 3}}},
+namespace {
+/// @brief creates a rack and a device on it with the given resource name.
+std::pair<Device, rack::Rack>
+create_device(const Synnax &client, const std::string &resource_name) {
+    auto r = rack::Rack{.name = "ni_device_rack"};
+    EXPECT_NIL(client.racks.create(r));
+    auto dev = Device{
+        .rack = r.key,
+        .name = "NI 9205",
+        .resource_name = resource_name,
+        .model = "9205",
     };
-    const auto j = ports.to_json();
-    ASSERT_EQ(j["channels"]["ao0"]["command"], 2);
-    ASSERT_EQ(j["channels"]["ao0"]["state"], 3);
-    x::json::Parser parser(j);
-    const auto parsed = OutputPorts::parse(parser);
-    ASSERT_TRUE(parser.ok());
-    ASSERT_EQ(parsed.state_index, 1);
-    ASSERT_EQ(parsed.channels.at("ao0").command, 2);
-    ASSERT_EQ(parsed.channels.at("ao0").state, 3);
+    EXPECT_NIL(client.ni.devices.create(dev));
+    return {dev, r};
+}
 }
 
-/// @brief it should apply the schema defaults to an output port group with no fields.
-TEST(OutputPorts, ParsesEmptyObject) {
-    x::json::Parser parser(x::json::json::object());
-    const auto parsed = OutputPorts::parse(parser);
-    ASSERT_NIL(parser.error());
-    ASSERT_EQ(parsed.state_index, 0);
-    ASSERT_TRUE(parsed.channels.empty());
+/// @brief it should create a device and retrieve it by key.
+TEST(Client, CreatesAndRetrievesByKey) {
+    const auto client = new_test_client();
+    const auto [dev, r] = create_device(client, x::uuid::create().to_string());
+    ASSERT_FALSE(dev.key.is_nil());
+    const auto got = ASSERT_NIL_P(client.ni.devices.retrieve(dev.key));
+    ASSERT_EQ(got.name, "NI 9205");
+    ASSERT_EQ(got.rack, r.key);
 }
 
-/// @brief it should write an empty object for an output port group with no channels.
-TEST(OutputPorts, SerializesEmptyChannelsAsObject) {
-    ASSERT_TRUE(OutputPorts{}.to_json()["channels"].is_object());
+/// @brief it should retrieve a device by its resource name.
+TEST(Client, RetrievesByResourceName) {
+    const auto client = new_test_client();
+    const auto resource_name = x::uuid::create().to_string();
+    const auto [dev, r] = create_device(client, resource_name);
+    const auto got = ASSERT_NIL_P(client.ni.devices.retrieve(
+        Where{.resource_name = resource_name},
+        x::filter::one
+    ));
+    ASSERT_EQ(got.key, dev.key);
+}
+
+/// @brief it should delete a device.
+TEST(Client, Deletes) {
+    const auto client = new_test_client();
+    const auto [dev, r] = create_device(client, x::uuid::create().to_string());
+    ASSERT_NIL(client.ni.devices.del({dev.key}));
+    ASSERT_OCCURRED_AS_P(client.ni.devices.retrieve(dev.key), x::errors::NOT_FOUND);
+}
+
+/// @brief it should set the key of each device that a list create stores, in order.
+TEST(Client, CreatesListInOrder) {
+    const auto client = new_test_client();
+    auto r = rack::Rack{.name = "ni_device_rack"};
+    ASSERT_NIL(client.racks.create(r));
+    std::vector<Device> devices{
+        {.rack = r.key,
+         .name = "First",
+         .resource_name = x::uuid::create().to_string(),
+         .model = "9205"},
+        {.rack = r.key,
+         .name = "Second",
+         .resource_name = x::uuid::create().to_string(),
+         .model = "9211"},
+    };
+    ASSERT_NIL(client.ni.devices.create(devices));
+    for (const auto &dev: devices) {
+        const auto got = ASSERT_NIL_P(client.ni.devices.retrieve(dev.key));
+        ASSERT_EQ(got.name, dev.name);
+    }
+}
+
+/// @brief it should reject a retrieve of one device with a limit.
+TEST(Client, RejectsLimitOnRetrieveOne) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS_P(
+        client.ni.devices.retrieve(
+            Where{.name = "NI 9205"},
+            x::filter::one,
+            RetrieveOptions{.limit = 1}
+        ),
+        x::errors::VALIDATION
+    );
+}
+
+/// @brief it should keep edits to different fields from separate dispatches.
+TEST(Client, DispatchesActions) {
+    const auto client = new_test_client();
+    const auto [dev, r] = create_device(client, x::uuid::create().to_string());
+    ASSERT_NIL(client.ni.devices.dispatch(
+        dev.key,
+        {set(SetPayload{.path = {"name"}, .value = "Thermocouples"})}
+    ));
+    ASSERT_NIL(client.ni.devices.dispatch(
+        dev.key,
+        {set(SetPayload{.path = {"model"}, .value = "9205 (rev B)"})}
+    ));
+    const auto got = ASSERT_NIL_P(client.ni.devices.retrieve(dev.key));
+    ASSERT_EQ(got.name, "Thermocouples");
+    ASSERT_EQ(got.model, "9205 (rev B)");
+    ASSERT_EQ(got.resource_name, dev.resource_name);
+}
+
+/// @brief it should refuse a dispatch to a device that does not exist.
+TEST(Client, RejectsDispatchToMissingDevice) {
+    const auto client = new_test_client();
+    ASSERT_OCCURRED_AS(
+        client.ni.devices.dispatch(
+            x::uuid::create(),
+            {set(SetPayload{.path = {"name"}, .value = "Missing"})}
+        ),
+        x::errors::NOT_FOUND
+    );
 }
 }

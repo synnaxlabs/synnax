@@ -11,21 +11,138 @@ package fs_test
 
 import (
 	"io"
+	"maps"
 	"os"
+	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	invariants "github.com/synnaxlabs/x/io/fs/internal/invariants"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
+var _ = Describe("Default", func() {
+	It("Should sync the working directory for an empty name", func() {
+		Expect(xfs.Default.SyncDir("")).To(Succeed())
+	})
+})
+
+var _ = Describe("CopyFile", func() {
+	It("Should sync the copy, so its bytes stay after a power loss", func() {
+		src, dst := xfs.NewMem(), MustSucceed(fault.New(fault.Config{}))
+		Expect(xfs.WriteFile(src, "f.txt", []byte("tacocat"))).To(Succeed())
+		Expect(xfs.CopyFile(src, dst, "f.txt")).To(Succeed())
+		Expect(dst.SyncDir("")).To(Succeed())
+		image := MustSucceed(dst.Crash(fault.CrashConfig{}))
+		Expect(xfs.ReadFile(image, "f.txt")).To(Equal([]byte("tacocat")))
+	})
+})
+
+var _ = Describe("CopyDir", func() {
+	It("Should sync the copy, so the whole tree stays after a power loss", func() {
+		src, dst := xfs.NewMem(), MustSucceed(fault.New(fault.Config{}))
+		MustSucceed(src.Sub("dir/child/empty"))
+		Expect(xfs.WriteFile(src, "dir/a.txt", []byte("a"))).To(Succeed())
+		Expect(xfs.WriteFile(src, "dir/child/b.txt", []byte("b"))).To(Succeed())
+		Expect(xfs.CopyDir(src, dst, "dir")).To(Succeed())
+		Expect(dst.SyncDir("")).To(Succeed())
+		image := MustSucceed(dst.Crash(fault.CrashConfig{}))
+		Expect(xfs.ReadFile(image, "dir/a.txt")).To(Equal([]byte("a")))
+		Expect(xfs.ReadFile(image, "dir/child/b.txt")).To(Equal([]byte("b")))
+		Expect(image.Exists("dir/child/empty")).To(BeTrue())
+	})
+})
+
+var _ = Describe("TempName", func() {
+	It("Should name the file that WriteFile writes before it renames it", func() {
+		disk := &openRecorder{FS: xfs.NewMem()}
+		Expect(xfs.WriteFile(disk, "f.txt", []byte("tacocat"))).To(Succeed())
+		Expect(disk.opened).To(ContainElement(xfs.TempName("f.txt")))
+		Expect(disk.Exists(xfs.TempName("f.txt"))).To(BeFalse())
+	})
+})
+
+// openRecorder records the name of each file that it opens.
+type openRecorder struct {
+	xfs.FS
+	opened []string
+}
+
+func (r *openRecorder) Open(name string, flag int) (xfs.File, error) {
+	r.opened = append(r.opened, name)
+	return r.FS.Open(name, flag)
+}
+
+var _ = Describe("WriteFile", func() {
+	DescribeTable(
+		"Should keep the whole file after a power loss",
+		func(crash fault.CrashConfig) {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			MustSucceed(disk.Sub("dir"))
+			Expect(disk.SyncDir("")).To(Succeed())
+			Expect(xfs.WriteFile(disk, "dir/f.txt", []byte("tacocat"))).To(Succeed())
+			image := MustSucceed(disk.Crash(crash))
+			Expect(xfs.ReadFile(image, "dir/f.txt")).To(Equal([]byte("tacocat")))
+		},
+		Entry("that keeps no change that is not durable", fault.CrashConfig{}),
+		Entry(
+			"that keeps each directory entry but no data that is not durable",
+			fault.CrashConfig{EntrySurvivalRate: 1},
+		),
+	)
+	It(
+		"Should keep the old file and leave no temporary file when the sync fails",
+		func() {
+			disk := MustSucceed(fault.New(fault.Config{}))
+			Expect(xfs.WriteFile(disk, "f.txt", []byte("old"))).To(Succeed())
+			Expect(disk.Arm(fault.Config{SyncErrorAt: 1})).To(Succeed())
+			Expect(xfs.WriteFile(disk, "f.txt", []byte("new"))).
+				To(MatchError(syscall.EIO))
+			Expect(xfs.ReadFile(disk, "f.txt")).To(Equal([]byte("old")))
+			Expect(disk.Exists("f.txt.tmp")).To(BeFalse())
+		},
+	)
+})
+
 var _ = Describe("FS", func() {
-	for fsName, openFS := range FileSystems {
+	for fsName, openFS := range fileSystemsWithFault() {
 		var fs xfs.FS
 		Context("FS: "+fsName, Ordered, func() {
 			BeforeEach(func() { fs = openFS() })
+			// writeFile opens test_file.txt with flag, writes each chunk, and closes
+			// it.
+			writeFile := func(flag int, chunks ...string) {
+				GinkgoHelper()
+				f := MustSucceed(fs.Open("test_file.txt", flag))
+				for _, c := range chunks {
+					Expect(f.Write([]byte(c))).To(Equal(len(c)))
+				}
+				Expect(f.Close()).To(Succeed())
+			}
+			// expectFile checks that test_file.txt holds exactly content.
+			expectFile := func(content string) {
+				GinkgoHelper()
+				f := MustSucceed(fs.Open("test_file.txt", os.O_RDONLY))
+				Expect(MustSucceed(fs.Stat("test_file.txt")).Size()).
+					To(BeEquivalentTo(len(content)))
+				buf := make([]byte, len(content))
+				Expect(f.Read(buf)).To(Equal(len(content)))
+				Expect(buf).To(Equal([]byte(content)))
+				Expect(f.Close()).To(Succeed())
+			}
+			Describe("Sub", func() {
+				It("Should fail with ENOTDIR on a file", func() {
+					file := MustSucceed(fs.Open("sub_file.txt", os.O_CREATE))
+					Expect(file.Close()).To(Succeed())
+					Expect(fs.Sub("sub_file.txt")).Error().
+						To(MatchError(syscall.ENOTDIR))
+					Expect(fs.Remove("sub_file.txt")).To(Succeed())
+				})
+			})
 			Describe("Stat", func() {
 				It("Should return the correct file info", func() {
 					file := MustSucceed(fs.Open("test_file.txt", os.O_CREATE|os.O_RDWR))
@@ -67,6 +184,12 @@ var _ = Describe("FS", func() {
 							fs.Open("test_file.txt", os.O_CREATE|os.O_EXCL),
 						)
 						Expect(f.Close()).To(Succeed())
+					})
+					It("Should fail with ErrExist when the file exists", func() {
+						f := MustSucceed(fs.Open("test_file.txt", os.O_CREATE))
+						Expect(f.Close()).To(Succeed())
+						Expect(fs.Open("test_file.txt", os.O_CREATE|os.O_EXCL)).Error().
+							To(MatchError(os.ErrExist))
 					})
 				})
 				Describe("Read file test", func() {
@@ -169,132 +292,60 @@ var _ = Describe("FS", func() {
 				// open with the os.O_APPEND flag.
 				Describe("Append mode", func() {
 					It("Should append to the end of a file", func() {
-						f := MustSucceed(
-							fs.Open("test_file.txt", os.O_CREATE|os.O_WRONLY),
-						)
-						Expect(f.Write([]byte("oldoldold"))).To(Equal(9))
-						Expect(f.Close()).To(Succeed())
+						writeFile(os.O_CREATE|os.O_WRONLY, "oldoldold")
 
-						f = MustSucceed(fs.Open("test_file.txt", os.O_RDONLY))
-						stats := MustSucceed(fs.Stat("test_file.txt"))
-						Expect(stats.Size()).To(BeEquivalentTo(9))
-						buf := make([]byte, 9)
-						Expect(f.Read(buf)).To(Equal(9))
-						Expect(buf).To(Equal([]byte("oldoldold")))
-						Expect(f.Close()).To(Succeed())
+						expectFile("oldoldold")
 
-						f = MustSucceed(fs.Open("test_file.txt", os.O_RDWR|os.O_APPEND))
-						Expect(f.Write([]byte("newnew"))).To(Equal(6))
-						Expect(f.Close()).To(Succeed())
+						writeFile(os.O_RDWR|os.O_APPEND, "newnew")
 
-						f = MustSucceed(fs.Open("test_file.txt", os.O_RDONLY))
-						stats = MustSucceed(fs.Stat("test_file.txt"))
-						Expect(stats.Size()).To(BeEquivalentTo(15))
-						buf = make([]byte, 15)
-						Expect(f.Read(buf)).To(Equal(15))
-						Expect(buf).To(Equal([]byte("oldoldoldnewnew")))
+						expectFile("oldoldoldnewnew")
+					})
+					It("Should append at the end after another handle writes", func() {
+						flag := os.O_CREATE | os.O_WRONLY | os.O_APPEND
+						a := MustSucceed(fs.Open("test_file.txt", flag))
+						b := MustSucceed(fs.Open("test_file.txt", flag))
+						Expect(a.Write([]byte("aa"))).To(Equal(2))
+						Expect(b.Write([]byte("bb"))).To(Equal(2))
+						Expect(a.Write([]byte("cc"))).To(Equal(2))
+						Expect(a.Close()).To(Succeed())
+						Expect(b.Close()).To(Succeed())
+						f := MustSucceed(fs.Open("test_file.txt", os.O_RDONLY))
+						buf := make([]byte, 6)
+						Expect(f.Read(buf)).To(Equal(6))
+						Expect(buf).To(Equal([]byte("aabbcc")))
 						Expect(f.Close()).To(Succeed())
 					})
 					It("Should overwrite when there is no Append flag", func() {
-						f := MustSucceed(
-							fs.Open("test_file.txt", os.O_CREATE|os.O_WRONLY),
-						)
-						Expect(f.Write([]byte("oldoldold"))).To(Equal(9))
-						Expect(f.Close()).To(Succeed())
+						writeFile(os.O_CREATE|os.O_WRONLY, "oldoldold")
 
-						f = MustSucceed(fs.Open("test_file.txt", os.O_RDONLY))
-						stats := MustSucceed(fs.Stat("test_file.txt"))
-						Expect(stats.Size()).To(BeEquivalentTo(9))
-						buf := make([]byte, 9)
-						Expect(f.Read(buf)).To(Equal(9))
-						Expect(buf).To(Equal([]byte("oldoldold")))
-						Expect(f.Close()).To(Succeed())
+						expectFile("oldoldold")
 
-						f = MustSucceed(fs.Open("test_file.txt", os.O_RDWR))
-						Expect(f.Write([]byte("newnew"))).To(Equal(6))
-						Expect(f.Close()).To(Succeed())
+						writeFile(os.O_RDWR, "newnew")
 
-						f = MustSucceed(fs.Open("test_file.txt", os.O_RDONLY))
-						stats = MustSucceed(fs.Stat("test_file.txt"))
-						Expect(stats.Size()).To(BeEquivalentTo(9))
-						buf = make([]byte, 9)
-						Expect(f.Read(buf)).To(Equal(9))
-						Expect(buf).To(Equal([]byte("newnewold")))
-						Expect(f.Close()).To(Succeed())
+						expectFile("newnewold")
 					})
 					It(
 						"Should work for a combination of APPEND and not APPEND",
 						func() {
-							f := MustSucceed(
-								fs.Open("test_file.txt", os.O_CREATE|os.O_WRONLY),
-							)
-							Expect(f.Write([]byte("oldoldold"))).To(Equal(9))
-							Expect(f.Close()).To(Succeed())
+							writeFile(os.O_CREATE|os.O_WRONLY, "oldoldold")
 
-							f = MustSucceed(fs.Open("test_file.txt", os.O_RDONLY))
-							stats := MustSucceed(fs.Stat("test_file.txt"))
-							Expect(stats.Size()).To(BeEquivalentTo(9))
-							buf := make([]byte, 9)
-							Expect(f.Read(buf)).To(Equal(9))
-							Expect(buf).To(Equal([]byte("oldoldold")))
-							Expect(f.Close()).To(Succeed())
+							expectFile("oldoldold")
 
-							f = MustSucceed(fs.Open("test_file.txt", os.O_WRONLY))
-							Expect(f.Write([]byte("newnew"))).To(Equal(6))
-							Expect(f.Close()).To(Succeed())
+							writeFile(os.O_WRONLY, "newnew")
 
-							f = MustSucceed(fs.Open("test_file.txt", os.O_RDONLY))
-							stats = MustSucceed(fs.Stat("test_file.txt"))
-							Expect(stats.Size()).To(BeEquivalentTo(9))
-							Expect(f.Read(buf)).To(Equal(9))
-							Expect(buf).To(Equal([]byte("newnewold")))
-							Expect(f.Close()).To(Succeed())
+							expectFile("newnewold")
 
-							f = MustSucceed(
-								fs.Open("test_file.txt", os.O_WRONLY|os.O_APPEND),
-							)
-							Expect(f.Write([]byte("brandnew"))).To(Equal(8))
-							Expect(f.Write([]byte("haha"))).To(Equal(4))
-							Expect(f.Close()).To(Succeed())
+							writeFile(os.O_WRONLY|os.O_APPEND, "brandnew", "haha")
 
-							f = MustSucceed(fs.Open("test_file.txt", os.O_RDONLY))
-							stats = MustSucceed(fs.Stat("test_file.txt"))
-							Expect(stats.Size()).To(BeEquivalentTo(21))
-							buf = make([]byte, 21)
-							Expect(f.Read(buf)).To(Equal(21))
-							Expect(buf).To(Equal([]byte("newnewoldbrandnewhaha")))
-							Expect(f.Close()).To(Succeed())
+							expectFile("newnewoldbrandnewhaha")
 
-							f = MustSucceed(fs.Open("test_file.txt", os.O_WRONLY))
-							Expect(f.Write([]byte("ipromise"))).To(Equal(8))
-							Expect(f.Write([]byte("n"))).To(Equal(1))
-							Expect(f.Write([]byte("e"))).To(Equal(1))
-							Expect(f.Write([]byte("w"))).To(Equal(1))
-							Expect(f.Close()).To(Succeed())
+							writeFile(os.O_WRONLY, "ipromise", "n", "e", "w")
 
-							f = MustSucceed(fs.Open("test_file.txt", os.O_RDONLY))
-							stats = MustSucceed(fs.Stat("test_file.txt"))
-							Expect(stats.Size()).To(BeEquivalentTo(21))
-							buf = make([]byte, 21)
-							Expect(f.Read(buf)).To(Equal(21))
-							Expect(buf).To(Equal([]byte("ipromisenewandnewhaha")))
-							Expect(f.Close()).To(Succeed())
+							expectFile("ipromisenewandnewhaha")
 
-							f = MustSucceed(
-								fs.Open("test_file.txt", os.O_WRONLY|os.O_APPEND),
-							)
-							Expect(f.Write([]byte("t"))).To(Equal(1))
-							Expect(f.Write([]byte("e"))).To(Equal(1))
-							Expect(f.Write([]byte("a"))).To(Equal(1))
-							Expect(f.Close()).To(Succeed())
+							writeFile(os.O_WRONLY|os.O_APPEND, "t", "e", "a")
 
-							f = MustSucceed(fs.Open("test_file.txt", os.O_RDONLY))
-							stats = MustSucceed(fs.Stat("test_file.txt"))
-							Expect(stats.Size()).To(BeEquivalentTo(24))
-							buf = make([]byte, 24)
-							Expect(f.Read(buf)).To(Equal(24))
-							Expect(buf).To(Equal([]byte("ipromisenewandnewhahatea")))
-							Expect(f.Close()).To(Succeed())
+							expectFile("ipromisenewandnewhahatea")
 						},
 					)
 				})
@@ -302,16 +353,12 @@ var _ = Describe("FS", func() {
 					It(
 						"Should truncate an existing file to zero length with O_TRUNC",
 						func() {
-							f := MustSucceed(
-								fs.Open("test_file.txt", os.O_CREATE|os.O_WRONLY),
-							)
-							Expect(f.Write([]byte("original content"))).To(Equal(16))
-							Expect(f.Close()).To(Succeed())
+							writeFile(os.O_CREATE|os.O_WRONLY, "original content")
 
 							stats := MustSucceed(fs.Stat("test_file.txt"))
 							Expect(stats.Size()).To(BeEquivalentTo(16))
 
-							f = MustSucceed(
+							f := MustSucceed(
 								fs.Open("test_file.txt", os.O_WRONLY|os.O_TRUNC),
 							)
 							Expect(f.Close()).To(Succeed())
@@ -319,9 +366,7 @@ var _ = Describe("FS", func() {
 							stats = MustSucceed(fs.Stat("test_file.txt"))
 							Expect(stats.Size()).To(BeZero())
 
-							f = MustSucceed(fs.Open("test_file.txt", os.O_WRONLY))
-							Expect(f.Write([]byte("new content"))).To(Equal(11))
-							Expect(f.Close()).To(Succeed())
+							writeFile(os.O_WRONLY, "new content")
 
 							f = MustSucceed(fs.Open("test_file.txt", os.O_RDONLY))
 							buf := make([]byte, 11)
@@ -339,11 +384,7 @@ var _ = Describe("FS", func() {
 							To(Equal(28))
 						Expect(f.Close()).To(Succeed())
 
-						f = MustSucceed(
-							fs.Open("test_file.txt", os.O_WRONLY|os.O_TRUNC),
-						)
-						Expect(f.Write([]byte("new data"))).To(Equal(8))
-						Expect(f.Close()).To(Succeed())
+						writeFile(os.O_WRONLY|os.O_TRUNC, "new data")
 
 						stats := MustSucceed(fs.Stat("test_file.txt"))
 						Expect(stats.Size()).To(BeEquivalentTo(8))
@@ -387,6 +428,26 @@ var _ = Describe("FS", func() {
 					l := MustSucceed(fs.List(""))
 					Expect(l).To(HaveLen(1))
 					Expect(l[0].Name()).To(Equal("sub1"))
+				})
+			})
+			Describe("SyncDir", func() {
+				It("Should sync a directory", func() {
+					MustSucceed(fs.Sub("dir"))
+					Expect(fs.SyncDir("dir")).To(Succeed())
+				})
+				It("Should sync the root of the FS for an empty name", func() {
+					sub := MustSucceed(fs.Sub("dir"))
+					Expect(sub.SyncDir("")).To(Succeed())
+					Expect(fs.Remove("dir")).To(Succeed())
+					Expect(sub.SyncDir("")).To(MatchError(os.ErrNotExist))
+				})
+				It("Should return os.ErrNotExist for a missing directory", func() {
+					Expect(fs.SyncDir("missing")).To(MatchError(os.ErrNotExist))
+				})
+				It("Should return ENOTDIR for a file", func() {
+					f := MustSucceed(fs.Open("f.txt", os.O_CREATE))
+					Expect(f.Close()).To(Succeed())
+					Expect(fs.SyncDir("f.txt")).To(MatchError(syscall.ENOTDIR))
 				})
 			})
 			Describe("CopyFile", func() {
@@ -555,6 +616,25 @@ var _ = Describe("FS", func() {
 					Entry("missing file", "missing.json"),
 					Entry("missing parent directory", "missing/a.json"),
 				)
+				It("Should keep the source when the target is missing", func() {
+					f := MustSucceed(fs.Open("a.txt", os.O_CREATE))
+					Expect(f.Close()).To(Succeed())
+					Expect(fs.Rename("a.txt", "missing/b.txt")).
+						To(MatchError(os.ErrNotExist))
+					Expect(fs.Exists("a.txt")).To(BeTrue())
+				})
+				It("Should keep a directory moved into its own subtree", func() {
+					Expect(fs.Sub("a")).ToNot(BeNil())
+					Expect(fs.Rename("a", "a/b")).To(MatchError(
+						func(err error) bool {
+							_, ok := errors.AsType[*os.LinkError](err)
+							return ok
+						},
+						"be an *os.LinkError",
+					))
+					Expect(fs.Exists("a")).To(BeTrue())
+					Expect(fs.Exists("a/b")).To(BeFalse())
+				})
 			})
 			Describe("Truncate", func() {
 				It(
@@ -623,3 +703,12 @@ var _ = Describe("FS", func() {
 		})
 	}
 })
+
+func fileSystemsWithFault() map[string]Factory {
+	fileSystems := maps.Clone(FileSystems)
+	fileSystems["faultFS"] = func() xfs.FS {
+		GinkgoHelper()
+		return MustSucceed(MustSucceed(fault.New(fault.Config{})).Sub("testdata"))
+	}
+	return fileSystems
+}

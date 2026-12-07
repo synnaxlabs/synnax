@@ -14,7 +14,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	v8 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v8"
+	v10 "github.com/synnaxlabs/synnax/pkg/service/lineplot/versions/v10"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 )
 
@@ -29,6 +29,7 @@ func channelsReference() *gorp.KeyReference[Key, LinePlot, channel.Key] {
 		Table:    channelTable,
 		OnDelete: gorp.Detach,
 		Kind:     gorp.Use,
+		Tag:      channel.DirectionRead.Tag(),
 		Targets: func(p *LinePlot) []channel.Key {
 			c := p.Channels
 			keys := slices.Concat([]channel.Key{c.X1, c.X2}, c.Y1, c.Y2, c.Y3, c.Y4)
@@ -51,7 +52,7 @@ func channelsReference() *gorp.KeyReference[Key, LinePlot, channel.Key] {
 			for _, y := range []*[]channel.Key{&c.Y1, &c.Y2, &c.Y3, &c.Y4} {
 				*y = slices.DeleteFunc(*y, held)
 			}
-			p.Lines = v8.ReconcileLines(p.Key, p.Channels, p.Lines)
+			p.Lines = v10.ReconcileLines(p.Key, p.Channels, p.Lines)
 		},
 	})
 }

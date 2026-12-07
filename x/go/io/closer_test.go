@@ -16,7 +16,7 @@ import (
 	"github.com/synnaxlabs/x/io"
 )
 
-// mockCloser is a test helper that tracks Close() calls
+// mockCloser is a test helper that tracks Close() calls.
 type mockCloser struct {
 	err    error
 	closed bool
@@ -220,12 +220,6 @@ var _ = Describe("Closer", func() {
 				// Should close in reverse order: 4, 3, then inner (which closes 2, 1)
 				Expect(closeOrder).To(Equal([]string{"4", "3", "2", "1"}))
 			})
-		})
-	})
-
-	Describe("NopCloser", func() {
-		It("should do nothing when Close is called", func() {
-			Expect(io.NopCloser.Close()).To(Succeed())
 		})
 	})
 })

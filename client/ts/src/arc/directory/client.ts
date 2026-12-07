@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
+import type { UnaryClient } from "@synnaxlabs/freighter";
 import { array, type destructor } from "@synnaxlabs/x";
 import z from "zod";
 
@@ -40,20 +40,21 @@ import {
   shortcutZ,
 } from "@/arc/directory/where.gen";
 import { validateIdentifier } from "@/arc/identifier";
-import { type Arc, type Key as ArcKey } from "@/arc/types.gen";
-import { type batch } from "@/batch";
+import type { Arc, Key as ArcKey } from "@/arc/types.gen";
+import type { batch } from "@/batch";
 import { NotFoundError } from "@/errors";
 import { query } from "@/query";
-import { type resource } from "@/resource";
+import type { resource } from "@/resource";
 
 export const ACTION_CHANNEL_NAME = "sy_arc_directory_action_set";
 export const DELETE_CHANNEL_NAME = "sy_arc_directory_delete";
 
 const createReqZ = z.object({
-  parent: keyZ,
-  directory: z.object({ key: keyZ.optional(), name: z.string() }),
+  directories: z.array(
+    z.object({ key: keyZ.optional(), name: z.string(), parent: keyZ }),
+  ),
 });
-const createResZ = z.object({ directory: directoryZ });
+const createResZ = z.object({ directories: directoryZ.array() });
 const deleteReqZ = z.object({ keys: z.array(keyZ) });
 const emptyResZ = z.object({});
 
@@ -106,6 +107,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(
         cfg.unary,
         "/arc/directory/dispatch",
@@ -146,7 +148,8 @@ export class Client extends query.Retriever<
    */
   async retrieveAncestors(keys: Key | Key[]): Promise<Directory[]> {
     await this.store.track(async (since) => {
-      this.store.ingest(await this.execRetrieve({}), { since });
+      const { records, seq } = await this.execRetrieve({});
+      this.store.ingest(records, { since, seq });
     });
     const ancestors = this.getCachedAncestors(keys);
     if (ancestors != null) return ancestors;
@@ -199,7 +202,7 @@ export class Client extends query.Retriever<
     name,
   }: CreateParams): batch.Request<z.infer<typeof createReqZ>> {
     validateIdentifier(name);
-    const payload = { parent, directory: { key, name } };
+    const payload = { directories: [{ key, name, parent }] };
     if (key == null) return { endpoint: "/arc/directory/create", payload };
     return {
       endpoint: "/arc/directory/create",
@@ -215,7 +218,9 @@ export class Client extends query.Retriever<
    */
   async create(params: CreateParams): Promise<Directory> {
     const { endpoint, payload, apply } = this.createRequest(params);
-    const { directory } = await query.optimistic({
+    const {
+      directories: [directory],
+    } = await query.optimistic({
       rollbacks: apply == null ? [] : [apply()],
       commit: async () =>
         await this.cfg.unary.send(endpoint, payload, createReqZ, createResZ),
@@ -282,13 +287,13 @@ export class Client extends query.Retriever<
 
   private async execRetrieve(
     req: z.input<typeof retrieveRequestZ>,
-  ): Promise<Directory[]> {
+  ): Promise<query.Answer<Directory>> {
     const res = await this.cfg.unary.send(
       "/arc/directory/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.directories;
+    return { records: res.directories, seq: res.seq };
   }
 }

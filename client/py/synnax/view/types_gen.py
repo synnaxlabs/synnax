@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from synnax import ranger, status
 from synnax.resource import ID
-from x import filter
+from x import color as color_, filter
 
 TYPE_RANGE: Literal["range"] = "range"
 
@@ -32,6 +32,24 @@ ORDER_FIELD_NAME: Literal["name"] = "name"
 
 OrderField = Literal["name"]
 
+RANGE_SORT_NEWEST: Literal["newest"] = "newest"
+
+RANGE_SORT_OLDEST: Literal["oldest"] = "oldest"
+
+RANGE_SORT_NAME: Literal["name"] = "name"
+
+
+RangeSort = Literal["newest", "oldest", "name"]
+
+RANGE_LAYOUT_TREE: Literal["tree"] = "tree"
+
+RANGE_LAYOUT_LIST: Literal["list"] = "list"
+
+RANGE_LAYOUT_TIMELINE: Literal["timeline"] = "timeline"
+
+
+RangeLayout = Literal["tree", "list", "timeline"]
+
 Key: TypeAlias = UUID
 
 
@@ -39,7 +57,7 @@ class Order(BaseModel):
     """Is a sort of views.
 
     Attributes:
-        field: Is the field to sort by. Records with equal values sort by key.
+        field: Is the field to sort by. Records with equal values sort in storage order.
         descending: Sorts from the greatest value to the least.
     """
 
@@ -53,10 +71,15 @@ class Base(BaseModel):
     Attributes:
         key: Is the unique identifier for this view.
         name: Is a human-readable name for the view.
+        icon: Is the key of the icon that marks the view in lists. When null, the
+            Console draws its default view icon.
+        color: Is the color of the view's icon. When null, the theme picks it.
     """
 
     key: Key = Field(default_factory=uuid4)
-    name: str
+    name: str = Field(min_length=1)
+    icon: str | None = None
+    color: color_.Color | None = None
 
     @_override
     def __hash__(self) -> int:
@@ -118,6 +141,8 @@ class RangeView(Base):
 
     type: Literal["range"] = "range"
     where: ranger.Where | None = None
+    sort: RangeSort = "newest"
+    layout: RangeLayout = "tree"
 
 
 class StatusView(Base):
@@ -141,7 +166,7 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the views to retrieve. An absent where selects all of them.
         search_term: Keeps the views that match the term, closest match first.
-        order: Sorts the views. An absent order sorts them by key.
+        order: Sorts the views. An absent order returns them in no set order.
         after: Starts the views strictly past this position in their order.
         limit: Is the most views to return.
     """
@@ -160,9 +185,12 @@ class RetrieveResponse(BaseModel):
 
     Attributes:
         views: Are the views the request selects.
+        seq: Is the number of the last commit that the retrieve reads. The response
+            holds each action batch with a seq at or below it.
     """
 
     views: list[View] = Field(default_factory=list)
+    seq: int = Field(default=0, ge=0, le=18446744073709551615)
 
 
 Where.model_rebuild()

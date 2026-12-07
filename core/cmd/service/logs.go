@@ -15,12 +15,12 @@ import (
 	"bufio"
 	"encoding/json/v2"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/synnaxlabs/x/errors"
 )
 
-// logEntry represents a parsed JSON log entry from zap.
 type logEntry struct {
 	Level  string  `json:"level"`
 	TS     float64 `json:"ts"`
@@ -38,13 +38,11 @@ const (
 	colorBoldRed = "\033[1;31m"
 )
 
-// logLevelInfo contains display information for each log level.
 type logLevelInfo struct {
 	color string
 	label string
 }
 
-// importantLogLevels maps log levels to their display info.
 var importantLogLevels = map[string]logLevelInfo{
 	"warn":   {color: colorYellow, label: "WARN"},
 	"error":  {color: colorRed, label: "ERROR"},
@@ -55,7 +53,7 @@ var importantLogLevels = map[string]logLevelInfo{
 
 // readRecentLogs reads the log file and returns formatted important log entries.
 func readRecentLogs(filePath string, maxEntries int) (_ []string, err error) {
-	f, err := os.Open(filePath)
+	f, err := os.Open(filepath.Clean(filePath))
 	if err != nil {
 		return nil, err
 	}

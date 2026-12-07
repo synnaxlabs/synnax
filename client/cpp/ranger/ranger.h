@@ -16,7 +16,6 @@
 
 #include "client/cpp/ranger/actions.gen.h"
 #include "client/cpp/ranger/json.gen.h"
-#include "client/cpp/ranger/kv/kv.h"
 #include "client/cpp/ranger/proto.gen.h"
 #include "client/cpp/ranger/types.gen.h"
 #include "freighter/cpp/freighter.h"
@@ -45,13 +44,11 @@ public:
     Client(
         std::unique_ptr<RetrieveClient> retrieve_client,
         std::unique_ptr<CreateClient> create_client,
-        std::unique_ptr<DispatchClient> dispatch_client,
-        ranger::kv::Client kv_client
+        std::unique_ptr<DispatchClient> dispatch_client
     ):
         retrieve_client(std::move(retrieve_client)),
         create_client(std::move(create_client)),
-        dispatch_client(std::move(dispatch_client)),
-        kv(std::move(kv_client)) {}
+        dispatch_client(std::move(dispatch_client)) {}
 
     /// @brief retrieves the range with the given key.
     /// @param key the key of the range.
@@ -134,7 +131,5 @@ private:
     std::unique_ptr<CreateClient> create_client;
     /// @brief range dispatch transport.
     std::unique_ptr<DispatchClient> dispatch_client;
-    /// @brief range kv get transport.
-    ranger::kv::Client kv;
 };
 }

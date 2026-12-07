@@ -29,7 +29,7 @@ var _ = Describe("Validation Rules", func() {
 
 	It(
 		"Should emit regex with custom message when pattern provides one",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@ts output "out"
 
@@ -39,13 +39,13 @@ var _ = Describe("Validation Rules", func() {
 				}
 			}
 		`
-			resp := MustGenerate(ctx, source, "item", loader, p)
+			resp := MustGenerate(source, "item", loader, p)
 			ExpectContent(resp, "types.gen.ts").
 				ToContain(`.regex(/^[a-z]+$/, "must be lowercase letters")`)
 		},
 	)
 
-	It("Should emit regex without message for pattern only", func(ctx SpecContext) {
+	It("Should emit regex without message for pattern only", func() {
 		source := `
 			@ts output "out"
 
@@ -55,12 +55,173 @@ var _ = Describe("Validation Rules", func() {
 				}
 			}
 		`
-		resp := MustGenerate(ctx, source, "item", loader, p)
+		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").
 			ToContain(`.regex(/^[a-z]+$/)`)
 	})
 
-	It("Should emit min/max for number fields", func(ctx SpecContext) {
+	It(
+		"Should write bigint literals for the defaults and rules of int64 fields",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Counter struct {
+				count int64 = 5
+				steps uint64[] = [1, 2]
+				limit uint64 @validate {
+					required
+					min 1
+					max 10
+				}
+				shown uint64 = 3 { @ts type "number" }
+			}
+		`, "counter", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(
+				"count: z.int64().default(5n),",
+				"steps: z.uint64().array().default([1n, 2n]),",
+				`limit: z.uint64().refine((v) => v !== 0n, "Limit is required").min(1n).max(10n),`,
+				"shown: z.int().nonnegative().default(3),",
+			)
+		},
+	)
+
+	It(
+		"Should write the tuple default of a fixed-size array with its ts type override",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Counter struct {
+				shown uint64[2] = [1, 1] { @ts type "number" }
+				wide int32[2] = [1, 1] { @ts type "int64" }
+			}
+		`, "counter", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(
+				"shown: z.tuple([z.int().nonnegative(), z.int().nonnegative()]).default([1, 1]),",
+				"wide: z.tuple([z.int64(), z.int64()]).default([1n, 1n]),",
+			)
+		},
+	)
+
+	It(
+		"Should write bigint literals for the gt and multiple_of bounds of int64",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Counter struct {
+				count int64 @validate {
+					gt          0
+					multiple_of 4
+				}
+			}
+		`, "counter", loader, p)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain("count: z.int64().gt(0n).multipleOf(4n),")
+		},
+	)
+
+	It(
+		"Should write bigint literals for the int64 members of a struct default",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Inner struct {
+				count int64
+				shown int64 { @ts type "number" }
+			}
+
+			Outer struct {
+				inner Inner = { count = 5, shown = 6 }
+			}
+		`, "outer", loader, p)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain("inner: innerZ.prefault({ count: 5n, shown: 6 }),")
+		},
+	)
+
+	It(
+		"Should write number literals for an int64 type with a ts type override",
+		func() {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Count uint64 {
+				@ts type "number"
+			}
+
+			Counter struct {
+				count Count = 5 @validate { min 1 }
+			}
+		`, "counter", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(".min(1).default(5)")
+		},
+	)
+
+	It("Should write bigint literals for a ts type override to int64", func() {
+		resp := MustGenerate(`
+			@ts output "out"
+
+			Count int32 {
+				@ts type "uint64"
+			}
+
+			Counter struct {
+				count Count = 5 @validate { min 1 }
+				n     int32 = 7 {
+					@ts type "int64"
+					@validate max 9
+				}
+			}
+		`, "counter", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			".min(1n).default(5n)",
+			"n: z.int64().max(9n).default(7n),",
+		)
+	})
+
+	DescribeTable(
+		"Should escape each character that would end the regex literal",
+		func(field, expected string) {
+			resp := MustGenerate(`
+			@ts output "out"
+
+			Item struct {
+				`+field+`
+			}
+		`, "item", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(expected)
+		},
+		Entry(
+			"optional field",
+			`path string? @validate { pattern "^a/b$" }`,
+			`.regex(/^a\/b$/)`,
+		),
+		Entry(
+			"pattern with a message",
+			`path string? @validate { pattern "^[/]a/b$" "must be a path" }`,
+			`.regex(/^[\/]a\/b$/, "must be a path")`,
+		),
+		Entry(
+			"required field",
+			"path string @validate {\n required\n pattern \"^a/b$\"\n}",
+			`.refine((v) => /^a\/b$/.test(v)`,
+		),
+		Entry(
+			"slash that the pattern already escapes",
+			`path string? @validate { pattern "^a\\/b$" }`,
+			`.regex(/^a\/b$/)`,
+		),
+		Entry(
+			"line feed and carriage return",
+			`path string? @validate { pattern "^a\nb[\r]$" }`,
+			`.regex(/^a\nb[\r]$/)`,
+		),
+	)
+
+	It("Should emit min/max for number fields", func() {
 		source := `
 			@ts output "out"
 
@@ -69,13 +230,13 @@ var _ = Describe("Validation Rules", func() {
 				high int32 @validate { max 100 }
 			}
 		`
-		resp := MustGenerate(ctx, source, "range", loader, p)
+		resp := MustGenerate(source, "range", loader, p)
 		content := MustContentOf(resp, "types.gen.ts")
 		Expect(content).To(ContainSubstring(".min(0)"))
 		Expect(content).To(ContainSubstring(".max(100)"))
 	})
 
-	It("Should emit float min/max for float fields", func(ctx SpecContext) {
+	It("Should emit float min/max for float fields", func() {
 		source := `
 			@ts output "out"
 
@@ -84,13 +245,28 @@ var _ = Describe("Validation Rules", func() {
 				high float64 @validate { max 99.5 }
 			}
 		`
-		resp := MustGenerate(ctx, source, "range", loader, p)
+		resp := MustGenerate(source, "range", loader, p)
 		content := MustContentOf(resp, "types.gen.ts")
 		Expect(content).To(ContainSubstring(".min(0.500000)"))
 		Expect(content).To(ContainSubstring(".max(99.500000)"))
 	})
 
-	It("Should emit gt for number fields", func(ctx SpecContext) {
+	It("Should keep precision of small float bounds", func() {
+		source := `
+			@ts output "out"
+
+			Range struct {
+				low  float64 @validate { min 0.0000001 }
+				high float64 @validate { max 0.0000001 }
+			}
+		`
+		resp := MustGenerate(source, "range", loader, p)
+		content := MustContentOf(resp, "types.gen.ts")
+		Expect(content).To(ContainSubstring(".min(1e-07)"))
+		Expect(content).To(ContainSubstring(".max(1e-07)"))
+	})
+
+	It("Should emit gt for number fields", func() {
 		source := `
 			@ts output "out"
 
@@ -99,14 +275,14 @@ var _ = Describe("Validation Rules", func() {
 				frequency float64 @validate { gt 0.5 }
 			}
 		`
-		resp := MustGenerate(ctx, source, "wave", loader, p)
+		resp := MustGenerate(source, "wave", loader, p)
 		content := MustContentOf(resp, "types.gen.ts")
 		Expect(content).To(ContainSubstring(".gt(0)"))
 		Expect(content).To(ContainSubstring(".gt(0.500000)"))
 		Expect(content).ToNot(ContainSubstring(".min("))
 	})
 
-	It("Should emit string default", func(ctx SpecContext) {
+	It("Should emit string default", func() {
 		source := `
 			@ts output "out"
 
@@ -114,14 +290,14 @@ var _ = Describe("Validation Rules", func() {
 				name string = "untitled"
 			}
 		`
-		resp := MustGenerate(ctx, source, "item", loader, p)
+		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").
 			ToContain(`.default("untitled")`)
 	})
 
 	It(
 		"Should emit supplementary-plane characters as surrogate pairs, not \\U",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@ts output "out"
 
@@ -129,14 +305,14 @@ var _ = Describe("Validation Rules", func() {
 				name string = "a😀b"
 			}
 		`
-			resp := MustGenerate(ctx, source, "item", loader, p)
+			resp := MustGenerate(source, "item", loader, p)
 			content := MustContentOf(resp, "types.gen.ts")
 			Expect(content).To(ContainSubstring("\\uD83D\\uDE00"))
 			Expect(content).ToNot(ContainSubstring("\\U"))
 		},
 	)
 
-	It("Should emit int default", func(ctx SpecContext) {
+	It("Should emit int default", func() {
 		source := `
 			@ts output "out"
 
@@ -144,12 +320,12 @@ var _ = Describe("Validation Rules", func() {
 				count int32 = 5
 			}
 		`
-		resp := MustGenerate(ctx, source, "item", loader, p)
+		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").
 			ToContain(`.default(5)`)
 	})
 
-	It("Should emit float default", func(ctx SpecContext) {
+	It("Should emit float default", func() {
 		source := `
 			@ts output "out"
 
@@ -157,12 +333,24 @@ var _ = Describe("Validation Rules", func() {
 				ratio float64 = 1.5
 			}
 		`
-		resp := MustGenerate(ctx, source, "item", loader, p)
+		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").
 			ToContain(`.default(1.500000)`)
 	})
 
-	It("Should emit bool default", func(ctx SpecContext) {
+	It("Should emit a small float default without truncating it", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				tolerance float64 = 0.0000001
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(`.default(1e-07)`)
+	})
+
+	It("Should emit bool default", func() {
 		source := `
 			@ts output "out"
 
@@ -170,14 +358,14 @@ var _ = Describe("Validation Rules", func() {
 				active bool = false
 			}
 		`
-		resp := MustGenerate(ctx, source, "item", loader, p)
+		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").
 			ToContain(`.default(false)`)
 	})
 
 	It(
 		"Should emit id.create() default for string keys with create ident",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@ts output "out"
 
@@ -185,7 +373,7 @@ var _ = Describe("Validation Rules", func() {
 				key string = create
 			}
 		`
-			resp := MustGenerate(ctx, source, "item", loader, p)
+			resp := MustGenerate(source, "item", loader, p)
 			ExpectContent(resp, "types.gen.ts").
 				ToContain(`.default(id.create)`)
 		},
@@ -193,7 +381,7 @@ var _ = Describe("Validation Rules", func() {
 
 	It(
 		"Should emit uuid.create() default for uuid keys with create ident",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@ts output "out"
 
@@ -201,7 +389,7 @@ var _ = Describe("Validation Rules", func() {
 				key uuid = create
 			}
 		`
-			resp := MustGenerate(ctx, source, "item", loader, p)
+			resp := MustGenerate(source, "item", loader, p)
 			ExpectContent(resp, "types.gen.ts").
 				ToContain(`.default(uuid.create)`)
 		},
@@ -209,7 +397,7 @@ var _ = Describe("Validation Rules", func() {
 
 	It(
 		"Should default an empty array default to (() => []), not a misplaced element default",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@ts output "out"
 
@@ -217,7 +405,7 @@ var _ = Describe("Validation Rules", func() {
 				vals float64[] = []
 			}
 		`
-			resp := MustGenerate(ctx, source, "item", loader, p)
+			resp := MustGenerate(source, "item", loader, p)
 			content := MustContentOf(resp, "types.gen.ts")
 			Expect(
 				content,
@@ -228,7 +416,7 @@ var _ = Describe("Validation Rules", func() {
 
 	It(
 		"Should apply a populated array default to the wrapped array, not the element",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@ts output "out"
 
@@ -236,7 +424,7 @@ var _ = Describe("Validation Rules", func() {
 				vals float64[] = [1.5, 2.5]
 			}
 		`
-			resp := MustGenerate(ctx, source, "item", loader, p)
+			resp := MustGenerate(source, "item", loader, p)
 			content := MustContentOf(resp, "types.gen.ts")
 			Expect(
 				content,
@@ -245,7 +433,7 @@ var _ = Describe("Validation Rules", func() {
 		},
 	)
 
-	It("Should emit a struct default as a typed object literal", func(ctx SpecContext) {
+	It("Should emit a struct default as a typed object literal", func() {
 		source := `
 			@ts output "out"
 
@@ -264,7 +452,7 @@ var _ = Describe("Validation Rules", func() {
 				p Point = { x = 1, y = 2, level = LevelHigh }
 			}
 		`
-		resp := MustGenerate(ctx, source, "item", loader, p)
+		resp := MustGenerate(source, "item", loader, p)
 		content := MustContentOf(resp, "types.gen.ts")
 		Expect(
 			content,
@@ -273,7 +461,7 @@ var _ = Describe("Validation Rules", func() {
 
 	It(
 		"Should emit nested struct and array values in a struct default",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@ts output "out"
 
@@ -289,7 +477,7 @@ var _ = Describe("Validation Rules", func() {
 				m Mid = { inner = { tags = ["a", "b"] } }
 			}
 		`
-			resp := MustGenerate(ctx, source, "item", loader, p)
+			resp := MustGenerate(source, "item", loader, p)
 			content := MustContentOf(resp, "types.gen.ts")
 			Expect(
 				content,
@@ -299,7 +487,7 @@ var _ = Describe("Validation Rules", func() {
 
 	It(
 		"Should emit .prefault() for a struct override in an extending input struct, not .partial()",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@ts output "out"
 
@@ -318,7 +506,7 @@ var _ = Describe("Validation Rules", func() {
 				@ts use_input
 			}
 		`
-			resp := MustGenerate(ctx, source, "item", loader, p)
+			resp := MustGenerate(source, "item", loader, p)
 			content := MustContentOf(resp, "types.gen.ts")
 			Expect(
 				content,
@@ -329,7 +517,7 @@ var _ = Describe("Validation Rules", func() {
 
 	It(
 		"Should resolve enum-extends variants and generics in a nested struct default via typeless override",
-		func(ctx SpecContext) {
+		func() {
 			source := `
 			@ts output "out"
 
@@ -372,7 +560,7 @@ var _ = Describe("Validation Rules", func() {
 				@ts use_input
 			}
 		`
-			resp := MustGenerate(ctx, source, "item", loader, p)
+			resp := MustGenerate(source, "item", loader, p)
 			content := MustContentOf(resp, "types.gen.ts")
 			Expect(
 				content,
@@ -380,7 +568,7 @@ var _ = Describe("Validation Rules", func() {
 		},
 	)
 
-	It("Should emit min/max length for string fields", func(ctx SpecContext) {
+	It("Should emit min/max length for string fields", func() {
 		source := `
 			@ts output "out"
 
@@ -391,13 +579,13 @@ var _ = Describe("Validation Rules", func() {
 				}
 			}
 		`
-		resp := MustGenerate(ctx, source, "item", loader, p)
+		resp := MustGenerate(source, "item", loader, p)
 		content := MustContentOf(resp, "types.gen.ts")
 		Expect(content).To(ContainSubstring(".min(1).check(zod.maxLength(64))"))
 		Expect(content).To(ContainSubstring(`import { zod } from "@synnaxlabs/x"`))
 	})
 
-	It("Should check a minimum length above 1 in code points", func(ctx SpecContext) {
+	It("Should check a minimum length above 1 in code points", func() {
 		source := `
 			@ts output "out"
 
@@ -405,11 +593,158 @@ var _ = Describe("Validation Rules", func() {
 				name string @validate { min_length 2 }
 			}
 		`
-		resp := MustGenerate(ctx, source, "item", loader, p)
+		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").ToContain(`.check(zod.minLength(2))`)
 	})
 
-	It("Should keep a length check chainable with a default", func(ctx SpecContext) {
+	It("Should check the decoded byte count of a bytes field", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				data bytes {
+					@validate {
+						min_length 1
+						max_length 64
+					}
+				}
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`data: binary.bytesZ.check(zod.minBytes(1)).check(zod.maxBytes(64))`,
+			`import { binary, zod } from "@synnaxlabs/x"`,
+		)
+	})
+
+	It("Should refuse the nil UUID for a required UUID", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				owner uuid @validate { required }
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`owner: z.uuid().min(1, "Owner is required").refine((v) => v !== "00000000-0000-0000-0000-000000000000", "Owner is required")`,
+		)
+	})
+
+	It("Should not refuse the nil UUID for a key or an optional UUID", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				key uuid @key @validate { required }
+				parent uuid? @validate { required }
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToNotContain("00000000-0000")
+	})
+
+	It("Should bound a string by its UTF-8 byte count", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				node string @validate { max_bytes 4096 }
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").
+			ToContain(`node: z.string().check(zod.maxUTF8Bytes(4096))`)
+	})
+
+	It("Should check a multiple_of step on a number", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				count int32 @validate { multiple_of 4 }
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`.multipleOf(4)`,
+		)
+	})
+
+	It("Should check a unique key on a list", func() {
+		source := `
+			@ts output "out"
+
+			Read struct {
+				channel_key uint32
+			}
+
+			Item struct {
+				reads Read[] @validate { unique channel_key }
+				optional_reads Read[]? @validate { unique channel_key }
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		check := `.array().check(zod.uniqueBy<Read, "channelKey">("channelKey", () => "must be unique"))`
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`reads: readZ`+check+`.default(() => [])`,
+			`optionalReads: zod.nullToUndefined(readZ`+check+`)`,
+		)
+	})
+
+	It("Should check each unique rule of a list", func() {
+		source := `
+			@ts output "out"
+
+			Read struct {
+				key         string
+				channel_key uint32
+			}
+
+			Item struct {
+				reads Read[] {
+					@validate unique channel_key
+					@validate unique key
+				}
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`reads: readZ.array()` +
+				`.check(zod.uniqueBy<Read, "channelKey">("channelKey", () => "must be unique"))` +
+				`.check(zod.uniqueBy<Read, "key">("key", () => "must be unique"))`,
+		)
+	})
+
+	It("Should check a list length and increasing items", func() {
+		source := `
+			@ts output "out"
+
+			Point struct {
+				pre_scaled float64
+			}
+
+			Item struct {
+				points Point[] {
+					@validate min_length 2
+					@validate increasing pre_scaled
+				}
+				coeffs float64[] {
+					@validate min_length 1
+					@validate increasing
+				}
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`points: pointZ.array().min(2, "must hold at least 2 items")`+
+				`.check(zod.increasing((item: Point) => item.preScaled, "preScaled")),`,
+			`.array().min(1, "must be non-empty")`+
+				`.check(zod.increasing((item: number) => item)),`,
+		)
+	})
+
+	It("Should keep a length check chainable with a default", func() {
 		source := `
 			@ts output "out"
 
@@ -417,12 +752,12 @@ var _ = Describe("Validation Rules", func() {
 				name string = "x" @validate { max_length 64 }
 			}
 		`
-		resp := MustGenerate(ctx, source, "item", loader, p)
+		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").
 			ToContain(`z.string().check(zod.maxLength(64)).default("x")`)
 	})
 
-	It("Should emit min(1, ...) for required string", func(ctx SpecContext) {
+	It("Should emit min(1, ...) for required string", func() {
 		source := `
 			@ts output "out"
 
@@ -430,12 +765,176 @@ var _ = Describe("Validation Rules", func() {
 				name string @validate { required }
 			}
 		`
-		resp := MustGenerate(ctx, source, "item", loader, p)
+		resp := MustGenerate(source, "item", loader, p)
 		ExpectContent(resp, "types.gen.ts").
-			ToContain(`.min(1, "name is required")`)
+			ToContain(`.min(1, "Name is required")`)
 	})
 
-	It("Should leave fields without validation untouched", func(ctx SpecContext) {
+	It("Should skip the other string rules of an empty required string", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				host string @validate {
+					required
+					max_length 253
+					pattern "^[a-z]+$" "must be lowercase letters"
+				}
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`host: z.string().min(1, "Host is required").check(zod.maxLength(253, { when: zod.filled })).refine((v) => /^[a-z]+$/.test(v), { error: "must be lowercase letters", when: zod.filled })`,
+		)
+	})
+
+	It("Should skip the min length and byte rules of an empty required string", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				code string @validate {
+					required
+					min_length 3
+					max_bytes 64
+				}
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`code: z.string().min(1, "Code is required").check(zod.minLength(3, { when: zod.filled })).check(zod.maxUTF8Bytes(64, { when: zod.filled }))`,
+		)
+	})
+
+	It("Should name the pattern of a required string that has no message", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				slug string @validate {
+					required
+					pattern "^[a-z]+$"
+				}
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`slug: z.string().min(1, "Slug is required").refine((v) => /^[a-z]+$/.test(v), { error: "must match ^[a-z]+$", when: zod.filled })`,
+		)
+	})
+
+	It("Should label a required field in sentence case", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				redirect_uri string @validate { required }
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").
+			ToContain(`.min(1, "Redirect URI is required")`)
+	})
+
+	It("Should require a required list to hold an element", func() {
+		source := `
+			@ts output "out"
+
+			Item struct {
+				names string[] @validate { required }
+				tags string[]? @validate { required }
+			}
+		`
+		resp := MustGenerate(source, "item", loader, p)
+		ExpectContent(resp, "types.gen.ts").
+			ToContain(
+				`names: z.string().array().min(1, "names is required"),`,
+				`tags: zod.nullToUndefined(z.string().array()),`,
+			)
+	})
+
+	It("Should refine a struct with an lt rule", func() {
+		source := `
+			@ts output "out"
+
+			Range struct {
+				lower float64 { @ts validate lt upper }
+				upper float64
+			}
+
+			Bounds struct<T extends numeric = float64> {
+				lower T { @ts validate lt upper "lower must be below upper" }
+				upper T
+			}
+		`
+		resp := MustGenerate(source, "range", loader, p)
+		ExpectContent(resp, "types.gen.ts").ToContain(
+			`.refine((v) => v.lower < v.upper, { path: ["lower"], `+
+				`message: "must be less than upper" })`,
+			`.refine((v) => v.lower < v.upper, { path: ["lower"], `+
+				`message: "lower must be below upper" })`,
+		)
+	})
+
+	Describe("Restated fields", func() {
+		const base = `
+			@ts output "out"
+
+			Base struct {
+				rate float64 = 10 { @validate gt 0 }
+			}
+		`
+
+		It("Should keep the parent rules when a child changes the default", func() {
+			resp := MustGenerate(base+`
+				Child struct extends Base {
+					rate float64 = 50
+				}
+			`, "item", loader, p)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain(`rate: z.number().gt(0).default(50),`)
+		})
+
+		It("Should restate a field whose only change is a rule", func() {
+			resp := MustGenerate(base+`
+				Child struct extends Base {
+					rate float64 = 10 { @validate max 100 }
+				}
+			`, "item", loader, p)
+			ExpectContent(resp, "types.gen.ts").ToContain(
+				`.omit({ rate: true })`,
+				`rate: z.number().gt(0).max(100).default(10),`,
+			)
+		})
+
+		It("Should restate a field that becomes optional and adds a rule", func() {
+			resp := MustGenerate(base+`
+				Child struct extends Base {
+					rate float64? { @validate max 100 }
+				}
+			`, "item", loader, p)
+			ExpectContent(resp, "types.gen.ts").
+				ToContain(`.omit({ rate: true })`, `rate: z.number().gt(0).max(100)`).
+				ToNotContain(`.partial(`)
+		})
+
+		It(
+			"Should keep the base rules when a union variant changes the default",
+			func() {
+				resp := MustGenerate(base+`
+				Choice union on type extends Base {
+					first {
+						rate float64 = 7
+					}
+				}
+			`, "item", loader, p)
+				ExpectContent(resp, "types.gen.ts").
+					ToContain(`rate: z.number().gt(0).default(7),`)
+			},
+		)
+	})
+
+	It("Should leave fields without validation untouched", func() {
 		source := `
 			@ts output "out"
 
@@ -443,11 +942,31 @@ var _ = Describe("Validation Rules", func() {
 				name string
 			}
 		`
-		resp := MustGenerate(ctx, source, "item", loader, p)
+		resp := MustGenerate(source, "item", loader, p)
 		content := MustContentOf(resp, "types.gen.ts")
 		Expect(content).ToNot(ContainSubstring(".min("))
 		Expect(content).ToNot(ContainSubstring(".max("))
 		Expect(content).ToNot(ContainSubstring(".regex("))
 		Expect(content).ToNot(ContainSubstring(".default("))
 	})
+
+	It(
+		"Should apply a rule on a defaulted type parameter field to its fallback",
+		func() {
+			source := `
+			@ts output "out"
+
+			Range struct<T extends numeric = float64> {
+				lower T {
+					@validate min 0
+				}
+			}
+		`
+			resp := MustGenerate(source, "range", loader, p)
+			ExpectContent(
+				resp,
+				"types.gen.ts",
+			).ToContain(`lower: t ?? z.number().min(0),`)
+		},
+	)
 })

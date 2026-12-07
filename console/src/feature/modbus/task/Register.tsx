@@ -9,16 +9,12 @@
 
 import { Form } from "@synnaxlabs/lyra/form";
 import { Select } from "@synnaxlabs/lyra/select";
-import { deep } from "@synnaxlabs/x";
-import { type ReactElement } from "react";
-import { type z } from "zod";
+import { deep, record } from "@synnaxlabs/x";
+import type { ReactElement } from "react";
+import type { z } from "zod";
 
-import {
-  MENU_PROPS,
-  Option,
-  SHADOW_TRIGGER_PROPS,
-} from "@/feature/modbus/device/Option";
-import { type Channel, type ReadChannelType } from "@/feature/modbus/task/types";
+import { Device } from "@/feature/modbus/device";
+import type { Channel, ReadChannelType } from "@/feature/modbus/task/types";
 import { CSS } from "@/platform/css";
 
 /** The name and description of each register type. */
@@ -46,7 +42,7 @@ export const REGISTERS: Record<ReadChannelType, { name: string; description: str
     },
   };
 
-export const REGISTER_TYPES = Object.keys(REGISTERS) as ReadChannelType[];
+export const REGISTER_TYPES = record.keys(REGISTERS);
 
 // A bit is one cell and a word two, and a bit of a word is one cell. The outline cut
 // from the inside marks read only.
@@ -123,8 +119,8 @@ export const RegisterField = <C extends Channel>({
       preview={field.preview}
       allowNone={false}
       resourceName="register type"
-      triggerProps={SHADOW_TRIGGER_PROPS}
-      dialogProps={MENU_PROPS}
+      triggerProps={Device.SHADOW_TRIGGER_PROPS}
+      dialogProps={Device.MENU_PROPS}
     >
       {REGISTER_TYPES.filter((t): t is C["type"] => t in schemas).map((t) => (
         <Select.Item<C["type"]>
@@ -133,7 +129,7 @@ export const RegisterField = <C extends Channel>({
           aria-label={REGISTERS[t].name}
           aria-description={REGISTERS[t].description}
         >
-          <Option glyph={<RegisterGlyph type={t} />} {...REGISTERS[t]} />
+          <Device.Option glyph={<RegisterGlyph type={t} />} {...REGISTERS[t]} />
         </Select.Item>
       ))}
     </Select.Simple>

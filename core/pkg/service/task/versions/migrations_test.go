@@ -27,6 +27,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	v0 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v0"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/query"
@@ -40,6 +41,7 @@ var _ = Describe("Pre-v0.54 task key normalization", func() {
 		func(ctx SpecContext) {
 			kvDB := memkv.New()
 			db := DeferClose(gorp.Wrap(kvDB))
+			StartRun(db.Run)
 			MustOpen(label.OpenService(ctx, label.ServiceConfig{
 				DB: db,
 			}))
@@ -82,6 +84,7 @@ var _ = Describe("Pre-v0.54 task key normalization", func() {
 			pd := MustOpen(pagerduty.OpenService(ctx, pagerduty.ServiceConfig{
 				DB:     db,
 				Secret: secrets,
+				Rack:   secrettestutil.CoreRack,
 			}))
 			configs := MustSucceed(config.NewRegistry(pd.Stores()...))
 			svc := MustOpen(task.OpenService(ctx, task.ServiceConfig{
@@ -100,8 +103,9 @@ var _ = Describe("Pre-v0.54 task key normalization", func() {
 				Exec(ctx, db)).To(Succeed())
 			Expect(migrated.Key).ToNot(Equal(uuid.Nil()))
 			Expect(migrated.Rack).To(Equal(testRack.Key))
-			Expect(migrated.Config["routing_key"]).To(BeAssignableToTypeOf(""))
-			routingKey := uuid.MustParse(migrated.Config["routing_key"].(string))
+			rawKey, ok := migrated.Config["routing_key"].(string)
+			Expect(ok).To(BeTrue())
+			routingKey := uuid.MustParse(rawKey)
 			Expect(secrets.Reveal(ctx, db, routingKey)).
 				To(HaveKeyWithValue(routingKey, []byte("rk-ancient")))
 			var routingSecret secret.Secret
@@ -112,7 +116,26 @@ var _ = Describe("Pre-v0.54 task key normalization", func() {
 			Expect(routingSecret.Base().Name).To(Equal("Ancient Task routing key"))
 
 			By("Deleting the legacy-prefix row")
-			Expect(db.Get(ctx, legacyRow)).Error().To(MatchError(query.ErrNotFound))
+			Expect(db.Get(legacyRow)).Error().To(MatchError(query.ErrNotFound))
 		},
 	)
+})
+
+var _ = Describe("NewInlineMigrations", func() {
+	It("Should return the chain up to the move of configs into records", func() {
+		keys := func(ms []gorp.Migration) []string {
+			out := make([]string, len(ms))
+			for i, m := range ms {
+				out[i] = m.Key()
+			}
+			return out
+		}
+		cfg := versions.MigrationsConfig{}
+		inline := keys(versions.NewInlineMigrations(cfg))
+		all := keys(versions.NewMigrations(cfg))
+		Expect(inline).To(HaveLen(5))
+		Expect(all[:len(inline)]).To(Equal(inline))
+		Expect(inline[len(inline)-1]).To(Equal("v56_task_uuid_key"))
+		Expect(all[len(inline)]).To(Equal("v57_task_config_records"))
+	})
 })

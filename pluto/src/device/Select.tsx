@@ -9,26 +9,32 @@
 
 import "@/device/Select.css";
 
-import { type device } from "@synnaxlabs/client";
+import type { device } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
 import { CSS } from "@/css";
-import { Location, type LocationFormat } from "@/device/Location";
 import { type RetrieveMultipleQuery, useList } from "@/device/queries";
 import { StatusBadge } from "@/device/StatusBadge";
-import { StatusIndicator } from "@/device/StatusIndicator";
-import { type Flux } from "@/flux";
+import type { Flux } from "@/flux";
+import { Location } from "@/location";
+import { Status } from "@/status";
 
 interface ListItemProps extends List.ItemRenderProps<device.Key> {
-  locationFormat?: LocationFormat;
+  locationFormat?: Location.Format;
+  statusHidden?: boolean;
 }
 
-const ListItem = ({ itemKey, locationFormat, ...rest }: ListItemProps) => {
+const ListItem = ({
+  itemKey,
+  locationFormat,
+  statusHidden = false,
+  ...rest
+}: ListItemProps) => {
   const item = List.useItem<device.Key, device.Device>(itemKey);
   if (item == null) return null;
   const { name, location, status } = item;
@@ -48,14 +54,14 @@ const ListItem = ({ itemKey, locationFormat, ...rest }: ListItemProps) => {
           {name}
         </Text.Text>
         {location !== "" && (
-          <Location
+          <Location.Location
             value={location}
             format={locationFormat}
             className={CSS.BE("device", "list-item-location")}
           />
         )}
       </Flex.Box>
-      <StatusIndicator status={status} tooltipLocation="left" />
+      {!statusHidden && <Status.Indicator status={status} tooltipLocation="left" />}
     </Select.Item>
   );
 };
@@ -77,8 +83,12 @@ export interface SelectSingleProps
       "resourceName" | "data" | "getItem" | "subscribe" | "children" | "itemHeight"
     >,
     Omit<Flux.UseListParams<RetrieveMultipleQuery, device.Device>, "name"> {
+  /** What the select calls a device, such as "connection". Defaults to "device". */
+  resourceName?: string;
   /** How the location of each listed device reads. */
-  locationFormat?: LocationFormat;
+  locationFormat?: Location.Format;
+  /** Hides the status of each device, for devices with no connection to report. */
+  statusHidden?: boolean;
 }
 
 /** Selects one device. The trigger shows the selected device's status. */
@@ -87,7 +97,9 @@ export const SelectSingle = ({
   query,
   triggerProps,
   icon = DEVICE_ICON,
+  resourceName = "device",
   locationFormat,
+  statusHidden = false,
   ...rest
 }: SelectSingleProps): ReactElement => {
   const { data, getItem, subscribe, status, more, search } = useList({
@@ -96,7 +108,7 @@ export const SelectSingle = ({
   });
   return (
     <Select.Single<device.Key, device.Device | undefined>
-      resourceName="device"
+      resourceName={resourceName}
       data={data}
       getItem={getItem}
       subscribe={subscribe}
@@ -106,10 +118,20 @@ export const SelectSingle = ({
       icon={icon}
       itemHeight={ITEM_HEIGHT}
       dialogProps={DIALOG_PROPS}
-      triggerProps={{ renderEndContent: renderStatus, ...triggerProps }}
+      triggerProps={{
+        renderEndContent: statusHidden ? undefined : renderStatus,
+        ...triggerProps,
+      }}
       {...rest}
     >
-      {({ key, ...p }) => <ListItem key={key} {...p} locationFormat={locationFormat} />}
+      {({ key, ...p }) => (
+        <ListItem
+          key={key}
+          {...p}
+          locationFormat={locationFormat}
+          statusHidden={statusHidden}
+        />
+      )}
     </Select.Single>
   );
 };

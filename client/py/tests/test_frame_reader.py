@@ -11,6 +11,7 @@ import base64
 import json
 import pathlib
 import uuid
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -110,6 +111,44 @@ class TestReader:
             w.commit()
         return idx_ch, data_ch
 
+    @pytest.fixture
+    def sent_untimed(
+        self, client: sy.Synnax, monkeypatch: pytest.MonkeyPatch
+    ) -> list[list[int]]:
+        """The untimed keys of each read request the client sends."""
+        sent: list[list[int]] = []
+        file = client._reader._file
+        stream = file.stream
+
+        def record(target: str, req: Any, *, accept: str) -> Any:
+            sent.append(list(req.untimed_keys))
+            return stream(target, req, accept=accept)
+
+        monkeypatch.setattr(file, "stream", record)
+        return sent
+
+    def test_read_single_channel_untimed(
+        self,
+        written_pair: tuple[sy.Channel, sy.Channel],
+        client: sy.Synnax,
+        sent_untimed: list[list[int]],
+    ) -> None:
+        """Should send the key of a single channel read as untimed"""
+        _, data_ch = written_pair
+        client.read(sy.TimeRange.MAX, data_ch.key)
+        assert sent_untimed == [[data_ch.key]]
+
+    def test_read_channels_timed(
+        self,
+        written_pair: tuple[sy.Channel, sy.Channel],
+        client: sy.Synnax,
+        sent_untimed: list[list[int]],
+    ) -> None:
+        """Should send no untimed keys for a read of several channels"""
+        idx_ch, data_ch = written_pair
+        client.read(sy.TimeRange.MAX, [idx_ch.key, data_ch.key])
+        assert sent_untimed == [[]]
+
     def test_read_by_key(
         self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
     ) -> None:
@@ -157,6 +196,26 @@ class TestReader:
         idx_ch, data_ch = written_pair
         f = client.read(sy.TimeRange.MAX, [idx_ch.name, data_ch.name])
         assert np.array_equal(f[data_ch.name], np.arange(10, dtype=np.float64))
+
+    def test_read_keys_and_names(
+        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should read a list that mixes keys and names"""
+        idx_ch, data_ch = written_pair
+        f = client.read(sy.TimeRange.MAX, [idx_ch.key, data_ch.name])
+        assert isinstance(f, sy.Frame)
+        assert f.channels == [idx_ch.key, data_ch.name]
+        assert np.array_equal(f[idx_ch.key], seconds_linspace(1, count=10))
+        assert np.array_equal(f[data_ch.name], np.arange(10, dtype=np.float64))
+
+    def test_read_keys_and_names_tuple(
+        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should read a tuple that mixes keys and names"""
+        idx_ch, data_ch = written_pair
+        f = client.read(sy.TimeRange.MAX, (idx_ch.key, data_ch.name))
+        assert isinstance(f, sy.Frame)
+        assert f.channels == [idx_ch.key, data_ch.name]
 
     def test_read_single_key(
         self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
@@ -215,8 +274,17 @@ class TestReader:
         stamps = np.array(seconds_linspace(1, count=10), dtype=np.int64)
         assert list(df.index) == list(pd.to_datetime(stamps, unit="ns", utc=True))
 
+    def test_read_time_by_channel(
+        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should give the time of a data channel that the read names alone"""
+        _, data_ch = written_pair
+        fr = client.read(sy.TimeRange.MAX, [data_ch.key])
+        assert list(fr.time(data_ch.key)) == list(seconds_linspace(1, count=10))
+        assert list(fr.time(data_ch.name)) == list(fr.time(data_ch.key))
+
     def test_read_partial_channel_to_df(self, client: sy.Synnax) -> None:
-        """Should leave a cell blank where a channel has no sample at an index time."""
+        """Should leave a cell blank where a channel has no sample at another's time."""
         idx_ch = _create_index(client)
         full, partial = client.channels.create(
             [
@@ -237,8 +305,8 @@ class TestReader:
         with client.open_writer(start=stamps[15], channels=[partial.key]) as w:
             w.write({partial.key: np.arange(5, dtype=np.float64)})
             w.commit()
-        df = client.read(sy.TimeRange.MAX, [partial.key]).to_df()
-        assert list(df.columns) == [partial.name]
+        df = client.read(sy.TimeRange.MAX, [full.key, partial.key]).to_df()
+        assert list(df.columns) == [full.name, partial.name]
         assert len(df) == 20
         assert df[partial.name].isna().sum() == 15
         assert df[partial.name].dropna().tolist() == [0.0, 1.0, 2.0, 3.0, 4.0]
@@ -372,6 +440,46 @@ class TestReader:
         assert lines[0] == f"{idx_ch.name},{data_ch.name}"
         assert lines[1] == "1000000000,0"
         assert len(lines) == 11
+
+    def test_read_time_ranges(
+        self, written_pair: tuple[sy.Channel, sy.Channel], client: sy.Synnax
+    ) -> None:
+        """Should read the samples of several time ranges in time order"""
+        _, data_ch = written_pair
+        s = client.read(
+            [
+                sy.TimeRange(7 * sy.TimeSpan.SECOND, 9 * sy.TimeSpan.SECOND),
+                sy.TimeRange(1 * sy.TimeSpan.SECOND, 3 * sy.TimeSpan.SECOND),
+                sy.TimeRange(2 * sy.TimeSpan.SECOND, 3 * sy.TimeSpan.SECOND),
+            ],
+            data_ch.key,
+        )
+        assert np.array_equal(s, np.array([0, 1, 6, 7], dtype=np.float64))
+
+    def test_read_csv_time_ranges(
+        self,
+        written_pair: tuple[sy.Channel, sy.Channel],
+        client: sy.Synnax,
+        tmp_path: pathlib.Path,
+    ) -> None:
+        """Should write one header and the rows of several time ranges"""
+        idx_ch, data_ch = written_pair
+        dest = tmp_path / "out.csv"
+        client.read_csv(
+            [
+                sy.TimeRange(7 * sy.TimeSpan.SECOND, 9 * sy.TimeSpan.SECOND),
+                sy.TimeRange(1 * sy.TimeSpan.SECOND, 3 * sy.TimeSpan.SECOND),
+            ],
+            data_ch.key,
+            dest=dest,
+        )
+        assert dest.read_text().splitlines() == [
+            f"{idx_ch.name},{data_ch.name}",
+            "1000000000,0",
+            "2000000000,1",
+            "7000000000,6",
+            "8000000000,7",
+        ]
 
     def test_read_tdms(self, client: sy.Synnax, tmp_path: pathlib.Path) -> None:
         """Should write every data type so that a TDMS reader recovers each sample"""

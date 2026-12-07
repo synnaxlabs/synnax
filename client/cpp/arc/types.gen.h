@@ -18,6 +18,7 @@
 #include <variant>
 #include <vector>
 
+#include "client/cpp/channel/types.gen.h"
 #include "client/cpp/resource/id.h"
 #include "client/cpp/status/types.gen.h"
 #include "x/cpp/errors/errors.h"
@@ -35,6 +36,7 @@
 
 namespace synnax::arc {
 
+struct Calculation;
 struct Where;
 struct Cursor;
 struct Change;
@@ -58,6 +60,24 @@ constexpr const char *MODE_GRAPH = "graph";
 using Key = x::uuid::UUID;
 
 using Status = ::synnax::status::Status<std::monostate>;
+
+/// @brief Calculation is a calculated channel that an automation reads, compiled to a
+/// module.
+struct Calculation {
+    /// @brief channel is the key of the calculated channel.
+    ::synnax::channel::Key channel = 0;
+    /// @brief program is the compiled module that computes the channel.
+    ::arc::program::Program program;
+
+    static Calculation parse(x::json::Parser parser);
+    [[nodiscard]] x::json::json to_json() const;
+
+    using proto_type = ::service::arc::pb::Calculation;
+    [[nodiscard]] std::pair<::service::arc::pb::Calculation, x::errors::Error>
+    to_proto() const;
+    static std::pair<Calculation, x::errors::Error>
+    from_proto(const ::service::arc::pb::Calculation &pb);
+};
 
 /// @brief Where is a filter that selects Arcs.
 struct Where {
@@ -190,7 +210,8 @@ struct Change {
 
 /// @brief Order is a sort of arcs.
 struct Order {
-    /// @brief field is the field to sort by. Records with equal values sort by key.
+    /// @brief field is the field to sort by. Records with equal values sort in storage
+    /// order.
     std::string field;
     /// @brief descending sorts from the greatest value to the least.
     bool descending = false;
@@ -211,9 +232,17 @@ struct Base {
     /// @brief name is a human-readable name for the module.
     std::string name;
     /// @brief source is the Arc's source code, written as text or drawn as a graph.
-    Source source = TextSource{};
+    Source source = Source{std::in_place_type<TextSource>};
     /// @brief directory is the key of the directory that holds the Arc.
     std::optional<x::uuid::UUID> directory;
+    /// @brief reads are the channels that the Arc reads, as the last compile of its
+    /// source that succeeded found them. A graph holds only the channels its functions
+    /// read, since each node config holds its own.
+    std::vector<::synnax::channel::Key> reads = {};
+    /// @brief writes are the channels that the Arc writes, as the last compile of its
+    /// source that succeeded found them. A graph holds only the channels its functions
+    /// write, since each node config holds its own.
+    std::vector<::synnax::channel::Key> writes = {};
 
     static Base parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -229,7 +258,7 @@ struct Base {
 struct RetrieveOptions {
     /// @brief search_term keeps the arcs that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the arcs. An absent order sorts them by key.
+    /// @brief order sorts the arcs. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the arcs strictly past this position in their order.
     std::optional<Cursor> after;
@@ -249,7 +278,7 @@ struct RetrieveRequest {
     std::optional<Where> where;
     /// @brief search_term keeps the arcs that match the term, closest match first.
     std::string search_term = "";
-    /// @brief order sorts the arcs. An absent order sorts them by key.
+    /// @brief order sorts the arcs. An absent order returns them in no set order.
     std::optional<Order> order;
     /// @brief after starts the arcs strictly past this position in their order.
     std::optional<Cursor> after;
@@ -293,7 +322,10 @@ struct AutomationArc : public Base {
     /// bytecode.
     std::optional<::arc::program::Program> program;
     /// @brief changes is what changed in the automation since its task was deployed.
-    std::optional<std::vector<Change>> changes;
+    std::vector<Change> changes;
+    /// @brief calculations are the calculated channels that the program reads, nested
+    /// ones included. Dependencies come before the channels that read them.
+    std::vector<Calculation> calculations;
 
     static AutomationArc parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -341,6 +373,9 @@ std::pair<Arc, x::errors::Error> arc_from_proto(const ::service::arc::pb::Arc &p
 struct RetrieveResponse {
     /// @brief arcs are the arcs the request selects.
     std::vector<Arc> arcs;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;

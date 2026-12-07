@@ -7,27 +7,39 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ranger, type resource } from "@synnaxlabs/client";
-import { createTestClient } from "@synnaxlabs/client/testutil";
+import { lineplot, ranger, type resource, type Synnax } from "@synnaxlabs/client";
+import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
-import { uuid } from "@synnaxlabs/x";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { type ReactElement } from "react";
+import { TimeRange, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Range } from "@/feature/range";
+import { focusResource } from "@/platform/panel/testutil";
 import { createTestRange } from "@/platform/range/testutil";
+import { renderPane } from "@/platform/search/testutil";
 import { createResource } from "@/platform/tree/testutil";
 import {
   createConsoleWrapper,
+  createTestClientWithGrants,
   resolveFocusedTab,
   selectRange,
   selectTestProject,
 } from "@/testutil";
 
 const client = createTestClient();
+
+/** Creates a range that starts now, so its start formats as "Today ...". */
+const createTodayRange = async (): Promise<ranger.Range> => {
+  const start = TimeStamp.now();
+  return await createTestRange(client, {
+    timeRange: new TimeRange(start, start.add(TimeSpan.HOUR)),
+  });
+};
 
 const createHarness = (
   item: resource.Resource,
@@ -56,18 +68,17 @@ const createHarness = (
 describe("range/search", () => {
   describe("SearchListItem", () => {
     it("renders the resource name and time range", async () => {
-      const rng = await createTestRange(client);
+      const rng = await createTodayRange();
       const item = createResource(ranger.resourceID(rng.key), rng.name);
       const Harness = createHarness(item);
       const { wrapper } = await createConsoleWrapper({ client });
       const { container } = render(<Harness />, { wrapper });
       expect(await screen.findByText(rng.name)).toBeTruthy();
-      // createTestRange builds a range starting now, which formats as "Today ...".
       await waitFor(() => expect(container.textContent).toContain("Today"));
     });
 
-    it("adds the range to the session and opens it when selected", async () => {
-      const rng = await createTestRange(client);
+    it("opens the range without adding it to the favorites", async () => {
+      const rng = await createTodayRange();
       const item = createResource(ranger.resourceID(rng.key), rng.name);
       const Harness = createHarness(item);
       const { wrapper, store } = await createConsoleWrapper({ client });
@@ -78,10 +89,7 @@ describe("range/search", () => {
       const tab = await resolveFocusedTab(store, client);
       if (tab.variant !== "resource") throw new Error("expected a resource tab");
       expect(tab.resource).toEqual(ranger.resourceID(rng.key));
-      expect(selectRange(store.getState(), rng.key)).toEqual({
-        variant: "persisted",
-        key: rng.key,
-      });
+      expect(selectRange(store.getState(), rng.key)).toBeUndefined();
     });
 
     it("opens the range when selected before it loads", async () => {
@@ -115,6 +123,60 @@ describe("range/search", () => {
           }),
         ),
       );
+    });
+  });
+
+  describe("Pane", () => {
+    const renderRangePane = async (rng: ranger.Range, as: Synnax = client) =>
+      await renderPane({
+        client: as,
+        listItem: Range.SEARCH_LIST_ITEMS.range,
+        item: createResource(ranger.resourceID(rng.key), rng.name),
+      });
+
+    it("should plot the range on a new line plot", async () => {
+      const rng = await createTestRange(client);
+      const store = await renderRangePane(rng);
+      await selectTestProject(store, client);
+      fireEvent.click(await screen.findByText("Plot"));
+      const tab = await resolveFocusedTab(store, client);
+      if (tab.variant !== "resource") throw new Error("expected a resource tab");
+      expect(tab.resource.type).toBe(lineplot.TYPE_RESOURCE_ID.type);
+      await waitFor(async () =>
+        expect((await client.lineplots.retrieve(tab.resource.key)).ranges).toEqual([
+          expect.objectContaining({ variant: "key", key: rng.key }),
+        ]),
+      );
+    });
+
+    it("should add the range to the focused line plot", async () => {
+      const rng = await createTestRange(client);
+      const plot = await client.lineplots.create({
+        project: await createPanelProject(client),
+        name: uniqueName("plot"),
+      });
+      const store = await renderRangePane(rng);
+      await act(async () => {
+        await focusResource(client, store, lineplot.resourceID(plot.key));
+      });
+      fireEvent.click(await screen.findByText("Add to plot"));
+      await waitFor(async () =>
+        expect((await client.lineplots.retrieve(plot.key)).ranges).toContainEqual(
+          expect.objectContaining({ variant: "key", key: rng.key }),
+        ),
+      );
+    });
+
+    it("should not plot the range without the grant to create a line plot", async () => {
+      const rng = await createTestRange(client);
+      const restricted = await createTestClientWithGrants(client, {
+        retrieve: [ranger.TYPE_RESOURCE_ID],
+        update: [ranger.TYPE_RESOURCE_ID],
+      });
+      await renderRangePane(rng, restricted);
+      // Rename is in the same list of actions, gated on a grant of the same load.
+      expect(await screen.findByText("Rename")).toBeTruthy();
+      expect(screen.queryByText("Plot")).toBeNull();
     });
   });
 });

@@ -12,6 +12,7 @@ package secret
 import (
 	"context"
 	"crypto/cipher"
+	"slices"
 	"strings"
 	"uuid"
 
@@ -37,20 +38,18 @@ func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	return w
 }
 
-// Set creates the secret, or replaces the secret with the same key. For a stored
-// secret, value is the plain text, which Set encrypts and must not be empty. For a file
-// secret, value must be empty. A replace must keep the source of the secret. Set gives
-// a secret without a key a new one, and sets Updated. The commit carries a create
+// Create creates the secret. For a stored secret, value is the plain text, which Create
+// encrypts and must not be empty. For a file secret, value must be empty. Create gives
+// a secret without a key a new one, and sets Updated. It returns an error wrapping
+// validate.ErrValidation when a secret with the key exists. The commit carries a create
 // action that holds the secret without its value.
-func (w Writer) Set(ctx context.Context, s *Secret, value []byte) error {
+func (w Writer) Create(ctx context.Context, s *Secret, value []byte) error {
 	if err := validateSecret(*s, value); err != nil {
 		return err
 	}
 	base := s.Base()
 	if base.Key == uuid.Nil() {
 		base.Key = uuid.New()
-	} else if err := w.checkSource(ctx, base.Key, s.Source()); err != nil {
-		return err
 	}
 	base.Updated = w.now()
 	s.SetBase(base)
@@ -58,7 +57,7 @@ func (w Writer) Set(ctx context.Context, s *Secret, value []byte) error {
 		stored.Value = w.aead.Seal(nil, nil, value, base.Key[:])
 		s.Variant = stored
 	}
-	if err := w.table.NewCreate().Entry(s).Exec(ctx, w.tx); err != nil {
+	if err := w.table.NewCreate().Entry(s).Exclusive().Exec(ctx, w.tx); err != nil {
 		return err
 	}
 	created := *s
@@ -70,63 +69,73 @@ func (w Writer) Set(ctx context.Context, s *Secret, value []byte) error {
 	return nil
 }
 
-// checkSource returns a validation error when a secret with key exists and has a source
-// other than source.
-func (w Writer) checkSource(ctx context.Context, key Key, source Source) error {
-	var prev []Secret
-	if err := w.table.NewRetrieve().
-		Where(gorp.MatchKeys[Key, Secret](key)).
-		SkipMissingKeys().
-		Entries(&prev).
-		Exec(ctx, w.tx); err != nil {
-		return err
-	}
-	v := validate.New("secret")
-	for _, p := range prev {
-		v.Ternaryf(
-			"source",
-			p.Source() != source,
-			"cannot change from %s to %s",
-			p.Source(),
-			source,
-		)
-	}
-	return v.Error()
-}
-
 // Apply applies the actions to the secret with the given key and attaches them to the
-// transaction of w, so its commit broadcasts them with the dispatch key of w. Apply
-// returns an error wrapping validate.ErrValidation when an action is a create or the
-// result fails to validate, and an error wrapping query.ErrNotFound when no secret has
-// the key.
-func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+// transaction of w, so its commit broadcasts them with the dispatch key of w. A value
+// replace encrypts the value and sets Updated, and its broadcast is a value change that
+// holds no value. Apply returns an error wrapping validate.ErrValidation when an action
+// is a create or a value change, a value replace is empty or targets a file secret, or
+// the result fails to validate, and an error wrapping query.ErrNotFound when no secret
+// has the key. Apply returns the value changes it broadcasts, which the caller did not
+// send.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) ([]Action, error) {
+	broadcast := slices.Clone(acts)
+	var added []Action
 	if err := w.table.NewUpdate().
 		Where(gorp.MatchKeys[Key, Secret](key)).
 		ChangeErr(func(_ gorp.Context, s Secret) (Secret, error) {
-			next, err := Reduce(s, acts...)
-			if err != nil {
+			var err error
+			added = nil
+			for i, a := range acts {
+				if a.Type == ActionTypeReplaceValue && a.ReplaceValue != nil {
+					if s, err = w.replaceValue(s, *a.ReplaceValue); err != nil {
+						return Secret{}, err
+					}
+					broadcast[i] = NewValueChangedAction(
+						ValueChangedPayload{Updated: s.Base().Updated},
+					)
+					added = append(added, broadcast[i])
+					continue
+				}
+				if s, err = Reduce(s, a); err != nil {
+					return Secret{}, err
+				}
+			}
+			if err = s.Validate(); err != nil {
 				return Secret{}, err
 			}
-			if err = next.Validate(); err != nil {
-				return Secret{}, err
-			}
-			return next, nil
+			return s, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
-		return err
+		return nil, err
 	}
-	w.dispatcher.Attach(w.tx, key, acts...)
-	return nil
+	w.dispatcher.Attach(w.tx, key, broadcast...)
+	return added, nil
+}
+
+// replaceValue encrypts the value into the stored secret s and sets Updated.
+func (w Writer) replaceValue(s Secret, p ReplaceValuePayload) (Secret, error) {
+	stored, ok := s.Variant.(StoredSecret)
+	v := validate.New("secret")
+	v.Ternary("source", !ok, "must be stored to replace the value")
+	v.Ternary("value", p.Value == "", "required")
+	if err := v.Error(); err != nil {
+		return Secret{}, err
+	}
+	stored.Updated = w.now()
+	stored.Value = w.aead.Seal(nil, nil, []byte(p.Value), stored.Key[:])
+	s.Variant = stored
+	return s, nil
 }
 
 // Rename renames the secret with the given key by applying a set of the name. It keeps
 // the value.
 func (w Writer) Rename(ctx context.Context, key Key, name string) error {
-	return w.Apply(
+	_, err := w.Apply(
 		ctx,
 		key,
 		NewSetAction(SetPayload{Path: []string{"name"}, Value: name}),
 	)
+	return err
 }
 
 // Delete deletes the secrets with the given keys. It returns a gorp.RestrictError when
@@ -137,10 +146,10 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 		Exec(ctx, w.tx)
 }
 
-// ValidateFileName adds an error to v at field unless name is a file name, so a rack
+// ValidateFilename adds an error to v at field unless name is a filename, so a rack
 // that joins it to a folder stays in that folder. A colon starts a Windows drive, such
 // as C:key.pem.
-func ValidateFileName(v *validate.Validator, field, name string) {
+func ValidateFilename(v *validate.Validator, field, name string) {
 	if name == "" {
 		v.Ternary(field, true, "required")
 		return
@@ -148,7 +157,7 @@ func ValidateFileName(v *validate.Validator, field, name string) {
 	v.Ternary(
 		field,
 		name == "." || name == ".." || strings.ContainsAny(name, `/\:`),
-		"must be a file name, not a path",
+		"must be a filename, not a path",
 	)
 }
 
@@ -158,7 +167,7 @@ func validateSecret(s Secret, value []byte) error {
 	case StoredSecret:
 		v.Ternary("value", len(value) == 0, "required")
 	case FileSecret:
-		ValidateFileName(v, "file_name", variant.FileName)
+		ValidateFilename(v, "filename", variant.Filename)
 		v.Ternary("value", len(value) != 0, "must be empty for a file secret")
 	default:
 		v.Ternary("source", true, "required")

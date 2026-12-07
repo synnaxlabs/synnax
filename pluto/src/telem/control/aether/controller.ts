@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Instrumentation } from "@synnaxlabs/alamos";
+import type { Instrumentation } from "@synnaxlabs/alamos";
 import {
   channel,
   control,
@@ -21,13 +21,15 @@ import {
   ValidationError,
 } from "@synnaxlabs/client";
 import { StreamClosed, Unreachable } from "@synnaxlabs/freighter";
-import { type theme } from "@synnaxlabs/lyra/theme";
+import type { theme } from "@synnaxlabs/lyra/theme";
 import {
+  array,
   color,
-  compare,
   type CrudeSeries,
   type destructor,
   errors,
+  id,
+  unique,
 } from "@synnaxlabs/x";
 import { z } from "zod";
 
@@ -37,9 +39,8 @@ import { flux } from "@/flux/aether";
 import { status } from "@/status/aether";
 import { synnax } from "@/synnax/aether";
 import { telem } from "@/telem/aether";
-import { AbstractSink } from "@/telem/aether/telem";
 import { Colors } from "@/telem/control/aether/colors";
-import { retrieveDefinition, type RetrieveQuery } from "@/telem/control/aether/queries";
+import { listDefinition, type ListQuery } from "@/telem/control/aether/queries";
 
 export const statusZ = z.enum(["acquired", "released", "overridden", "failed"]);
 export type Status = z.infer<typeof statusZ>;
@@ -103,8 +104,8 @@ export class Controller
   static readonly TYPE = "Controller";
   static readonly METHODS = controllerMethodsZ;
 
-  schema = controllerStateZ;
-  methods = controllerMethodsZ;
+  override schema = controllerStateZ;
+  override methods = controllerMethodsZ;
 
   private readonly registry = new Map<AetherControllerTelem, null>();
   private readonly openWriter: OpenWriter;
@@ -113,6 +114,8 @@ export class Controller
   /** Set while an acquisition the user asked for is in flight. The disabled bar does
    * not apply to it: taking control is what clears the bar. */
   private acquireExplicit = false;
+  /** Failed channel lookups share one status, so a burst of failures shows once. */
+  private readonly lookupStatusKey = id.create();
 
   constructor(
     props: aether.ComponentConstructorProps,
@@ -122,7 +125,7 @@ export class Controller
     this.openWriter = openWriter;
   }
 
-  afterUpdate(ctx: aether.Context): void {
+  override afterUpdate(ctx: aether.Context): void {
     const { internal: i } = this;
     i.instrumentation = alamos.useInstrumentation(ctx);
     i.addStatus = status.useAdder(ctx);
@@ -138,7 +141,7 @@ export class Controller
     return this.internal.client;
   }
 
-  afterDelete(): void {
+  override afterDelete(): void {
     this.release();
   }
 
@@ -147,7 +150,7 @@ export class Controller
    * Core is left out, so one stale symbol does not block control of the rest.
    * @returns The errors for the channels that no longer exist.
    */
-  private async updateNeedsControlOf(): Promise<Error[]> {
+  private async doUpdateNeedsControlOf(): Promise<Error[]> {
     const { client } = this.internal;
     if (client == null) return [];
 
@@ -162,10 +165,7 @@ export class Controller
         missing.push(errors.fromUnknown(e));
       }
     const nextKeys = Array.from(keys);
-    if (
-      compare.unorderedPrimitiveArrays(this.state.needsControlOf, nextKeys) !==
-      compare.EQUAL
-    )
+    if (!array.equalUnordered(this.state.needsControlOf, nextKeys))
       this.setState((p) => ({ ...p, needsControlOf: nextKeys }));
     return missing;
   }
@@ -182,6 +182,21 @@ export class Controller
     this.internal.runAsync(() => this.doRelease(), {
       message: "Failed to release control",
       name: this.state.name,
+    });
+  }
+
+  private updateNeedsControlOf(): void {
+    void this.doUpdateNeedsControlOf().catch((err: unknown) => {
+      // A closing schematic removes its symbols before the controller, so their lookups
+      // fail after the operator has left it.
+      if (this.deleted) return;
+      this.internal.addStatus({
+        ...cstatus.fromException(err, {
+          message: "Failed to retrieve the channels to control",
+          name: this.state.name,
+        }),
+        key: this.lookupStatusKey,
+      });
     });
   }
 
@@ -208,7 +223,7 @@ export class Controller
       });
 
     try {
-      const missing = await this.updateNeedsControlOf();
+      const missing = await this.doUpdateNeedsControlOf();
       if (missing.length > 0)
         addStatus({
           variant: "warning",
@@ -324,7 +339,7 @@ export class Controller
 
   deleteTelem(t: AetherControllerTelem): void {
     this.registry.delete(t);
-    void this.updateNeedsControlOf();
+    this.updateNeedsControlOf();
   }
 
   /** @implements telem.Factory to create telemetry that is bound to this controller. */
@@ -351,10 +366,25 @@ export class Controller
       }
     };
     const t = f();
-    if (t != null) void this.updateNeedsControlOf();
+    if (t != null) this.updateNeedsControlOf();
     return t;
   }
 }
+
+// controlKeys returns the keys that a write to channels needs control of: each channel
+// and its index. It throws NotFoundError for a channel that does not exist.
+const controlKeys = async (
+  client: Synnax,
+  channels: channel.Key[],
+): Promise<channel.Key[]> => {
+  const chans = await client.channels.retrieve(channels);
+  const found = new Set(chans.map(({ key }) => key));
+  const missing = channels.find((key) => !found.has(key));
+  if (missing != null) throw new NotFoundError(`Found no channel with key ${missing}`);
+  return unique.unique(
+    chans.flatMap((c) => (c.index === 0 ? [c.key] : [c.key, c.index])),
+  );
+};
 
 export const setChannelValuePropsZ = z.object({
   channel: z.number(),
@@ -363,7 +393,7 @@ export const setChannelValuePropsZ = z.object({
 export type SetChannelValueProps = z.infer<typeof setChannelValuePropsZ>;
 
 export class SetChannelValue
-  extends AbstractSink<typeof setChannelValuePropsZ>
+  extends telem.AbstractSink<typeof setChannelValuePropsZ>
   implements telem.NumberSink, AetherControllerTelem
 {
   static readonly TYPE = "controlled-numeric-telem-sink";
@@ -380,7 +410,7 @@ export class SetChannelValue
 
   invalidate(): void {}
 
-  cleanup(): void {
+  override cleanup(): void {
     this.controller.deleteTelem(this);
   }
 
@@ -412,13 +442,13 @@ export const setChannelValue = (props: SetChannelValueProps): telem.NumberSinkSp
 
 export const acquireChannelControlPropsZ = z.object({
   authority: z.number().default(control.ABSOLUTE_AUTHORITY),
-  channel: z.number(),
+  channels: z.number().array(),
 });
 
 export type AcquireChannelControlProps = z.infer<typeof acquireChannelControlPropsZ>;
 
 export class AcquireChannelControl
-  extends AbstractSink<typeof acquireChannelControlPropsZ>
+  extends telem.AbstractSink<typeof acquireChannelControlPropsZ>
   implements telem.BooleanSink, AetherControllerTelem
 {
   static readonly TYPE = "acquire-channel-control";
@@ -432,25 +462,19 @@ export class AcquireChannelControl
     this.runAsync = runAsync;
   }
 
-  cleanup(): void {
+  override cleanup(): void {
     this.controller.deleteTelem(this);
   }
 
   async needsControlOf(client: Synnax): Promise<channel.Key[]> {
-    const chan = await client.channels.retrieve(this.props.channel);
-    const keys = [chan.key];
-    if (chan.index !== 0) keys.push(chan.index);
-    return keys;
+    return await controlKeys(client, this.props.channels);
   }
 
   set(acquire: boolean): void {
     this.runAsync(async () => {
-      const { controller } = this;
-      const { client } = controller.internal;
+      const { client } = this.controller.internal;
       if (client == null) return;
-      const ch = await client.channels.retrieve(this.props.channel);
-      const keys = [ch.key];
-      if (ch.index !== 0) keys.push(ch.index);
+      const keys = await controlKeys(client, this.props.channels);
       if (!acquire) await this.controller.releaseAuthority(keys);
       else await this.controller.setAuthority(keys, this.props.authority);
     }, "Failed to set channel authority");
@@ -467,7 +491,7 @@ export const acquireChannelControl = (
 });
 
 export const authoritySourceProps = z.object({
-  channel: z.number(),
+  channels: z.number().array(),
 });
 
 export type AuthoritySourceProps = z.infer<typeof authoritySourceProps>;
@@ -487,7 +511,7 @@ export class AuthoritySource
   static readonly TYPE = "controlled-status-source";
   private readonly colors: Colors;
   private readonly controller: Controller;
-  private readonly retrieve: flux.Retrieve<RetrieveQuery, control.KeyedState>;
+  private readonly retrieve: flux.Retrieve<ListQuery, control.KeyedState[]>;
   private readonly stopListening: destructor.Destructor;
   schema = authoritySourceProps;
 
@@ -501,11 +525,11 @@ export class AuthoritySource
     this.colors = colors;
     this.controller = controller;
     this.retrieve = new flux.Retrieve({
-      definition: retrieveDefinition,
-      onChange: () => this.notify?.(),
+      definition: listDefinition,
+      onChange: () => this.observer.notify(),
       onError: (error) => runAsync(error, "Failed to retrieve control state"),
     });
-    this.stopListening = colors.onChange(() => this.notify?.());
+    this.stopListening = colors.onChange(() => this.observer.notify());
   }
 
   async needsControlOf(): Promise<channel.Key[]> {
@@ -514,8 +538,8 @@ export class AuthoritySource
 
   value(): telem.Result<cstatus.Status<typeof authoritySourceDetailsZ>> {
     const time = TimeStamp.now();
-    const { channel: key } = this.props;
-    if (key === 0)
+    const { channels } = this.props;
+    if (channels.length === 0)
       return telem.success(
         cstatus.create<typeof authoritySourceDetailsZ>({
           name: this.controller.key,
@@ -527,8 +551,14 @@ export class AuthoritySource
         }),
       );
 
-    this.retrieve.update(this.controller.client, { key });
-    const state = this.retrieve.value;
+    this.retrieve.update(this.controller.client, { keys: channels });
+    const held = new Map(this.retrieve.value?.map((s) => [s.key, s]));
+    const holders = channels.map((key) => held.get(key));
+    const mine = (s?: control.KeyedState) => s?.subject.key === this.controller.key;
+    // The controller shows as the holder only when it holds every channel.
+    const state = holders.every(mine)
+      ? holders[0]
+      : holders.find((s) => s != null && !mine(s));
 
     if (state == null)
       return telem.success(
@@ -558,7 +588,7 @@ export class AuthoritySource
     );
   }
 
-  cleanup(): void {
+  override cleanup(): void {
     this.controller.deleteTelem(this);
     this.stopListening();
     this.retrieve.close();

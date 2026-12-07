@@ -9,28 +9,36 @@
 
 import { NotFoundError, type schematic } from "@synnaxlabs/client";
 
+import { Capillary } from "@/schematic/edge/capillary";
+import { Connection } from "@/schematic/edge/connection";
 import { Data } from "@/schematic/edge/data";
 import { Electric } from "@/schematic/edge/electric";
+import { Hose } from "@/schematic/edge/hose";
 import { Hydraulic } from "@/schematic/edge/hydraulic";
 import { Jacketed } from "@/schematic/edge/jacketed";
 import { Pipe } from "@/schematic/edge/pipe";
 import { Pneumatic } from "@/schematic/edge/pneumatic";
-import { Secondary } from "@/schematic/edge/secondary";
-import { type Spec } from "@/schematic/edge/spec";
+import type { Spec } from "@/schematic/edge/spec";
 
 export const REGISTRY = {
   pipe: Pipe.spec,
   electric: Electric.spec,
-  secondary: Secondary.spec,
   jacketed: Jacketed.spec,
   hydraulic: Hydraulic.spec,
   pneumatic: Pneumatic.spec,
   data: Data.spec,
+  connection: Connection.spec,
+  hose: Hose.spec,
+  capillary: Capillary.spec,
 } as const satisfies Record<schematic.EdgeConfigType, unknown>;
 
 export type Variant = schematic.EdgeConfigType;
 
 export type Config = schematic.EdgeConfig;
+
+/** Whether the config belongs to an edge variant rather than a node. */
+export const isConfig = (config: schematic.ElementConfig): config is Config =>
+  config.variant in REGISTRY;
 
 export const resolveSpec = (variant: string): Spec<Variant, Config> => {
   const spec = REGISTRY[variant as Variant];

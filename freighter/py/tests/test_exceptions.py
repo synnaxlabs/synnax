@@ -26,6 +26,13 @@ class TestDecode:
         pld = ExceptionPayload(type=freighter.EOF.TYPE, data="EOF")
         assert isinstance(registry.decode(pld), freighter.EOF)
 
+    def test_interrupted(self, registry: Registry) -> None:
+        """Should decode an interrupted request into Interrupted with its message."""
+        pld = ExceptionPayload(type="freighter.interrupted", data="server stopped")
+        exc = registry.decode(pld)
+        assert isinstance(exc, freighter.Interrupted)
+        assert str(exc) == "server stopped"
+
     def test_unknown_type(self, registry: Registry) -> None:
         """Should decode an unknown freighter type into a generic Error."""
         pld = ExceptionPayload(type="freighter.unknown", data="unknown error")
@@ -39,3 +46,23 @@ class TestEncode:
         """Should encode Unreachable with its message."""
         pld = registry.encode(freighter.Unreachable(message="gone"))
         assert pld == ExceptionPayload(type=freighter.Unreachable.TYPE, data="gone")
+
+
+class TestRoundTrip:
+    def test_timeout(self, registry: Registry) -> None:
+        """Should decode an encoded Timeout into a Timeout with its message."""
+        pld = registry.encode(freighter.Timeout("no response"))
+        assert pld == ExceptionPayload(type="freighter.timeout", data="no response")
+        exc = registry.decode(pld)
+        assert isinstance(exc, freighter.Timeout)
+        assert str(exc) == "no response"
+
+    def test_interrupted(self, registry: Registry) -> None:
+        """Should decode an encoded Interrupted into an Interrupted with its message."""
+        pld = registry.encode(freighter.Interrupted("server stopped"))
+        assert pld == ExceptionPayload(
+            type="freighter.interrupted", data="server stopped"
+        )
+        exc = registry.decode(pld)
+        assert isinstance(exc, freighter.Interrupted)
+        assert str(exc) == "server stopped"

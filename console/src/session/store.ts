@@ -26,7 +26,9 @@ import { Analytics } from "@/session/analytics";
 import { Arc } from "@/session/arc";
 import { Color } from "@/session/color";
 import { Core } from "@/session/core";
+import { FileBrowser } from "@/session/file-browser";
 import { Haul } from "@/session/haul";
+import { ICD } from "@/session/icd";
 import { Legacy } from "@/session/legacy";
 import { LinePlot } from "@/session/lineplot";
 import { Link } from "@/session/link";
@@ -38,6 +40,7 @@ import { Project } from "@/session/project";
 import { Range } from "@/session/range";
 import { Runtime } from "@/session/runtime";
 import { Schematic } from "@/session/schematic";
+import { Shortcut } from "@/session/shortcut";
 import { Status } from "@/session/status";
 import { Table } from "@/session/table";
 import { Theme } from "@/session/theme";
@@ -65,9 +68,12 @@ export const PERSIST_SCOPES: Persist.Scopes<State> = {
     [Core.SLICE_NAME]: Core.sliceStateZ,
     [Color.SLICE_NAME]: Color.sliceStateZ,
     [Theme.SLICE_NAME]: Theme.sliceStateZ,
+    [Shortcut.SLICE_NAME]: Shortcut.sliceStateZ,
   },
-  // Statuses and ranges belong to the cluster, not to a project under it.
+  // Statuses, ranges, and the folders of racks belong to the cluster, not to a project
+  // under it.
   core: {
+    [FileBrowser.SLICE_NAME]: FileBrowser.sliceStateZ,
     [Project.SLICE_NAME]: Project.sliceStateZ,
     [Range.SLICE_NAME]: Range.sliceStateZ,
     [Status.SLICE_NAME]: Status.sliceStateZ,
@@ -87,6 +93,7 @@ export const PERSIST_SCOPES: Persist.Scopes<State> = {
   transient: [
     Analytics.SLICE_NAME,
     Haul.SLICE_NAME,
+    ICD.SLICE_NAME,
     Link.SLICE_NAME,
     Persist.SLICE_NAME,
   ],
@@ -115,7 +122,9 @@ export const ZERO_STATE: State = {
   [Core.SLICE_NAME]: Core.ZERO_SLICE_STATE,
   [Color.SLICE_NAME]: Color.ZERO_SLICE_STATE,
   [Drift.SLICE_NAME]: Drift.ZERO_SLICE_STATE,
+  [FileBrowser.SLICE_NAME]: FileBrowser.ZERO_SLICE_STATE,
   [Haul.SLICE_NAME]: Haul.ZERO_SLICE_STATE,
+  [ICD.SLICE_NAME]: ICD.ZERO_SLICE_STATE,
   [Nav.SLICE_NAME]: Nav.ZERO_SLICE_STATE,
   [Panel.SLICE_NAME]: Panel.ZERO_SLICE_STATE,
   [Log.SLICE_NAME]: Log.ZERO_SLICE_STATE,
@@ -128,6 +137,7 @@ export const ZERO_STATE: State = {
   [Status.SLICE_NAME]: Status.ZERO_SLICE_STATE,
   [Table.SLICE_NAME]: Table.ZERO_SLICE_STATE,
   [Theme.SLICE_NAME]: Theme.ZERO_SLICE_STATE,
+  [Shortcut.SLICE_NAME]: Shortcut.ZERO_SLICE_STATE,
 };
 
 const combinedReducer = combineReducers({
@@ -137,7 +147,9 @@ const combinedReducer = combineReducers({
   [Core.SLICE_NAME]: Core.reducer,
   [Color.SLICE_NAME]: Color.reducer,
   [Drift.SLICE_NAME]: Drift.reducer,
+  [FileBrowser.SLICE_NAME]: FileBrowser.reducer,
   [Haul.SLICE_NAME]: Haul.reducer,
+  [ICD.SLICE_NAME]: ICD.reducer,
   [Nav.SLICE_NAME]: Nav.reducer,
   [Panel.SLICE_NAME]: Panel.reducer,
   [Log.SLICE_NAME]: Log.reducer,
@@ -150,6 +162,7 @@ const combinedReducer = combineReducers({
   [Status.SLICE_NAME]: Status.reducer,
   [Table.SLICE_NAME]: Table.reducer,
   [Theme.SLICE_NAME]: Theme.reducer,
+  [Shortcut.SLICE_NAME]: Shortcut.reducer,
 }) as unknown as Reducer<State, Action>;
 
 // hydrate replaces the swapped slices wholesale on a session context switch. Drift
@@ -172,7 +185,9 @@ export interface State {
   [Core.SLICE_NAME]: Core.SliceState;
   [Color.SLICE_NAME]: Color.SliceState;
   [Drift.SLICE_NAME]: Drift.SliceState;
+  [FileBrowser.SLICE_NAME]: FileBrowser.SliceState;
   [Haul.SLICE_NAME]: Haul.SliceState;
+  [ICD.SLICE_NAME]: ICD.SliceState;
   [Log.SLICE_NAME]: Log.SliceState;
   [LinePlot.SLICE_NAME]: LinePlot.SliceState;
   [Link.SLICE_NAME]: Link.SliceState;
@@ -185,6 +200,7 @@ export interface State {
   [Status.SLICE_NAME]: Status.SliceState;
   [Table.SLICE_NAME]: Table.SliceState;
   [Theme.SLICE_NAME]: Theme.SliceState;
+  [Shortcut.SLICE_NAME]: Shortcut.SliceState;
 }
 
 export type Action =
@@ -194,7 +210,9 @@ export type Action =
   | Core.Action
   | Color.Action
   | Drift.Action
+  | FileBrowser.Action
   | Haul.Action
+  | ICD.Action
   | Log.Action
   | LinePlot.Action
   | Link.Action
@@ -206,6 +224,7 @@ export type Action =
   | Status.Action
   | Table.Action
   | Theme.Action
+  | Shortcut.Action
   | Persist.Action;
 
 export type Store = BaseStore<State, Action>;
@@ -220,6 +239,7 @@ const BASE_MIDDLEWARE = [
   Window.removalMiddleware,
   ...Arc.MIDDLEWARE,
   ...Core.MIDDLEWARE,
+  ...ICD.MIDDLEWARE,
   ...LinePlot.MIDDLEWARE,
   ...Log.MIDDLEWARE,
   ...Nav.MIDDLEWARE,

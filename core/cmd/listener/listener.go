@@ -145,18 +145,22 @@ func (cs Configs) ValidateAdvertiseSource() error {
 	return v.Error()
 }
 
-// advertised returns the listener the embedded Driver dials: the one marked advertise,
-// or the first when none is marked. It assumes a non-empty set.
-func (cs Configs) advertised() Config {
-	for _, c := range cs {
+// AdvertiseIndex returns the index of the listener the embedded Driver dials: the one
+// marked advertise, or the first when none is marked.
+func (cs Configs) AdvertiseIndex() int {
+	for i, c := range cs {
 		if c.Advertise {
-			return c
+			return i
 		}
 	}
-	return cs[0]
+	return 0
 }
 
-// AdvertiseAddress returns the address the embedded Driver dials.
+// advertised returns the listener at AdvertiseIndex. It assumes a non-empty set.
+func (cs Configs) advertised() Config { return cs[cs.AdvertiseIndex()] }
+
+// AdvertiseAddress returns the configured address of the advertised listener. Its port
+// is 0 when the operating system chooses the port at bind time.
 func (cs Configs) AdvertiseAddress() address.Address { return cs.advertised().Address }
 
 // Loopback reports whether every listener binds the loopback interface only.
@@ -169,22 +173,30 @@ func (cs Configs) Loopback() bool {
 	return true
 }
 
-// Resolve resolves each listener config into a server.Listener, backing every secure
-// listener with a TLS config from its certificate source. fc supplies the node-wide
-// filesystem and CA authority. It fails when the advertised listener serves a
-// certificate that does not cover the advertised host, or that chains to no Core trust
-// anchor when hasDriver is set. A Tailscale advertised listener is never probed, since
-// tailscaled guarantees the certificate covers its FQDN.
+// Listener is a resolved listener: the server.Listener that the Core binds, and the
+// source of the certificate that it presents.
+type Listener struct {
+	server.Listener
+	// Source is nil in insecure mode.
+	Source cert.Source
+}
+
+// Resolve resolves each listener config into a Listener, backing every secure listener
+// with a TLS config from its certificate source. fc supplies the node-wide filesystem
+// and CA authority. It fails when the advertised listener serves a certificate that
+// does not cover the advertised host, or that chains to no Core trust anchor when
+// hasDriver is set. A Tailscale advertised listener is never probed, since tailscaled
+// guarantees the certificate covers its FQDN.
 func (cs Configs) Resolve(
 	p security.Provider,
 	fc cert.FactoryConfig,
 	insecure bool,
 	hasDriver bool,
-) ([]server.Listener, error) {
-	out := make([]server.Listener, len(cs))
+) ([]Listener, error) {
+	out := make([]Listener, len(cs))
 	if insecure {
 		for i, c := range cs {
-			out[i] = server.Listener{Address: c.Address, Loopback: c.Loopback}
+			out[i] = Listener{Address: c.Address, Loopback: c.Loopback}
 		}
 		return out, nil
 	}
@@ -221,10 +233,11 @@ func (cs Configs) Resolve(
 				}
 			}
 		}
-		out[i] = server.Listener{
+		out[i] = Listener{
 			Address:  c.Address,
 			TLS:      p.TLSConfigFor(src),
 			Loopback: c.Loopback,
+			Source:   src,
 		}
 	}
 	return out, nil
@@ -307,16 +320,20 @@ func rejectGlobalCertFlags() error {
 }
 
 func asString(m map[string]any, key string) string {
-	s, _ := m[key].(string)
-	return s
+	if s, ok := m[key].(string); ok {
+		return s
+	}
+	return ""
 }
 
 func asBool(m map[string]any, key string) bool {
-	b, _ := m[key].(bool)
-	return b
+	b, ok := m[key].(bool)
+	return ok && b
 }
 
 func asMap(m map[string]any, key string) map[string]any {
-	sub, _ := m[key].(map[string]any)
-	return sub
+	if sub, ok := m[key].(map[string]any); ok {
+		return sub
+	}
+	return nil
 }

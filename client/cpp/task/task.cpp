@@ -51,13 +51,9 @@ std::pair<Task, x::errors::Error> Client::retrieve(
     x::filter::One,
     const RetrieveOptions &options
 ) const {
-    if (options.limit.has_value() || options.after.has_value())
-        return {Task{}, errors::paged_one_error()};
-    auto [tasks, err] = this->retrieve(where, options);
-    if (err) return {Task{}, err};
-    if (const auto one_err = errors::check_one("task", where.to_json(), tasks.size()))
-        return {Task{}, one_err};
-    return {std::move(tasks[0]), x::errors::NIL};
+    return errors::retrieve_one("task", where, options, [&] {
+        return this->retrieve(where, options);
+    });
 }
 
 x::errors::Error Client::create(Task &task) const {

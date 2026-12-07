@@ -1,0 +1,251 @@
+---
+title: "TCP write task"
+description:
+  "Send messages to a device on a TCP connection from the commands of channels."
+---
+
+import { Divider } from "@synnaxlabs/lyra/divider";
+import { Icon } from "@synnaxlabs/lyra/icon";
+import { Fragment } from "react";
+import { Client } from "@/components/client";
+import { Video } from "@/components/media/Media";
+import { Problem } from "@/components/problem";
+import { mdxOverrides } from "@/components/mdxOverrides";
+export const components = mdxOverrides;
+
+A TCP write task sends messages to a device on a TCP connection from the values that you
+write to command channels. For example, it can send the line `SET,37.25` to a
+temperature controller each time an operator changes a setpoint. Before you start,
+[connect a TCP device](/reference/hardware/tcp/connect-server).
+
+The task has no state channels. To confirm a command, read the value back from the
+device with a [read task](/reference/hardware/tcp/read-task).
+
+<Divider.Divider x />
+
+## Messages and framing
+
+A target sends one message of an
+[interface control document (ICD)](/reference/hardware/icds). The message can be
+[JSON](/reference/hardware/icds/reference#json-messages),
+[text](/reference/hardware/icds/reference#text-messages), or
+[binary](/reference/hardware/icds/reference#binary-messages). The ICD needs a
+[framing](/reference/hardware/icds/reference#framing), which the task adds to each
+message. The line `SET,37.25` is a text message with the prefix `SET`, a field at
+position 1, and a **Delimited** framing that adds `\n`.
+
+Each field of the message sends a command from a command channel, a fixed value, or its
+[default](/reference/hardware/icds/reference#defaults).
+
+- **On command** -> a target with no period sends one message for each command. Commands
+  written at the same time go out in one message. A field with no new command sends the
+  last command of its channel.
+- **On a period** -> a target with a period sends the message once each period, with the
+  last command of each field. After a stall, it sends one message, not one for each
+  period that it missed.
+- **First commands** -> the target sends nothing until each field has a command or a
+  default.
+- **Dropped commands** -> the task drops a command that its field cannot hold, such as a
+  value outside the min and max of the field, and shows the warning "Skipped invalid
+  command". The field keeps its last good command.
+
+<Divider.Divider x />
+
+## Create a TCP write task
+
+<Client.Tabs exclude={["typescript"]}>
+  <Fragment slot="console">
+
+1. In the devices toolbar, right-click the device and select **Create write task**. You
+   can also run the "Create TCP write task" command.
+2. Click **Add target**. The target sends a new message with no fields. The message goes
+   into the ICD that most targets send, or into a new ICD named after the device.
+3. Select the target. In **Message format**, select the message to send, or select **New
+   JSON message**, **New text message**, or **New binary message**.
+4. Click **Open in editor** next to **Message format**. In the ICD editor, set the
+   **Framing** at the top. See [framing](/reference/hardware/icds/reference#framing).
+5. Back in the task, click **Add field** for each value of the message.
+6. Select a field. Under **Source**, select **Channel** to send the commands of a
+   channel, **Value** to send a fixed value, or **Default** to send the default of the
+   field, when it has one.
+7. To send the message on a cycle, enter a **Period** in milliseconds, such as `100`.
+   Leave it empty to send on each command.
+8. Click <Icon.Play /> (**Deploy and start**).
+
+The Console creates a command channel for each field on a channel. It names the channel
+after the device, the position of the target, and the field, such as
+`Controller_1_setpoint_cmd`. A message needs at least one field on a channel. When you
+select a message that has a cycle time, the Console sets **Period** to the cycle time.
+
+<Video id="hardware/tcp/write-task" label="Create and start a TCP write task" />
+
+  </Fragment>
+  <Fragment slot="python">
+
+Python does not create channels. Create the command channel, its index, and the ICD
+first.
+
+```python
+import synnax as sy
+from synnax import tcp
+
+dev = client.devices.retrieve(name="Controller")
+time = client.channels.create(
+    name="setpoint_cmd_time", is_index=True, data_type=sy.DataType.TIMESTAMP
+)
+setpoint_cmd = client.channels.create(
+    name="setpoint_cmd", index=time.key, data_type=sy.DataType.FLOAT64
+)
+
+# Sends lines such as "SET,37.25".
+setpoint = sy.icd.DelimitedTextField(name="setpoint", position=1)
+message = sy.icd.Message(
+    name="setpoint",
+    payload=sy.icd.TextPayload(prefix="SET", fields=[setpoint]),
+)
+ic = client.icds.create(
+    sy.icd.ICD(
+        name="Controller",
+        messages=[message],
+        framing=sy.icd.DelimitedFraming(delimiter="\n"),
+    )
+)
+
+task = tcp.WriteTask(
+    name="Controller",
+    device=dev.key,
+    targets=[
+        sy.bus.WriteTarget(
+            icd=ic.key,
+            message=sy.icd.WriteMessage(
+                message=message.key,
+                bindings=[
+                    sy.icd.ChannelWriteBinding(
+                        field=setpoint.key, channel=setpoint_cmd.key
+                    )
+                ],
+            ),
+        )
+    ],
+)
+client.tasks.configure(task)
+task.start()
+```
+
+To send on a cycle, set `period=100 * sy.TimeSpan.MILLISECOND` on the target. To send a
+fixed value, bind the field with `sy.icd.ValueWriteBinding`, such as
+`sy.icd.ValueWriteBinding(field=unit.key, value=sy.icd.IntegerWriteValue(value=3))`.
+
+  </Fragment>
+</Client.Tabs>
+
+<Divider.Divider x />
+
+## Task options
+
+| Console label | Python field | Default | Notes                                        |
+| ------------- | ------------ | ------- | -------------------------------------------- |
+| TCP device    | `device`     |         | The key of the device.                       |
+| Auto start    | `auto_start` | Off     | Starts the task each time the Driver starts. |
+
+A target has these settings:
+
+| Setting                            | Default    | Notes                                                    |
+| ---------------------------------- | ---------- | -------------------------------------------------------- |
+| ICD <small>`icd`</small>           |            | The ICD that holds the message.                          |
+| Message <small>`message`</small>   |            | The message to send, and the bindings of its fields.     |
+| Period <small>`period`</small>     | On command | How often the target sends. Empty sends on each command. |
+| Disabled <small>`disabled`</small> | Off        | A disabled target sends nothing.                         |
+
+A binding fills one field of the message. `sy.icd.ChannelWriteBinding` sends the
+commands of a `channel`, and `sy.icd.ValueWriteBinding` sends a fixed `value`. A field
+with no binding sends its default.
+
+<Divider.Divider x />
+
+## Troubleshooting
+
+<Problem.List>
+
+<Problem.Item
+  message={"ICD <name> has no framing to split the stream with"}
+>
+<Problem.Cause>
+
+The ICD of a target has no framing.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Open the ICD in the ICD editor and set its
+[framing](/reference/hardware/icds/reference#framing). Then deploy the task again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Failed to write commands"}>
+<Problem.Cause>
+
+The Driver cannot connect to the device, or the connection dropped. The task drops the
+command. It does not send the command later.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Check that the device is on and listens on its port. After a failure, the Driver waits
+up to 10 seconds before it tries again, and it drops each command in that time. See
+[connect a TCP device](/reference/hardware/tcp/connect-server#troubleshooting).
+
+A command whose message does not fit the framing stops the task with the error "Failed
+to write commands". The description names the cause, such as "the frame holds the
+delimiter" for a text value that holds the delimiter. Fix the ICD or the command, then
+start the task again.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Failed to send message"}>
+<Problem.Cause>
+
+A target with a period could not send its message, because the connection is closed or
+the message does not fit the framing.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Read the description of the warning. The target tries again at its next period.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"Skipped invalid command"}>
+<Problem.Cause>
+
+A command does not fit its field, such as a value outside the min and max of the field.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Send a value that the field can hold, or change the field in the ICD.
+
+</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item symptom={"The task runs, but the device does not respond."}>
+<Problem.Cause>
+
+The target waits for a command on each field that has no default, or the framing does
+not match the device.
+
+</Problem.Cause>
+<Problem.Fix>
+
+Write a command to each command channel of the target, or give the fields defaults.
+Check the [framing](/reference/hardware/icds/reference#framing) of the ICD.
+
+</Problem.Fix>
+</Problem.Item>
+
+</Problem.List>
+
+For other problems, see [Troubleshoot hardware](/reference/hardware/troubleshooting).

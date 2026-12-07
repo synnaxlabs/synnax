@@ -12,7 +12,6 @@ package mqtt_test
 import (
 	"context"
 	"crypto/tls"
-	"io"
 	"log/slog"
 	"net"
 	"slices"
@@ -33,41 +32,76 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
+	calcgraph "github.com/synnaxlabs/synnax/pkg/service/calculation/graph"
+	"github.com/synnaxlabs/synnax/pkg/service/certificate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
-	calcgraph "github.com/synnaxlabs/synnax/pkg/service/channel/calculation/graph"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/framer"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/icd"
 	"github.com/synnaxlabs/synnax/pkg/service/imex"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/mqtt"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/secret"
+	secrettestutil "github.com/synnaxlabs/synnax/pkg/service/secret/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
+	"github.com/synnaxlabs/x/control"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 var (
-	db         *gorp.DB
-	rackSvc    *rack.Service
-	deviceSvc  *device.Service
-	channelSvc *channel.Service
-	framerSvc  *framer.Service
-	statusSvc  *status.Service
-	taskSvc    *task.Service
+	db             *gorp.DB
+	rackSvc        *rack.Service
+	deviceSvc      *device.Service
+	channelSvc     *channel.Service
+	framerSvc      *framer.Service
+	statusSvc      *status.Service
+	taskSvc        *task.Service
+	icdSvc         *icd.Service
+	enumerationSvc *enumeration.Service
+	mqttSvc        *mqtt.Service
 	// host is the key of the Core that the services run on.
 	host node.Key
 )
 
 func TestMQTT(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "Service MQTT Suite", SuiteConfig())
 }
 
 var _ = ShouldNotLeakGoroutinesPerSpec()
+
+// containSubstringFold matches a string that holds substr in any case. A task status
+// description starts a validation error with an upper case letter.
+func containSubstringFold(substr string) OmegaMatcher {
+	return WithTransform(strings.ToLower, ContainSubstring(strings.ToLower(substr)))
+}
+
+// brokers holds the brokers that the current spec started.
+var brokers []*testBroker
+
+// Each spec registers the cleanup that stops its brokers first, so it runs last: a
+// broker outlives every task of the spec, also a task configured before the broker
+// started. A broker that stops while a task stops can strand a Paho call of the task
+// for the write timeout of its client.
+var _ = BeforeEach(func() {
+	brokers = nil
+	DeferCleanup(func() {
+		for _, b := range slices.Backward(brokers) {
+			b.stop()
+		}
+	})
+})
 
 var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
@@ -96,16 +130,24 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Status: statusSvc,
 		Rack:   rackSvc,
 	}))
+	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        db,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: core.Channel,
+		TS:      core.Storage.TS,
+		Framer:  core.Framer,
 		DB:      db,
 		HostKey: core.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groups,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      db,
 		Channel: channelSvc,
 		Status:  statusSvc,
+		Group:   groups,
 	}))
 	framerSvc = MustOpen(framer.OpenService(ctx, framer.ServiceConfig{
 		DB:           db,
@@ -113,9 +155,35 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Channel:      channelSvc,
 		ChannelGraph: channelGraph,
 	}))
-	mqttSvc := MustOpen(mqtt.OpenService(ctx, mqtt.ServiceConfig{
-		DB:      db,
-		Channel: channelSvc,
+	enumerationSvc = MustOpen(enumeration.OpenService(
+		ctx,
+		enumeration.ServiceConfig{DB: db},
+	))
+	icdSvc = MustOpen(icd.OpenService(ctx, icd.ServiceConfig{
+		DB:          db,
+		ImEx:        imex.NewService(),
+		Enumeration: enumerationSvc,
+	}))
+	secrets := secrettestutil.OpenService(
+		ctx,
+		db,
+		secret.ServiceConfig{EncryptionKey: secret.NewEncryptionKey()},
+	)
+	mqttSvc = MustOpen(mqtt.OpenService(ctx, mqtt.ServiceConfig{
+		DB:          db,
+		Channel:     channelSvc,
+		ICD:         icdSvc,
+		Enumeration: enumerationSvc,
+		Status:      statusSvc,
+		Secret:      secrets,
+		Certificate: MustOpen(certificate.OpenService(ctx, certificate.ServiceConfig{
+			DB:      db,
+			Secret:  secrets,
+			Status:  statusSvc,
+			Rack:    rackSvc.EmbeddedKey,
+			HostKey: 1,
+		})),
+		Rack: rackSvc,
 	}))
 	taskSvc = MustOpen(task.OpenService(ctx, task.ServiceConfig{
 		DB:      db,
@@ -148,6 +216,87 @@ type testBroker struct {
 	keepAlives []uint16
 	// refusing makes the broker refuse each new connection.
 	refusing atomic.Bool
+	// early is a message that the broker publishes as each client subscribes, before it
+	// sends the client its retained messages.
+	early atomic.Pointer[received]
+	// watching is true once a spec waits on subscribed. Until then the subscribe hook
+	// does nothing, so it adds no work to the subscribes of other specs.
+	watching atomic.Bool
+	// subscribed is closed once the broker has sent the first network client that
+	// subscribes each retained message of its filters.
+	subscribed chan struct{}
+	// subscriber is the ID of the first network client that subscribes.
+	subscriber string
+	// unsent is the number of retained messages that subscriber has yet to get.
+	unsent int
+}
+
+// publishEarly makes the broker publish payload to topic as each client subscribes,
+// before the broker sends the client its retained messages.
+func (b *testBroker) publishEarly(topic, payload string) {
+	b.early.Store(&received{topic: topic, payload: payload})
+}
+
+// subscribeHook publishes the early message of a test broker as a client subscribes,
+// and closes the subscribed channel of the broker once it has sent the first network
+// client that subscribes its retained messages. Mochi adds a subscription before it
+// sends the retained messages, so a message published between the two reaches the
+// client first.
+type subscribeHook struct {
+	mochi.HookBase
+	broker *testBroker
+}
+
+func (h *subscribeHook) ID() string { return "subscribe" }
+
+func (h *subscribeHook) Provides(b byte) bool {
+	return b == mochi.OnSubscribed || b == mochi.OnRetainPublished
+}
+
+func (h *subscribeHook) OnSubscribed(
+	cl *mochi.Client,
+	pk packets.Packet,
+	codes []byte,
+) {
+	defer GinkgoRecover()
+	b := h.broker
+	if early := b.early.Load(); early != nil {
+		Expect(b.server.Publish(early.topic, []byte(early.payload), false, 0)).
+			To(Succeed())
+	}
+	// Mochi sends the retained messages of an inline subscription without
+	// OnRetainPublished.
+	if !b.watching.Load() || cl.Net.Inline {
+		return
+	}
+	retained := 0
+	for i, sub := range pk.Filters {
+		if codes[i] < packets.ErrUnspecifiedError.Code {
+			retained += len(b.server.Topics.Messages(sub.Filter))
+		}
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.subscriber != "" {
+		return
+	}
+	b.subscriber, b.unsent = cl.ID, retained
+	if retained == 0 {
+		close(b.subscribed)
+	}
+}
+
+func (h *subscribeHook) OnRetainPublished(cl *mochi.Client, _ packets.Packet) {
+	b := h.broker
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if cl.ID != b.subscriber || b.unsent == 0 {
+		return
+	}
+	b.unsent--
+	if b.unsent == 0 {
+		close(b.subscribed)
+	}
 }
 
 // connectHook records the client ID and the keep-alive interval of each connection to a
@@ -196,6 +345,24 @@ func (h *openHook) OnConnectAuthenticate(*mochi.Client, packets.Packet) bool {
 
 func (h *openHook) OnACLCheck(_ *mochi.Client, topic string, write bool) bool {
 	return write || !slices.Contains(h.refused, topic)
+}
+
+// refusingHook answers each connect with reason and closes the connection.
+type refusingHook struct {
+	mochi.HookBase
+	broker *testBroker
+	reason packets.Code
+}
+
+func (h *refusingHook) ID() string { return "refusing" }
+
+func (h *refusingHook) Provides(b byte) bool { return b == mochi.OnConnect }
+
+func (h *refusingHook) OnConnect(cl *mochi.Client, _ packets.Packet) error {
+	if err := h.broker.server.SendConnack(cl, h.reason, false, nil); err != nil {
+		return err
+	}
+	return h.reason
 }
 
 // unackedHook leaves the publishes on topic unanswered, so that each stays in flight,
@@ -339,11 +506,25 @@ type brokerOptions struct {
 	username, password string
 	// refused holds the topic filters that an open broker refuses to subscribe to.
 	refused []string
+	// refusal, when set, is the reason with which the broker refuses each connect.
+	refusal packets.Code
 	port    int
 }
 
+// startSilentServer starts a TCP server on a free port that never answers, and returns
+// the port. The kernel completes connections in its backlog, so a dial succeeds and a
+// TLS handshake or an MQTT connect then waits. It stops at the end of the spec.
+func startSilentServer() int {
+	GinkgoHelper()
+	l := MustSucceed(net.Listen("tcp", "127.0.0.1:0"))
+	DeferCleanup(l.Close)
+	addr, ok := l.Addr().(*net.TCPAddr)
+	Expect(ok).To(BeTrue())
+	return addr.Port
+}
+
 // startBroker starts an open broker on port, or on a free port when port is zero. It
-// stops the broker at the end of the spec.
+// stops the broker after the tasks of the spec.
 func startBroker(port int) *testBroker {
 	GinkgoHelper()
 	return startBrokerWith(brokerOptions{port: port})
@@ -351,10 +532,10 @@ func startBroker(port int) *testBroker {
 
 func startBrokerWith(opts brokerOptions) *testBroker {
 	GinkgoHelper()
-	b := &testBroker{}
+	b := &testBroker{subscribed: make(chan struct{})}
 	b.server = mochi.New(&mochi.Options{
 		InlineClient: true,
-		Logger:       slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Logger:       slog.New(slog.DiscardHandler),
 	})
 	if opts.username == "" {
 		Expect(b.server.AddHook(&openHook{refused: opts.refused}, nil)).To(Succeed())
@@ -367,7 +548,13 @@ func startBrokerWith(opts brokerOptions) *testBroker {
 			}}},
 		})).To(Succeed())
 	}
+	if opts.refusal != (packets.Code{}) {
+		Expect(b.server.AddHook(
+			&refusingHook{broker: b, reason: opts.refusal}, nil,
+		)).To(Succeed())
+	}
 	Expect(b.server.AddHook(&connectHook{broker: b}, nil)).To(Succeed())
+	Expect(b.server.AddHook(&subscribeHook{broker: b}, nil)).To(Succeed())
 	tcp := newTCPListener(listeners.Config{
 		ID:        "tcp",
 		Address:   net.JoinHostPort("127.0.0.1", strconv.Itoa(opts.port)),
@@ -378,7 +565,7 @@ func startBrokerWith(opts brokerOptions) *testBroker {
 	Expect(b.server.Serve()).To(Succeed())
 	_, portText := MustSucceed2(net.SplitHostPort(tcp.Address()))
 	b.port = MustSucceed(strconv.Atoi(portText))
-	DeferCleanup(b.stop)
+	brokers = append(brokers, b)
 	return b
 }
 
@@ -453,6 +640,14 @@ var _ = Describe("Test broker", func() {
 		}()
 		Eventually(stopped).Should(BeClosed())
 	})
+
+	It("Should stop after every other cleanup of the spec", func() {
+		var addr string
+		DeferCleanup(func() {
+			Expect(MustSucceed(net.Dial("tcp", addr)).Close()).To(Succeed())
+		})
+		addr = net.JoinHostPort("127.0.0.1", strconv.Itoa(startBroker(0).port))
+	})
 })
 
 func (b *testBroker) publish(topic, payload string, retained bool) {
@@ -501,9 +696,10 @@ func (b *testBroker) collected() []received {
 
 // retained returns the payloads of the retained messages that match filter.
 func (b *testBroker) retained(filter string) []string {
-	var out []string
-	for _, pk := range b.server.Topics.Messages(filter) {
-		out = append(out, string(pk.Payload))
+	messages := b.server.Topics.Messages(filter)
+	out := make([]string, len(messages))
+	for i, pk := range messages {
+		out[i] = string(pk.Payload)
 	}
 	return out
 }
@@ -523,3 +719,5 @@ func (b *testBroker) clientCount() int {
 func (b *testBroker) subscriptions() int {
 	return int(atomic.LoadInt64(&b.server.Info.Subscriptions))
 }
+
+var testSubject = control.Subject{Name: "test_writer"}

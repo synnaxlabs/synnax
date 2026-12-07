@@ -201,6 +201,35 @@ var _ = Describe("Semantic Tokens", func() {
 
 	Describe("Token Type Routing", func() {
 		It(
+			"routes a call of a built-in func to the function token type when a "+
+				"channel shares its name",
+			func(ctx SpecContext) {
+				server = MustSucceed(lsp.New(lsp.Config{
+					NewRoot: func() *symbol.Symbol {
+						return NewRoot(StaticResolver{{
+							Name: "len",
+							Type: types.Chan(types.I64()),
+							Kind: symbol.KindChannel,
+							ID:   44,
+						}})
+					},
+				}))
+				server.SetClient(&MockClient{})
+				OpenArcDocument(server, ctx, uri, "func test() {s str} i64 {\n"+
+					"    x := len\n"+
+					"    return len(s)\n"+
+					"}")
+				tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
+				Expect(tokens).To(ContainElement(decodedToken{
+					Line: 1, StartChar: 9, Length: 3, TokenType: tokenTypeChannel,
+				}))
+				Expect(tokens).To(ContainElement(decodedToken{
+					Line: 2, StartChar: 11, Length: 3, TokenType: tokenTypeFunction,
+				}))
+			},
+		)
+
+		It(
 			"routes single-quoted literals to the string token type",
 			func(ctx SpecContext) {
 				OpenArcDocument(server, ctx, uri, `x := "hi"`)
@@ -758,9 +787,10 @@ func cat() {
 }
 `)
 				tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
-				lengths := make([]uint32, 0)
-				for _, tok := range filterByType(tokens, tokenTypeKeyword) {
-					lengths = append(lengths, tok.Length)
+				keywords := filterByType(tokens, tokenTypeKeyword)
+				lengths := make([]uint32, len(keywords))
+				for i, tok := range keywords {
+					lengths[i] = tok.Length
 				}
 				Expect(lengths).To(ConsistOf(
 					uint32(6), // import
@@ -774,12 +804,34 @@ func cat() {
 		It("routes export to the keyword token type", func(ctx SpecContext) {
 			OpenArcDocument(server, ctx, uri, "export func f() {}\n")
 			tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
-			lengths := make([]uint32, 0)
-			for _, tok := range filterByType(tokens, tokenTypeKeyword) {
-				lengths = append(lengths, tok.Length)
+			keywords := filterByType(tokens, tokenTypeKeyword)
+			lengths := make([]uint32, len(keywords))
+			for i, tok := range keywords {
+				lengths[i] = tok.Length
 			}
 			Expect(lengths).To(ConsistOf(uint32(6), uint32(4)))
 		})
+	})
+
+	It("should color a dashed channel name as one token", func(ctx SpecContext) {
+		channels := []symbol.Symbol{{
+			Name: "sensor-1",
+			Type: types.Chan(types.F64()),
+			Kind: symbol.KindChannel,
+		}}
+		server, uri = SetupTestServer(lsp.Config{
+			NewRoot:          func() *symbol.Symbol { return NewRoot(nil, channels...) },
+			AllowDashedNames: true,
+		})
+		OpenArcDocument(server, ctx, uri, "func f() f64 {\n    return sensor-1\n}\n")
+		tokens := decodeSemanticTokens(SemanticTokens(server, ctx, uri).Data)
+		Expect(filterByType(tokens, tokenTypeNumber)).To(BeEmpty())
+		Expect(filterByType(tokens, tokenTypeChannel)).To(ConsistOf(decodedToken{
+			Line:      1,
+			StartChar: 11,
+			Length:    8,
+			TokenType: tokenTypeChannel,
+		}))
 	})
 
 	Describe("variable kinds", func() {

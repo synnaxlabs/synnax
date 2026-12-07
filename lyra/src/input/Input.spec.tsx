@@ -7,7 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { fireEvent, render, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  type RenderResult,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { Input } from "@/input";
@@ -113,6 +121,65 @@ describe("Input", () => {
         fireEvent.blur(input);
         expect(onChange).toHaveBeenCalledWith("test");
       });
+
+      it("should discard typed text on Esc and show the stored value", () => {
+        const onChange = vi.fn();
+        render(<Input.Text value="stored" onChange={onChange} onlyChangeOnBlur />);
+        const input = screen.getByRole<HTMLInputElement>("textbox");
+        act(() => input.focus());
+        fireEvent.change(input, { target: { value: "typed" } });
+        fireEvent.keyDown(input, { key: "Escape" });
+        expect(document.activeElement).not.toBe(input);
+        expect(input.value).toBe("stored");
+        expect(onChange).not.toHaveBeenCalled();
+      });
+
+      it("should commit text typed after an Esc that keeps focus", () => {
+        const onChange = vi.fn();
+        render(
+          <Input.Text
+            value="stored"
+            onChange={onChange}
+            onlyChangeOnBlur
+            onKeyDown={(e) => e.preventDefault()}
+          />,
+        );
+        const input = screen.getByRole<HTMLInputElement>("textbox");
+        act(() => input.focus());
+        fireEvent.change(input, { target: { value: "typed" } });
+        fireEvent.keyDown(input, { key: "Escape" });
+        expect(document.activeElement).toBe(input);
+        expect(input.value).toBe("stored");
+        fireEvent.change(input, { target: { value: "again" } });
+        act(() => input.blur());
+        expect(onChange).toHaveBeenCalledExactlyOnceWith("again");
+      });
+
+      it("should not call onChange on a blur that leaves the text as it was", () => {
+        const onChange = vi.fn();
+        const c = render(
+          <Input.Text value="original" onChange={onChange} onlyChangeOnBlur />,
+        );
+        const input = c.getByRole("textbox");
+        fireEvent.focus(input);
+        fireEvent.blur(input);
+        fireEvent.focus(input);
+        fireEvent.change(input, { target: { value: "new" } });
+        fireEvent.change(input, { target: { value: "original" } });
+        fireEvent.blur(input);
+        expect(onChange).not.toHaveBeenCalled();
+      });
+      it("should not write the focus value back over a change made while focused", () => {
+        const onChange = vi.fn();
+        const c = render(
+          <Input.Text value="original" onChange={onChange} onlyChangeOnBlur />,
+        );
+        const input = c.getByRole("textbox");
+        fireEvent.focus(input);
+        c.rerender(<Input.Text value="remote" onChange={onChange} onlyChangeOnBlur />);
+        fireEvent.blur(input);
+        expect(onChange).not.toHaveBeenCalled();
+      });
     });
 
     describe("focus and blur handlers", () => {
@@ -133,8 +200,26 @@ describe("Input", () => {
       });
     });
 
+    describe("selectOnFocus", () => {
+      it("should select the value of an input that focuses itself on mount", () => {
+        render(
+          <Input.Text value="Field 5" onChange={vi.fn()} autoFocus selectOnFocus />,
+        );
+        const input = screen.getByRole<HTMLInputElement>("textbox");
+        expect(document.activeElement).toBe(input);
+        expect([input.selectionStart, input.selectionEnd]).toEqual([0, 7]);
+      });
+
+      it("should not select the value of an input without selectOnFocus", () => {
+        render(<Input.Text value="Field 5" onChange={vi.fn()} autoFocus />);
+        const input = screen.getByRole<HTMLInputElement>("textbox");
+        expect(document.activeElement).toBe(input);
+        expect(input.selectionStart).toBe(input.selectionEnd);
+      });
+    });
+
     describe("resetOnBlurIfEmpty", () => {
-      it("should reset to original value on blur if empty", () => {
+      it("should reset to the original value with no onChange on blur if empty", () => {
         const onChange = vi.fn();
         const c = render(
           <Input.Text
@@ -148,7 +233,44 @@ describe("Input", () => {
         fireEvent.focus(input);
         fireEvent.change(input, { target: { value: "" } });
         fireEvent.blur(input);
-        expect(onChange).toHaveBeenCalledWith("original");
+        expect(onChange).not.toHaveBeenCalled();
+        expect(input).toHaveProperty("value", "original");
+      });
+
+      it("should not write the focus value over a change made while focused when emptied", () => {
+        const onChange = vi.fn();
+        const props = { onChange, resetOnBlurIfEmpty: true, onlyChangeOnBlur: true };
+        const c = render(<Input.Text value="original" {...props} />);
+        const input = c.getByRole("textbox");
+        fireEvent.focus(input);
+        c.rerender(<Input.Text value="remote" {...props} />);
+        fireEvent.change(input, { target: { value: "" } });
+        fireEvent.blur(input);
+        expect(onChange).not.toHaveBeenCalled();
+      });
+
+      it("should change an emptied value back to the original on blur", () => {
+        const onChange = vi.fn();
+        const Controlled = () => {
+          const [value, setValue] = useState("original");
+          return (
+            <Input.Text
+              value={value}
+              onChange={(next) => {
+                onChange(next);
+                setValue(next);
+              }}
+              resetOnBlurIfEmpty
+            />
+          );
+        };
+        const c = render(<Controlled />);
+        const input = c.getByRole("textbox");
+        fireEvent.focus(input);
+        fireEvent.change(input, { target: { value: "" } });
+        fireEvent.blur(input);
+        expect(onChange.mock.calls).toEqual([[""], ["original"]]);
+        expect(input).toHaveProperty("value", "original");
       });
 
       it("should not reset if input is not empty on blur", () => {
@@ -235,6 +357,19 @@ describe("Input", () => {
         expect(c.getByText("units")).toBeTruthy();
       });
 
+      it("should hold block content in the start and end content", () => {
+        const c = render(
+          <Input.Text
+            value=""
+            onChange={vi.fn()}
+            startContent={<div>swatch</div>}
+            endContent={<div>warning</div>}
+          />,
+        );
+        expect(c.getByText("swatch").parentElement?.tagName).toBe("DIV");
+        expect(c.getByText("warning").parentElement?.tagName).toBe("DIV");
+      });
+
       it("should focus the input when the end content is pressed", () => {
         const c = render(<Input.Text value="" onChange={vi.fn()} endContent="units" />);
         fireEvent.mouseDown(c.getByText("units"));
@@ -287,6 +422,17 @@ describe("Input", () => {
         const input = c.getByRole("textbox");
         fireEvent.keyDown(input, { key: "Escape" });
         expect(onKeyDown).toHaveBeenCalled();
+      });
+
+      it("should stop Escape at an input outside a modal", () => {
+        const onKeyDown = vi.fn();
+        render(
+          <div onKeyDown={onKeyDown}>
+            <Input.Text value="" onChange={vi.fn()} />
+          </div>,
+        );
+        fireEvent.keyDown(screen.getByRole("textbox"), { key: "Escape" });
+        expect(onKeyDown).not.toHaveBeenCalled();
       });
     });
 
@@ -372,7 +518,7 @@ describe("Input", () => {
         const c = render(<Input.Numeric value={0} onChange={onChange} />);
         const input = c.getByRole("textbox");
         fireEvent.change(input, { target: { value: "10" } });
-        fireEvent.keyDown(input, { code: "Enter" });
+        fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
         expect(onChange).toHaveBeenCalledWith(10);
       });
     });
@@ -562,174 +708,80 @@ describe("Input", () => {
     });
   });
 
-  describe("Checkbox", () => {
+  describe.each([
+    { name: "Checkbox", Toggle: Input.Checkbox, variant: "checkbox" },
+    { name: "Switch", Toggle: Input.Switch, variant: "switch" },
+  ])("$name", ({ Toggle, variant }) => {
+    const queryInput = (c: RenderResult): HTMLInputElement => {
+      const input = c.container.querySelector<HTMLInputElement>(
+        'input[type="checkbox"]',
+      );
+      if (input == null) throw new Error("no checkbox input");
+      return input;
+    };
+
     describe("Basic Rendering", () => {
-      it("should render a checkbox input", () => {
-        const c = render(<Input.Checkbox value={false} onChange={vi.fn()} />);
-        const checkbox = c.container.querySelector('input[type="checkbox"]');
-        expect(checkbox).toBeTruthy();
-        expect((checkbox as HTMLInputElement).checked).toBe(false);
+      it("should render an unchecked checkbox input", () => {
+        const c = render(<Toggle value={false} onChange={vi.fn()} />);
+        expect(queryInput(c).checked).toBe(false);
       });
 
       it("should render with medium size by default", () => {
-        const c = render(<Input.Checkbox value={false} onChange={vi.fn()} />);
+        const c = render(<Toggle value={false} onChange={vi.fn()} />);
         const container = c.container.querySelector("label");
         expect(container?.className).toContain("lyra--height-medium");
+      });
+
+      it("should render the indicator element", () => {
+        const c = render(<Toggle value={false} onChange={vi.fn()} />);
+        const indicator = c.container.querySelector(
+          `.lyra-input__${variant}-indicator`,
+        );
+        expect(indicator).toBeTruthy();
       });
     });
 
     describe("size", () => {
-      it("should render a small checkbox", () => {
-        const c = render(
-          <Input.Checkbox size="small" value={false} onChange={vi.fn()} />,
-        );
+      it.each(["small", "large"] as const)("should render a %s toggle", (size) => {
+        const c = render(<Toggle size={size} value={false} onChange={vi.fn()} />);
         const container = c.container.querySelector("label");
-        expect(container?.className).toContain("lyra--height-small");
-      });
-
-      it("should render a large checkbox", () => {
-        const c = render(
-          <Input.Checkbox size="large" value={false} onChange={vi.fn()} />,
-        );
-        const container = c.container.querySelector("label");
-        expect(container?.className).toContain("lyra--height-large");
+        expect(container?.className).toContain(`lyra--height-${size}`);
       });
     });
 
     describe("value and onChange", () => {
       it("should render checked when value is true", () => {
-        const c = render(<Input.Checkbox value onChange={vi.fn()} />);
-        const checkbox = c.container.querySelector(
-          'input[type="checkbox"]',
-        ) as HTMLInputElement;
-        expect(checkbox.checked).toBe(true);
+        const c = render(<Toggle value onChange={vi.fn()} />);
+        expect(queryInput(c).checked).toBe(true);
       });
 
       it("should call onChange with new boolean value", () => {
         const onChange = vi.fn();
-        const c = render(<Input.Checkbox value={false} onChange={onChange} />);
-        const checkbox = c.container.querySelector(
-          'input[type="checkbox"]',
-        ) as HTMLInputElement;
-        fireEvent.click(checkbox);
+        const c = render(<Toggle value={false} onChange={onChange} />);
+        fireEvent.click(queryInput(c));
         expect(onChange).toHaveBeenCalledWith(true);
       });
 
       it("should toggle from true to false", () => {
         const onChange = vi.fn();
-        const c = render(<Input.Checkbox value onChange={onChange} />);
-        const checkbox = c.container.querySelector(
-          'input[type="checkbox"]',
-        ) as HTMLInputElement;
-        fireEvent.click(checkbox);
+        const c = render(<Toggle value onChange={onChange} />);
+        fireEvent.click(queryInput(c));
         expect(onChange).toHaveBeenCalledWith(false);
       });
     });
 
     describe("disabled", () => {
-      it("should disable the checkbox when disabled is true", () => {
-        const c = render(<Input.Checkbox value={false} onChange={vi.fn()} disabled />);
-        const checkbox = c.container.querySelector(
-          'input[type="checkbox"]',
-        ) as HTMLInputElement;
-        expect(checkbox.disabled).toBe(true);
+      it("should disable the input when disabled is true", () => {
+        const c = render(<Toggle value={false} onChange={vi.fn()} disabled />);
+        expect(queryInput(c).disabled).toBe(true);
       });
     });
 
     describe("styling", () => {
-      it("should apply checkbox CSS classes", () => {
-        const c = render(<Input.Checkbox value={false} onChange={vi.fn()} />);
+      it("should apply the variant CSS class", () => {
+        const c = render(<Toggle value={false} onChange={vi.fn()} />);
         const container = c.container.querySelector("label");
-        expect(container?.className).toContain("lyra-input__checkbox");
-      });
-
-      it("should render checkmark element", () => {
-        const c = render(<Input.Checkbox value={false} onChange={vi.fn()} />);
-        const checkmark = c.container.querySelector(".lyra-input__checkbox-indicator");
-        expect(checkmark).toBeTruthy();
-      });
-    });
-  });
-
-  describe("Switch", () => {
-    describe("Basic Rendering", () => {
-      it("should render a switch input", () => {
-        const c = render(<Input.Switch value={false} onChange={vi.fn()} />);
-        const switchInput = c.container.querySelector('input[type="checkbox"]');
-        expect(switchInput).toBeTruthy();
-        expect((switchInput as HTMLInputElement).checked).toBe(false);
-      });
-
-      it("should render switch track element", () => {
-        const c = render(<Input.Switch value={false} onChange={vi.fn()} />);
-        const track = c.container.querySelector(".lyra-input__switch-indicator");
-        expect(track).toBeTruthy();
-      });
-    });
-
-    describe("size", () => {
-      it("should render a small switch", () => {
-        const c = render(
-          <Input.Switch size="small" value={false} onChange={vi.fn()} />,
-        );
-        const container = c.container.querySelector("label");
-        expect(container?.className).toContain("lyra--height-small");
-      });
-
-      it("should render a large switch", () => {
-        const c = render(
-          <Input.Switch size="large" value={false} onChange={vi.fn()} />,
-        );
-        const container = c.container.querySelector("label");
-        expect(container?.className).toContain("lyra--height-large");
-      });
-    });
-
-    describe("value and onChange", () => {
-      it("should render on when value is true", () => {
-        const c = render(<Input.Switch value onChange={vi.fn()} />);
-        const switchInput = c.container.querySelector(
-          'input[type="checkbox"]',
-        ) as HTMLInputElement;
-        expect(switchInput.checked).toBe(true);
-      });
-
-      it("should call onChange with new boolean value", () => {
-        const onChange = vi.fn();
-        const c = render(<Input.Switch value={false} onChange={onChange} />);
-        const switchInput = c.container.querySelector(
-          'input[type="checkbox"]',
-        ) as HTMLInputElement;
-        fireEvent.click(switchInput);
-        expect(onChange).toHaveBeenCalledWith(true);
-      });
-
-      it("should toggle from true to false", () => {
-        const onChange = vi.fn();
-        const c = render(<Input.Switch value onChange={onChange} />);
-        const switchInput = c.container.querySelector(
-          'input[type="checkbox"]',
-        ) as HTMLInputElement;
-        fireEvent.click(switchInput);
-        expect(onChange).toHaveBeenCalledWith(false);
-      });
-    });
-
-    describe("disabled", () => {
-      it("should disable the switch when disabled is true", () => {
-        const c = render(<Input.Switch value={false} onChange={vi.fn()} disabled />);
-        const switchInput = c.container.querySelector(
-          'input[type="checkbox"]',
-        ) as HTMLInputElement;
-        expect(switchInput.disabled).toBe(true);
-      });
-    });
-
-    describe("styling", () => {
-      it("should apply switch CSS classes", () => {
-        const c = render(<Input.Switch value={false} onChange={vi.fn()} />);
-        const container = c.container.querySelector("label");
-        expect(container?.className).toContain("lyra-input__switch");
+        expect(container?.className).toContain(`lyra-input__${variant}`);
       });
     });
   });

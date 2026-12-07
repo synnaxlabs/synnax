@@ -13,9 +13,10 @@ import { Log as Base } from "@synnaxlabs/pluto";
 
 import { Selectable } from "@/feature/log/Selectable";
 import { Panel } from "@/platform/panel";
-import { type Selector } from "@/platform/selector";
+import type { Selector } from "@/platform/selector";
 
 export * from "@/feature/log/commands";
+export * from "@/feature/log/ContextMenu";
 export * from "@/feature/log/link";
 export * from "@/feature/log/search";
 export * from "@/feature/log/Selectable";
@@ -26,10 +27,12 @@ const TAB_TYPE = log.TYPE_RESOURCE_ID.type;
 
 export const SELECTABLES: Selector.Selectable[] = [Selectable];
 
-const TAB: Panel.Tab = {
+const TAB = {
+  title: "Log",
   Content: Panel.lazyComponent(() => import("@/feature/log/Log"), "Log"),
   Toolbar: Panel.lazyComponent(() => import("@/feature/log/toolbar"), "Toolbar"),
   Icon: Icon.Log,
+  iconKey: "log",
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Name: Panel.createEditableTabName(
     { useEnsure: Base.useEnsure, useName: Base.useName, useRename: Base.useRename },
@@ -37,18 +40,17 @@ const TAB: Panel.Tab = {
   ),
   restore: async ({ client, project, resource }) => {
     const corpse = query.requireCorpse(client.logs.watch(resource.key).getCached());
-    // A restored record comes back in the project, as its range or group may be gone.
+    // A restored record comes back in the project, as its group may be gone.
     await client.logs.create({
       ...corpse,
       project,
-      range: undefined,
       group: undefined,
     });
   },
   // Only these hooks, so the bundler can drop the rest of the namespace.
   Guard: Panel.createGuard({ useTombstone: Base.useTombstone }),
-};
+} satisfies Panel.Tab;
 
-export const TABS: Panel.Tabs = {
+export const TABS = {
   [TAB_TYPE]: TAB,
-};
+} satisfies Panel.Tabs;

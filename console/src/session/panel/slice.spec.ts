@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { combineReducers } from "@reduxjs/toolkit";
-import { type panel } from "@synnaxlabs/client";
+import type { panel } from "@synnaxlabs/client";
 import { Drift } from "@synnaxlabs/drift";
 import { deep, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
@@ -106,6 +106,20 @@ describe("Panel Slice", () => {
     it("should record selected panels most recently selected first", () => {
       const state = selectAll(KEYS[0], KEYS[1], KEYS[2]);
       expect(mounted(state)).toEqual([KEYS[2], KEYS[1], KEYS[0]]);
+    });
+
+    it("should keep a hydrated selection mounted once the window leaves it", () => {
+      let hydrated = run(Panel.select({ key: KEYS[0] }));
+      Panel.PERSIST_EXCLUDE.forEach(
+        (exclude) => (hydrated = exclude(deep.copy(hydrated))),
+      );
+      const store = createMinimalStore({
+        reducer: rootReducer,
+        preloadedState: { [Panel.SLICE_NAME]: hydrated[Panel.SLICE_NAME] },
+        middleware: (getDefault) => getDefault().concat(Panel.MIDDLEWARE),
+      });
+      store.dispatch(Panel.select({ key: KEYS[1] }));
+      expect(mounted(store.getState())).toEqual([KEYS[1], KEYS[0]]);
     });
 
     it("should move a reselected panel back to the front without duplicating it", () => {

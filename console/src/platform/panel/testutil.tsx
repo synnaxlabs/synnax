@@ -7,29 +7,21 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import {
-  type panel,
-  type project,
-  type resource,
-  type Synnax,
-} from "@synnaxlabs/client";
-import { createPanelProject } from "@synnaxlabs/client/testutil";
+import { panel, type project, type resource, type Synnax } from "@synnaxlabs/client";
+import { createPanelProject, createTestClient } from "@synnaxlabs/client/testutil";
 import { Panel as PPanel } from "@synnaxlabs/pluto";
 import { uuid } from "@synnaxlabs/x";
-import { renderHook, waitFor } from "@testing-library/react";
-import {
-  type FC,
-  type PropsWithChildren,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { uniqueName } from "@synnaxlabs/x/testutil";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import type { FC, PropsWithChildren, ReactElement, ReactNode } from "react";
+import { describe, expect, it } from "vitest";
 
 import { Session } from "@/session";
 import {
   createConsoleWrapper,
+  type CreateConsoleWrapperParams,
   getBySelector,
   type TestStore,
-  uniqueName,
 } from "@/testutil";
 
 /** The rendered mosaic leaf: the drop target for both tabs and OS files. */
@@ -74,7 +66,10 @@ export const createResourceTab = async (
   return { panelKey, tabKey };
 };
 
-export interface PanelWrapperParams {
+export interface PanelWrapperParams extends Pick<
+  CreateConsoleWrapperParams,
+  "skipPermissionLoad" | "bindings"
+> {
   client: Synnax;
   store?: TestStore;
   panelKey?: panel.Key;
@@ -84,8 +79,8 @@ export interface PanelWrapperParams {
 }
 
 /**
- * Builds a console wrapper nested in the Panel (and optional Tab) scope, with a project
- * selected so panel creation can parent to it. The flux store is shared across every
+ * Builds a Console wrapper nested in the Panel (and optional Tab) scope, with a project
+ * selected so panel creation can parent to it. The Flux store is shared across every
  * mount of the returned wrapper, so callers prime a panel into the cache with
  * {@link primePanel} before rendering scope-reading components.
  */
@@ -95,6 +90,8 @@ export const createPanelWrapper = async ({
   panelKey,
   tabKey,
   project,
+  skipPermissionLoad,
+  bindings,
 }: PanelWrapperParams): Promise<{
   wrapper: FC<PropsWithChildren>;
   store: TestStore;
@@ -102,6 +99,8 @@ export const createPanelWrapper = async ({
   const { wrapper: Console, store: resolvedStore } = await createConsoleWrapper({
     client,
     store,
+    skipPermissionLoad,
+    bindings,
   });
   const projectKey =
     project ?? (await client.projects.create({ name: uniqueName("project") })).key;
@@ -131,7 +130,31 @@ export const createPanelWrapper = async ({
 };
 
 /**
- * Retrieves the panel into the shared flux cache through the production query path, so
+ * Selects the panel in the session and focuses one of its tabs, as a click in the
+ * mosaic does, with no panel scope around the caller.
+ */
+export const focusTab = (
+  store: TestStore,
+  key: panel.Key,
+  tabKey: panel.TabKey,
+): void => {
+  store.dispatch(Session.Panel.select({ key }));
+  store.dispatch(Session.Panel.internalSelectTab({ key, tabKey, otherTabKeys: [] }));
+};
+
+/** Opens the resource in a tab of its own panel, then focuses the tab. */
+export const focusResource = async (
+  client: Synnax,
+  store: TestStore,
+  id: resource.ID,
+): Promise<ResourceTab> => {
+  const tab = await createResourceTab(client, id);
+  focusTab(store, tab.panelKey, tab.tabKey);
+  return tab;
+};
+
+/**
+ * Retrieves the panel into the shared Flux cache through the production query path, so
  * scope-reading selectors resolve it without a cache miss on their first render. The
  * cached document outlives the prime mount, so callers may unmount and render the unit
  * under test in a fresh mount of the same wrapper.
@@ -146,4 +169,58 @@ export const primePanel = async (
     if (result.current == null) throw new Error(`panel ${key} failed to load`);
   });
   unmount();
+};
+
+/** Tests that an explorer's `useOpenTab` focuses an open tab or opens a new one. */
+export const describeOpenExplorerTab = (
+  name: string,
+  { tabType, useOpenTab }: { tabType: string; useOpenTab: () => () => void },
+): void => {
+  const client = createTestClient();
+  const other = "other";
+
+  const openFrom = async (tabs: panel.Tab[], focused: panel.TabKey) => {
+    const { key } = await createServerPanel(client, { variant: "leaf", tabs });
+    const { wrapper, store } = await createPanelWrapper({
+      client,
+      panelKey: key,
+      tabKey: focused,
+    });
+    await primePanel(wrapper, key);
+    const { result } = renderHook(useOpenTab, { wrapper });
+    await act(async () => result.current());
+    return { key, store };
+  };
+
+  describe(name, () => {
+    it("should focus the explorer tab already open in the panel", async () => {
+      const [explorer, otherKey] = [uuid.create(), uuid.create()];
+      const { key, store } = await openFrom(
+        [
+          { variant: "view", key: explorer, type: tabType },
+          { variant: "view", key: otherKey, type: other },
+        ],
+        otherKey,
+      );
+      await waitFor(() =>
+        expect(Session.Panel.selectSelectedTabs(store.getState(), key)[0]).toBe(
+          explorer,
+        ),
+      );
+      const { root } = await client.panels.retrieve(key);
+      expect(panel.findTabLeaf(root, explorer)?.tabs).toHaveLength(2);
+    });
+
+    it("should open an explorer tab when the panel has none", async () => {
+      const otherKey = uuid.create();
+      const { key } = await openFrom(
+        [{ variant: "view", key: otherKey, type: other }],
+        otherKey,
+      );
+      await waitFor(async () => {
+        const { root } = await client.panels.retrieve(key);
+        expect(panel.findTabByType(root, tabType)).toBeDefined();
+      });
+    });
+  });
 };

@@ -7,9 +7,10 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Runs Claude Code or Codex on an agent runner through scripts/agent/run. Each agent
-# writes to GitHub as its own GitHub App, never as a person. Callers must grant
-# `id-token: write`, which starts a stopped runner through AWS.
+# Runs Claude Code or Codex on an agent runner through scripts/agent/run. Claude Code
+# uses the shared login that the fleet controller gave the runner's seat, and Codex the
+# CLI login of the seat. Each agent writes to GitHub as its own GitHub App, never as a
+# person. The fleet controller starts a stopped runner for the queued job.
 name: Agent
 
 on:
@@ -21,6 +22,12 @@ on:
         required: true
       agent:
         description: "claude or codex. Empty uses the AGENT_DEFAULT variable."
+        type: string
+        default: ""
+      model:
+        description:
+          "Model for the agent. Empty uses claude-opus-5-5 for Claude Code, and the
+          login's default for Codex."
         type: string
         default: ""
       output:
@@ -40,9 +47,15 @@ on:
         type: string
         default: ""
       timeout-minutes:
-        description: "Job time budget. pr and comment cap the agent at 50 minutes."
+        description: "Job time budget, setup included"
         type: number
         default: 60
+      resume-minutes:
+        description:
+          "Resume a Claude Code session that ends with more than this many minutes left.
+          0 never resumes, and Codex is never resumed."
+        type: number
+        default: 0
       setup:
         description: "Repository script to run after checkout, before the agent"
         type: string
@@ -53,65 +66,74 @@ on:
           nothing of the report reaches the log or the step summary."
         type: string
         default: ""
+      private:
+        description: "Whether the job fails when recipient is empty"
+        type: boolean
+        default: false
+      licensed:
+        description: "Whether the agent gets the Core license as SYNNAX_LICENSE_KEY"
+        type: boolean
+        default: false
+      sandbox:
+        description:
+          "Whether Claude Code runs the agent's shell commands in its sandbox, with no
+          network, no secrets, no privilege change, and no home directory but the
+          checkout. The job fails for Codex."
+        type: boolean
+        default: false
+      progress:
+        description:
+          "Artifact name. When set, the agent gets a file path as AGENT_PROGRESS, and
+          the job uploads the file it writes there, merged into the newest artifact of
+          the name, as this artifact. AGENT_PROGRESS_LAST names that newest artifact's
+          file."
+        type: string
+        default: ""
+      transcript:
+        description:
+          "Artifact name. When set and the AGENT_TRANSCRIPT_PUBLIC_KEY variable holds a
+          GPG public key, the job uploads the agent's CLI output, encrypted to that key,
+          as this artifact for 7 days. A private agent keeps no transcript."
+        type: string
+        default: ""
+      posthog:
+        description:
+          "Repository Python script that reads PostHog into the directory in its first
+          argument, with the read-only key as POSTHOG_PERSONAL_API_KEY. The agent gets
+          the directory as POSTHOG_DIR, never the key, and runs in the sandbox.
+          Recordings are private, so the job then fails when recipient is empty."
+        type: string
+        default: ""
     outputs:
       pr-url:
         description: "URL of the PR the agent opened, pushed to, or commented on"
         value: ${{ jobs.run.outputs.pr-url }}
       report:
-        description: "The agent's final message, for output report"
+        description:
+          "For output report, the agent's report.md, or else its final message"
         value: ${{ jobs.run.outputs.report }}
     secrets:
-      CLAUDE_CODE_APP_ID:
-        required: false
       CLAUDE_CODE_APP_PRIVATE_KEY:
-        required: false
-      CLAUDE_CODE_OAUTH_TOKEN:
-        required: false
-      CODEX_APP_ID:
         required: false
       CODEX_APP_PRIVATE_KEY:
         required: false
       SYNNAX_LICENSE_TOKEN:
+        required: false
+      BLOB_READ_WRITE_TOKEN:
+        required: false
+      POSTHOG_PERSONAL_API_KEY:
         required: false
 
 permissions:
   contents: read
 
 jobs:
-  start:
-    name: Start a runner
-    runs-on: ubuntu-latest
-    permissions:
-      id-token: write
-    steps:
-      - name: Assume the runner start role
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6
-        with:
-          role-to-assume: ${{ vars.AGENT_RUNNER_ROLE_ARN }}
-          aws-region: us-east-1
-
-      # Idle runners stop themselves, so a job starts one stopped runner. Only one of
-      # two concurrent starts sees an instance's previous state as stopped, so the other
-      # tries again. The job waits for any runner when none is stopped.
-      - name: Start a stopped runner
-        run: |
-          for _ in 1 2 3; do
-            ids=$(aws ec2 describe-instances --output text \
-              --filters Name=tag:project,Values=synnax-agents \
-              Name=tag:pool,Values=agent Name=instance-state-name,Values=stopped \
-              --query 'Reservations[].Instances[].InstanceId')
-            if [ -z "$ids" ]; then exit 0; fi
-            read -ra stopped <<< "$ids"
-            id=$(shuf -n 1 -e "${stopped[@]}")
-            previous=$(aws ec2 start-instances --instance-ids "$id" --output text \
-              --query 'StartingInstances[0].PreviousState.Name')
-            if [ "$previous" = stopped ]; then exit 0; fi
-          done
-
   run:
-    needs: start
     name: Run (${{ inputs.agent || vars.AGENT_DEFAULT || 'claude' }})
-    runs-on: [self-hosted, ubuntu-agent-bot]
+    # A seat holds the login of one agent CLI, and its runners carry that agent's label.
+    runs-on:
+      - self-hosted
+      - agent-${{ inputs.agent || vars.AGENT_DEFAULT || 'claude' }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     outputs:
       pr-url: ${{ steps.agent.outputs.pr-url }}
@@ -119,13 +141,18 @@ jobs:
     env:
       AGENT: ${{ inputs.agent || vars.AGENT_DEFAULT || 'claude' }}
     steps:
+      # The agent gets what is left of the budget once setup is done.
+      - name: Start the clock
+        run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
+      # This token serves the steps before the agent. The wrapper mints its own.
       - name: Mint the GitHub App token
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id:
-            ${{ env.AGENT == 'codex' && secrets.CODEX_APP_ID ||
-            secrets.CLAUDE_CODE_APP_ID }}
+          client-id:
+            ${{ env.AGENT == 'codex' && vars.CODEX_CLIENT_ID ||
+            vars.CLAUDE_CODE_CLIENT_ID }}
           private-key:
             ${{ env.AGENT == 'codex' && secrets.CODEX_APP_PRIVATE_KEY ||
             secrets.CLAUDE_CODE_APP_PRIVATE_KEY }}
@@ -156,6 +183,68 @@ jobs:
       - name: Keep the wrapper
         run: cp -R scripts/agent "$RUNNER_TEMP/agent"
 
+      # Every job installs the agent CLIs for itself, so an update never replaces a CLI
+      # that another job on the same instance runs. The install comes before the PR
+      # checkout, so the versions are those of this revision.
+      - name: Install the agent CLIs
+        run: |
+          cp -R .github/agents/cli "$RUNNER_TEMP/cli"
+          npm ci --prefix "$RUNNER_TEMP/cli"
+          echo "$RUNNER_TEMP/cli/node_modules/.bin" >> "$GITHUB_PATH"
+
+      # "PR shape" in AGENTS.md links a stacked PR with `gh stack`, a gh extension.
+      - name: Install gh-stack
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          # Runners on one instance share the extension, so another job can install it
+          # first.
+          gh extension list | grep -q 'github/gh-stack' ||
+            gh extension install github/gh-stack --pin v0.2.1 ||
+            gh extension list | grep -q 'github/gh-stack'
+
+      # The sandbox needs bubblewrap and socat. Ubuntu 24.04 lets bubblewrap make a user
+      # namespace only with an AppArmor profile. The jobs of a seat share both.
+      - name: Install the sandbox
+        if: inputs.sandbox || inputs.posthog != ''
+        run: |
+          if [ "$AGENT" != claude ]; then
+            echo "::error::Only Claude Code has a sandbox."
+            exit 1
+          fi
+          exec 9> /tmp/agent-sandbox.lock
+          flock 9
+          if ! command -v bwrap > /dev/null || ! command -v socat > /dev/null; then
+            sudo apt-get -o DPkg::Lock::Timeout=300 update -qq
+            sudo apt-get -o DPkg::Lock::Timeout=300 install -y -qq bubblewrap socat
+          fi
+          restricted=$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)
+          if [ "$restricted" = 1 ]; then
+            if [ ! -f /etc/apparmor.d/bwrap ]; then
+              sudo tee /etc/apparmor.d/bwrap > /dev/null << 'EOF'
+          abi <abi/4.0>,
+          include <tunables/global>
+
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+            include if exists <local/bwrap>
+          }
+          EOF
+            fi
+            sudo apparmor_parser -r /etc/apparmor.d/bwrap
+          fi
+
+      # Only this step holds the key, since the agent reads text that users typed. It
+      # comes before the PR checkout, so a PR cannot change the script.
+      - name: Read PostHog
+        if: inputs.posthog != '' && inputs.recipient != ''
+        env:
+          SCRIPT: ${{ inputs.posthog }}
+          POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PERSONAL_API_KEY }}
+        run: |
+          echo "POSTHOG_DIR=$RUNNER_TEMP/posthog" >> "$GITHUB_ENV"
+          python3 "$SCRIPT" "$RUNNER_TEMP/posthog"
+
       # The setup script must come from the PR the agent works on.
       - name: Check out the pull request
         if: inputs.pr
@@ -164,9 +253,21 @@ jobs:
           PR: ${{ inputs.pr }}
         run: gh pr checkout "$PR"
 
-      # A runner can stay stopped for weeks, so every job takes the latest agent CLIs.
-      - name: Update the agent CLIs
-        run: sudo npm install -g @anthropic-ai/claude-code@latest @openai/codex@latest
+      # The caller's concurrency group holds the job by now, so no other run of the
+      # same progress changes it before this run saves its own. The agent can change
+      # the checkout, so the job keeps its own copy of the script. A failed read
+      # saves no progress, so the progress of earlier runs stays the newest.
+      - name: Read the last progress
+        id: progress
+        if: inputs.progress != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          NAME: ${{ inputs.progress }}
+        run: |
+          cp .github/scripts/agent_progress.py "$RUNNER_TEMP/agent_progress.py"
+          python3 -I "$RUNNER_TEMP/agent_progress.py" fetch "$NAME" \
+            "$RUNNER_TEMP/progress-last" --repo "$GITHUB_REPOSITORY"
 
       - name: Set up the task
         if: inputs.setup != ''
@@ -175,33 +276,148 @@ jobs:
           SYNNAX_LICENSE_KEY: ${{ secrets.SYNNAX_LICENSE_TOKEN }}
         run: '"./$SETUP"'
 
+      # The fleet controller started the runner on a shared Claude login, which only
+      # this runner's machine may read.
+      - name: Read the Claude login
+        if: env.AGENT == 'claude'
+        run: |
+          imds=http://169.254.169.254/latest
+          imds_token=$(curl -fsS -X PUT "$imds/api/token" \
+            -H "X-aws-ec2-metadata-token-ttl-seconds: 60")
+          login=$(curl -fsS -H "X-aws-ec2-metadata-token: $imds_token" \
+            "$imds/meta-data/tags/instance/login")
+          token=$(uvx --from awscli==1.46.2 aws secretsmanager get-secret-value \
+            --region us-east-1 --secret-id "synnax-agents/logins/$login" \
+            --query SecretString --output text)
+          echo "::add-mask::$token"
+          echo "CLAUDE_CODE_OAUTH_TOKEN=$token" >> "$GITHUB_ENV"
+
       - name: Run the agent
         id: agent
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
+          APP_CLIENT_ID:
+            ${{ env.AGENT == 'codex' && vars.CODEX_CLIENT_ID ||
+            vars.CLAUDE_CODE_CLIENT_ID }}
+          # A private agent gets no token, so its wrapper mints none and uses GH_TOKEN.
+          APP_KEY:
+            ${{ inputs.recipient == '' && (env.AGENT == 'codex' &&
+            secrets.CODEX_APP_PRIVATE_KEY || secrets.CLAUDE_CODE_APP_PRIVATE_KEY) || ''
+            }}
+          GH_TOKEN: ${{ inputs.recipient != '' && steps.app.outputs.token || '' }}
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          SYNNAX_LICENSE_KEY:
+            ${{ inputs.licensed && secrets.SYNNAX_LICENSE_TOKEN || '' }}
           AGENT_GIT_NAME: ${{ steps.bot.outputs.name }}
           AGENT_GIT_EMAIL: ${{ steps.bot.outputs.email }}
-          CLAUDE_CODE_OAUTH_TOKEN:
-            ${{ env.AGENT == 'claude' && secrets.CLAUDE_CODE_OAUTH_TOKEN || '' }}
           PROMPT: ${{ inputs.prompt }}
+          AGENT_PROGRESS:
+            ${{ inputs.progress != '' && format('{0}/progress.json', runner.temp) || ''
+            }}
+          AGENT_PROGRESS_LAST:
+            ${{ inputs.progress != '' && format('{0}/progress-last/progress.json',
+            runner.temp) || '' }}
+          MODEL: ${{ inputs.model }}
           OUTPUT: ${{ inputs.output }}
           PR: ${{ inputs.pr }}
           TITLE: ${{ inputs.title }}
           LABELS: ${{ inputs.labels }}
           BUDGET: ${{ inputs.timeout-minutes }}
+          RESUME: ${{ inputs.resume-minutes }}
           RECIPIENT: ${{ inputs.recipient }}
+          TRANSCRIPT_KEY:
+            ${{ inputs.transcript != '' && inputs.recipient == '' &&
+            vars.AGENT_TRANSCRIPT_PUBLIC_KEY || '' }}
+          PRIVATE: ${{ inputs.private || inputs.posthog != '' }}
+          SANDBOX: ${{ inputs.sandbox || inputs.posthog != '' }}
         run: |
+          # With no recipient, the report would reach the public log.
+          if [ "$PRIVATE" = true ] && [ -z "$RECIPIENT" ]; then
+            echo "::error::The report is private, but the recipient key is empty."
+            exit 1
+          fi
           args=(--agent "$AGENT" --output "$OUTPUT" --prompt "$PROMPT")
-          # Leave ten minutes for setup and delivery. Deliver to GitHub before the App
-          # token expires, an hour after it was minted.
-          minutes=$((BUDGET > 20 ? BUDGET - 10 : BUDGET / 2))
-          if [ "$OUTPUT" != report ] && [ "$minutes" -gt 50 ]; then minutes=50; fi
+          # Leave ten minutes to deliver.
+          left=$((BUDGET - ($(date +%s) - STARTED) / 60))
+          minutes=$((left > 20 ? left - 10 : left / 2))
           args+=(--timeout-minutes "$minutes")
+          export AGENT_DEADLINE=$(($(date +%s) + minutes * 60))
+          if [ -n "$MODEL" ]; then args+=(--model "$MODEL"); fi
           if [ -n "$PR" ] && [ "$PR" != "0" ]; then args+=(--pr "$PR"); fi
           if [ -n "$TITLE" ]; then args+=(--title "$TITLE"); fi
           if [ -n "$LABELS" ]; then args+=(--labels "$LABELS"); fi
+          if [ "$SANDBOX" = true ]; then args+=(--sandbox); fi
+          # The wrapper resumes only Claude Code.
+          if [ "$AGENT" = claude ] && [ "$RESUME" -gt 0 ]; then
+            args+=(--resume-minutes "$RESUME")
+          fi
+          if [ -n "$POSTHOG_DIR" ]; then args+=(--add-dir "$POSTHOG_DIR"); fi
           if [ -n "$RECIPIENT" ]; then
             printf '%s\n' "$RECIPIENT" > "$RUNNER_TEMP/recipient.asc"
             args+=(--recipient "$RUNNER_TEMP/recipient.asc")
+          else
+            args+=(--app "$APP_CLIENT_ID" --app-key-fd 3)
           fi
-          "$RUNNER_TEMP/agent/run" "${args[@]}"
+          # The repository is public, so its artifacts are too.
+          if [ -n "$TRANSCRIPT_KEY" ]; then
+            printf '%s\n' "$TRANSCRIPT_KEY" > "$RUNNER_TEMP/transcript-key.asc"
+            args+=(--transcript "$RUNNER_TEMP/transcript.asc")
+            args+=(--transcript-key "$RUNNER_TEMP/transcript-key.asc")
+          fi
+          # The wrapper mints a token every 45 minutes, since one lives an hour. The
+          # key reaches it on a descriptor, so no process environment holds it.
+          exec env -u APP_KEY "$RUNNER_TEMP/agent/run" "${args[@]}" 3<<< "$APP_KEY"
+
+      # A stopped agent can still leave the progress it wrote before the stop. The
+      # saved progress adds this run to the units that earlier runs finished.
+      - name: Merge the progress
+        if: always() && steps.progress.outcome == 'success'
+        run: |
+          python3 -I "$RUNNER_TEMP/agent_progress.py" merge \
+            --previous "$RUNNER_TEMP/progress-last/progress.json" \
+            --current "$RUNNER_TEMP/progress.json" --run "$GITHUB_RUN_ID" \
+            --out "$RUNNER_TEMP/progress-save/progress.json"
+
+      - name: Upload the progress
+        if: always() && steps.progress.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ inputs.progress }}
+          path: ${{ runner.temp }}/progress-save/progress.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 30
+
+      - name: Upload the transcript
+        if: always() && inputs.transcript != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ inputs.transcript }}
+          path: ${{ runner.temp }}/transcript.asc
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 7
+
+      # The runners of a seat share its login, so at a usage limit every job on the
+      # seat fails. The fleet controller moves the limit to the login, which no seat
+      # then starts on until it resets.
+      - name: Leave the pool until the usage limit resets
+        if: failure() && steps.agent.outputs.limited-until != ''
+        env:
+          UNTIL: ${{ steps.agent.outputs.limited-until }}
+        run: |
+          "$RUNNER_TEMP/agent/leave.sh" limited-until "$UNTIL"
+          echo "::error::The seat is at its usage limit until" \
+            "$(date -u -d "@$UNTIL" '+%F %R UTC'). It stops once its jobs end."
+
+      # Claude rejects a revoked, expired, or invalid token on every job of the seat.
+      # The fleet controller marks the login broken unless a person stored a new token
+      # after the agent started. No seat then starts on the login until a person stores
+      # a new token with `seat.sh token`.
+      - name: Leave the pool until a person renews the login
+        if: failure() && steps.agent.outputs.login-broken != ''
+        env:
+          AT: ${{ steps.agent.outputs.login-broken }}
+        run: |
+          "$RUNNER_TEMP/agent/leave.sh" login-broken "$AT"
+          echo "::error::Claude rejected the token of the seat's login. Store a new" \
+            "one with infra/agent-runner/seat.sh token <login>."

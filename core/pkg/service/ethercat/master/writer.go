@@ -1,0 +1,146 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package master
+
+import (
+	"context"
+	"uuid"
+
+	"github.com/samber/lo"
+	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/status"
+	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/query"
+	"github.com/synnaxlabs/x/validate"
+)
+
+// Writer creates, updates, and deletes EtherCAT masters in the transaction given to
+// Service.NewWriter. A rack change moves only the master. The scanner moves each slave
+// when it finds the slave on the new rack.
+type Writer struct {
+	tx         gorp.Tx
+	status     status.Writer
+	statuses   *status.Service
+	table      *gorp.Table[Key, Master]
+	dispatcher actions.Dispatcher[Key, Action]
+}
+
+// WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
+// broadcasts it emits, so the client that sent the write recognizes its own echo.
+func (w Writer) WithDispatchKey(dispatchKey string) Writer {
+	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
+	return w
+}
+
+func (w Writer) setStatus(ctx context.Context, m Master) error {
+	var s Status
+	err := w.statuses.NewRetrieve[StatusDetails]().
+		Where(status.MatchOwners[StatusDetails](m.ResourceID())).
+		Entry(&s).
+		Exec(ctx, w.tx)
+	if errors.Is(err, query.ErrNotFound) {
+		s = status.Pending(m.ResourceID(), StatusDetails{Master: m.Key})
+	} else if err != nil {
+		return err
+	}
+	s.Name = m.Name
+	s.Details.Rack = m.Rack
+	return w.status.Set(ctx, &s)
+}
+
+func validateMaster(m Master) error {
+	if err := m.Validate(); err != nil {
+		return err
+	}
+	if len(lo.Uniq(m.Slaves)) != len(m.Slaves) {
+		return errors.Wrapf(validate.ErrValidation, "slaves: must not repeat a key")
+	}
+	return nil
+}
+
+// Create stores m and writes a pending status when it has none. An existing status
+// takes the name and rack of m. A master with a nil key gets a new one. It returns a
+// validation error when m is invalid, repeats a slave key, its rack does not exist, or
+// a master with its key exists.
+// After the transaction commits, Create broadcasts a create action that carries the
+// stored master.
+func (w Writer) Create(ctx context.Context, m *Master) error {
+	if m.Key == uuid.Nil() {
+		m.Key = uuid.New()
+	}
+	if err := validateMaster(*m); err != nil {
+		return err
+	}
+	if err := w.table.NewCreate().Exclusive().Entry(m).Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if err := w.setStatus(ctx, *m); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, m.Key, NewCreateAction(CreatePayload{Master: *m}))
+	return nil
+}
+
+// Apply applies the actions to the master stored under key and attaches them to the
+// transaction of w, so its commit broadcasts them with the dispatch key of w. Each
+// action edits only its path, so concurrent edits to different fields both survive.
+// Apply returns an error wrapping validate.ErrValidation when an action is a create or
+// the result is invalid, and an error wrapping query.ErrNotFound when no master is
+// stored under key.
+func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
+	if err := w.update(ctx, key, func(m Master) (Master, error) {
+		return Reduce(m, acts...)
+	}); err != nil {
+		return err
+	}
+	w.dispatcher.Attach(w.tx, key, acts...)
+	return nil
+}
+
+// update applies change to the master stored under key and writes the status on a
+// rename or rack move.
+func (w Writer) update(
+	ctx context.Context,
+	key Key,
+	change func(Master) (Master, error),
+) error {
+	var prev, next Master
+	if err := w.table.NewUpdate().
+		Where(gorp.MatchKeys[Key, Master](key)).
+		ChangeErr(func(_ gorp.Context, m Master) (Master, error) {
+			prev = m
+			updated, err := change(m)
+			if err != nil {
+				return Master{}, err
+			}
+			updated.Key = key
+			if err = validateMaster(updated); err != nil {
+				return Master{}, err
+			}
+			next = updated
+			return updated, nil
+		}).
+		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if next.Name != prev.Name || next.Rack != prev.Rack {
+		return w.setStatus(ctx, next)
+	}
+	return nil
+}
+
+// Delete removes the masters stored under keys with their slaves and statuses. Delete
+// is idempotent.
+func (w Writer) Delete(ctx context.Context, keys ...Key) error {
+	return w.table.NewDelete().
+		Where(gorp.MatchKeys[Key, Master](keys...)).
+		Exec(ctx, w.tx)
+}

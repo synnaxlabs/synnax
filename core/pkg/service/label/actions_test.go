@@ -14,8 +14,9 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
-	"github.com/synnaxlabs/x/color"
+	xcolor "github.com/synnaxlabs/x/color"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
@@ -26,7 +27,7 @@ var _ = Describe("Actions", func() {
 		base = label.Label{
 			Key:   uuid.New(),
 			Name:  "Nominal",
-			Color: MustSucceed(color.FromHex("#00ff00")),
+			Color: fixed("#00ff00"),
 		}
 	})
 	set := func(path []string, value any) label.Action {
@@ -45,18 +46,18 @@ var _ = Describe("Actions", func() {
 		),
 		Entry(
 			"a value the color cannot hold",
-			set([]string{"color"}, "not a color"),
+			set([]string{"color"}, map[string]any{"type": "fixed", "value": "nope"}),
 			"[color]: decoding value",
 		),
 		Entry(
-			"an alpha above the 0-255 scale",
-			set([]string{"color"}, map[string]any{"r": 255, "g": 0, "b": 0, "a": 300}),
-			"alpha 300 is above the 0-255 scale",
+			"a bare hex color",
+			set([]string{"color"}, "#ff0000"),
+			"[color]: decoding value",
 		),
 		Entry(
-			"a path into the color",
-			set([]string{"color", "a"}, 128),
-			"[color]: the value takes only a whole set",
+			"a change of the color type in place",
+			set([]string{"color", "type"}, "named"),
+			"[color]: decoding value",
 		),
 		Entry(
 			"an insert into a list the label does not declare",
@@ -100,20 +101,13 @@ var _ = Describe("Actions", func() {
 			}))
 		})
 		It("Should set the color", func() {
-			res := MustSucceed(label.Reduce(base, set([]string{"color"}, "#ff0000")))
-			Expect(res.Color).To(Equal(MustSucceed(color.FromHex("#ff0000"))))
-			Expect(res.Name).To(Equal(base.Name))
-		})
-		DescribeTable("Should lift a legacy alpha", func(alpha, want float64) {
 			res := MustSucceed(label.Reduce(base, set(
 				[]string{"color"},
-				map[string]any{"r": 255, "g": 0, "b": 0, "a": alpha},
+				map[string]any{"type": "fixed", "value": "#ff0000"},
 			)))
-			Expect(res.Color.A).To(BeNumerically("~", want))
-		},
-			Entry("just above 1", 1.5, 1.0),
-			Entry("on the 0-255 scale", 128.0, 128.0/255),
-		)
+			Expect(res.Color).To(Equal(fixed("#ff0000")))
+			Expect(res.Name).To(Equal(base.Name))
+		})
 	})
 
 	Describe("RemovePayload", func() {
@@ -128,3 +122,8 @@ var _ = Describe("Actions", func() {
 		})
 	})
 })
+
+func fixed(hex string) color.Ref {
+	GinkgoHelper()
+	return color.Ref{Variant: color.FixedRef{Value: MustSucceed(xcolor.Parse(hex))}}
+}

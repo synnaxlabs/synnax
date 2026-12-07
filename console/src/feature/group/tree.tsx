@@ -79,9 +79,17 @@ export const createTreeItems = (
         .flat()
         .filter((id) => !selected.has(resource.idToString(id)));
       const parent = resource.idsEqual(parentID, rootID) ? undefined : parentID;
+      const keys = ids.map(({ key }) => key);
+      // A child that moves out can have the name of a group that the batch deletes
+      // later, so each group first takes its key as its name.
+      const renames =
+        childIDs.length === 0
+          ? []
+          : keys.map((key) => client.groups.renameRequest(key, key));
       await client.batch.send([
+        ...renames,
         ...client.groups.moveRequests(childIDs, parent),
-        client.groups.deleteRequest(ids.map(({ key }) => key)),
+        client.groups.deleteRequest(keys),
       ]);
       return data;
     },
@@ -92,7 +100,7 @@ export const createTreeItems = (
       selection: { ids, rootID, parentID },
       state,
     } = props;
-    const { getResource, getChildren, shape } = state;
+    const { getChildren } = state;
     const hasUpdatePermission = Access.useUpdateGranted(ids);
     const hasDeletePermission = Access.useDeleteGranted(ids);
     const { update: handleUngroup } = ungroup.useUpdate();
@@ -101,19 +109,26 @@ export const createTreeItems = (
       state,
       root: rootID,
     });
-    const createFromSelection = PlatformGroup.useCreateFromSelection();
     const handleLink = Core.useCopyLinkToClipboard();
     const firstID = ids[0];
-    const rename = useRename(props);
+    const resources = Tree.useResources(state, ids);
+    const first = resources[0];
+    const rename = useRename();
     const isSingle = ids.length === 1;
     // A closed group has unknown children, so it shows "Ungroup".
     const isDelete = ids.every(
       (id) => getChildren(resource.idToString(id))?.length === 0,
     );
     const ungroupIcon = isDelete ? <Icon.Delete /> : <Icon.Group />;
+    const creators = isSingle ? membersOf(rootID) : [];
     return (
       <ContextMenu.Menu>
-        {isSingle && hasUpdatePermission && <ContextMenu.RenameItem onClick={rename} />}
+        {isSingle && hasUpdatePermission && (
+          <ContextMenu.RenameItem
+            onClick={() => rename(first)}
+            shortcut={ContextMenu.RENAME_COMMAND}
+          />
+        )}
         <Menu.Divider />
         {isSingle && hasUpdatePermission && (
           <Menu.Item itemKey="newGroup" onClick={createEmptyGroup}>
@@ -121,25 +136,19 @@ export const createTreeItems = (
             New group
           </Menu.Item>
         )}
-        {hasUpdatePermission && (
-          <PlatformGroup.ContextMenuItem
-            ids={ids}
-            shape={shape}
-            rootID={rootID}
-            parentID={parentID}
-            onClick={() => createFromSelection(props)}
-          />
+        {creators.map(
+          ({ type, CreateItem }) =>
+            CreateItem != null && <CreateItem key={type} group={firstID.key} />,
         )}
+        {hasUpdatePermission && <PlatformGroup.CreateFromSelectionItem {...props} />}
         <Menu.Divider />
-        <Tree.CopyContextMenuItem {...props} />
+        <Tree.CopyContextMenuItem resources={resources} />
         {isSingle && (
           <>
             <Link.CopyContextMenuItem
-              onClick={() =>
-                handleLink({ name: getResource(firstID).name, resourceID: firstID })
-              }
+              onClick={() => handleLink({ name: first.name, resourceID: firstID })}
             />
-            <Tree.CopyPropertiesContextMenuItem {...props} retrieve={retrieve} />
+            <Tree.CopyJSONContextMenuItem resource={first} retrieve={retrieve} />
           </>
         )}
         <Menu.Divider />
@@ -156,7 +165,9 @@ export const createTreeItems = (
   };
 
   const TreeItem = Tree.createItem({
+    useRename,
     icon: <Icon.Group />,
+    typeName: "Group",
     children,
     folder: true,
     canDrop: (props) => {

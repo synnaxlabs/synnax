@@ -1,0 +1,119 @@
+{
+  "description": "A word on a scaled field writes the value of its entry unscaled, and a number is scaled.",
+  "enumerations": [
+    {
+      "key": "00000000-0000-4000-8000-000000000101",
+      "name": "Temp",
+      "entries": [
+        {
+          "key": "low",
+          "value": 1,
+          "name": "Low"
+        }
+      ]
+    },
+    {
+      "key": "00000000-0000-4000-8000-000000000102",
+      "name": "Count",
+      "entries": [
+        {
+          "key": "max",
+          "value": 9007199254740992,
+          "name": "Max"
+        }
+      ]
+    }
+  ],
+  "messages": [
+    {
+      "name": "reading",
+      "payload": {
+        "format": "json",
+        "fields": [
+          {
+            "key": "00000000-0000-4000-8000-000000000001",
+            "name": "temp",
+            "scale": 0.5,
+            "offset": -10,
+            "units": "",
+            "pointer": "/temp",
+            "type": "float",
+            "states": {
+              "enumeration": "00000000-0000-4000-8000-000000000101",
+              "words": [
+                {
+                  "text": "LOW",
+                  "entry": "low"
+                }
+              ]
+            }
+          },
+          {
+            "key": "00000000-0000-4000-8000-000000000002",
+            "name": "count",
+            "scale": 2,
+            "offset": 0,
+            "units": "",
+            "pointer": "/count",
+            "type": "integer",
+            "states": {
+              "enumeration": "00000000-0000-4000-8000-000000000102",
+              "words": [
+                {
+                  "text": "MAX",
+                  "entry": "max"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "bindings": [
+        {
+          "field": "00000000-0000-4000-8000-000000000001",
+          "data_type": "float64"
+        },
+        {
+          "field": "00000000-0000-4000-8000-000000000002",
+          "data_type": "float64"
+        }
+      ]
+    }
+  ],
+  "cases": [
+    {
+      "document": { "temp": "LOW", "count": "MAX" },
+      "message": "reading",
+      "samples": [1, 9007199254740992]
+    },
+    {
+      "document": { "temp": 4, "count": 3 },
+      "message": "reading",
+      "samples": [-8, 6]
+    },
+    {
+      "document": { "temp": "HIGH", "count": 3 },
+      "message": "reading",
+      "samples": [null, 6],
+      "failures": [
+        {
+          "binding": 0,
+          "missing": false,
+          "error": "field temp: unknown enum label \"HIGH\": validation error"
+        }
+      ]
+    },
+    {
+      "document": { "temp": 4, "count": 1.5 },
+      "message": "reading",
+      "samples": [-8, null],
+      "failures": [
+        {
+          "binding": 1,
+          "missing": false,
+          "error": "field count: 1.5 is not an integer: validation error"
+        }
+      ]
+    }
+  ]
+}

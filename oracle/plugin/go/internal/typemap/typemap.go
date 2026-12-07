@@ -202,6 +202,24 @@ func GoTypeRefName(
 	default:
 		return name, nil
 	}
+	args, err := goTypeArgs(ref, resolved, table, goTypeNameFn)
+	if err != nil {
+		return "", err
+	}
+	if len(args) == 0 {
+		return name, nil
+	}
+	return name + "[" + strings.Join(args, ", ") + "]", nil
+}
+
+// goTypeArgs renders the type arguments that ref passes to resolved as Go types,
+// dropping those bound to a defaulted type parameter.
+func goTypeArgs(
+	ref resolution.TypeRef,
+	resolved resolution.Type,
+	table *resolution.Table,
+	goTypeNameFn func(resolution.Type) (string, error),
+) ([]string, error) {
 	params := resolution.TypeParams(resolved.Form)
 	var args []string
 	for i, arg := range ref.TypeArgs {
@@ -210,75 +228,67 @@ func GoTypeRefName(
 		}
 		rendered, err := GoTypeRefName(arg, table, goTypeNameFn)
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		args = append(args, rendered)
 	}
-	if len(args) == 0 {
-		return name, nil
-	}
-	return name + "[" + strings.Join(args, ", ") + "]", nil
+	return args, nil
 }
 
 // ResolveLeafPrimitive walks through distinct and alias types to find the
-// underlying primitive name and, for distinct types, the Go type cast needed.
-// This is the unified version of encoderBuilder.resolveLeaf and
-// testValueBuilder.resolveLeafPrim.
+// underlying primitive name and, for an enum or distinct type, the Go type cast needed.
+// It calls goTypeNameFn for typ alone, so it registers no import for a type it walks
+// through.
 func ResolveLeafPrimitive(
 	typ resolution.Type, table *resolution.Table,
 	goTypeNameFn func(resolution.Type) (string, error),
 ) (primName, goTypeCast string, err error) {
+	primName, cast, err := leafPrimitive(typ, table)
+	if err != nil || !cast {
+		return primName, "", err
+	}
+	goTypeCast, err = goTypeNameFn(typ)
+	if err != nil {
+		return "", "", err
+	}
+	return primName, goTypeCast, nil
+}
+
+// leafPrimitive returns the primitive under typ and whether a value of typ needs a cast
+// from it.
+func leafPrimitive(typ resolution.Type, table *resolution.Table) (string, bool, error) {
 	switch form := typ.Form.(type) {
 	case resolution.PrimitiveForm:
-		return form.Name, "", nil
+		return form.Name, false, nil
 	case resolution.DistinctForm:
 		base, ok := form.Base.Resolve(table)
 		if !ok {
-			return "", "", errors.Newf(
+			return "", false, errors.Newf(
 				"cannot resolve distinct base %s",
 				form.Base.Name,
 			)
 		}
-		basePrim, _, err := ResolveLeafPrimitive(base, table, goTypeNameFn)
+		basePrim, _, err := leafPrimitive(base, table)
 		if err != nil {
-			return "", "", err
+			return "", false, err
 		}
-		goType, err := goTypeNameFn(typ)
-		if err != nil {
-			return "", "", err
-		}
-		return basePrim, goType, nil
+		return basePrim, true, nil
 	case resolution.EnumForm:
-		goType, err := goTypeNameFn(typ)
-		if err != nil {
-			return "", "", err
-		}
 		if form.IsIntEnum {
-			return "int64", goType, nil
+			return "int64", true, nil
 		}
-		return "string", goType, nil
+		return "string", true, nil
 	case resolution.AliasForm:
 		target, ok := form.Target.Resolve(table)
 		if !ok {
-			return "", "", errors.Newf(
+			return "", false, errors.Newf(
 				"cannot resolve alias target %s",
 				form.Target.Name,
 			)
 		}
-		basePrim, baseCast, err := ResolveLeafPrimitive(target, table, goTypeNameFn)
-		if err != nil {
-			return "", "", err
-		}
-		if baseCast != "" {
-			goType, err := goTypeNameFn(typ)
-			if err != nil {
-				return "", "", err
-			}
-			return basePrim, goType, nil
-		}
-		return basePrim, "", nil
+		return leafPrimitive(target, table)
 	default:
-		return "", "", errors.Newf(
+		return "", false, errors.Newf(
 			"unsupported type form for leaf: %T (%s)",
 			form,
 			typ.QualifiedName,
@@ -289,12 +299,8 @@ func ResolveLeafPrimitive(
 // ResolveGoSliceElemType renders the Go type of a slice element ref, through alias
 // chains. Handles nested arrays (e.g., [][]string).
 //
-// Distinct types are NOT unwrapped past their declared name: a distinct
-// channel.Key over uint32 resolves as "channel.Key", because `make([]X, n)`
-// must be assignable to the field's slice type and the field uses the distinct
-// name. The one exception is when a distinct type wraps an Array directly
-// (e.g., `type Tags = string[]` distinct), where we still recurse into the
-// element so nested arrays decode correctly.
+// A distinct type keeps its declared name, even over an array: `make([]X, n)` must be
+// assignable to the field's slice type, and the field uses the distinct name.
 func ResolveGoSliceElemType(
 	ref resolution.TypeRef, table *resolution.Table,
 	goTypeNameFn func(resolution.Type) (string, error),
@@ -306,7 +312,8 @@ func ResolveGoSliceElemType(
 		if ok {
 			target, isWrapper = wrappedTypeRef(resolved, ref)
 		}
-		if !isWrapper {
+		_, isDistinct := resolved.Form.(resolution.DistinctForm)
+		if !isWrapper || isDistinct {
 			return GoTypeRefName(ref, table, goTypeNameFn)
 		}
 		if target.Name == "Array" && len(target.TypeArgs) > 0 {
@@ -319,9 +326,6 @@ func ResolveGoSliceElemType(
 				return "", err
 			}
 			return "[]" + inner, nil
-		}
-		if _, isDistinct := resolved.Form.(resolution.DistinctForm); isDistinct {
-			return GoTypeRefName(ref, table, goTypeNameFn)
 		}
 		ref = target
 	}

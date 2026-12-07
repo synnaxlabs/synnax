@@ -12,9 +12,10 @@
 package task
 
 import (
+	"context"
+
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
-	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/x/compare"
 )
 
@@ -27,10 +28,9 @@ const tableName = "task"
 // onto the Retrieve so filter functions can resolve them off r.indexes
 // instead of relying on package-level state.
 type indexes struct {
-	name     *gorp.SortedIndex[Key, Task, string]
-	rack     *gorp.KeyReference[Key, Task, rack.Key]
-	rangeVal *gorp.KeyReference[Key, Task, ranger.Key]
-	search   *gorp.SearchIndex[Key, Task]
+	name   *gorp.SortedIndex[Key, Task, string]
+	rack   *gorp.KeyReference[Key, Task, rack.Key]
+	search *gorp.SearchIndex[Key, Task]
 }
 
 // newIndexes constructs a fresh indexes value, allocating one instance of each
@@ -53,17 +53,16 @@ func newIndexes() indexes {
 				}
 				return []rack.Key{e.Rack}
 			},
-		}),
-		rangeVal: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Task, ranger.Key]{
-			Name:     "range",
-			Table:    "range",
-			OnDelete: gorp.Cascade,
-			Kind:     gorp.Place,
-			Targets: func(e *Task) []ranger.Key {
-				if e.Range == nil {
-					return nil
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Task,
+				to map[rack.Key]rack.Key,
+			) error {
+				if t, ok := to[e.Rack]; ok {
+					e.Rack = t
 				}
-				return []ranger.Key{*e.Range}
+				return nil
 			},
 		}),
 		search: gorp.NewSearchIndex[Key, Task](
@@ -89,7 +88,6 @@ func (i indexes) all() []gorp.Index[Key, Task] {
 func (i indexes) references() []gorp.Reference[Key, Task] {
 	return []gorp.Reference[Key, Task]{
 		i.rack,
-		i.rangeVal,
 	}
 }
 
@@ -110,7 +108,7 @@ func (r Retrieve) OrderBy(o Order) Retrieve {
 	return r
 }
 
-// OrderByName returns an Order by name in lower case, then by key.
+// OrderByName returns an Order by name in lower case, then in storage order.
 func OrderByName(dir gorp.Direction) Order {
 	return func(r Retrieve) gorp.OrderQuery[Key, Task] {
 		return r.indexes.name.Ordered(dir)

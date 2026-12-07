@@ -9,7 +9,12 @@
 
 package cert
 
-import "crypto/tls"
+import (
+	"crypto/tls"
+	"crypto/x509"
+
+	"github.com/synnaxlabs/x/errors"
+)
 
 // Source resolves the certificate a listener presents during a TLS handshake. It
 // matches the crypto/tls GetCertificate callback, so a Source plugs directly into a
@@ -18,5 +23,17 @@ import "crypto/tls"
 // configuration.
 type Source interface {
 	// GetCertificate returns the certificate for the given handshake.
-	GetCertificate(*tls.ClientHelloInfo) (*tls.Certificate, error)
+	GetCertificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error)
+}
+
+// Leaf returns the parsed leaf certificate of c. It returns an error if c holds no
+// certificate.
+func Leaf(c *tls.Certificate) (*x509.Certificate, error) {
+	if c.Leaf != nil {
+		return c.Leaf, nil
+	}
+	if len(c.Certificate) == 0 {
+		return nil, errors.New("certificate chain is empty")
+	}
+	return x509.ParseCertificate(c.Certificate[0])
 }

@@ -21,8 +21,98 @@ import (
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/telem/testutil"
 	. "github.com/synnaxlabs/x/testutil"
 )
+
+// runBinary feeds lhs and rhs into one cycle of the operator t and returns the
+// operator's node.
+func runBinary(
+	ctx SpecContext,
+	t string,
+	lhs, lhsTime, rhs, rhsTime telem.Series,
+) *node.State {
+	GinkgoHelper()
+	g := graph.Graph{
+		Nodes: []graph.Node{{Key: "lhs"}, {Key: "rhs"}, {Key: "op"}},
+		Inputs: map[string]msgpack.EncodedJSON{
+			"lhs": {"type": "lhs"},
+			"rhs": {"type": "rhs"},
+			"op":  {"type": t},
+		},
+		Edges: graph.Edges{
+			{
+				Source: ir.Handle{Node: "lhs", Param: ir.DefaultOutputParam},
+				Target: ir.Handle{Node: "op", Param: ir.LHSInputParam},
+			},
+			{
+				Source: ir.Handle{Node: "rhs", Param: ir.DefaultOutputParam},
+				Target: ir.Handle{Node: "op", Param: ir.RHSInputParam},
+			},
+		},
+		Functions: []ir.Function{source("lhs", lhs), source("rhs", rhs)},
+	}
+	return run(ctx, g, t, map[string][2]telem.Series{
+		"lhs": {lhs, lhsTime},
+		"rhs": {rhs, rhsTime},
+	})
+}
+
+// runUnary feeds input into one cycle of the operator t and returns the operator's
+// node.
+func runUnary(ctx SpecContext, t string, input, inputTime telem.Series) *node.State {
+	GinkgoHelper()
+	g := graph.Graph{
+		Nodes: []graph.Node{{Key: "input"}, {Key: "op"}},
+		Inputs: map[string]msgpack.EncodedJSON{
+			"input": {"type": "input"},
+			"op":    {"type": t},
+		},
+		Edges: graph.Edges{{
+			Source: ir.Handle{Node: "input", Param: ir.DefaultOutputParam},
+			Target: ir.Handle{Node: "op", Param: ir.DefaultInputParam},
+		}},
+		Functions: []ir.Function{source("input", input)},
+	}
+	return run(ctx, g, t, map[string][2]telem.Series{"input": {input, inputTime}})
+}
+
+func source(key string, s telem.Series) ir.Function {
+	return ir.Function{
+		Key: key,
+		Outputs: types.Params{
+			{Name: ir.DefaultOutputParam, Type: types.FromTelem(s.DataType)},
+		},
+	}
+}
+
+// run marks each source node fresh with its data and time series, runs the operator t
+// once, and checks that it changed its output.
+func run(
+	ctx SpecContext,
+	g graph.Graph,
+	t string,
+	sources map[string][2]telem.Series,
+) *node.State {
+	GinkgoHelper()
+	analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
+	Expect(diagnostics.Ok()).To(BeTrue())
+	s := MustSucceed(node.New(analyzed))
+	for key, series := range sources {
+		n := s.Node(key)
+		*n.Output(0) = series[0]
+		*n.OutputTime(0) = series[1]
+		n.MarkFresh(0)
+	}
+	c := MustSucceed(op.NewHost().Create(node.Config{
+		Node:  ir.Node{Type: t},
+		State: s.Node("op"),
+	}))
+	changed := make(set.Set[int])
+	c.Next(node.Context{Context: ctx, MarkChanged: func(i int) { changed.Add(i) }})
+	Expect(changed.Contains(0)).To(BeTrue())
+	return s.Node("op")
+}
 
 var _ = Describe("OP", func() {
 	DescribeTable(
@@ -30,70 +120,9 @@ var _ = Describe("OP", func() {
 		func(
 			ctx SpecContext, t string, lhs, lhsTime, rhs, rhsTime, output, outputTime telem.Series,
 		) {
-			g := graph.Graph{
-				Nodes: []graph.Node{
-					{Key: "lhs"},
-					{Key: "rhs"},
-					{Key: "op"},
-				},
-				Inputs: map[string]msgpack.EncodedJSON{
-					"lhs": {"type": "lhs"},
-					"rhs": {"type": "rhs"},
-					"op":  {"type": t},
-				},
-				Edges: graph.Edges{
-					{
-						Source: ir.Handle{Node: "lhs", Param: ir.DefaultOutputParam},
-						Target: ir.Handle{Node: "op", Param: ir.LHSInputParam},
-					},
-					{
-						Source: ir.Handle{Node: "rhs", Param: ir.DefaultOutputParam},
-						Target: ir.Handle{Node: "op", Param: ir.RHSInputParam},
-					},
-				},
-				Functions: []ir.Function{
-					{
-						Key: "lhs",
-						Outputs: types.Params{
-							{
-								Name: ir.DefaultOutputParam,
-								Type: types.FromTelem(lhs.DataType),
-							},
-						},
-					},
-					{
-						Key: "rhs",
-						Outputs: types.Params{
-							{
-								Name: ir.DefaultOutputParam,
-								Type: types.FromTelem(rhs.DataType),
-							},
-						},
-					},
-				},
-			}
-			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
-			s := node.New(analyzed)
-			lhsNode := s.Node("lhs")
-			rhsNode := s.Node("rhs")
-			*lhsNode.Output(0) = lhs
-			*lhsNode.OutputTime(0) = lhsTime
-			lhsNode.MarkFresh(0)
-			*rhsNode.Output(0) = rhs
-			*rhsNode.OutputTime(0) = rhsTime
-			rhsNode.MarkFresh(0)
-			c := MustSucceed(op.NewHost().Create(node.Config{
-				Node:  ir.Node{Type: t},
-				State: s.Node("op"),
-			}))
-			changed := make(set.Set[int])
-			c.Next(
-				node.Context{Context: ctx, MarkChanged: func(i int) { changed.Add(i) }},
-			)
-			Expect(changed.Contains(0)).To(BeTrue())
-			Expect(*s.Node("op").Output(0)).To(telem.MatchSeries(output))
-			Expect(*s.Node("op").OutputTime(0)).To(telem.MatchSeries(outputTime))
+			n := runBinary(ctx, t, lhs, lhsTime, rhs, rhsTime)
+			Expect(*n.Output(0)).To(MatchSeries(output))
+			Expect(*n.OutputTime(0)).To(MatchSeries(outputTime))
 		},
 		Entry(
 			"Broadcasts the rhs and takes its time when the rhs is longer",
@@ -104,6 +133,66 @@ var _ = Describe("OP", func() {
 			telem.NewSeriesSecondsTSV(7, 8, 9),
 			telem.NewSeriesV[bool](true, false, false),
 			telem.NewSeriesSecondsTSV(7, 8, 9),
+		),
+		Entry(
+			"Timestamp GT",
+			"gt",
+			telem.NewSeriesSecondsTSV(1, 5),
+			telem.NewSeriesSecondsTSV(1, 2),
+			telem.NewSeriesSecondsTSV(3, 3),
+			telem.NewSeriesSecondsTSV(1, 2),
+			telem.NewSeriesV[bool](false, true),
+			telem.NewSeriesSecondsTSV(1, 2),
+		),
+		Entry(
+			"Timestamp GE",
+			"ge",
+			telem.NewSeriesSecondsTSV(5, 3, 1),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesSecondsTSV(3, 3, 3),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV[bool](true, true, false),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+		),
+		Entry(
+			"Timestamp LT",
+			"lt",
+			telem.NewSeriesSecondsTSV(5, 3, 1),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesSecondsTSV(3, 3, 3),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV[bool](false, false, true),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+		),
+		Entry(
+			"Timestamp LE",
+			"le",
+			telem.NewSeriesSecondsTSV(5, 3, 1),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesSecondsTSV(3, 3, 3),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV[bool](false, true, true),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+		),
+		Entry(
+			"Timestamp EQ",
+			"eq",
+			telem.NewSeriesSecondsTSV(5, 3, 1),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesSecondsTSV(3, 3, 3),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV[bool](false, true, false),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+		),
+		Entry(
+			"Timestamp NE",
+			"ne",
+			telem.NewSeriesSecondsTSV(5, 3, 1),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesSecondsTSV(3, 3, 3),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
+			telem.NewSeriesV[bool](true, false, true),
+			telem.NewSeriesSecondsTSV(1, 2, 3),
 		),
 		Entry(
 			"Keeps the lhs time when both inputs are the same length",
@@ -411,51 +500,9 @@ var _ = Describe("OP", func() {
 		func(
 			ctx SpecContext, t string, input, inputTime, output, outputTime telem.Series,
 		) {
-			g := graph.Graph{
-				Nodes: []graph.Node{
-					{Key: "input"},
-					{Key: "op"},
-				},
-				Inputs: map[string]msgpack.EncodedJSON{
-					"input": {"type": "input"},
-					"op":    {"type": t},
-				},
-				Edges: graph.Edges{
-					{
-						Source: ir.Handle{Node: "input", Param: ir.DefaultOutputParam},
-						Target: ir.Handle{Node: "op", Param: ir.DefaultInputParam},
-					},
-				},
-				Functions: []ir.Function{
-					{
-						Key: "input",
-						Outputs: types.Params{
-							{
-								Name: ir.DefaultOutputParam,
-								Type: types.FromTelem(input.DataType),
-							},
-						},
-					},
-				},
-			}
-			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
-			s := node.New(analyzed)
-			inputNode := s.Node("input")
-			*inputNode.Output(0) = input
-			*inputNode.OutputTime(0) = inputTime
-			inputNode.MarkFresh(0)
-			c := MustSucceed(op.NewHost().Create(node.Config{
-				Node:  ir.Node{Type: t},
-				State: s.Node("op"),
-			}))
-			changed := make(set.Set[int])
-			c.Next(
-				node.Context{Context: ctx, MarkChanged: func(i int) { changed.Add(i) }},
-			)
-			Expect(changed.Contains(0)).To(BeTrue())
-			Expect(*s.Node("op").Output(0)).To(telem.MatchSeries(output))
-			Expect(*s.Node("op").OutputTime(0)).To(telem.MatchSeries(outputTime))
+			n := runUnary(ctx, t, input, inputTime)
+			Expect(*n.Output(0)).To(MatchSeries(output))
+			Expect(*n.OutputTime(0)).To(MatchSeries(outputTime))
 		},
 		Entry(
 			"Bool NOT - all false",
@@ -484,370 +531,74 @@ var _ = Describe("OP", func() {
 	)
 	Describe("Edge Cases", func() {
 		It("Should handle lhs longer than rhs", func(ctx SpecContext) {
-			g := graph.Graph{
-				Nodes: []graph.Node{
-					{Key: "lhs"},
-					{Key: "rhs"},
-					{Key: "op"},
-				},
-				Inputs: map[string]msgpack.EncodedJSON{
-					"lhs": {"type": "lhs"},
-					"rhs": {"type": "rhs"},
-					"op":  {"type": "ge"},
-				},
-				Edges: graph.Edges{
-					{
-						Source: ir.Handle{Node: "lhs", Param: ir.DefaultOutputParam},
-						Target: ir.Handle{Node: "op", Param: ir.LHSInputParam},
-					},
-					{
-						Source: ir.Handle{Node: "rhs", Param: ir.DefaultOutputParam},
-						Target: ir.Handle{Node: "op", Param: ir.RHSInputParam},
-					},
-				},
-				Functions: []ir.Function{
-					{
-						Key: "lhs",
-						Outputs: types.Params{
-							{Name: ir.DefaultOutputParam, Type: types.F32()},
-						},
-					},
-					{
-						Key: "rhs",
-						Outputs: types.Params{
-							{Name: ir.DefaultOutputParam, Type: types.F32()},
-						},
-					},
-				},
-			}
-			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
-			s := node.New(analyzed)
-			lhsNode := s.Node("lhs")
-			rhsNode := s.Node("rhs")
-			*lhsNode.Output(0) = telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6, 7)
-			*lhsNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7)
-			lhsNode.MarkFresh(0)
-			*rhsNode.Output(0) = telem.NewSeriesV[float32](2, 3, 4)
-			*rhsNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2, 3)
-			rhsNode.MarkFresh(0)
-			c := MustSucceed(op.NewHost().Create(node.Config{
-				Node:  ir.Node{Type: "ge"},
-				State: s.Node("op"),
-			}))
-			changed := make(set.Set[int])
-			c.Next(
-				node.Context{Context: ctx, MarkChanged: func(i int) { changed.Add(i) }},
+			n := runBinary(
+				ctx,
+				"ge",
+				telem.NewSeriesV[float32](1, 2, 3, 4, 5, 6, 7),
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5, 6, 7),
+				telem.NewSeriesV[float32](2, 3, 4),
+				telem.NewSeriesSecondsTSV(1, 2, 3),
 			)
-			Expect(changed.Contains(0)).To(BeTrue())
-			result := *s.Node("op").Output(0)
-			Expect(result.Len()).To(Equal(int64(7)))
+			Expect(n.Output(0).Len()).To(Equal(int64(7)))
 		})
 		It("Should handle rhs longer than lhs", func(ctx SpecContext) {
-			g := graph.Graph{
-				Nodes: []graph.Node{
-					{Key: "lhs"},
-					{Key: "rhs"},
-					{Key: "op"},
-				},
-				Inputs: map[string]msgpack.EncodedJSON{
-					"lhs": {"type": "lhs"},
-					"rhs": {"type": "rhs"},
-					"op":  {"type": "eq"},
-				},
-				Edges: graph.Edges{
-					{
-						Source: ir.Handle{Node: "lhs", Param: ir.DefaultOutputParam},
-						Target: ir.Handle{Node: "op", Param: ir.LHSInputParam},
-					},
-					{
-						Source: ir.Handle{Node: "rhs", Param: ir.DefaultOutputParam},
-						Target: ir.Handle{Node: "op", Param: ir.RHSInputParam},
-					},
-				},
-				Functions: []ir.Function{
-					{
-						Key: "lhs",
-						Outputs: types.Params{
-							{Name: ir.DefaultOutputParam, Type: types.I16()},
-						},
-					},
-					{
-						Key: "rhs",
-						Outputs: types.Params{
-							{Name: ir.DefaultOutputParam, Type: types.I16()},
-						},
-					},
-				},
-			}
-			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
-			s := node.New(analyzed)
-			lhsNode := s.Node("lhs")
-			rhsNode := s.Node("rhs")
-			*lhsNode.Output(0) = telem.NewSeriesV[int16](10, 20)
-			*lhsNode.OutputTime(0) = telem.NewSeriesSecondsTSV(5, 10)
-			lhsNode.MarkFresh(0)
-			*rhsNode.Output(0) = telem.NewSeriesV[int16](10, 20, 30, 40, 50)
-			*rhsNode.OutputTime(0) = telem.NewSeriesSecondsTSV(5, 10, 15, 20, 25)
-			rhsNode.MarkFresh(0)
-			c := MustSucceed(op.NewHost().Create(node.Config{
-				Node:  ir.Node{Type: "eq"},
-				State: s.Node("op"),
-			}))
-			changed := make(set.Set[int])
-			c.Next(
-				node.Context{Context: ctx, MarkChanged: func(i int) { changed.Add(i) }},
+			n := runBinary(
+				ctx,
+				"eq",
+				telem.NewSeriesV[int16](10, 20),
+				telem.NewSeriesSecondsTSV(5, 10),
+				telem.NewSeriesV[int16](10, 20, 30, 40, 50),
+				telem.NewSeriesSecondsTSV(5, 10, 15, 20, 25),
 			)
-			Expect(changed.Contains(0)).To(BeTrue())
-			result := *s.Node("op").Output(0)
-			Expect(result.Len()).To(Equal(int64(5)))
+			Expect(n.Output(0).Len()).To(Equal(int64(5)))
 		})
 
 		It("Should handle logical OR with mismatched lengths", func(ctx SpecContext) {
-			g := graph.Graph{
-				Nodes: []graph.Node{
-					{Key: "lhs"},
-					{Key: "rhs"},
-					{Key: "op"},
-				},
-				Inputs: map[string]msgpack.EncodedJSON{
-					"lhs": {"type": "lhs"},
-					"rhs": {"type": "rhs"},
-					"op":  {"type": "or"},
-				},
-				Edges: graph.Edges{
-					{
-						Source: ir.Handle{Node: "lhs", Param: ir.DefaultOutputParam},
-						Target: ir.Handle{Node: "op", Param: ir.LHSInputParam},
-					},
-					{
-						Source: ir.Handle{Node: "rhs", Param: ir.DefaultOutputParam},
-						Target: ir.Handle{Node: "op", Param: ir.RHSInputParam},
-					},
-				},
-				Functions: []ir.Function{
-					{
-						Key: "lhs",
-						Outputs: types.Params{
-							{Name: ir.DefaultOutputParam, Type: types.Bool()},
-						},
-					},
-					{
-						Key: "rhs",
-						Outputs: types.Params{
-							{Name: ir.DefaultOutputParam, Type: types.Bool()},
-						},
-					},
-				},
-			}
-			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
-			s := node.New(analyzed)
-			lhsNode := s.Node("lhs")
-			rhsNode := s.Node("rhs")
-			*lhsNode.Output(0) = telem.NewSeriesV[bool](false, true, false, true, true)
-			*lhsNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5)
-			lhsNode.MarkFresh(0)
-			*rhsNode.Output(0) = telem.NewSeriesV[bool](true, false)
-			*rhsNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2)
-			rhsNode.MarkFresh(0)
-			c := MustSucceed(op.NewHost().Create(node.Config{
-				Node:  ir.Node{Type: "or"},
-				State: s.Node("op"),
-			}))
-			changed := make(set.Set[int])
-			c.Next(
-				node.Context{Context: ctx, MarkChanged: func(i int) { changed.Add(i) }},
+			n := runBinary(
+				ctx,
+				"or",
+				telem.NewSeriesV[bool](false, true, false, true, true),
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
+				telem.NewSeriesV[bool](true, false),
+				telem.NewSeriesSecondsTSV(1, 2),
 			)
-			Expect(changed.Contains(0)).To(BeTrue())
-			result := *s.Node("op").Output(0)
-			Expect(result.Len()).To(Equal(int64(5)))
+			Expect(n.Output(0).Len()).To(Equal(int64(5)))
 		})
 
 		It("Should handle logical AND with mismatched lengths", func(ctx SpecContext) {
-			g := graph.Graph{
-				Nodes: []graph.Node{
-					{Key: "lhs"},
-					{Key: "rhs"},
-					{Key: "op"},
-				},
-				Inputs: map[string]msgpack.EncodedJSON{
-					"lhs": {"type": "lhs"},
-					"rhs": {"type": "rhs"},
-					"op":  {"type": "and"},
-				},
-				Edges: graph.Edges{
-					{
-						Source: ir.Handle{Node: "lhs", Param: ir.DefaultOutputParam},
-						Target: ir.Handle{Node: "op", Param: ir.LHSInputParam},
-					},
-					{
-						Source: ir.Handle{Node: "rhs", Param: ir.DefaultOutputParam},
-						Target: ir.Handle{Node: "op", Param: ir.RHSInputParam},
-					},
-				},
-				Functions: []ir.Function{
-					{
-						Key: "lhs",
-						Outputs: types.Params{
-							{Name: ir.DefaultOutputParam, Type: types.Bool()},
-						},
-					},
-					{
-						Key: "rhs",
-						Outputs: types.Params{
-							{Name: ir.DefaultOutputParam, Type: types.Bool()},
-						},
-					},
-				},
-			}
-			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
-			s := node.New(analyzed)
-			lhsNode := s.Node("lhs")
-			rhsNode := s.Node("rhs")
-			*lhsNode.Output(0) = telem.NewSeriesV[bool](true, true)
-			*lhsNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2)
-			lhsNode.MarkFresh(0)
-			*rhsNode.Output(0) = telem.NewSeriesV[bool](true, false, true, true, false)
-			*rhsNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5)
-			rhsNode.MarkFresh(0)
-			c := MustSucceed(op.NewHost().Create(node.Config{
-				Node:  ir.Node{Type: "and"},
-				State: s.Node("op"),
-			}))
-			changed := make(set.Set[int])
-			c.Next(
-				node.Context{Context: ctx, MarkChanged: func(i int) { changed.Add(i) }},
+			n := runBinary(
+				ctx,
+				"and",
+				telem.NewSeriesV[bool](true, true),
+				telem.NewSeriesSecondsTSV(1, 2),
+				telem.NewSeriesV[bool](true, false, true, true, false),
+				telem.NewSeriesSecondsTSV(1, 2, 3, 4, 5),
 			)
-			Expect(changed.Contains(0)).To(BeTrue())
-			result := *s.Node("op").Output(0)
-			Expect(result.Len()).To(Equal(int64(5)))
+			Expect(n.Output(0).Len()).To(Equal(int64(5)))
 		})
 
 		It("Should handle logical OR with single values", func(ctx SpecContext) {
-			g := graph.Graph{
-				Nodes: []graph.Node{
-					{Key: "lhs"},
-					{Key: "rhs"},
-					{Key: "op"},
-				},
-				Inputs: map[string]msgpack.EncodedJSON{
-					"lhs": {"type": "lhs"},
-					"rhs": {"type": "rhs"},
-					"op":  {"type": "or"},
-				},
-				Edges: graph.Edges{
-					{
-						Source: ir.Handle{Node: "lhs", Param: ir.DefaultOutputParam},
-						Target: ir.Handle{Node: "op", Param: ir.LHSInputParam},
-					},
-					{
-						Source: ir.Handle{Node: "rhs", Param: ir.DefaultOutputParam},
-						Target: ir.Handle{Node: "op", Param: ir.RHSInputParam},
-					},
-				},
-				Functions: []ir.Function{
-					{
-						Key: "lhs",
-						Outputs: types.Params{
-							{Name: ir.DefaultOutputParam, Type: types.Bool()},
-						},
-					},
-					{
-						Key: "rhs",
-						Outputs: types.Params{
-							{Name: ir.DefaultOutputParam, Type: types.Bool()},
-						},
-					},
-				},
-			}
-			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
-			s := node.New(analyzed)
-			lhsNode := s.Node("lhs")
-			rhsNode := s.Node("rhs")
-			*lhsNode.Output(0) = telem.NewSeriesV[bool](false)
-			*lhsNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1)
-			lhsNode.MarkFresh(0)
-			*rhsNode.Output(0) = telem.NewSeriesV[bool](true)
-			*rhsNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1)
-			rhsNode.MarkFresh(0)
-			c := MustSucceed(op.NewHost().Create(node.Config{
-				Node:  ir.Node{Type: "or"},
-				State: s.Node("op"),
-			}))
-			changed := make(set.Set[int])
-			c.Next(
-				node.Context{Context: ctx, MarkChanged: func(i int) { changed.Add(i) }},
+			n := runBinary(
+				ctx,
+				"or",
+				telem.NewSeriesV[bool](false),
+				telem.NewSeriesSecondsTSV(1),
+				telem.NewSeriesV[bool](true),
+				telem.NewSeriesSecondsTSV(1),
 			)
-			Expect(changed.Contains(0)).To(BeTrue())
-			Expect(
-				*s.Node("op").Output(0),
-			).To(telem.MatchSeries(telem.NewSeriesV[bool](true)))
+			Expect(*n.Output(0)).To(MatchSeries(telem.NewSeriesV[bool](true)))
 		})
 
 		It("Should handle logical AND with single values", func(ctx SpecContext) {
-			g := graph.Graph{
-				Nodes: []graph.Node{
-					{Key: "lhs"},
-					{Key: "rhs"},
-					{Key: "op"},
-				},
-				Inputs: map[string]msgpack.EncodedJSON{
-					"lhs": {"type": "lhs"},
-					"rhs": {"type": "rhs"},
-					"op":  {"type": "and"},
-				},
-				Edges: graph.Edges{
-					{
-						Source: ir.Handle{Node: "lhs", Param: ir.DefaultOutputParam},
-						Target: ir.Handle{Node: "op", Param: ir.LHSInputParam},
-					},
-					{
-						Source: ir.Handle{Node: "rhs", Param: ir.DefaultOutputParam},
-						Target: ir.Handle{Node: "op", Param: ir.RHSInputParam},
-					},
-				},
-				Functions: []ir.Function{
-					{
-						Key: "lhs",
-						Outputs: types.Params{
-							{Name: ir.DefaultOutputParam, Type: types.Bool()},
-						},
-					},
-					{
-						Key: "rhs",
-						Outputs: types.Params{
-							{Name: ir.DefaultOutputParam, Type: types.Bool()},
-						},
-					},
-				},
-			}
-			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
-			Expect(diagnostics.Ok()).To(BeTrue())
-			s := node.New(analyzed)
-			lhsNode := s.Node("lhs")
-			rhsNode := s.Node("rhs")
-			*lhsNode.Output(0) = telem.NewSeriesV[bool](true)
-			*lhsNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1)
-			lhsNode.MarkFresh(0)
-			*rhsNode.Output(0) = telem.NewSeriesV[bool](true)
-			*rhsNode.OutputTime(0) = telem.NewSeriesSecondsTSV(1)
-			rhsNode.MarkFresh(0)
-			c := MustSucceed(op.NewHost().Create(node.Config{
-				Node:  ir.Node{Type: "and"},
-				State: s.Node("op"),
-			}))
-			changed := make(set.Set[int])
-			c.Next(
-				node.Context{Context: ctx, MarkChanged: func(i int) { changed.Add(i) }},
+			n := runBinary(
+				ctx,
+				"and",
+				telem.NewSeriesV[bool](true),
+				telem.NewSeriesSecondsTSV(1),
+				telem.NewSeriesV[bool](true),
+				telem.NewSeriesSecondsTSV(1),
 			)
-			Expect(changed.Contains(0)).To(BeTrue())
-			Expect(
-				*s.Node("op").Output(0),
-			).To(telem.MatchSeries(telem.NewSeriesV[bool](true)))
+			Expect(*n.Output(0)).To(MatchSeries(telem.NewSeriesV[bool](true)))
 		})
 	})
 })
@@ -877,7 +628,7 @@ var _ = Describe("Literal inputs", func() {
 			}
 			analyzed, diagnostics := graph.Analyze(ctx, g, NewGraphRoot(nil))
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-			s := node.New(analyzed)
+			s := MustSucceed(node.New(analyzed))
 			rhsNode := s.Node("rhs")
 			*rhsNode.Output(0) = telem.NewSeriesV[float64](1)
 			*rhsNode.OutputTime(0) = telem.NewSeriesSecondsTSV(777)
@@ -892,7 +643,7 @@ var _ = Describe("Literal inputs", func() {
 				MarkChanged: func(int) {},
 			})
 			Expect(*s.Node("op").OutputTime(0)).
-				To(telem.MatchSeries(telem.NewSeriesSecondsTSV(777)))
+				To(MatchSeries(telem.NewSeriesSecondsTSV(777)))
 		},
 	)
 
@@ -906,7 +657,7 @@ var _ = Describe("Literal inputs", func() {
 			},
 			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
 		}}}
-		s := node.New(prog)
+		s := MustSucceed(node.New(prog))
 		c := MustSucceed(op.NewHost().Create(node.Config{
 			Node:  prog.Nodes[0],
 			State: s.Node("op"),
@@ -917,7 +668,7 @@ var _ = Describe("Literal inputs", func() {
 			MarkChanged: func(int) {},
 		})
 		Expect(*s.Node("op").OutputTime(0)).
-			To(telem.MatchSeries(telem.NewSeriesSecondsTSV(1234)))
+			To(MatchSeries(telem.NewSeriesSecondsTSV(1234)))
 	})
 
 	It("Should stamp the cycle when a unary input is a literal", func(ctx SpecContext) {
@@ -929,7 +680,7 @@ var _ = Describe("Literal inputs", func() {
 			},
 			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
 		}}}
-		s := node.New(prog)
+		s := MustSucceed(node.New(prog))
 		c := MustSucceed(op.NewHost().Create(node.Config{
 			Node:  prog.Nodes[0],
 			State: s.Node("op"),
@@ -940,19 +691,19 @@ var _ = Describe("Literal inputs", func() {
 			MarkChanged: func(int) {},
 		})
 		Expect(*s.Node("op").OutputTime(0)).
-			To(telem.MatchSeries(telem.NewSeriesSecondsTSV(1234)))
+			To(MatchSeries(telem.NewSeriesSecondsTSV(1234)))
 	})
 })
 
 var _ = Describe("Construction validation", func() {
 	DescribeTable("Should error at construction when an input param is missing",
-		func(ctx SpecContext, nodeType string) {
+		func(nodeType string) {
 			prog := ir.IR{Nodes: ir.Nodes{{
 				Key:     "op",
 				Type:    nodeType,
 				Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.F32()}},
 			}}}
-			s := node.New(prog)
+			s := MustSucceed(node.New(prog))
 			cfg := node.Config{Node: prog.Nodes[0], State: s.Node("op")}
 			Expect(op.NewHost().Create(cfg)).Error().
 				To(MatchError(node.ErrInputNotFound))
@@ -962,4 +713,19 @@ var _ = Describe("Construction validation", func() {
 		Entry("logical or", "or"),
 		Entry("unary not", "not"),
 	)
+	It("Should error at construction for a data type that is not numeric", func() {
+		prog := ir.IR{Nodes: ir.Nodes{{
+			Key:  "op",
+			Type: "ge",
+			Inputs: types.Params{
+				{Name: ir.LHSInputParam, Type: types.String(), Value: "a"},
+				{Name: ir.RHSInputParam, Type: types.String(), Value: "b"},
+			},
+			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: types.U8()}},
+		}}}
+		s := MustSucceed(node.New(prog))
+		cfg := node.Config{Node: prog.Nodes[0], State: s.Node("op")}
+		Expect(op.NewHost().Create(cfg)).Error().
+			To(MatchError("ge does not support data type string"))
+	})
 })

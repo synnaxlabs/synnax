@@ -22,15 +22,20 @@
     "url": "git+https://github.com/synnaxlabs/synnax.git",
     "directory": "client/ts"
   },
+  "engines": {
+    "node": "^22.20 || >=24.5"
+  },
   "scripts": {
     "build": "vite build",
     "check-types": "tsc --noEmit",
     "watch": "vite build --watch",
     "test": "vitest",
     "bench": "vitest bench --config vitest.bench.config.ts",
-    "cov": "vitest --coverage",
+    "cov": "vitest --coverage --project client --project provided-core --project chromium",
     "lint": "eslint",
-    "fix": "eslint --fix"
+    "fix": "eslint --fix",
+    "install-browsers": "playwright install chromium firefox webkit",
+    "smoke": "smoke/run.sh"
   },
   "dependencies": {
     "@synnaxlabs/alamos": "catalog:",
@@ -51,13 +56,17 @@
     "@synnaxlabs/eslint-config": "catalog:",
     "@synnaxlabs/tsconfig": "catalog:",
     "@synnaxlabs/vite-plugin": "catalog:",
+    "@vitest/browser-playwright": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "@types/node": "catalog:",
     "@types/ws": "catalog:",
+    "esbuild": "catalog:",
     "eslint": "catalog:",
+    "playwright": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:",
+    "webpack": "catalog:",
     "ws": "catalog:"
   },
   "type": "module",

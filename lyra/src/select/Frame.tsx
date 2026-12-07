@@ -7,13 +7,22 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type optional, type record } from "@synnaxlabs/x";
-import { type PropsWithChildren, type ReactElement } from "react";
+import { array, type destructor, type optional, type record } from "@synnaxlabs/x";
+import {
+  type PropsWithChildren,
+  type ReactElement,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
+import { Dialog } from "@/dialog";
+import { useSyncedRef } from "@/hooks";
 import { List } from "@/list";
 import { Context } from "@/select/Context";
-import { RegistryContext, useRegistry } from "@/select/registry";
-import { KeyboardContext } from "@/select/scope";
+import { onFirstInput } from "@/select/firstInput";
+import { type Registry, RegistryContext, useRegistry } from "@/select/registry";
+import { KeyboardContext, ViewingContext } from "@/select/scope";
 import {
   useMultiple,
   type UseMultipleProps,
@@ -49,11 +58,12 @@ const SingleProvider = <K extends record.Key = record.Key>({
   children,
   ...rest
 }: SingleProviderProps<K>): ReactElement => {
-  const { value, allowNone, closeDialogOnSelect } = rest;
+  const { value, allowNone, closeDialogOnSelect, onReselect } = rest;
   const { keyboard, ...res } = useSingle(rest);
-  // Mirrors useSingle: a re-select closes the dialog when it closes on select, and
-  // clears the selection otherwise when allowNone is set.
-  const reselectNoop = allowNone !== true && closeDialogOnSelect !== true;
+  // Mirrors useSingle: a re-select calls onReselect, closes the dialog when it closes
+  // on select, and clears the selection otherwise when allowNone is set.
+  const reselectNoop =
+    allowNone !== true && closeDialogOnSelect !== true && onReselect == null;
   return (
     <Context<K> value={value} reselectNoop={reselectNoop} {...res}>
       <KeyboardContext value={keyboard}>{children}</KeyboardContext>
@@ -76,7 +86,15 @@ export interface TriggerProps<
 interface BaseFrameProps<
   K extends record.Key,
   E extends record.Keyed<K> | undefined,
-> extends optional.Optional<Omit<List.FrameProps<K, E>, "onChange">, "data"> {}
+> extends optional.Optional<Omit<List.FrameProps<K, E>, "onChange">, "data"> {
+  /**
+   * Whether to list the selected entries first each time the enclosing dialog opens.
+   * The order holds while the dialog stays open, except that an entry that loads before
+   * the user's first input joins the front. A search lists its matches in their own
+   * order.
+   */
+  selectedFirst?: boolean;
+}
 
 export interface MultipleFrameProps<
   K extends record.Key,
@@ -102,6 +120,65 @@ export type FrameProps<
 
 const EMPTY: never[] = [];
 
+const NOOP_SUBSCRIBE = (): destructor.Destructor => () => {};
+
+// Lists first the entries that were selected when the dialog opened. A null value
+// turns the order off.
+const useSelectedFirst = <K extends record.Key, E extends record.Keyed<K> | undefined>(
+  registry: Registry,
+  data: K[],
+  getItem: List.GetItem<K, E> | undefined,
+  subscribe: List.FrameProps<K, E>["subscribe"],
+  value: K[] | null,
+): K[] => {
+  const { visible } = Dialog.useContext();
+  const [opened, setOpened] = useState(false);
+  const [front, setFront] = useState<K[]>(EMPTY);
+  const [pending, setPending] = useState<K[]>(EMPTY);
+  if (opened !== visible) {
+    setOpened(visible);
+    // Only a readable entry goes first. A fixed item keeps its own place, and a deleted
+    // entry stays out of the list.
+    const readable = (key: K): boolean =>
+      getItem == null ? data.includes(key) : getItem(key) != null;
+    const selected = visible && value != null ? value : EMPTY;
+    setFront(selected.filter(readable));
+    const loading = (key: K): boolean => !registry.hasItem(key) && !readable(key);
+    setPending(getItem == null ? EMPTY : selected.filter(loading));
+  }
+  // An entry still loading when the dialog opens goes first once it loads, after the
+  // entries already there, until the user's first input. Subscribing can fetch, so only
+  // the keys still loading subscribe.
+  const readRef = useSyncedRef({ getItem, subscribe });
+  useEffect(() => {
+    const { subscribe } = readRef.current;
+    if (subscribe == null || pending.length === 0) return;
+    const waiting = new Set(pending);
+    const stops: destructor.Destructor[] = [];
+    const stop = (): void => stops.splice(0).forEach((s) => s());
+    const join = (key: K): void => {
+      if (!waiting.has(key) || readRef.current.getItem?.(key) == null) return;
+      waiting.delete(key);
+      setFront((keys) => [...keys, key]);
+      if (waiting.size === 0) stop();
+    };
+    stops.push(
+      onFirstInput(registry, stop),
+      ...pending.map((key) => subscribe(() => join(key), key)),
+    );
+    return stop;
+  }, [pending, readRef, registry]);
+  const isSearching = (): boolean => registry.getTerm() !== "";
+  const searching = useSyncExternalStore(
+    value == null ? NOOP_SUBSCRIBE : registry.subscribe,
+    isSearching,
+    isSearching,
+  );
+  if (searching || front.length === 0) return data;
+  const selected = new Set(front);
+  return [...front, ...data.filter((k) => !selected.has(k))];
+};
+
 /**
  * Provides the options and the selection state to its children, with no UI of its own.
  * The options are its `data`, if any, and the {@link Item}s rendered outside an
@@ -110,24 +187,40 @@ const EMPTY: never[] = [];
 export const Frame = <
   K extends record.Key = record.Key,
   E extends record.Keyed<K> | undefined = record.Keyed<K>,
->({
-  data = EMPTY,
-  getItem,
-  subscribe,
-  itemHeight,
-  multiple,
-  onFetchMore,
-  overscan,
-  virtual = false,
-  pinned,
-  value,
-  onChange,
-  ...rest
-}: FrameProps<K, E>): ReactElement => {
+>(
+  props: FrameProps<K, E>,
+): ReactElement => {
+  const {
+    data = EMPTY,
+    getItem,
+    subscribe,
+    itemHeight,
+    multiple,
+    onFetchMore,
+    overscan,
+    virtual = false,
+    pinned,
+    value,
+    onChange,
+    selectedFirst = false,
+    keysActive,
+    ...rest
+  } = props;
   const registry = useRegistry();
+  const { visible } = Dialog.useContext();
+  const [viewing, setViewing] = useState(false);
+  // A dialog that closes drops its view.
+  if (viewing && !visible) setViewing(false);
+  const ordered = useSelectedFirst(
+    registry,
+    data,
+    getItem,
+    subscribe,
+    selectedFirst ? array.toArray<K>(value) : null,
+  );
   return (
     <List.Frame<K, E>
-      data={data}
+      data={ordered}
       getItem={getItem}
       subscribe={subscribe}
       onFetchMore={onFetchMore}
@@ -137,11 +230,23 @@ export const Frame = <
       pinned={pinned}
     >
       <RegistryContext value={registry}>
-        {multiple ? (
-          <MultipleProvider value={value} onChange={onChange} {...rest} />
-        ) : (
-          <SingleProvider value={value} onChange={onChange} {...rest} />
-        )}
+        <ViewingContext value={setViewing}>
+          {multiple ? (
+            <MultipleProvider
+              value={value}
+              onChange={onChange}
+              keysActive={viewing ? false : keysActive}
+              {...rest}
+            />
+          ) : (
+            <SingleProvider
+              value={value}
+              onChange={onChange}
+              keysActive={viewing ? false : keysActive}
+              {...rest}
+            />
+          )}
+        </ViewingContext>
       </RegistryContext>
     </List.Frame>
   );

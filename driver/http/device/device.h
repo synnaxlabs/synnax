@@ -72,6 +72,9 @@ struct AuthConfig {
     }
 };
 
+/// @brief returns true if curl can parse url.
+[[nodiscard]] bool valid_url(const std::string &url);
+
 /// @brief connection configuration for an HTTP device.
 struct ConnectionConfig {
     /// @brief base URL (e.g., "http://192.168.1.100:8080").
@@ -80,6 +83,8 @@ struct ConnectionConfig {
     x::telem::TimeSpan timeout;
     /// @brief cap on in-flight requests to the device.
     std::size_t max_concurrent_requests;
+    /// @brief largest response body in bytes.
+    std::int64_t max_response_size;
     /// @brief authentication configuration.
     AuthConfig auth;
     /// @brief whether to verify SSL certificates.
@@ -93,6 +98,9 @@ struct ConnectionConfig {
             "max_concurrent_requests",
             DEFAULT_MAX_CONCURRENT_REQUESTS
         )),
+        max_response_size(
+            parser.field<std::int64_t>("max_response_size", DEFAULT_MAX_RESPONSE_SIZE)
+        ),
         auth(AuthConfig(parser.optional_child("auth"))),
         verify_ssl(parser.field<bool>("verify_ssl", true)) {
         if (!base_url.starts_with("http://") && !base_url.starts_with("https://"))
@@ -106,10 +114,14 @@ struct ConnectionConfig {
                 "base_url",
                 "must include a host after the scheme, got '" + base_url + "'"
             );
+        else if (!valid_url(base_url))
+            parser.field_err("base_url", "is not a valid URL, got '" + base_url + "'");
         if (timeout <= x::telem::TimeSpan::ZERO())
             parser.field_err("timeout_ms", "must be positive");
         if (max_concurrent_requests == 0)
             parser.field_err("max_concurrent_requests", "must be positive");
+        if (max_response_size <= 0)
+            parser.field_err("max_response_size", "must be positive");
     }
 };
 
@@ -123,7 +135,9 @@ struct ConnectionConfig {
     const std::string &device_key
 );
 
-/// @brief merges a ConnectionConfig and RequestConfig into a fully resolved Request.
+/// @brief merges a ConnectionConfig and RequestConfig into a fully resolved Request. A
+/// Content-Type header in req.headers, in any letter case, wins over
+/// req.request_content_type.
 /// @param conn the device-level connection configuration.
 /// @param req the per-endpoint request configuration.
 /// @returns the resolved request.

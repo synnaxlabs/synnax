@@ -19,7 +19,6 @@ import (
 	"github.com/synnaxlabs/cesium/internal/channel"
 	. "github.com/synnaxlabs/cesium/internal/testutil"
 	"github.com/synnaxlabs/cesium/internal/unary"
-	"github.com/synnaxlabs/x/encoding/json"
 	. "github.com/synnaxlabs/x/io/fs/testutil"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
@@ -37,33 +36,27 @@ var _ = Describe("Aggregated Iteration", func() {
 				fs := openFS()
 				indexKey := GenerateChannelKey()
 				indexDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("index")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("index")),
 					Channel: channel.Channel{
 						Key:      indexKey,
-						Name:     "index",
 						DataType: telem.TimestampT,
 						IsIndex:  true,
 						Index:    indexKey,
 					},
 				}))
 				dataDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("data")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("data")),
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "data",
 						DataType: telem.Int64T,
 						Index:    indexKey,
 					},
 				}))
 				dataDB.SetIndex(indexDB.Index())
 				stringDB = MustOpen(unary.Open(ctx, unary.Config{
-					FS:        MustSucceed(fs.Sub("string")),
-					MetaCodec: json.Codec,
+					FS: MustSucceed(fs.Sub("string")),
 					Channel: channel.Channel{
 						Key:      GenerateChannelKey(),
-						Name:     "string",
 						DataType: telem.StringT,
 						Index:    indexKey,
 					},
@@ -134,7 +127,7 @@ var _ = Describe("Aggregated Iteration", func() {
 					chunks = append(chunks, iter.Value().Len())
 					series = append(series, iter.Value().SeriesSlice()...)
 				}
-				Expect(iter.Error()).ToNot(HaveOccurred())
+				Expect(iter.Error()).To(Succeed())
 				return series, chunks
 			}
 
@@ -451,7 +444,7 @@ var _ = Describe("Aggregated Iteration", func() {
 				cfg.AutoChunkSize = 4
 				series, chunks := readAuto(ctx, dataDB, cfg)
 				Expect(chunks).To(Equal([]int64{4, 4, 2}))
-				var values []int64
+				values := make([]int64, 0, telem.MultiSeries{Series: series}.Len())
 				for _, s := range series {
 					values = append(values, s.Unmarshal[int64]()...)
 				}
@@ -524,7 +517,7 @@ var _ = Describe("Aggregated Iteration", func() {
 				) {
 					series, chunks := readAuto(ctx, dataDB, config())
 					Expect(chunks).To(Equal([]int64{2, 2, 2, 2}))
-					var values []int64
+					values := make([]int64, 0, telem.MultiSeries{Series: series}.Len())
 					for _, s := range series {
 						values = append(values, s.Unmarshal[int64]()...)
 						Expect(s.Alignment.SampleIndex() % 6).To(BeZero())
@@ -543,13 +536,14 @@ var _ = Describe("Aggregated Iteration", func() {
 					Expect(iter.SeekLast(ctx)).To(BeTrue())
 					var chunks [][]int64
 					for iter.Prev(ctx, unary.AutoSpan) {
-						var values []int64
-						for _, s := range iter.Value().SeriesSlice() {
+						frame := iter.Value()
+						values := make([]int64, 0, frame.Len())
+						for _, s := range frame.SeriesSlice() {
 							values = append(values, s.Unmarshal[int64]()...)
 						}
 						chunks = append(chunks, values)
 					}
-					Expect(iter.Error()).ToNot(HaveOccurred())
+					Expect(iter.Error()).To(Succeed())
 					Expect(chunks).To(Equal([][]int64{
 						{7, 10, 11, 16, 17, 20},
 						{1, 6},
@@ -583,11 +577,9 @@ var _ = Describe("Aggregated Iteration", func() {
 					fs := openFS()
 					open := func(name string) *unary.DB {
 						db := MustOpen(unary.Open(ctx, unary.Config{
-							FS:        MustSucceed(fs.Sub(name)),
-							MetaCodec: json.Codec,
+							FS: MustSucceed(fs.Sub(name)),
 							Channel: channel.Channel{
 								Key:      GenerateChannelKey(),
-								Name:     name,
 								DataType: telem.Float64T,
 								Index:    indexDB.Channel().Key,
 							},
@@ -641,7 +633,7 @@ var _ = Describe("Aggregated Iteration", func() {
 							series = append(series, iter.Value().SeriesSlice()...)
 						}
 					}
-					Expect(iter.Error()).ToNot(HaveOccurred())
+					Expect(iter.Error()).To(Succeed())
 					return series
 				}
 

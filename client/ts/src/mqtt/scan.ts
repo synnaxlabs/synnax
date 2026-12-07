@@ -7,17 +7,10 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { json, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { json, payload, TimeSpan, TimeStamp } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { device } from "@/device";
-
-/** The encodings of a message payload. */
-export const FORMATS = ["json", "text", "binary"] as const;
-
-export const formatZ = z.enum(FORMATS);
-
-export type Format = z.infer<typeof formatZ>;
 
 const millisecondsZ = TimeSpan.z.transform((span) => span.milliseconds);
 
@@ -46,7 +39,7 @@ export const browsedTopicZ = z.object({
   /** payload is the start of the last payload. Empty when it is not text. */
   payload: z.string(),
   /** format is the format of the whole last payload. */
-  format: formatZ,
+  format: payload.formatZ,
   /** retained is true when the last message was a retained message. */
   retained: z.boolean(),
 });
@@ -83,12 +76,14 @@ export interface SampleArgs extends z.input<typeof sampleArgsZ> {}
 export const sampledMessageZ = z.object({
   time: TimeStamp.z,
   /** format is the format of the whole payload. */
-  format: formatZ,
+  format: payload.formatZ,
   /**
    * payload is the start of the payload, from at most 16 KiB: text when format is json
    * or text, and hex digits otherwise.
    */
   payload: z.string(),
+  /** truncated is true when the Core cut the payload at the sample limit. */
+  truncated: z.boolean().default(false),
   retained: z.boolean(),
 });
 
@@ -104,7 +99,7 @@ export interface SampledTopic extends z.infer<typeof sampledTopicZ> {}
 /** The data that answers a sample command of the MQTT scan task. */
 export const sampleResultZ = z.object({
   topics: z.array(sampledTopicZ),
-  /** shapes group the topics by the set of fields that their payloads hold. */
+  /** shapes group the payloads read by the set of fields that they hold. */
   shapes: z.array(json.shapeZ),
   /**
    * truncated is true when the broker delivered more than a sample holds, or when the

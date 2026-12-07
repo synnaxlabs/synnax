@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package policy exposes access control policies to clients of the Core API.
 package policy
 
 import (
@@ -16,7 +17,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac"
 	rbacpolicy "github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
-	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/override"
@@ -31,11 +31,7 @@ type ServiceConfig struct {
 	RBAC *rbac.Service
 }
 
-var (
-	_ config.Config[ServiceConfig] = ServiceConfig{}
-	// DefaultServiceConfig is the default configuration for the policy API service.
-	DefaultServiceConfig = ServiceConfig{}
-)
+var _ config.Config[ServiceConfig] = ServiceConfig{}
 
 // Override implements config.Config.
 func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
@@ -55,7 +51,7 @@ type Service struct{ internal *rbac.Service }
 
 // NewService opens a Service. It returns an error if the configuration is invalid.
 func NewService(cfgs ...ServiceConfig) (*Service, error) {
-	cfg, err := config.New(DefaultServiceConfig, cfgs...)
+	cfg, err := config.New(ServiceConfig{}, cfgs...)
 	if err != nil {
 		return nil, err
 	}
@@ -67,10 +63,15 @@ const allowInternal = false
 type (
 	// CreateRequest holds the policies to create.
 	CreateRequest struct {
-		Policies []rbacpolicy.Policy `json:"policies" msgpack:"policies"`
+		Policies []rbacpolicy.Policy `json:"policies"`
+		// DispatchKey is stamped onto the create broadcasts so the sender skips its
+		// echo.
+		DispatchKey string `json:"dispatch_key"`
 	}
 	// CreateResponse holds the created policies.
-	CreateResponse = CreateRequest
+	CreateResponse struct {
+		Policies []rbacpolicy.Policy `json:"policies"`
+	}
 )
 
 // Create creates the policies in the request. It returns a validation error when a
@@ -80,28 +81,12 @@ func (s *Service) Create(
 	tx gorp.Tx,
 	req CreateRequest,
 ) (CreateResponse, error) {
-	w := s.internal.Policy.NewWriter(tx, allowInternal)
+	w := s.internal.Policy.NewWriter(tx, allowInternal).
+		WithDispatchKey(req.DispatchKey)
 	if err := w.CreateMany(ctx, &req.Policies); err != nil {
-		return CreateRequest{}, err
+		return CreateResponse{}, err
 	}
-	return CreateResponse(req), nil
-}
-
-// DispatchRequest carries an action sequence to apply to a single policy. DispatchKey
-// is a client-generated identifier for the batch, echoed on the broadcast so the sender
-// recognizes its own echo.
-type DispatchRequest = actions.DispatchRequest[rbacpolicy.Key, rbacpolicy.Action]
-
-// Dispatch applies the action sequence to the target policy atomically. Subscribers to
-// the policy action signals receive the sequence after the transaction commits.
-func (s *Service) Dispatch(
-	ctx context.Context,
-	tx gorp.Tx,
-	req DispatchRequest,
-) (struct{}, error) {
-	return struct{}{}, s.internal.Policy.NewWriter(tx, allowInternal).
-		WithDispatchKey(req.DispatchKey).
-		Apply(ctx, req.Key, req.Actions...)
+	return CreateResponse{Policies: req.Policies}, nil
 }
 
 var _ bind.Named = RetrieveRequest{}
@@ -121,7 +106,7 @@ func (s *Service) Retrieve(
 	snap bind.Snapshot,
 	req RetrieveRequest,
 ) (RetrieveResponse, error) {
-	var res RetrieveResponse
+	res := RetrieveResponse{Seq: snap.Seq()}
 	q, err := ApplyRetrieve(req, s.internal.NewPolicyRetrieve().Entries(&res.Policies))
 	if err != nil {
 		return RetrieveResponse{}, err
@@ -134,7 +119,7 @@ func (s *Service) Retrieve(
 
 // DeleteRequest holds the keys of the policies to delete.
 type DeleteRequest struct {
-	Keys []rbacpolicy.Key `json:"keys" msgpack:"keys"`
+	Keys []rbacpolicy.Key `json:"keys"`
 }
 
 // Delete deletes the policies with the keys in the request.

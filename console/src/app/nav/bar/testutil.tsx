@@ -7,11 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type Synnax } from "@synnaxlabs/client";
+import type { Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { act, render, type RenderResult } from "@testing-library/react";
-import { type ReactElement } from "react";
+import type { ReactElement } from "react";
 
+import { Command } from "@/app/command";
 import { Tree } from "@/app/tree";
 import {
   type ConsolePreloadedState,
@@ -33,8 +34,9 @@ export const withActiveProject = (
 
 // renderBar mounts ui against a real client so access-gated nav items and the user/
 // connection badges resolve through the production query path, and returns the render
-// result plus the Redux store for asserting dispatched navigation actions. The app tree
-// items wrap ui, as they wrap the nav drawers in production.
+// result plus the Redux store for asserting dispatched navigation actions. The keys are
+// the Console's own. The app tree items wrap ui, as they wrap the nav drawers in
+// production.
 //
 // React holds a commit's passive effects while a sibling subtree is suspended, and the
 // panel selector suspends. A synchronous mount returns before they flush, so no bar
@@ -44,7 +46,11 @@ export const renderBar = async (
   preloadedState?: ConsolePreloadedState,
   as: Synnax = client,
 ) => {
-  const { wrapper, store } = await createConsoleWrapper({ client: as, preloadedState });
+  const { wrapper, store } = await createConsoleWrapper({
+    client: as,
+    preloadedState,
+    bindings: Command.BINDINGS,
+  });
   let rendered!: RenderResult;
   await act(async () => {
     rendered = render(<Tree.Context>{ui}</Tree.Context>, { wrapper });

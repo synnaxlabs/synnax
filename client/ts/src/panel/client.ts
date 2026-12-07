@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type UnaryClient } from "@synnaxlabs/freighter";
+import type { UnaryClient } from "@synnaxlabs/freighter";
 import { array, type destructor, filter, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
@@ -42,11 +42,17 @@ import {
 } from "@/panel/where.gen";
 import { project } from "@/project";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const SET_CHANNEL_NAME = "sy_panel_set";
 export const DELETE_CHANNEL_NAME = "sy_panel_delete";
 
-const LINES: Lines = { ...group.MEMBER_LINES, ...project.OWNER_LINES };
+const LINES: Lines = {
+  ...group.MEMBER_LINES,
+  ...project.MEMBER_LINES,
+  owners: ({ owner }, keys) => owner != null && keys.includes(owner),
+  owned: ({ owner }, owned) => (owner != null) === owned,
+};
 
 const retrieveMultiParamsZ = z.union([
   query.keysRequestZ(keyZ),
@@ -95,6 +101,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       reduce: reduceAll,
       send: actions.sender(cfg.unary, "/panel/dispatch", dispatchReqZ, dispatchResZ),
       kindOf,
@@ -114,15 +121,10 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
     });
     this.cfg = cfg;
     this.store = store;
-    this.setGroupRequest = project.createGroupMoveRequest(
-      "/panel/dispatch",
-      store,
-      dispatchResZ,
-      reduceAll,
-    );
-    this.setProjectRequest = project.createMoveRequest("/panel/dispatch", (keys, to) =>
-      project.moveCached(store, keys, to),
-    );
+    const build: group.EntryBuilder<Key> = (key, acts) =>
+      dispatcher.request("/panel/dispatch", key, acts, dispatchResZ);
+    this.setGroupRequest = group.createMoveRequest(build);
+    this.setProjectRequest = project.createMoveRequest(build);
     this.dispatcher = dispatcher;
   }
 
@@ -171,8 +173,9 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
 
   /**
    * Applies actions to the cached panel and sends them to the server, recording an
-   * undoable entry. Returns false without side effects when the panel isn't cached.
-   * Rolls back the local apply and rethrows on send failure.
+   * undoable entry unless `opts.unrecorded` is true. Rolls back the local apply and
+   * rethrows on send failure.
+   * @throws {NotCachedError} if the panel isn't cached, before any change.
    */
   async dispatch(
     key: Key,
@@ -198,6 +201,15 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
     return await this.dispatcher.redo(key);
   }
 
+  /**
+   * Resolves once no dispatch to the panel that this client sent is in flight. Each
+   * one either reached the Core or failed and rolled back the cached panel, so read
+   * the panel again after this resolves.
+   */
+  async settled(key: Key): Promise<void> {
+    await this.dispatcher.settled(key);
+  }
+
   /** Whether the panel has a live undo entry. */
   hasUndo(key: Key): boolean {
     return this.dispatcher.hasUndo(key);
@@ -216,49 +228,41 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Pa
     return this.dispatcher.onUndoStateChange(callback, key);
   }
 
-  /** Stages actions committed atomically as one undoable entry. */
+  /**
+   * Stages actions committed atomically as one undoable entry.
+   * @throws {NotCachedError} if the document is not cached.
+   */
   beginTransaction(key: Key, kind?: string): actions.Transaction<Action> {
     return this.dispatcher.transaction(key, kind);
   }
 
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/panel/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/panel/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /** Subscribes to every panel delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   /** Subscribes to every panel set delivered to the cache. */
   onSet(handler: (panel: Panel) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
-    });
+    return util.onSet(this.store, (value) => handler(value));
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<Panel[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Panel>> {
     const res = await this.cfg.unary.send(
       "/panel/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.panels;
+    return { records: res.panels, seq: res.seq };
   }
 }

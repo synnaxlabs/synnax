@@ -13,10 +13,16 @@
 # base. Claude Code gets only read tools, a checkout of the head, and its OAuth token.
 # The App token reaches only the steps that write to GitHub. A replay reviews any commit
 # against any base, posts nothing, and keeps only the record. It can take the policy of
-# another ref, so a new policy can be tried on old commits before it merges.
+# another ref, so a new policy can be tried on old commits before it merges. A restore
+# runs no review: it puts the last summary of Sedosaur back in the pull request body.
+# When the dispatch also sets an input of a review, it restores nothing and writes the
+# correct inputs to the step summary. It also replies with them on the pull request,
+# except for a replay, which posts nothing.
 
 name: Review - Sedosaur
-run-name: ${{ inputs.pr }}${{ inputs.replay && ' replay' || '' }}
+run-name:
+  ${{ inputs.pr }}${{ inputs.replay && ' replay' || '' }}${{ inputs.repeat && ' repeat'
+  || '' }}${{ inputs.restore && ' restore' || '' }}
 
 on:
   workflow_dispatch:
@@ -25,10 +31,6 @@ on:
         description: "Pull request to review"
         type: number
         required: true
-      comment:
-        description: "Comment that asked for the review, to react to"
-        type: string
-        required: false
       head:
         description: "Commit to review, if not the head of the pull request"
         type: string
@@ -49,35 +51,52 @@ on:
         description: "Review the head again, even when its last review succeeded"
         type: boolean
         default: false
+      restore:
+        description: "Put the last summary back in the body, without a review"
+        type: boolean
+        default: false
 
 permissions: {}
 
 env:
   RUN_URL:
     ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  # The review module reads the Claude Code stream with the agent wrapper's code.
+  PYTHONPATH: ${{ github.workspace }}/scripts
 
 # One review of a pull request at a time. A newer request replaces a queued one. Replays
-# post nothing, so each runs apart.
+# post nothing, and a restore cannot replace a queued review, so each runs apart.
 concurrency:
   group:
-    review-sedosaur-${{ inputs.pr }}-${{ inputs.replay && github.run_id || 'live' }}
+    review-sedosaur-${{ inputs.pr }}-${{ (inputs.replay || inputs.restore) &&
+    github.run_id || 'live' }}
   cancel-in-progress: false
 
 jobs:
   start:
-    name: Start a runner
+    if: ${{ !inputs.restore }}
+    name: Prepare the review
     runs-on: ubuntu-latest
     permissions:
       checks: read
-      id-token: write
       pull-requests: read
     outputs:
       head: ${{ steps.pr.outputs.head }}
       base: ${{ steps.pr.outputs.base }}
       skip: ${{ steps.skip.outputs.skip }}
+      fork: ${{ steps.pr.outputs.fork }}
       carried: ${{ steps.carry.outputs.carried }}
       check: ${{ steps.check.outputs.id }}
+    timeout-minutes: 10
     steps:
+      - name: Check out the scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            scripts/agent
+
       - name: Read the pull request
         id: pr
         env:
@@ -87,40 +106,18 @@ jobs:
           BASE: ${{ inputs.base }}
           POLICY: ${{ inputs.policy }}
           REPLAY: ${{ inputs.replay }}
-        run: |
-          for sha in "$HEAD" "$BASE"; do
-            if [ -n "$sha" ] && ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error::head and base must be full commit SHAs."
-              exit 1
-            fi
-          done
-          if [ -n "$POLICY" ] && { [ "$REPLAY" != true ] ||
-            ! [[ "$POLICY" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]]; }; then
-            echo "::error::policy must name a branch or commit, and only for a replay."
-            exit 1
-          fi
-          set -o pipefail
-          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" |
-            jq -r --arg head "$HEAD" --arg base "$BASE" '
-              "head=\(if $head == "" then .head.sha else $head end)",
-              "base=\(if $base == "" then .base.sha else $base end)",
-              "fork=\(.head.repo.full_name != .base.repo.full_name)",
-              "key=\(.number):\(.base.ref)"
-            ' >> "$GITHUB_OUTPUT"
+        run: .github/scripts/sedosaur_pr.sh
 
-      - name: Check out the scripts
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          sparse-checkout: .github/scripts
-
+      # A refused dispatch leaves skip empty, so every later job skips.
       - name: Decide whether to review
         id: skip
+        if: steps.pr.outputs.refused != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ steps.pr.outputs.head }}
           KEY: ${{ steps.pr.outputs.key }}
           FORK: ${{ steps.pr.outputs.fork }}
+          PR: ${{ inputs.pr }}
           REPEAT: ${{ inputs.repeat }}
           REPLAY: ${{ inputs.replay }}
         run: |
@@ -130,9 +127,9 @@ jobs:
       - name: Mint the GitHub App token
         id: app
         if: steps.skip.outputs.skip == 'false'
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ secrets.SEDOSAUR_APP_ID }}
+          client-id: ${{ vars.SEDOSAUR_CLIENT_ID }}
           private-key: ${{ secrets.SEDOSAUR_APP_PRIVATE_KEY }}
           permission-checks: write
           permission-contents: read
@@ -147,10 +144,34 @@ jobs:
           HEAD_SHA: ${{ steps.pr.outputs.head }}
           KEY: ${{ steps.pr.outputs.key }}
         run: |
-          id=$(gh api -X POST "repos/$GITHUB_REPOSITORY/check-runs" \
+          id=$(.github/scripts/gh_api.sh -X POST "repos/$GITHUB_REPOSITORY/check-runs" \
             -f name="Sedosaur Review" -f head_sha="$HEAD_SHA" -f external_id="$KEY" \
             -f status=queued -f details_url="$RUN_URL" --jq .id)
           echo "id=$id" >> "$GITHUB_OUTPUT"
+
+      # A retried POST can land twice. The gate reads only the newest check run, so a
+      # stray is only noise on the pull request, and a failure here keeps the review.
+      - name: Cancel the stray check runs
+        if: steps.check.outputs.id != ''
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BOT: ${{ steps.app.outputs.app-slug }}
+          HEAD_SHA: ${{ steps.pr.outputs.head }}
+          KEY: ${{ steps.pr.outputs.key }}
+          ID: ${{ steps.check.outputs.id }}
+        run: |
+          api=.github/scripts/gh_api.sh
+          runs="repos/$GITHUB_REPOSITORY/check-runs"
+          ours="repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs"
+          ours+="?check_name=Sedosaur%20Review&filter=all&per_page=100"
+          strays=$("$api" "$ours" --jq '.check_runs[] | select(.app.slug == env.BOT
+            and .external_id == env.KEY and .details_url == env.RUN_URL
+            and .status == "queued" and .id != (env.ID | tonumber)) | .id')
+          for stray in $strays; do
+            "$api" -X PATCH "$runs/$stray" -f status=completed \
+              -f conclusion=cancelled --silent
+          done
 
       # A push that leaves the diff the same, as a merge of the base does, gets the last
       # review of the diff instead of a new one. A carry only saves a review, so when it
@@ -171,62 +192,17 @@ jobs:
           carried=$(python3 -m review carry || echo false)
           echo "carried=$carried" >> "$GITHUB_OUTPUT"
 
-      - name: Assume the runner start role
-        if: steps.skip.outputs.skip == 'false' && steps.carry.outputs.carried != 'true'
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6
-        with:
-          role-to-assume: ${{ vars.AGENT_RUNNER_ROLE_ARN }}
-          aws-region: us-east-1
-
-      # Idle runners stop themselves, so a review starts one stopped runner. Only one of
-      # two concurrent starts sees an instance's previous state as stopped, so the other
-      # tries again. The job waits for any runner when none is stopped.
-      - name: Start a stopped runner
-        if: steps.skip.outputs.skip == 'false' && steps.carry.outputs.carried != 'true'
-        run: |
-          for _ in 1 2 3; do
-            ids=$(aws ec2 describe-instances --output text \
-              --filters Name=tag:project,Values=synnax-agents \
-              Name=tag:pool,Values=review Name=instance-state-name,Values=stopped \
-              --query 'Reservations[].Instances[].InstanceId')
-            if [ -z "$ids" ]; then exit 0; fi
-            read -ra stopped <<< "$ids"
-            id=$(shuf -n 1 -e "${stopped[@]}")
-            previous=$(aws ec2 start-instances --instance-ids "$id" --output text \
-              --query 'StartingInstances[0].PreviousState.Name')
-            if [ "$previous" = stopped ]; then exit 0; fi
-          done
-
-  # A job of its own, so a deleted comment cannot stop the review.
-  react:
-    needs: start
-    if: needs.start.outputs.skip == 'false' && inputs.comment != '' && !inputs.replay
-    name: React to the request
-    runs-on: ubuntu-latest
-    steps:
-      - name: Mint the GitHub App token
-        id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
-        with:
-          app-id: ${{ secrets.SEDOSAUR_APP_ID }}
-          private-key: ${{ secrets.SEDOSAUR_APP_PRIVATE_KEY }}
-          permission-pull-requests: write
-
-      - name: React with a rocket
-        env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          COMMENT: ${{ inputs.comment }}
-        run: |
-          gh api -X POST "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT/reactions" \
-            -f content=rocket --silent
-
   review:
     needs: start
     if: needs.start.outputs.skip == 'false' && needs.start.outputs.carried != 'true'
     name: Review
     runs-on: [self-hosted, review]
     timeout-minutes: 30
+    # Claude Code reads Actions runs through the actions MCP server, with
+    # GITHUB_TOKEN. It must hold read scopes only.
     permissions:
+      actions: read
+      checks: read
       contents: read
       pull-requests: read
     env:
@@ -237,21 +213,30 @@ jobs:
     steps:
       - name: Mint the GitHub App token
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ secrets.SEDOSAUR_APP_ID }}
+          client-id: ${{ vars.SEDOSAUR_CLIENT_ID }}
           private-key: ${{ secrets.SEDOSAUR_APP_PRIVATE_KEY }}
           permission-checks: write
           permission-contents: read
           permission-issues: write
           permission-pull-requests: write
 
+      # The runner keeps the clone between jobs, so each fetch is small. This checkout
+      # holds the scripts and the policy: the pull request and its base are not trusted.
+      - name: Check out the scripts and the policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
       - name: Start the check run
         if: ${{ !inputs.replay }}
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
         run: |
-          gh api -X PATCH "repos/$GITHUB_REPOSITORY/check-runs/$CHECK_RUN" \
+          .github/scripts/gh_api.sh -X PATCH \
+            "repos/$GITHUB_REPOSITORY/check-runs/$CHECK_RUN" \
             -f status=in_progress --silent
 
       # Eyes on the pull request description show that Sedosaur is reviewing it. The
@@ -265,14 +250,6 @@ jobs:
         run: |
           gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/reactions" \
             -f content=eyes --silent
-
-      # The runner keeps the clone between jobs, so each fetch is small. This checkout
-      # holds the scripts and the policy: the pull request and its base are not trusted.
-      - name: Check out the scripts and the policy
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          fetch-depth: 0
 
       # A policy ref can change the prompt, the rules, and the settings of the config
       # that do not reach outside the checkout: the tools, the context documents, and
@@ -313,16 +290,31 @@ jobs:
           git fetch --no-tags origin "$BASE_SHA" "$HEAD_SHA"
           git worktree add --detach "$RUNNER_TEMP/head" "$HEAD_SHA"
 
-      # A runner can stay stopped for weeks, so each review installs the latest Claude
-      # Code. The runners on one machine review at the same time, so each review gets
-      # its own copy in the temporary directory, which the runner empties after the job.
+      # The runners on one machine review at the same time, so each review gets its own
+      # copy in the temporary directory, which the runner empties after the job.
       - name: Install Claude Code
         run: |
-          npm install --no-save --prefix "$RUNNER_TEMP/claude" \
-            @anthropic-ai/claude-code@latest
+          cp -R .github/agents/cli "$RUNNER_TEMP/claude"
+          npm ci --prefix "$RUNNER_TEMP/claude"
           echo "$RUNNER_TEMP/claude/node_modules/.bin" >> "$GITHUB_PATH"
 
+      # The fleet controller started the runner on a shared Claude login, which only
+      # this runner's machine may read.
+      - name: Read the Claude login
+        run: |
+          imds=http://169.254.169.254/latest
+          imds_token=$(curl -fsS -X PUT "$imds/api/token" \
+            -H "X-aws-ec2-metadata-token-ttl-seconds: 60")
+          login=$(curl -fsS -H "X-aws-ec2-metadata-token: $imds_token" \
+            "$imds/meta-data/tags/instance/login")
+          token=$(uvx --from awscli==1.46.2 aws secretsmanager get-secret-value \
+            --region us-east-1 --secret-id "synnax-agents/logins/$login" \
+            --query SecretString --output text)
+          echo "::add-mask::$token"
+          echo "CLAUDE_CODE_OAUTH_TOKEN=$token" >> "$GITHUB_ENV"
+
       - name: Review
+        id: review
         working-directory: .github/scripts
         env:
           GH_TOKEN: ${{ github.token }}
@@ -331,24 +323,55 @@ jobs:
           POLICY_SHA: ${{ steps.policy.outputs.sha }}
           REPLAY: ${{ inputs.replay }}
           HEAD_DIR: ${{ runner.temp }}/head
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.SEDOSAUR_CLAUDE_CODE_OAUTH_TOKEN }}
         run: python3 -m review run "$RUNNER_TEMP/review.json"
 
-      # The trial report compares these records with Greptile's reviews.
-      - name: Keep the record
+      # A usage limit or a rejected token stops every job of the seat. The seat leaves
+      # the pool, and Agent - Requeue runs this job again on a seat with a usable login.
+      - name: Leave the pool until the usage limit resets
+        if: failure() && steps.review.outputs.limited-until != ''
+        env:
+          UNTIL: ${{ steps.review.outputs.limited-until }}
+        run: scripts/agent/leave.sh limited-until "$UNTIL"
+
+      - name: Leave the pool until a person renews the login
+        if: failure() && steps.review.outputs.login-broken != ''
+        env:
+          AT: ${{ steps.review.outputs.login-broken }}
+        run: |
+          scripts/agent/leave.sh login-broken "$AT"
+          echo "::error::Claude rejected the token of the seat's login. Store a new" \
+            "one with infra/agent-runner/seat.sh token <login>."
+
+      # A replay posts nothing, so this artifact is its only output.
+      - name: Keep the record of the replay
+        if: ${{ inputs.replay }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: ${{ inputs.replay && 'sedosaur-replay' || 'sedosaur-review' }}
+          name: sedosaur-replay
           path: ${{ runner.temp }}/review.json
           retention-days: 90
           overwrite: true
+
+      # Its own token, minted after Claude Code exits: resolveReviewThread needs
+      # contents: write, which the review must never hold.
+      - name: Mint the token to post the review
+        if: ${{ !inputs.replay }}
+        id: post
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SEDOSAUR_CLIENT_ID }}
+          private-key: ${{ secrets.SEDOSAUR_APP_PRIVATE_KEY }}
+          permission-checks: write
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
 
       - name: Post the review
         if: ${{ !inputs.replay }}
         working-directory: .github/scripts
         env:
-          GH_TOKEN: ${{ steps.app.outputs.token }}
-          BOT: ${{ steps.app.outputs.app-slug }}
+          GH_TOKEN: ${{ steps.post.outputs.token }}
+          BOT: ${{ steps.post.outputs.app-slug }}
         run: python3 -m review post "$RUNNER_TEMP/review.json"
 
   # Takes the eyes away however the review ends, even when its runner is lost.
@@ -359,12 +382,13 @@ jobs:
       'true' && !inputs.replay
     name: Unwatch the pull request
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Mint the GitHub App token
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ secrets.SEDOSAUR_APP_ID }}
+          client-id: ${{ vars.SEDOSAUR_CLIENT_ID }}
           private-key: ${{ secrets.SEDOSAUR_APP_PRIVATE_KEY }}
           permission-pull-requests: write
 
@@ -390,12 +414,13 @@ jobs:
       needs.start.outputs.carried != 'true'
     name: End the check run
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Mint the GitHub App token
         id: app
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ secrets.SEDOSAUR_APP_ID }}
+          client-id: ${{ vars.SEDOSAUR_CLIENT_ID }}
           private-key: ${{ secrets.SEDOSAUR_APP_PRIVATE_KEY }}
           permission-checks: write
 
@@ -406,8 +431,152 @@ jobs:
           STATUS:
             ${{ needs.start.result != 'success' && needs.start.result ||
             needs.review.result }}
+        # GitHub does not document whether an output without text keeps the old text,
+        # so the text that the review wrote is sent back.
         run: |
-          gh api -X PATCH "repos/$GITHUB_REPOSITORY/check-runs/$CHECK_RUN" \
+          run="repos/$GITHUB_REPOSITORY/check-runs/$CHECK_RUN"
+          text=$(gh api "$run" --jq '.output.text // ""')
+          gh api -X PATCH "$run" \
             -f status=completed -f conclusion="$STATUS" \
             -f "output[title]=The review ended with $STATUS" \
-            -f "output[summary]=See the [run]($RUN_URL)." --silent
+            -f "output[summary]=See the [run]($RUN_URL)." \
+            -f "output[text]=$text" --silent
+
+  # An edit of the body with an old copy drops or changes the summary. The App token
+  # reaches only the write.
+  restore:
+    if: inputs.restore
+    name: Restore the summary
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      checks: read
+      pull-requests: read
+    timeout-minutes: 10
+    steps:
+      # Only this job runs for a restore, so it alone must check the other inputs.
+      - name: Check for inputs that a restore ignores
+        id: inputs
+        env:
+          REPEAT: ${{ inputs.repeat }}
+          REPLAY: ${{ inputs.replay }}
+          HEAD: ${{ inputs.head }}
+          BASE: ${{ inputs.base }}
+          POLICY: ${{ inputs.policy }}
+        run: |
+          if [ "$REPEAT" = true ] || [ "$REPLAY" = true ] || [ -n "$HEAD$BASE$POLICY" ]
+          then
+            echo "mixed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check out the scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            scripts/agent
+
+      - name: Read the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+        run: .github/scripts/sedosaur_pr.sh
+
+      - name: Mint the GitHub App token
+        id: app
+        if: steps.pr.outputs.refused != 'true'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.SEDOSAUR_CLIENT_ID }}
+          private-key: ${{ secrets.SEDOSAUR_APP_PRIVATE_KEY }}
+          permission-pull-requests: write
+
+      # A replay posts nothing, so its reply goes only to the step summary.
+      - name: Reply with the inputs of a restore
+        if: steps.pr.outputs.refused != 'true' && steps.inputs.outputs.mixed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR: ${{ inputs.pr }}
+          REPLAY: ${{ inputs.replay }}
+          HEAD: ${{ inputs.head }}
+          BASE: ${{ inputs.base }}
+          POLICY: ${{ inputs.policy }}
+        run: |
+          w="gh workflow run review.sedosaur.yaml -f pr=$PR"
+          review="$w -f repeat=true"
+          text="To review the head again and write a new summary:"
+          if [ "$REPLAY" = true ]; then
+            review="$w -f replay=true"
+            text="To replay the review and post nothing:"
+          fi
+          [ -z "$HEAD" ] || review+=" -f head=$HEAD"
+          [ -z "$BASE" ] || review+=" -f base=$BASE"
+          [ "$REPLAY" != true ] || [ -z "$POLICY" ] || review+=" -f policy=$POLICY"
+          body="A restore runs no review, so it cannot take \`repeat\`, \`replay\`,"
+          body+=" \`head\`, \`base\`, or \`policy\`."
+          body+=" This run did not restore the summary."
+          body+=$'\n\n'"$text"$'\n\n```sh\n'"$review"$'\n```\n\n'
+          body+="To only put back the last summary:"
+          body+=$'\n\n```sh\n'"$w -f restore=true"$'\n```'
+          echo "$body" >> "$GITHUB_STEP_SUMMARY"
+          [ "$REPLAY" != true ] || exit 0
+          # A comment is not safe to send twice, so this write has no retry.
+          gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -f body="$body" \
+            --silent
+
+      # One step, so the body is read again just before the write.
+      - name: Restore the summary
+        if: steps.pr.outputs.refused != 'true' && steps.inputs.outputs.mixed != 'true'
+        working-directory: .github/scripts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WRITE_TOKEN: ${{ steps.app.outputs.token }}
+          BOT: ${{ steps.app.outputs.app-slug }}
+          PR: ${{ inputs.pr }}
+          HEAD_SHA: ${{ steps.pr.outputs.head }}
+          BASE_SHA: ${{ steps.pr.outputs.base }}
+          KEY: ${{ steps.pr.outputs.key }}
+        run: python3 -m review restore
+
+  # Check - Review runs on no check run event, so this dispatch alone re-reports the
+  # gate after the score of the head changes.
+  gate:
+    needs: [start, review, end]
+    if: always() && needs.start.outputs.check != ''
+    name: Start Check - Review
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Check out the scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      # A second report does no harm, so the dispatch retries a GitHub fault for 7.5
+      # minutes. Agent - Requeue does not run this job again.
+      - name: Start Check - Review
+        env:
+          GH_API_RETRY_DELAY: 30
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          REF: ${{ github.event.repository.default_branch }}
+        run: |
+          .github/scripts/gh_api.sh \
+            "repos/$GITHUB_REPOSITORY/actions/workflows/check.review.yaml/dispatches" \
+            -X POST -f ref="$REF" -f "inputs[pr]=$PR"
+
+  relay-failure:
+    name: Relay the failure
+    needs: [start, review, unwatch, end, gate, restore]
+    if: always() && contains(needs.*.result, 'failure')
+    permissions:
+      actions: write
+    uses: ./.github/workflows/relay.failure.yaml
+    with:
+      requeue: true
