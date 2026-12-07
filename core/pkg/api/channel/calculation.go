@@ -15,6 +15,7 @@ import (
 	"strconv"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/api/bind"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/x/errors"
@@ -25,7 +26,8 @@ import (
 
 // createChannels creates channels in tx. The channel at each position of unsavedAt is
 // the output of the unsaved calculation at the same position of unsaved, made through
-// calculation.Writer.CreateOutput. When retrieveIfExists is true, a channel whose name
+// calculation.Writer.CreateOutput for a subject with allowed. When retrieveIfExists is
+// true, a channel whose name
 // or key is stored is found as channel.RetrieveIfNameExists finds it, and no
 // calculation is made for it. It returns the stored channels in the order of channels,
 // then the index channels of the new outputs. The error of a failed channel has its
@@ -33,6 +35,7 @@ import (
 func (s *Service) createChannels(
 	ctx context.Context,
 	tx gorp.Tx,
+	allowed bind.Retrievable,
 	channels []channel.Channel,
 	unsaved []calculation.Unsaved,
 	unsavedAt []int,
@@ -64,7 +67,7 @@ func (s *Service) createChannels(
 		return nil, err
 	}
 	var (
-		w       = s.calculations.NewWriter(tx)
+		w       = s.calculations.NewWriter(tx).WithAllowed(allowed)
 		indexes []channel.Channel
 	)
 	for k, u := range unsaved {
@@ -209,10 +212,12 @@ type calculationDocument struct {
 // action edits the channel as tree.Service.Dispatch does. It returns the actions the
 // Core computed, such as a set of a data type that the new expression changed. It
 // returns an error wrapping validate.ErrValidation for an edit of the expression or the
-// operations of a channel that no calculation writes.
+// operations of a channel that no calculation writes. allowed is as for
+// calculation.Writer.WithAllowed.
 func (s *Service) applyChannel(
 	ctx context.Context,
 	tx gorp.Tx,
+	allowed bind.Retrievable,
 	dispatchKey string,
 	key channel.Key,
 	acts []channel.Action,
@@ -241,7 +246,7 @@ func (s *Service) applyChannel(
 	if len(calcActs) == 0 {
 		return computed, nil
 	}
-	dataType, err := s.applyCalculation(ctx, tx, dispatchKey, key, calcActs)
+	dataType, err := s.applyCalculation(ctx, tx, allowed, dispatchKey, key, calcActs)
 	if err != nil {
 		return nil, err
 	}
@@ -252,11 +257,12 @@ func (s *Service) applyChannel(
 }
 
 // applyCalculation applies acts on the expression or the operations to the calculation
-// that writes the channel with key. It returns a set of the data type of the channel
-// when the acts changed it.
+// that writes the channel with key for a subject with allowed. It returns a set of the
+// data type of the channel when the acts changed it.
 func (s *Service) applyCalculation(
 	ctx context.Context,
 	tx gorp.Tx,
+	allowed bind.Retrievable,
 	dispatchKey string,
 	key channel.Key,
 	acts []channel.Action,
@@ -280,7 +286,9 @@ func (s *Service) applyCalculation(
 	if err != nil {
 		return nil, err
 	}
-	w := s.calculations.NewWriter(tx).WithDispatchKey(dispatchKey)
+	w := s.calculations.NewWriter(tx).
+		WithDispatchKey(dispatchKey).
+		WithAllowed(allowed)
 	// The reads that ApplyTo adds belong to the calculation, which the old API does not
 	// show.
 	next, _, err := w.ApplyTo(
@@ -325,12 +333,12 @@ func edited(
 	var err error
 	for _, a := range acts {
 		if doc, err = editDocument(doc, a); err != nil {
-			return doc, nil, err
+			return calculationDocument{}, nil, err
 		}
 	}
 	ops, err := calculation.FromChannelOperations(doc.Operations)
 	if err != nil {
-		return doc, nil, validate.PathedError(err, "operations")
+		return calculationDocument{}, nil, validate.PathedError(err, "operations")
 	}
 	return doc, ops, nil
 }
@@ -341,11 +349,13 @@ func (s *Service) channelOf(
 	key channel.Key,
 ) (channel.Channel, error) {
 	var ch channel.Channel
-	err := s.internal.NewRetrieve().
+	if err := s.internal.NewRetrieve().
 		Where(channel.MatchKeys(key)).
 		Entry(&ch).
-		Exec(ctx, tx)
-	return ch, err
+		Exec(ctx, tx); err != nil {
+		return channel.Channel{}, err
+	}
+	return ch, nil
 }
 
 // editsCalculation reports whether a edits the expression or the operations of a

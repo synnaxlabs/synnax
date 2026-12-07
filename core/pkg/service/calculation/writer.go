@@ -16,11 +16,16 @@ import (
 	"uuid"
 
 	"github.com/samber/lo"
+	"github.com/synnaxlabs/arc"
+	"github.com/synnaxlabs/arc/symbol"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/node"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/channel/resolver"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/set"
@@ -37,6 +42,8 @@ type Writer struct {
 	indexes     indexes
 	channels    *channel.Service
 	dispatcher  actions.Dispatcher[Key, Action]
+	// allowed is nil when the errors of the writer can name every channel.
+	allowed func(resource.ID) bool
 }
 
 // WithDispatchKey returns a copy of the writer that stamps dispatchKey onto the
@@ -44,6 +51,15 @@ type Writer struct {
 func (w Writer) WithDispatchKey(dispatchKey string) Writer {
 	w.dispatcher = w.dispatcher.WithDispatchKey(dispatchKey)
 	w.dispatchKey = dispatchKey
+	return w
+}
+
+// WithAllowed returns a copy of the writer for a subject that can retrieve each record
+// that allowed admits. Its errors name no channel that allowed refuses: a cycle through
+// one fails with an error wrapping access.ErrDenied, and the hint of an expression that
+// does not compile suggests none.
+func (w Writer) WithAllowed(allowed func(resource.ID) bool) Writer {
+	w.allowed = allowed
 	return w
 }
 
@@ -378,9 +394,8 @@ func (w Writer) rewrite(ctx context.Context, c Calculation) error {
 	return nil
 }
 
-// checkCycle returns an error wrapping validate.ErrValidation, which names the path,
-// when a calculation among the channels with keys deps reads output, directly or
-// through other calculations.
+// checkCycle returns the error of cycleError when a calculation among the channels with
+// keys deps reads output, directly or through other calculations.
 func (w Writer) checkCycle(
 	ctx context.Context,
 	analyzer *compiler.Analyzer,
@@ -427,11 +442,22 @@ func (w Writer) checkCycle(
 }
 
 // cycleError returns an error wrapping validate.ErrValidation that names the channels
-// of path, a cycle of calculations that read each other.
+// of path, a cycle of calculations that read each other. When the allowed of the writer
+// refuses a channel of path, the error wraps access.ErrDenied and names no channel.
 func (w Writer) cycleError(ctx context.Context, path channel.Keys) error {
+	keys := path.Unique()
+	if w.allowed != nil && slices.ContainsFunc(keys, func(k channel.Key) bool {
+		return !w.allowed(channel.ResourceID(k))
+	}) {
+		return errors.Wrap(
+			access.ErrDenied,
+			"the calculations that the expression reads lead back to its output "+
+				"through a channel that the subject cannot retrieve",
+		)
+	}
 	var channels []channel.Channel
 	if err := w.channels.NewRetrieve().
-		Where(channel.MatchKeys(path.Unique()...)).
+		Where(channel.MatchKeys(keys...)).
 		Entries(&channels).
 		Exec(ctx, w.tx); err != nil {
 		return err
@@ -451,7 +477,34 @@ func (w Writer) cycleError(ctx context.Context, path channel.Keys) error {
 	), "expression")
 }
 
-func (w Writer) newAnalyzer() *compiler.Analyzer { return w.svc.newAnalyzer(w.tx) }
+// newAnalyzer returns an analyzer that resolves every channel. When the writer has
+// allowed, the analyzer suggests only a channel that a subject with allowed sees.
+func (w Writer) newAnalyzer() *compiler.Analyzer {
+	symbols := resolver.New(w.channels, w.tx)
+	if w.allowed != nil {
+		symbols = suggesting{
+			SymbolResolver: symbols,
+			search: resolver.NewSubject(w.channels, w.tx, func(
+				context.Context,
+			) (func(resource.ID) bool, error) {
+				return w.allowed, nil
+			}),
+		}
+	}
+	return w.svc.newAnalyzer(w.tx, symbols)
+}
+
+// suggesting resolves as its SymbolResolver does and searches as search does, so a
+// "did you mean" hint names only a channel that search finds.
+type suggesting struct {
+	arc.SymbolResolver
+	search arc.SymbolResolver
+}
+
+// Search implements arc.SymbolResolver.
+func (s suggesting) Search(ctx context.Context, term string) ([]*symbol.Symbol, error) {
+	return s.search.Search(ctx, term)
+}
 
 // SetReads stores reads, in order and each once, as the reads of c, and broadcasts a
 // set of them. It writes nothing when c already holds the same channels.

@@ -169,7 +169,7 @@ var _ = Describe("Old API edits that let a subject read a calculation", func() {
 	dispatchOld := func(ctx SpecContext, key channel.Key, acts ...channel.Action) {
 		GinkgoHelper()
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-			_, err := oldAPI.Dispatch(rootCtx(ctx), tx, apichannel.DispatchRequest{
+			_, err := oldAPI.Dispatch(rootCtx(ctx), tx, nil, apichannel.DispatchRequest{
 				Key:     key,
 				Actions: acts,
 			})

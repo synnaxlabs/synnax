@@ -184,7 +184,7 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 			}))
 			authed := AuthedCtx(ctx, u)
 
-			created := MustSucceed(bind.Write(binder, apiChannels.Create)(
+			created := MustSucceed(bind.WriteRetrievable(binder, apiChannels.Create)(
 				authed,
 				apichannel.CreateRequest{Channels: []apichannel.Channel{{
 					Name:       "tripled",
@@ -207,7 +207,7 @@ var _ = Describe("Calculated channels of a channel-only subject after upgrade", 
 			}
 			Expect(expressions).To(ConsistOf("return 2", "return 3"))
 
-			Expect(bind.Write(binder, apiChannels.Dispatch)(
+			Expect(bind.WriteRetrievable(binder, apiChannels.Dispatch)(
 				authed,
 				apichannel.DispatchRequest{
 					Key: doubled.Key(),
