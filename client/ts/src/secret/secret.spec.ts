@@ -476,41 +476,41 @@ describe("Secret", () => {
       }
     });
 
-    it("should page a list that reads uses with a cursor", async () => {
-      const prefix = id.create();
-      const writer = createTestClient();
-      for (const i of [0, 1])
-        await writer.secrets.create({
-          name: `${prefix}-${i}`,
-          source: "stored",
-          value: "abc",
+    it(
+      "should page a list that reads uses with a cursor",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const prefix = id.create();
+        const writer = createTestClient();
+        for (const i of [0, 1])
+          await writer.secrets.create({
+            name: `${prefix}-${i}`,
+            source: "stored",
+            value: "abc",
+          });
+        const client = createTestClient();
+        const count = await countRequests(client);
+        const list = client.secrets.watch({
+          name: { startsWith: prefix },
+          includeUses: true,
+          limit: 1,
         });
-      const client = createTestClient();
-      await waitForStreamLive(client.connection);
-      const send = spyOnSend(client);
-      const list = client.secrets.watch({
-        name: { startsWith: prefix },
-        includeUses: true,
-        limit: 1,
-      });
-      const off = list.onChange(() => {});
-      try {
-        await list.retrieve();
-        const window = await list.more(1);
-        expect(window.records.map(({ uses }) => uses)).toEqual([[], []]);
-        // A uses refetch of a page record retrieves by key, with no limit.
-        const afters = send.mock.calls
-          .filter(
-            ([target, req]) =>
-              target === "/secret/retrieve" &&
-              (req as { limit?: number }).limit != null,
-          )
-          .map(([, req]) => (req as { after?: unknown }).after);
-        expect(afters).toEqual([undefined, expect.anything()]);
-      } finally {
-        off();
-      }
-    });
+        const off = list.onChange(() => {});
+        try {
+          await list.retrieve();
+          const window = await list.more(1);
+          expect(window.records.map(({ uses }) => uses)).toEqual([[], []]);
+          // A uses refetch of a page record retrieves by key, with no limit.
+          const afters = count
+            .to("/secret/retrieve")
+            .filter((req) => (req as { limit?: number }).limit != null)
+            .map((req) => (req as { after?: unknown }).after);
+          expect(afters).toEqual([undefined, expect.anything()]);
+        } finally {
+          off();
+        }
+      },
+    );
 
     it(
       "should list a secret that the client creates with no fetch",

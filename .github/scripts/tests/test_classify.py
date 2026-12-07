@@ -588,3 +588,29 @@ def test_should_title_each_compare_job_as_its_surface() -> None:
     )
     matrix = workflow["jobs"]["surface"]["strategy"]["matrix"]["include"]
     assert {e["surface"]: e["title"] for e in matrix} == classify.SURFACES
+
+
+def test_should_watch_every_local_module_a_compared_module_builds() -> None:
+    """A compare that watches a whole Go module also watches each module it replaces."""
+    root = Path(__file__).resolve().parents[3]
+    workflow = yaml.safe_load(
+        (root / ".github/workflows/check.classify.yaml").read_text()
+    )
+    for entry in workflow["jobs"]["surface"]["strategy"]["matrix"]["include"]:
+        if "go" not in entry:
+            continue
+        module = Path(entry["go"]).parent
+        paths = set(entry["paths"].split())
+        if str(module) not in paths:
+            continue
+        mod = (root / entry["go"]).read_text()
+        local = {
+            str(
+                ((root / module) / line.split("=>")[1].strip())
+                .resolve()
+                .relative_to(root)
+            )
+            for line in mod.splitlines()
+            if "=> ../" in line
+        }
+        assert local <= paths, f"{entry['surface']}: {sorted(local - paths)}"

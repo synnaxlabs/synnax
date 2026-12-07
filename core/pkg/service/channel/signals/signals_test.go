@@ -113,7 +113,7 @@ var _ = Describe("Signals", func() {
 		func(
 			ctx SpecContext,
 			write func(context.Context, channel.Writer, *channel.Channel) error,
-			builtIn bool,
+			builtin bool,
 		) {
 			responses := openStreamer(ctx, "sy_channel_set")
 			ch := channel.Channel{
@@ -125,7 +125,7 @@ var _ = Describe("Signals", func() {
 			receiveSeries(responses, func(g Gomega, s telem.Series) {
 				g.Expect(s.DecodeJSON[map[string]any]()).To(ContainElement(SatisfyAll(
 					HaveKeyWithValue("name", ch.Name),
-					HaveKeyWithValue("builtin", builtIn),
+					HaveKeyWithValue("builtin", builtin),
 				)))
 			})
 		},
