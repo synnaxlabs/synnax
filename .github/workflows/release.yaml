@@ -287,6 +287,29 @@ jobs:
           ref: ${{ github.ref_name }}
           bump: ${{ inputs.desktop_bump }}
 
+      # A Desktop build polls the feed of its train. A release that ships before the docs
+      # site serves that feed would offer no update, so the release stops here.
+      - name: Require the Desktop train feed
+        if: inputs.desktop
+        env:
+          VERSION: ${{ steps.desktop.outputs.version }}
+          CHANNEL: ${{ inputs.prerelease && 'next' || 'latest' }}
+        run: |
+          TRAIN=$(echo "$VERSION" | cut -d. -f1,2)
+          URL="https://docs.synnaxlabs.com/releases/desktop/$TRAIN/$CHANNEL.json"
+          if ! FEED=$(curl -fsSL --retry 3 "$URL"); then
+            echo "::error::$URL does not answer. Deploy the docs site with the train feed."
+            exit 1
+          fi
+          # The quotes hold a jq program, which expands $train itself.
+          # shellcheck disable=SC2016
+          VALID='(.version | ltrimstr("v") | startswith($train + ".")) and
+            (.platforms | length > 0)'
+          if ! echo "$FEED" | jq -e --arg train "$TRAIN" "$VALID" >/dev/null; then
+            echo "::error::$URL is not an updater manifest of train $TRAIN."
+            exit 1
+          fi
+
       - name: Resolve Desktop build inputs
         id: desktop-build
         if: inputs.desktop
