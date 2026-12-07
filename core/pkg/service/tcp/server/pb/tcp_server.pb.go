@@ -41,7 +41,9 @@ type StatusDetails struct {
 	// rack is the key of the rack the server belongs to.
 	Rack uint32 `protobuf:"varint,1,opt,name=rack,proto3" json:"rack,omitempty"`
 	// server is the key of the server.
-	Server        string `protobuf:"bytes,2,opt,name=server,proto3" json:"server,omitempty"`
+	Server string `protobuf:"bytes,2,opt,name=server,proto3" json:"server,omitempty"`
+	// connected is true when a task on the server holds an open connection to it.
+	Connected     bool `protobuf:"varint,3,opt,name=connected,proto3" json:"connected,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -90,6 +92,13 @@ func (x *StatusDetails) GetServer() string {
 	return ""
 }
 
+func (x *StatusDetails) GetConnected() bool {
+	if x != nil {
+		return x.Connected
+	}
+	return false
+}
+
 // Server is a TCP server that a rack's Driver connects to.
 type Server struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -102,7 +111,7 @@ type Server struct {
 	// address is the host and port of the server.
 	Address *pb.Endpoint `protobuf:"bytes,4,opt,name=address,proto3" json:"address,omitempty"`
 	// status is the current connection status of the server.
-	Status        *pb1.Status `protobuf:"bytes,5,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status        *pb1.Status `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -511,17 +520,18 @@ var File_core_pkg_service_tcp_server_pb_tcp_server_proto protoreflect.FileDescri
 
 const file_core_pkg_service_tcp_server_pb_tcp_server_proto_rawDesc = "" +
 	"\n" +
-	"/core/pkg/service/tcp/server/pb/tcp_server.proto\x12\x15service.tcp_server.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x15x/go/net/pb/net.proto\";\n" +
+	"/core/pkg/service/tcp/server/pb/tcp_server.proto\x12\x15service.tcp_server.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x15x/go/net/pb/net.proto\"Y\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
-	"\x06server\x18\x02 \x01(\tR\x06server\"\xb3\x01\n" +
+	"\x06server\x18\x02 \x01(\tR\x06server\x12\x1c\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xbf\x01\n" +
 	"\x06Server\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12,\n" +
 	"\aaddress\x18\x04 \x01(\v2\x12.x.net.pb.EndpointR\aaddress\x126\n" +
-	"\x06status\x18\x05 \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01B\t\n" +
-	"\a_status\"A\n" +
+	"\x06status\x18\a \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01B\t\n" +
+	"\a_statusJ\x04\b\x05\x10\x06J\x04\b\x06\x10\a\"A\n" +
 	"\tWhereList\x124\n" +
 	"\x06values\x18\x01 \x03(\v2\x1c.service.tcp_server.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +

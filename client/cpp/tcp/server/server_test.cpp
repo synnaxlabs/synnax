@@ -107,4 +107,31 @@ TEST(RetrieveResponse, RoundTripsProto) {
     const auto parsed = ASSERT_NIL_P(RetrieveResponse::from_proto(pb));
     ASSERT_EQ(parsed.to_json(), res.to_json());
 }
+
+/// @brief it should round trip a connected status through JSON and protobuf.
+TEST(StatusDetails, RoundTripsConnected) {
+    const StatusDetails details{
+        .rack = 1,
+        .server = x::uuid::create(),
+        .connected = true
+    };
+    x::json::Parser parser(details.to_json());
+    const auto parsed = StatusDetails::parse(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_TRUE(parsed.connected);
+    const auto pb = ASSERT_NIL_P(details.to_proto());
+    ASSERT_TRUE(pb.connected());
+    const auto from_pb = ASSERT_NIL_P(StatusDetails::from_proto(pb));
+    ASSERT_TRUE(from_pb.connected);
+}
+
+/// @brief it should parse status details with no connected field as disconnected.
+TEST(StatusDetails, DefaultsToDisconnected) {
+    const auto server = x::uuid::create();
+    x::json::Parser parser(x::json::json{{"rack", 1}, {"server", server.to_string()}});
+    const auto parsed = StatusDetails::parse(parser);
+    ASSERT_NIL(parser.error());
+    ASSERT_FALSE(parsed.connected);
+    ASSERT_EQ(parsed.server, server);
+}
 }
