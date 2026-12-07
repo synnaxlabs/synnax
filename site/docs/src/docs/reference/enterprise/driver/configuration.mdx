@@ -429,8 +429,9 @@ names.
 
 <Field.Item name="queue_size" default="268435456">
   The number of bytes of frames that wait for the Core while it is slow or unreachable,
-  for all tasks together. When it is full, tasks drop new frames and show the count on
-  their status. In the configuration file, it goes in `outage`.
+  for all tasks together. When it is full, tasks wait for the Core while it is
+  reachable. While it is unreachable, tasks drop new frames and show the count on their
+  status. In the configuration file, it goes in `outage`.
 </Field.Item>
 
 <Field.Item name="drain_timeout" default="5">

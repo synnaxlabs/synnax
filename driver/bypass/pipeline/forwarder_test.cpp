@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <atomic>
+#include <chrono>
 #include <condition_variable>
 #include <future>
 #include <mutex>
@@ -37,6 +38,7 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
     std::mutex mu;
     std::condition_variable cv;
     size_t credits = 0;
+    bool unreachable = false;
 
     class Writer final : public ::driver::pipeline::Writer {
         GatedFactory &factory;
@@ -47,7 +49,10 @@ class GatedFactory final : public ::driver::pipeline::WriterFactory {
         x::errors::Error write(const x::telem::Frame &) override {
             std::unique_lock lock(this->factory.mu);
             this->factory.started++;
-            this->factory.cv.wait(lock, [this] { return this->factory.credits > 0; });
+            this->factory.cv.wait(lock, [this] {
+                return this->factory.credits > 0 || this->factory.unreachable;
+            });
+            if (this->factory.unreachable) return freighter::UNREACHABLE;
             this->factory.credits--;
             this->factory.written++;
             return x::errors::NIL;
@@ -69,14 +74,28 @@ public:
         this->cv.notify_all();
     }
 
+    /// @brief fails the write that waits and every later open as unreachable.
+    void lose() {
+        {
+            std::lock_guard lock(this->mu);
+            this->unreachable = true;
+        }
+        this->cv.notify_all();
+    }
+
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
     open_writer(
         const synnax::framer::WriterConfig &,
         const std::shared_ptr<freighter::Canceler> &
     ) override {
+        std::lock_guard lock(this->mu);
+        if (this->unreachable) return {nullptr, freighter::UNREACHABLE};
         return {std::make_unique<Writer>(*this), x::errors::NIL};
     }
 };
+
+/// @brief how long a spec waits to see that a write still blocks.
+constexpr auto BLOCKED = std::chrono::milliseconds(50);
 
 using Warnings = x::sync::List<std::pair<std::string, std::string>>;
 
@@ -201,46 +220,80 @@ TEST(ForwarderTest, ClearsItsLagWarningOnceItsQueueEmpties) {
     ASSERT_NIL(other.close());
 }
 
-/// @brief it should report the frames it drops while it waits with an empty queue,
-/// because other forwarders fill the budget.
-TEST(ForwarderTest, ReportsDropsWhileIdle) {
-    const auto budget = std::make_shared<Budget>(4 * FRAME_SIZE);
-    const auto server = factory();
-    const auto warnings = std::make_shared<Warnings>();
+/// @brief it should block a write to a full queue while the Core is reachable, and
+/// resume it with no loss once the Core takes a frame.
+TEST(ForwarderTest, BlocksAWriteToAFullQueueUntilTheCoreTakesAFrame) {
+    const auto server = std::make_shared<GatedFactory>();
     Forwarder forwarder(
         server,
         {.channels = {1}},
-        {.budget = budget,
-         .drop_report_interval = 50 * x::telem::MILLISECOND,
-         .warn = record(warnings)}
+        {.budget = std::make_shared<Budget>(2 * FRAME_SIZE)}
     );
-    ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_EVENTUALLY_EQ(budget->used(), 0);
-    Forwarder other(
-        factory(std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)),
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.opened());
+    for (int i = 0; i < 2; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    auto blocked = std::async(std::launch::async, [&] {
+        return forwarder.write(frame(2));
+    });
+    ASSERT_EQ(blocked.wait_for(BLOCKED), std::future_status::timeout);
+    server->allow(1);
+    ASSERT_EQ(blocked.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    ASSERT_NIL(blocked.get());
+    server->allow(2);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->written, 3);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should end a write that waits for space on interrupt, and still deliver
+/// the frame.
+TEST(ForwarderTest, EndsABlockedWriteOnInterrupt) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
         {.channels = {1}},
-        {.budget = budget,
+        {.budget = std::make_shared<Budget>(2 * FRAME_SIZE)}
+    );
+    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.opened());
+    for (int i = 0; i < 2; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    auto blocked = std::async(std::launch::async, [&] {
+        return forwarder.write(frame(2));
+    });
+    ASSERT_EQ(blocked.wait_for(BLOCKED), std::future_status::timeout);
+    forwarder.interrupt();
+    ASSERT_EQ(blocked.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    ASSERT_NIL(blocked.get());
+    server->allow(3);
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->written, 3);
+    ASSERT_EQ(forwarder.dropped().total(), 0);
+}
+
+/// @brief it should end a write that waits for space once the Core becomes
+/// unreachable, and drop the frame as the outage path does.
+TEST(ForwarderTest, EndsABlockedWriteWhenTheCoreIsLost) {
+    const auto server = std::make_shared<GatedFactory>();
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.budget = std::make_shared<Budget>(2 * FRAME_SIZE),
          .drain_timeout = SHORT_DRAIN,
          .breaker = {.base_interval = x::telem::MILLISECOND}}
     );
-    for (int i = 0; i < 4; i++)
-        ASSERT_NIL(other.write(frame(static_cast<float>(i))));
-    const auto last = [&] {
-        if (warnings->empty()) return std::pair<std::string, std::string>{};
-        return warnings->at(warnings->size() - 1);
-    };
-    ASSERT_NIL(forwarder.write(frame(1)));
-    ASSERT_EVENTUALLY_EQ(
-        last().second,
-        "Dropped 1 frame because the Driver's queue for the Core was full."
-    );
-    ASSERT_NIL(forwarder.write(frame(2)));
-    ASSERT_EVENTUALLY_EQ(
-        last().second,
-        "Dropped 2 frames because the Driver's queue for the Core was full."
-    );
-    ASSERT_EQ(server->writes->size(), 1);
-    ASSERT_NIL(other.close());
+    ASSERT_NIL(forwarder.opened());
+    for (int i = 0; i < 2; i++)
+        ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
+    auto blocked = std::async(std::launch::async, [&] {
+        return forwarder.write(frame(2));
+    });
+    ASSERT_EQ(blocked.wait_for(BLOCKED), std::future_status::timeout);
+    server->lose();
+    ASSERT_EQ(blocked.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+    ASSERT_NIL(blocked.get());
+    ASSERT_EQ(forwarder.dropped().full, 1);
     ASSERT_NIL(forwarder.close());
 }
 
@@ -461,46 +514,40 @@ TEST(ForwarderTest, WarnsWhileFallingBehindTheCore) {
 }
 
 /// @brief it should report the count of dropped frames at most once per interval, and
-/// keep it after the queue drains, until the forwarder closes.
+/// leave the final count when it closes.
 TEST(ForwarderTest, ReportsDroppedFramesAtMostOncePerInterval) {
-    const auto server = std::make_shared<GatedFactory>();
     const auto warnings = std::make_shared<Warnings>();
     Forwarder forwarder(
-        server,
+        factory(std::vector<x::errors::Error>(1000, freighter::UNREACHABLE)),
         {.channels = {1}},
         {.budget = std::make_shared<Budget>(4 * FRAME_SIZE),
          .drop_report_interval = x::telem::HOUR,
-         .warn = record(warnings)}
+         .drain_timeout = SHORT_DRAIN,
+         .warn = record(warnings),
+         .breaker = {.base_interval = x::telem::MILLISECOND}}
     );
-    x::defer::defer release([&server] { server->allow(1000); });
+    ASSERT_NIL(forwarder.opened());
     for (int i = 0; i < 5; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
-    ASSERT_EQ(forwarder.dropped().full, 1);
-    server->allow(1);
-    const auto last = [&] { return warnings->at(warnings->size() - 1); };
-    // The forwarder removed the first frame from its queue once it waits on the second.
-    ASSERT_EVENTUALLY_EQ(server->started.load(), 2);
-    ASSERT_EVENTUALLY_EQ(last().first, "Dropped frames");
-    EXPECT_EQ(
+    const auto last = [&] {
+        if (warnings->empty()) return std::pair<std::string, std::string>{};
+        return warnings->at(warnings->size() - 1);
+    };
+    ASSERT_EVENTUALLY_EQ(
         last().second,
         "Dropped 1 frame because the Driver's queue for the Core was full."
     );
     const auto reports = warnings->size();
     for (int i = 0; i < 2; i++)
         ASSERT_NIL(forwarder.write(frame(static_cast<float>(i))));
-    ASSERT_EQ(forwarder.dropped().full, 2);
-    server->allow(2);
-    ASSERT_EVENTUALLY_EQ(server->written.load(), 3);
+    ASSERT_EQ(forwarder.dropped().full, 3);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
     EXPECT_EQ(warnings->size(), reports);
-    server->allow(100);
-    ASSERT_EVENTUALLY_EQ(server->written.load(), 5);
-    ASSERT_NIL(forwarder.write(frame(0)));
-    ASSERT_EVENTUALLY_EQ(server->written.load(), 6);
-    EXPECT_EQ(last().first, "Dropped frames");
     ASSERT_NIL(forwarder.close());
     EXPECT_EQ(
         last().second,
-        "Dropped 2 frames because the Driver's queue for the Core was full."
+        "Dropped 3 frames because the Driver's queue for the Core was full. Dropped 4 "
+        "frames because the task stopped before delivery to the Core."
     );
 }
 

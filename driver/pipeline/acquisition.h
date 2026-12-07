@@ -10,6 +10,7 @@
 #pragma once
 
 #include <chrono>
+#include <mutex>
 #include <optional>
 
 #include "client/cpp/synnax.h"
@@ -130,6 +131,10 @@ public:
     /// never blocks has nothing to end.
     virtual void cancel() {}
 
+    /// @brief ends a write that waits for room in a local queue. The write keeps its
+    /// frame. Safe to call from any thread. A stop of the pipeline calls it.
+    virtual void interrupt() {}
+
     virtual ~Writer() = default;
 };
 
@@ -249,12 +254,26 @@ class Acquisition final : public Base {
     /// another writer holds its control subject. The Core holds the subject of a writer
     /// whose connection broke until it drops that connection.
     x::telem::TimeSpan subject_wait;
+    /// @brief guards writer, so that a stop interrupts a write in progress.
+    std::mutex writer_mu;
+    /// @brief the open writer, or null while none is open.
+    Writer *writer = nullptr;
 
     void run() override;
 
     void stopped_with_err(const x::errors::Error &err) override;
 
-    void interrupt() override { this->source->interrupt(); }
+    void interrupt() override {
+        this->source->interrupt();
+        std::lock_guard lock(this->writer_mu);
+        if (this->writer != nullptr) this->writer->interrupt();
+    }
+
+    /// @brief sets the writer that interrupt reaches.
+    void set_writer(Writer *w) {
+        std::lock_guard lock(this->writer_mu);
+        this->writer = w;
+    }
 
     /// @brief the state one run of the pipeline hands to the next when the Core was
     /// temporarily unavailable.

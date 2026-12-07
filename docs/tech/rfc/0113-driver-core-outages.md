@@ -82,7 +82,9 @@ Driver pings the Core every 10 s and closes a connection whose ping goes 20 s wi
 answer. That fails every call on the connection, the forwarder's included, in about 30
 s. The Core accepts pings as often as every 5 s. The 256 MB budget covers that time at
 up to about 8 MB/s for all tasks together. A reachable Core too slow for the tasks fills
-it, and `write` then drops the frame and counts it.
+it, and `write` then waits for space, as a direct Core writer does, so no frame drops. A
+stop ends the wait. While the Core is unreachable, `write` drops the frame and counts
+it.
 
 After a short network loss, the Core can still hold the old writer's control subject and
 refuse the reopened one with `sy.control.subject_taken`. The forwarder keeps its queue
