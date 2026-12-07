@@ -321,9 +321,6 @@ type Members = []Member
 type Scope struct {
 	// Key is the scope identifier.
 	Key string `json:"key" msgpack:"key"`
-	// Label is the text that a status shows for the scope. A scope with no label is not
-	// shown.
-	Label string `json:"label" msgpack:"label"`
 	// Mode defines whether this scope runs steps in parallel or sequentially.
 	Mode ScopeMode `json:"mode" msgpack:"mode"`
 	// Liveness defines whether this scope is continuously active or must be activated.
@@ -340,6 +337,9 @@ type Scope struct {
 	// Transitions contains state-transition rules in source order. A parallel scope
 	// holds only exits.
 	Transitions []Transition `json:"transitions" msgpack:"transitions"`
+	// Label is the text that a status shows for the scope. A scope with no label is not
+	// shown.
+	Label string `json:"label" msgpack:"label"`
 }
 
 // Validate returns an error wrapping validate.ErrValidation if any field violates its

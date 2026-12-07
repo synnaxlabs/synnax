@@ -286,7 +286,6 @@ Member::from_proto(const ::arc::ir::pb::Member &pb) {
 inline std::pair<::arc::ir::pb::Scope, x::errors::Error> Scope::to_proto() const {
     ::arc::ir::pb::Scope pb;
     pb.set_key(this->key);
-    pb.set_label(this->label);
     {
         auto [v, err] = scope_mode_to_pb(this->mode);
         if (err) return {{}, err};
@@ -320,6 +319,7 @@ inline std::pair<::arc::ir::pb::Scope, x::errors::Error> Scope::to_proto() const
         if (err) return {{}, err};
         *pb.add_transitions() = v;
     }
+    pb.set_label(this->label);
     return {pb, x::errors::NIL};
 }
 
@@ -327,7 +327,6 @@ inline std::pair<Scope, x::errors::Error>
 Scope::from_proto(const ::arc::ir::pb::Scope &pb) {
     Scope cpp;
     cpp.key = pb.key();
-    cpp.label = pb.label();
     {
         auto [v, err] = scope_mode_from_pb(pb.mode());
         if (err) return {{}, err};
@@ -356,6 +355,7 @@ Scope::from_proto(const ::arc::ir::pb::Scope &pb) {
             pb.transitions()
         ))
         return {{}, err};
+    cpp.label = pb.label();
     return {cpp, x::errors::NIL};
 }
 

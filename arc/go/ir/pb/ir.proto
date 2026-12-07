@@ -98,25 +98,25 @@ message MembersWrapper {
 message Scope {
   // key is the scope identifier.
   string key = 1;
-  // label is the text that a status shows for the scope. A scope with no label is not
-  // shown.
-  string label = 2;
   // mode defines whether this scope runs steps in parallel or sequentially.
-  ScopeMode mode = 3;
+  ScopeMode mode = 2;
   // liveness defines whether this scope is continuously active or must be activated.
-  Liveness liveness = 4;
+  Liveness liveness = 3;
   // activations contains the handles that activate a gated scope. Empty for always-live
   // scopes.
-  repeated Activation activations = 5;
+  repeated Activation activations = 4;
   // strata contains stratified execution layers for parallel scopes. On sequential
   // scopes, strata hold variable nodes that run every pass alongside the active step.
   // Stratum N depends only on strata 0 to N-1.
-  repeated MembersWrapper strata = 6;
+  repeated MembersWrapper strata = 5;
   // steps contains ordered steps for sequential scopes. Empty for parallel scopes.
-  repeated Member steps = 7;
+  repeated Member steps = 6;
   // transitions contains state-transition rules in source order. A parallel scope holds
   // only exits.
-  repeated Transition transitions = 8;
+  repeated Transition transitions = 7;
+  // label is the text that a status shows for the scope. A scope with no label is not
+  // shown.
+  string label = 8;
 }
 
 // Body is raw function body source code with optional parsed AST.

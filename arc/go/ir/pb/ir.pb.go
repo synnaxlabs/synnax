@@ -534,25 +534,25 @@ type Scope struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// key is the scope identifier.
 	Key string `protobuf:"bytes,1,opt,name=key,proto3" json:"key,omitempty"`
-	// label is the text that a status shows for the scope. A scope with no label is not
-	// shown.
-	Label string `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
 	// mode defines whether this scope runs steps in parallel or sequentially.
-	Mode ScopeMode `protobuf:"varint,3,opt,name=mode,proto3,enum=arc.ir.pb.ScopeMode" json:"mode,omitempty"`
+	Mode ScopeMode `protobuf:"varint,2,opt,name=mode,proto3,enum=arc.ir.pb.ScopeMode" json:"mode,omitempty"`
 	// liveness defines whether this scope is continuously active or must be activated.
-	Liveness Liveness `protobuf:"varint,4,opt,name=liveness,proto3,enum=arc.ir.pb.Liveness" json:"liveness,omitempty"`
+	Liveness Liveness `protobuf:"varint,3,opt,name=liveness,proto3,enum=arc.ir.pb.Liveness" json:"liveness,omitempty"`
 	// activations contains the handles that activate a gated scope. Empty for always-live
 	// scopes.
-	Activations []*Activation `protobuf:"bytes,5,rep,name=activations,proto3" json:"activations,omitempty"`
+	Activations []*Activation `protobuf:"bytes,4,rep,name=activations,proto3" json:"activations,omitempty"`
 	// strata contains stratified execution layers for parallel scopes. On sequential
 	// scopes, strata hold variable nodes that run every pass alongside the active step.
 	// Stratum N depends only on strata 0 to N-1.
-	Strata []*MembersWrapper `protobuf:"bytes,6,rep,name=strata,proto3" json:"strata,omitempty"`
+	Strata []*MembersWrapper `protobuf:"bytes,5,rep,name=strata,proto3" json:"strata,omitempty"`
 	// steps contains ordered steps for sequential scopes. Empty for parallel scopes.
-	Steps []*Member `protobuf:"bytes,7,rep,name=steps,proto3" json:"steps,omitempty"`
+	Steps []*Member `protobuf:"bytes,6,rep,name=steps,proto3" json:"steps,omitempty"`
 	// transitions contains state-transition rules in source order. A parallel scope holds
 	// only exits.
-	Transitions   []*Transition `protobuf:"bytes,8,rep,name=transitions,proto3" json:"transitions,omitempty"`
+	Transitions []*Transition `protobuf:"bytes,7,rep,name=transitions,proto3" json:"transitions,omitempty"`
+	// label is the text that a status shows for the scope. A scope with no label is not
+	// shown.
+	Label         string `protobuf:"bytes,8,opt,name=label,proto3" json:"label,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -590,13 +590,6 @@ func (*Scope) Descriptor() ([]byte, []int) {
 func (x *Scope) GetKey() string {
 	if x != nil {
 		return x.Key
-	}
-	return ""
-}
-
-func (x *Scope) GetLabel() string {
-	if x != nil {
-		return x.Label
 	}
 	return ""
 }
@@ -641,6 +634,13 @@ func (x *Scope) GetTransitions() []*Transition {
 		return x.Transitions
 	}
 	return nil
+}
+
+func (x *Scope) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
 }
 
 // Body is raw function body source code with optional parsed AST.
@@ -1247,14 +1247,14 @@ const file_arc_go_ir_pb_ir_proto_rawDesc = "" +
 	"\x0eMembersWrapper\x12)\n" +
 	"\x06values\x18\x01 \x03(\v2\x11.arc.ir.pb.MemberR\x06values\"\xd8\x02\n" +
 	"\x05Scope\x12\x10\n" +
-	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05label\x18\x02 \x01(\tR\x05label\x12(\n" +
-	"\x04mode\x18\x03 \x01(\x0e2\x14.arc.ir.pb.ScopeModeR\x04mode\x12/\n" +
-	"\bliveness\x18\x04 \x01(\x0e2\x13.arc.ir.pb.LivenessR\bliveness\x127\n" +
-	"\vactivations\x18\x05 \x03(\v2\x15.arc.ir.pb.ActivationR\vactivations\x121\n" +
-	"\x06strata\x18\x06 \x03(\v2\x19.arc.ir.pb.MembersWrapperR\x06strata\x12'\n" +
-	"\x05steps\x18\a \x03(\v2\x11.arc.ir.pb.MemberR\x05steps\x127\n" +
-	"\vtransitions\x18\b \x03(\v2\x15.arc.ir.pb.TransitionR\vtransitions\"\x18\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12(\n" +
+	"\x04mode\x18\x02 \x01(\x0e2\x14.arc.ir.pb.ScopeModeR\x04mode\x12/\n" +
+	"\bliveness\x18\x03 \x01(\x0e2\x13.arc.ir.pb.LivenessR\bliveness\x127\n" +
+	"\vactivations\x18\x04 \x03(\v2\x15.arc.ir.pb.ActivationR\vactivations\x121\n" +
+	"\x06strata\x18\x05 \x03(\v2\x19.arc.ir.pb.MembersWrapperR\x06strata\x12'\n" +
+	"\x05steps\x18\x06 \x03(\v2\x11.arc.ir.pb.MemberR\x05steps\x127\n" +
+	"\vtransitions\x18\a \x03(\v2\x15.arc.ir.pb.TransitionR\vtransitions\x12\x14\n" +
+	"\x05label\x18\b \x01(\tR\x05label\"\x18\n" +
 	"\x04Body\x12\x10\n" +
 	"\x03raw\x18\x01 \x01(\tR\x03raw\"\xd1\x01\n" +
 	"\bFunction\x12\x10\n" +

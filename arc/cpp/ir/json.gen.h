@@ -101,7 +101,6 @@ inline x::json::json Member::to_json() const {
 inline Scope Scope::parse(x::json::Parser parser) {
     return Scope{
         .key = parser.field<std::string>("key"),
-        .label = parser.field<std::string>("label"),
         .mode = parser.field<ScopeMode>("mode"),
         .liveness = parser.field<Liveness>("liveness"),
         .activations = parser.field<std::vector<Activation>>(
@@ -114,13 +113,13 @@ inline Scope Scope::parse(x::json::Parser parser) {
             "transitions",
             std::vector<Transition>{}
         ),
+        .label = parser.field<std::string>("label"),
     };
 }
 
 inline x::json::json Scope::to_json() const {
     x::json::json j = x::json::json::object();
     j["key"] = this->key;
-    j["label"] = this->label;
     j["mode"] = this->mode;
     j["liveness"] = this->liveness;
     j["activations"] = x::json::to_array(this->activations);
@@ -132,6 +131,7 @@ inline x::json::json Scope::to_json() const {
     }
     j["steps"] = x::json::to_array(this->steps);
     j["transitions"] = x::json::to_array(this->transitions);
+    j["label"] = this->label;
     return j;
 }
 

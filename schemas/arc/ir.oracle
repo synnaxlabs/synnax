@@ -176,12 +176,6 @@ Scope struct {
     key         string       {
         @doc value "is the scope identifier."
     }
-    label       string       {
-        @doc value """
-            is the text that a status shows for the scope. A scope with no label is not
-            shown.
-        """
-    }
     mode        ScopeMode    {
         @doc value "defines whether this scope runs steps in parallel or sequentially."
     }
@@ -212,6 +206,12 @@ Scope struct {
         @doc value """
             contains state-transition rules in source order. A parallel scope holds only
             exits.
+        """
+    }
+    label       string       {
+        @doc value """
+            is the text that a status shows for the scope. A scope with no label is not
+            shown.
         """
     }
 
