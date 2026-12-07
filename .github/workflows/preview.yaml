@@ -7,7 +7,7 @@
 # License, use of this software will be governed by the Apache License, Version 2.0,
 # included in the file licenses/APL.txt.
 
-# Deploys a live Core with the Console embedded for each pull request with the preview
+# Deploys a live Core and the Console of each pull request with the preview
 # label, again on each push while the label stays, and removes it when the pull request
 # closes. The host is in deploy/preview. Fork pull requests never deploy: their code
 # must not reach the AWS role. Nothing runs until the PREVIEW_* variables exist.

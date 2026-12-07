@@ -18,6 +18,7 @@ WORKDIR /app
 COPY console/scripts/dist dist
 COPY console/src/feature/project/*.arc src/feature/project/
 COPY console/dist /console
+LABEL synnax.preview.console=true
 USER node
 
 # The load runs under the host lock and takes about 30 seconds. A hung load stops after

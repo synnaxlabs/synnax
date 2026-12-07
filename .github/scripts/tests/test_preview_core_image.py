@@ -179,13 +179,24 @@ class TestFind:
             "commit": main,
         }
 
-    def test_should_fall_back_to_an_older_main_commit(self, repo: Repo) -> None:
+    def test_should_take_an_older_image_with_the_same_go_code(self, repo: Repo) -> None:
         old = repo.git("rev-parse", "HEAD")
         repo.built(old)
-        repo.write("core/main.go", "package main\n\nfunc main() {}\n")
-        repo.commit("core")
+        # A new tag with the same Go code, whose image CI has not pushed yet.
+        repo.write(".dockerignore", "*\n!core\n")
+        repo.commit("dockerignore")
         repo.pull_request("console/app.ts", "export const a = 1;\n")
         assert repo.find()["commit"] == old
+
+    @pytest.mark.parametrize("path", ["core/main.go", "x/go/x.go"])
+    def test_should_skip_an_older_image_with_other_go_code(
+        self, repo: Repo, path: str
+    ) -> None:
+        repo.built(repo.git("rev-parse", "HEAD"))
+        repo.write(path, "changed on main\n")
+        repo.commit("main")
+        repo.pull_request("console/app.ts", "export const a = 1;\n")
+        assert repo.find() == {}
 
     def test_should_find_nothing_for_a_go_change(self, repo: Repo) -> None:
         repo.built(repo.git("rev-parse", "HEAD"))

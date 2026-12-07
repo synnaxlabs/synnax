@@ -55,7 +55,11 @@ container() { echo "synnax-pr-$1"; }
 # Each deploy pulls a new image, so the replaced one must go or the disk fills.
 prune_images() { docker image prune --all --force > /dev/null; }
 
-reload_caddy() { docker exec caddy caddy reload --config /etc/caddy/Caddyfile "$@"; }
+# Caddy reads no Console that a site stopped naming, so the reload frees it.
+reload_caddy() {
+    docker exec caddy caddy reload --config /etc/caddy/Caddyfile "$@"
+    prune_consoles
+}
 
 # One wildcard certificate covers every preview, so a new preview never counts against
 # the Let's Encrypt limit for the domain.
@@ -174,19 +178,46 @@ mark() {
     if (($3 >= saved)); then echo "$3 $2" > "$file"; fi
 }
 
-# Caddy reads the Console of each preview under its configuration mount.
-console_dir() { echo "${PREVIEW_SITES%/*}/console/pr-$1"; }
+# Caddy reads the Console of each preview under its configuration mount. Each deploy
+# copies the Console to a new folder, and the file of pull request $1 names the one its
+# site serves, so a failed deploy leaves the old site whole.
+CONSOLES=${PREVIEW_SITES%/*}/console
+CONSOLE_LABEL=synnax.preview.console
+console_file() { echo "$PREVIEW_SITES/pr-$1.console"; }
+console_dir() { cat "$(console_file "$1")" 2> /dev/null || true; }
 
-# Puts the Console of sample image $2 in place for pull request $1. When the image has
-# none, the old one goes, and the Core serves its own.
+# Puts the Console of sample image $2 in place for pull request $1. A sample image with
+# no Console label has none, so the Core serves its own.
 put_console() {
-    local dir id
-    dir=$(console_dir "$1")
-    rm -rf "$dir"
-    mkdir -p "${dir%/*}"
+    local file dir id
+    file=$(console_file "$1")
+    docker pull --quiet "$2" > /dev/null
+    if [[ $(docker image inspect -f "{{index .Config.Labels \"$CONSOLE_LABEL\"}}" \
+        "$2") != true ]]; then
+        rm -f "$file"
+        return
+    fi
+    mkdir -p "$CONSOLES"
     id=$(docker create "$2")
-    docker cp "$id:/console" "$dir" 2> /dev/null || true
+    dir=$CONSOLES/pr-$1-$id
+    if ! docker cp "$id:/console" "$dir"; then
+        docker rm "$id" > /dev/null
+        rm -rf "$dir"
+        echo "could not copy the Console out of $2" >&2
+        exit 1
+    fi
     docker rm "$id" > /dev/null
+    echo "$dir" > "$file.new"
+    mv "$file.new" "$file"
+}
+
+# Removes the Consoles that no site serves.
+prune_consoles() {
+    local used dir
+    used=$(cat "$PREVIEW_SITES"/pr-*.console 2> /dev/null || true)
+    for dir in "$CONSOLES"/pr-*; do
+        if [[ -e $dir ]] && ! grep -qxF "$dir" <<< "$used"; then rm -rf "$dir"; fi
+    done
 }
 
 # The Content-Security-Policy that the Core sends with the Console's HTML.
@@ -201,11 +232,12 @@ CSP+="frame-src 'none'; frame-ancestors 'none'"
 # of all the others. With a Console in place, Caddy serves it as the Core serves its
 # embedded one, and sends the Core only the paths the Core owns.
 site_routes() {
-    local core="reverse_proxy $(container "$1"):9090 {
+    local core dir newline=$'\n'
+    core="reverse_proxy $(container "$1"):9090 {
         stream_close_delay 1h
-    }" dir newline=$'\n'
+    }"
     dir=$(console_dir "$1")
-    if [[ ! -d $dir ]]; then
+    if [[ -z $dir || ! -d $dir ]]; then
         echo "    $core"
         return
     fi
@@ -313,7 +345,8 @@ remove() {
     docker rm --force "$(container "$1")" > /dev/null
     rm -f "$PREVIEW_SITES/pr-$1.caddy" "$PREVIEW_LOGS/pr-$1.log" "$(mark_file "$1")"
     reload_caddy
-    rm -rf "$(console_dir "$1")"
+    rm -f "$(console_file "$1")"
+    prune_consoles
 }
 
 down() {

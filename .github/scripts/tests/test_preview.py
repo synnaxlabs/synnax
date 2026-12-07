@@ -640,17 +640,22 @@ class TestNotices:
         assert host.notices() == ["12 expired"]
 
 
-# Gives each "docker create" the id "sample-id", and makes "docker cp" copy a Console
-# from the file "shell" when it exists. Other calls go to the fake Docker.
+# Labels the sample image as holding a Console when the file "shell" exists, gives each
+# "docker create" the id "sample-id", and makes "docker cp" copy "shell" as the Console
+# unless the file "cp_fails" exists. Other calls go to the fake Docker.
 CONSOLE_DOCKER = """#!/usr/bin/env bash
-case "$1" in
-    create)
+case "$1 $2" in
+    "image inspect")
+        echo "docker $*" >> "$FAKE_DIR/calls"
+        if [[ -f "$FAKE_DIR/shell" ]]; then echo true; else echo "<no value>"; fi
+        ;;
+    "create "*)
         echo "docker $*" >> "$FAKE_DIR/calls"
         echo sample-id
         ;;
-    cp)
+    "cp "*)
         echo "docker $*" >> "$FAKE_DIR/calls"
-        [[ -f "$FAKE_DIR/shell" ]] || exit 1
+        [[ ! -f "$FAKE_DIR/cp_fails" ]] || exit 1
         mkdir "$3"
         cp "$FAKE_DIR/shell" "$3/index.html"
         ;;
@@ -668,12 +673,20 @@ def console_host(host: Host) -> Host:
     return host
 
 
-def console_dir(host: Host, pr: int) -> Path:
-    return host.path / "console" / f"pr-{pr}"
+def consoles(host: Host) -> list[str]:
+    path = host.path / "console"
+    return sorted(p.name for p in path.iterdir()) if path.exists() else []
+
+
+def serves(host: Host, pr: int, name: str) -> None:
+    """Puts Console folder name in place as the one the site of pull request pr serves."""
+    folder = host.path / "console" / name
+    folder.mkdir(parents=True)
+    (host.sites / f"pr-{pr}.console").write_text(f"{folder}\n")
 
 
 class TestConsole:
-    """Tests for serving the Console that a sample image carries."""
+    """Tests for serving the Console that a sample image holds."""
 
     def up(self, host: Host) -> subprocess.CompletedProcess[str]:
         host.ready()
@@ -687,11 +700,13 @@ class TestConsole:
         (console_host.path / "shell").write_text("shell")
         result = self.up(console_host)
         assert result.returncode == 0, result.stderr
-        assert (console_dir(console_host, 12) / "index.html").read_text() == "shell"
+        folder = console_host.path / "console" / "pr-12-sample-id"
+        assert (folder / "index.html").read_text() == "shell"
+        assert (console_host.sites / "pr-12.console").read_text() == f"{folder}\n"
         docker = console_host.docker()
         create = docker.index("docker create registry/sample:pr-12")
         assert docker[create + 1 : create + 3] == [
-            f"docker cp sample-id:/console {console_dir(console_host, 12)}",
+            f"docker cp sample-id:/console {folder}",
             "docker rm sample-id",
         ]
 
@@ -701,6 +716,7 @@ class TestConsole:
         (console_host.path / "shell").write_text("shell")
         assert self.up(console_host).returncode == 0
         site = console_host.site(12).read_text()
+        folder = console_host.path / "console" / "pr-12-sample-id"
         assert (
             "    @core path /api/* /console/update/*\n"
             "    handle @core {\n"
@@ -709,18 +725,26 @@ class TestConsole:
             "        }\n"
             "    }\n"
             "    handle {\n"
-            f"        root * {console_dir(console_host, 12)}\n"
+            f"        root * {folder}\n"
         ) in site
         assert "        rewrite @page /index.html\n        file_server\n" in site
         assert "frame-ancestors 'none'" in site
         assert "forward_auth login:4180" in site
 
+    def test_should_replace_the_console_of_a_redeploy(self, console_host: Host) -> None:
+        serves(console_host, 12, "pr-12-old")
+        (console_host.path / "shell").write_text("shell")
+        assert self.up(console_host).returncode == 0
+        assert consoles(console_host) == ["pr-12-sample-id"]
+
     def test_should_route_everything_to_the_core_without_a_console(
         self, console_host: Host
     ) -> None:
-        console_dir(console_host, 12).mkdir(parents=True)
+        serves(console_host, 12, "pr-12-old")
         assert self.up(console_host).returncode == 0
-        assert not console_dir(console_host, 12).exists()
+        assert not (console_host.sites / "pr-12.console").exists()
+        assert consoles(console_host) == []
+        assert not [c for c in console_host.docker() if c.startswith("docker cp")]
         site = console_host.site(12).read_text()
         assert "handle" not in site.replace("handle_response", "")
         assert (
@@ -730,19 +754,44 @@ class TestConsole:
             "}\n"
         ) in site
 
+    def test_should_fail_and_keep_the_old_console_when_the_copy_fails(
+        self, console_host: Host
+    ) -> None:
+        serves(console_host, 12, "pr-12-old")
+        console_host.site(12).write_text("old site")
+        (console_host.path / "shell").write_text("shell")
+        (console_host.path / "cp_fails").touch()
+        result = self.up(console_host)
+        assert result.returncode != 0
+        assert "could not copy the Console" in result.stderr
+        assert console_host.site(12).read_text() == "old site"
+        assert consoles(console_host) == ["pr-12-old"]
+        assert "docker rm sample-id" in console_host.docker()
+
+    def test_should_keep_the_consoles_that_other_sites_serve(
+        self, console_host: Host
+    ) -> None:
+        serves(console_host, 13, "pr-13-other")
+        (console_host.path / "shell").write_text("shell")
+        assert self.up(console_host).returncode == 0
+        assert consoles(console_host) == ["pr-12-sample-id", "pr-13-other"]
+
     def test_should_remove_the_console_with_the_preview(self, host: Host) -> None:
-        console_dir(host, 12).mkdir(parents=True)
+        serves(host, 12, "pr-12-old")
         assert host.run("down", "12").returncode == 0
-        assert not console_dir(host, 12).exists()
+        assert not (host.sites / "pr-12.console").exists()
+        assert consoles(host) == []
 
     def test_should_keep_the_console_of_a_running_preview_on_upgrade(
         self, host: Host
     ) -> None:
         (host.path / "caddy_mounts").write_text(f"{host.logs}\n")
         host.containers((12, 100))
-        console_dir(host, 12).mkdir(parents=True)
+        serves(host, 12, "pr-12-old")
         assert host.run("upgrade").returncode == 0
-        assert f"root * {console_dir(host, 12)}" in host.site(12).read_text()
+        folder = host.path / "console" / "pr-12-old"
+        assert f"root * {folder}" in host.site(12).read_text()
+        assert consoles(host) == ["pr-12-old"]
 
 
 POST = Path(__file__).resolve().parents[1] / "post_preview_notices.sh"
