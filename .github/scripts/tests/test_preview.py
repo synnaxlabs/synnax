@@ -679,7 +679,7 @@ def consoles(host: Host) -> list[str]:
 
 
 def serves(host: Host, pr: int, name: str) -> None:
-    """Puts Console folder name in place as the one the site of pull request pr serves."""
+    """Puts Console folder name in place for the site of pull request pr."""
     folder = host.path / "console" / name
     folder.mkdir(parents=True)
     (host.sites / f"pr-{pr}.console").write_text(f"{folder}\n")
