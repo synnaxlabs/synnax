@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
+import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -43,6 +44,55 @@ describe("Serial port queries", async () => {
       await expect(
         client.serial.ports.retrieve({ where: { key: { eq: port.key } } }),
       ).resolves.toEqual([]);
+    });
+  });
+
+  describe("useForm", () => {
+    it("should keep one key across a retried create", async () => {
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const name = uniqueName("serial_port");
+      const missingRack = 4_000_000;
+      const { result } = renderHook(
+        () =>
+          Serial.Port.useForm({
+            query: null,
+            initialValues: {
+              ...Serial.Port.INITIAL_VALUES,
+              name,
+              path: "/dev/ttyUSB0",
+              rack: missingRack,
+            },
+          }),
+        { wrapper },
+      );
+      const { formPath } = Serial.Port;
+      expect(await act(async () => await result.current.saveAsync())).toBe(false);
+      const key = result.current.form.get(formPath.key).value;
+      expect(key).not.toBe("");
+      act(() => result.current.form.set(formPath.rack, rack.key));
+      expect(await act(async () => await result.current.saveAsync())).toBe(true);
+      expect(result.current.form.get(formPath.key).value).toBe(key);
+      const ports = await client.serial.ports.retrieve({
+        where: { name: { eq: name } },
+      });
+      expect(ports.map((p) => p.key)).toEqual([key]);
+    });
+
+    it("should update a port whose create committed before a lost reply", async () => {
+      const port = await createPort(client, rack.key);
+      const wrapper = await createAsyncSynnaxWrapper({ client });
+      const name = uniqueName("renamed");
+      const { result } = renderHook(
+        () =>
+          Serial.Port.useForm({
+            query: null,
+            initialValues: { ...Serial.Port.formSchema.parse(port), name },
+          }),
+        { wrapper },
+      );
+      expect(await act(async () => await result.current.saveAsync())).toBe(true);
+      const stored = await client.serial.ports.retrieve({ key: port.key });
+      expect(stored.name).toBe(name);
     });
   });
 });
