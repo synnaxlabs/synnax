@@ -125,7 +125,7 @@ var _ = Describe("Signals", func() {
 			receiveSeries(responses, func(g Gomega, s telem.Series) {
 				g.Expect(s.DecodeJSON[map[string]any]()).To(ContainElement(SatisfyAll(
 					HaveKeyWithValue("name", ch.Name),
-					HaveKeyWithValue("built_in", builtIn),
+					HaveKeyWithValue("builtin", builtIn),
 				)))
 			})
 		},

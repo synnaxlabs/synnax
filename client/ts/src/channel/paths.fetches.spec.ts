@@ -66,7 +66,7 @@ const connect = async (): Promise<Synnax> => {
  * cannot make the client fetch.
  */
 const connectAs = async (resources: resource.ID[]): Promise<Synnax> => {
-  const builtIns = await remote.channels.retrieve({ where: { builtIn: { eq: true } } });
+  const builtIns = await remote.channels.retrieve({ where: { builtin: { eq: true } } });
   const client = await createTestClientWithPolicy(remote, {
     name: "visible",
     objects: [
