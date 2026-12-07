@@ -22,7 +22,7 @@ import { type PropsWithChildren, type ReactElement, useRef, useState } from "rea
 
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
-import { MessageLabel, SuitRead } from "@/platform/icd/Bindings";
+import { MessageLabel } from "@/platform/icd/Bindings";
 import { type BoundMessage, messageOf } from "@/platform/icd/configure";
 import {
   AddField,
@@ -465,11 +465,6 @@ export const Entries = ({ device }: EntriesProps): ReactElement => {
     <WithFormats icdKeys={entries.map((e) => e.icd)}>
       <EntryPlans prefix={prefix} stored={device.read}>
         <Panes device={device} prefix={prefix} />
-        {entries.flatMap(({ key, messages }) =>
-          messages.map(({ message }, read) => (
-            <SuitRead key={`${key}/${message}`} path={entryPath(key)} read={read} />
-          )),
-        )}
       </EntryPlans>
     </WithFormats>
   );

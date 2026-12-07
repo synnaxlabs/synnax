@@ -22,9 +22,9 @@ import { Empty } from "@/platform/empty";
 import { CycleField } from "@/platform/icd/CycleField";
 import {
   AddField,
+  MessageError,
   MessageFrame,
   MessageMark,
-  MessageWarning,
 } from "@/platform/icd/Details";
 import {
   formatOf,
@@ -165,7 +165,8 @@ const TargetDetails = ({ target: key, onAddField, made }: TargetDetailsProps) =>
             formats={payload.FORMATS}
             preview={isPreview}
           />
-          <MessageWarning message={message} written />
+          <MessageError message={message} written />
+          <Write.ChannelError path={path.message.bindings} message={message} />
           <CycleField
             path={path.period}
             label="Period"
@@ -324,9 +325,6 @@ const Panes = ({ device, prefix }: PanesProps): ReactElement => {
           onClick={handleAdd}
         />
       )}
-      {targets.map(({ key, icd: icdKey }) => (
-        <Write.Suit key={key} icdKey={icdKey} path={TARGETS[key].message} />
-      ))}
     </Task.Views.Panes>
   );
 };

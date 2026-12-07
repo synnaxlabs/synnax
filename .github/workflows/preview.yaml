@@ -10,9 +10,11 @@
 # Deploys a live Core and the Console of each pull request with the preview
 # label, again on each push while the label stays, and removes it when the pull request
 # closes. The host is in deploy/preview. Fork pull requests never deploy: their code
-# must not reach the AWS role. Nothing runs until the PREVIEW_* variables exist.
-# PREVIEW_DEVICES set to true adds the embedded Driver and the simulated devices, which
-# need the host script and settings of this checkout.
+# must not reach the AWS role or the build bots. Other workflows run pull request code
+# on the build bots, some of it from approved forks, and the bots keep their disks, so
+# only jobs on GitHub runners hold the AWS role. Nothing runs until the PREVIEW_*
+# variables exist. PREVIEW_DEVICES set to true adds the embedded Driver and the
+# simulated devices, which need the host script and settings of this checkout.
 
 name: Preview
 
@@ -39,30 +41,43 @@ env:
   URL: https://pr-${{ github.event.pull_request.number }}.${{ vars.PREVIEW_DOMAIN }}
 
 jobs:
-  deploy:
+  # This job holds no AWS role. It saves the images to an artifact for the deploy job.
+  build:
     if:
       github.event.pull_request.head.repo.full_name == github.repository &&
       vars.PREVIEW_INSTANCE_ID != '' && github.event.action != 'closed' &&
       github.event.action != 'unlabeled' &&
       contains(github.event.pull_request.labels.*.name, 'preview') &&
       (github.event.action != 'labeled' || github.event.label.name == 'preview')
-    runs-on: ubuntu-latest
+    # A build bot has 8 cores and keeps the Go build and module caches on its disk
+    # between jobs.
+    runs-on: ubuntu-build-bot
     permissions:
       # The Driver comes from the artifacts of an integration run.
       actions: read
       contents: read
-      id-token: write
-      pull-requests: write
     timeout-minutes: 30
     env:
       DEVICES: ${{ vars.PREVIEW_DEVICES == 'true' }}
+    outputs:
+      commit: ${{ steps.copy.outputs.commit }}
+      driver_found: ${{ steps.driver.outputs.found }}
+      driver_note: ${{ steps.driver.outputs.note }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
+      # Other jobs on the bots clean only to 25 GB free. A Core build can need more.
+      - name: Free disk space
+        run: integration/scripts/clean_build_caches.sh 40
+
       - uses: ./.github/actions/setup-pnpm
         timeout-minutes: 10
+        with:
+          # The bot keeps the pnpm store on its disk.
+          cache: false
+          dest: ~/setup-pnpm-${{ runner.name }}
 
       - name: Build the Console
         env:
@@ -82,23 +97,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GITHUB_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: .github/scripts/preview_driver.sh
-
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        with:
-          role-to-assume: ${{ vars.PREVIEW_ROLE_ARN }}
-          aws-region: ${{ vars.PREVIEW_REGION }}
-
-      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
-        id: ecr
-
-      - name: Tag the image
-        id: tag
-        env:
-          REGISTRY: ${{ steps.ecr.outputs.registry }}
-          SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          TAG="pr-$PR-$SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-          echo "image=$REGISTRY/synnax-preview:$TAG" >> "$GITHUB_OUTPUT"
 
       # A pull request with no Go changes can run a Core image that main built, since
       # the host serves the Console from the sample image. A failed lookup builds the
@@ -121,25 +119,48 @@ jobs:
           vars.PREVIEW_DEVICES != 'true'
         env:
           SOURCE: ${{ steps.core.outputs.image }}
-          IMAGE: ${{ steps.tag.outputs.image }}
           COMMIT: ${{ steps.core.outputs.commit }}
         run: |
           docker pull --quiet "$SOURCE"
-          docker tag "$SOURCE" "$IMAGE"
-          docker push --quiet "$IMAGE"
-          note="This pull request changes no Go code, so the Core comes from main at"
-          echo "note=$note $COMMIT." >> "$GITHUB_OUTPUT"
+          docker tag "$SOURCE" synnax-preview:core
+          docker save --output "$RUNNER_TEMP/core.tar" synnax-preview:core
+          docker rmi --force "$SOURCE" synnax-preview:core > /dev/null
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.copy.outcome != 'success'
+        with:
+          go-version-file: core/go.mod
+          cache: false
+
+      # Go keys its cache on the sources and flags of each package. -trimpath keeps the
+      # checkout path out of the key, and the flags match the Core image build of merge
+      # groups on these bots, so a preview reuses the packages of the newest main.
+      - name: Build the Core
+        if: steps.copy.outcome != 'success'
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          CONSOLE_ENABLED: true
+          DRIVER_ENABLED: ${{ steps.driver.outputs.found == 'true' }}
+          GIT_COMMIT: ${{ github.event.pull_request.head.sha }}
+        run: |
+          .github/scripts/go_mod_download.sh core
+          mkdir -p "$RUNNER_TEMP/binary"
+          cd core && ./docker-build.sh "$RUNNER_TEMP/binary"
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
+      # The base images are public, so the build needs no registry login.
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         if: steps.copy.outcome != 'success'
         with:
           context: .
           file: ./core/Dockerfile
           platforms: linux/amd64
-          push: true
-          tags: ${{ steps.tag.outputs.image }}
+          tags: synnax-preview:core
+          outputs: type=docker,dest=${{ runner.temp }}/core.tar
+          build-contexts: binary=${{ runner.temp }}/binary
           build-args: |
             CONSOLE_ENABLED=true
             DRIVER_ENABLED=${{ steps.driver.outputs.found == 'true' }}
@@ -151,8 +172,8 @@ jobs:
           context: .
           file: ./deploy/preview/sample.Dockerfile
           platforms: linux/amd64
-          push: true
-          tags: ${{ steps.tag.outputs.image }}-sample
+          tags: synnax-preview:sample
+          outputs: type=docker,dest=${{ runner.temp }}/sample.tar
 
       # The host runs one simulator container per label, shared by the previews whose
       # images have it. The label hashes only the modules that simulate.py loads, so few
@@ -165,8 +186,8 @@ jobs:
           context: .
           file: ./deploy/preview/devices.Dockerfile
           platforms: linux/amd64
-          push: true
-          tags: ${{ steps.tag.outputs.image }}-devices
+          tags: synnax-preview:devices
+          outputs: type=docker,dest=${{ runner.temp }}/devices.tar
           labels:
             synnax.preview.sim=${{ hashFiles('deploy/preview/devices.Dockerfile',
             'deploy/preview/devices/simulate.py', 'deploy/preview/devices/common.py',
@@ -184,6 +205,64 @@ jobs:
             'client/py/examples/opcua/__init__.py', 'client/py/examples/opcua/sim.py',
             'client/py/examples/simulators/*.py') }}
 
+      # The layers in the archives are compressed.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: preview-images
+          path: |
+            ${{ runner.temp }}/core.tar
+            ${{ runner.temp }}/sample.tar
+            ${{ runner.temp }}/devices.tar
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+
+  # The deploy job holds the AWS role on a GitHub runner, and the bots have no AWS CLI.
+  # It takes only the images from the build job and makes the tag itself. A failed
+  # build still posts the notices of removed previews.
+  deploy:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      pull-requests: write
+    timeout-minutes: 15
+    env:
+      DEVICES: ${{ vars.PREVIEW_DEVICES == 'true' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.PREVIEW_ROLE_ARN }}
+          aws-region: ${{ vars.PREVIEW_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
+        id: ecr
+        if: needs.build.result == 'success'
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.build.result == 'success'
+        with:
+          name: preview-images
+          path: ${{ runner.temp }}/images
+
+      - name: Push the images
+        id: push
+        if: needs.build.result == 'success'
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+          IMAGES: ${{ runner.temp }}/images
+          SHA: ${{ github.event.pull_request.head.sha }}
+          COMMIT: ${{ needs.build.outputs.commit }}
+          DRIVER_FOUND: ${{ needs.build.outputs.driver_found }}
+          DRIVER_NOTE: ${{ needs.build.outputs.driver_note }}
+        run: .github/scripts/push_preview_images.sh
+
       - name: Read the review mark
         id: mark
         env:
@@ -196,9 +275,10 @@ jobs:
       # admits the command only as main.tf spells it, so a preview with no devices image
       # sends no trailing space.
       - name: Deploy the preview
+        if: success() && needs.build.result == 'success'
         env:
-          DRIVER_FOUND: ${{ steps.driver.outputs.found }}
-          IMAGE: ${{ steps.tag.outputs.image }}
+          DRIVER_FOUND: ${{ steps.push.outputs.devices }}
+          IMAGE: ${{ steps.push.outputs.image }}
           INSTANCE: ${{ vars.PREVIEW_INSTANCE_ID }}
           MARK: ${{ steps.mark.outputs.mark }}
         run: |
@@ -221,9 +301,10 @@ jobs:
 
       - name: Describe the hardware
         id: hardware
+        if: success() && needs.build.result == 'success'
         env:
-          DRIVER_FOUND: ${{ steps.driver.outputs.found }}
-          DRIVER_NOTE: ${{ steps.driver.outputs.note }}
+          DRIVER_FOUND: ${{ steps.push.outputs.devices }}
+          DRIVER_NOTE: ${{ steps.push.outputs.driver_note }}
         run: |
           if [ "$DRIVER_FOUND" = true ]; then
             text="It runs the embedded Driver, connected to simulated OPC UA, Modbus
@@ -244,6 +325,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Comment the preview URL
+        if: success() && needs.build.result == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           HEADER: preview
@@ -272,7 +354,7 @@ jobs:
             | `viewer`   | Viewer   |
 
             Built from ${{ github.event.pull_request.head.sha }}.
-            ${{ steps.copy.outputs.note }}
+            ${{ steps.push.outputs.note }}
         run: .github/scripts/sticky_comment.sh
 
   # Eviction keeps previews waiting on a human review, so the host learns when the

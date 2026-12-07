@@ -5084,7 +5084,7 @@ describe("Kafka read form", () => {
       await expectFieldUndone(added);
     });
 
-    it("should undo a read that the Core refuses after a slow ICD edit", async () => {
+    it("should drop the read of a field whose slow ICD edit fails after the read saves", async () => {
       const temperature = createField("temperature", "float");
       const reader = await createICDReaderClient(client);
       const held = Promise.withResolvers<void>();
@@ -5119,10 +5119,7 @@ describe("Kafka read form", () => {
       held.resolve();
       await waitFor(() =>
         expect(statuses).toContainEqual(
-          expect.objectContaining({
-            message: "Failed to save change",
-            description: expect.stringContaining("does not exist in message"),
-          }),
+          expect.objectContaining({ message: "Failed to save change" }),
         ),
       );
       await expectFieldUndone({
@@ -5196,7 +5193,7 @@ describe("Kafka read form", () => {
       );
     });
 
-    it("should unbind a channel that the kind of its field no longer converts to", async () => {
+    it("should keep a channel that the kind of its field no longer converts to, and replace it on deploy", async () => {
       const ch = await client.channels.create({
         name: uniqueName("count"),
         dataType: DataType.INT64,
@@ -5207,7 +5204,7 @@ describe("Kafka read form", () => {
         fields: [count],
         bound: { [count.key]: ch.key },
       });
-      const { draft } = await renderRead({
+      const { container, dev, draft } = await renderRead({
         records: [rec],
         beforeRender: () =>
           retype(
@@ -5217,11 +5214,17 @@ describe("Kafka read form", () => {
             "float",
           ),
       });
-      await waitFor(async () =>
-        expect(await retrieveBindings(draft.key)).toEqual([
-          { field: count.key, channel: 0 },
-        ]),
+      await selectField("count");
+      await screen.findByDisplayValue(ch.name);
+      expect(await retrieveBindings(draft.key)).toEqual([
+        { field: count.key, channel: ch.key },
+      ]);
+      await deploy(container, draft.key);
+      const replaced = await client.channels.retrieve(
+        (await retrieveStored(dev.key, rec)).channels["/count"],
       );
+      expect(replaced.key).not.toBe(ch.key);
+      expect(replaced.dataType.toString()).toBe("float64");
     });
   });
 

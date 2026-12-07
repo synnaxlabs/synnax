@@ -225,7 +225,8 @@ const PlainTargetPane = ({
           formats={payload.FORMATS}
           preview={isPreview}
         />
-        <ICD.MessageWarning message={message} written />
+        <ICD.MessageError message={message} written />
+        <ICD.Write.ChannelError path={path.message.bindings} message={message} />
       </PForm.Section>
     </PForm.Sections>
   );
@@ -521,9 +522,6 @@ const Targets = ({
           onClick={handleAdd}
         />
       )}
-      {plain.map(({ key, icd: icdKey }) => (
-        <ICD.Write.Suit key={key} icdKey={icdKey} path={plainPath(key).message} />
-      ))}
     </Task.Views.Panes>
   );
 };

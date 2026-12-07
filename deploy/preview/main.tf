@@ -306,11 +306,13 @@ resource "aws_instance" "host" {
   monitoring             = true
   iam_instance_profile   = aws_iam_instance_profile.host.name
   vpc_security_group_ids = [aws_security_group.preview.id]
-  user_data = templatefile("${path.module}/bootstrap.sh", {
+  # Raw user data has a 16 KB limit, and preview.sh alone is over it. cloud-init
+  # decompresses gzip user data.
+  user_data_base64 = base64gzip(templatefile("${path.module}/bootstrap.sh", {
     env       = local.host_env
     caddyfile = file("${path.module}/Caddyfile")
     preview   = file("${path.module}/preview.sh")
-  })
+  }))
   root_block_device {
     volume_size = 60
     volume_type = "gp3"
@@ -325,9 +327,10 @@ resource "aws_instance" "host" {
   # The first upgrade gets the certificate through the role.
   depends_on = [aws_iam_role_policy.host_dns]
   # User data only bootstraps a new host. install.sh brings a running host up to date,
-  # so a script or setting change never replaces the host under live previews.
+  # so a script or setting change never replaces the host under live previews. The
+  # user_data entry keeps the state's old raw user data from a diff.
   lifecycle {
-    ignore_changes = [ami, user_data]
+    ignore_changes = [ami, user_data, user_data_base64]
   }
 }
 

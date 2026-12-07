@@ -135,35 +135,6 @@ export const hiddenDataTypes = (field: Field): DataType[] =>
   DataType.ALL.filter((dt) => !converts(field, dt.toString()));
 
 /**
- * @returns read, changed to suit the fields of its message: no binding of a field that
- * is gone or that the Core cannot read, no data type that its field cannot convert to,
- * and no index that is not a timestamp field. An index field with a constant default
- * stays, for its error to show.
- */
-export const suit = (read: icd.ReadMessage, fields: Field[]): icd.ReadMessage => {
-  const byKey = new Map(fields.map((f) => [f.key, f]));
-  const indexField = read.index == null ? undefined : byKey.get(read.index);
-  const index =
-    indexField != null && "type" in indexField && indexField.type === "timestamp"
-      ? read.index
-      : undefined;
-  const bindings = read.bindings.flatMap((b) => {
-    const field = byKey.get(b.field);
-    // The binding of a former index field writes to an index channel.
-    if (
-      field == null ||
-      !isReadable(field) ||
-      (b.field === read.index && index == null)
-    )
-      return [];
-    const { dataType, ...unTyped } = b;
-    if (dataType == null || converts(field, dataType)) return [b];
-    return [unTyped];
-  });
-  return { message: read.message, ...(index == null ? {} : { index }), bindings };
-};
-
-/**
  * @returns read, indexed on the field of next, or on nothing. The index field reads
  * into indexChannel.
  */

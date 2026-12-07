@@ -52,6 +52,7 @@ const RULES: Notifications.Rules = {
   mqtt_broker: HARDWARE_RULE,
   ni_chassis: HARDWARE_RULE,
   opcua_server: HARDWARE_RULE,
+  serial_port: HARDWARE_RULE,
   sift_environment: HARDWARE_RULE,
   arc: Arc.NOTIFICATION_RULE,
   channel: Channel.NOTIFICATION_RULE,

@@ -129,7 +129,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 				ctx context.Context,
 				snap gorp.Snapshot,
 				_ string,
-				c *ReadConfig,
+				_, c *ReadConfig,
 			) (func(context.Context, gorp.Tx) error, error) {
 				return nil, validateRanges(ctx, snap, cfg.Device, *c)
 			},

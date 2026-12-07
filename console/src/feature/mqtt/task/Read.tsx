@@ -1454,11 +1454,6 @@ const Content = ({ device }: PlatformDevice.TaskFormContentProps<Device.Device>)
         onExpand={setExpanded}
         made={made}
       />
-      {plain.flatMap(({ key, messages }) =>
-        messages.map(({ message }, read) => (
-          <ICD.SuitRead key={`${key}/${message}`} path={plainPath(key)} read={read} />
-        )),
-      )}
     </Plans>
   );
   return (
