@@ -54,6 +54,10 @@ class Harness:
                 "selected_workflows": workflows,
             },
         )
+        self.gh.serve(
+            "api orgs/synnaxlabs/actions/runner-groups/5/repositories",
+            {"total_count": 2, "repositories": [{"id": 11}, {"id": 12}]},
+        )
 
     def branches(self, *names: str) -> None:
         """Serves release branches that hold every workflow the group runs."""
@@ -78,7 +82,7 @@ class Harness:
         bodies = [body for body in self.gh.inputs() if body is not None]
         if not bodies:
             return None
-        assert len(bodies) == 1
+        assert len(bodies) == 2
         body = json.loads(bodies[0])
         assert body["restricted_to_workflows"] is True
         # GitHub's schema requires the name and defaults the settings left out.
@@ -87,6 +91,12 @@ class Harness:
         assert body["allows_public_repositories"] is True
         workflows: list[str] = body["selected_workflows"]
         return workflows
+
+    def repositories(self) -> list[int]:
+        """Returns the repositories the script put back on the group."""
+        body = json.loads(self.gh.inputs()[-1] or "{}")
+        repositories: list[int] = body["selected_repository_ids"]
+        return repositories
 
 
 @pytest.fixture
@@ -104,6 +114,16 @@ class TestSyncRunnerGroup:
         assert result.returncode == 0, result.stderr
         assert harness.patched() == sorted(MAIN + entries("release/0.62"))
         assert f"added {WORKFLOWS}/agent.yaml@refs/heads/release/0.62" in result.stdout
+
+    def test_keeps_the_repositories_of_the_group(self, harness: Harness) -> None:
+        harness.group(MAIN)
+        harness.branches("release/0.62")
+        result = harness.run()
+        assert result.returncode == 0, result.stderr
+        assert harness.repositories() == [11, 12]
+        put = harness.gh.calls()[-1]
+        assert put[1] == "orgs/synnaxlabs/actions/runner-groups/5/repositories"
+        assert put[put.index("-X") + 1] == "PUT"
 
     def test_removes_the_entries_of_a_deleted_release_branch(
         self, harness: Harness

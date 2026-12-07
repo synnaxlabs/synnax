@@ -58,10 +58,18 @@ if [ "$WANTED" = "$CURRENT" ]; then
     exit 0
 fi
 
-# GitHub's schema requires the name, so the update carries the group's settings.
+# GitHub's schema requires the name, so the update carries the group's settings. An
+# update with a selected visibility clears the group's repositories, so the script puts
+# them back.
+REPOS=$(gh api "$API/repositories" --paginate --jq '.repositories[].id')
 jq -R -s --argjson group "$GROUP_JSON" '(split("\n") | map(select(length > 0))) as $list
     | $group | {name, visibility, allows_public_repositories,
         restricted_to_workflows: true, selected_workflows: $list}' <<< "$WANTED" \
     | gh api "$API" -X PATCH --input - > /dev/null
+if [ "$(jq -r .visibility <<< "$GROUP_JSON")" = selected ]; then
+    jq -R -s '{selected_repository_ids: (split("\n") | map(select(length > 0)
+        | tonumber))}' <<< "$REPOS" \
+        | gh api "$API/repositories" -X PUT --input - > /dev/null
+fi
 comm -13 <(echo "$CURRENT") <(echo "$WANTED") | sed '/^$/d; s/^/added /'
 comm -23 <(echo "$CURRENT") <(echo "$WANTED") | sed '/^$/d; s/^/removed /'
