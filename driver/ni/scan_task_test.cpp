@@ -256,14 +256,12 @@ std::string unique_serial() {
     return x::uuid::create().to_string().substr(0, 8);
 }
 
-/// @brief returns a new rack on the Core.
 synnax::rack::Rack create_rack(synnax::Synnax &client) {
     synnax::rack::Rack rack{.name = "ni_scan_rack"};
     EXPECT_NIL(client.racks.create(rack));
     return rack;
 }
 
-/// @brief returns the scan task config.
 ScanTaskConfig scan_config(x::json::json j = {{"disabled", false}}) {
     auto p = x::json::Parser(std::move(j));
     return ScanTaskConfig(p);
