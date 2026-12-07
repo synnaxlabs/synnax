@@ -251,7 +251,7 @@ jobs:
           CURL_HOME: ${{ github.workspace }}/.github/codecov
         with:
           disable_search: true
-          fail_ci_if_error: ${{ github.event_name != 'merge_group' }}
+          fail_ci_if_error: true
           files: ${{ runner.temp }}/coverage.lcov
           flags: ${{ inputs.coverage_flag }}
           token: ${{ secrets.CODECOV_TOKEN }}
