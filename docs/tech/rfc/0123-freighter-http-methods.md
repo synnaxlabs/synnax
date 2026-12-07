@@ -80,9 +80,15 @@ with `sy.validation` (`gorp/create.go:55`). Phase 6 adds `errors.Mark` with
 with `errors.Is` and answers `409` (RFC 9110 §15.5.10). The codec's `CheapIs` does not
 see marks, so the wire type stays `sy.validation`, and `/api/v1` keeps its `400`.
 `PUT /{collection}/{key}` is only for a service that upserts by a client key, because
-`PUT` creates or replaces its target and is idempotent (RFC 9110 §9.3.4). Only statuses
-do this (`status.Writer.Set`). §6 lists each upsert. The `/api/v2` prefix lets old and
-new paths run together for one minor. After that, versions follow the Core minor again.
+`PUT` creates or replaces its target and is idempotent (RFC 9110 §9.3.4). Only a status
+with no owner does this, and `PUT /statuses/{key}` fails with `422` when the body
+carries an owner. An owned status is a singleton under its owner, by the nesting rule
+above: `GET` and `PUT /{owner collection}/{key}/status`, such as `/tasks/{key}/status`.
+The owners are tasks, racks, devices and each typed device collection, Arcs, channels
+for calculations, and certificates. `POST /statuses:batchSet` keeps today's owner lookup
+for the bulk writes of the Driver (`driver/common/status.h:48`). §6 lists each upsert.
+The `/api/v2` prefix lets old and new paths run together for one minor. After that,
+versions follow the Core minor again.
 
 ### 2.1 Routes that do not fit
 
@@ -215,6 +221,75 @@ Chromium cap that WebView2 uses, and lists the seven methods it binds. WKWebView
 WebKitGTK cap the age at 600 s. Today `core/pkg/server/http.go:62` sets no max age, so
 the browser uses 5 s (Fetch §4.8). The web Console that the Core serves is same-origin.
 
+### 2.7 Server profile
+
+- **Trace context**: The Core reads W3C Trace Context `traceparent` and `tracestate`
+  (Trace Context §3.2, §3.3). The Freighter Alamos middleware already extracts them
+  (`freighter/go/alamos/alamos.go:91`), but the Core sets no tracer, and only tests set
+  `propagation.TraceContext` (`alamos/go/testutil/instrumentation.go:95`). The Core sets
+  both and adds the middleware to the router. Each problem body carries the trace ID in
+  the extension member `trace_id` (RFC 9457 §3.2).
+- **HSTS**: Each response over TLS sends `Strict-Transport-Security: max-age=86400`,
+  with no `includeSubDomains` and no `preload`. A browser ignores the field over plain
+  HTTP (RFC 6797 §8.1), so an insecure Core sends nothing. The policy applies to every
+  port of the host (RFC 6797 Appendix B). After a browser notes it, a certificate error
+  has no bypass (RFC 6797 §8.4, §12.1). So for one day, a host with other plain HTTP
+  services, a Core restarted with `--insecure`, or a changed self-signed certificate
+  fails to load. A browser notes no policy for an IP address host (RFC 6797 §8.1.1) or
+  over a connection with certificate errors (RFC 6797 §8.1).
+- **Compression**: A unary response over 1 kB uses `zstd` (RFC 8878 §7.2) or `gzip`, as
+  `Accept-Encoding` selects (RFC 9110 §12.5.3), and sends `Vary: Accept-Encoding` (RFC
+  9110 §12.5.5). Browsers decode `zstd` from Chrome 123, Firefox 126, and Safari 26.3
+  (MDN). Today only streaming unary responses use `gzip` (`unary_server.go:226`). Frame
+  streams stay uncompressed. A route whose response carries a secret, such as a login, a
+  session renewal, or an API key create, is not compressed, because of BREACH (RFC 7457
+  §2.6). The Oracle route declaration marks those routes.
+- **Body limit**: The Core sets no limit today, so Fiber uses 4 MiB (v3.7.0
+  `app.go:659`). Frame writes use streams, with their own 256 MiB limit
+  (`router.go:49`). The largest unary bodies are imports, and the largest schematic in
+  the fixtures is 222 kB (`schematic/versions/v7/testdata/v5_operator.json`). The
+  default is 64 MiB, so a project with a few hundred such schematics fits. The phase
+  measures a large real project export before it fixes the default. `--http-body-limit`
+  changes it. A larger body gets `413` (RFC 9110 §15.5.14) with a problem body.
+- **ETag and If-Match**: A `GET`, `PUT`, or `PATCH` response sends a strong `ETag` (RFC
+  9110 §8.8.3), a hash of the stored encoding of the record, since Gorp keeps no record
+  version. A `PUT`, `PATCH`, or `DELETE` with `If-Match` compares it in the write
+  transaction, and a mismatch fails with `412` (RFC 9110 §13.1.1, §15.5.13).
+  `Cache-Control: no-store` forbids storage, not validators (RFC 9111 §5.2.2.5).
+- **Idempotency-Key**: RFC 0122 specifies it.
+- **Console security headers**: `setSecurityHeaders` (`core/pkg/console/console.go:167`)
+  sends `X-Content-Type-Options: nosniff` and, on HTML, a CSP with
+  `frame-ancestors 'none'`. It adds `Referrer-Policy: no-referrer`. The CSP fits what
+  the Console loads: module workers from `'self'` (`pluto/src/aether/store.ts:262`,
+  `pluto/src/code/Provider.tsx:34`), so `worker-src 'self'` and no `blob:`; WASM, so
+  `'wasm-unsafe-eval'`; and `connect-src` with `http: https: ws: wss:`, because the
+  Console can reach any Core. The phase removes `'unsafe-eval'` if the Console runs
+  without it. The Tauri Console has its own CSP (`console/src-tauri/tauri.conf.json`).
+- **Overload**: During startup and shutdown, the Core answers `503` with `Retry-After`
+  (RFC 9110 §15.6.4, §10.2.3) before any handler runs. So a client can retry any method.
+  The clients wait as `Retry-After` says, at most 10 s each time and 3 times in total.
+- **HTTP/3**: The target, with these limits:
+  - fasthttp has no HTTP/2 or HTTP/3 (fasthttp issue 1973). The Core adds a quic-go
+    `http3.Server` beside the fasthttp listener, and the server serves the Fiber app
+    through `adaptor.FiberApp`. A move off Fiber would rewrite every route for one
+    transport, so the second server is the smaller step. Go has no public HTTP/3 yet
+    (golang/go issue 70914).
+  - QUIC needs TLS 1.3 (RFC 9001 §4.2), so an insecure Core serves TCP only.
+  - A browser finds HTTP/3 through `Alt-Svc` (RFC 7838, RFC 9114 §3.1.1) or an HTTPS DNS
+    record (RFC 9460). Its first request uses TCP, and it falls back to TCP when a
+    network blocks UDP (RFC 9114 §3.1). So HTTP/1.1 on TCP stays.
+  - Chrome refuses QUIC for a certificate that chains to a local root
+    (`ERR_QUIC_CERT_ROOT_NOT_KNOWN`), and Firefox does the same by default. A Core with
+    a self-signed or private CA certificate stays on TCP in those browsers.
+  - Chrome and Firefox do not support WebSockets over HTTP/3 (RFC 9220), and the adaptor
+    cannot hijack a connection. So streams stay on TCP WebSockets.
+  - Clients: the Console uses the fetch of its webview, which has HTTP/3 in WebView2 and
+    WKWebView but not in WebKitGTK. Node undici, httpx, and urllib3 have no HTTP/3.
+    libcurl has it with ngtcp2 (`CURL_HTTP_VERSION_3`).
+
+  Phase 19 starts only when a Core with a publicly trusted certificate shows a measured
+  gain over TCP.
+
 ## 3 Compatibility
 
 - **Release N**: The Core serves `/api/v1` and `/api/v2`. Each `/api/v1` response sends
@@ -238,21 +313,30 @@ JSON (rule 176), and `Deprecation` and `Sunset` (rule 189).
 ## 5 Implementation phases
 
 Phases 1 to 4 add machinery that nothing uses yet. Phase 5 binds `/api/v2` beside
-`/api/v1`. Phase 11 merges in the N+1 cycle.
+`/api/v1`. Phase 11 merges in the N+1 cycle. Phases 12 to 19 build the §2.7 profile, and
+each one is one small PR. Phase 19 is last, and it waits for the HTTP/3 gates in §2.7.
 
-| Phase | Scope                                        | Touches                                                                                                                                                                                           | Depends on |
-| ----- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
-| 1     | Add methods and path params to the Go router | `freighter/go/http`                                                                                                                                                                               | -          |
-| 2     | Add methods and path params to the TS client | `freighter/ts/src`                                                                                                                                                                                | -          |
-| 3     | Add methods and path params to the Py client | `freighter/py/freighter`                                                                                                                                                                          | -          |
-| 4     | Add the Oracle routes declaration            | `oracle`                                                                                                                                                                                          | -          |
-| 5     | Declare and bind the v2 routes on the Core   | `schemas/synnax`, `core/pkg/transport/http`, `core/pkg/server`                                                                                                                                    | 1, 4       |
-| 6     | Send problem details and status codes on v2  | `x/go/errors`, `gorp`, `freighter/go/http`, `freighter/integration`, `core/pkg/api`, `core/pkg/transport`, `core/pkg/server`, `core/pkg/console`, `core/cmd/start`, `site/docs`, `.golangci.yaml` | 5          |
-| 7     | Accept JSON Merge Patch on v2 records        | `core/pkg/api`, `oracle`                                                                                                                                                                          | 5          |
-| 8     | Send Deprecation and Sunset on v1 routes     | `core/pkg/transport/http`                                                                                                                                                                         | 5          |
-| 9     | Move the TS client and Console to v2 routes  | `client/ts/src`, `freighter/ts/src`, `console/src`                                                                                                                                                | 2, 6       |
-| 10    | Move the Py client to v2 routes              | `client/py/synnax`, `freighter/py/freighter`                                                                                                                                                      | 3, 6       |
-| 11    | Remove the v1 routes from the Core           | `core/pkg/transport/http`, `core/pkg/api`                                                                                                                                                         | 8, 9, 10   |
+| Phase | Scope                                               | Touches                                                                                                                                                                                           | Depends on |
+| ----- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Add methods and path params to the Go router        | `freighter/go/http`                                                                                                                                                                               | -          |
+| 2     | Add methods and path params to the TS client        | `freighter/ts/src`                                                                                                                                                                                | -          |
+| 3     | Add methods and path params to the Py client        | `freighter/py/freighter`                                                                                                                                                                          | -          |
+| 4     | Add the Oracle routes declaration                   | `oracle`                                                                                                                                                                                          | -          |
+| 5     | Declare and bind the v2 routes on the Core          | `schemas/synnax`, `core/pkg/transport/http`, `core/pkg/api`, `core/pkg/server`                                                                                                                    | 1, 4       |
+| 6     | Send problem details and status codes on v2         | `x/go/errors`, `gorp`, `freighter/go/http`, `freighter/integration`, `core/pkg/api`, `core/pkg/transport`, `core/pkg/server`, `core/pkg/console`, `core/cmd/start`, `site/docs`, `.golangci.yaml` | 5          |
+| 7     | Accept JSON Merge Patch on v2 records               | `core/pkg/api`, `oracle`                                                                                                                                                                          | 5          |
+| 8     | Send Deprecation and Sunset on v1 routes            | `core/pkg/transport/http`                                                                                                                                                                         | 5          |
+| 9     | Move the TS client and Console to v2 routes         | `client/ts/src`, `freighter/ts/src`, `console/src`                                                                                                                                                | 2, 6       |
+| 10    | Move the Py client to v2 routes                     | `client/py/synnax`, `freighter/py/freighter`                                                                                                                                                      | 3, 6       |
+| 11    | Remove the v1 routes from the Core                  | `core/pkg/transport/http`, `core/pkg/api`                                                                                                                                                         | 8, 9, 10   |
+| 12    | Accept trace context and return trace IDs           | `alamos/go`, `freighter/go/alamos`, `freighter/go/http`, `core/cmd/start`                                                                                                                         | 6          |
+| 13    | Send HSTS on every TLS response                     | `core/pkg/server`                                                                                                                                                                                 | -          |
+| 14    | Compress unary responses with zstd and gzip         | `freighter/go/http`, `oracle`, `schemas/synnax`                                                                                                                                                   | 4          |
+| 15    | Set a configurable unary body limit                 | `core/pkg/server`, `core/cmd/start`                                                                                                                                                               | 6          |
+| 16    | Send ETag and check If-Match on v2 writes           | `gorp`, `core/pkg/api`, `freighter/go/http`                                                                                                                                                       | 5          |
+| 17    | Add Referrer-Policy and tighten the Console CSP     | `core/pkg/console`                                                                                                                                                                                | -          |
+| 18    | Answer 503 with Retry-After at startup and shutdown | `core/pkg/server`, `freighter/ts/src`, `freighter/py/freighter`                                                                                                                                   | 6          |
+| 19    | Serve HTTP/3 beside HTTP/1.1                        | `core/pkg/server`, `core/cmd/start`, `freighter/go/http`                                                                                                                                          | 18         |
 
 Phase 5 also sets `Cache-Control`, `Accept-Query`, `OPTIONS`, and the CORS settings. It
 adds `QUERY` and `PATCH` to each `cmux.HTTP1Fast` matcher
@@ -302,9 +386,12 @@ response with an HTML or empty body becomes a transport error with its status.
 ## 6 Appendix: route map
 
 `/api/v2` replaces `/api/v1`. "CRUD" is the §2.0 set: create, get, retrieve, and both
-deletes. "Dispatch" adds `PATCH` and `:dispatch`. Two services upsert: statuses by key
-(`PUT /{key}`, `POST :batchSet`), and passwords by subject (`POST :set`). A password's
-key is not the subject, so its upsert is not a `PUT`.
+deletes. "Dispatch" adds `PATCH` and `:dispatch`. Upserts: a status with no owner by key
+(`PUT /statuses/{key}`), an owned status through its owner (`GET` and
+`PUT /{key}/status` on `/tasks`, `/racks`, `/devices`, each typed device collection,
+`/arcs`, `/channels`, and `/certificates`), many statuses by owner lookup
+(`POST /statuses:batchSet`), and passwords by subject (`POST :set`). A password's key is
+not the subject, so its upsert is not a `PUT`.
 
 | Today (`/api/v1/...`)                                                                                                                                                                | `/api/v2` collection                        | Standard                         | Other routes                                                                    |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------- | -------------------------------- | ------------------------------------------------------------------------------- |
