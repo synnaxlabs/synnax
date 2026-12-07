@@ -2356,7 +2356,7 @@ var _ = Describe("C++ Types Plugin", func() {
 			)
 
 			It(
-				"Should map the now sentinel to TimeStamp::now and skip unrenderable sentinels",
+				"Should map the now sentinel to Timestamp::now and skip unrenderable sentinels",
 				func() {
 					loader.Add("schemas/telem", `
 					@cpp output "x/cpp/telem"
