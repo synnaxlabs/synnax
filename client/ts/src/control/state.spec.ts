@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, TimeStamp } from "@synnaxlabs/x";
+import { DataType, id, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import type { control } from "@/control";
@@ -33,7 +33,7 @@ describe("state", () => {
     try {
       expect(await client.control.retrieve([ch.key])).toHaveLength(0);
       const w = await client.openWriter({
-        start: TimeStamp.now(),
+        start: Timestamp.now(),
         channels: [ch.key],
         controlSubject: { key: "seattle", name: "seattle" },
       });
@@ -50,7 +50,7 @@ describe("state", () => {
         .poll(() => (query.isLive(latest) ? latest.length : undefined))
         .toEqual(0);
       const next = await client.openWriter({
-        start: TimeStamp.now(),
+        start: Timestamp.now(),
         channels: [ch.key],
         controlSubject: { key: "tacoma", name: "tacoma" },
       });

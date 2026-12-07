@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { grid } from "@/framer/cache/grid";
 
-const ms = (n: number): TimeStamp => TimeStamp.milliseconds(n);
+const ms = (n: number): Timestamp => Timestamp.milliseconds(n);
 const range = (start: number, end: number): TimeRange =>
   new TimeRange(ms(start), ms(end));
 
@@ -79,13 +79,13 @@ describe("grid", () => {
 
   describe("tileAt", () => {
     it("should return the number of the tile that holds a timestamp", () => {
-      expect(grid.tileAt(TimeStamp.milliseconds(1023), 10)).toBe(0);
-      expect(grid.tileAt(TimeStamp.milliseconds(1024), 10)).toBe(1);
+      expect(grid.tileAt(Timestamp.milliseconds(1023), 10)).toBe(0);
+      expect(grid.tileAt(Timestamp.milliseconds(1024), 10)).toBe(1);
     });
 
     it("should round the tile number of a timestamp before the epoch down", () => {
-      expect(grid.tileAt(new TimeStamp(-1n), 10)).toBe(-1);
-      expect(grid.tileAt(TimeStamp.milliseconds(-1024), 10)).toBe(-1);
+      expect(grid.tileAt(new Timestamp(-1n), 10)).toBe(-1);
+      expect(grid.tileAt(Timestamp.milliseconds(-1024), 10)).toBe(-1);
     });
   });
 
@@ -191,7 +191,7 @@ describe("grid", () => {
   });
 
   describe("cover", () => {
-    const ms = (n: number): TimeStamp => TimeStamp.microseconds(n * 1000);
+    const ms = (n: number): Timestamp => Timestamp.microseconds(n * 1000);
 
     it("should return a tile that end does not cut whole", () => {
       const p = { level: 4, tile: 2 };

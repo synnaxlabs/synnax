@@ -90,9 +90,9 @@ export const Notification = ({
             className={CSS.BE("notification", "stamp")}
           >
             {count > 1 && <Text.Text level="tiny" color={9}>{`x${count}`}</Text.Text>}
-            <TelemText.TimeStamp level="tiny" color={9} format="time">
+            <TelemText.Timestamp level="tiny" color={9} format="time">
               {time}
-            </TelemText.TimeStamp>
+            </TelemText.Timestamp>
           </Flex.Box>
           <Flex.Box x gap="tiny" className={CSS.BE("notification", "controls")}>
             <Button.Copy

@@ -25,7 +25,7 @@ import {
   sync,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { z } from "zod";
 
@@ -60,7 +60,7 @@ interface Sample {
   alignment: bigint;
   value: string;
   text: boolean;
-  receivedAt: TimeStamp;
+  receivedAt: Timestamp;
   // Whether the sample streamed in after the first read of its channel.
   streamed: boolean;
 }
@@ -74,7 +74,7 @@ interface Oldest {
 
 // A page of a channel: its timed samples, oldest first.
 interface Page {
-  samples: Array<Omit<Sample, "receivedAt" | "streamed"> & { time: TimeStamp }>;
+  samples: Array<Omit<Sample, "receivedAt" | "streamed"> & { time: Timestamp }>;
   // full is true when the read reached its count, so more samples can exist.
   full: boolean;
   // missed is true when the index read left out samples of the page.
@@ -139,7 +139,7 @@ export class StreamMultiChannelLog
 
   private readonly client: telem.Client | null;
   private readonly onStatusChange?: status.Adder;
-  private readonly now: () => TimeStamp;
+  private readonly now: () => Timestamp;
   private readonly maxEntries: number;
   private readonly failures: telem.FailureReporter;
   private readonly retryNotifier = new sync.Notifier();
@@ -164,11 +164,11 @@ export class StreamMultiChannelLog
   // it is empty. Otherwise the last span counts the samples that stream past the log.
   private unread: Unread[] = [];
   // start is the oldest time the channels store, once known.
-  private start: TimeStamp | null = null;
+  private start: Timestamp | null = null;
   // startRead counts the reads of start, and the newest one sets it.
   private startRead = 0;
   private startPending = false;
-  private startReadAt = TimeStamp.ZERO;
+  private startReadAt = Timestamp.ZERO;
   // skipped holds the streamed lines of channels that store nothing, which no read can
   // find again, while the log is not live.
   private skipped: LogEntry[][] = [];
@@ -183,7 +183,7 @@ export class StreamMultiChannelLog
     client: telem.Client | null,
     props: unknown,
     options?: telem.CreateOptions,
-    now: () => TimeStamp = client?.now ?? (() => TimeStamp.now()),
+    now: () => Timestamp = client?.now ?? (() => Timestamp.now()),
     maxEntries: number = MAX_ENTRIES,
     breakerConfig?: breaker.Config,
     recheckInterval: TimeSpan = RECHECK_INTERVAL,
@@ -241,8 +241,8 @@ export class StreamMultiChannelLog
     const end = this.unread.at(-1)?.end ?? this.entries.at(-1)?.timestamp.valueOf();
     if (this.start == null || end == null) return null;
     // Samples written after the read of start can be older than it.
-    const start = TimeStamp.min(this.start, this.entries[0]?.timestamp ?? this.start);
-    return new TimeRange(start, new TimeStamp(end));
+    const start = Timestamp.min(this.start, this.entries[0]?.timestamp ?? this.start);
+    return new TimeRange(start, new Timestamp(end));
   }
 
   /** Whether the entries hold the oldest stored sample of each channel. */
@@ -362,8 +362,8 @@ export class StreamMultiChannelLog
     const size = (): number => math.sum(span.counts.values());
     const before = size();
     const range = new TimeRange(
-      new TimeStamp(span.start + 1n),
-      new TimeStamp(span.end + 1n),
+      new Timestamp(span.start + 1n),
+      new Timestamp(span.end + 1n),
     );
     const read = await this.readPages((signal) =>
       counts.map(
@@ -484,10 +484,10 @@ export class StreamMultiChannelLog
             client,
             key,
             new TimeRange(
-              TimeStamp.MIN,
+              Timestamp.MIN,
               // A null alignment excludes the samples at the time, which could fill
               // the page.
-              new TimeStamp(oldests[i].time + (oldests[i].alignment == null ? 0n : 1n)),
+              new Timestamp(oldests[i].time + (oldests[i].alignment == null ? 0n : 1n)),
             ),
             pageSize,
             (p) => before(p, oldests[i]),
@@ -736,7 +736,7 @@ export class StreamMultiChannelLog
     key: channel.Key,
     meta: Meta,
     snapshot: framer.Snapshot,
-    receivedAt: TimeStamp,
+    receivedAt: Timestamp,
   ): void {
     if (meta.snapshot === snapshot && meta.appended === snapshot.appended) return;
     const { series, appended } = snapshot;
@@ -773,7 +773,7 @@ export class StreamMultiChannelLog
     meta: Meta,
     subscription: framer.Subscription,
     groups: LogEntry[][],
-    now: TimeStamp,
+    now: Timestamp,
   ): void {
     let dropped = 0;
     meta.pending = meta.pending.filter((sample) => {
@@ -944,7 +944,7 @@ const toMeta = (ch: channel.Channel): Meta => {
 const older = (
   oldest: Oldest | undefined,
   { alignment }: Pick<Sample, "alignment">,
-  time: TimeStamp,
+  time: Timestamp,
 ): Oldest | undefined => {
   const t = time.valueOf();
   if (oldest == null || t < oldest.time) return { time: t, alignment };
@@ -956,7 +956,7 @@ const older = (
 const domainOf = (alignment: bigint): bigint => alignment >> 32n;
 
 // Returns whether sample p is older than the oldest sample held.
-const before = (p: { time: TimeStamp; alignment: bigint }, oldest: Oldest): boolean => {
+const before = (p: { time: Timestamp; alignment: bigint }, oldest: Oldest): boolean => {
   const t = p.time.valueOf();
   if (t !== oldest.time) return t < oldest.time;
   return (
@@ -1022,7 +1022,7 @@ const readPage = async (
   key: channel.Key,
   range: TimeRange,
   count: number,
-  keep: (sample: { time: TimeStamp; alignment: bigint }) => boolean,
+  keep: (sample: { time: Timestamp; alignment: bigint }) => boolean,
   signal: AbortSignal,
   recheckInterval: TimeSpan,
 ): Promise<Page> => {
@@ -1045,7 +1045,7 @@ const readPage = async (
         value: s.asString(i, true),
         text: s.dataType.equals(DataType.STRING),
       });
-  const timeOf = ({ alignment }: { alignment: bigint }): TimeStamp | null =>
+  const timeOf = ({ alignment }: { alignment: bigint }): Timestamp | null =>
     subscription.timeAt(key, alignment);
   await waitFor(
     subscription,
@@ -1074,7 +1074,7 @@ const alignmentOf = (s: Series, i: number): bigint =>
 const toEntries = (
   key: channel.Key,
   { value, text, alignment }: Pick<Sample, "value" | "text" | "alignment">,
-  timestamp: TimeStamp,
+  timestamp: Timestamp,
 ): LogEntry[] => {
   if (!text || !value.includes("\n"))
     return [{ channelKey: key, timestamp, value, alignment }];

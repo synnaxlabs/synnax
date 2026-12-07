@@ -15,7 +15,7 @@ import {
   sleep,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -1089,14 +1089,14 @@ describe("Multiplexed", () => {
   });
 
   describe("buffer flushing", () => {
-    const TIMES = [10, 11, 12].map((s) => TimeStamp.seconds(s).valueOf());
+    const TIMES = [10, 11, 12].map((s) => Timestamp.seconds(s).valueOf());
 
     const createTimestamps = (): Series =>
       new Series({
         data: new BigInt64Array(TIMES),
         dataType: DataType.TIMESTAMP,
         alignment: 0n,
-        timeRange: TimeStamp.seconds(10).range(TimeStamp.seconds(13)),
+        timeRange: Timestamp.seconds(10).range(Timestamp.seconds(13)),
       });
 
     // Returns the stores a streamer writes into, with a caught-up join of each index
@@ -1163,7 +1163,7 @@ describe("Multiplexed", () => {
       hooks[0].onMissed();
       await vi.advanceTimersByTimeAsync(10);
       expect(invalidate.mock.calls).toEqual([
-        [1, new TimeRange(open?.range.start ?? TimeStamp.MIN, TimeStamp.MAX), true],
+        [1, new TimeRange(open?.range.start ?? Timestamp.MIN, Timestamp.MAX), true],
       ]);
       expect(restart).toHaveBeenCalledTimes(1);
       hooks[0].onMissed();
@@ -1207,8 +1207,8 @@ describe("Multiplexed", () => {
       const open = store.open(2);
       expect(open).not.toBeNull();
       const invalidate = vi.spyOn(joins, "invalidate");
-      const lost = new TimeRange(TimeStamp.seconds(5), TimeStamp.seconds(6));
-      const later = new TimeRange(TimeStamp.seconds(8), TimeStamp.seconds(9));
+      const lost = new TimeRange(Timestamp.seconds(5), Timestamp.seconds(6));
+      const later = new TimeRange(Timestamp.seconds(8), Timestamp.seconds(9));
       hooks[0].onMissed(new Map([[1, lost]]));
       await vi.advanceTimersByTimeAsync(10);
       expect(invalidate.mock.calls).toEqual([[1, lost, true]]);
@@ -1224,7 +1224,7 @@ describe("Multiplexed", () => {
       await vi.advanceTimersByTimeAsync(1100);
       expect(invalidate.mock.calls).toEqual([
         [1, new TimeRange(lost.start, later.end), true],
-        [2, new TimeRange(open?.range.start ?? TimeStamp.MIN, TimeStamp.MAX), true],
+        [2, new TimeRange(open?.range.start ?? Timestamp.MIN, Timestamp.MAX), true],
       ]);
       sub.close();
       await streamer.close();
@@ -1265,7 +1265,7 @@ describe("Multiplexed", () => {
       const sub = streamer.demand([1, 2], () => {});
       await vi.advanceTimersByTimeAsync(200);
       const invalidate = vi.spyOn(joins, "invalidate");
-      const lost = new TimeRange(TimeStamp.seconds(5), TimeStamp.seconds(6));
+      const lost = new TimeRange(Timestamp.seconds(5), Timestamp.seconds(6));
       hooks[0].onMissed(new Map([[1, lost]]));
       await vi.advanceTimersByTimeAsync(10);
       expect(invalidate.mock.calls).toEqual([
@@ -1347,7 +1347,7 @@ describe("Multiplexed", () => {
       expect(store.open(1)).toBeNull();
       await vi.advanceTimersByTimeAsync(10);
       expect(invalidate.mock.calls).toEqual([
-        [1, new TimeRange(open?.range.start ?? TimeStamp.MIN, TimeStamp.MAX), true],
+        [1, new TimeRange(open?.range.start ?? Timestamp.MIN, Timestamp.MAX), true],
       ]);
       expect(restart).toHaveBeenCalledTimes(1);
       expect(sub.status(1).variant).toEqual("success");

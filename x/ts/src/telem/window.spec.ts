@@ -15,7 +15,7 @@ import {
   staticWindow,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   windowZ,
 } from "@/telem";
 
@@ -66,7 +66,7 @@ describe("dynamicWindow", () => {
 });
 
 describe("resolveWindow", () => {
-  const now = new TimeStamp(10_000n);
+  const now = new Timestamp(10_000n);
 
   it("should end a dynamic window now", () => {
     const tr = resolveWindow(dynamicWindow(4_000), now);

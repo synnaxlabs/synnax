@@ -20,7 +20,7 @@ import {
   observe,
   sync,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
@@ -90,7 +90,7 @@ export class HardenedStreamer implements Streamer {
   // A stream that outlives this span proves the incident over; a shorter
   // life keeps the reconnect backoff escalating.
   private readonly stableAfter: TimeSpan;
-  private openedAt = TimeStamp.now();
+  private openedAt = Timestamp.now();
   private closed = false;
   private reconnecting: Promise<void> | null = null;
 
@@ -161,7 +161,7 @@ export class HardenedStreamer implements Streamer {
     // short-lived one is a failing cycle (e.g. a server that accepts streams and
     // instantly ends them): keep backing off, or the loop dials hot.
     if (notifyReopen)
-      if (TimeStamp.since(this.openedAt).greaterThan(this.stableAfter))
+      if (Timestamp.since(this.openedAt).greaterThan(this.stableAfter))
         this.breaker.reset();
       else if (!(await this.breaker.wait())) throw new EOF();
     while (!this.closed)
@@ -176,7 +176,7 @@ export class HardenedStreamer implements Streamer {
           break;
         }
         this.current = next;
-        this.openedAt = TimeStamp.now();
+        this.openedAt = Timestamp.now();
         if (notifyReopen) this.onReopen?.();
         return;
       } catch (e) {

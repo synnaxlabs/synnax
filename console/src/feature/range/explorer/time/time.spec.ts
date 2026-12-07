@@ -8,12 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { Ranger } from "@synnaxlabs/pluto";
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Time } from "@/feature/range/explorer/time";
 
-const AT = TimeStamp.seconds(1000);
+const AT = Timestamp.seconds(1000);
 const DAY = TimeSpan.days(1);
 
 describe("Time.pin", () => {

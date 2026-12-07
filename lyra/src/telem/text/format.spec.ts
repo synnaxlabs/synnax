@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Telem } from "@/telem";
 
-const NOW = new TimeStamp(new Date(2026, 7, 23, 14, 5, 0, 0));
+const NOW = new Timestamp(new Date(2026, 7, 23, 14, 5, 0, 0));
 
 describe("describeDay", () => {
   it("should name nearby days and fall back to month and day", () => {
@@ -30,22 +30,22 @@ describe("describeDay", () => {
 describe("nextMidnight", () => {
   it("should return the next local midnight", () => {
     expect(
-      Telem.Text.nextMidnight(NOW).equals(new TimeStamp(new Date(2026, 7, 24))),
+      Telem.Text.nextMidnight(NOW).equals(new Timestamp(new Date(2026, 7, 24))),
     ).toBe(true);
   });
 
   it("should return the next day's midnight at midnight", () => {
-    const midnight = new TimeStamp(new Date(2026, 7, 24));
+    const midnight = new Timestamp(new Date(2026, 7, 24));
     expect(
-      Telem.Text.nextMidnight(midnight).equals(new TimeStamp(new Date(2026, 7, 25))),
+      Telem.Text.nextMidnight(midnight).equals(new Timestamp(new Date(2026, 7, 25))),
     ).toBe(true);
   });
 
   it("should return the next UTC midnight in UTC", () => {
-    const now = new TimeStamp(new Date(Date.UTC(2026, 7, 23, 14, 5)));
+    const now = new Timestamp(new Date(Date.UTC(2026, 7, 23, 14, 5)));
     expect(
       Telem.Text.nextMidnight(now, "UTC").equals(
-        new TimeStamp(new Date(Date.UTC(2026, 7, 24))),
+        new Timestamp(new Date(Date.UTC(2026, 7, 24))),
       ),
     ).toBe(true);
   });

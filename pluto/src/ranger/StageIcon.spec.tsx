@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Ranger } from "@/ranger";
 
 const range = (start: TimeSpan, end: TimeSpan): TimeRange => {
-  const now = TimeStamp.now();
+  const now = Timestamp.now();
   return new TimeRange(now.add(start), now.add(end));
 };
 

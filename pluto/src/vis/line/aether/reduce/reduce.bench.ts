@@ -14,7 +14,7 @@ import {
   sleep,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { afterAll, test } from "vitest";
 
@@ -26,7 +26,7 @@ import { reduce } from "@/vis/line/aether/reduce";
 // Reduces the full-resolution samples of a live line 1000 pixels wide that shows the
 // last 10 minutes of a 1 kHz channel, as the line does once per frame.
 
-const START = TimeStamp.seconds(1_750_000_000);
+const START = Timestamp.seconds(1_750_000_000);
 const SPAN = TimeSpan.minutes(10);
 const FRAME = TimeSpan.milliseconds(16);
 const GROUPS_PER_COLUMN = 1 / 2;
@@ -65,9 +65,9 @@ const read = (): line.DrawOperation[] => {
   );
 };
 
-const deadline = TimeStamp.now().add(TimeSpan.seconds(30));
+const deadline = Timestamp.now().add(TimeSpan.seconds(30));
 while ([x, y].some((s) => s.value().status.variant === "loading")) {
-  if (TimeStamp.now().after(deadline)) throw new Error("sources did not settle");
+  if (Timestamp.now().after(deadline)) throw new Error("sources did not settle");
   read();
   await sleep.sleep(TimeSpan.milliseconds(1));
 }

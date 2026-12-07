@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, TimeStamp } from "@synnaxlabs/x";
+import { DataType, id, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import type { channel } from "@/channel";
@@ -35,7 +35,7 @@ describe("control client", () => {
     it("should return the state of a channel a writer holds", async () => {
       const ch = await createVirtual();
       const w = await client.openWriter({
-        start: TimeStamp.now(),
+        start: Timestamp.now(),
         channels: [ch.key],
         controlSubject: { key: "philadelphia", name: "philadelphia" },
       });
@@ -52,7 +52,7 @@ describe("control client", () => {
     it("should name a writer whose subject has a key and no name", async () => {
       const ch = await createVirtual();
       const w = await client.openWriter({
-        start: TimeStamp.now(),
+        start: Timestamp.now(),
         channels: [ch.key],
         controlSubject: { key: "reno" },
       });
@@ -70,7 +70,7 @@ describe("control client", () => {
       const ch = await createVirtual();
       await expect(
         client.openWriter({
-          start: TimeStamp.now(),
+          start: Timestamp.now(),
           channels: [ch.key],
           controlSubject: { key: "reno", name: "" },
         }),
@@ -79,7 +79,7 @@ describe("control client", () => {
 
     it("should name an unnamed writer after the user and username", async () => {
       const ch = await createVirtual();
-      const w = await client.openWriter({ start: TimeStamp.now(), channels: [ch.key] });
+      const w = await client.openWriter({ start: Timestamp.now(), channels: [ch.key] });
       try {
         const state = await client.control.retrieve(ch.key);
         const u = await client.users.current.retrieve();
@@ -102,7 +102,7 @@ describe("control client", () => {
     it("should return every controlled channel when no keys are given", async () => {
       const ch = await createVirtual();
       const w = await client.openWriter({
-        start: TimeStamp.now(),
+        start: Timestamp.now(),
         channels: [ch.key],
         controlSubject: { key: "denver", name: "denver" },
       });
@@ -117,7 +117,7 @@ describe("control client", () => {
     it("should return no states when an empty key set is given", async () => {
       const ch = await createVirtual();
       const w = await client.openWriter({
-        start: TimeStamp.now(),
+        start: Timestamp.now(),
         channels: [ch.key],
         controlSubject: { key: "boulder", name: "boulder" },
       });
@@ -137,7 +137,7 @@ describe("control client", () => {
       try {
         expect(await live.retrieve()).toHaveLength(0);
         const w = await client.openWriter({
-          start: TimeStamp.now(),
+          start: Timestamp.now(),
           channels: [ch.key],
           controlSubject: { key: "helena", name: "helena" },
         });
@@ -162,7 +162,7 @@ describe("control client", () => {
         expect(await none.retrieve()).toHaveLength(0);
         await witness.retrieve();
         const w = await client.openWriter({
-          start: TimeStamp.now(),
+          start: Timestamp.now(),
           channels: [ch.key],
           controlSubject: { key: "missoula", name: "missoula" },
         });

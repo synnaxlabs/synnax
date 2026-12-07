@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { test } from "vitest";
 
 import { grid } from "@/framer/cache/grid";
@@ -17,7 +17,7 @@ const { choose, tiles, level, pointLimit } = grid;
 
 // A line source runs each of these several times per frame.
 
-const START = TimeStamp.seconds(1_750_000_000);
+const START = Timestamp.seconds(1_750_000_000);
 const HOUR = new TimeRange(START, START.add(TimeSpan.hours(1)));
 const WEEK = new TimeRange(START, START.add(TimeSpan.days(7)));
 const HOUR_LEVEL = level(HOUR);

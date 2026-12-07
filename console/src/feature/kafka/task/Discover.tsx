@@ -25,7 +25,7 @@ import {
   payload,
   search,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   unique,
 } from "@synnaxlabs/x";
 import pluralize from "pluralize";
@@ -149,7 +149,7 @@ interface Listing extends kafka.BrowseResult {
   /** Names the browse, so each one opens a fresh tree. */
   key: string;
   /** When the browse answered. */
-  listedAt: TimeStamp;
+  listedAt: Timestamp;
 }
 
 /** A topic of the list: one that the cluster lists, or one that it does not. */
@@ -457,7 +457,7 @@ const sampleable = ({ listed }: Entry): boolean =>
 const formatRate = (rate: number): string =>
   `${rate >= 10 ? Math.round(rate) : rate.toFixed(1)}/s`;
 
-const formatNewest = (newest: TimeStamp, listedAt: TimeStamp): string => {
+const formatNewest = (newest: Timestamp, listedAt: Timestamp): string => {
   const span = listedAt.span(newest);
   if (span.lessThan(TimeSpan.SECOND)) return "newest just now";
   return `newest ${span.toString("semantic")} ago`;
@@ -467,13 +467,13 @@ const formatNewest = (newest: TimeStamp, listedAt: TimeStamp): string => {
  * @returns the partitions, rate, format, and newest record of a topic, as of the time
  * that the browse answered.
  */
-const describeTopic = (t: kafka.Topic, listedAt: TimeStamp): string =>
+const describeTopic = (t: kafka.Topic, listedAt: Timestamp): string =>
   [
     pluralize("partition", t.partitions, true),
     formatRate(t.rate),
     t.format == null ? null : FORMAT_NAMES[t.format],
     t.compacted ? "compacted" : null,
-    t.newest.equals(TimeStamp.ZERO) ? null : formatNewest(t.newest, listedAt),
+    t.newest.equals(Timestamp.ZERO) ? null : formatNewest(t.newest, listedAt),
   ]
     .filter((part) => part != null)
     .join(" · ");
@@ -877,7 +877,7 @@ const Content = ({
   const { result, listen, follow, reads } = ICD.Picker.useListen<Listing, Sample>(
     async (client) => {
       const answer = await browseTopics(client, device);
-      return { ...answer, key: id.create(), listedAt: TimeStamp.now() };
+      return { ...answer, key: id.create(), listedAt: Timestamp.now() };
     },
     { message: "Failed to list topics", name: device.name },
     [device.key],

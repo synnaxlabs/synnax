@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { channel, TimeRange, TimeStamp } from "@synnaxlabs/client";
+import type { channel, TimeRange, Timestamp } from "@synnaxlabs/client";
 import { z } from "zod";
 
 import { telem } from "@/telem/aether";
 
 export interface LogEntry {
   channelKey: channel.Key;
-  timestamp: TimeStamp;
+  timestamp: Timestamp;
   value: string;
   // True when this entry was produced by splitting a sample on \n;
   continuation?: boolean;

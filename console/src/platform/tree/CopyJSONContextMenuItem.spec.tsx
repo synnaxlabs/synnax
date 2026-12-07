@@ -11,7 +11,7 @@ import { resource } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Menu as PMenu } from "@synnaxlabs/lyra/menu";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
-import { TimeStamp } from "@synnaxlabs/x";
+import { Timestamp } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, type Mock } from "vitest";
@@ -58,7 +58,7 @@ describe("CopyJSONContextMenuItem", () => {
 
   it("should copy properties that hold a timestamp", async () => {
     const rack = createResource(resource.idZ.parse("rack:65537"), "my_rack");
-    await renderCopyItem(rack, { key: 65537, status: { time: new TimeStamp(1000n) } });
+    await renderCopyItem(rack, { key: 65537, status: { time: new Timestamp(1000n) } });
     fireEvent.click(await screen.findByText("Copy as JSON"));
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith('{"key":65537,"status":{"time":"1000"}}'),

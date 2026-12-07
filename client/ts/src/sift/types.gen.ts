@@ -50,7 +50,7 @@ export const positionZ = z.object({
    * time is the time before which Sift confirmed every sample of the channels on the
    * index.
    */
-  time: telem.timeStampZ,
+  time: telem.timestampZ,
 });
 export interface Position extends z.infer<typeof positionZ> {}
 
@@ -59,7 +59,7 @@ export const channelPositionZ = z.object({
   /** channel is the data channel the position belongs to. */
   channel: channel.keyZ,
   /** time is the time before which Sift confirmed every value of the channel. */
-  time: telem.timeStampZ,
+  time: telem.timestampZ,
 });
 export interface ChannelPosition extends z.infer<typeof channelPositionZ> {}
 
@@ -95,11 +95,11 @@ export const streamDetailsZ = z.object({
    * start is the time the task started to send from, so a range that ends at or before
    * it gets no run.
    */
-  start: telem.timeStampZ,
+  start: telem.timestampZ,
   /** positions holds, for each index, how far Sift has confirmed the stream. */
   positions: positionZ.array().default(() => []),
   /** runsThrough is the time before which every labeled range that ended has a run. */
-  runsThrough: telem.timeStampZ,
+  runsThrough: telem.timestampZ,
   /**
    * behind holds each data channel that was written without its index and whose values
    * Sift has not confirmed. It is empty while every channel arrives with its index.

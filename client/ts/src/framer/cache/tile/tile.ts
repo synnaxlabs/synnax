@@ -17,7 +17,7 @@ import {
   sync,
   type TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   unique,
 } from "@synnaxlabs/x";
 
@@ -74,9 +74,9 @@ export interface ReaderProps {
   fetchTimeout?: TimeSpan;
   /**
    * The current time, which stamps each tile when it is fetched.
-   * @default TimeStamp.now
+   * @default Timestamp.now
    */
-  now?: () => TimeStamp;
+  now?: () => Timestamp;
 }
 
 /**
@@ -93,7 +93,7 @@ class Tile implements block.Block {
     readonly channel: channel.Key,
     readonly range: TimeRange,
     readonly result: Result,
-    readonly fetchedAt: TimeStamp,
+    readonly fetchedAt: Timestamp,
   ) {
     const { series, time } = result;
     this.shared = [...series.series, ...(time?.series ?? [])];
@@ -139,7 +139,7 @@ export class Reader {
       store,
       batchDebounce = reader.DEFAULT_BATCH_DEBOUNCE,
       fetchTimeout = TimeSpan.seconds(30),
-      now = () => TimeStamp.now(),
+      now = () => Timestamp.now(),
     } = props;
     this.props = { readRemote, store, fetchTimeout, now };
     this.batcher = new scheduler.Batcher({

@@ -11,7 +11,7 @@ import {
   type CrudeTimeRange,
   TimeRange as XTimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   type TimeZone,
 } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
@@ -32,19 +32,19 @@ export interface TimeRangeProps
 
 const formatTime = (
   tr: XTimeRange,
-  now: TimeStamp,
+  now: Timestamp,
   displayTimeZone: TimeZone,
 ): null | string | [string, string] => {
-  if (tr.start.equals(TimeStamp.MAX)) return null;
+  if (tr.start.equals(Timestamp.MAX)) return null;
   const today = tr.start.isSameDay(now, displayTimeZone);
   const startFormat = today ? "time" : "dateTime";
-  const startTime = new TimeStamp(tr.start).toString(startFormat, displayTimeZone);
-  if (tr.end.equals(TimeStamp.MAX)) {
+  const startTime = new Timestamp(tr.start).toString(startFormat, displayTimeZone);
+  if (tr.end.equals(Timestamp.MAX)) {
     const verb = tr.start.beforeEq(now) ? "Started" : "Starts";
     return today ? `${verb} today ${startTime}` : `${verb} ${startTime}`;
   }
   const endFormat = tr.end.span(tr.start) < TimeSpan.DAY ? "time" : "dateTime";
-  const endTime = new TimeStamp(tr.end).toString(endFormat, displayTimeZone);
+  const endTime = new Timestamp(tr.end).toString(endFormat, displayTimeZone);
   return [today ? `Today ${startTime}` : startTime, endTime];
 };
 
@@ -60,7 +60,7 @@ export const TimeRange = ({
   // The label changes when the range starts and when the day turns.
   const now = useNow((now) => {
     const midnight = nextMidnight(now, displayTimeZone);
-    return tr.start.after(now) ? TimeStamp.min(tr.start, midnight) : midnight;
+    return tr.start.after(now) ? Timestamp.min(tr.start, midnight) : midnight;
   });
   const formattedTime = formatTime(tr, now, displayTimeZone);
   if (formattedTime == null) return null;

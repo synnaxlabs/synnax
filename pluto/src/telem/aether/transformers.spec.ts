@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, TimeStamp } from "@synnaxlabs/x";
+import { color, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 
 import { telem } from "@/telem/aether";
@@ -117,7 +117,7 @@ describe("RollingAverage", () => {
     const source = new telemTest.TestSource(0);
     t.setSources({ in: source });
     t.onChange(() => {});
-    source.end = TimeStamp.seconds(10);
+    source.end = Timestamp.seconds(10);
     source.appended = 1;
     source.setValue(2);
     source.appended = 2;

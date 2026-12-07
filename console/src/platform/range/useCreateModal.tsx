@@ -9,7 +9,7 @@
 
 import "@/platform/range/Create.css";
 
-import { type ranger, TimeStamp } from "@synnaxlabs/client";
+import { type ranger, Timestamp } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
@@ -59,7 +59,7 @@ const Create = ({
   close,
   ...params
 }: Modals.ContentProps<CreateModalParams, ranger.Key>) => {
-  const [now] = useState(() => Number(TimeStamp.now().valueOf()));
+  const [now] = useState(() => Number(Timestamp.now().valueOf()));
   const { capture } = Analytics.use();
 
   const client = Synnax.use();
@@ -71,7 +71,7 @@ const Create = ({
       key: uuid.create(),
       name: "",
       labels: [],
-      timeRange: { start: now, end: TimeStamp.MAX.nanoseconds },
+      timeRange: { start: now, end: Timestamp.MAX.nanoseconds },
       parent: "",
       ...params,
     },

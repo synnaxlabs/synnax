@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/client";
 
 import { capture, fixtures } from "@/index";
 
@@ -21,7 +21,7 @@ const RANGE = "Hotfire 05";
  */
 export default async (session: capture.CaptureSession): Promise<void> => {
   const { page } = session;
-  const now = TimeStamp.now();
+  const now = Timestamp.now();
   await fixtures.ensureRange({
     name: RANGE,
     timeRange: new TimeRange(now.sub(TimeSpan.hours(1)), now.add(TimeSpan.hours(1))),

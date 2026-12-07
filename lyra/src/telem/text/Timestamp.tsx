@@ -8,8 +8,8 @@
 // included in the file licenses/APL.txt.
 
 import {
-  type CrudeTimeStamp,
-  TimeStamp as XTimeStamp,
+  type CrudeTimestamp,
+  Timestamp as XTimestamp,
   type TimestampFormat,
   type TimeZone,
 } from "@synnaxlabs/x";
@@ -18,24 +18,24 @@ import type { ReactElement } from "react";
 import type { Generic } from "@/generic";
 import { Text } from "@/text";
 
-export type TimeStampProps<E extends Generic.ElementType = "p"> = Omit<
+export type TimestampProps<E extends Generic.ElementType = "p"> = Omit<
   Text.TextProps<E>,
   "children"
 > & {
-  children: CrudeTimeStamp;
+  children: CrudeTimestamp;
   format?: TimestampFormat;
   suppliedTimeZone?: TimeZone;
   displayTimeZone?: TimeZone;
 };
 
-export const TimeStamp = <E extends Generic.ElementType = "p">({
+export const Timestamp = <E extends Generic.ElementType = "p">({
   format = "dateTime",
   suppliedTimeZone = "UTC",
   displayTimeZone = "local",
   children,
   ...rest
-}: TimeStampProps<E>): ReactElement => (
+}: TimestampProps<E>): ReactElement => (
   <Text.Text<E> {...(rest as Text.TextProps<E>)}>
-    {new XTimeStamp(children, suppliedTimeZone).toString(format, displayTimeZone)}
+    {new XTimestamp(children, suppliedTimeZone).toString(format, displayTimeZone)}
   </Text.Text>
 );

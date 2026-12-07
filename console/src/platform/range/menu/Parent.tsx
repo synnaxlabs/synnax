@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { ranger, TimeRange, TimeStamp } from "@synnaxlabs/client";
+import { ranger, TimeRange, Timestamp } from "@synnaxlabs/client";
 import { Component } from "@synnaxlabs/lyra/component";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -124,7 +124,7 @@ export const Parent = ({ ranges }: ParentProps): ReactElement => {
   });
   const handleCreate = (name: string) => {
     // A range that has not started has no times to cover.
-    const started = ranges.filter((r) => r.timeRange.start.before(TimeStamp.MAX));
+    const started = ranges.filter((r) => r.timeRange.start.before(Timestamp.MAX));
     const timeRange = TimeRange.merge(
       ...(started.length > 0 ? started : ranges).map((r) => r.timeRange),
     );

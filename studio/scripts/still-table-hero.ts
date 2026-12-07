@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, type table, TimeStamp } from "@synnaxlabs/client";
+import { type channel, type table, Timestamp } from "@synnaxlabs/client";
 
 import { capture, fixtures } from "@/index";
 
@@ -206,10 +206,10 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.moveTo({ x: 26, y: 600 });
     // Starts the Ox Coldflow sequence, as the schematic's Start Sequence button does.
     const writer = await client.openWriter({
-      start: TimeStamp.now(),
+      start: Timestamp.now(),
       channels: ["start_sim_cmd_time", "start_sim_cmd"],
     });
-    await writer.write({ start_sim_cmd_time: TimeStamp.now(), start_sim_cmd: 1 });
+    await writer.write({ start_sim_cmd_time: Timestamp.now(), start_sim_cmd: 1 });
     await writer.close();
     await session.waitFor(() => world.logged.includes("OX MPV open"), 3600);
     // Partway through the coldflow, the OX side is chilled and the pressurant draining.

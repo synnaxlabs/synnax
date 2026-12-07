@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type ranger, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { type ranger, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/client";
 
 import { capture, fixtures } from "@/index";
 
@@ -58,7 +58,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       dataType: "float32",
       index: time.key,
     });
-    const now = TimeStamp.now();
+    const now = Timestamp.now();
     // One write at a time: concurrent writers to the same channels conflict.
     const created: ranger.New[] = [];
     for (const { name, daysAgo, peak, delay } of TESTS) {

@@ -154,7 +154,7 @@ export type SetRangesPayload = z.infer<typeof setRangesPayloadZ>;
  */
 export const setRangeT0PayloadZ = z.object({
   range: ranger.keyZ,
-  t0: telem.timeStampZ.optional(),
+  t0: telem.timestampZ.optional(),
 });
 
 export type SetRangeT0Payload = z.infer<typeof setRangeT0PayloadZ>;

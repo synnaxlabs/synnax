@@ -9,7 +9,7 @@
 
 import type { Instrumentation } from "@synnaxlabs/alamos";
 import type { framer, Synnax } from "@synnaxlabs/client";
-import { TimeStamp } from "@synnaxlabs/x";
+import { Timestamp } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
@@ -58,8 +58,8 @@ export const createProvider = (
       let client: Client | null = null;
       if (core != null) {
         const { connection } = core;
-        const now = (): TimeStamp =>
-          TimeStamp.now().sub(connection.status.details.clockSkew);
+        const now = (): Timestamp =>
+          Timestamp.now().sub(connection.status.details.clockSkew);
         this.feed = core.openFeed({
           instrumentation: i.instrumentation,
           now,

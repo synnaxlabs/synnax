@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, Timestamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import z from "zod";
 
@@ -51,7 +51,7 @@ describe("Status", () => {
         key: "test-status-1",
         variant: "info",
         message: "This is a test status",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       expect(s.key).toBe("test-status-1");
       expect(s.name).toBe("Test Status");
@@ -73,7 +73,7 @@ describe("Status", () => {
         key,
         variant: "info",
         message: "Original message",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
 
       const updated = await client.statuses.set({
@@ -81,7 +81,7 @@ describe("Status", () => {
         key,
         variant: "warning",
         message: "Updated message",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
 
       expect(updated.key).toBe(key);
@@ -97,14 +97,14 @@ describe("Status", () => {
           key: "batch-1",
           variant: "success",
           message: "First batch status",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         },
         {
           name: "Status 2",
           key: "batch-2",
           variant: "error",
           message: "Second batch status",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         },
       ]);
 
@@ -274,7 +274,7 @@ describe("Status", () => {
       name: "Optimistic Status",
       variant: "info",
       message: "Optimistic message",
-      time: TimeStamp.now(),
+      time: Timestamp.now(),
       ...overrides,
     });
 
@@ -402,7 +402,7 @@ describe("Status", () => {
                 name: "Coalesce Test",
                 variant: "info",
                 message: "coalesce",
-                time: TimeStamp.now(),
+                time: Timestamp.now(),
               }),
           ),
         );
@@ -422,7 +422,7 @@ describe("Status", () => {
         name: "Isolation Test",
         variant: "info",
         message: "isolation",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       const local = createTestClient();
       await local.connect();
@@ -442,7 +442,7 @@ describe("Status", () => {
         key: "retrieve-test",
         variant: "loading",
         message: "Test retrieve",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
 
       const retrieved = await client.statuses.retrieve("retrieve-test");
@@ -457,7 +457,7 @@ describe("Status", () => {
         key: "undefined-schema-test",
         variant: "info",
         message: "Test undefined schema",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
 
       const retrieved = await client.statuses.retrieve({
@@ -476,14 +476,14 @@ describe("Status", () => {
           key: "multi-1",
           variant: "info",
           message: "First",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         },
         {
           name: "Multi 2",
           key: "multi-2",
           variant: "warning",
           message: "Second",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         },
       ]);
 
@@ -502,7 +502,7 @@ describe("Status", () => {
         key: `searchable-${id.create()}`,
         variant: "info",
         message: "Searchable status",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
 
       const results = await client.statuses.retrieve({ searchTerm: uniqueName });
@@ -519,7 +519,7 @@ describe("Status", () => {
           key,
           variant: "info",
           message: `Message ${i}`,
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         });
       }
 
@@ -549,7 +549,7 @@ describe("Status", () => {
         key: "details-schema",
         variant: "info",
         message: "Test",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: {
           name: "Details Schema",
           key: "details-schema",
@@ -575,7 +575,7 @@ describe("Status", () => {
         key,
         variant: "warning",
         message: "keep me",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       await client.statuses.rename(key, "status-renamed");
       const retrieved = await createTestClient().statuses.retrieve({ key });
@@ -591,7 +591,7 @@ describe("Status", () => {
         key,
         variant: "info",
         message: "",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       expect((await client.statuses.retrieve({ key })).name).toBe(
         "status-rename-remote",
@@ -613,7 +613,7 @@ describe("Status", () => {
         key,
         variant: "info",
         message: "",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       const l = await client.labels.create({
         name: "dispatch",
@@ -633,7 +633,7 @@ describe("Status", () => {
         key,
         variant: "info",
         message: "keep me",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       await expect(
         client.statuses.dispatch(
@@ -655,7 +655,7 @@ describe("Status", () => {
         key,
         variant: "info",
         message: "",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       return key;
     };
@@ -710,7 +710,7 @@ describe("Status", () => {
         name: "status-set-labels",
         variant: "info",
         message: "",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       await client.statuses.editLabels(key, { added: [l1.key] });
       await client.batch.send([
@@ -719,7 +719,7 @@ describe("Status", () => {
           name: "status-set-labels",
           variant: "success",
           message: "",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         }),
         client.statuses.setLabelsRequest(key, [l2.key]),
       ]);
@@ -736,7 +736,7 @@ describe("Status", () => {
         key: "delete-me",
         variant: "error",
         message: "Will be deleted",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
 
       await client.statuses.delete(s.key);
@@ -752,7 +752,7 @@ describe("Status", () => {
           key,
           variant: "info",
           message: "To be deleted",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         })),
       );
 
@@ -771,7 +771,7 @@ describe("Status", () => {
         key,
         variant: "info",
         message: "Test",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
 
       await client.statuses.delete(key);
@@ -795,7 +795,7 @@ describe("Status", () => {
         key: uuid.create(),
         variant: "info",
         message: "Test",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       await client.statuses.editLabels(stat.key, { added: [label1.key, label2.key] });
 
@@ -820,14 +820,14 @@ describe("Status", () => {
           key: member,
           variant: "info",
           message: "member",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         },
         {
           name: "Joiner",
           key: joiner,
           variant: "info",
           message: "joiner",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         },
       ]);
       await client.statuses.editLabels(member, { added: [lbl.key] });
@@ -859,21 +859,21 @@ describe("Status", () => {
           key: `${prefix}-success`,
           variant: "success",
           message: "ok",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         },
         {
           name: "Error",
           key: `${prefix}-error`,
           variant: "error",
           message: "fail",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         },
         {
           name: "Warning",
           key: `${prefix}-warning`,
           variant: "warning",
           message: "warn",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         },
       ]);
 
@@ -894,21 +894,21 @@ describe("Status", () => {
           key: `${prefix}-info`,
           variant: "info",
           message: "info",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         },
         {
           name: "Error",
           key: `${prefix}-error`,
           variant: "error",
           message: "error",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         },
         {
           name: "Success",
           key: `${prefix}-success`,
           variant: "success",
           message: "success",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         },
       ]);
 
@@ -931,7 +931,7 @@ describe("Status", () => {
         key: `${prefix}-info`,
         variant: "info",
         message: "info",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
 
       const results = await client.statuses.retrieve({
@@ -951,7 +951,7 @@ describe("Status", () => {
           key: keys[i],
           variant,
           message: variant,
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         })),
       );
 
@@ -967,7 +967,7 @@ describe("Status", () => {
         key,
         variant: "error",
         message: "one",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       const retrieved: status.Status = await client.statuses.retrieve({
         key,
@@ -987,7 +987,7 @@ describe("Status", () => {
         key,
         variant: "error",
         message: "one",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { count: 3 },
       });
       const retrieved = await client.statuses.retrieve({
@@ -1011,7 +1011,7 @@ describe("Status", () => {
         key,
         variant: "error",
         message: "one",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { count: 4 },
       });
       const retrieved = await client.statuses.retrieve({
@@ -1031,7 +1031,7 @@ describe("Status", () => {
           key: keys[i],
           variant,
           message: variant,
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         })),
       );
 
@@ -1062,7 +1062,7 @@ describe("Status", () => {
         name: "onWrite",
         variant: "warning",
         message: "Written",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
 
     it("should call the handler with a status another client writes", async () => {
@@ -1114,7 +1114,7 @@ describe("Status", () => {
           key: `variant-${variant}-${id.create()}`,
           variant,
           message: `Testing ${variant} variant`,
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         })),
       );
 

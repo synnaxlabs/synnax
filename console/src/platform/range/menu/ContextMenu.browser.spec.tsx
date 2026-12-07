@@ -10,7 +10,7 @@
 import { type label, ranger, type Synnax as Client } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
-import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -77,7 +77,7 @@ const createSiblings = async (): Promise<{
   ranges: ranger.Range[];
 }> => {
   const top = await createTestRange(client, { name: uniqueName("top") });
-  const start = TimeStamp.now().sub(TimeSpan.minutes(2));
+  const start = Timestamp.now().sub(TimeSpan.minutes(2));
   const ranges = await Promise.all(
     [0, 30].map(
       async (offset) =>
@@ -275,7 +275,7 @@ describe("Range.ContextMenu", () => {
 
     it("should list the other ranges when the nested ranges fill a page", async () => {
       // Far in the future, so the nested ranges sort above `other` and fill a page.
-      const start = TimeStamp.now().add(TimeSpan.days(36500));
+      const start = Timestamp.now().add(TimeSpan.days(36500));
       const at = (offset: number) => {
         const from = start.add(TimeSpan.microseconds(offset));
         return { timeRange: new TimeRange(from, from.add(TimeSpan.microseconds(1))) };
@@ -568,8 +568,8 @@ describe("Range.ContextMenu", () => {
     it("should open the CSV dialog on the time range of every range", async () => {
       const at = (month: number) =>
         new TimeRange(
-          new TimeStamp(new Date(2020, month, 5, 12)),
-          new TimeStamp(new Date(2020, month, 5, 13)),
+          new Timestamp(new Date(2020, month, 5, 12)),
+          new Timestamp(new Date(2020, month, 5, 13)),
         );
       const ranges = [
         await createTestRange(client, { name: uniqueName("csv"), timeRange: at(6) }),

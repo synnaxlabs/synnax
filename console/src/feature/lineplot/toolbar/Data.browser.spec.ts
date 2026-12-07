@@ -14,7 +14,7 @@ import {
   staticWindow,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -33,7 +33,7 @@ import {
 // A separate client reads what the Core saved, not the rendering client's cache.
 const reader = createTestClient();
 
-const renderData = async (ranges?: lineplot.New["ranges"], now?: TimeStamp) => {
+const renderData = async (ranges?: lineplot.New["ranges"], now?: Timestamp) => {
   const handle = await renderLinePlot(Toolbar, {
     linePlot: ranges === undefined ? {} : { ranges },
     now,
@@ -43,7 +43,7 @@ const renderData = async (ranges?: lineplot.New["ranges"], now?: TimeStamp) => {
 };
 
 // The day words depend on today, so the specs that read them fix the Console's now.
-const NOW = new TimeStamp(new Date(2026, 10, 3, 15, 0));
+const NOW = new Timestamp(new Date(2026, 10, 3, 15, 0));
 
 const renderAtNow = async (ranges: lineplot.New["ranges"]) =>
   await renderData(ranges, NOW);
@@ -84,7 +84,7 @@ const clickPreset = (span: TimeSpan): void => {
 // range sorts ahead of it in the newest-first list. It leads the lists of other specs
 // too, so it is deleted once the test finishes.
 const createLeadingRange = async (hours: number): Promise<ranger.Range> => {
-  const start = TimeStamp.MAX.sub(TimeSpan.hours(hours));
+  const start = Timestamp.MAX.sub(TimeSpan.hours(hours));
   return await createTestRange(client, {
     timeRange: start.spanRange(TimeSpan.hours(1)),
   });
@@ -107,8 +107,8 @@ const expectRanges = async (key: string, ranges: ranger.Ref[]): Promise<void> =>
     ),
   );
 
-const local = (hour: number): TimeStamp =>
-  new TimeStamp(new Date(2026, 7, 23, hour, 0));
+const local = (hour: number): Timestamp =>
+  new Timestamp(new Date(2026, 7, 23, hour, 0));
 
 const fixed = (startHour: number, endHour: number): ranger.Ref => ({
   variant: "window",
@@ -405,7 +405,7 @@ describe("lineplot/toolbar/Data", () => {
     });
 
     it("marks each key reference's tag with the stage of its range", async () => {
-      const now = TimeStamp.now();
+      const now = Timestamp.now();
       const create = async (start: TimeSpan, end: TimeSpan): Promise<ranger.Ref> => {
         const { key } = await createTestRange(client, {
           name: uniqueName("range"),
@@ -459,7 +459,7 @@ describe("lineplot/toolbar/Data", () => {
       fireEvent.change(input, { target: { value: YESTERDAY_ONE_TO_TWO } });
       await fixedOption();
       fireEvent.keyDown(input, { key: "Enter" });
-      const start = new TimeStamp(new Date(2026, 10, 2, 13, 0));
+      const start = new Timestamp(new Date(2026, 10, 2, 13, 0));
       await expectRanges(key, [
         rolling(FIVE_MIN),
         {
@@ -474,7 +474,7 @@ describe("lineplot/toolbar/Data", () => {
       const { key } = await renderAtNow([]);
       search(YESTERDAY_ONE_TO_TWO);
       fireEvent.click(await fixedOption());
-      const start = new TimeStamp(new Date(2026, 10, 2, 13, 0));
+      const start = new Timestamp(new Date(2026, 10, 2, 13, 0));
       await expectRanges(key, [
         {
           variant: "window",
@@ -530,7 +530,7 @@ describe("lineplot/toolbar/Data", () => {
 
   describe("static window", () => {
     it("marks each tag with the stage of its window", async () => {
-      const now = TimeStamp.now();
+      const now = Timestamp.now();
       const window = (start: TimeSpan, end: TimeSpan): ranger.Ref => ({
         variant: "window",
         window: staticWindow(new TimeRange(now.add(start), now.add(end))),
@@ -553,7 +553,7 @@ describe("lineplot/toolbar/Data", () => {
       });
 
       it("shows seconds and no day for a short window today", async () => {
-        const start = new TimeStamp(new Date(2026, 10, 3, 12, 0, 5));
+        const start = new Timestamp(new Date(2026, 10, 3, 12, 0, 5));
         await renderAtNow([
           {
             variant: "window",
@@ -568,7 +568,7 @@ describe("lineplot/toolbar/Data", () => {
           {
             variant: "window",
             window: staticWindow(
-              new TimeRange(local(22), new TimeStamp(new Date(2026, 7, 24, 2, 0))),
+              new TimeRange(local(22), new Timestamp(new Date(2026, 7, 24, 2, 0))),
             ),
           },
         ]);

@@ -14,7 +14,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
-import { deep, TimeStamp } from "@synnaxlabs/x";
+import { deep, Timestamp } from "@synnaxlabs/x";
 import { type ReactElement, type ReactNode, useState } from "react";
 import { z } from "zod";
 
@@ -128,7 +128,7 @@ const SelectMultiple = ({
   );
 };
 
-const NOW = Number(TimeStamp.now().valueOf());
+const NOW = Number(Timestamp.now().valueOf());
 
 const formSchema = z.object({
   name: z.string(),

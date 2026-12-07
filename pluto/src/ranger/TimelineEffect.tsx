@@ -11,7 +11,7 @@ import type { ranger } from "@synnaxlabs/client";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type NumericTimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { type NumericTimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { UNSET } from "@/ranger/move";
@@ -42,7 +42,7 @@ export const describeChanges = (
   const out: Change[] = [];
   // A candidate of now can round up to the next float64, a fraction of a microsecond
   // ahead, so the stages are read a microsecond late.
-  const now = TimeStamp.now().add(TimeSpan.MICROSECOND);
+  const now = Timestamp.now().add(TimeSpan.MICROSECOND);
   const from = getStage(range, now);
   const to = getStage(next, now);
   if (from !== to) out.push({ kind: "stage", from, to });
@@ -76,7 +76,7 @@ export const TimelineEffect = ({
   changes,
   resolution,
 }: TimelineEffectProps): ReactElement => {
-  const [now] = useState(() => TimeStamp.now());
+  const [now] = useState(() => Timestamp.now());
   return (
     <>
       {changes.map((change) => {

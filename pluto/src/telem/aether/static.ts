@@ -16,7 +16,7 @@ import {
   Series,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   typedArrayZ,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -211,7 +211,7 @@ export class Clock extends AbstractSource<typeof clockPropsZ> implements NumberS
 
   value(): Result<number> {
     return success(
-      Math.floor(TimeStamp.now().milliseconds / this.props.period.milliseconds),
+      Math.floor(Timestamp.now().milliseconds / this.props.period.milliseconds),
     );
   }
 
@@ -221,7 +221,7 @@ export class Clock extends AbstractSource<typeof clockPropsZ> implements NumberS
 
   private schedule(): void {
     const period = this.props.period.milliseconds;
-    const delay = period - (TimeStamp.now().milliseconds % period);
+    const delay = period - (Timestamp.now().milliseconds % period);
     this.timeout = setTimeout(() => {
       this.observer.notify();
       this.schedule();

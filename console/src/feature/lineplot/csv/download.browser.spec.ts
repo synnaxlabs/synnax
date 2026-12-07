@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, Timestamp } from "@synnaxlabs/x";
 import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -20,12 +20,12 @@ describe("CSV.useDownload", () => {
       {
         timeRanges: [
           new TimeRange(
-            new TimeStamp(new Date(2020, 6, 9, 12)),
-            new TimeStamp(new Date(2020, 6, 9, 13)),
+            new Timestamp(new Date(2020, 6, 9, 12)),
+            new Timestamp(new Date(2020, 6, 9, 13)),
           ),
           new TimeRange(
-            new TimeStamp(new Date(2020, 2, 5, 12)),
-            new TimeStamp(new Date(2020, 2, 5, 13)),
+            new Timestamp(new Date(2020, 2, 5, 12)),
+            new Timestamp(new Date(2020, 2, 5, 13)),
           ),
         ],
         lines: [{ channels: { x: 1, y: 2 } }],

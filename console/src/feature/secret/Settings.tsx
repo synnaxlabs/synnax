@@ -15,7 +15,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Access, Certificate, Secret } from "@synnaxlabs/pluto";
-import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, type Timestamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { CertificatesMenu, SecretsMenu } from "@/feature/secret/ContextMenu";
@@ -179,7 +179,7 @@ const CERTIFICATE_COLUMNS: List.Column[] = [
 ];
 
 interface CertificateItemProps extends List.ItemProps<certificate.Key> {
-  now: TimeStamp;
+  now: Timestamp;
 }
 
 const CertificateItem = ({ now, ...rest }: CertificateItemProps) => {
@@ -217,7 +217,7 @@ const CertificateItem = ({ now, ...rest }: CertificateItemProps) => {
   );
 };
 
-const nextMinute = (now: TimeStamp): TimeStamp => now.add(TimeSpan.MINUTE);
+const nextMinute = (now: Timestamp): Timestamp => now.add(TimeSpan.MINUTE);
 
 const certificatesMenu = Component.renderProp(CertificatesMenu);
 

@@ -473,7 +473,7 @@ func orderOf(sort resolution.Sort, data *templateData, outputPath string) orderD
 	case sort.Textual:
 		od.Compare = "compare.text"
 	case sort.Type.Name == "telem.TimeStamp":
-		od.Compare = "telem.TimeStamp.sort"
+		od.Compare = "telem.Timestamp.sort"
 		data.AddImport(tspaths.CalculateImport(outputPath, "x/ts/src/telem"), "telem")
 	default:
 		od.Compare = "compareNumbers"

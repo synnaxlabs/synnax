@@ -18,7 +18,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Text } from "@synnaxlabs/lyra/text";
-import { type NumericTimeRange, type text, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { type NumericTimeRange, type text, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { CSS } from "@/css";
@@ -50,7 +50,7 @@ const resolutionFor = (span: TimeSpan): TimeSpan => {
  */
 const rangeResolution = (
   { start, end }: NumericTimeRange,
-  now: TimeStamp,
+  now: Timestamp,
 ): TimeSpan => {
   const open = end >= UNSET;
   const far = open ? now.nanoseconds : end;
@@ -89,7 +89,7 @@ const StageMenu = ({
   onChange,
 }: Input.Control<NumericTimeRange>): ReactElement => {
   const [hovered, setHovered] = useState<ranger.Stage | null>(null);
-  const [openedAt] = useState(() => TimeStamp.now());
+  const [openedAt] = useState(() => Timestamp.now());
   return (
     <>
       <Flex.Box y gap="tiny" className={CSS.BE("stage-button", "items")}>

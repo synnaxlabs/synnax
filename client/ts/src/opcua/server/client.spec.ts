@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { DataType, id, sleep, TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -152,7 +152,7 @@ describe("OPC UA server", async () => {
         name: s.name,
         variant: "success",
         message: "Server connected",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { rack: rack.key, server: s.key, connected: true },
       });
       await expect
@@ -189,7 +189,7 @@ describe("OPC UA server", async () => {
         name: s.name,
         variant: "warning",
         message: "Listed server degraded",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { rack: rack.key, server: s.key, connected: false },
       });
       await expect

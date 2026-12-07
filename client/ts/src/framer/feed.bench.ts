@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { DataType, id, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { test } from "vitest";
 
 import type { channel } from "@/channel";
@@ -32,7 +32,7 @@ const createStored = async (n: number): Promise<channel.Channel[]> => {
       index: time.key,
     })),
   );
-  const now = TimeStamp.now();
+  const now = Timestamp.now();
   await client.write(now, {
     [time.key]: [now],
     ...Object.fromEntries(data.map((c) => [c.key, [1]])),

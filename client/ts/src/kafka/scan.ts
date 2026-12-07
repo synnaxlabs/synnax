@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { json, TimeStamp } from "@synnaxlabs/x";
+import { json, Timestamp } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { device } from "@/device";
@@ -30,7 +30,7 @@ export const topicZ = z.object({
   /** rate is the number of records per second over the last minute. */
   rate: z.number(),
   /** newest is the time of the newest record. Zero when the topic holds none. */
-  newest: TimeStamp.z,
+  newest: Timestamp.z,
   /** format is the format of the newest record. Undefined when the topic holds none. */
   format: formatZ.optional(),
   /** readable is false when the cluster does not let the Core read the topic. */
@@ -80,7 +80,7 @@ export const sampledRecordZ = z.object({
   partition: z.number(),
   offset: z.number(),
   key: z.string(),
-  time: TimeStamp.z,
+  time: Timestamp.z,
   headers: z.array(headerZ),
   /** format is the format of the whole record value. */
   format: formatZ,

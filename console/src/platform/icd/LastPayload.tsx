@@ -18,7 +18,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
 import type { Flux } from "@synnaxlabs/pluto";
-import { bounds, type payload, strings, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { bounds, type payload, strings, TimeSpan, type Timestamp } from "@synnaxlabs/x";
 import { Fragment, type ReactElement, useEffect, useState } from "react";
 
 import { CSS } from "@/platform/css";
@@ -26,7 +26,7 @@ import { useListen } from "@/platform/icd/picker/useListen";
 
 /** The last message of a source: when it arrived, its format, and its payload. */
 export interface Sample {
-  time: TimeStamp;
+  time: Timestamp;
   format: payload.Format;
   /** The start of the payload: text when format is json or text, else hex digits. */
   payload: string;

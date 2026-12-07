@@ -10,7 +10,7 @@
 import v8 from "node:v8";
 import vm from "node:vm";
 
-import { DataType, Rate, Series, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { DataType, Rate, Series, sleep, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { test } from "vitest";
 
 import type { channel } from "@/channel";
@@ -21,7 +21,7 @@ import { store as cacheStore } from "@/framer/cache/store";
 import { streamer as cacheStreamer } from "@/framer/cache/streamer";
 import { SyntheticCore } from "@/testutil";
 
-const START = TimeStamp.seconds(1_000_000);
+const START = Timestamp.seconds(1_000_000);
 const COUNTS = [1, 70_000];
 const WRITES = 1000;
 const BENCH_OPTS = { warmupIterations: 20, iterations: 200, time: 0 };

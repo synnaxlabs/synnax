@@ -13,7 +13,7 @@ import {
   type ranger,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/client";
 
 import { capture, fixtures } from "@/index";
@@ -72,7 +72,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     // The campaign has no end, so it stays in progress.
     const campaign = await client.ranges.create({
       name: CAMPAIGN,
-      timeRange: new TimeRange(first.sub(TimeSpan.minutes(12)), TimeStamp.MAX),
+      timeRange: new TimeRange(first.sub(TimeSpan.minutes(12)), Timestamp.MAX),
     });
     await label(campaign, ["LOX"]);
     const leakCheck = await client.ranges.create({

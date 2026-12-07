@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { map, Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { map, Series, TimeRange, Timestamp } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
 import { block as cacheBlock } from "@/framer/cache/block";
@@ -226,7 +226,7 @@ export class Joins {
    * @param end - The series hold only the samples whose index samples are stamped
    * before end.
    */
-  held(ch: channel.Key, end: TimeStamp = TimeStamp.MAX): Held[] {
+  held(ch: channel.Key, end: Timestamp = Timestamp.MAX): Held[] {
     const m = this.members.get(ch);
     if (m == null) return [];
     const j = m.join;
@@ -265,7 +265,7 @@ export class Joins {
    * A stream drop never moves it back, since windows read the raw blocks they need
    * before it.
    */
-  catchUpFrom(ch: channel.Key, at: TimeStamp): number {
+  catchUpFrom(ch: channel.Key, at: Timestamp): number {
     let from = cacheBlock.rawTile(at);
     const m = this.members.get(ch);
     if (m == null) return from;
@@ -273,7 +273,7 @@ export class Joins {
     const first = m.held.find((s) => s.length > 0);
     if (first == null) return from;
     if (m === m.join.indexMember)
-      return Math.min(from, cacheBlock.rawTile(new TimeStamp(first.data[0])));
+      return Math.min(from, cacheBlock.rawTile(new Timestamp(first.data[0])));
     if (first.timeRange.isZero) return from;
     return Math.min(from, cacheBlock.rawTile(first.timeRange.start));
   }
@@ -455,7 +455,7 @@ export class Joins {
   // Returns the samples of the held series whose index samples at the same Core
   // alignment are stamped before end. Samples with no index sample yet stay out.
   private before(j: Join, s: Series, end: bigint): Series[] {
-    if (end === TimeStamp.MAX.valueOf()) return [s];
+    if (end === Timestamp.MAX.valueOf()) return [s];
     let count = 0;
     while (count < s.length) {
       const at = this.timesAt(j, s.alignment + BigInt(count));
@@ -551,7 +551,7 @@ export class Joins {
   private runs(index: channel.Key, s: Series): Run[] {
     const runs: Run[] = [];
     for (let lo = 0; lo < s.length;) {
-      const b = cacheBlock.rawTile(new TimeStamp(s.data[lo]));
+      const b = cacheBlock.rawTile(new Timestamp(s.data[lo]));
       const end = grid
         .tileRange({ level: cacheBlock.RAW_LEVEL, tile: b })
         .end.valueOf();

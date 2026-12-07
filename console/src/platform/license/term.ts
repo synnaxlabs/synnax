@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { license } from "@synnaxlabs/client";
-import { TimeStamp } from "@synnaxlabs/x";
+import { Timestamp } from "@synnaxlabs/x";
 
 const EDITIONS: Record<license.Edition, string> = { d: "Desktop", e: "Enterprise" };
 
@@ -16,7 +16,7 @@ export const editionLabel = ({ edition }: license.License): string => EDITIONS[e
 
 /** The day a license expires, in UTC so every time zone shows the issued date. */
 export const formatExpiry = (exp: number): string =>
-  TimeStamp.seconds(exp)
+  Timestamp.seconds(exp)
     .date()
     .toLocaleDateString(undefined, { dateStyle: "medium", timeZone: "UTC" });
 

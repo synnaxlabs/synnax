@@ -11,7 +11,7 @@ import { status } from "@synnaxlabs/client";
 import type { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { deep, type TimeStamp } from "@synnaxlabs/x";
+import { deep, type Timestamp } from "@synnaxlabs/x";
 import type { ReactNode } from "react";
 
 import { Framer } from "@/platform/framer";
@@ -66,7 +66,7 @@ const Settings = () => {
 export interface DeployFailure {
   status: status.Status;
   /** The time of the task status when the deploy failed. Absent for no status. */
-  taskStatusTime?: TimeStamp;
+  taskStatusTime?: Timestamp;
   /** The hash of the config that the deploy tried. */
   configHash: string;
 }

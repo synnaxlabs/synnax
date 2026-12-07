@@ -13,7 +13,7 @@ import {
   scale,
   Series,
   TimeRange,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -53,7 +53,7 @@ const spanned = (
   end: number,
 ): line.DrawOperation => ({
   ...o,
-  span: new TimeRange(TimeStamp.seconds(start), TimeStamp.seconds(end)),
+  span: new TimeRange(Timestamp.seconds(start), Timestamp.seconds(end)),
 });
 
 // Returns the ops one op reduces to: its complete groups, then its partial group.
@@ -239,7 +239,7 @@ describe("inView", () => {
 describe("reduce.Reducer", () => {
   describe("min_max", () => {
     it("should keep the y extremes of each group and x at their indices", () => {
-      const tr = new TimeRange(TimeStamp.seconds(10), TimeStamp.seconds(20));
+      const tr = new TimeRange(Timestamp.seconds(10), Timestamp.seconds(20));
       const x = ramp(8, alignment(2, 0));
       const y = new Series({
         data: new Float32Array([3, 1, 4, 1, 5, 9, 2, 6]),
@@ -415,7 +415,7 @@ describe("reduce.Reducer", () => {
   });
 
   it("should keep the time range and sample offset of each series", () => {
-    const xRange = new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2));
+    const xRange = new TimeRange(Timestamp.seconds(1), Timestamp.seconds(2));
     const x = new Series({
       data: new Float32Array([0, 1, 2, 3]),
       sampleOffset: 100n,
@@ -429,7 +429,7 @@ describe("reduce.Reducer", () => {
   });
 
   it("should reduce a bigint series to float32 off its first sample", () => {
-    const first = TimeStamp.seconds(1_750_000_000).valueOf();
+    const first = Timestamp.seconds(1_750_000_000).valueOf();
     const x = new Series({
       data: new BigInt64Array([first, first + 10n, first + 20n, first + 30n]),
       dataType: DataType.TIMESTAMP,
@@ -634,7 +634,7 @@ describe("reduce.Reducer", () => {
         "min_max",
         8,
       );
-      expect(passed.span.end).toEqual(TimeStamp.seconds(3));
+      expect(passed.span.end).toEqual(Timestamp.seconds(3));
     });
 
     it.each<Aggregation>(["min_max", "average", "decimate"])(

@@ -12,7 +12,7 @@ import type {
   destructor,
   MultiSeries,
   TimeRange,
-  TimeStamp,
+  Timestamp,
   Window,
 } from "@synnaxlabs/x";
 
@@ -92,7 +92,7 @@ export interface Snapshot {
    * window, of any in the window for a static one that streams, and of the streamed
    * samples otherwise.
    */
-  end?: TimeStamp;
+  end?: Timestamp;
   /**
    * For a points request, true while its window takes streamed samples: a dynamic
    * window, or a static one whose end has not passed the commit point.
@@ -123,7 +123,7 @@ export interface Subscription {
    * requests return null. A first call may return null while the index loads. The
    * channel must be in the request.
    */
-  timeAt: (key: channel.Key, alignment: bigint) => TimeStamp | null;
+  timeAt: (key: channel.Key, alignment: bigint) => Timestamp | null;
   /**
    * Replaces the request. An equal request does nothing.
    * @throws {ValidationError} if the count of a points limit is not finite or is

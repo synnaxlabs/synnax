@@ -18,7 +18,7 @@ import {
   sleep,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -40,7 +40,7 @@ const blockAlignment = (index: number, offset: number): bigint =>
 // Every Core below samples at 1 Hz from the start of raw block 100.
 const START = blockRange(100).start;
 
-const at = (seconds: number): TimeStamp => START.add(TimeSpan.seconds(seconds));
+const at = (seconds: number): Timestamp => START.add(TimeSpan.seconds(seconds));
 
 interface Fetch {
   tr: TimeRange;
@@ -346,7 +346,7 @@ describe("Reader", () => {
       expect(held(1)).toEqual([100, 101, 102, 103, 104]);
       expect(await read(new TimeRange(START, at(299)), 2)).toHaveLength(300);
       expect(fetches.map(({ tr }) => tr)).toEqual([
-        new TimeRange(START, TimeStamp.MAX),
+        new TimeRange(START, Timestamp.MAX),
       ]);
     });
 
@@ -784,7 +784,7 @@ describe("Reader", () => {
         dataType: "float32",
         index: time.key,
       });
-      const start = TimeStamp.now().sub(TimeSpan.minutes(5));
+      const start = Timestamp.now().sub(TimeSpan.minutes(5));
       await client.write(start, { [time.key]: [start], [data.key]: [1] });
       const fetched: framer.Frame[] = [];
       const store = new cacheStore.Store();
@@ -817,7 +817,7 @@ describe("Reader", () => {
         dataType: "float32",
         index: time.key,
       });
-      const first = cacheBlock.rawTile(TimeStamp.now().sub(TimeSpan.minutes(10)));
+      const first = cacheBlock.rawTile(Timestamp.now().sub(TimeSpan.minutes(10)));
       // One sample per second from 5 seconds into the first block to inside the third.
       const times = Array.from({ length: 146 }, (_, i) =>
         blockRange(first).start.add(TimeSpan.seconds(5 + i)),

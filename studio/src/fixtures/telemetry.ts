@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp } from "@synnaxlabs/client";
+import { Timestamp } from "@synnaxlabs/client";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
 
 import { connect, type ConnectionOptions } from "@/fixtures/client";
@@ -58,7 +58,7 @@ export const sineTelemetry = async ({
   );
 
   const writer = await client.openWriter({
-    start: TimeStamp.now(),
+    start: Timestamp.now(),
     channels: [time.key, pressure.key, temperature.key],
   });
 
@@ -69,7 +69,7 @@ export const sineTelemetry = async ({
       await sleep.sleep(TimeSpan.milliseconds(periodMs));
       i++;
       await writer.write({
-        [time.key]: TimeStamp.now(),
+        [time.key]: Timestamp.now(),
         [pressure.key]: base + swing * Math.sin(i / 25) + 2 * Math.sin(i / 3),
         [temperature.key]: 21 + 8 * Math.cos(i / 40) + 0.4 * Math.sin(i / 5),
       });

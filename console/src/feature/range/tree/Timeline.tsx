@@ -28,7 +28,7 @@ import { Telem } from "@synnaxlabs/lyra/telem";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Color } from "@synnaxlabs/pluto";
-import { box, color, type TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { box, color, type TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import {
   type CSSProperties,
   type MouseEvent,
@@ -52,7 +52,7 @@ interface Window {
 }
 
 const MS_PER_NS = 1e6;
-const toMS = (ts: TimeStamp): number => Number(ts.valueOf()) / MS_PER_NS;
+const toMS = (ts: Timestamp): number => Number(ts.valueOf()) / MS_PER_NS;
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
@@ -103,7 +103,7 @@ const NOW_AT = 0.8;
 const span = (timeRange: TimeRange, now: number): Window => {
   const { start, end } = timeRange.makeValid();
   const s = toMS(start);
-  const e = end.equals(TimeStamp.MAX) ? Math.max(now, s) : toMS(end);
+  const e = end.equals(Timestamp.MAX) ? Math.max(now, s) : toMS(end);
   return { start: s, end: e };
 };
 
@@ -217,7 +217,7 @@ const percent = (ms: number, w: Window): number =>
   ((ms - w.start) / (w.end - w.start)) * 100;
 
 interface RunningForProps {
-  start: TimeStamp;
+  start: Timestamp;
 }
 
 const RunningFor = ({ start }: RunningForProps): ReactElement => {
@@ -238,7 +238,7 @@ const Bar = ({ range }: BarProps): ReactElement | null => {
   const { origin, onZoom } = useContext("Tree.Bar");
   const resolve = Color.useResolve();
   if (!Range.scheduled(range.timeRange)) return null;
-  const open = range.timeRange.end.equals(TimeStamp.MAX);
+  const open = range.timeRange.end.equals(Timestamp.MAX);
   const { start, end } = range.timeRange.makeValid();
   const c = resolve(range.color);
   const hue = c == null ? undefined : color.hex(c);
@@ -249,7 +249,7 @@ const Bar = ({ range }: BarProps): ReactElement | null => {
   } as CSSProperties;
   const handleClick = (e: MouseEvent) => {
     e.stopPropagation();
-    onZoom(pad(span(range.timeRange, toMS(TimeStamp.now())), 0.1));
+    onZoom(pad(span(range.timeRange, toMS(Timestamp.now())), 0.1));
   };
   return (
     <Tooltip.Dialog location="top">
@@ -331,7 +331,7 @@ export interface TimelineProps {
   onContextMenu?: List.ScrollProps["onContextMenu"];
 }
 
-const nextTick = (now: TimeStamp) => now.add(TimeSpan.seconds(15));
+const nextTick = (now: Timestamp) => now.add(TimeSpan.seconds(15));
 
 const lane = Component.renderProp(Lane);
 

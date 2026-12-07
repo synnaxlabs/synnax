@@ -18,7 +18,7 @@ import {
   type Synnax,
   task,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/client";
 import { record, sleep, zip } from "@synnaxlabs/x";
 
@@ -124,7 +124,7 @@ export interface WorldOptions extends ConnectionOptions {
    * samples on wall time, since the Core's Arc ignores samples stamped before its stage
    * began.
    */
-  now?: () => TimeStamp;
+  now?: () => Timestamp;
 }
 
 export interface World {
@@ -135,7 +135,7 @@ export interface World {
   /** read returns a sensor's latest written value. Throws on an unknown sensor. */
   read: (sensor: string) => number;
   /** now returns the time the stand stamps its samples with. */
-  now: () => TimeStamp;
+  now: () => Timestamp;
   /** Stops the sequence and the simulation, closing every writer and the client. */
   stop: () => Promise<void>;
 }
@@ -431,10 +431,10 @@ const report = async (
  * card's rack and task report that they run.
  */
 export const testStand = async ({
-  now: clock = () => TimeStamp.now(),
+  now: clock = () => Timestamp.now(),
   ...opts
 }: WorldOptions = {}): Promise<World> => {
-  const now = (): TimeStamp => TimeStamp.max(clock(), TimeStamp.now());
+  const now = (): Timestamp => Timestamp.max(clock(), Timestamp.now());
   const client = connect(opts);
   const keys = new Map<string, channel.Key>();
   const key = (name: string): channel.Key => {
@@ -552,9 +552,9 @@ export const testStand = async ({
     while (running) {
       await sleep.sleep(TimeSpan.milliseconds(POLL_MS));
       const target = now();
-      const stamps: TimeStamp[] = [];
+      const stamps: Timestamp[] = [];
       const values = new Map<channel.Key, number[]>();
-      const logStamps: TimeStamp[] = [];
+      const logStamps: Timestamp[] = [];
       const logs: string[] = [];
       while (time.add(SAMPLE).beforeEq(target)) {
         time = time.add(SAMPLE);

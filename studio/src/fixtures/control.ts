@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp } from "@synnaxlabs/client";
+import { Timestamp } from "@synnaxlabs/client";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
 
 import { connect, type ConnectionOptions } from "@/fixtures/client";
@@ -54,7 +54,7 @@ export const echoValve = async ({
   const state = await create(`${name}_state`, false, stateTime.key);
 
   const writer = await client.openWriter({
-    start: TimeStamp.now(),
+    start: Timestamp.now(),
     channels: [stateTime.key, state.key],
   });
 
@@ -70,7 +70,7 @@ export const echoValve = async ({
   let running = true;
   const heartbeat = (async () => {
     while (running) {
-      await writer.write({ [stateTime.key]: TimeStamp.now(), [state.key]: current });
+      await writer.write({ [stateTime.key]: Timestamp.now(), [state.key]: current });
       await sleep.sleep(TimeSpan.milliseconds(periodMs));
     }
     await writer.close();

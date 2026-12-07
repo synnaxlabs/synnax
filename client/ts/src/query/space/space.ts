@@ -15,7 +15,7 @@ import {
   type record,
   type state,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 
 import {
@@ -139,7 +139,7 @@ export interface Hooks {
    */
   teardownGrace?: TimeSpan;
   /** The clock that the teardown grace reads. Defaults to the system clock. */
-  clock?: () => TimeStamp;
+  clock?: () => Timestamp;
 }
 
 export const DEFAULT_DEBOUNCE = TimeSpan.milliseconds(100);
@@ -230,7 +230,7 @@ interface Query<
   refetchTimer?: ReturnType<typeof setTimeout>;
   /** When the last subscriber left; the sweep tears the query down once this
    *  outlives the grace window. Cleared on resubscribe. */
-  idleSince?: TimeStamp;
+  idleSince?: Timestamp;
   /** The basis of the fetch behind the answer. Maintenance reconfirms the answer only
    *  when a change since then could have gone unobserved. */
   basis?: Basis;
@@ -279,7 +279,7 @@ export class Space<
   private missQueued = false;
   private readonly release: destructor.Destructor;
   private readonly grace: TimeSpan;
-  private readonly clock: () => TimeStamp;
+  private readonly clock: () => Timestamp;
   private sweepTimer?: ReturnType<typeof setTimeout>;
   /** Counts stale marks. */
   private marks = 0;
@@ -289,7 +289,7 @@ export class Space<
     this.config = config;
     this.hooks = { ...hooks, onError: hooks.onError ?? console.error };
     this.grace = hooks.teardownGrace ?? DEFAULT_TEARDOWN_GRACE;
-    this.clock = hooks.clock ?? (() => TimeStamp.now());
+    this.clock = hooks.clock ?? (() => Timestamp.now());
     this.release = config.table.hold({
       held: () => this.held(),
       drop: (keys) => this.drop(keys),

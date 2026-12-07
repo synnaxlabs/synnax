@@ -16,25 +16,25 @@ import {
   type NumericTimeRange,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 
 import { Flux } from "@/flux";
 import { UNSET } from "@/ranger/move";
 
 /** @returns the filter that matches the ranges `getStage` puts in `stage` at `now`. */
-export const stageWhere = (stage: ranger.Stage, now: TimeStamp): ranger.Where => {
+export const stageWhere = (stage: ranger.Stage, now: Timestamp): ranger.Where => {
   const next = now.add(TimeSpan.nanoseconds(1));
   if (stage === "to_do")
-    return { not: { overlaps: new TimeRange(TimeStamp.MIN, next) } };
+    return { not: { overlaps: new TimeRange(Timestamp.MIN, next) } };
   if (stage === "in_progress") return { overlaps: new TimeRange(now, next) };
-  return { not: { overlaps: new TimeRange(now, TimeStamp.MAX) } };
+  return { not: { overlaps: new TimeRange(now, Timestamp.MAX) } };
 };
 
 /** @returns the stage `timeRange` is in at `now`. */
 export const getStage = (
   timeRange: CrudeTimeRange,
-  now: TimeStamp = TimeStamp.now(),
+  now: Timestamp = Timestamp.now(),
 ): ranger.Stage => {
   const tr = new TimeRange(timeRange).makeValid();
   if (now.before(tr.start)) return "to_do";
@@ -46,16 +46,16 @@ export const getStage = (
  * @returns the next instant after `now` that changes how the range reads: one of its
  * ends, a day past the start of an open range, or local midnight.
  */
-const nextBoundary = (start: number, end: number, now: TimeStamp): TimeStamp => {
+const nextBoundary = (start: number, end: number, now: Timestamp): Timestamp => {
   const midnight = now.date();
   midnight.setHours(24, 0, 0, 0);
-  let next = new TimeStamp(midnight);
+  let next = new Timestamp(midnight);
   const day = end >= UNSET ? start + Number(TimeSpan.DAY.valueOf()) : UNSET;
   for (const instant of [start, end, day]) {
     if (instant >= UNSET) continue;
     // Compares as getStage does. A float64 compare reads an instant that rounds up past
     // the clock's reading as passed, so the stage never moves.
-    const ts = new TimeStamp(instant);
+    const ts = new Timestamp(instant);
     if (ts.after(now) && ts.before(next)) next = ts;
   }
   return next;
@@ -66,7 +66,7 @@ const nextBoundary = (start: number, end: number, now: TimeStamp): TimeStamp => 
  * renders and advances when it crosses an instant that changes how the range reads:
  * one of its ends, a day past the start of an open range, or local midnight.
  */
-export const useClock = (timeRange: CrudeTimeRange): TimeStamp => {
+export const useClock = (timeRange: CrudeTimeRange): Timestamp => {
   const { start, end } = new TimeRange(timeRange).makeValid().numeric;
   return useNow((now) => nextBoundary(start, end, now));
 };
@@ -93,14 +93,14 @@ const timeSpans = (where: ranger.Where): TimeSpan[] | null => {
 export const nextCrossing = (
   where: ranger.Where | undefined,
   ranges: ranger.Range[],
-  at: TimeStamp,
-): TimeStamp | null => {
+  at: Timestamp,
+): Timestamp | null => {
   const spans = where == null ? null : timeSpans(where);
   if (spans == null) return null;
-  let next: TimeStamp | null = null;
+  let next: Timestamp | null = null;
   for (const { timeRange } of ranges)
     for (const bound of [timeRange.start, timeRange.end]) {
-      if (bound.equals(TimeStamp.MAX)) continue;
+      if (bound.equals(Timestamp.MAX)) continue;
       for (const instant of [bound, ...spans.map((span) => bound.add(span))])
         if (instant.after(at) && (next == null || instant.before(next))) next = instant;
     }
@@ -131,7 +131,7 @@ const useFirst = (where: ranger.Where | null, order: ranger.Order): ranger.Range
  */
 export const useNextRanges = (
   where: ranger.Where | undefined,
-  at: TimeStamp,
+  at: Timestamp,
 ): ranger.Range[] => {
   const timed = where != null && timeSpans(where) != null;
   const starting = useFirst(timed ? stageWhere("to_do", at) : null, STARTS);
@@ -159,7 +159,7 @@ export const STAGE_NAMES: Record<ranger.Stage, string> = {
 export const moveToStage = (
   value: NumericTimeRange,
   stage: ranger.Stage,
-  at: TimeStamp = TimeStamp.now(),
+  at: Timestamp = Timestamp.now(),
 ): NumericTimeRange => {
   // Subtract a millisecond, or the precision of numeric time ranges can turn a
   // "completed" stage into "in_progress" or "to_do".
@@ -167,12 +167,12 @@ export const moveToStage = (
   const tr = new TimeRange(value).makeValid().numeric;
   switch (stage) {
     case "to_do":
-      if (tr.end <= now) tr.end = TimeStamp.MAX.nanoseconds;
+      if (tr.end <= now) tr.end = Timestamp.MAX.nanoseconds;
       if (tr.start <= now) tr.start = tr.end;
       break;
     case "in_progress":
       if (tr.start > now) tr.start = now;
-      if (tr.end <= now) tr.end = TimeStamp.MAX.nanoseconds;
+      if (tr.end <= now) tr.end = Timestamp.MAX.nanoseconds;
       break;
     case "completed":
       if (tr.end > now) tr.end = now;

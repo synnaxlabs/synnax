@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp } from "@synnaxlabs/x";
+import { Timestamp } from "@synnaxlabs/x";
 import { fireEvent, render, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -22,7 +22,7 @@ describe("Notification Component", () => {
     status: {
       key: "test-key",
       name: "test-name",
-      time: TimeStamp.now(),
+      time: Timestamp.now(),
       count: 1,
       message: "Test notification message",
       description: "Test notification description",

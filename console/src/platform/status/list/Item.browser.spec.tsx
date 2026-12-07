@@ -14,7 +14,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { Text } from "@synnaxlabs/lyra/text";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -70,7 +70,7 @@ describe("Status.List.Item", () => {
       name: uniqueName("status"),
       message: "a status message",
       variant: "warning",
-      time: TimeStamp.now().sub(TimeSpan.days(2)),
+      time: Timestamp.now().sub(TimeSpan.days(2)),
     });
     const { wrapper } = await createConsoleWrapper({ client });
     render(<Fixture status={stat} />, { wrapper });

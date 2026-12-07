@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 
 import { filter } from "@/filter";
-import { TimeStamp } from "@/telem";
+import { Timestamp } from "@/telem";
 
 describe("filter", () => {
   describe("matchesSet", () => {
@@ -42,7 +42,7 @@ describe("filter", () => {
     });
 
     it("should compare value extensions by value", () => {
-      expect(filter.matchesSet({ eq: new TimeStamp(5) }, new TimeStamp(5))).toBe(true);
+      expect(filter.matchesSet({ eq: new Timestamp(5) }, new Timestamp(5))).toBe(true);
     });
   });
 
@@ -117,9 +117,9 @@ describe("filter", () => {
     });
 
     it("should compare timestamps by value", () => {
-      const op = { gte: new TimeStamp(5), lt: new TimeStamp(10) };
-      expect(filter.matchesOrdered(op, new TimeStamp(5))).toBe(true);
-      expect(filter.matchesOrdered(op, new TimeStamp(10))).toBe(false);
+      const op = { gte: new Timestamp(5), lt: new Timestamp(10) };
+      expect(filter.matchesOrdered(op, new Timestamp(5))).toBe(true);
+      expect(filter.matchesOrdered(op, new Timestamp(10))).toBe(false);
     });
   });
 

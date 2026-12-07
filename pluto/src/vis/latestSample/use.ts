@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { channel } from "@synnaxlabs/client";
-import type { TimeStamp } from "@synnaxlabs/x";
+import type { Timestamp } from "@synnaxlabs/x";
 
 import { Aether } from "@/aether";
 import { telem } from "@/telem/aether";
@@ -20,7 +20,7 @@ export interface UseProps extends Aether.ComponentProps {
 }
 
 /** @returns the time of the channel's newest sample, null until one is known. */
-export const use = ({ aetherKey, channel }: UseProps): TimeStamp | null => {
+export const use = ({ aetherKey, channel }: UseProps): Timestamp | null => {
   const [, { time }] = Aether.use({
     aetherKey,
     type: latestSample.LatestSample.TYPE,

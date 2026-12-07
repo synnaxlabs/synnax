@@ -21,7 +21,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { treatment } from "@synnaxlabs/lyra/styletest";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
-import { color, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -127,7 +127,7 @@ const createLabeled = async (
 };
 
 /** @returns the time as the date time editor reads it, such as 2026-08-23 14:05. */
-const localMinute = (time: TimeStamp): string => {
+const localMinute = (time: Timestamp): string => {
   const d = time.date();
   const pad = (n: number): string => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(
@@ -204,9 +204,9 @@ describe("range/explorer/Explorer", () => {
     it("should keep the ranges in a picked stage and name the stage in its chip", async () => {
       const token = uniqueToken();
       const running = await createRange(`${token} running`, {
-        timeRange: new TimeRange(TimeStamp.now(), TimeStamp.MAX),
+        timeRange: new TimeRange(Timestamp.now(), Timestamp.MAX),
       });
-      const end = TimeStamp.now().sub(TimeSpan.days(1));
+      const end = Timestamp.now().sub(TimeSpan.days(1));
       const done = await createRange(`${token} done`, {
         timeRange: new TimeRange(end.sub(TimeSpan.hours(1)), end),
       });
@@ -225,7 +225,7 @@ describe("range/explorer/Explorer", () => {
 
     /** Filters the ranges named with token to In progress, and waits for the answer. */
     const filterInProgress = async (token: string): Promise<void> => {
-      const start = TimeStamp.now().sub(TimeSpan.minutes(2));
+      const start = Timestamp.now().sub(TimeSpan.minutes(2));
       const done = await createRange(`${token} done`, {
         timeRange: new TimeRange(start, start.add(TimeSpan.MINUTE)),
       });
@@ -243,7 +243,7 @@ describe("range/explorer/Explorer", () => {
       await renderExplorer();
       await filterInProgress(token);
       const created = await createRange(`${token} created`, {
-        timeRange: new TimeRange(TimeStamp.now(), TimeStamp.MAX),
+        timeRange: new TimeRange(Timestamp.now(), Timestamp.MAX),
       });
       await findItem(created.name);
     });
@@ -252,9 +252,9 @@ describe("range/explorer/Explorer", () => {
       const token = uniqueToken();
       await renderExplorer();
       await filterInProgress(token);
-      const start = TimeStamp.now().add(TimeSpan.seconds(2));
+      const start = Timestamp.now().add(TimeSpan.seconds(2));
       const planned = await createRange(`${token} planned`, {
-        timeRange: new TimeRange(start, TimeStamp.MAX),
+        timeRange: new TimeRange(start, Timestamp.MAX),
       });
       expect(screen.queryByRole("listitem", { name: planned.name })).toBeNull();
       await waitFor(() => expect(itemOf(planned.name)).toBeTruthy(), {
@@ -265,12 +265,12 @@ describe("range/explorer/Explorer", () => {
     it("should drop a running range once an end set later passes", async () => {
       const token = uniqueToken();
       const running = await createRange(`${token} running`, {
-        timeRange: new TimeRange(TimeStamp.now(), TimeStamp.MAX),
+        timeRange: new TimeRange(Timestamp.now(), Timestamp.MAX),
       });
       await renderExplorer();
       await filterInProgress(token);
       await findItem(running.name);
-      const end = TimeStamp.now().add(TimeSpan.seconds(2));
+      const end = Timestamp.now().add(TimeSpan.seconds(2));
       expect(
         await client.ranges.dispatch(
           running.key,
@@ -285,12 +285,12 @@ describe("range/explorer/Explorer", () => {
 
     it("should drop a range from its stage filter once the range ends", async () => {
       const token = uniqueToken();
-      const start = TimeStamp.now();
+      const start = Timestamp.now();
       const ending = await createRange(`${token} ending`, {
         timeRange: new TimeRange(start, start.add(TimeSpan.seconds(3))),
       });
       const running = await createRange(`${token} running`, {
-        timeRange: new TimeRange(start, TimeStamp.MAX),
+        timeRange: new TimeRange(start, Timestamp.MAX),
       });
       await renderExplorer();
       await search(token);
@@ -307,7 +307,7 @@ describe("range/explorer/Explorer", () => {
     it("should keep the ranges in a time preset and name the preset in its chip", async () => {
       const token = uniqueToken();
       const recent = await createRange(`${token} recent`);
-      const start = TimeStamp.now().sub(TimeSpan.days(30));
+      const start = Timestamp.now().sub(TimeSpan.days(30));
       const old = await createRange(`${token} old`, {
         timeRange: new TimeRange(start, start.add(TimeSpan.seconds(10))),
       });
@@ -326,9 +326,9 @@ describe("range/explorer/Explorer", () => {
     it("should keep the ranges in a custom time range and show it in its chip", async () => {
       const token = uniqueToken();
       // The editor reads minutes, so the bounds fall on whole minutes.
-      const date = new Date(TimeStamp.now().sub(TimeSpan.days(60)).date());
+      const date = new Date(Timestamp.now().sub(TimeSpan.days(60)).date());
       date.setSeconds(0, 0);
-      const from = new TimeStamp(date);
+      const from = new Timestamp(date);
       const to = from.add(TimeSpan.hours(1));
       const inside = await createRange(`${token} inside`, {
         timeRange: new TimeRange(from.add(TimeSpan.minutes(10)), to),
@@ -338,7 +338,7 @@ describe("range/explorer/Explorer", () => {
       await search(token);
       await findItem(outside.name);
       const time = await openFilterProperty("Time");
-      const setBound = async (name: string, value: TimeStamp): Promise<void> => {
+      const setBound = async (name: string, value: Timestamp): Promise<void> => {
         fireEvent.click(within(time).getByRole("button", { name }));
         const field = await waitFor(() => {
           const el = document.activeElement;
@@ -493,7 +493,7 @@ describe("range/explorer/Explorer", () => {
 
     it("should reorder the ranges above the matches when another client retimes one", async () => {
       const token = uniqueToken();
-      const now = TimeStamp.now();
+      const now = Timestamp.now();
       const older = await createRange(uniqueName("older"), {
         timeRange: new TimeRange(now.sub(TimeSpan.hours(1)), now),
       });
@@ -528,7 +528,7 @@ describe("range/explorer/Explorer", () => {
       const token = uniqueToken();
       // Ended long ago, so the ranges never crowd the running or recent ranges that
       // specs in parallel read from the shared Core.
-      const start = TimeStamp.now().sub(TimeSpan.days(365));
+      const start = Timestamp.now().sub(TimeSpan.days(365));
       const matches = await client.ranges.create(
         Array.from({ length: 101 }, (_, i) => ({
           name: `${token} ${i}`,
@@ -608,14 +608,14 @@ describe("range/explorer/Explorer", () => {
       fireEvent.click(await menuItem("Start"));
       await waitFor(async () => {
         const { timeRange } = await client.ranges.retrieve(planned.key);
-        expect(timeRange.start.before(TimeStamp.now())).toBe(true);
-        expect(timeRange.end.equals(TimeStamp.MAX)).toBe(true);
+        expect(timeRange.start.before(Timestamp.now())).toBe(true);
+        expect(timeRange.end.equals(Timestamp.MAX)).toBe(true);
       });
     });
 
     it("should start a planned range now and keep its end", async () => {
       // A whole second reads the same as a float, as the stage moves read time.
-      const end = TimeStamp.seconds(Math.floor(TimeStamp.now().seconds) + 7200);
+      const end = Timestamp.seconds(Math.floor(Timestamp.now().seconds) + 7200);
       const planned = await createRange(uniqueName("planned"), {
         timeRange: new TimeRange(end.sub(TimeSpan.HOUR), end),
       });
@@ -624,21 +624,21 @@ describe("range/explorer/Explorer", () => {
       fireEvent.click(await menuItem("Start"));
       await waitFor(async () => {
         const { timeRange } = await client.ranges.retrieve(planned.key);
-        expect(timeRange.start.before(TimeStamp.now())).toBe(true);
+        expect(timeRange.start.before(Timestamp.now())).toBe(true);
         expect(timeRange.end).toEqual(end);
       });
     });
 
     it("should stop a running range", async () => {
       const running = await createRange(uniqueName("running"), {
-        timeRange: new TimeRange(TimeStamp.now(), TimeStamp.MAX),
+        timeRange: new TimeRange(Timestamp.now(), Timestamp.MAX),
       });
       await renderExplorer();
       await openMenuOf(running);
       fireEvent.click(await menuItem("Stop"));
       await waitFor(async () => {
         const { timeRange } = await client.ranges.retrieve(running.key);
-        expect(timeRange.end.equals(TimeStamp.MAX)).toBe(false);
+        expect(timeRange.end.equals(Timestamp.MAX)).toBe(false);
       });
     });
 
@@ -796,7 +796,7 @@ describe("range/explorer/Explorer", () => {
       await search(rng.name);
       const item = await findItem(rng.name);
       const { start, span } = rng.timeRange;
-      const day = Telem.Text.describeDay(start, TimeStamp.now());
+      const day = Telem.Text.describeDay(start, Timestamp.now());
       const full = `${day} ${Telem.Text.formatTime(start, TimeSpan.MINUTE)}`;
       expect(treatment(within(item).getByText(full))).toBe("numeric");
       expect(treatment(within(item).getByText(span.toString("semantic")))).toBe(
@@ -991,7 +991,7 @@ describe("range/explorer/Explorer", () => {
 
   describe("layout", () => {
     it("should keep the children of an expanded range in sort order in a list", async () => {
-      const start = TimeStamp.now().add(TimeSpan.days(30));
+      const start = Timestamp.now().add(TimeSpan.days(30));
       const at = (days: number) => ({
         timeRange: new TimeRange(start.sub(TimeSpan.days(days)), start),
       });

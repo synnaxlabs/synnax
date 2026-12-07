@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, id, math, TimeRange, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { color, id, math, TimeRange, TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { NotCachedError, NotFoundError, type Synnax, ValidationError } from "@/index";
@@ -93,7 +93,7 @@ describe("range", () => {
   });
   describe("create", () => {
     it("should create a single range", async () => {
-      const timeRange = TimeStamp.now().spanRange(TimeSpan.seconds(1));
+      const timeRange = Timestamp.now().spanRange(TimeSpan.seconds(1));
       const range = await client.ranges.create({
         name: "My New One Second Range",
         timeRange,
@@ -107,11 +107,11 @@ describe("range", () => {
       const ranges: ranger.New[] = [
         {
           name: "My New One Second Range",
-          timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+          timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
         },
         {
           name: "My New Two Second Range",
-          timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(2)),
+          timeRange: Timestamp.now().spanRange(TimeSpan.seconds(2)),
         },
       ];
       const createdRanges = await client.ranges.create(ranges);
@@ -124,11 +124,11 @@ describe("range", () => {
     it("should create a range with a parent", async () => {
       const parentRange = await client.ranges.create({
         name: "My New Parent Range",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       const child = await client.ranges.create({
         name: "My New Child Range",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
         parent: parentRange.key,
       });
       expect(child.parent).toEqual(parentRange.key);
@@ -146,7 +146,7 @@ describe("range", () => {
       });
       const rng = await client.ranges.create({
         name: "Labeled",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
         labels: [lbl.key],
       });
       expect(rng.labels).toEqual([lbl.key]);
@@ -158,7 +158,7 @@ describe("range", () => {
       ]);
       const rng = await client.ranges.create({
         name: "Labeled",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
         labels: [held.key],
       });
       const create = client.ranges.create({ ...rng.payload, labels: [carried.key] });
@@ -180,7 +180,7 @@ describe("range", () => {
       const creating = local.ranges.create({
         key,
         name: "Labeled late",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       await responded;
       await client.ranges.editLabels(key, { added: [lbl.key] });
@@ -193,7 +193,7 @@ describe("range", () => {
     });
     it("should keep a child that arrives before the create reply", async () => {
       const key = uuid.create();
-      const timeRange = TimeStamp.now().spanRange(TimeSpan.seconds(1));
+      const timeRange = Timestamp.now().spanRange(TimeSpan.seconds(1));
       const local = createTestClient();
       await local.connect();
       await waitForStreamLive(local.connection);
@@ -212,7 +212,7 @@ describe("range", () => {
 
   describe("delete", () => {
     it("should delete a single range", async () => {
-      const timeRange = TimeStamp.now().spanRange(TimeSpan.seconds(1));
+      const timeRange = Timestamp.now().spanRange(TimeSpan.seconds(1));
       const range = await client.ranges.create({
         name: "My New One Second Range",
         timeRange,
@@ -226,7 +226,7 @@ describe("range", () => {
 
   describe("rename", () => {
     it("should rename a single range", async () => {
-      const timeRange = TimeStamp.now().spanRange(TimeSpan.seconds(1));
+      const timeRange = Timestamp.now().spanRange(TimeSpan.seconds(1));
       const range = await client.ranges.create({
         name: "My New One Second Range",
         timeRange,
@@ -239,7 +239,7 @@ describe("range", () => {
 
   describe("retrieve", () => {
     it("should retrieve a range by key", async () => {
-      const timeRange = TimeStamp.now().spanRange(TimeSpan.seconds(1));
+      const timeRange = Timestamp.now().spanRange(TimeSpan.seconds(1));
       const range = await client.ranges.create({
         name: "My New One Second Range",
         timeRange,
@@ -249,14 +249,14 @@ describe("range", () => {
       expect(retrieved.timeRange).toEqual(range.timeRange);
     });
     it("should retrieve a range by a key object", async () => {
-      const timeRange = TimeStamp.now().spanRange(TimeSpan.seconds(1));
+      const timeRange = Timestamp.now().spanRange(TimeSpan.seconds(1));
       const range = await client.ranges.create({ name: "Key Object Range", timeRange });
       const retrieved = await client.ranges.retrieve({ key: range.key });
       expect(retrieved.key).toEqual(range.key);
     });
     it("should retrieve ranges by a flat filter", async () => {
       const prefix = `flat-${id.create()}`;
-      const timeRange = TimeStamp.now().spanRange(TimeSpan.seconds(1));
+      const timeRange = Timestamp.now().spanRange(TimeSpan.seconds(1));
       const [labeled] = await client.ranges.create([
         { name: `${prefix}-labeled`, timeRange },
         { name: `${prefix}-plain`, timeRange },
@@ -273,7 +273,7 @@ describe("range", () => {
       expect(retrieved.map((r) => r.key)).toEqual([labeled.key]);
     });
     it("should retrieve a range by name", async () => {
-      const timeRange = TimeStamp.now().spanRange(TimeSpan.seconds(1));
+      const timeRange = Timestamp.now().spanRange(TimeSpan.seconds(1));
       const range = await client.ranges.create({
         name: "My New Three Second Range",
         timeRange,
@@ -283,7 +283,7 @@ describe("range", () => {
       expect(retrieved[0].name).toEqual(range.name);
     });
     it("should retrieve ranges that overlap with the given time range", async () => {
-      const timeRange = TimeStamp.hours(500).spanRange(TimeSpan.seconds(1));
+      const timeRange = Timestamp.hours(500).spanRange(TimeSpan.seconds(1));
       const range = await client.ranges.create({
         name: "My New One Second Range",
         timeRange,
@@ -295,12 +295,12 @@ describe("range", () => {
     it("should page ranges by end time", async () => {
       const parent = await client.ranges.create({
         name: "End Order Parent",
-        timeRange: TimeStamp.seconds(1).spanRange(TimeSpan.seconds(100)),
+        timeRange: Timestamp.seconds(1).spanRange(TimeSpan.seconds(100)),
       });
       const child = async (start: number, end: number) =>
         await client.ranges.create({
           name: `${start}-${end}`,
-          timeRange: new TimeRange(TimeStamp.seconds(start), TimeStamp.seconds(end)),
+          timeRange: new TimeRange(Timestamp.seconds(start), Timestamp.seconds(end)),
           parent: parent.key,
         });
       const late = await child(1, 50);
@@ -324,7 +324,7 @@ describe("range", () => {
 
     it("should retrieve ranges by search term", async () => {
       const prefix = `searchable-range-${id.create()}`;
-      const timeRange = TimeStamp.now().spanRange(TimeSpan.seconds(1));
+      const timeRange = Timestamp.now().spanRange(TimeSpan.seconds(1));
       const names = [`${prefix}-1`, `${prefix}-2`];
       await client.ranges.create(names.map((name) => ({ name, timeRange })));
       const results = await client.ranges.retrieve({ searchTerm: prefix });
@@ -336,11 +336,11 @@ describe("range", () => {
     it("should retrieve the parent of a range", async () => {
       const parentRange = await client.ranges.create({
         name: "My New Parent Range",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       const childRange = await client.ranges.create({
         name: "My New Child Range",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
         parent: parentRange.key,
       });
       const parent = await childRange.retrieveParent();
@@ -352,7 +352,7 @@ describe("range", () => {
     it("should create, get, and delete a single key", async () => {
       const rng = await client.ranges.create({
         name: "My New One Second Range",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       await rng.kv.create("foo", "bar");
       const val = await rng.kv.get("foo");
@@ -364,7 +364,7 @@ describe("range", () => {
     it("should create and get multiple keys", async () => {
       const rng = await client.ranges.create({
         name: "My New One Second Range",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       await rng.kv.create({ foo: "bar", baz: "qux" });
       const res = await rng.kv.list();
@@ -374,7 +374,7 @@ describe("range", () => {
     it("should list all keys", async () => {
       const rng = await client.ranges.create({
         name: "My New One Second Range",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       await rng.kv.create({ foo: "bar", baz: "qux" });
       const res = await rng.kv.list();
@@ -384,7 +384,7 @@ describe("range", () => {
     it("should refuse to create a key that exists", async () => {
       const rng = await client.ranges.create({
         name: "My New One Second Range",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       await rng.kv.create("foo", "bar");
       await expect(rng.kv.create("foo", "other")).rejects.toThrow(ValidationError);
@@ -394,7 +394,7 @@ describe("range", () => {
     it("should apply dispatched actions to a pair", async () => {
       const rng = await client.ranges.create({
         name: "My New One Second Range",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       await rng.kv.create("foo", "bar");
       await rng.kv.dispatch("foo", [ranger.kv.set({ path: ["value"], value: "baz" })]);
@@ -404,7 +404,7 @@ describe("range", () => {
     it("should throw a NotFoundError for a dispatch to a missing pair", async () => {
       const rng = await client.ranges.create({
         name: "My New One Second Range",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       await expect(
         rng.kv.dispatch("missing", ranger.kv.set({ path: ["value"], value: "baz" })),
@@ -414,7 +414,7 @@ describe("range", () => {
     it("should set the value of a pair", async () => {
       const rng = await client.ranges.create({
         name: "My New One Second Range",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       await rng.kv.create("foo", "bar");
       await rng.kv.set("foo", "baz");
@@ -424,7 +424,7 @@ describe("range", () => {
     it("should refuse to set a key with no pair", async () => {
       const rng = await client.ranges.create({
         name: "My New One Second Range",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       await expect(rng.kv.set("foo", "bar")).rejects.toThrow(NotFoundError);
     });
@@ -434,7 +434,7 @@ describe("range", () => {
     it("should set and get a label for the range", async () => {
       const rng = await client.ranges.create({
         name: "My New One Second Range",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       const label = await client.labels.create({
         name: "My New Label",
@@ -449,7 +449,7 @@ describe("range", () => {
     it("should retrieve labels added after the range was created", async () => {
       const rng = await client.ranges.create({
         name: "Labeled later",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       const label = await client.labels.create({
         name: "Later",
@@ -466,7 +466,7 @@ describe("range", () => {
       });
       const rng = await client.ranges.create({
         name: "My New One Second Range",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
         labels: [label.key],
       });
       await rng.removeLabel(label.key);
@@ -479,11 +479,11 @@ describe("range", () => {
     it("should set and get a parent for the range", async () => {
       const parent = await client.ranges.create({
         name: "My New One Second Range",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       const child = await client.ranges.create({
         name: "My New One Second Range",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       await client.ranges.dispatch(
         child.key,
@@ -497,11 +497,11 @@ describe("range", () => {
     it("should retrieve a parent set after the range was created", async () => {
       const parent = await client.ranges.create({
         name: "Parent",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       const child = await client.ranges.create({
         name: "Child",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       await client.ranges.dispatch(
         child.key,
@@ -513,11 +513,11 @@ describe("range", () => {
     it("should remove the parent of the range", async () => {
       const parent = await client.ranges.create({
         name: "Parent",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       const child = await client.ranges.create({
         name: "Child",
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
         parent: parent.key,
       });
       await client.ranges.dispatch(
@@ -533,7 +533,7 @@ describe("range", () => {
   });
 
   describe("hasChildren", () => {
-    const timeRange = TimeStamp.now().spanRange(TimeSpan.seconds(1));
+    const timeRange = Timestamp.now().spanRange(TimeSpan.seconds(1));
 
     it("should mark a range that has a nested range", async () => {
       const parent = await client.ranges.create({ name: "Parent", timeRange });
@@ -618,7 +618,7 @@ describe("range", () => {
     const createRange = async () =>
       await client.ranges.create({
         name: `optimistic-${id.create()}`,
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
 
     describe("delete", () => {
@@ -647,7 +647,7 @@ describe("range", () => {
         const parent = await createRange();
         const child = await client.ranges.create({
           name: `optimistic-child-${id.create()}`,
-          timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+          timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
           parent: parent.key,
         });
         const list = client.ranges.watch({ parents: [parent.key] });
@@ -767,10 +767,10 @@ describe("range", () => {
 const remote = createTestClient();
 
 const createRange = async (c = client, overrides: Partial<ranger.New> = {}) => {
-  const start = TimeStamp.now();
+  const start = Timestamp.now();
   return await c.ranges.create({
     name: `qry-${id.create()}`,
-    timeRange: new TimeRange(start, start.add(TimeStamp.seconds(1))),
+    timeRange: new TimeRange(start, start.add(Timestamp.seconds(1))),
     ...overrides,
   });
 };
@@ -1310,12 +1310,12 @@ describe("dispatch", () => {
         rng.key,
         ranger.set({
           path: ["timeRange"],
-          value: { start, end: TimeStamp.MAX.nanoseconds },
+          value: { start, end: Timestamp.MAX.nanoseconds },
         }),
       ),
     ).toBe(true);
     const stored = await createTestClient().ranges.retrieve(rng.key);
-    expect(stored.timeRange.end).toEqual(TimeStamp.MAX);
+    expect(stored.timeRange.end).toEqual(Timestamp.MAX);
   });
 
   it("should send a transaction as one dispatch", async () => {
@@ -1365,7 +1365,7 @@ describe("dispatch", () => {
       const stop = other.ranges.onSet((v) => seen.push(v.key));
       const created = await client.ranges.create({
         name: `on-set-${id.create()}`,
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       await expect.poll(() => seen).toContain(created.key);
       stop();
@@ -1374,7 +1374,7 @@ describe("dispatch", () => {
     it("should report a range that another client deletes", async () => {
       const created = await client.ranges.create({
         name: `on-delete-${id.create()}`,
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       const other = createTestClient();
       await other.ranges.retrieve(created.key);

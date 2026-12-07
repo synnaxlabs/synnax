@@ -12,7 +12,7 @@ import {
   POINTS_PER_GROUP,
   TimeRange,
   TimeSpan,
-  type TimeStamp,
+  type Timestamp,
 } from "@synnaxlabs/x";
 
 /**
@@ -27,9 +27,9 @@ export interface Position {
 /** A tile, optionally cut short at either end. */
 export interface Bounds extends Position {
   /** Starts the range after the tile does. */
-  start?: TimeStamp;
+  start?: Timestamp;
   /** Ends the range before the tile does. */
-  end?: TimeStamp;
+  end?: Timestamp;
 }
 
 /** @returns the span of every tile at the given level. */
@@ -61,7 +61,7 @@ const floorDiv = (a: bigint, b: bigint): bigint => {
 };
 
 /** @returns the number of the tile of the level that holds the timestamp. */
-export const tileAt = (ts: TimeStamp, level: number): number =>
+export const tileAt = (ts: Timestamp, level: number): number =>
   Number(floorDiv(ts.valueOf(), tileSpan(level).valueOf()));
 
 /** @returns the number of every tile of the level that overlaps the range. */
@@ -80,7 +80,7 @@ export const tiles = (tr: TimeRange, level: number): number[] => {
  * of finer levels down to floor, then a tile of floor cut at end. The tile comes back
  * whole when end does not cut it, or cut at end when its level is at or below floor.
  */
-export const cover = (p: Position, end: TimeStamp, floor: number): Bounds[] => {
+export const cover = (p: Position, end: Timestamp, floor: number): Bounds[] => {
   const tr = tileRange(p);
   if (!tr.end.after(end)) return [p];
   if (p.level <= floor) return [{ ...p, end }];

@@ -13,7 +13,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { treatment } from "@synnaxlabs/lyra/styletest";
-import { deep, TimeStamp, uuid } from "@synnaxlabs/x";
+import { deep, Timestamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -235,7 +235,7 @@ const openDownload = async (): Promise<void> => {
 };
 
 const summaryOf = (c: certificate.Certificate): string => {
-  const summary = Secret.Validity.summarizeCertificate(c, TimeStamp.now());
+  const summary = Secret.Validity.summarizeCertificate(c, Timestamp.now());
   if (summary == null) throw new Error(`${c.name} has no details`);
   return summary.text;
 };
@@ -252,7 +252,7 @@ describe("Certificate.Field", () => {
     await open("Select a certificate");
     const option = await findOption("certificate", c.name);
     within(option).getByText(
-      Secret.Validity.describeCertificate(c, TimeStamp.now()).text,
+      Secret.Validity.describeCertificate(c, Timestamp.now()).text,
     );
   });
 
@@ -301,7 +301,7 @@ describe("Certificate.Field", () => {
     expect(readDetails()).toEqual({
       Subject: c.details.subject,
       Issuer: c.details.issuer,
-      Validity: Secret.Validity.describeCertificate(c, TimeStamp.now()).text,
+      Validity: Secret.Validity.describeCertificate(c, Timestamp.now()).text,
       "SHA-256": fingerprintOf(c),
     });
     for (const value of [c.details.subject, fingerprintOf(c)])

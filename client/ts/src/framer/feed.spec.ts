@@ -17,7 +17,7 @@ import {
   staticWindow,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   type Window,
 } from "@synnaxlabs/x";
 import { afterAll, describe, expect, it, vi } from "vitest";
@@ -35,7 +35,7 @@ const feed = client.openFeed();
 afterAll(async () => await feed.close());
 
 const POLL = { timeout: 10000, interval: 50 };
-const START = TimeStamp.seconds(1_000_000);
+const START = Timestamp.seconds(1_000_000);
 
 const OPTIONS: framer.FeedOptions = {
   batchDebounce: TimeSpan.milliseconds(5),
@@ -55,14 +55,14 @@ const createCore = (): SyntheticCore =>
   });
 
 /**
- * Returns a source of strictly increasing timestamps. `TimeStamp.now()` resolves to the
+ * Returns a source of strictly increasing timestamps. `Timestamp.now()` resolves to the
  * millisecond, so a tight write loop repeats one, and an index channel must never
  * repeat a timestamp.
  */
-const createClock = (): (() => TimeStamp) => {
-  let last = TimeStamp.now();
+const createClock = (): (() => Timestamp) => {
+  let last = Timestamp.now();
   return () => {
-    const now = TimeStamp.now();
+    const now = Timestamp.now();
     last = now.after(last) ? now : last.add(TimeSpan.microseconds(1));
     return last;
   };
@@ -90,7 +90,7 @@ const valuesOf = (sub: framer.Subscription, key: channel.Key): number[] =>
 const describeSnapshot = (snap: framer.Snapshot, iteration: number): string =>
   JSON.stringify({
     iteration,
-    now: TimeStamp.now().toString(),
+    now: Timestamp.now().toString(),
     status: {
       variant: snap.status.variant,
       message: snap.status.message,
@@ -136,7 +136,7 @@ const createChannels = async () => {
 describe("Feed", () => {
   it("should serve the written samples of a static window", async () => {
     const { time, data } = await createChannels();
-    const start = TimeStamp.now();
+    const start = Timestamp.now();
     await client.write(start, {
       [time.key]: [start, start.add(TimeSpan.milliseconds(1))],
       [data.key]: [1, 2],
@@ -157,7 +157,7 @@ describe("Feed", () => {
     // persist-only and the relay never broadcasts it.
     const next = createClock();
     const writer = await client.openWriter({
-      start: TimeStamp.now(),
+      start: Timestamp.now(),
       channels: [time.key, data.key],
     });
     try {
@@ -180,7 +180,7 @@ describe("Feed", () => {
 
   it("should hold each sample once while a writer runs", async () => {
     const { time, data } = await createChannels();
-    const start = TimeStamp.now();
+    const start = Timestamp.now();
     const writer = await client.openWriter({ start, channels: [time.key, data.key] });
     let written = 0;
     let running = true;
@@ -189,7 +189,7 @@ describe("Feed", () => {
     // behind the window.
     const writing = (async () => {
       while (running) {
-        const due = Math.floor(TimeStamp.now().span(start).milliseconds) + 1;
+        const due = Math.floor(Timestamp.now().span(start).milliseconds) + 1;
         const numbers = Array.from(
           { length: Math.max(due - written, 0) },
           (_, i) => written + i,
@@ -221,12 +221,12 @@ describe("Feed", () => {
             )
             .toBe(true);
           await sleep.sleep(TimeSpan.milliseconds(50 + 10 * i));
-          const opened = TimeStamp.now().sub(span);
+          const opened = Timestamp.now().sub(span);
           const snap = sub.value(data.key);
           const numbers = Array.from(snap.series, Number);
           const steps = new Set(numbers.slice(1).map((n, j) => n - numbers[j]));
           expect([...steps], describeSnapshot(snap, i)).toEqual([1]);
-          const from = TimeStamp.max(start, opened);
+          const from = Timestamp.max(start, opened);
           expect(numbers[0]).toBeLessThanOrEqual(
             Number(from.span(start).milliseconds) + 1,
           );
@@ -246,7 +246,7 @@ describe("Feed", () => {
     const { time, data } = await createChannels();
     const short = client.openFeed({ removalDelay: TimeSpan.milliseconds(100) });
     try {
-      const start = TimeStamp.now();
+      const start = Timestamp.now();
       const next = createClock();
       const w = await client.openWriter({ start, channels: [time.key, data.key] });
       let value = 0;
@@ -292,7 +292,7 @@ describe("Feed", () => {
     const live = feed.subscribe(latest([data.key]));
     // Epoch-anchored stamps: the incident's Arc defect streamed samples whose index
     // timestamps sat decades in the past while writes marched forward in real time.
-    let epoch = TimeStamp.seconds(10);
+    let epoch = Timestamp.seconds(10);
     const writer = await client.openWriter({
       start: epoch,
       channels: [time.key, data.key],
@@ -311,14 +311,14 @@ describe("Feed", () => {
     } finally {
       await writer.close();
     }
-    const now = TimeStamp.now();
+    const now = Timestamp.now();
     const recent = feed.subscribe(
       raw([data.key], staticWindow(new TimeRange(now.sub(TimeSpan.seconds(30)), now))),
     );
     const past = feed.subscribe(
       raw(
         [data.key],
-        staticWindow(new TimeRange(TimeStamp.ZERO, TimeStamp.seconds(60))),
+        staticWindow(new TimeRange(Timestamp.ZERO, Timestamp.seconds(60))),
       ),
     );
     try {
@@ -350,7 +350,7 @@ describe("Feed", () => {
       virtual: true,
       expression: `return ${data.name} * 2`,
     });
-    const start = TimeStamp.now().sub(TimeSpan.seconds(10));
+    const start = Timestamp.now().sub(TimeSpan.seconds(10));
     const stamps = [0, 1, 2].map((i) => start.add(TimeSpan.milliseconds(i)));
     await client.write(start, { [time.key]: stamps, [data.key]: [1, 2, 3] });
     const tr = new TimeRange(start, start.add(TimeSpan.seconds(1)));
@@ -376,8 +376,8 @@ describe("Feed", () => {
 
     it("should return the oldest first time of the indexes", async () => {
       const [a, b] = await Promise.all([createIndex(), createIndex()]);
-      const older = TimeStamp.seconds(100);
-      const newer = TimeStamp.seconds(200);
+      const older = Timestamp.seconds(100);
+      const newer = Timestamp.seconds(200);
       await client.write(older, a.key, [older, older.add(TimeSpan.SECOND)]);
       await client.write(newer, b.key, [newer]);
       const first = await feed.firstTime([a.key, b.key]);
@@ -391,7 +391,7 @@ describe("Feed", () => {
         dataType: DataType.FLOAT64,
         index: index.key,
       });
-      const start = TimeStamp.seconds(400);
+      const start = Timestamp.seconds(400);
       const stamps = [0, 1, 2, 3].map((i) => start.add(TimeSpan.seconds(i)));
       await client.write(start, index.key, stamps);
       await client.write(stamps[2], data.key, [1, 2]);
@@ -400,7 +400,7 @@ describe("Feed", () => {
 
     it("should skip an index with no samples", async () => {
       const [a, b] = await Promise.all([createIndex(), createIndex()]);
-      const start = TimeStamp.seconds(300);
+      const start = Timestamp.seconds(300);
       await client.write(start, a.key, [start]);
       expect((await feed.firstTime([a.key, b.key]))?.valueOf()).toBe(start.valueOf());
     });

@@ -13,7 +13,7 @@ import {
   type optional,
   primitive,
   record,
-  TimeStamp,
+  Timestamp,
   uuid,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -29,7 +29,7 @@ type Base<V extends Variant> = {
   variant: V;
   message: string;
   description?: string;
-  time: TimeStamp;
+  time: Timestamp;
   labels: label.Key[];
   owner?: resource.ID;
 };
@@ -272,7 +272,7 @@ export const create = <
 ): Status<DetailsSchema, z.ZodType<V>> =>
   ({
     key: uuid.create(),
-    time: TimeStamp.now(),
+    time: Timestamp.now(),
     name: "",
     labels: [] as label.Key[],
     ...spec,

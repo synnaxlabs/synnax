@@ -15,7 +15,7 @@ import {
   sleep,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { describe, expect, it, test, vi } from "vitest";
 
@@ -37,7 +37,7 @@ const writeAndCommit = async (
   frame: Parameters<framer.Writer["write"]>[0],
 ): Promise<void> => {
   await using writer = await client.openWriter({
-    start: TimeStamp.seconds(1),
+    start: Timestamp.seconds(1),
     channels,
   });
   await writer.write(frame);
@@ -48,7 +48,7 @@ describe("Writer", () => {
   describe("dispose", () => {
     test("should close the writer once at the end of an await using block", async () => {
       const channels = await newIndexedPair(client);
-      const writer = await client.openWriter({ start: TimeStamp.seconds(1), channels });
+      const writer = await client.openWriter({ start: Timestamp.seconds(1), channels });
       const close = vi.spyOn(writer, "close");
       {
         await using _ = writer;
@@ -59,7 +59,7 @@ describe("Writer", () => {
 
     test("should dispose a writer that was closed explicitly", async () => {
       const channels = await newIndexedPair(client);
-      const writer = await client.openWriter({ start: TimeStamp.seconds(1), channels });
+      const writer = await client.openWriter({ start: Timestamp.seconds(1), channels });
       const close = vi.spyOn(writer, "close");
       {
         await using w = writer;
@@ -72,7 +72,7 @@ describe("Writer", () => {
   describe("Writer", () => {
     test("basic write", async () => {
       const channels = await newIndexedPair(client);
-      const start = TimeStamp.seconds(1);
+      const start = Timestamp.seconds(1);
       const [index, data] = channels;
       await using writer = await client.openWriter({ start, channels });
       await writer.write({
@@ -93,7 +93,7 @@ describe("Writer", () => {
         await writer.commit();
       }
       const fr = await client.read(TimeRange.MAX, [index.key, data.key]);
-      expect(fr.get(index.key).series[0].at(0)).toEqual(TimeStamp.seconds(1).valueOf());
+      expect(fr.get(index.key).series[0].at(0)).toEqual(Timestamp.seconds(1).valueOf());
       expect(Array.from(fr.get(data.key).series[0])).toEqual([1, 2, 3]);
     });
 
@@ -117,7 +117,7 @@ describe("Writer", () => {
 
     test("write to unknown channel key", async () => {
       const channels = await newIndexedPair(client);
-      const writer = await client.openWriter({ start: TimeStamp.now(), channels });
+      const writer = await client.openWriter({ start: Timestamp.now(), channels });
       const write = writer.write(
         "nonexistent_channel",
         randomSeries(10, DataType.FLOAT64),
@@ -131,7 +131,7 @@ describe("Writer", () => {
       const channels = await newIndexedPair(client);
       const stream = await client.openStreamer(channels);
       const writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
+        start: Timestamp.seconds(1),
         channels,
         mode: framer.WriterMode.Persist,
       });
@@ -155,7 +155,7 @@ describe("Writer", () => {
     test("write with auto commit on", async () => {
       const channels = await newIndexedPair(client);
       const writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
+        start: Timestamp.seconds(1),
         channels,
       });
       const [index, data] = channels;
@@ -170,7 +170,7 @@ describe("Writer", () => {
       expect(true).toBe(true);
 
       const f = await client.read(
-        new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(11)),
+        new TimeRange(Timestamp.seconds(1), Timestamp.seconds(11)),
         index.key,
       );
       expect(f.length).toEqual(10);
@@ -179,7 +179,7 @@ describe("Writer", () => {
     test("write with auto commit and alwaysPersist", async () => {
       const channels = await newIndexedPair(client);
       const writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
+        start: Timestamp.seconds(1),
         channels,
         autoIndexPersistInterval: framer.ALWAYS_INDEX_PERSIST_ON_AUTO_COMMIT,
       });
@@ -197,7 +197,7 @@ describe("Writer", () => {
 
     test("auto-index generates server-side timestamps for data-only writes", async () => {
       const [index, data] = await newIndexedPair(client);
-      const before = TimeStamp.now();
+      const before = Timestamp.now();
       const writer = await client.openWriter({
         start: before,
         channels: [data.key],
@@ -210,7 +210,7 @@ describe("Writer", () => {
         await writer.close();
       }
       const f = await client.read(
-        new TimeRange(before, TimeStamp.now().add(TimeSpan.seconds(1))),
+        new TimeRange(before, Timestamp.now().add(TimeSpan.seconds(1))),
         index.key,
       );
       expect(f.length).toEqual(5);
@@ -219,9 +219,9 @@ describe("Writer", () => {
     test("auto-index mixes user-provided and generated timestamps in one writer", async () => {
       const [index, data] = await newIndexedPair(client);
       const userStamps = secondsLinspace(200, 2);
-      const beforeAuto = TimeStamp.now();
+      const beforeAuto = Timestamp.now();
       const writer = await client.openWriter({
-        start: TimeStamp.seconds(200),
+        start: Timestamp.seconds(200),
         channels: [index.key, data.key],
         autoIndex: true,
       });
@@ -236,12 +236,12 @@ describe("Writer", () => {
         await writer.close();
       }
       const userF = await client.read(
-        new TimeRange(TimeStamp.seconds(200), TimeStamp.seconds(202)),
+        new TimeRange(Timestamp.seconds(200), Timestamp.seconds(202)),
         index.key,
       );
       expect(userF.data).toEqual(new BigInt64Array(userStamps.map((v) => v.valueOf())));
       const autoF = await client.read(
-        new TimeRange(beforeAuto, TimeStamp.now().add(TimeSpan.seconds(1))),
+        new TimeRange(beforeAuto, Timestamp.now().add(TimeSpan.seconds(1))),
         index.key,
       );
       expect(autoF.length).toEqual(3);
@@ -250,7 +250,7 @@ describe("Writer", () => {
     test("auto-index leaves user-provided index data untouched", async () => {
       const [index, data] = await newIndexedPair(client);
       const writer = await client.openWriter({
-        start: TimeStamp.seconds(200),
+        start: Timestamp.seconds(200),
         channels: [index.key, data.key],
         autoIndex: true,
       });
@@ -264,7 +264,7 @@ describe("Writer", () => {
         await writer.close();
       }
       const f = await client.read(
-        new TimeRange(TimeStamp.seconds(200), TimeStamp.seconds(203)),
+        new TimeRange(Timestamp.seconds(200), Timestamp.seconds(203)),
         index.key,
       );
       expect(f.data).toEqual(
@@ -275,7 +275,7 @@ describe("Writer", () => {
     test("write with auto commit and a set interval", async () => {
       const channels = await newIndexedPair(client);
       const writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
+        start: Timestamp.seconds(1),
         channels,
         autoIndexPersistInterval: TimeSpan.milliseconds(100),
       });
@@ -294,7 +294,7 @@ describe("Writer", () => {
     test("write with auto-commit off and incorrect data length validation error", async () => {
       const channels = await newIndexedPair(client);
       const writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
+        start: Timestamp.seconds(1),
         channels,
       });
       await expect(async () => {
@@ -321,12 +321,12 @@ describe("Writer", () => {
       });
 
       const writer = await client.openWriter({
-        start: TimeStamp.seconds(1),
+        start: Timestamp.seconds(1),
         channels: [indexCh.key, dataCh.key],
       });
 
-      await writer.write({ [indexCh.key]: TimeStamp.seconds(10), [dataCh.key]: 0 });
-      await writer.write({ [indexCh.key]: TimeStamp.seconds(9), [dataCh.key]: 1 });
+      await writer.write({ [indexCh.key]: Timestamp.seconds(10), [dataCh.key]: 0 });
+      await writer.write({ [indexCh.key]: Timestamp.seconds(9), [dataCh.key]: 1 });
       // A write does not wait for the Core, so the commit is the first call that must
       // see the error.
       await expect(writer.commit()).rejects.toThrow(ValidationError);
@@ -336,13 +336,13 @@ describe("Writer", () => {
     test("write with errOnUnauthorized", async () => {
       const channels = await newIndexedPair(client);
       const w1 = await client.openWriter({
-        start: new TimeStamp(TimeSpan.milliseconds(500)),
+        start: new Timestamp(TimeSpan.milliseconds(500)),
         channels,
       });
 
       await expect(
         client.openWriter({
-          start: TimeStamp.now(),
+          start: Timestamp.now(),
           channels,
           errOnUnauthorized: true,
         }),
@@ -353,7 +353,7 @@ describe("Writer", () => {
     test("commitResult reports a commit without control", async () => {
       const channels = await newIndexedPair(client);
       const [index, data] = channels;
-      const start = TimeStamp.seconds(5);
+      const start = Timestamp.seconds(5);
       const frame = (second: number) => ({
         [index.key]: secondsLinspace(second, 1),
         [data.key]: randomSeries(1, data.dataType),
@@ -377,7 +377,7 @@ describe("Writer", () => {
       await low.write(frame(6));
       const granted = await low.commitResult();
       expect(granted.authorized).toBe(true);
-      expect(granted.end).toEqual(TimeStamp.seconds(6).add(1));
+      expect(granted.end).toEqual(Timestamp.seconds(6).add(1));
     });
 
     describe("commitResult after the stream ends", () => {
@@ -400,7 +400,7 @@ describe("Writer", () => {
             if (state.ended || state.queued || state.sendClosed) throw new EOF();
             return {
               command: framer.WriterCommand.Open,
-              end: TimeStamp.ZERO,
+              end: Timestamp.ZERO,
               authorized: true,
             };
           },
@@ -454,7 +454,7 @@ describe("Writer", () => {
             state.opened = true;
             return {
               command: framer.WriterCommand.Open,
-              end: TimeStamp.ZERO,
+              end: Timestamp.ZERO,
               authorized: true,
             };
           },
@@ -488,7 +488,7 @@ describe("Writer", () => {
       ) => Parameters<framer.Writer["setAuthority"]>[0],
     ][])("%s", async (_, authority) => {
       const channels = await newIndexedPair(client);
-      const start = TimeStamp.seconds(5);
+      const start = Timestamp.seconds(5);
       const w1 = await client.openWriter({ start, channels, authorities: 10 });
       const w2 = await client.openWriter({ start, channels, authorities: 20 });
       const [index, data] = channels;

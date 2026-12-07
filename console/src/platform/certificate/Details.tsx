@@ -18,7 +18,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import type { TimeStamp } from "@synnaxlabs/x";
+import type { Timestamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { leafDER } from "@/platform/certificate/pem";
@@ -139,7 +139,7 @@ const Fingerprint = ({ certificate: c, sha256 }: FingerprintProps): ReactElement
 
 interface CardProps {
   certificate: certificate.Certificate;
-  now: TimeStamp;
+  now: Timestamp;
 }
 
 const Card = ({ certificate: c, now }: CardProps): ReactElement => {
@@ -174,7 +174,7 @@ const Card = ({ certificate: c, now }: CardProps): ReactElement => {
 export interface DetailsProps {
   certificate: certificate.Certificate;
   /** The time the validity reads against. */
-  now: TimeStamp;
+  now: Timestamp;
   /** The rack of the device. A file certificate of another rack shows an error. */
   rack: rack.Key;
 }

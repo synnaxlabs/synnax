@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { json, payload, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { json, payload, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { device } from "@/device";
@@ -41,7 +41,7 @@ export const browsedTopicZ = z.object({
    * without a retained message.
    */
   rate: z.number(),
-  lastSeen: TimeStamp.z,
+  lastSeen: Timestamp.z,
   /** payload is the start of the last payload. Empty when it is not text. */
   payload: z.string(),
   /** format is the format of the whole last payload. */
@@ -80,7 +80,7 @@ export const sampleArgsZ = z.object({
 export interface SampleArgs extends z.input<typeof sampleArgsZ> {}
 
 export const sampledMessageZ = z.object({
-  time: TimeStamp.z,
+  time: Timestamp.z,
   /** format is the format of the whole payload. */
   format: payload.formatZ,
   /**

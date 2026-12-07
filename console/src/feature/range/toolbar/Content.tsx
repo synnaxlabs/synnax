@@ -23,7 +23,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Color, Ranger, Synnax } from "@synnaxlabs/pluto";
-import { color, location, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color, location, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import {
   type CSSProperties,
   Fragment,
@@ -56,18 +56,18 @@ import { Session } from "@/session";
 
 const B = "range-toolbar";
 
-const Elapsed = ({ start }: { start: TimeStamp }): ReactElement => {
+const Elapsed = ({ start }: { start: Timestamp }): ReactElement => {
   const now = useNow(Time.nextSecond);
   return <>{Time.formatSpan(start, now)}</>;
 };
 
-const Ago = ({ end }: { end: TimeStamp }): ReactElement => {
+const Ago = ({ end }: { end: Timestamp }): ReactElement => {
   const now = useNow(Time.nextMinute);
   return <>{Time.formatAgo(end, now)}</>;
 };
 
-const startOf = (r: ranger.Range): TimeStamp => r.timeRange.makeValid().start;
-const endOf = (r: ranger.Range): TimeStamp => r.timeRange.makeValid().end;
+const startOf = (r: ranger.Range): Timestamp => r.timeRange.makeValid().start;
+const endOf = (r: ranger.Range): Timestamp => r.timeRange.makeValid().end;
 
 const stopPropagation = (e: MouseEvent) => e.stopPropagation();
 
@@ -298,7 +298,7 @@ const Star = ({ range }: { range: ranger.Range }): ReactElement => (
 );
 
 interface DraftState extends Suggestion.Suggestion {
-  startedAt: TimeStamp;
+  startedAt: Timestamp;
   parent?: ranger.Key;
   /** The running range that the new one follows. */
   after?: ranger.Range;
@@ -758,7 +758,7 @@ export const Content = (): ReactElement => {
         name,
         color: c,
         parent: saved.parent,
-        timeRange: new TimeRange(saved.startedAt, TimeStamp.MAX),
+        timeRange: new TimeRange(saved.startedAt, Timestamp.MAX),
       }).then((created) => {
         if (!created) return;
         capture("range_created", {});
@@ -773,7 +773,7 @@ export const Content = (): ReactElement => {
   const actions: ActionsContextValue = {
     onNext: (range) =>
       openSuggested({
-        startedAt: TimeStamp.now(),
+        startedAt: Timestamp.now(),
         parent: range.parent,
         after: range,
         stops: [range, ...runningBelow(range.key, forest(runningRef.current))],
@@ -782,15 +782,15 @@ export const Content = (): ReactElement => {
       // The child starts now, so only a running range takes it in place.
       if (!isRunning(runningRef.current, range.key))
         return void openCreate({ parent: range.key });
-      openSuggested({ startedAt: TimeStamp.now(), parent: range.key });
+      openSuggested({ startedAt: Timestamp.now(), parent: range.key });
     },
   };
   const startRange = () => {
     latest.current++;
-    open({ startedAt: TimeStamp.now(), name: "" });
+    open({ startedAt: Timestamp.now(), name: "" });
   };
   const addPast = () => {
-    const now = TimeStamp.now();
+    const now = Timestamp.now();
     void openCreate({
       timeRange: { start: now.sub(TimeSpan.HOUR).nanoseconds, end: now.nanoseconds },
     });

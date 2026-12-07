@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, test } from "vitest";
 
 import { NotFoundError, UnauthorizedError } from "@/index";
@@ -24,13 +24,13 @@ describe("Deleter", () => {
   test("Client - basic delete", async () => {
     const [indexCh, dataCh] = await newIndexedPair(client);
     const data = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-    await client.write(TimeStamp.seconds(5), {
+    await client.write(Timestamp.seconds(5), {
       [indexCh.key]: secondsLinspace(5, 10),
       [dataCh.key]: data,
     });
     const res = await client.read(TimeRange.MAX, dataCh.key);
     expect(res.data.length).toEqual(10);
-    await client.delete(dataCh.key, TimeStamp.seconds(5).range(TimeStamp.seconds(7)));
+    await client.delete(dataCh.key, Timestamp.seconds(5).range(Timestamp.seconds(7)));
 
     const deletedRes = await client.read(TimeRange.MAX, dataCh.key);
     expect(deletedRes.data.length).toEqual(8);
@@ -39,13 +39,13 @@ describe("Deleter", () => {
   test("Client - basic delete by name", async () => {
     const [indexCh, dataCh] = await newIndexedPair(client);
     const data = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-    await client.write(TimeStamp.seconds(5), {
+    await client.write(Timestamp.seconds(5), {
       [indexCh.key]: secondsLinspace(5, 10),
       [dataCh.key]: data,
     });
     const res = await client.read(TimeRange.MAX, dataCh.key);
     expect(res.data.length).toEqual(10);
-    await client.delete(dataCh.name, TimeStamp.seconds(5).range(TimeStamp.seconds(7)));
+    await client.delete(dataCh.name, Timestamp.seconds(5).range(Timestamp.seconds(7)));
 
     const deletedRes = await client.read(TimeRange.MAX, dataCh.key);
     expect(deletedRes.data.length).toEqual(8);
@@ -54,7 +54,7 @@ describe("Deleter", () => {
   test("Client - delete key not found", async () => {
     const [indexCh, dataCh] = await newIndexedPair(client);
     const data = randomSeries(10, dataCh.dataType);
-    await client.write(TimeStamp.seconds(0), {
+    await client.write(Timestamp.seconds(0), {
       [indexCh.key]: secondsLinspace(0, 10),
       [dataCh.key]: data,
     });
@@ -71,12 +71,12 @@ describe("Deleter", () => {
     const [indexCh] = await newIndexedPair(client);
 
     const writer = await client.openWriter({
-      start: TimeStamp.seconds(10),
+      start: Timestamp.seconds(10),
       channels: [indexCh.key],
     });
 
     await expect(
-      client.delete([indexCh.key], TimeStamp.seconds(12).range(TimeStamp.seconds(30))),
+      client.delete([indexCh.key], Timestamp.seconds(12).range(Timestamp.seconds(30))),
     ).rejects.toThrow(UnauthorizedError);
 
     await writer.close();
@@ -89,7 +89,7 @@ describe("Deleter", () => {
     const data = randomSeries(10, dat.dataType);
 
     const time = BigInt64Array.from({ length: 10 }, (_, i) =>
-      TimeStamp.milliseconds(i).valueOf(),
+      Timestamp.milliseconds(i).valueOf(),
     );
 
     await client.write(0, { [index.key]: time, [dat.key]: data });
@@ -97,7 +97,7 @@ describe("Deleter", () => {
     await expect(
       client.delete(
         [index.key],
-        TimeStamp.milliseconds(2).range(TimeStamp.milliseconds(5)),
+        Timestamp.milliseconds(2).range(Timestamp.milliseconds(5)),
       ),
     ).rejects.toThrow();
   });

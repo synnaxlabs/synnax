@@ -15,7 +15,7 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import { Nav } from "@synnaxlabs/lyra/nav";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Status } from "@synnaxlabs/pluto";
-import { deep, TimeStamp } from "@synnaxlabs/x";
+import { deep, Timestamp } from "@synnaxlabs/x";
 import { useState } from "react";
 
 import { Label } from "@/platform/label";
@@ -29,7 +29,7 @@ export interface CreateModalParams {
 }
 
 const Create = ({ close, statusKey }: Modals.ContentProps<CreateModalParams, void>) => {
-  const [now] = useState(() => TimeStamp.now());
+  const [now] = useState(() => Timestamp.now());
   const { form, save, variant } = Status.useForm({
     query: statusKey == null ? null : { key: statusKey },
     autoSave: false,

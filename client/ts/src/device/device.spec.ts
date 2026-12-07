@@ -13,7 +13,7 @@ import {
   record,
   sleep,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   unique,
 } from "@synnaxlabs/x";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -124,7 +124,7 @@ describe("Device", async () => {
         variant: "success",
         message: "Custom device status",
         description: "Device is connected",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         labels: [],
         details: { rack: 0, connected: true },
       };
@@ -168,7 +168,7 @@ describe("Device", async () => {
           variant: "success",
           message: "Remote device status",
           description: "Device is connected",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
           labels: [],
           details: { rack: 0, connected: true },
         },
@@ -252,7 +252,7 @@ describe("Device", async () => {
         name: "edited",
         variant: "success",
         message: "Device connected",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { rack: testRack.key },
       });
       await client.devices.dispatch(
@@ -1365,7 +1365,7 @@ describe("Device", async () => {
           name: "",
           variant: "warning",
           message: "device degraded",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
           details: { rack: testRack.key },
         });
         await expect
@@ -1403,7 +1403,7 @@ describe("Device", async () => {
           name: "",
           variant: "error",
           message: "device has issues",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
           details: { rack: testRack.key },
         });
         await expect

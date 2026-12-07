@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type channel, schematic, type Synnax, TimeStamp } from "@synnaxlabs/client";
+import { type channel, schematic, type Synnax, Timestamp } from "@synnaxlabs/client";
 import { sleep, TimeSpan } from "@synnaxlabs/x";
 import type { Page } from "playwright";
 
@@ -341,14 +341,14 @@ export default async (session: capture.CaptureSession): Promise<void> => {
 
     const ch = await createChannels(client);
     const writer = await client.openWriter({
-      start: TimeStamp.now(),
+      start: Timestamp.now(),
       channels: [ch.index, ch.supply, ch.regulator, ch.tank],
     });
     const jitter = (v: number, by: number) => v + (Math.random() - 0.5) * by;
     report = (async () => {
       while (reporting) {
         await writer.write({
-          [ch.index]: [TimeStamp.now()],
+          [ch.index]: [Timestamp.now()],
           [ch.supply]: [jitter(READINGS.supply, 0.3)],
           [ch.regulator]: [jitter(READINGS.regulator, 0.04)],
           [ch.tank]: [jitter(READINGS.tank, 0.2)],
@@ -384,10 +384,10 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     await session.settle(600);
 
     const command = await client.openWriter({
-      start: TimeStamp.now(),
+      start: Timestamp.now(),
       channels: [ch.cmdIndex, ch.cmd],
     });
-    await command.write({ [ch.cmdIndex]: [TimeStamp.now()], [ch.cmd]: [COMMANDED] });
+    await command.write({ [ch.cmdIndex]: [Timestamp.now()], [ch.cmd]: [COMMANDED] });
     await command.close();
     const field = setpoint.locator("input").first();
     for (let tries = 0; Number(await field.inputValue()) !== COMMANDED; tries++) {

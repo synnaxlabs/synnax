@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange as XTimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange as XTimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -26,14 +26,14 @@ describe("TimeRange", () => {
   });
   it("should render open time range with Started", () => {
     const start = TimeSpan.hours(10);
-    const range = new XTimeRange(start, TimeStamp.MAX);
+    const range = new XTimeRange(start, Timestamp.MAX);
     const c = render(
       <Telem.Text.TimeRange displayTimeZone="UTC">{range}</Telem.Text.TimeRange>,
     );
     expect(c.getByText("Started Jan 1 10:00:00")).toBeTruthy();
   });
   it("should show Today for current date", () => {
-    const now = TimeStamp.now();
+    const now = Timestamp.now();
     const range = new XTimeRange(now, now.add(TimeSpan.hours(4)));
     const c = render(<Telem.Text.TimeRange>{range}</Telem.Text.TimeRange>);
     expect(c.container.textContent).toContain("Today");
@@ -47,20 +47,20 @@ describe("TimeRange", () => {
       vi.useRealTimers();
     });
     it("should lowercase today after Started", () => {
-      const earlier = TimeStamp.now().sub(TimeSpan.minutes(5));
-      const range = new XTimeRange(earlier, TimeStamp.MAX);
+      const earlier = Timestamp.now().sub(TimeSpan.minutes(5));
+      const range = new XTimeRange(earlier, Timestamp.MAX);
       const c = render(<Telem.Text.TimeRange>{range}</Telem.Text.TimeRange>);
       expect(c.container.textContent).toMatch(/^Started today /);
     });
     it("should lowercase today after Starts", () => {
-      const later = TimeStamp.now().add(TimeSpan.minutes(5));
-      const range = new XTimeRange(later, TimeStamp.MAX);
+      const later = Timestamp.now().add(TimeSpan.minutes(5));
+      const range = new XTimeRange(later, Timestamp.MAX);
       const c = render(<Telem.Text.TimeRange>{range}</Telem.Text.TimeRange>);
       expect(c.container.textContent).toMatch(/^Starts today /);
     });
     it("should turn Starts into Started when the start passes", () => {
-      const later = TimeStamp.now().add(TimeSpan.seconds(30));
-      const range = new XTimeRange(later, TimeStamp.MAX);
+      const later = Timestamp.now().add(TimeSpan.seconds(30));
+      const range = new XTimeRange(later, Timestamp.MAX);
       const c = render(<Telem.Text.TimeRange>{range}</Telem.Text.TimeRange>);
       act(() => {
         vi.advanceTimersByTime(TimeSpan.seconds(30).milliseconds);
@@ -71,7 +71,7 @@ describe("TimeRange", () => {
   it("should drop today once local midnight passes", () => {
     vi.useFakeTimers({ now: new Date(2026, 0, 15, 23, 59, 30) });
     try {
-      const range = new XTimeRange(TimeStamp.now().sub(TimeSpan.HOUR), TimeStamp.MAX);
+      const range = new XTimeRange(Timestamp.now().sub(TimeSpan.HOUR), Timestamp.MAX);
       const c = render(<Telem.Text.TimeRange>{range}</Telem.Text.TimeRange>);
       expect(c.container.textContent).toMatch(/^Started today /);
       act(() => {
@@ -83,12 +83,12 @@ describe("TimeRange", () => {
     }
   });
   it("should return null for fully-open time range", () => {
-    const range = new XTimeRange(TimeStamp.MAX, TimeStamp.MAX);
+    const range = new XTimeRange(Timestamp.MAX, Timestamp.MAX);
     const c = render(<Telem.Text.TimeRange>{range}</Telem.Text.TimeRange>);
     expect(c.container.textContent).toBe("");
   });
   it("should show date for multi-day ranges", () => {
-    const start = new TimeStamp(1704108000000000);
+    const start = new Timestamp(1704108000000000);
     const end = start.add(TimeSpan.days(2).add(TimeSpan.hours(4)));
     const range = new XTimeRange(start, end);
     const c = render(<Telem.Text.TimeRange>{range}</Telem.Text.TimeRange>);

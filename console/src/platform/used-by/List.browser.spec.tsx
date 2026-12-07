@@ -14,7 +14,7 @@ import {
   type Synnax as Client,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -48,7 +48,7 @@ const createChannel = async (name = uniqueName("use")): Promise<channel.Channel>
 const createRange = async (name = uniqueName("use")): Promise<ranger.Range> => {
   const r = await client.ranges.create({
     name,
-    timeRange: new TimeRange(TimeStamp.now(), TimeStamp.now().add(TimeSpan.SECOND)),
+    timeRange: new TimeRange(Timestamp.now(), Timestamp.now().add(TimeSpan.SECOND)),
   });
   onTestFinished(async () => await client.ranges.delete(r.key));
   return r;

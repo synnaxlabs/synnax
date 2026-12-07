@@ -215,9 +215,9 @@ var _ = Describe("TS aliases", func() {
 			generate("Panel struct {\n" + field + "\n}\n").ToContain(expected)
 		},
 		Entry("a now default on an alias of a timestamp",
-			"created Stamp = now", "created: stampZ.default(() => TimeStamp.now()),"),
+			"created Stamp = now", "created: stampZ.default(() => Timestamp.now()),"),
 		Entry("a now default on a distinct type over an alias of a timestamp",
-			"created Moment = now", "created: momentZ.default(() => TimeStamp.now()),"),
+			"created Moment = now", "created: momentZ.default(() => Timestamp.now()),"),
 		Entry("a zero default on an alias of a timespan",
 			"span Span = 0", "span: spanZ.default(TimeSpan.ZERO),"),
 		Entry("a numeric default on an alias of a timespan",

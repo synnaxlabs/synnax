@@ -16,7 +16,7 @@ import {
   Size,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 
 import { channel } from "@/channel";
@@ -86,16 +86,16 @@ interface Live {
 
 // A sample of an index channel.
 interface Mark {
-  time: TimeStamp;
+  time: Timestamp;
   alignment: bigint;
 }
 
 /** Where the raw samples of a streamed clock start, in every channel on it. */
 export interface Floor {
   /** Raw samples draw from here on. */
-  start: TimeStamp;
+  start: Timestamp;
   /** The store keeps raw samples from here on, or from any time when undefined. */
-  kept?: TimeStamp;
+  kept?: Timestamp;
 }
 
 /**
@@ -131,7 +131,7 @@ export class Store {
   private readonly staleThreshold: TimeSpan;
   private readonly dynamicBufferSize: number | TimeSpan;
   private readonly instrumentation?: alamos.Instrumentation;
-  private readonly now: () => TimeStamp;
+  private readonly now: () => Timestamp;
   private readonly node: () => number | undefined;
   // Map order is recency order: a get moves its entry to the end.
   private readonly entries = new Map<string, Entry>();
@@ -161,7 +161,7 @@ export class Store {
   private signalKey: channel.Key | null = null;
   // signalsSince is when the stream last acked the history signals, or null when it
   // does not carry them.
-  private signalsSince: TimeStamp | null = null;
+  private signalsSince: Timestamp | null = null;
   private readonly invalidateHandlers = new Set<InvalidateHandler>();
 
   constructor({
@@ -170,7 +170,7 @@ export class Store {
     dynamicBufferSize = grid.tileSpan(cacheBlock.RAW_LEVEL),
     liveSamples = DEFAULT_LIVE_SAMPLES,
     instrumentation,
-    now = () => TimeStamp.now(),
+    now = () => Timestamp.now(),
     node = () => undefined,
   }: Props = {}) {
     this.budget = budget.valueOf();
@@ -400,7 +400,7 @@ export class Store {
   // Cuts the raw block at the time, using the stamp block of each of its clocks to
   // count the stamps before it. Returns false when the block cannot be cut there, or
   // when the cut would drop the sample that the start of a clock's floor marks.
-  private truncate(block: cacheBlock.Raw, at: TimeStamp): boolean {
+  private truncate(block: cacheBlock.Raw, at: Timestamp): boolean {
     if (block.joined || !at.after(block.coveredStart)) return false;
     if (!at.before(block.coveredEnd)) return true;
     const offsets = new Map<number, number>();

@@ -23,7 +23,7 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Theming } from "@synnaxlabs/lyra/theming";
 import { Tooltip } from "@synnaxlabs/lyra/tooltip";
 import { Access, Color, Label as PLabel, Ranger } from "@synnaxlabs/pluto";
-import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, type Timestamp } from "@synnaxlabs/x";
 import type { CSSProperties, MouseEvent, ReactElement, ReactNode } from "react";
 
 import { useNode } from "@/feature/range/tree/tree";
@@ -225,7 +225,7 @@ export const Lead = ({
 };
 
 // The start on a narrow list: "18:00" today, "Nov 4" this year, "Nov 4, 2025" before.
-const compactStart = (start: TimeStamp, now: TimeStamp): string => {
+const compactStart = (start: Timestamp, now: Timestamp): string => {
   if (Telem.Text.describeDay(start, now) === "Today")
     return Telem.Text.formatTime(start, TimeSpan.MINUTE);
   return start.date().toLocaleDateString(undefined, {

@@ -9,7 +9,7 @@
 
 import { DataType } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { id, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { id, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -17,14 +17,14 @@ import { Framer } from "@/platform/framer";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
 import { captureBrowserDownloads, type CapturedDownloads, readBlob } from "@/testutil";
 
-const TIME_RANGE = new TimeRange(TimeStamp.seconds(0), TimeStamp.seconds(10));
+const TIME_RANGE = new TimeRange(Timestamp.seconds(0), Timestamp.seconds(10));
 const MARCH_RANGE = new TimeRange(
-  new TimeStamp(new Date(2020, 2, 5, 12)),
-  new TimeStamp(new Date(2020, 2, 5, 13)),
+  new Timestamp(new Date(2020, 2, 5, 12)),
+  new Timestamp(new Date(2020, 2, 5, 13)),
 );
 const JULY_RANGE = new TimeRange(
-  new TimeStamp(new Date(2020, 6, 9, 12)),
-  new TimeStamp(new Date(2020, 6, 9, 13)),
+  new Timestamp(new Date(2020, 6, 9, 12)),
+  new Timestamp(new Date(2020, 6, 9, 13)),
 );
 
 const openDownloadModal = async (
@@ -66,7 +66,7 @@ describe("useDownloadCSVModal", () => {
 
     it("shows a range that still runs as ending now", async () => {
       await openDownloadModal({
-        timeRanges: [new TimeRange(TimeStamp.seconds(0), TimeStamp.MAX).numeric],
+        timeRanges: [new TimeRange(Timestamp.seconds(0), Timestamp.MAX).numeric],
         channels: [],
         name: "My Plot",
       });
@@ -75,7 +75,7 @@ describe("useDownloadCSVModal", () => {
 
     it("shows a range that has not started as starting now", async () => {
       await openDownloadModal({
-        timeRanges: [new TimeRange(TimeStamp.MAX, TimeStamp.MAX).numeric],
+        timeRanges: [new TimeRange(Timestamp.MAX, Timestamp.MAX).numeric],
         channels: [],
         name: "My Plot",
       });
@@ -159,15 +159,15 @@ describe("useDownloadCSVModal", () => {
 
     it("reads the selected channels, downloads their data as CSV, and closes", async () => {
       const { client, indexCh, dataCh } = await createChannels();
-      const timestamps = Array.from({ length: 5 }, (_, i) => TimeStamp.seconds(i + 1));
-      await client.write(TimeStamp.seconds(1), {
+      const timestamps = Array.from({ length: 5 }, (_, i) => Timestamp.seconds(i + 1));
+      await client.write(Timestamp.seconds(1), {
         [indexCh.key]: timestamps,
         [dataCh.key]: [1, 2, 3, 4, 5],
       });
 
       await openDownloadModal(
         {
-          timeRanges: [new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(6))],
+          timeRanges: [new TimeRange(Timestamp.seconds(1), Timestamp.seconds(6))],
           channels: [dataCh.key],
           name: "export",
         },
@@ -196,16 +196,16 @@ describe("useDownloadCSVModal", () => {
 
     it("reads only the samples inside each of several time ranges", async () => {
       const { client, indexCh, dataCh } = await createChannels();
-      const timestamps = Array.from({ length: 8 }, (_, i) => TimeStamp.seconds(i + 1));
-      await client.write(TimeStamp.seconds(1), {
+      const timestamps = Array.from({ length: 8 }, (_, i) => Timestamp.seconds(i + 1));
+      await client.write(Timestamp.seconds(1), {
         [indexCh.key]: timestamps,
         [dataCh.key]: [1, 2, 3, 4, 5, 6, 7, 8],
       });
       await openDownloadModal(
         {
           timeRanges: [
-            new TimeRange(TimeStamp.seconds(6), TimeStamp.seconds(8)),
-            new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(3)),
+            new TimeRange(Timestamp.seconds(6), Timestamp.seconds(8)),
+            new TimeRange(Timestamp.seconds(1), Timestamp.seconds(3)),
           ],
           channels: [dataCh.key],
           name: "ranges",
@@ -227,18 +227,18 @@ describe("useDownloadCSVModal", () => {
     it("reads every sample of a range that still runs up to the download", async () => {
       const { client, indexCh, dataCh } = await createChannels();
       // A float of this start rounds up past it.
-      const start = new TimeStamp((TimeStamp.now().valueOf() / 256n) * 256n + 200n);
+      const start = new Timestamp((Timestamp.now().valueOf() / 256n) * 256n + 200n);
       await client.write(start, { [indexCh.key]: [start], [dataCh.key]: [1] });
       await openDownloadModal(
         {
-          timeRanges: [new TimeRange(start, TimeStamp.MAX)],
+          timeRanges: [new TimeRange(start, Timestamp.MAX)],
           channels: [dataCh.key],
           name: "running",
         },
         { client },
       );
       const downloadButton = await findEnabledDownload();
-      const late = TimeStamp.now().add(TimeSpan.SECOND);
+      const late = Timestamp.now().add(TimeSpan.SECOND);
       await client.write(late, { [indexCh.key]: [late], [dataCh.key]: [2] });
       await act(async () => {
         fireEvent.click(downloadButton);

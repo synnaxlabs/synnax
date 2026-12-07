@@ -20,7 +20,7 @@ import { Select } from "@synnaxlabs/lyra/select";
 import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Text } from "@synnaxlabs/lyra/text";
 import { Certificate, Synnax } from "@synnaxlabs/pluto";
-import { deep, primitive, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { deep, primitive, TimeSpan, type Timestamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 import { z } from "zod";
 
@@ -80,7 +80,7 @@ const FOCUSED_NAME_INPUT_PROPS: Partial<Input.TextProps> = {
   autoFocus: true,
 };
 
-const nextMinute = (now: TimeStamp): TimeStamp => now.add(TimeSpan.MINUTE);
+const nextMinute = (now: Timestamp): Timestamp => now.add(TimeSpan.MINUTE);
 
 interface StoredFieldsProps {
   named: boolean;

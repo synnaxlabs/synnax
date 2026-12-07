@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { array, bounds, box, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { array, bounds, box, TimeRange, Timestamp } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import {
@@ -275,7 +275,7 @@ export class XAxis extends BaseAxis<typeof baseAxisStateZ, YAxis | range.Provide
         layout,
         region: props.plot,
         timeRange,
-        newest: newest == null ? undefined : new TimeStamp(newest),
+        newest: newest == null ? undefined : new Timestamp(newest),
         raised,
       }),
     );

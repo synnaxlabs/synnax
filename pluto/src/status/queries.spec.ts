@@ -9,7 +9,7 @@
 
 import { NotFoundError, type status } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import { expectAlways } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
@@ -41,14 +41,14 @@ describe("Status queries", () => {
           key: uuid.create(),
           variant: "info",
           message: "labeled",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         },
         {
           name: "Unlabeled",
           key: uuid.create(),
           variant: "info",
           message: "unlabeled",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         },
       ]);
       await client.statuses.editLabels(labeled.key, { added: [lbl.key] });
@@ -76,14 +76,14 @@ describe("Status queries", () => {
           key: keys[0],
           variant: "error",
           message: "fail",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         },
         {
           name: "Warning Status",
           key: keys[1],
           variant: "warning",
           message: "warn",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         },
       ]);
       const { result } = renderHook(
@@ -101,7 +101,7 @@ describe("Status queries", () => {
         key: keys[1],
         variant: "error",
         message: "now an error",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       await waitFor(() => expect(result.current.data).toEqual(keys));
     });
@@ -114,7 +114,7 @@ describe("Status queries", () => {
         key: "delete-hook-test",
         variant: "error",
         message: "Will be deleted",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
 
       const { result } = renderHook(() => Status.useDelete(), { wrapper });
@@ -132,7 +132,7 @@ describe("Status queries", () => {
         key: `optimistic-delete-${id.create()}`,
         variant: "error",
         message: "Will be deleted",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       const order: string[] = [];
       const { result } = renderHook(
@@ -163,7 +163,7 @@ describe("Status queries", () => {
         key: "single-retrieve-test",
         variant: "disabled",
         message: "Test single retrieve",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
 
       const { result } = await renderHookSuspended(
@@ -186,7 +186,7 @@ describe("Status queries", () => {
         key,
         variant: "info",
         message: "Original",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
 
       const { result } = await renderHookSuspended(() => Status.use({ key }), {
@@ -202,7 +202,7 @@ describe("Status queries", () => {
           key,
           variant: "warning",
           message: "Updated",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         });
       });
 
@@ -267,7 +267,7 @@ describe("Status queries", () => {
         variant: "warning",
         message: "Existing message",
         description: "Existing description",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       const { result } = await renderHookSuspended(
         () => Status.useForm({ query: { key } }),
@@ -289,7 +289,7 @@ describe("Status queries", () => {
         key,
         variant: "error",
         message: "Original",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       const result = await renderFormAndRetrieve(key);
       act(() => {
@@ -318,7 +318,7 @@ describe("Status queries", () => {
         key,
         variant: "info",
         message: "Original",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       const { result } = await renderHookSuspended(
         () =>
@@ -392,7 +392,7 @@ describe("Status queries", () => {
         key,
         variant: "info",
         message: "Labeled",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         labels: [kept.key, dropped.key],
       });
       const { result } = await renderHookSuspended(
@@ -417,7 +417,7 @@ describe("Status queries", () => {
         key,
         variant: "info",
         message: "Before",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       const { result } = await renderHookSuspended(
         () => Status.useForm({ query: { key } }),
@@ -443,7 +443,7 @@ describe("Status queries", () => {
         key,
         variant: "info",
         message: "Initial",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       const { result } = await renderHookSuspended(
         () => Status.useForm({ query: { key } }),
@@ -457,7 +457,7 @@ describe("Status queries", () => {
           key,
           variant: "warning",
           message: "Updated externally",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         });
       });
       await waitFor(() => {
@@ -551,7 +551,7 @@ describe("Status queries", () => {
         key,
         variant: "info",
         message: "Testing labels",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       await client.statuses.editLabels(key, { added: [label1.key] });
       const { result } = await renderHookSuspended(
@@ -589,7 +589,7 @@ describe("Status queries", () => {
         key,
         variant: "info",
         message: "Testing label sync",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       const { result } = await renderHookSuspended(
         () => Status.useForm({ query: { key } }),
@@ -628,7 +628,7 @@ describe("Status queries", () => {
         key,
         variant: "info",
         message: "Original",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       const result = await renderFormAndRetrieve(key);
       act(() => {
@@ -654,14 +654,14 @@ describe("Status queries", () => {
         key: `retrieve-multiple-${id.create()}`,
         variant: "info",
         message: "First status",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       const status2 = await client.statuses.set({
         name: "Retrieve Multiple 2",
         key: `retrieve-multiple-${id.create()}`,
         variant: "success",
         message: "Second status",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       const { result } = await renderHookSuspended(
         () => Status.useMultiple({ keys: [status1.key, status2.key] }),
@@ -684,7 +684,7 @@ describe("Status queries", () => {
           key: status1.key,
           variant: "success",
           message: "First status updated",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
         });
       });
       await waitFor(() => {
@@ -704,7 +704,7 @@ describe("Status queries", () => {
               key: `${prefix}-${id.create()}`,
               variant,
               message: `${prefix} ${i + 1}`,
-              time: TimeStamp.now(),
+              time: Timestamp.now(),
             }),
         ),
       );

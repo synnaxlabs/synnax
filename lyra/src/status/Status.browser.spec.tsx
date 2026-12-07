@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeStamp } from "@synnaxlabs/x";
+import { Timestamp } from "@synnaxlabs/x";
 import { assert, describe, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -23,7 +23,7 @@ const renderNotification = async (): Promise<Element> => {
       status={{
         key: "status",
         name: "Task",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         count: 1,
         message: MESSAGE,
         description: "Check the device connection.",

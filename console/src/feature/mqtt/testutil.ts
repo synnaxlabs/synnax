@@ -14,7 +14,7 @@ import {
   type Synnax,
   task,
 } from "@synnaxlabs/client";
-import { deep, TimeStamp } from "@synnaxlabs/x";
+import { deep, Timestamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { screen, within } from "@testing-library/react";
 import { onTestFinished } from "vitest";
@@ -93,7 +93,7 @@ export const openScanner = async (
       variant,
       message,
       description,
-      time: TimeStamp.now(),
+      time: Timestamp.now(),
       details: { running: true, cmd: cmd.key, data },
     });
   };

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { box, color, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -287,8 +287,8 @@ describe("Tooltip", () => {
 
   describe("over a closed break", () => {
     const HIDDEN = {
-      lower: Number(TimeStamp.seconds(1000).valueOf()),
-      upper: Number(TimeStamp.seconds(1000).add(TimeSpan.hours(23)).valueOf()),
+      lower: Number(Timestamp.seconds(1000).valueOf()),
+      upper: Number(Timestamp.seconds(1000).add(TimeSpan.hours(23)).valueOf()),
     };
 
     it("should list the time the break hides and how to show it", () => {
@@ -298,14 +298,14 @@ describe("Tooltip", () => {
         findByXDecimal: () => [FOUND],
         region: REGION,
       });
-      const start = new TimeStamp(HIDDEN.lower).toString("dateTime", "local");
+      const start = new Timestamp(HIDDEN.lower).toString("dateTime", "local");
       expect(texts(recorder)).toEqual([
         "Hidden",
         "23h",
         "From",
         start,
         "To",
-        new TimeStamp(HIDDEN.upper).toString("dateTime", "local"),
+        new Timestamp(HIDDEN.upper).toString("dateTime", "local"),
         "Click to show",
       ]);
       expect(arcs(recorder)).toBe(0);

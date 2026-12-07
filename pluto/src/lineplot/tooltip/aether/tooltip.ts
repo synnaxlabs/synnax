@@ -15,7 +15,7 @@ import {
   math,
   scale,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   xy,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -177,7 +177,7 @@ export class Tooltip extends aether.Leaf<typeof tooltipStateZ, InternalState> {
     const avgX = validValues.reduce((p, c) => p + c.value.x, 0) / validValues.length;
     const timeValue = this.state.relative
       ? axis.formatRelativeTime(avgX, MILLISECOND)
-      : new TimeStamp(avgX).toString("preciseDate", "local");
+      : new Timestamp(avgX).toString("preciseDate", "local");
     this.updateHovered(validValues, scale_);
 
     const rulePosition = scale_.x.pos(avgXPosition);
@@ -221,8 +221,8 @@ export class Tooltip extends aether.Leaf<typeof tooltipStateZ, InternalState> {
 
   // renderHidden lists the values that a closed break hides.
   private renderHidden(hidden: bounds.Bounds, region: box.Box): void {
-    const start = new TimeStamp(hidden.lower);
-    const end = new TimeStamp(hidden.upper);
+    const start = new Timestamp(hidden.lower);
+    const end = new Timestamp(hidden.upper);
     const span = new TimeSpan(hidden.upper - hidden.lower);
     const listed: Row[] = [
       { label: "Hidden", value: span.toString("semantic"), bold: true },

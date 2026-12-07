@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, Series, TimeRange, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { DataType, Series, TimeRange, TimeSpan, type Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { channel } from "@/channel";
@@ -23,7 +23,7 @@ const DATA = 2;
 const BLOCK = 100;
 const RANGE = grid.tileRange({ level: block.RAW_LEVEL, tile: BLOCK });
 
-const at = (seconds: number): TimeStamp => RANGE.start.add(TimeSpan.seconds(seconds));
+const at = (seconds: number): Timestamp => RANGE.start.add(TimeSpan.seconds(seconds));
 
 const spanOf = (seconds: number[]): TimeRange =>
   new TimeRange(at(seconds[0]), at(seconds[seconds.length - 1]).add(1));

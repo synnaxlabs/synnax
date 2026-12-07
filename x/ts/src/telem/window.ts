@@ -12,10 +12,10 @@ import { z } from "zod";
 import {
   type CrudeTimeSpan,
   numericTimeSpanZ,
-  stringTimeStampZ,
+  stringTimestampZ,
   TimeRange,
   TimeSpan,
-  type TimeStamp,
+  type Timestamp,
 } from "@/telem/time";
 
 /** A rolling window that ends at the newest sample. */
@@ -28,7 +28,7 @@ export interface DynamicWindow extends z.infer<typeof dynamicWindowZ> {}
 /** A fixed window, start-inclusive and end-exclusive. */
 export const staticWindowZ = z.object({
   variant: z.literal("static"),
-  timeRange: z.object({ start: stringTimeStampZ, end: stringTimeStampZ }),
+  timeRange: z.object({ start: stringTimestampZ, end: stringTimestampZ }),
 });
 export interface StaticWindow extends z.infer<typeof staticWindowZ> {}
 
@@ -49,7 +49,7 @@ export const dynamicWindow = (span: CrudeTimeSpan): DynamicWindow => ({
 });
 
 /** @returns the time range the window covers when a dynamic window ends at end. */
-export const resolveWindow = (window: Window, end: TimeStamp): TimeRange => {
+export const resolveWindow = (window: Window, end: Timestamp): TimeRange => {
   if (window.variant === "dynamic") return new TimeRange(end.sub(window.timeSpan), end);
   const { timeRange } = window;
   return new TimeRange(BigInt(timeRange.start), BigInt(timeRange.end));

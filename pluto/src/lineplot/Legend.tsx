@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Text } from "@synnaxlabs/lyra/text";
-import { type color, compare, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { type color, compare, TimeSpan, type Timestamp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { type LineSpec, useContext } from "@/lineplot/Frame";
@@ -26,11 +26,11 @@ export interface LegendRange {
   name: string;
   color?: color.Crude;
   /** The time that the range draws at zero. A range with none does not draw. */
-  zero?: TimeStamp;
+  zero?: Timestamp;
   /**
    * The start of a range whose zero is a custom T0. Undefined when zero is the start.
    */
-  start?: TimeStamp;
+  start?: Timestamp;
 }
 
 export interface LegendProps extends Omit<
@@ -67,7 +67,7 @@ const groupLines = (lines: LineSpec[]): Base.GroupData[] => {
 
 const ABSOLUTE_ONLY = "Shows in absolute time only";
 
-const zeroBadge = (zero: TimeStamp, start: TimeStamp): Base.GroupData["badge"] => {
+const zeroBadge = (zero: Timestamp, start: Timestamp): Base.GroupData["badge"] => {
   const offset = axis.formatRelativeTime(
     Number(start.valueOf() - zero.valueOf()),
     Number(TimeSpan.MILLISECOND.valueOf()),

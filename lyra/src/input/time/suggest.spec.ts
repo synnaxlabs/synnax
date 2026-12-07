@@ -7,17 +7,17 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { renderHook } from "@testing-library/react";
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { Input } from "@/input";
 import { preloadTimeLanguage } from "@/testutil";
 
-const NOW = new TimeStamp(new Date(2026, 7, 23, 14, 5, 0, 0));
+const NOW = new Timestamp(new Date(2026, 7, 23, 14, 5, 0, 0));
 
-const local = (day: number, hour: number, minute: number = 0): TimeStamp =>
-  new TimeStamp(new Date(2026, 7, day, hour, minute));
+const local = (day: number, hour: number, minute: number = 0): Timestamp =>
+  new Timestamp(new Date(2026, 7, day, hour, minute));
 
 describe("Input.suggestTimeRange", () => {
   preloadTimeLanguage();

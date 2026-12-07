@@ -13,7 +13,7 @@ import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Telem } from "@synnaxlabs/lyra/telem";
 import { Flux } from "@synnaxlabs/pluto";
-import { color as xcolor, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color as xcolor, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { type ReactElement, useEffect } from "react";
 import { describe, expect, it, onTestFinished } from "vitest";
@@ -85,7 +85,7 @@ const createRanges = async (): Promise<{
     name: "tree",
     color: { type: "fixed", value: "#000000" },
   });
-  const end = TimeStamp.now().sub(TimeSpan.days(1));
+  const end = Timestamp.now().sub(TimeSpan.days(1));
   const ranges = await Promise.all(
     ["a", "b", "c"].map(
       async (name) =>
@@ -120,7 +120,7 @@ describe("range tree", () => {
       name: "short",
       color: { type: "fixed", value: "#000000" },
     });
-    const now = TimeStamp.now();
+    const now = Timestamp.now();
     const old = now.sub(TimeSpan.days(400));
     const ranges = await Promise.all(
       [
@@ -172,7 +172,7 @@ describe("range tree", () => {
     const { label, ranges } = await createRanges();
     // The ranges below an expanded range move, so the last range keeps all still.
     const c = ranges[2];
-    const end = TimeStamp.now().sub(TimeSpan.days(1));
+    const end = Timestamp.now().sub(TimeSpan.days(1));
     const children = await client.ranges.create(
       ["x", "y"].map((name) => ({
         name,
@@ -198,7 +198,7 @@ describe("range tree", () => {
       name: "tree",
       color: { type: "fixed", value: "#000000" },
     });
-    const end = TimeStamp.now().sub(TimeSpan.days(1));
+    const end = Timestamp.now().sub(TimeSpan.days(1));
     const rng = await createTestRange(client, {
       name: "a",
       timeRange: new TimeRange(end.sub(TimeSpan.hours(1)), end),
@@ -238,7 +238,7 @@ describe("range tree", () => {
   it("should render no existing item when a range is added", async () => {
     const { label, ranges } = await createRanges();
     await renderTree(label, ranges);
-    const end = TimeStamp.now().sub(TimeSpan.days(1));
+    const end = Timestamp.now().sub(TimeSpan.days(1));
     await createTestRange(client, {
       name: "d",
       timeRange: new TimeRange(end.sub(TimeSpan.hours(1)), end),

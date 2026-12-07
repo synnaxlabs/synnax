@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Color } from "@/color";
 
 describe("recalculate", () => {
   it("should rank a color used now above one used as often a year ago", () => {
-    const now = Number(TimeStamp.now().valueOf());
+    const now = Number(Timestamp.now().valueOf());
     const yearAgo = now - Number(TimeSpan.days(365).valueOf());
     const next = Color.recalculate(10, {
       "#000000": { lastUsed: yearAgo, count: 1, relevance: 0 },
@@ -25,7 +25,7 @@ describe("recalculate", () => {
   });
 
   it("should keep a color just picked over stale colors used twice", () => {
-    const now = Number(TimeStamp.now().valueOf());
+    const now = Number(Timestamp.now().valueOf());
     const yearAgo = now - Number(TimeSpan.days(365).valueOf());
     const frequent: Color.Frequent = {};
     for (let i = 0; i < 10; i++)
@@ -35,7 +35,7 @@ describe("recalculate", () => {
   });
 
   it("should cap the recency of a color last used in the future at 1", () => {
-    const now = Number(TimeStamp.now().valueOf());
+    const now = Number(Timestamp.now().valueOf());
     const day = Number(TimeSpan.days(1).valueOf());
     const next = Color.recalculate(10, {
       "#000000": { lastUsed: now - day, count: 1, relevance: 0 },

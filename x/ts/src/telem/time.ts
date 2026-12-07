@@ -51,11 +51,11 @@ const dateComponentsZ = z.union([
 /** A triple of numbers representing a date. */
 export type DateComponents = z.infer<typeof dateComponentsZ>;
 
-const remainder = <T extends TimeStamp | TimeSpan>(
+const remainder = <T extends Timestamp | TimeSpan>(
   value: T,
-  divisor: TimeSpan | TimeStamp,
+  divisor: TimeSpan | Timestamp,
 ): T => {
-  const ts = new TimeStamp(divisor);
+  const ts = new Timestamp(divisor);
   if (
     ![
       TimeSpan.DAY,
@@ -71,7 +71,7 @@ const remainder = <T extends TimeStamp | TimeSpan>(
       "Invalid argument for remainder. Must be an even TimeSpan or Timestamp",
     );
   const v = value.valueOf() % ts.valueOf();
-  return (value instanceof TimeStamp ? new TimeStamp(v) : new TimeSpan(v)) as T;
+  return (value instanceof Timestamp ? new Timestamp(v) : new TimeSpan(v)) as T;
 };
 
 /**
@@ -79,17 +79,17 @@ const remainder = <T extends TimeStamp | TimeSpan>(
  *
  * @param value - nanoseconds since the Unix epoch, a Date, a `[year, month, day]`
  * {@link DateComponents} triple (midnight UTC, whatever the timeZone; add a TimeSpan
- * for finer resolution), or a string that {@link TimeStamp.parse} reads.
+ * for finer resolution), or a string that {@link Timestamp.parse} reads.
  * @param timeZone - "UTC" or "local", the zone of a string that names none. Ignored for
  * every other value.
- * @throws {Error} if the value is a string that {@link TimeStamp.parse} cannot read.
+ * @throws {Error} if the value is a string that {@link Timestamp.parse} cannot read.
  *
- * @example ts = new TimeStamp(TimeSpan.HOUR) // 1 hour after the Unix epoch
- * @example ts = new TimeStamp([2021, 1, 1]) // 1/1/2021 midnight UTC
- * @example ts = new TimeStamp([2021, 1, 1]).add(TimeSpan.HOUR) // 1/1/2021 1am UTC
- * @example ts = new TimeStamp("2021-01-01T12:30:00Z") // 1/1/2021 12:30pm UTC
+ * @example ts = new Timestamp(TimeSpan.HOUR) // 1 hour after the Unix epoch
+ * @example ts = new Timestamp([2021, 1, 1]) // 1/1/2021 midnight UTC
+ * @example ts = new Timestamp([2021, 1, 1]).add(TimeSpan.HOUR) // 1/1/2021 1am UTC
+ * @example ts = new Timestamp("2021-01-01T12:30:00Z") // 1/1/2021 12:30pm UTC
  */
-export class TimeStamp
+export class Timestamp
   extends ValueExtension<bigint>
   implements primitive.Stringer, primitive.Hashable
 {
@@ -98,28 +98,28 @@ export class TimeStamp
     return this.value.toString();
   }
 
-  constructor(value: CrudeTimeStamp, timeZone: TimeZone = "UTC") {
-    // Hot paths pass a bigint or a TimeStamp, so they skip the parsing checks.
+  constructor(value: CrudeTimestamp, timeZone: TimeZone = "UTC") {
+    // Hot paths pass a bigint or a Timestamp, so they skip the parsing checks.
     if (typeof value === "bigint") super(value);
-    else if (value instanceof TimeStamp) super(value.valueOf());
+    else if (value instanceof Timestamp) super(value.valueOf());
     else if (typeof value === "string") {
-      const parsed = TimeStamp.parse(value, timeZone);
+      const parsed = Timestamp.parse(value, timeZone);
       if (parsed == null) throw new Error(`unable to parse "${value}" as a timestamp`);
       super(parsed.valueOf());
     } else if (value instanceof Date)
       super(BigInt(value.getTime()) * TimeSpan.MILLISECOND.valueOf());
-    else if (Array.isArray(value)) super(TimeStamp.parseDate(value));
+    else if (Array.isArray(value)) super(Timestamp.parseDate(value));
     else {
       if (value instanceof Number) value = value.valueOf();
       if (typeof value === "number")
         if (isFinite(value))
-          // 2 ** 63 is TimeStamp.MAX read as a number, which rounds up past int64.
+          // 2 ** 63 is Timestamp.MAX read as a number, which rounds up past int64.
           if (value === 2 ** 63) value = math.MAX_INT64;
           else value = Math.trunc(value);
         else {
           if (isNaN(value)) value = 0;
-          if (value === Infinity) value = TimeStamp.MAX;
-          else value = TimeStamp.MIN;
+          if (value === Infinity) value = Timestamp.MAX;
+          else value = Timestamp.MIN;
         }
       if (isCrudeValueExtension(value, "bigint")) value = value.value;
       super(BigInt(value.valueOf()));
@@ -167,27 +167,27 @@ export class TimeStamp
   /**
    * @returns a TimeSpan representing the amount time elapsed since the other timestamp.
    */
-  static since(other: CrudeTimeStamp): TimeSpan {
-    return TimeStamp.now().span(other);
+  static since(other: CrudeTimestamp): TimeSpan {
+    return Timestamp.now().span(other);
   }
 
-  /** @returns A JavaScript Date object representing the TimeStamp. */
+  /** @returns A JavaScript Date object representing the Timestamp. */
   date(): Date {
     return new Date(this.milliseconds);
   }
 
   /** @returns true if the two timestamps name the same instant. */
-  equals(other: CrudeTimeStamp): boolean {
-    return this.valueOf() === new TimeStamp(other).valueOf();
+  equals(other: CrudeTimestamp): boolean {
+    return this.valueOf() === new Timestamp(other).valueOf();
   }
 
   /** @returns the always-positive duration between the two timestamps. */
-  span(other: CrudeTimeStamp): TimeSpan {
+  span(other: CrudeTimestamp): TimeSpan {
     return this.range(other).span;
   }
 
   /** @returns a valid TimeRange between the two timestamps, in either order. */
-  range(other: CrudeTimeStamp): TimeRange {
+  range(other: CrudeTimestamp): TimeRange {
     return new TimeRange(this, other).makeValid();
   }
 
@@ -196,39 +196,39 @@ export class TimeStamp
     return this.range(this.add(other)).makeValid();
   }
 
-  /** @returns True if the TimeStamp represents the unix epoch, false otherwise. */
+  /** @returns True if the Timestamp represents the unix epoch, false otherwise. */
   get isZero(): boolean {
     return this.valueOf() === 0n;
   }
 
-  /** @returns True if the TimeStamp is after the given TimeStamp, false otherwise. */
-  after(other: CrudeTimeStamp): boolean {
-    return this.valueOf() > new TimeStamp(other).valueOf();
+  /** @returns True if the Timestamp is after the given Timestamp, false otherwise. */
+  after(other: CrudeTimestamp): boolean {
+    return this.valueOf() > new Timestamp(other).valueOf();
   }
 
   /** @returns true if this timestamp is at or after the given one. */
-  afterEq(other: CrudeTimeStamp): boolean {
-    return this.valueOf() >= new TimeStamp(other).valueOf();
+  afterEq(other: CrudeTimestamp): boolean {
+    return this.valueOf() >= new Timestamp(other).valueOf();
   }
 
-  /** @returns True if the TimeStamp is before the given TimeStamp, false otherwise. */
-  before(other: CrudeTimeStamp): boolean {
-    return this.valueOf() < new TimeStamp(other).valueOf();
+  /** @returns True if the Timestamp is before the given Timestamp, false otherwise. */
+  before(other: CrudeTimestamp): boolean {
+    return this.valueOf() < new Timestamp(other).valueOf();
   }
 
   /** @returns true if this timestamp is at or before the given one. */
-  beforeEq(other: CrudeTimeStamp): boolean {
-    return this.valueOf() <= new TimeStamp(other).valueOf();
+  beforeEq(other: CrudeTimestamp): boolean {
+    return this.valueOf() <= new Timestamp(other).valueOf();
   }
 
-  /** @returns A new TimeStamp representing the sum of the TimeStamp and TimeSpan. */
-  add(span: CrudeTimeSpan): TimeStamp {
-    return new TimeStamp(math.add(this.valueOf(), new TimeSpan(span).valueOf()));
+  /** @returns A new Timestamp representing the sum of the Timestamp and TimeSpan. */
+  add(span: CrudeTimeSpan): Timestamp {
+    return new Timestamp(math.add(this.valueOf(), new TimeSpan(span).valueOf()));
   }
 
   /** @returns a copy with the TimeSpan subtracted. */
-  sub(span: CrudeTimeSpan): TimeStamp {
-    return new TimeStamp(math.sub(this.valueOf(), new TimeSpan(span).valueOf()));
+  sub(span: CrudeTimeSpan): Timestamp {
+    return new Timestamp(math.sub(this.valueOf(), new TimeSpan(span).valueOf()));
   }
 
   /** @returns the fractional hours since the unix epoch. */
@@ -280,14 +280,14 @@ export class TimeStamp
   }
 
   /** @returns a copy of the timestamp with the year changed in UTC. */
-  setYear(year: number): TimeStamp {
+  setYear(year: number): Timestamp {
     const d = this.date();
     d.setUTCFullYear(year);
     return this.withSubMillisecond(d);
   }
 
   /** @returns a copy of the timestamp with the year changed in local time. */
-  setLocalYear(year: number): TimeStamp {
+  setLocalYear(year: number): Timestamp {
     const d = this.date();
     d.setFullYear(year);
     return this.withSubMillisecond(d);
@@ -306,14 +306,14 @@ export class TimeStamp
   }
 
   /** @returns a copy of the timestamp with the month changed in UTC. */
-  setMonth(month: number): TimeStamp {
+  setMonth(month: number): Timestamp {
     const d = this.date();
     d.setUTCMonth(month);
     return this.withSubMillisecond(d);
   }
 
   /** @returns a copy of the timestamp with the month changed in local time. */
-  setLocalMonth(month: number): TimeStamp {
+  setLocalMonth(month: number): Timestamp {
     const d = this.date();
     d.setMonth(month);
     return this.withSubMillisecond(d);
@@ -332,14 +332,14 @@ export class TimeStamp
   }
 
   /** @returns a copy of the timestamp with the day changed in UTC. */
-  setDay(day: number): TimeStamp {
+  setDay(day: number): Timestamp {
     const d = this.date();
     d.setUTCDate(day);
     return this.withSubMillisecond(d);
   }
 
   /** @returns a copy of the timestamp with the day changed in local time. */
-  setLocalDay(day: number): TimeStamp {
+  setLocalDay(day: number): Timestamp {
     const d = this.date();
     d.setDate(day);
     return this.withSubMillisecond(d);
@@ -356,14 +356,14 @@ export class TimeStamp
   }
 
   /** @returns a copy of the timestamp with the hour changed. */
-  setLocalHour(hour: number): TimeStamp {
+  setLocalHour(hour: number): Timestamp {
     const d = this.date();
     d.setHours(hour);
     return this.withSubMillisecond(d);
   }
 
   /** @returns a copy of the timestamp with the hour changed. */
-  setHour(hour: number): TimeStamp {
+  setHour(hour: number): Timestamp {
     const d = this.date();
     d.setUTCHours(hour);
     return this.withSubMillisecond(d);
@@ -382,14 +382,14 @@ export class TimeStamp
   }
 
   /** @returns a copy of the timestamp with the minute changed in UTC. */
-  setMinute(minute: number): TimeStamp {
+  setMinute(minute: number): Timestamp {
     const d = this.date();
     d.setUTCMinutes(minute);
     return this.withSubMillisecond(d);
   }
 
   /** @returns a copy of the timestamp with the minute changed in local time. */
-  setLocalMinute(minute: number): TimeStamp {
+  setLocalMinute(minute: number): Timestamp {
     const d = this.date();
     d.setMinutes(minute);
     return this.withSubMillisecond(d);
@@ -406,14 +406,14 @@ export class TimeStamp
   }
 
   /** @returns a copy of the timestamp with the second changed in UTC. */
-  setSecond(second: number): TimeStamp {
+  setSecond(second: number): Timestamp {
     const d = this.date();
     d.setUTCSeconds(second);
     return this.withSubMillisecond(d);
   }
 
   /** @returns a copy of the timestamp with the second changed in local time. */
-  setLocalSecond(second: number): TimeStamp {
+  setLocalSecond(second: number): Timestamp {
     const d = this.date();
     d.setSeconds(second);
     return this.withSubMillisecond(d);
@@ -430,14 +430,14 @@ export class TimeStamp
   }
 
   /** @returns a copy of the timestamp with the milliseconds changed in UTC. */
-  setMillisecond(millisecond: number): TimeStamp {
+  setMillisecond(millisecond: number): Timestamp {
     const d = this.date();
     d.setUTCMilliseconds(millisecond);
     return this.withSubMillisecond(d);
   }
 
   /** @returns a copy of the timestamp with the milliseconds changed in local time. */
-  setLocalMillisecond(millisecond: number): TimeStamp {
+  setLocalMillisecond(millisecond: number): Timestamp {
     const d = this.date();
     d.setMilliseconds(millisecond);
     return this.withSubMillisecond(d);
@@ -470,29 +470,29 @@ export class TimeStamp
    * @returns the part of the timestamp below divisor, which must be an even unit (a
    * day, hour, minute, second, millisecond, or microsecond).
    *
-   * @example TimeStamp.now().remainder(TimeSpan.DAY) // => today's time of day
+   * @example Timestamp.now().remainder(TimeSpan.DAY) // => today's time of day
    */
-  remainder(divisor: TimeSpan | TimeStamp): TimeStamp {
+  remainder(divisor: TimeSpan | Timestamp): Timestamp {
     return remainder(this, divisor);
   }
 
   /** @returns true if both timestamps fall on the same calendar day in timeZone. */
-  isSameDay(other: CrudeTimeStamp, timeZone: TimeZone = "UTC"): boolean {
+  isSameDay(other: CrudeTimestamp, timeZone: TimeZone = "UTC"): boolean {
     return (
       this.toString("ISODate", timeZone) ===
-      new TimeStamp(other).toString("ISODate", timeZone)
+      new Timestamp(other).toString("ISODate", timeZone)
     );
   }
 
   /**
    * @returns the timestamp as `YYYY-MM-DD HH:MM:SS`, followed by the fractional second
    * in three-digit groups (`.250 137 004`) with trailing zero groups dropped. The
-   * layout is fixed, and {@link TimeStamp.parse} reads it back without loss.
+   * layout is fixed, and {@link Timestamp.parse} reads it back without loss.
    */
   toPreciseString(timeZone: TimeZone = "UTC"): string {
     const second = TimeSpan.SECOND.valueOf();
     const fraction = ((this.valueOf() % second) + second) % second;
-    const whole = new TimeStamp(this.valueOf() - fraction);
+    const whole = new Timestamp(this.valueOf() - fraction);
     const base = whole.toISOString(timeZone).slice(0, 19).replace("T", " ");
     if (fraction === 0n) return base;
     const digits = fraction.toString().padStart(9, "0");
@@ -502,14 +502,14 @@ export class TimeStamp
   }
 
   /** @returns a timestamp at date that keeps this one's digits below a millisecond. */
-  private withSubMillisecond(date: Date): TimeStamp {
-    return new TimeStamp(date).add(
+  private withSubMillisecond(date: Date): Timestamp {
+    return new Timestamp(date).add(
       new TimeSpan(this.valueOf() % TimeSpan.MILLISECOND.valueOf()),
     );
   }
 
   /** @returns a copy truncated down to a multiple of span. */
-  truncate(span: TimeSpan | TimeStamp): TimeStamp {
+  truncate(span: TimeSpan | Timestamp): Timestamp {
     return this.sub(this.remainder(span));
   }
 
@@ -533,7 +533,7 @@ export class TimeStamp
    * zone.
    * @returns the timestamp, or null when the text is not an instant that exists.
    */
-  static parse(text: string, timeZone: TimeZone = "UTC"): TimeStamp | null {
+  static parse(text: string, timeZone: TimeZone = "UTC"): Timestamp | null {
     const trimmed = text.trim().replace(FRACTION_GROUP_GAP_RE, "");
     if (ISO_ZONE_RE.test(trimmed)) {
       const date = DATE_RE.exec(trimmed.slice(0, 10));
@@ -546,7 +546,7 @@ export class TimeStamp
       );
       if (Number.isNaN(ms)) return null;
       const sub = fractionToNanoseconds(fraction) % TimeSpan.MILLISECOND.valueOf();
-      return new TimeStamp(new Date(ms)).add(new TimeSpan(sub));
+      return new Timestamp(new Date(ms)).add(new TimeSpan(sub));
     }
     const [datePart, ...timeParts] = trimmed.split(/[T ]/);
     const date = datePart == null ? null : DATE_RE.exec(datePart);
@@ -582,99 +582,99 @@ export class TimeStamp
     // A date with no time is the start of its day, even when the zone skips midnight.
     const checked = timeParts.length > 0 ? parsed.length : 3;
     if (resolved.slice(0, checked).some((v, i) => v !== parsed[i])) return null;
-    return new TimeStamp(d).add(new TimeSpan(fraction));
+    return new Timestamp(d).add(new TimeSpan(fraction));
   }
 
   /**
    * @returns the current UTC time. The resolution is finer than a millisecond in
    * runtimes that have `Temporal`, and a millisecond in other runtimes.
    */
-  static now(): TimeStamp {
+  static now(): Timestamp {
     if (typeof Temporal !== "undefined")
-      return new TimeStamp(Temporal.Now.instant().epochNanoseconds);
-    return new TimeStamp(new Date());
+      return new Timestamp(Temporal.Now.instant().epochNanoseconds);
+    return new Timestamp(new Date());
   }
 
   /** @returns the latest of the given timestamps. */
-  static max(...timestamps: CrudeTimeStamp[]): TimeStamp {
-    let max = TimeStamp.MIN;
+  static max(...timestamps: CrudeTimestamp[]): Timestamp {
+    let max = Timestamp.MIN;
     for (const ts of timestamps) {
-      const t = new TimeStamp(ts);
+      const t = new Timestamp(ts);
       if (t.after(max)) max = t;
     }
     return max;
   }
 
   /** @returns the earliest of the given timestamps. */
-  static min(...timestamps: CrudeTimeStamp[]): TimeStamp {
-    let min = TimeStamp.MAX;
+  static min(...timestamps: CrudeTimestamp[]): Timestamp {
+    let min = Timestamp.MAX;
     for (const ts of timestamps) {
-      const t = new TimeStamp(ts);
+      const t = new Timestamp(ts);
       if (t.before(min)) min = t;
     }
     return min;
   }
 
-  /** @returns A TimeStamp representing the given number of nanoseconds. */
-  static nanoseconds(value: number): TimeStamp {
-    return new TimeStamp(value);
+  /** @returns A Timestamp representing the given number of nanoseconds. */
+  static nanoseconds(value: number): Timestamp {
+    return new Timestamp(value);
   }
 
-  /** @returns a new TimeStamp n microseconds after the unix epoch */
-  static microseconds(value: number): TimeStamp {
-    return TimeStamp.nanoseconds(value * 1000);
+  /** @returns a new Timestamp n microseconds after the unix epoch */
+  static microseconds(value: number): Timestamp {
+    return Timestamp.nanoseconds(value * 1000);
   }
 
-  /** @returns a new TimeStamp n milliseconds after the unix epoch */
-  static milliseconds(value: number): TimeStamp {
-    return TimeStamp.microseconds(value * 1000);
+  /** @returns a new Timestamp n milliseconds after the unix epoch */
+  static milliseconds(value: number): Timestamp {
+    return Timestamp.microseconds(value * 1000);
   }
 
-  /** @returns a new TimeStamp n seconds after the unix epoch */
-  static seconds(value: number): TimeStamp {
-    return TimeStamp.milliseconds(value * 1000);
+  /** @returns a new Timestamp n seconds after the unix epoch */
+  static seconds(value: number): Timestamp {
+    return Timestamp.milliseconds(value * 1000);
   }
 
-  /** @returns a new TimeStamp n minutes after the unix epoch */
-  static minutes(value: number): TimeStamp {
-    return TimeStamp.seconds(value * 60);
+  /** @returns a new Timestamp n minutes after the unix epoch */
+  static minutes(value: number): Timestamp {
+    return Timestamp.seconds(value * 60);
   }
 
-  /** @returns a new TimeStamp n hours after the unix epoch */
-  static hours(value: number): TimeStamp {
-    return TimeStamp.minutes(value * 60);
+  /** @returns a new Timestamp n hours after the unix epoch */
+  static hours(value: number): Timestamp {
+    return Timestamp.minutes(value * 60);
   }
 
-  /** @returns a new TimeStamp n days after the unix epoch */
-  static days(value: number): TimeStamp {
-    return TimeStamp.hours(value * 24);
+  /** @returns a new Timestamp n days after the unix epoch */
+  static days(value: number): Timestamp {
+    return Timestamp.hours(value * 24);
   }
 
   /** The maximum possible value for a timestamp */
-  static readonly MAX = new TimeStamp(math.MAX_INT64);
+  static readonly MAX = new Timestamp(math.MAX_INT64);
 
   /** The minimum possible value for a timestamp */
-  static readonly MIN = new TimeStamp(0);
+  static readonly MIN = new Timestamp(0);
 
   /** The unix epoch */
-  static readonly ZERO = new TimeStamp(0);
+  static readonly ZERO = new Timestamp(0);
 
   /** A zod schema for validating timestamps */
   static readonly z = z.union([
-    z.instanceof(TimeStamp),
-    z.object({ value: z.bigint() }).transform((v) => new TimeStamp(v.value)),
-    z.string().transform((n) => new TimeStamp(BigInt(n))),
-    z.number().transform((n) => new TimeStamp(n)),
-    z.bigint().transform((n) => new TimeStamp(n)),
-    z.date().transform((d) => new TimeStamp(d)),
-    z.custom<TimeSpan>((v) => v instanceof TimeSpan).transform((v) => new TimeStamp(v)),
-    dateComponentsZ.transform((v) => new TimeStamp(v)),
+    z.instanceof(Timestamp),
+    z.object({ value: z.bigint() }).transform((v) => new Timestamp(v.value)),
+    z.string().transform((n) => new Timestamp(BigInt(n))),
+    z.number().transform((n) => new Timestamp(n)),
+    z.bigint().transform((n) => new Timestamp(n)),
+    z.date().transform((d) => new Timestamp(d)),
+    z.custom<TimeSpan>((v) => v instanceof TimeSpan).transform((v) => new Timestamp(v)),
+    dateComponentsZ.transform((v) => new Timestamp(v)),
   ]);
 
   /**
    * @returns a positive number when a is after b, negative when before, 0 when equal.
    */
-  static sort(this: void, a: TimeStamp, b: TimeStamp): number {
+  static sort(this: void, a: Timestamp, b: Timestamp): number {
     return Number(a.valueOf() - b.valueOf());
   }
 }
@@ -730,7 +730,7 @@ export class TimeSpan
   static fromMilliseconds(span: CrudeTimeSpan): TimeSpan {
     if (span instanceof TimeSpan) return span;
     if (span instanceof Rate) return span.period;
-    if (span instanceof TimeStamp) return new TimeSpan(span);
+    if (span instanceof Timestamp) return new TimeSpan(span);
     if (isCrudeValueExtension(span, "bigint")) span = span.value;
     if (["number", "bigint"].includes(typeof span)) return TimeSpan.milliseconds(span);
     return new TimeSpan(span);
@@ -994,7 +994,7 @@ export class TimeSpan
     z.number().transform((n) => new TimeSpan(n)),
     z.bigint().transform((n) => new TimeSpan(n)),
     z.instanceof(TimeSpan),
-    z.instanceof(TimeStamp).transform((t) => new TimeSpan(t)),
+    z.instanceof(Timestamp).transform((t) => new TimeSpan(t)),
     z.custom<Rate>((r) => r instanceof Rate).transform((r) => new TimeSpan(r)),
   ]);
 }
@@ -1109,7 +1109,7 @@ export class Rate
 /**
  * TimeRange is a range of time marked by a start and end timestamp. A TimeRange is
  * start inclusive and end exclusive.
- * @property start - A TimeStamp representing the start of the range.
+ * @property start - A Timestamp representing the start of the range.
  * @property end - A Timestamp representing the end of the range.
  */
 export class TimeRange implements primitive.Stringer, primitive.Hashable {
@@ -1119,36 +1119,36 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
   }
 
   /**
-   * The starting TimeStamp of the TimeRange. It is not guaranteed to be before or equal
+   * The starting Timestamp of the TimeRange. It is not guaranteed to be before or equal
    * to the ending value; call TimeRange.makeValid() to ensure it. In most cases,
    * operations should treat start as inclusive.
    */
-  start: TimeStamp;
+  start: Timestamp;
 
   /**
-   * The ending TimeStamp of the TimeRange. It is not guaranteed to be after or equal to
+   * The ending Timestamp of the TimeRange. It is not guaranteed to be after or equal to
    * the starting value; call TimeRange.makeValid() to ensure it. In most cases,
    * operations should treat end as exclusive.
    */
-  end: TimeStamp;
+  end: Timestamp;
 
   constructor(tr: CrudeTimeRange);
 
-  constructor(start: CrudeTimeStamp, end: CrudeTimeStamp);
+  constructor(start: CrudeTimestamp, end: CrudeTimestamp);
 
   /**
-   * Creates a TimeRange from the given start and end TimeStamps.
-   * @param start - A TimeStamp representing the start of the range.
-   * @param end - A TimeStamp representing the end of the range.
+   * Creates a TimeRange from the given start and end Timestamps.
+   * @param start - A Timestamp representing the start of the range.
+   * @param end - A Timestamp representing the end of the range.
    */
-  constructor(start: CrudeTimeStamp | CrudeTimeRange, end?: CrudeTimeStamp) {
+  constructor(start: CrudeTimestamp | CrudeTimeRange, end?: CrudeTimestamp) {
     if (typeof start === "object" && "start" in start) {
-      this.start = new TimeStamp(start.start);
-      this.end = new TimeStamp(start.end);
+      this.start = new Timestamp(start.start);
+      this.end = new Timestamp(start.end);
     } else {
-      this.start = new TimeStamp(start);
+      this.start = new Timestamp(start);
       // The overloads require end when start is a timestamp.
-      this.end = new TimeStamp(end as CrudeTimeStamp);
+      this.end = new Timestamp(end as CrudeTimestamp);
     }
   }
 
@@ -1173,7 +1173,7 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
     return this.isValid ? this : this.swap();
   }
 
-  /** @returns True if both start and end are TimeStamp.ZERO, false otherwise. */
+  /** @returns True if both start and end are Timestamp.ZERO, false otherwise. */
   get isZero(): boolean {
     return this.start.isZero && this.end.isZero;
   }
@@ -1233,11 +1233,11 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
     if (aStart === bStart && aEnd === bEnd) return aEnd - aStart >= min;
     // If the ranges touch at their boundaries, they do not overlap.
     if (bEnd === aStart || aEnd === bStart) return false;
-    // The shared span stays within TimeStamp.MIN and TimeStamp.MAX.
-    let start = TimeStamp.MIN.valueOf();
+    // The shared span stays within Timestamp.MIN and Timestamp.MAX.
+    let start = Timestamp.MIN.valueOf();
     if (aStart > start) start = aStart;
     if (bStart > start) start = bStart;
-    let end = TimeStamp.MAX.valueOf();
+    let end = Timestamp.MAX.valueOf();
     if (aEnd < end) end = aEnd;
     if (bEnd < end) end = bEnd;
     if (end < start) return false;
@@ -1245,19 +1245,19 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
   }
 
   /**
-   * @param other - The TimeRange or TimeStamp to check if it is contained in the
+   * @param other - The TimeRange or Timestamp to check if it is contained in the
    * TimeRange.
-   * @returns True if the TimeRange contains the given TimeRange or TimeStamp. A range
+   * @returns True if the TimeRange contains the given TimeRange or Timestamp. A range
    * that ends at this range's end is inside it, and a timestamp at the end is not.
    */
-  contains(other: TimeRange | CrudeTimeStamp): boolean {
+  contains(other: TimeRange | CrudeTimestamp): boolean {
     if (other instanceof TimeRange)
       return (
         other.start.valueOf() >= this.start.valueOf() &&
         other.end.valueOf() <= this.end.valueOf()
       );
     const ts =
-      other instanceof TimeStamp ? other.valueOf() : new TimeStamp(other).valueOf();
+      other instanceof Timestamp ? other.valueOf() : new Timestamp(other).valueOf();
     return this.start.valueOf() <= ts && ts < this.end.valueOf();
   }
 
@@ -1266,8 +1266,8 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
    * @returns A new TimeRange that is bound by the given TimeRange.
    *
    * @example
-   * const range = new TimeRange(new TimeStamp(1000), new TimeStamp(2000));
-   * const other = new TimeRange(new TimeStamp(1500), new TimeStamp(2500));
+   * const range = new TimeRange(new Timestamp(1000), new Timestamp(2000));
+   * const other = new TimeRange(new Timestamp(1500), new Timestamp(2500));
    * const bounded = range.boundBy(other);
    * console.log(bounded); // TimeRange(1500, 2000)
    */
@@ -1281,15 +1281,15 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
   }
 
   /** The maximum possible time range. */
-  static readonly MAX = new TimeRange(TimeStamp.MIN, TimeStamp.MAX);
+  static readonly MAX = new TimeRange(Timestamp.MIN, Timestamp.MAX);
 
   /** A time range whose start and end are both zero. */
-  static readonly ZERO = new TimeRange(TimeStamp.ZERO, TimeStamp.ZERO);
+  static readonly ZERO = new TimeRange(Timestamp.ZERO, Timestamp.ZERO);
 
   /** A zod schema for validating and transforming time ranges */
   static readonly z = z.union([
     z
-      .object({ start: TimeStamp.z, end: TimeStamp.z })
+      .object({ start: Timestamp.z, end: Timestamp.z })
       .transform((v) => new TimeRange(v.start, v.end)),
     z.instanceof(TimeRange),
   ]);
@@ -1324,7 +1324,7 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
    * equal.
    */
   static sort(this: void, a: TimeRange, b: TimeRange): number {
-    return TimeStamp.sort(a.start, b.start) || TimeStamp.sort(a.end, b.end);
+    return Timestamp.sort(a.start, b.start) || Timestamp.sort(a.end, b.end);
   }
 
   /**
@@ -1336,15 +1336,15 @@ export class TimeRange implements primitive.Stringer, primitive.Hashable {
   static merge(...ranges: CrudeTimeRange[]): TimeRange {
     const valid = ranges.map((r) => new TimeRange(r).makeValid());
     return new TimeRange(
-      TimeStamp.min(...valid.map((r) => r.start)),
-      TimeStamp.max(...valid.map((r) => r.end)),
+      Timestamp.min(...valid.map((r) => r.start)),
+      Timestamp.max(...valid.map((r) => r.end)),
     );
   }
 }
 
-export type CrudeTimeStamp =
+export type CrudeTimestamp =
   | bigint
-  | TimeStamp
+  | Timestamp
   | TimeSpan
   | number
   | Date
@@ -1352,12 +1352,12 @@ export type CrudeTimeStamp =
   | DateComponents
   | CrudeValueExtension<bigint>;
 export type CrudeTimeSpan =
-  bigint | TimeSpan | TimeStamp | number | Rate | CrudeValueExtension<bigint>;
+  bigint | TimeSpan | Timestamp | number | Rate | CrudeValueExtension<bigint>;
 export type CrudeRate = Rate | number | CrudeValueExtension<number>;
 
 export interface CrudeTimeRange {
-  start: CrudeTimeStamp;
-  end: CrudeTimeStamp;
+  start: CrudeTimestamp;
+  end: CrudeTimestamp;
 }
 
 export const numericTimeRangeZ = z.object({
@@ -1366,7 +1366,7 @@ export const numericTimeRangeZ = z.object({
 });
 
 /**
- * A time range backed by numbers instead of TimeStamps/BigInts.
+ * A time range backed by numbers instead of Timestamps/BigInts.
  * Involves a loss of precision, but can be useful for serialization.
  */
 export interface NumericTimeRange extends z.infer<typeof numericTimeRangeZ> {}
@@ -1382,19 +1382,32 @@ export const numericTimeSpanZ = wireInt64Z;
  */
 export type NumericTimeSpan = z.infer<typeof numericTimeSpanZ>;
 
-export const stringTimeStampZ = z.preprocess(
+export const stringTimestampZ = z.preprocess(
   (v) => (typeof v === "number" || typeof v === "bigint" ? String(v) : v),
   z.string(),
 );
 
 /**
- * A timestamp backed by a decimal string instead of a TimeStamp/BigInt.
+ * A timestamp backed by a decimal string instead of a Timestamp/BigInt.
  * Keeps int64 precision in plain-data document state.
  */
-export type StringTimeStamp = z.infer<typeof stringTimeStampZ>;
+export type StringTimestamp = z.infer<typeof stringTimestampZ>;
 
 export const timeRangeZ = TimeRange.z;
-export const timeStampZ = TimeStamp.z;
+export const timestampZ = Timestamp.z;
 export const timeSpanZ = TimeSpan.z;
 export const rateZ = Rate.z;
 export const timeRangeBoundedZ = TimeRange.boundedZ;
+
+/** @deprecated Use `Timestamp`. The next minor release removes it. */
+export const TimeStamp = Timestamp;
+/** @deprecated Use `Timestamp`. The next minor release removes it. */
+export type TimeStamp = Timestamp;
+/** @deprecated Use `CrudeTimestamp`. The next minor release removes it. */
+export type CrudeTimeStamp = CrudeTimestamp;
+/** @deprecated Use `StringTimestamp`. The next minor release removes it. */
+export type StringTimeStamp = StringTimestamp;
+/** @deprecated Use `stringTimestampZ`. The next minor release removes it. */
+export const stringTimeStampZ = stringTimestampZ;
+/** @deprecated Use `timestampZ`. The next minor release removes it. */
+export const timeStampZ = timestampZ;

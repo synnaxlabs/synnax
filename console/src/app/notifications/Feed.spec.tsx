@@ -9,7 +9,7 @@
 
 import { device, labjack, serial, task, udp } from "@synnaxlabs/client";
 import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
-import { TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, render, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -245,7 +245,7 @@ describe("Notifications.useForward", () => {
         name: "",
         variant,
         message: uniqueName("progress"),
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       return message;
     };
@@ -264,7 +264,7 @@ describe("Notifications.useForward", () => {
         name: "",
         variant,
         message: uniqueName("upload"),
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
       });
       return message;
     };
@@ -292,7 +292,7 @@ describe("Notifications.useForward", () => {
       name: tsk.name,
       variant: "warning",
       message: uniqueName("retrying"),
-      time: TimeStamp.now(),
+      time: Timestamp.now(),
     });
     await settleWrites(client);
     expect(screen.queryByText(message)).toBeNull();

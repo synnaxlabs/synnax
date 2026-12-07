@@ -13,7 +13,7 @@ import { Icon } from "@synnaxlabs/lyra/icon";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Store } from "@synnaxlabs/lyra/store";
 import { Flux } from "@synnaxlabs/pluto";
-import { TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, type Timestamp } from "@synnaxlabs/x";
 import { type ReactElement, useState } from "react";
 
 import { AddButton, Section } from "@/feature/range/overview/Section";
@@ -25,7 +25,7 @@ import { CSS } from "@/platform/css";
  * it lists them newest first. A shorter one shows its children, such as phases, on a
  * timeline.
  */
-const defaultLayout = (range: ranger.Range, now: TimeStamp): view.RangeLayout => {
+const defaultLayout = (range: ranger.Range, now: Timestamp): view.RangeLayout => {
   const { start, end } = range.timeRange.makeValid();
   const ran = start.after(now)
     ? TimeSpan.ZERO

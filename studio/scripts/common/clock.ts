@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { TimeSpan, Timestamp } from "@synnaxlabs/client";
 import type { Page } from "playwright";
 
 import type { capture } from "@/index";
@@ -23,7 +23,7 @@ const LEAD = TimeSpan.minutes(30);
  */
 export const runAhead = async (session: capture.CaptureSession): Promise<void> => {
   session.setSpeed(60);
-  while (session.now().before(TimeStamp.now().add(LEAD))) await session.tick();
+  while (session.now().before(Timestamp.now().add(LEAD))) await session.tick();
   session.setSpeed(1);
 };
 

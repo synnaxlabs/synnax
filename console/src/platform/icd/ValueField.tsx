@@ -11,7 +11,7 @@ import type { icd } from "@synnaxlabs/client";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
-import { deep, TimeStamp } from "@synnaxlabs/x";
+import { deep, Timestamp } from "@synnaxlabs/x";
 import type { FC, ReactElement } from "react";
 
 type Kind = icd.JSONField["type"];
@@ -53,12 +53,12 @@ const BooleanField = ({ path, label }: KindFieldProps<"boolean">): ReactElement 
   </Form.Field>
 );
 
-const TimeStampField = ({ path, label }: KindFieldProps<"timestamp">): ReactElement => (
-  <Form.Field<TimeStamp> path={deep.present(path)} label={label} padHelpText={false}>
+const TimestampField = ({ path, label }: KindFieldProps<"timestamp">): ReactElement => (
+  <Form.Field<Timestamp> path={deep.present(path)} label={label} padHelpText={false}>
     {({ value, onChange, preview }) => (
       <Input.DateTime
         value={value.nanoseconds}
-        onChange={(ns: number) => onChange(new TimeStamp(ns))}
+        onChange={(ns: number) => onChange(new Timestamp(ns))}
         preview={preview}
       />
     )}
@@ -71,7 +71,7 @@ const FIELDS: { [K in Kind]: FC<KindFieldProps<K>> } = {
   unsigned: TextField,
   string: TextField,
   boolean: BooleanField,
-  timestamp: TimeStampField,
+  timestamp: TimestampField,
   json: TextField,
   uuid: TextField,
   bytes: TextField,

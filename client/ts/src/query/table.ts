@@ -18,7 +18,7 @@ import {
   scheduler,
   state,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import z from "zod";
 
@@ -1024,7 +1024,7 @@ export class Table<
       toDelete.forEach(({ key: k, value }) => {
         this.applyDelete(k);
         if (removal !== "evict" && value != null) {
-          this.tombstones.set(k, new Deleted(value, TimeStamp.now()));
+          this.tombstones.set(k, new Deleted(value, Timestamp.now()));
           // The Core sends no delete for a key it already lost. Its mark then holds
           // until the stream reopens, or until a reconcile finds the key gone.
           if (removal === "local") this.pendingDeletes.add(k);

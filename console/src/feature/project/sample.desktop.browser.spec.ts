@@ -13,7 +13,7 @@ import {
   type panel,
   project,
   type schematic,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -168,7 +168,7 @@ describe("Sample project", () => {
   it("should pressurize after a Start at the schematic authority", async () => {
     await openFromPalette();
     const writer = await client.openWriter({
-      start: TimeStamp.now(),
+      start: Timestamp.now(),
       channels: [
         "sample_start_cmd",
         "sample_abort_cmd",
@@ -196,7 +196,7 @@ describe("Sample project", () => {
     await openFromPalette();
     // A control chip takes its valve at 255.
     const operator = await client.openWriter({
-      start: TimeStamp.now(),
+      start: Timestamp.now(),
       channels: ["sample_start_cmd", "sample_abort_cmd", "sample_vent_vlv_cmd"],
       authorities: [1, 1, 255],
     });
@@ -280,7 +280,7 @@ describe("Sample project", () => {
   it("should restart a running test on a reset", async () => {
     const { sample, open, waitForOpened } = await openFromPalette();
     const writer = await client.openWriter({
-      start: TimeStamp.now(),
+      start: Timestamp.now(),
       channels: ["sample_start_cmd"],
       authorities: 1,
     });

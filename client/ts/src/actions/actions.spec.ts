@@ -13,7 +13,7 @@ import {
   type patch,
   record,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   zod,
 } from "@synnaxlabs/x";
 import { type Draft, freeze, produce } from "immer";
@@ -201,7 +201,7 @@ describe("applyPath", () => {
         key: z.string(),
         name: z.string().min(1),
         type: z.literal("timestamp"),
-        default: TimeStamp.z,
+        default: Timestamp.z,
       }),
     ]);
     const decodedZ = z.object({
@@ -213,7 +213,7 @@ describe("applyPath", () => {
     const DOC: Decoded = {
       name: "icd",
       fields: [
-        { key: "f1", name: "start", type: "timestamp", default: TimeStamp.seconds(1) },
+        { key: "f1", name: "start", type: "timestamp", default: Timestamp.seconds(1) },
       ],
       timing: { timeout: TimeSpan.seconds(1) },
     };
@@ -232,10 +232,10 @@ describe("applyPath", () => {
     it("should decode a nested timestamp that a set places", () => {
       const { next } = applyTo(
         DOC,
-        setAt(["fields", "f1", "default"], TimeStamp.seconds(5).valueOf()),
+        setAt(["fields", "f1", "default"], Timestamp.seconds(5).valueOf()),
       );
-      expect(next.fields[0].default).toBeInstanceOf(TimeStamp);
-      expect(next.fields[0].default).toEqual(TimeStamp.seconds(5));
+      expect(next.fields[0].default).toBeInstanceOf(Timestamp);
+      expect(next.fields[0].default).toEqual(Timestamp.seconds(5));
     });
 
     it("should decode a timestamp inside an entry that an insert places", () => {
@@ -248,8 +248,8 @@ describe("applyPath", () => {
           guards: [],
         },
       });
-      expect(next.fields[1].default).toBeInstanceOf(TimeStamp);
-      expect(next.fields[1].default).toEqual(TimeStamp.seconds(2));
+      expect(next.fields[1].default).toBeInstanceOf(Timestamp);
+      expect(next.fields[1].default).toEqual(Timestamp.seconds(2));
     });
 
     it("should decode a nested time span that a set places", () => {
@@ -264,13 +264,13 @@ describe("applyPath", () => {
     it("should restore the decoded timestamp when the inverse applies", () => {
       const { next, inverse } = applyTo(
         DOC,
-        setAt(["fields", "f1", "default"], TimeStamp.seconds(5).valueOf()),
+        setAt(["fields", "f1", "default"], Timestamp.seconds(5).valueOf()),
       );
       expect(inverse).toEqual([
-        setAt(["fields", "f1", "default"], TimeStamp.seconds(1).valueOf()),
+        setAt(["fields", "f1", "default"], Timestamp.seconds(1).valueOf()),
       ]);
       const restored = applyTo(next, inverse[0]).next;
-      expect(restored.fields[0].default).toBeInstanceOf(TimeStamp);
+      expect(restored.fields[0].default).toBeInstanceOf(Timestamp);
       expect(restored).toEqual(DOC);
     });
 
@@ -286,10 +286,10 @@ describe("applyPath", () => {
         ),
       );
       expect(next.fields[0].name).toBe("");
-      expect(next.fields[0].default).toBeInstanceOf(TimeStamp);
-      expect(next.fields[0].default).toEqual(TimeStamp.seconds(5));
-      expect(next.fields[1].default).toBeInstanceOf(TimeStamp);
-      expect(next.fields[1].default).toEqual(TimeStamp.seconds(6));
+      expect(next.fields[0].default).toBeInstanceOf(Timestamp);
+      expect(next.fields[0].default).toEqual(Timestamp.seconds(5));
+      expect(next.fields[1].default).toBeInstanceOf(Timestamp);
+      expect(next.fields[1].default).toEqual(Timestamp.seconds(6));
     });
 
     it("should place a value that fails its schema as it is", () => {

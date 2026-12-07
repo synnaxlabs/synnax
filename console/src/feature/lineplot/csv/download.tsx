@@ -16,7 +16,7 @@ import {
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Status } from "@synnaxlabs/lyra/status";
 import { LinePlot, Synnax } from "@synnaxlabs/pluto";
-import { resolveWindow, TimeRange, TimeStamp, unique } from "@synnaxlabs/x";
+import { resolveWindow, TimeRange, Timestamp, unique } from "@synnaxlabs/x";
 
 import { Framer } from "@/platform/framer";
 import { Session } from "@/session";
@@ -45,7 +45,7 @@ const channelsOf = (lines: DownloadLine[]): channel.Key[] =>
 const readNewest = async (
   client: Client,
   key: channel.Key,
-): Promise<TimeStamp | null> => {
+): Promise<Timestamp | null> => {
   try {
     const { series } = await client.readLatest([key], 1);
     return series.findLast((s) => !s.timeRange.isZero)?.timeRange.end ?? null;
@@ -62,12 +62,12 @@ const readNewest = async (
 const readEdge = async (
   client: Client,
   channels: channel.Key[],
-): Promise<TimeStamp> => {
+): Promise<Timestamp> => {
   const newest = await Promise.all(channels.map((k) => readNewest(client, k)));
-  const ends = newest.filter((t): t is TimeStamp => t != null);
+  const ends = newest.filter((t): t is Timestamp => t != null);
   return ends.length === 0
-    ? TimeStamp.now()
-    : ends.reduce((a, b) => TimeStamp.max(a, b));
+    ? Timestamp.now()
+    : ends.reduce((a, b) => Timestamp.max(a, b));
 };
 
 export const useDownload = (): ((params: DownloadParams) => void) => {
@@ -98,11 +98,11 @@ export const useDownloadPlot = (key: string): (() => void) => {
         channels: { x: d.xChannel, y: d.yChannel },
       }));
       const live = windows.some((w) => w.variant === "dynamic");
-      const end = live ? await readEdge(client, channelsOf(lines)) : TimeStamp.now();
+      const end = live ? await readEdge(client, channelsOf(lines)) : Timestamp.now();
       const timeRanges = breaksHidden
         ? [TimeRange.merge(...windows.map((w) => resolveWindow(w, end)))]
         : LinePlot.shownSpans(windows, {
-            now: TimeStamp.now(),
+            now: Timestamp.now(),
             newest: end,
             open: openBreaks,
           });

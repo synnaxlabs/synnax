@@ -14,7 +14,7 @@ import {
   sleep,
   type TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -32,10 +32,10 @@ describe("DynamicCache", () => {
         const { flushed, allocated } = cache.write(new MultiSeries([ser]));
         expect(flushed).toHaveLength(0);
         expect(allocated).toHaveLength(3);
-        expect(allocated.timeRange.start.sub(TimeStamp.now()).valueOf()).toBeLessThan(
+        expect(allocated.timeRange.start.sub(Timestamp.now()).valueOf()).toBeLessThan(
           TimeSpan.milliseconds(1).valueOf(),
         );
-        expect(allocated.timeRange.end.valueOf()).toEqual(TimeStamp.MAX.valueOf());
+        expect(allocated.timeRange.end.valueOf()).toEqual(Timestamp.MAX.valueOf());
         expect(cache.length).toEqual(ser.length);
       });
       it("Should not allocate a new buffer when the current buffer has sufficient space", () => {
@@ -132,7 +132,7 @@ describe("DynamicCache", () => {
         expect(cache.leadingBuffer?.clock).toEqual(2);
       });
       describe("time range stamping", () => {
-        const WALL = TimeStamp.seconds(100);
+        const WALL = Timestamp.seconds(100);
         const stamped = (data: number[], tr: TimeRange, alignment = 0n): Series =>
           new Series({
             data: new Float32Array(data),
@@ -148,15 +148,15 @@ describe("DynamicCache", () => {
           });
           const { allocated } = cache.write(
             new MultiSeries([
-              stamped([1, 2, 3], TimeStamp.seconds(10).range(TimeStamp.seconds(13))),
+              stamped([1, 2, 3], Timestamp.seconds(10).range(Timestamp.seconds(13))),
             ]),
           );
-          expect(allocated.series[0].timeRange.start).toEqual(TimeStamp.seconds(10));
+          expect(allocated.series[0].timeRange.start).toEqual(Timestamp.seconds(10));
           cache.write(
             new MultiSeries([
               stamped(
                 [4, 5, 6],
-                TimeStamp.seconds(13).range(TimeStamp.seconds(16)),
+                Timestamp.seconds(13).range(Timestamp.seconds(16)),
                 3n,
               ),
             ]),
@@ -164,13 +164,13 @@ describe("DynamicCache", () => {
           // A large alignment gap flushes the buffer and allocates a new one.
           const { flushed } = cache.write(
             new MultiSeries([
-              stamped([7], TimeStamp.seconds(30).range(TimeStamp.seconds(31)), 100n),
+              stamped([7], Timestamp.seconds(30).range(Timestamp.seconds(31)), 100n),
             ]),
           );
           expect(flushed.series[0].timeRange).toEqual(
-            TimeStamp.seconds(10).range(TimeStamp.seconds(16)),
+            Timestamp.seconds(10).range(Timestamp.seconds(16)),
           );
-          expect(cache.leadingBuffer?.timeRange.start).toEqual(TimeStamp.seconds(30));
+          expect(cache.leadingBuffer?.timeRange.start).toEqual(Timestamp.seconds(30));
         });
 
         it("should fall back to the wall clock for unstamped series", () => {
@@ -191,13 +191,13 @@ describe("DynamicCache", () => {
           });
           cache.write(
             new MultiSeries([
-              stamped([1, 2, 3], TimeStamp.seconds(10).range(TimeStamp.seconds(13))),
+              stamped([1, 2, 3], Timestamp.seconds(10).range(Timestamp.seconds(13))),
             ]),
           );
           cache.write(new MultiSeries([f32([4, 5]).reAlign(3n)]));
           const { flushed } = cache.write(new MultiSeries([f32([7]).reAlign(100n)]));
           expect(flushed.series[0].timeRange).toEqual(
-            TimeStamp.seconds(10).range(WALL),
+            Timestamp.seconds(10).range(WALL),
           );
         });
 
@@ -205,14 +205,14 @@ describe("DynamicCache", () => {
           const cache = new dynamic.Dynamic({ dynamicBufferSize: 2, now: () => WALL });
           const { flushed, allocated } = cache.write(
             new MultiSeries([
-              stamped([1, 2, 3], TimeStamp.seconds(10).range(TimeStamp.seconds(13))),
+              stamped([1, 2, 3], Timestamp.seconds(10).range(Timestamp.seconds(13))),
             ]),
           );
           // Splitting would put the boundary at a timestamp the data does not carry.
           expect(flushed).toHaveLength(0);
           expect(allocated).toHaveLength(3);
           expect(cache.dataTimeRange).toEqual(
-            TimeStamp.seconds(10).range(TimeStamp.seconds(13)),
+            Timestamp.seconds(10).range(Timestamp.seconds(13)),
           );
         });
 
@@ -220,20 +220,20 @@ describe("DynamicCache", () => {
           const cache = new dynamic.Dynamic({ dynamicBufferSize: 2, now: () => WALL });
           cache.write(
             new MultiSeries([
-              stamped([1, 2], TimeStamp.seconds(10).range(TimeStamp.seconds(12))),
+              stamped([1, 2], Timestamp.seconds(10).range(Timestamp.seconds(12))),
             ]),
           );
           // The next series does not fit, so the full buffer is flushed at the end of
           // the series it holds, and the new one starts there.
           const { flushed } = cache.write(
             new MultiSeries([
-              stamped([3, 4], TimeStamp.seconds(12).range(TimeStamp.seconds(14)), 2n),
+              stamped([3, 4], Timestamp.seconds(12).range(Timestamp.seconds(14)), 2n),
             ]),
           );
           expect(flushed.series[0].timeRange).toEqual(
-            TimeStamp.seconds(10).range(TimeStamp.seconds(12)),
+            Timestamp.seconds(10).range(Timestamp.seconds(12)),
           );
-          expect(cache.leadingBuffer?.timeRange.start).toEqual(TimeStamp.seconds(12));
+          expect(cache.leadingBuffer?.timeRange.start).toEqual(Timestamp.seconds(12));
         });
 
         describe("runs", () => {
@@ -291,12 +291,12 @@ describe("DynamicCache", () => {
           const cache = new dynamic.Dynamic({ dynamicBufferSize: 2, now: () => WALL });
           cache.write(
             new MultiSeries([
-              stamped([1, 2], TimeStamp.seconds(10).range(TimeStamp.seconds(12))),
+              stamped([1, 2], Timestamp.seconds(10).range(Timestamp.seconds(12))),
             ]),
           );
           const { flushed } = cache.write(
             new MultiSeries([
-              stamped([3, 4], TimeStamp.seconds(13).range(TimeStamp.seconds(15)), 2n),
+              stamped([3, 4], Timestamp.seconds(13).range(Timestamp.seconds(15)), 2n),
             ]),
           );
           expect(cache.leadingBuffer?.timeRange.start).toEqual(
@@ -308,7 +308,7 @@ describe("DynamicCache", () => {
           const cache = new dynamic.Dynamic({ dynamicBufferSize: 2, now: () => WALL });
           cache.write(
             new MultiSeries([
-              stamped([1, 2], TimeStamp.seconds(10).range(TimeStamp.seconds(12))),
+              stamped([1, 2], Timestamp.seconds(10).range(Timestamp.seconds(12))),
             ]),
           );
           // The re-sent frame starts at second 11 but its first new sample is at
@@ -318,18 +318,18 @@ describe("DynamicCache", () => {
             new MultiSeries([
               stamped(
                 [2, 3, 4],
-                TimeStamp.seconds(11).range(TimeStamp.seconds(14)),
+                Timestamp.seconds(11).range(Timestamp.seconds(14)),
                 1n,
               ),
             ]),
           );
           expect(flushed.series[0].timeRange).toEqual(
-            TimeStamp.seconds(10).range(TimeStamp.seconds(12)),
+            Timestamp.seconds(10).range(Timestamp.seconds(12)),
           );
-          expect(cache.leadingBuffer?.timeRange.start).toEqual(TimeStamp.seconds(12));
+          expect(cache.leadingBuffer?.timeRange.start).toEqual(Timestamp.seconds(12));
           expect(
             cache.dataTimeRange?.overlapsWith(
-              TimeStamp.seconds(11).range(TimeStamp.milliseconds(11500)),
+              Timestamp.seconds(11).range(Timestamp.milliseconds(11500)),
             ),
           ).toEqual(false);
         });
@@ -363,9 +363,9 @@ describe("DynamicCache", () => {
         expect(res1.allocated).toHaveLength(3);
         expect(res1.flushed).toHaveLength(0);
         expect(
-          res1.allocated.timeRange.start.sub(TimeStamp.now()).valueOf(),
+          res1.allocated.timeRange.start.sub(Timestamp.now()).valueOf(),
         ).toBeLessThan(TimeSpan.milliseconds(1).valueOf());
-        expect(res1.allocated.timeRange.end.valueOf()).toEqual(TimeStamp.MAX.valueOf());
+        expect(res1.allocated.timeRange.end.valueOf()).toEqual(Timestamp.MAX.valueOf());
         const res2 = cache.write(new MultiSeries([ser.reAlign(3n)]));
         expect(res2.allocated).toHaveLength(0);
         expect(res2.flushed).toHaveLength(0);
@@ -376,10 +376,10 @@ describe("DynamicCache", () => {
         await sleep.sleep(waitSpan);
         const { flushed, allocated } = cache.write(new MultiSeries([ser.reAlign(9n)]));
         expect(allocated).toHaveLength(3);
-        expect(allocated.timeRange.start.sub(TimeStamp.now()).valueOf()).toBeLessThan(
+        expect(allocated.timeRange.start.sub(Timestamp.now()).valueOf()).toBeLessThan(
           TimeSpan.milliseconds(3).valueOf(),
         );
-        expect(allocated.timeRange.end.valueOf()).toEqual(TimeStamp.MAX.valueOf());
+        expect(allocated.timeRange.end.valueOf()).toEqual(Timestamp.MAX.valueOf());
         // The fourth series does not fit in the space left, so the buffer flushes with
         // the nine samples it holds instead of taking part of it.
         expect(flushed).toHaveLength(9);
@@ -409,10 +409,10 @@ describe("DynamicCache", () => {
         const s2 = s1.reAlign(5n);
         const { flushed, allocated } = cache.write(new MultiSeries([s1, s2]));
         expect(flushed).toHaveLength(3);
-        expect(allocated.timeRange.start.sub(TimeStamp.now()).valueOf()).toBeLessThan(
+        expect(allocated.timeRange.start.sub(Timestamp.now()).valueOf()).toBeLessThan(
           TimeSpan.milliseconds(10).valueOf(),
         );
-        expect(allocated.timeRange.end.valueOf()).toEqual(TimeStamp.MAX.valueOf());
+        expect(allocated.timeRange.end.valueOf()).toEqual(Timestamp.MAX.valueOf());
         expect(flushed.series[0]).toBe(allocated.series[0]);
         expect(allocated).toHaveLength(6);
       });
@@ -451,7 +451,7 @@ describe("DynamicCache", () => {
         expect(allocated.series[0].at(0)).toBe(42n);
       });
       it("should allocate a buffer properly using a TimeSpan", () => {
-        let nowF = () => TimeStamp.seconds(1);
+        let nowF = () => Timestamp.seconds(1);
         const now = () => nowF();
         const cache = new dynamic.Dynamic({
           dynamicBufferSize: TimeSpan.minutes(5),
@@ -461,12 +461,12 @@ describe("DynamicCache", () => {
         const res1 = cache.write(new MultiSeries([ser]));
         expect(res1.allocated).toHaveLength(3);
         expect(res1.flushed).toHaveLength(0);
-        nowF = () => TimeStamp.seconds(2);
+        nowF = () => Timestamp.seconds(2);
         const res2 = cache.write(new MultiSeries([ser.reAlign(3n)]));
         expect(res2.allocated).toHaveLength(0);
         expect(res2.flushed).toHaveLength(0);
 
-        nowF = () => TimeStamp.seconds(3);
+        nowF = () => Timestamp.seconds(3);
         const res3 = cache.write(new MultiSeries([ser.reAlign(6n)]));
         expect(res3.allocated).toHaveLength(0);
         expect(res3.flushed).toHaveLength(0);
@@ -476,7 +476,7 @@ describe("DynamicCache", () => {
         // Writes one sample a millisecond, and returns the capacity of each buffer
         // allocated before and after the 100th write.
         const capacities = (maxBufferSize: number): [number[], number[]] => {
-          let now = TimeStamp.seconds(1);
+          let now = Timestamp.seconds(1);
           const cache = new dynamic.Dynamic({
             dynamicBufferSize: TimeSpan.minutes(1),
             maxBufferSize,
@@ -510,7 +510,7 @@ describe("DynamicCache", () => {
   });
 
   describe("dataTimeRange", () => {
-    const WALL = TimeStamp.seconds(100);
+    const WALL = Timestamp.seconds(100);
     const stamped = (data: number[], tr: TimeRange, alignment = 0n): Series =>
       new Series({
         data: new Float32Array(data),
@@ -528,17 +528,17 @@ describe("DynamicCache", () => {
       const cache = new dynamic.Dynamic({ dynamicBufferSize: 100, now: () => WALL });
       cache.write(
         new MultiSeries([
-          stamped([1, 2, 3], TimeStamp.seconds(10).range(TimeStamp.seconds(13))),
+          stamped([1, 2, 3], Timestamp.seconds(10).range(Timestamp.seconds(13))),
         ]),
       );
       cache.write(
         new MultiSeries([
-          stamped([4, 5], TimeStamp.seconds(13).range(TimeStamp.seconds(15)), 3n),
+          stamped([4, 5], Timestamp.seconds(13).range(Timestamp.seconds(15)), 3n),
         ]),
       );
-      expect(cache.leadingBuffer?.timeRange.end).toEqual(TimeStamp.MAX);
+      expect(cache.leadingBuffer?.timeRange.end).toEqual(Timestamp.MAX);
       expect(cache.dataTimeRange).toEqual(
-        TimeStamp.seconds(10).range(TimeStamp.seconds(15)),
+        Timestamp.seconds(10).range(Timestamp.seconds(15)),
       );
     });
 
@@ -553,20 +553,20 @@ describe("DynamicCache", () => {
       const cache = new dynamic.Dynamic({ dynamicBufferSize: 2, now: () => WALL });
       cache.write(
         new MultiSeries([
-          stamped([1, 2], TimeStamp.seconds(10).range(TimeStamp.seconds(12))),
+          stamped([1, 2], Timestamp.seconds(10).range(Timestamp.seconds(12))),
         ]),
       );
       cache.write(
         new MultiSeries([
-          stamped([3, 4], TimeStamp.seconds(12).range(TimeStamp.seconds(14)), 2n),
+          stamped([3, 4], Timestamp.seconds(12).range(Timestamp.seconds(14)), 2n),
         ]),
       );
       const range = cache.dataTimeRange;
       expect(range?.isValid).toBe(true);
-      expect(range).toEqual(TimeStamp.seconds(12).range(TimeStamp.seconds(14)));
+      expect(range).toEqual(Timestamp.seconds(12).range(Timestamp.seconds(14)));
       // WALL is 100s, so a read of the present must not reach the rotated buffer.
       expect(
-        range?.overlapsWith(TimeStamp.seconds(90).range(TimeStamp.seconds(110))),
+        range?.overlapsWith(Timestamp.seconds(90).range(Timestamp.seconds(110))),
       ).toBe(false);
     });
 
@@ -574,7 +574,7 @@ describe("DynamicCache", () => {
       const cache = new dynamic.Dynamic({ dynamicBufferSize: 100 });
       cache.write(
         new MultiSeries([
-          stamped([1, 2, 3], TimeStamp.seconds(10).range(TimeStamp.seconds(13))),
+          stamped([1, 2, 3], Timestamp.seconds(10).range(Timestamp.seconds(13))),
         ]),
       );
       cache.flush();

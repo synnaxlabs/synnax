@@ -14,7 +14,7 @@ import {
   type Series,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 
 import { pair } from "@/vis/line/aether/pair";
@@ -58,8 +58,8 @@ export const buildDrawOperations = (
       yOffset: Number((start - y.alignment) / mult),
       count: Number((end - start) / mult),
       span: new TimeRange(
-        TimeStamp.max(x.timeRange.start, y.timeRange.start),
-        TimeStamp.min(x.timeRange.end, y.timeRange.end),
+        Timestamp.max(x.timeRange.start, y.timeRange.start),
+        Timestamp.min(x.timeRange.end, y.timeRange.end),
       ),
       clock: y.clock,
       stretch: stretches.get(y),
@@ -125,7 +125,7 @@ const joins = (a: DrawOperation, b: DrawOperation): boolean =>
  */
 export const bridgeVertices = (ops: DrawOperation[], s: scale.XY): Float32Array => {
   const vertices: number[] = [];
-  const sorted = ops.toSorted((a, b) => TimeStamp.sort(a.span.start, b.span.start));
+  const sorted = ops.toSorted((a, b) => Timestamp.sort(a.span.start, b.span.start));
   for (let i = 1; i < sorted.length; i++) {
     const a = sorted[i - 1];
     const b = sorted[i];

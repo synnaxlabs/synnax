@@ -29,7 +29,7 @@ import {
   table,
   user,
 } from "@synnaxlabs/client";
-import { dynamicWindow, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { dynamicWindow, TimeSpan, Timestamp } from "@synnaxlabs/x";
 
 import { KEYS as SAMPLE } from "../src/feature/project/sample.ts";
 import { parse } from "./coreURL.ts";
@@ -369,7 +369,7 @@ const createRanges = async (client: Synnax): Promise<void> => {
   ];
   // A range delete also deletes the ranges nested in it.
   await client.ranges.delete([...KEYS.ranges]);
-  const now = TimeStamp.now();
+  const now = Timestamp.now();
   for (const test of tests) {
     const start = now.sub(TimeSpan.hours(test.hoursAgo));
     await client.ranges.create({

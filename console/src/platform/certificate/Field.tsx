@@ -15,7 +15,7 @@ import { useNow } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Input } from "@synnaxlabs/lyra/input";
 import { Access, Certificate } from "@synnaxlabs/pluto";
-import { primitive, TimeSpan, type TimeStamp } from "@synnaxlabs/x";
+import { primitive, TimeSpan, type Timestamp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 import { Details } from "@/platform/certificate/Details";
@@ -23,7 +23,7 @@ import { useCreateModal } from "@/platform/certificate/useCreateModal";
 import { Picker } from "@/platform/picker";
 import { Secret } from "@/platform/secret";
 
-const nextMinute = (now: TimeStamp): TimeStamp => now.add(TimeSpan.MINUTE);
+const nextMinute = (now: Timestamp): Timestamp => now.add(TimeSpan.MINUTE);
 
 interface ControlProps extends Input.Control<certificate.Key> {
   defaultName: string;

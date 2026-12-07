@@ -9,7 +9,7 @@
 
 import type { color as clientColor, ranger } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { bounds, box, color, location, TimeSpan, TimeStamp, xy } from "@synnaxlabs/x";
+import { bounds, box, color, location, TimeSpan, Timestamp, xy } from "@synnaxlabs/x";
 
 import { color as aetherColor } from "@/color/aether";
 import type { Draw2D } from "@/vis/draw2d";
@@ -140,8 +140,8 @@ export const layout = (
   position: (value: number) => number,
   t: theme.Theme,
   named: Map<clientColor.Key, clientColor.Named>,
-  now: TimeStamp,
-  newest?: TimeStamp,
+  now: Timestamp,
+  newest?: Timestamp,
   extents: bounds.Bounds[] = [bounds.INFINITE],
 ): Layout => {
   const bars = ranges.flatMap((range): Bar[] => {
@@ -312,7 +312,7 @@ export const drawBars = (
   region: box.Box,
   lanes: number,
   hovered: Bar | null,
-  now: TimeStamp,
+  now: Timestamp,
 ): void => {
   const t = draw.theme;
   const ctx = draw.canvas;
@@ -414,7 +414,7 @@ const drawLabel = (
 };
 
 // Returns the time a running range has run as T+h:mm:ss, or the length of any other.
-const timeOf = (bar: Bar, now: TimeStamp): string => {
+const timeOf = (bar: Bar, now: Timestamp): string => {
   const { start, span } = bar.range.timeRange;
   if (!bar.running) return span.toString("semantic");
   return `T+${clockOf(new TimeSpan(now.valueOf() - start.valueOf()))}`;
@@ -455,7 +455,7 @@ const drawHead = (
   b: box.Box,
   radii: number[],
   c: color.Color,
-  now: TimeStamp,
+  now: Timestamp,
 ): void => {
   const x = box.right(b);
   const phase = (now.milliseconds % PULSE_PERIOD) / PULSE_PERIOD;
@@ -490,7 +490,7 @@ export const drawTooltip = (
   bar: Bar,
   cursor: xy.XY,
   region: box.Box,
-  now: TimeStamp,
+  now: Timestamp,
 ): void => {
   const t = draw.theme;
   const ctx = draw.canvas;
@@ -503,7 +503,7 @@ export const drawTooltip = (
       `Started ${timeRange.start.toString(format, "local")}`,
       `Running for ${ran.toString("semantic")}`,
     ];
-    if (timeRange.end.before(TimeStamp.MAX))
+    if (timeRange.end.before(Timestamp.MAX))
       details.push(`Ends ${timeRange.end.toString("dateTime", "local")}`);
   } else {
     const format = timeRange.span.valueOf() > DAY ? "dateTime" : "preciseTime";

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { type enumeration, icd } from "@synnaxlabs/client";
-import { payload, TimeStamp, uuid } from "@synnaxlabs/x";
+import { payload, Timestamp, uuid } from "@synnaxlabs/x";
 
 import { hasWords, RAW_VALUES } from "@/platform/icd/words";
 
@@ -49,7 +49,7 @@ const PARSERS: { [T in Type]: (text: string) => Default<T> } = {
   },
   timestamp: (text) => {
     try {
-      return { type: "constant", value: new TimeStamp(text.trim()) };
+      return { type: "constant", value: new Timestamp(text.trim()) };
     } catch (cause) {
       throw new Error("Enter a date.", { cause });
     }
@@ -91,7 +91,7 @@ export const ZERO_DEFAULTS: { [T in Type]: Default<T> } = {
  */
 export const CONSTANT_ZERO_DEFAULTS: typeof ZERO_DEFAULTS = {
   ...ZERO_DEFAULTS,
-  timestamp: { type: "constant", value: TimeStamp.ZERO },
+  timestamp: { type: "constant", value: Timestamp.ZERO },
   uuid: { type: "constant", value: uuid.ZERO },
 };
 

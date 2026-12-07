@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { lineplot as lineplotClient } from "@synnaxlabs/client";
-import { color, TimeStamp } from "@synnaxlabs/x";
+import { color, Timestamp } from "@synnaxlabs/x";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { type ReactElement, useEffect } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -64,7 +64,7 @@ const renderLegend = (
   props: LinePlot.LegendProps = {},
 ): HTMLElement => render(legend(lines, props), OPTIONS).container;
 
-const ZERO = TimeStamp.seconds(100);
+const ZERO = Timestamp.seconds(100);
 
 describe("Legend", () => {
   describe("absolute", () => {
@@ -147,7 +147,7 @@ describe("Legend", () => {
     });
 
     it("should mark a range with a custom T0", async () => {
-      const ranges = [{ ...RANGES[0], start: ZERO.add(TimeStamp.seconds(5)) }];
+      const ranges = [{ ...RANGES[0], start: ZERO.add(Timestamp.seconds(5)) }];
       renderLegend(LINES, { ranges });
       expect(await screen.findByText("T0")).toBeDefined();
     });

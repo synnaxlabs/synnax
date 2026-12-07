@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep, id, semver, TimeStamp } from "@synnaxlabs/x";
+import { deep, id, semver, Timestamp } from "@synnaxlabs/x";
 
 import {
   type Config,
@@ -45,7 +45,7 @@ export type Event =
   | { type: "auth.success"; session: string }
   | { type: "auth.failure"; error: Error }
   | { type: "epoch.advanced"; epoch: number }
-  | { type: "retry.scheduled"; attempt: number; nextAt: TimeStamp }
+  | { type: "retry.scheduled"; attempt: number; nextAt: Timestamp }
   | { type: "retry.exhausted" }
   | { type: "retry.requested" }
   | { type: "credentials.replaced" }
@@ -73,7 +73,7 @@ export const createInitialStatus = (config: Config): Status => ({
   ...DEFAULT_STATUS,
   key: id.create(),
   name: config.name ?? DEFAULT_STATUS.name,
-  time: TimeStamp.now(),
+  time: Timestamp.now(),
   variant: "loading",
   message: CONNECTING,
   details: { ...DEFAULT_STATUS_DETAILS, clientVersion: config.clientVersion },
@@ -390,5 +390,5 @@ export const advance = (
 ): [Status, boolean] => {
   const next = reduce(prev, event, config);
   if (!materialChange(prev, next)) return [next, false];
-  return [{ ...next, time: TimeStamp.now() }, true];
+  return [{ ...next, time: Timestamp.now() }, true];
 };

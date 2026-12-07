@@ -9,7 +9,7 @@
 
 import type { Synnax } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, Timestamp } from "@synnaxlabs/x";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -39,8 +39,8 @@ const openModal = async (c: Synnax | null = null): Promise<ModalOpenerHandle<voi
 
 const createWrittenPair = async (): Promise<TestIndexedPair> => {
   const pair = await createTestIndexedPair(client);
-  const timestamps = SAMPLES.map((i) => TimeStamp.seconds(i));
-  await client.write(TimeStamp.seconds(1), {
+  const timestamps = SAMPLES.map((i) => Timestamp.seconds(i));
+  await client.write(Timestamp.seconds(1), {
     [pair.index.key]: timestamps,
     [pair.data.key]: SAMPLES,
   });

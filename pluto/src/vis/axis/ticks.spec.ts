@@ -8,15 +8,15 @@
 // included in the file licenses/APL.txt.
 
 import { createTestClient, newIndexedPair } from "@synnaxlabs/client/testutil";
-import { scale, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { scale, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { axis } from "@/vis/axis";
 
 const renderParams = (start: Date, end: Date, size: number) => ({
   decimalToDataScale: scale.Transform.scale<number>(0, 1).scale(
-    Number(new TimeStamp(start).valueOf()),
-    Number(new TimeStamp(end).valueOf()),
+    Number(new Timestamp(start).valueOf()),
+    Number(new Timestamp(end).valueOf()),
   ),
   size,
 });
@@ -414,8 +414,8 @@ describe("against a live Core", () => {
 
   it("should produce calendar ticks from timestamps read off the Core", async () => {
     const [index, data] = await newIndexedPair(client);
-    const start = new TimeStamp(new Date(2026, 7, 24));
-    const end = new TimeStamp(new Date(2026, 8, 5));
+    const start = new Timestamp(new Date(2026, 7, 24));
+    const end = new Timestamp(new Date(2026, 8, 5));
     const step = TimeSpan.hours(6).valueOf();
     const timestamps: bigint[] = [];
     for (let t = start.valueOf(); t < end.valueOf(); t += step) timestamps.push(t);
@@ -484,7 +484,7 @@ describe("RelativeTickFactory", () => {
 });
 
 describe("TimeTickFactory segments", () => {
-  const ns = (d: Date): number => Number(new TimeStamp(d).valueOf());
+  const ns = (d: Date): number => Number(new Timestamp(d).valueOf());
   const A = [new Date(2026, 10, 17, 10, 0), new Date(2026, 10, 17, 10, 6)];
   const B = [new Date(2026, 10, 18, 14, 30), new Date(2026, 10, 18, 14, 36)];
   // Two segments of six minutes that each fill half of the axis, moved later by shift

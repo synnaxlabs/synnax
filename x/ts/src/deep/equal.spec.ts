@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 
 import { deep } from "@/deep";
-import { TimeStamp } from "@/telem";
+import { Timestamp } from "@/telem";
 
 interface TestRecord {
   a: number;
@@ -172,8 +172,8 @@ describe("deepEqual", () => {
 
   describe("equals methods", () => {
     it("should let a value with equals decide", () => {
-      expect(deep.equal(new TimeStamp(1), new TimeStamp(1))).toBe(true);
-      expect(deep.equal(new TimeStamp(1), new TimeStamp(2))).toBe(false);
+      expect(deep.equal(new Timestamp(1), new Timestamp(1))).toBe(true);
+      expect(deep.equal(new Timestamp(1), new Timestamp(2))).toBe(false);
     });
 
     it("should give the same answer in either argument order", () => {
@@ -183,8 +183,8 @@ describe("deepEqual", () => {
     });
 
     it("should use equals on nested values", () => {
-      expect(deep.equal({ at: new TimeStamp(1) }, { at: new TimeStamp(1) })).toBe(true);
-      expect(deep.equal({ at: new TimeStamp(1) }, { at: new TimeStamp(2) })).toBe(
+      expect(deep.equal({ at: new Timestamp(1) }, { at: new Timestamp(1) })).toBe(true);
+      expect(deep.equal({ at: new Timestamp(1) }, { at: new Timestamp(2) })).toBe(
         false,
       );
     });
@@ -262,9 +262,9 @@ describe("deepEqual", () => {
     });
 
     it("should let a value with equals decide", () => {
-      const base = { at: new TimeStamp(1) };
-      expect(deep.partialEqual(base, { at: new TimeStamp(1) })).toBe(true);
-      expect(deep.partialEqual(base, { at: new TimeStamp(2) })).toBe(false);
+      const base = { at: new Timestamp(1) };
+      expect(deep.partialEqual(base, { at: new Timestamp(1) })).toBe(true);
+      expect(deep.partialEqual(base, { at: new Timestamp(2) })).toBe(false);
     });
 
     it("should still ignore fields absent from the partial", () => {

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { theme } from "@synnaxlabs/lyra/theme";
-import { color, type destructor, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { color, type destructor, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
@@ -104,12 +104,12 @@ export class Provider extends aether.Composite<typeof providerStateZ> {
   // The interval the running timer was started with. Null until the first sweep starts.
   private sweepInterval: TimeSpan | null = null;
   // Ages samples with the measured clock skew removed.
-  private now: () => TimeStamp = () => TimeStamp.now();
+  private now: () => Timestamp = () => Timestamp.now();
 
   override afterUpdate(ctx: aether.Context): void {
     const connection = synnax.use(ctx)?.connection;
     this.now = () =>
-      TimeStamp.now().sub(connection?.status.details.clockSkew ?? TimeSpan.ZERO);
+      Timestamp.now().sub(connection?.status.details.clockSkew ?? TimeSpan.ZERO);
     this.updateSweepInterval();
     ctx.set(CONTEXT_KEY, this, false);
   }

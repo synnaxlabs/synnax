@@ -9,7 +9,7 @@
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
-import { TimeStamp } from "@synnaxlabs/x";
+import { Timestamp } from "@synnaxlabs/x";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -24,7 +24,7 @@ const client = createTestClient();
 
 describe("Controls.Controls status", () => {
   it("should draw the time with tabular digits and the description in Inter", async () => {
-    const time = TimeStamp.now();
+    const time = Timestamp.now();
     await renderInTaskFormWithClient(
       <Task.Controls.Controls onDeploy={vi.fn()} onStop={vi.fn()} />,
       {

@@ -21,7 +21,7 @@ import {
   createTestClient,
   RoleClients,
 } from "@synnaxlabs/client/testutil";
-import { color, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { color, TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import {
   act,
   render,
@@ -1593,7 +1593,7 @@ describe("Panel queries", () => {
     const createRange = async (): Promise<resource.ID> => {
       const created = await client.ranges.create({
         name: `range-${uuid.create()}`,
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       return ranger.resourceID(created.key);
     };
@@ -1669,7 +1669,7 @@ describe("Panel queries", () => {
     const createRange = async (): Promise<resource.ID> => {
       const created = await client.ranges.create({
         name: `range-${uuid.create()}`,
-        timeRange: TimeStamp.now().spanRange(TimeSpan.seconds(1)),
+        timeRange: Timestamp.now().spanRange(TimeSpan.seconds(1)),
       });
       return ranger.resourceID(created.key);
     };

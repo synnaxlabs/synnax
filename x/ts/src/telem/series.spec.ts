@@ -23,7 +23,7 @@ import {
   Size,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@/telem";
 
 // WebGL copies data whether it is a buffer or a view.
@@ -247,7 +247,7 @@ describe("Series", () => {
     test("from another series", () => {
       const a = new Series({
         data: new Float32Array([1, 2, 3]),
-        timeRange: new TimeRange(TimeStamp.seconds(5), TimeStamp.seconds(20)),
+        timeRange: new TimeRange(Timestamp.seconds(5), Timestamp.seconds(20)),
       });
       const b = new Series(a);
       expect(b.buffer).toBe(a.buffer);
@@ -352,13 +352,13 @@ describe("Series", () => {
       expect(s.at(2)).toBe(true);
     });
 
-    it("should correctly interpret a TimeStamp object as a data type of timestamp", () => {
-      const s = new Series(TimeStamp.now());
+    it("should correctly interpret a Timestamp object as a data type of timestamp", () => {
+      const s = new Series(Timestamp.now());
       expect(s.dataType).toEqual(DataType.TIMESTAMP);
     });
 
-    it("should correctly interpret an array of TimeStamps as a data type of timestamp", () => {
-      const s = new Series([TimeStamp.now(), TimeStamp.now().add(TimeSpan.seconds(1))]);
+    it("should correctly interpret an array of Timestamps as a data type of timestamp", () => {
+      const s = new Series([Timestamp.now(), Timestamp.now().add(TimeSpan.seconds(1))]);
       expect(s.dataType).toEqual(DataType.TIMESTAMP);
     });
 
@@ -405,7 +405,7 @@ describe("Series", () => {
 
     it("should convert timestamps to numbers when the data type is not a bigint type", () => {
       const s = new Series({
-        data: [new TimeStamp(5n), new TimeStamp(7n)],
+        data: [new Timestamp(5n), new Timestamp(7n)],
         dataType: DataType.FLOAT64,
       });
       expect(Array.from(s)).toEqual([5, 7]);
@@ -1256,7 +1256,7 @@ describe("Series", () => {
     });
 
     it("should buffer a bigint series relative to its first sample", () => {
-      const first = TimeStamp.seconds(1_750_000_000).valueOf();
+      const first = Timestamp.seconds(1_750_000_000).valueOf();
       const series = new Series({
         data: new BigInt64Array([first, first + 1000n, first + 2000n]),
         dataType: DataType.TIMESTAMP,
@@ -1684,7 +1684,7 @@ describe("Series", () => {
 
     describe("property preservation during conversion", () => {
       it("should preserve all properties when converting a series with .as()", () => {
-        const timeRange = new TimeRange(TimeStamp.seconds(100), TimeStamp.seconds(200));
+        const timeRange = new TimeRange(Timestamp.seconds(100), Timestamp.seconds(200));
         const original = new Series({
           data: new Float32Array([1, 2, 3, 4, 5]),
           dataType: DataType.FLOAT32,
@@ -1718,7 +1718,7 @@ describe("Series", () => {
       });
 
       it("should preserve properties when converting between different JS types", () => {
-        const timeRange = new TimeRange(TimeStamp.seconds(50), TimeStamp.seconds(150));
+        const timeRange = new TimeRange(Timestamp.seconds(50), Timestamp.seconds(150));
 
         const bigintSeries = new Series({
           data: [100n, 200n, 300n],
@@ -1758,7 +1758,7 @@ describe("Series", () => {
       });
 
       it("should preserve properties when converting UUID series to string", () => {
-        const timeRange = new TimeRange(TimeStamp.seconds(10), TimeStamp.seconds(20));
+        const timeRange = new TimeRange(Timestamp.seconds(10), Timestamp.seconds(20));
         const uuidSeries = new Series({
           data: SAMPLE_UUID_BYTES,
           dataType: DataType.UUID,
@@ -1788,7 +1788,7 @@ describe("Series", () => {
       });
 
       it("should preserve properties when creating a new series from an existing one", () => {
-        const timeRange = new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(10));
+        const timeRange = new TimeRange(Timestamp.seconds(1), Timestamp.seconds(10));
         const original = new Series({
           data: [1.5, 2.5, 3.5],
           dataType: DataType.FLOAT64,
@@ -1823,7 +1823,7 @@ describe("Series", () => {
         new Series({
           data: new Float32Array([1, 2, 3, 4, 5]),
           dataType: DataType.FLOAT32,
-          timeRange: new TimeRange(TimeStamp.seconds(100), TimeStamp.seconds(200)),
+          timeRange: new TimeRange(Timestamp.seconds(100), Timestamp.seconds(200)),
           sampleOffset: 10,
           alignment: 100n,
           // Above one whenever the samples average or decimate raw data.
@@ -1892,7 +1892,7 @@ describe("Series", () => {
         const original = Series.alloc({
           capacity: 100,
           dataType: DataType.FLOAT32,
-          timeRange: new TimeRange(TimeStamp.seconds(100), TimeStamp.seconds(200)),
+          timeRange: new TimeRange(Timestamp.seconds(100), Timestamp.seconds(200)),
           sampleOffset: 10,
           alignment: 100n,
           alignmentMultiple: 5n,
@@ -1916,7 +1916,7 @@ describe("Series", () => {
         const allocated = Series.alloc({
           capacity: 10,
           dataType: DataType.FLOAT32,
-          timeRange: new TimeRange(TimeStamp.seconds(100), TimeStamp.seconds(200)),
+          timeRange: new TimeRange(Timestamp.seconds(100), Timestamp.seconds(200)),
           sampleOffset: 10,
           alignment: 100n,
           alignmentMultiple: 5n,
@@ -1924,7 +1924,7 @@ describe("Series", () => {
         });
         expect(allocated.dataType).toEqual(DataType.FLOAT32);
         expect(allocated.timeRange).toEqual(
-          new TimeRange(TimeStamp.seconds(100), TimeStamp.seconds(200)),
+          new TimeRange(Timestamp.seconds(100), Timestamp.seconds(200)),
         );
         expect(allocated.sampleOffset).toBe(10);
         expect(allocated.alignment).toBe(100n);
@@ -2548,7 +2548,7 @@ describe("Series", () => {
       const series = Series.alloc({
         capacity: 100,
         dataType: DataType.FLOAT32,
-        timeRange: TimeStamp.seconds(1).range(TimeStamp.seconds(2)),
+        timeRange: Timestamp.seconds(1).range(Timestamp.seconds(2)),
         alignment: 5n,
         key: "buffer-key",
       });

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Unreachable } from "@synnaxlabs/freighter";
-import { id, TimeRange, TimeSpan, TimeStamp, url } from "@synnaxlabs/x";
+import { id, TimeRange, TimeSpan, Timestamp, url } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
 
@@ -41,7 +41,7 @@ const createIndexed = async (
 };
 
 /** @returns count timestamps one second apart, from start. */
-const secondsAfter = (start: TimeStamp, count: number): TimeStamp[] =>
+const secondsAfter = (start: Timestamp, count: number): Timestamp[] =>
   Array.from({ length: count }, (_, i) => start.add(TimeSpan.seconds(i)));
 
 describe("Client", () => {
@@ -75,7 +75,7 @@ describe("Client", () => {
   describe("read + write", () => {
     it("should correctly write and read a frame of data", async () => {
       const [time, data] = await createIndexed();
-      const start = TimeStamp.now();
+      const start = Timestamp.now();
       await client.write(start, { [time.key]: [start], [data.key]: [1] });
       const frame = await client.read({ start, end: start.add(TimeSpan.seconds(1)) }, [
         time.key,
@@ -110,7 +110,7 @@ describe("Client", () => {
 
     it("should key each column of a read by key when the first lookup is a key", async () => {
       const { time, data } = await createInFolder();
-      const start = TimeStamp.now();
+      const start = Timestamp.now();
       await client.write(start, { [time.key]: [start], [data.key]: [1] });
       const frame = await client.read({ start, end: start.add(TimeSpan.seconds(1)) }, [
         String(data.key),
@@ -122,7 +122,7 @@ describe("Client", () => {
 
     it("should label each column of a read by text when the first lookup is a path, and a key lookup by its channel's path", async () => {
       const { time, data, path } = await createInFolder();
-      const start = TimeStamp.now();
+      const start = Timestamp.now();
       await client.write(start, { [time.key]: [start], [data.key]: [1] });
       const frame = await client.read({ start, end: start.add(TimeSpan.seconds(1)) }, [
         time.name,
@@ -134,7 +134,7 @@ describe("Client", () => {
 
     it("should read under a reduction", async () => {
       const [time, data] = await createIndexed("float64");
-      await client.write(TimeStamp.seconds(1), {
+      await client.write(Timestamp.seconds(1), {
         [time.key]: secondsLinspace(1, 8),
         [data.key]: new Float64Array([4, 1, 3, 8, 5, 2, 6, 7]),
       });
@@ -148,15 +148,15 @@ describe("Client", () => {
     });
     it("should read the samples of several time ranges in time order", async () => {
       const [time, data] = await createIndexed("float64");
-      await client.write(TimeStamp.seconds(1), {
+      await client.write(Timestamp.seconds(1), {
         [time.key]: secondsLinspace(1, 8),
         [data.key]: new Float64Array([1, 2, 3, 4, 5, 6, 7, 8]),
       });
       const series = await client.read(
         [
-          new TimeRange(TimeStamp.seconds(6), TimeStamp.seconds(8)),
-          new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(3)),
-          new TimeRange(TimeStamp.seconds(2), TimeStamp.seconds(3)),
+          new TimeRange(Timestamp.seconds(6), Timestamp.seconds(8)),
+          new TimeRange(Timestamp.seconds(1), Timestamp.seconds(3)),
+          new TimeRange(Timestamp.seconds(2), Timestamp.seconds(3)),
         ],
         data.key,
       );
@@ -164,13 +164,13 @@ describe("Client", () => {
     });
     it("should correctly write a single series of data", async () => {
       const [time, data] = await createIndexed();
-      const start = TimeStamp.now();
+      const start = Timestamp.now();
       await client.write(start, time.key, start);
       await client.write(start, data.key, 1);
     });
     it("should release control of the channels when a write fails", async () => {
       const [time, data] = await createIndexed();
-      const start = TimeStamp.now();
+      const start = Timestamp.now();
       await expect(
         client.write(start, [time.key, data.key], [[start]]),
       ).rejects.toThrow();
@@ -198,7 +198,7 @@ describe("Client", () => {
   describe("readLatestN", () => {
     it("should correctly read the latest N samples from a single channel", async () => {
       const [time, data] = await createIndexed();
-      const start = TimeStamp.now();
+      const start = Timestamp.now();
       const timeData = secondsAfter(start, 10);
       const dataValues = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
       await client.write(start, { [time.key]: timeData, [data.key]: dataValues });
@@ -209,7 +209,7 @@ describe("Client", () => {
 
     it("should correctly read the latest N samples from multiple channels", async () => {
       const [time, data1, data2] = await createIndexed("float32", 2);
-      const start = TimeStamp.now();
+      const start = Timestamp.now();
       const timeData = secondsAfter(start, 10);
       const data1Values = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
       const data2Values = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
@@ -238,7 +238,7 @@ describe("Client", () => {
 
     it("should correctly handle N larger than available data", async () => {
       const [time, data] = await createIndexed();
-      const start = TimeStamp.now();
+      const start = Timestamp.now();
       const timeData = secondsAfter(start, 3);
       const dataValues = [1, 2, 3];
       await client.write(start, { [time.key]: timeData, [data.key]: dataValues });
@@ -268,8 +268,8 @@ describe("Client", () => {
 
     const createTimed = async (): Promise<[channel.Key, channel.Key]> => {
       const [time, data] = await createIndexed();
-      await client.write(TimeStamp.now(), {
-        [time.key]: [TimeStamp.now()],
+      await client.write(Timestamp.now(), {
+        [time.key]: [Timestamp.now()],
         [data.key]: [1],
       });
       return [time.key, data.key];

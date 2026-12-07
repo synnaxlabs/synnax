@@ -10,7 +10,7 @@
 import type { ranger } from "@synnaxlabs/client";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Icon } from "@synnaxlabs/lyra/icon";
-import { color, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { color, TimeRange, Timestamp } from "@synnaxlabs/x";
 import type { ReactElement } from "react";
 
 export interface HaulPreviewProps {
@@ -35,10 +35,10 @@ export const HaulPreview = ({
 }: HaulPreviewProps): ReactElement => {
   const tr = new TimeRange(range.timeRange).makeValid();
   const facts: string[] = [];
-  if (tr.start.equals(TimeStamp.MAX)) facts.push("Planned");
+  if (tr.start.equals(Timestamp.MAX)) facts.push("Planned");
   else {
     facts.push(tr.start.toString("dateTime", "local"));
-    if (!tr.end.equals(TimeStamp.MAX)) facts.push(tr.span.toString("semantic"));
+    if (!tr.end.equals(Timestamp.MAX)) facts.push(tr.span.toString("semantic"));
   }
   return (
     <Haul.Preview

@@ -10,7 +10,7 @@
 import type { ranger } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { treatment } from "@synnaxlabs/lyra/styletest";
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -34,13 +34,13 @@ const createAgo = async (
   end: TimeSpan | null,
   parent?: ranger.Key,
 ): Promise<ranger.Range> => {
-  const now = TimeStamp.now();
+  const now = Timestamp.now();
   return await createTestRange(client, {
     name,
     parent,
     timeRange: new TimeRange(
       now.sub(start),
-      end == null ? TimeStamp.MAX : now.sub(end),
+      end == null ? Timestamp.MAX : now.sub(end),
     ),
   });
 };
@@ -108,7 +108,7 @@ describe("Card", () => {
   it("should show no end or total for a planned range with no end", async () => {
     const rng = await createTestRange(client, {
       name: uniqueName("planned"),
-      timeRange: new TimeRange(TimeStamp.now().add(TimeSpan.HOUR), TimeStamp.MAX),
+      timeRange: new TimeRange(Timestamp.now().add(TimeSpan.HOUR), Timestamp.MAX),
     });
     const container = await renderCard(rng);
     expect(await screen.findByText("To do")).toBeTruthy();

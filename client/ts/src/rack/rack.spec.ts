@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeStamp, zod } from "@synnaxlabs/x";
+import { id, sleep, Timestamp, zod } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -43,7 +43,7 @@ describe("Rack", () => {
         variant: "success",
         message: "Custom rack status",
         description: "Rack is running",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         labels: [],
         details: { running: true },
       };
@@ -223,7 +223,7 @@ describe("Rack", () => {
       expect(retrieved.name).toBe("test");
     });
     it("should retrieve a rack by its name", async () => {
-      const name = `${TimeStamp.now().toString()}-${Math.random()}`;
+      const name = `${Timestamp.now().toString()}-${Math.random()}`;
       const r = await client.racks.create({ name });
       const retrieved = await client.racks.retrieve({ name });
       expect(retrieved.key).toBe(r.key);

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { UnaryClient } from "@synnaxlabs/freighter";
-import { binary, type CrudeTimeStamp, TimeStamp, uuid } from "@synnaxlabs/x";
+import { binary, type CrudeTimestamp, Timestamp, uuid } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { type APIKey, apiKeyZ, type Key, keyZ } from "@/auth/apikey/types.gen";
@@ -42,14 +42,14 @@ export interface New {
   subject?: resource.ID;
   /** A label that tells the subject's keys apart. */
   name: string;
-  /** When the key stops logging in. Defaults to TimeStamp.MAX, which never expires. */
-  expires?: CrudeTimeStamp;
+  /** When the key stops logging in. Defaults to Timestamp.MAX, which never expires. */
+  expires?: CrudeTimestamp;
 }
 
 const createReqZ = z.object({
   subject: resource.idZ.optional(),
   name: z.string(),
-  expires: TimeStamp.z.default(TimeStamp.MAX),
+  expires: Timestamp.z.default(Timestamp.MAX),
 });
 const createResZ = z.object({ token: z.string(), key: apiKeyZ });
 const retrieveReqZ = z.object({ subjects: resource.idZ.array().optional() });

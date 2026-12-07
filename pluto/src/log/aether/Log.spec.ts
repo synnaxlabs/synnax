@@ -9,7 +9,7 @@
 
 import { log as clientLog } from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { box, color, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { box, color, TimeRange, Timestamp } from "@synnaxlabs/x";
 import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { log, type LogEntry } from "@/log/aether";
@@ -25,7 +25,7 @@ const REGION_500 = box.construct({ x: 0, y: 0 }, { width: 400, height: 500 });
 
 const makeEntry = (i: number, channelKey: number = 1): LogEntry => ({
   channelKey,
-  timestamp: TimeStamp.milliseconds(i * 1000),
+  timestamp: Timestamp.milliseconds(i * 1000),
   value: String(i),
 });
 
@@ -517,7 +517,7 @@ describe("log/aether/Log", () => {
   describe("timestampPrecision", () => {
     const lineTime = (timestampPrecision: number, stamp = 1_123_456_789n): string => {
       const entries: LogEntry[] = [
-        { channelKey: 1, timestamp: new TimeStamp(stamp), value: "v" },
+        { channelKey: 1, timestamp: new Timestamp(stamp), value: "v" },
       ];
       const { leaf } = setup(entries, REGION_500, {
         timestampPrecision,
@@ -552,7 +552,7 @@ describe("log/aether/Log", () => {
 
     it("should pad leading zeros in the fraction", () => {
       const entries: LogEntry[] = [
-        { channelKey: 1, timestamp: new TimeStamp(1_000_000_042n), value: "v" },
+        { channelKey: 1, timestamp: new Timestamp(1_000_000_042n), value: "v" },
       ];
       const { leaf } = setup(entries, REGION_500, {
         timestampPrecision: 9,
@@ -1287,7 +1287,7 @@ describe("log/aether/Log", () => {
 
     it("should put two spaces after the time and three before the value", () => {
       const entries: LogEntry[] = [
-        { channelKey: 1, timestamp: TimeStamp.milliseconds(1000), value: "v" },
+        { channelKey: 1, timestamp: Timestamp.milliseconds(1000), value: "v" },
       ];
       const { leaf } = setup(entries, REGION_500, {
         channelNamesHidden: false,
@@ -1301,10 +1301,10 @@ describe("log/aether/Log", () => {
     });
 
     describe("timestamp channels", () => {
-      const NANOS = BigInt(TimeStamp.seconds(1).valueOf());
+      const NANOS = BigInt(Timestamp.seconds(1).valueOf());
       const copied = (channels: clientLog.ChannelEntry[]): string => {
         const entries = [
-          { channelKey: 1, timestamp: TimeStamp.seconds(1), value: String(NANOS) },
+          { channelKey: 1, timestamp: Timestamp.seconds(1), value: String(NANOS) },
         ];
         const { leaf } = setup(entries, REGION_500, {
           channels,
@@ -1323,11 +1323,11 @@ describe("log/aether/Log", () => {
           channel: 1,
           timestampConfig: { format: "ISO", timeZone: "UTC" },
         });
-        expect(copied([entry])).toBe(new TimeStamp(NANOS).toString("ISO", "UTC"));
+        expect(copied([entry])).toBe(new Timestamp(NANOS).toString("ISO", "UTC"));
       });
 
       it("should use the default format for a channel with no entry", () => {
-        expect(copied([])).toBe(new TimeStamp(NANOS).toString("preciseDate", "local"));
+        expect(copied([])).toBe(new Timestamp(NANOS).toString("preciseDate", "local"));
       });
     });
 
@@ -1335,7 +1335,7 @@ describe("log/aether/Log", () => {
       const entries: LogEntry[] = [
         {
           channelKey: 1,
-          timestamp: TimeStamp.milliseconds(1000),
+          timestamp: Timestamp.milliseconds(1000),
           value: "3.14159265",
         },
       ];
@@ -1358,7 +1358,7 @@ describe("log/aether/Log", () => {
       const entries: LogEntry[] = [
         {
           channelKey: 1,
-          timestamp: TimeStamp.milliseconds(1000),
+          timestamp: Timestamp.milliseconds(1000),
           value: "3.14159265",
         },
       ];
@@ -1375,7 +1375,7 @@ describe("log/aether/Log", () => {
       const entries: LogEntry[] = [
         {
           channelKey: 1,
-          timestamp: TimeStamp.milliseconds(1000),
+          timestamp: Timestamp.milliseconds(1000),
           value: "12345",
         },
       ];
@@ -1398,14 +1398,14 @@ describe("log/aether/Log", () => {
 
     it("should render continuation entries without name/timestamp but aligned to the value column", () => {
       const entries: LogEntry[] = [
-        { channelKey: 1, timestamp: TimeStamp.milliseconds(1000), value: "hello" },
+        { channelKey: 1, timestamp: Timestamp.milliseconds(1000), value: "hello" },
         {
           channelKey: 1,
-          timestamp: TimeStamp.milliseconds(1000),
+          timestamp: Timestamp.milliseconds(1000),
           value: "world",
           continuation: true,
         },
-        { channelKey: 1, timestamp: TimeStamp.milliseconds(2000), value: "again" },
+        { channelKey: 1, timestamp: Timestamp.milliseconds(2000), value: "again" },
       ];
       const { leaf } = setup(entries, REGION_500, {
         channelNamesHidden: false,
@@ -1429,7 +1429,7 @@ describe("log/aether/Log", () => {
 
     it("should render an entry with empty value but no continuation flag with its prefix intact", () => {
       const entries: LogEntry[] = [
-        { channelKey: 1, timestamp: TimeStamp.milliseconds(1000), value: "" },
+        { channelKey: 1, timestamp: Timestamp.milliseconds(1000), value: "" },
       ];
       const { leaf } = setup(entries, REGION_500, {
         channelNamesHidden: false,
@@ -1446,16 +1446,16 @@ describe("log/aether/Log", () => {
 
     it("should render a three-line continuation group with consistent alignment", () => {
       const entries: LogEntry[] = [
-        { channelKey: 1, timestamp: TimeStamp.milliseconds(1000), value: "first" },
+        { channelKey: 1, timestamp: Timestamp.milliseconds(1000), value: "first" },
         {
           channelKey: 1,
-          timestamp: TimeStamp.milliseconds(1000),
+          timestamp: Timestamp.milliseconds(1000),
           value: "second",
           continuation: true,
         },
         {
           channelKey: 1,
-          timestamp: TimeStamp.milliseconds(1000),
+          timestamp: Timestamp.milliseconds(1000),
           value: "third",
           continuation: true,
         },
@@ -1481,10 +1481,10 @@ describe("log/aether/Log", () => {
 
     it("should render continuation with both timestamp and channel name hidden", () => {
       const entries: LogEntry[] = [
-        { channelKey: 1, timestamp: TimeStamp.milliseconds(1000), value: "line1" },
+        { channelKey: 1, timestamp: Timestamp.milliseconds(1000), value: "line1" },
         {
           channelKey: 1,
-          timestamp: TimeStamp.milliseconds(1000),
+          timestamp: Timestamp.milliseconds(1000),
           value: "line2",
           continuation: true,
         },
@@ -1504,17 +1504,17 @@ describe("log/aether/Log", () => {
 
     it("should render continuation entries interleaved between different channels", () => {
       const entries: LogEntry[] = [
-        { channelKey: 1, timestamp: TimeStamp.milliseconds(1000), value: "a1" },
+        { channelKey: 1, timestamp: Timestamp.milliseconds(1000), value: "a1" },
         {
           channelKey: 1,
-          timestamp: TimeStamp.milliseconds(1000),
+          timestamp: Timestamp.milliseconds(1000),
           value: "a2",
           continuation: true,
         },
-        { channelKey: 2, timestamp: TimeStamp.milliseconds(1000), value: "b1" },
+        { channelKey: 2, timestamp: Timestamp.milliseconds(1000), value: "b1" },
         {
           channelKey: 2,
-          timestamp: TimeStamp.milliseconds(1000),
+          timestamp: Timestamp.milliseconds(1000),
           value: "b2",
           continuation: true,
         },
@@ -1544,10 +1544,10 @@ describe("log/aether/Log", () => {
 
     it("should render a continuation entry with an empty value as a blank aligned line", () => {
       const entries: LogEntry[] = [
-        { channelKey: 1, timestamp: TimeStamp.milliseconds(1000), value: "data" },
+        { channelKey: 1, timestamp: Timestamp.milliseconds(1000), value: "data" },
         {
           channelKey: 1,
-          timestamp: TimeStamp.milliseconds(1000),
+          timestamp: Timestamp.milliseconds(1000),
           value: "",
           continuation: true,
         },
@@ -1660,7 +1660,7 @@ describe("log/aether/Log", () => {
       const entries = Array.from({ length: 200 }, (_, i) => makeEntry(i));
       const { leaf, recorder, source, updateState } = setup(entries, region);
       source.timeRange = new TimeRange(
-        TimeStamp.milliseconds(-1_000_000),
+        Timestamp.milliseconds(-1_000_000),
         entries[199].timestamp,
       );
       updateState({ scrolling: false, empty: false });
@@ -1688,7 +1688,7 @@ describe("log/aether/Log", () => {
     it("should keep the thumb when the view spans the times but hides lines", () => {
       const entries = Array.from({ length: 200 }, (_, i) => ({
         ...makeEntry(i),
-        timestamp: TimeStamp.milliseconds(i === 199 ? 2_000 : 1_000),
+        timestamp: Timestamp.milliseconds(i === 199 ? 2_000 : 1_000),
       }));
       const { leaf, recorder, source, updateState } = setup(entries);
       source.timeRange = new TimeRange(entries[0].timestamp, entries[199].timestamp);
@@ -1823,7 +1823,7 @@ describe("log/aether/Log", () => {
   describe("days", () => {
     const entry = (date: string): LogEntry => ({
       channelKey: 1,
-      timestamp: new TimeStamp(new Date(date)),
+      timestamp: new Timestamp(new Date(date)),
       value: "v",
     });
     const shown = (recorder: ReturnType<typeof canvasTest.record>): string[] =>

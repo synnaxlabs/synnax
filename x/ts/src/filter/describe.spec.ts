@@ -10,7 +10,7 @@
 import { describe, expect, it } from "vitest";
 
 import { filter } from "@/filter";
-import { TimeStamp } from "@/telem";
+import { Timestamp } from "@/telem";
 
 describe("filter.describe", () => {
   it("should describe each operator", () => {
@@ -55,7 +55,7 @@ describe("filter.describe", () => {
   });
 
   it("should describe a value by its JSON form", () => {
-    expect(filter.describe({ count: { gte: new TimeStamp(5n) } })).toBe("count >= 5");
+    expect(filter.describe({ count: { gte: new Timestamp(5n) } })).toBe("count >= 5");
   });
 
   it("should escape a string", () => {

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, TimeStamp } from "@synnaxlabs/x";
+import { color, Timestamp } from "@synnaxlabs/x";
 import { freeze } from "immer";
 import { describe, expect, it } from "vitest";
 
@@ -272,7 +272,7 @@ describe("lineplot reducer", () => {
     const r1 = "00000000-0000-4000-8000-000000000001";
     const r2 = "00000000-0000-4000-8000-000000000002";
     const red = fixed("#FF0000");
-    const t0 = new TimeStamp(5);
+    const t0 = new Timestamp(5);
     const styled: ranger.Ref = { variant: "key", key: r1, t0, color: red };
 
     it("should color a range that a frozen action earlier in the batch adds", () => {
@@ -286,7 +286,7 @@ describe("lineplot reducer", () => {
       ]);
       expect(next.ranges).toEqual([styled]);
       expect(next.ranges[0].variant === "key" && next.ranges[0].t0).toBeInstanceOf(
-        TimeStamp,
+        Timestamp,
       );
     });
 

@@ -14,7 +14,7 @@ import {
   Series,
   sleep,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import {
   afterEach,
@@ -85,7 +85,7 @@ const frameZ = z.object({
 
 /** A manually advanced clock, so coalesce-window tests need no real sleeps. */
 const createFakeClock = () => {
-  let current = TimeStamp.now();
+  let current = Timestamp.now();
   return {
     now: () => current,
     advance: (span: TimeSpan) => {
@@ -100,7 +100,7 @@ const setupStore = (
     kindOf: (acts: Action[]) => string;
     coalesceWindow: TimeSpan;
     stackCap: number;
-    now: () => TimeStamp;
+    now: () => Timestamp;
     fetch: (keys: string[]) => Promise<Array<Doc & { key: string }>>;
     encode: (doc: Doc, action: Action) => Action;
     send: actions.SendDispatch<string, Action>;

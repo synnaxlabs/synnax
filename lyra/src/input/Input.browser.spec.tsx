@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { act, fireEvent, render } from "@testing-library/react";
 import { Profiler } from "react";
 import { assert, describe, expect, it, vi } from "vitest";
@@ -326,7 +326,7 @@ describe("Input", () => {
       await renderThemed(
         <Shortcut.Provider>
           <Input.DateTime
-            value={TimeStamp.now().nanoseconds}
+            value={Timestamp.now().nanoseconds}
             onChange={() => {}}
             aria-label="Start"
           />

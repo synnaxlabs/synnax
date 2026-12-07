@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import { color, TimeRange, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { ranger } from "@/ranger";
@@ -20,7 +20,7 @@ const createRange = (): ranger.Payload =>
   ranger.payloadZ.parse({
     key: KEY,
     name: "Hot fire",
-    timeRange: new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(5)),
+    timeRange: new TimeRange(Timestamp.seconds(1), Timestamp.seconds(5)),
   });
 
 describe("ranger.reduceAll", () => {
@@ -37,7 +37,7 @@ describe("ranger.reduceAll", () => {
         ranger.set({ path: ["time_range", "end"], value: "9000000000" }),
       ]);
       expect(next.timeRange).toEqual(
-        new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(9)),
+        new TimeRange(Timestamp.seconds(1), Timestamp.seconds(9)),
       );
       expect(next.timeRange).toBeInstanceOf(TimeRange);
     });
@@ -93,7 +93,7 @@ describe("ranger.reduceAll", () => {
       const { next } = ranger.reduceAll(createRange(), [
         ranger.set({ path: ["time_range", "end"], value: "0" }),
       ]);
-      expect(next.timeRange.end).toEqual(new TimeStamp(0));
+      expect(next.timeRange.end).toEqual(new Timestamp(0));
     });
 
     it("should set the labels and return an inverse that restores them", () => {
@@ -179,21 +179,21 @@ describe("ranger.encode", () => {
   it("should send a time range that never ends with its exact end", () => {
     const action = ranger.set({
       path: ["timeRange"],
-      value: { start: 1, end: TimeStamp.MAX.nanoseconds },
+      value: { start: 1, end: Timestamp.MAX.nanoseconds },
     });
     expect(end(ranger.encode(createRange(), action))).toEqual({
       start: "1",
-      end: TimeStamp.MAX.valueOf().toString(),
+      end: Timestamp.MAX.valueOf().toString(),
     });
   });
 
   it("should send one bound of a time range with its exact value", () => {
     const action = ranger.set({
       path: ["timeRange", "end"],
-      value: TimeStamp.MAX.nanoseconds,
+      value: Timestamp.MAX.nanoseconds,
     });
     expect(end(ranger.encode(createRange(), action))).toBe(
-      TimeStamp.MAX.valueOf().toString(),
+      Timestamp.MAX.valueOf().toString(),
     );
   });
 

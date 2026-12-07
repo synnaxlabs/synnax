@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange, TimeStamp } from "@synnaxlabs/client";
+import { TimeRange, Timestamp } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uuid } from "@synnaxlabs/x";
 import { fireEvent, screen } from "@testing-library/react";
@@ -44,7 +44,7 @@ describe("Sift.Range.UploadMenuItem", () => {
 
 describe("Sift.Range.UploadRegionMenuItem", () => {
   it("should open the upload dialog for the selected time span", async () => {
-    const tr = new TimeRange(TimeStamp.seconds(1), TimeStamp.seconds(2));
+    const tr = new TimeRange(Timestamp.seconds(1), Timestamp.seconds(2));
     await renderMenuItem(
       <Sift.Range.UploadRegionMenuItem
         name="Hotfire plot"

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { color, TimeStamp } from "@synnaxlabs/x";
+import { color, Timestamp } from "@synnaxlabs/x";
 import type { PropsWithChildren, ReactElement } from "react";
 import { z } from "zod";
 
@@ -46,7 +46,7 @@ const RECENCY_WEIGHT = 0.6;
 const FREQUENCY_WEIGHT = 0.4;
 
 export const recalculate = (limit: number, frequent: Frequent): Frequent => {
-  const now = Number(TimeStamp.now().valueOf());
+  const now = Number(Timestamp.now().valueOf());
   const maxFrequency = Object.values(frequent).reduce(
     (acc, { count }) => Math.max(acc, count),
     0,
@@ -98,7 +98,7 @@ export const Provider = ({
     const next: Frequent = {
       ...prev.frequent,
       [hex]: {
-        lastUsed: Number(TimeStamp.now().valueOf()),
+        lastUsed: Number(Timestamp.now().valueOf()),
         count: count + 1,
         relevance: 0,
       },

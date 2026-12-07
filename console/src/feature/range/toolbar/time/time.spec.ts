@@ -8,12 +8,12 @@
 // included in the file licenses/APL.txt.
 
 import { Telem } from "@synnaxlabs/lyra/telem";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { Time } from "@/feature/range/toolbar/time";
 
-const NOW = new TimeStamp(new Date(2026, 10, 17, 15, 30));
+const NOW = new Timestamp(new Date(2026, 10, 17, 15, 30));
 
 describe("Time.formatSpan", () => {
   it.each([
@@ -55,8 +55,8 @@ describe("Time.formatStart", () => {
   });
 
   it("should show the year only for a start in an earlier year", () => {
-    const thisYear = Time.formatStart(new TimeStamp(new Date(2026, 0, 5)), NOW);
-    const lastYear = Time.formatStart(new TimeStamp(new Date(2025, 0, 5)), NOW);
+    const thisYear = Time.formatStart(new Timestamp(new Date(2026, 0, 5)), NOW);
+    const lastYear = Time.formatStart(new Timestamp(new Date(2025, 0, 5)), NOW);
     expect(thisYear).not.toContain("2026");
     expect(lastYear).toContain("2025");
   });

@@ -25,7 +25,7 @@ import {
   staticWindow,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   uuid,
   type Window,
   xy,
@@ -376,7 +376,7 @@ describe("LinePlot", () => {
   });
 
   describe("traces", () => {
-    const ZERO = TimeStamp.seconds(1000);
+    const ZERO = Timestamp.seconds(1000);
     const RED = color.construct("#ff0000");
     const window = staticWindow(new TimeRange(ZERO, ZERO.add(TimeSpan.seconds(10))));
     const RANGES: LinePlot.RangeSpec[] = [
@@ -641,13 +641,13 @@ describe("LinePlot", () => {
     };
 
     it("should count the time a running range has run", async () => {
-      const start = TimeStamp.now().sub(TimeSpan.hours(2));
-      const window = staticWindow(new TimeRange(start, TimeStamp.MAX));
+      const start = Timestamp.now().sub(TimeSpan.hours(2));
+      const window = staticWindow(new TimeRange(start, Timestamp.MAX));
       expect(await renderMessage([window])).toEqual("Fetching 2h of data");
     });
 
     it("should have no message for a range that has not started", async () => {
-      const window = staticWindow(new TimeRange(TimeStamp.MAX, TimeStamp.MAX));
+      const window = staticWindow(new TimeRange(Timestamp.MAX, Timestamp.MAX));
       expect(await renderMessage([window])).toBeUndefined();
     });
   });
@@ -1301,7 +1301,7 @@ describe("LinePlot", () => {
     let channels: channel.Channel[];
     let rng: ranger.Range;
     beforeAll(async () => {
-      const start = TimeStamp.now();
+      const start = Timestamp.now();
       rng = await client.ranges.create({
         name: id.create(),
         timeRange: { start, end: start.add(TimeSpan.seconds(1)) },

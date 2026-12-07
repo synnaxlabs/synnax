@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { caseconv, patch, record, TimeRange, TimeStamp, zod } from "@synnaxlabs/x";
+import { caseconv, patch, record, TimeRange, Timestamp, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 import { z } from "zod";
 
@@ -96,9 +96,9 @@ const handlers: Handlers = {
  */
 export const reduceAll = createReduceAll(handlers);
 
-const nanoseconds = (time: TimeStamp): string => time.valueOf().toString();
+const nanoseconds = (time: Timestamp): string => time.valueOf().toString();
 
-// A number cannot hold a large timestamp such as TimeStamp.MAX, so a timestamp reaches
+// A number cannot hold a large timestamp such as Timestamp.MAX, so a timestamp reaches
 // the Core as a string of its exact nanoseconds.
 const exactTimes = (action: patch.Action): patch.Action => {
   if (action.type !== "set" || action.set.path[0] !== "time_range") return action;
@@ -106,7 +106,7 @@ const exactTimes = (action: patch.Action): patch.Action => {
   if (set.path.length > 1)
     return {
       ...action,
-      set: { ...set, value: nanoseconds(TimeStamp.z.parse(set.value)) },
+      set: { ...set, value: nanoseconds(Timestamp.z.parse(set.value)) },
     };
   const { start, end } = TimeRange.z.parse(set.value);
   const value = { start: nanoseconds(start), end: nanoseconds(end) };

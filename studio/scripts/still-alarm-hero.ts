@@ -13,7 +13,7 @@ import {
   type status,
   type table,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/client";
 
 import { capture, fixtures } from "@/index";
@@ -152,7 +152,7 @@ const alarmKey = (name: string): string =>
   `alarm:${name.toLowerCase().replaceAll(" ", "-")}`;
 
 /** alarms returns the stand's alarms as statuses, each changed its `ago` before now. */
-const alarms = (now: TimeStamp): status.New[] =>
+const alarms = (now: Timestamp): status.New[] =>
   ALARMS.map(({ name, variant, message, description, ago }) => ({
     key: alarmKey(name),
     name,
@@ -230,8 +230,8 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   try {
     const { page } = session;
     // The time since each change counts from the page's clock.
-    const pageNow = async (): Promise<TimeStamp> =>
-      TimeStamp.milliseconds(await page.evaluate(() => Date.now()));
+    const pageNow = async (): Promise<Timestamp> =>
+      Timestamp.milliseconds(await page.evaluate(() => Date.now()));
     const tpc = (await client.projects.retrieve({ searchTerm: world.project })).find(
       (p) => p.name === world.project,
     );
@@ -281,10 +281,10 @@ export default async (session: capture.CaptureSession): Promise<void> => {
 
     // Starts the Ox Coldflow sequence, as the schematic's Start Sequence button does.
     const writer = await client.openWriter({
-      start: TimeStamp.now(),
+      start: Timestamp.now(),
       channels: ["start_sim_cmd_time", "start_sim_cmd"],
     });
-    await writer.write({ start_sim_cmd_time: TimeStamp.now(), start_sim_cmd: 1 });
+    await writer.write({ start_sim_cmd_time: Timestamp.now(), start_sim_cmd: 1 });
     await writer.close();
     await session.waitFor(() => world.logged.includes("OX MPV open"), 3600);
     // The stand runs on wall time once the capture falls behind it.

@@ -24,7 +24,7 @@ import {
   type Series,
   type SeriesDigest,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   xy,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -79,7 +79,7 @@ export const stateZ = z.object({
    * The x value that the line draws at zero, such as the start of a range on an axis
    * that shows time from each range's zero. Undefined draws x as is.
    */
-  zero: TimeStamp.z.optional(),
+  zero: Timestamp.z.optional(),
   /** True when the line draws over the other lines of its axis. */
   raised: z.boolean().default(false),
   /** Fades the line toward the background. The legend and tooltip do not fade. */

@@ -13,7 +13,7 @@ import {
   Series,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -22,7 +22,7 @@ import { dynamic } from "@/framer/cache/dynamic";
 import { grid } from "@/framer/cache/grid";
 import { UnexpectedError } from "@/index";
 
-const seconds = (s: number): TimeStamp => TimeStamp.seconds(s);
+const seconds = (s: number): Timestamp => Timestamp.seconds(s);
 
 // Returns index samples at the given seconds, spanning the first to just past the last.
 const createTimestamps = (alignment: bigint, ...at: number[]): Series =>
@@ -49,14 +49,14 @@ describe("block", () => {
   describe("rawTile", () => {
     it("should return the index of the raw block that holds a timestamp", () => {
       const span = grid.tileSpan(cacheBlock.RAW_LEVEL);
-      expect(cacheBlock.rawTile(TimeStamp.ZERO)).toBe(0);
-      expect(cacheBlock.rawTile(new TimeStamp(span.valueOf() - 1n))).toBe(0);
-      expect(cacheBlock.rawTile(new TimeStamp(span.valueOf()))).toBe(1);
-      expect(cacheBlock.rawTile(new TimeStamp(span.valueOf() * 7n + 5n))).toBe(7);
+      expect(cacheBlock.rawTile(Timestamp.ZERO)).toBe(0);
+      expect(cacheBlock.rawTile(new Timestamp(span.valueOf() - 1n))).toBe(0);
+      expect(cacheBlock.rawTile(new Timestamp(span.valueOf()))).toBe(1);
+      expect(cacheBlock.rawTile(new Timestamp(span.valueOf() * 7n + 5n))).toBe(7);
     });
 
     it("should round the index of a timestamp before the epoch down", () => {
-      expect(cacheBlock.rawTile(new TimeStamp(-1n))).toBe(-1);
+      expect(cacheBlock.rawTile(new Timestamp(-1n))).toBe(-1);
     });
   });
 
@@ -379,10 +379,10 @@ describe("block", () => {
 
       it("should stamp the first fill only", () => {
         const block = new cacheBlock.Raw(1, 0);
-        expect(block.fetchedAt).toEqual(TimeStamp.ZERO);
+        expect(block.fetchedAt).toEqual(Timestamp.ZERO);
         block.fill([], seconds(5), countsOf(0));
         const first = block.fetchedAt;
-        expect(first.after(TimeStamp.ZERO)).toBe(true);
+        expect(first.after(Timestamp.ZERO)).toBe(true);
         block.fill([], seconds(9), countsOf(0));
         expect(block.fetchedAt).toBe(first);
       });

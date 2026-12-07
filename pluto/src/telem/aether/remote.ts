@@ -27,7 +27,7 @@ import {
   type Series,
   sync,
   TimeRange,
-  TimeStamp,
+  Timestamp,
   windowZ,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -60,7 +60,7 @@ export interface Client {
     watch: (key: channel.Key) => Pick<query.Live<channel.Channel>, "onChange">;
   };
   /** @returns the current time on the Core's clock, which stamps every sample. */
-  now: () => TimeStamp;
+  now: () => Timestamp;
 }
 
 /** Reported by remote sources created while the cluster is disconnected. */
@@ -320,8 +320,8 @@ const spanRange = (span: bounds.Bounds): TimeRange | undefined => {
   const { lower, upper } = span;
   if (!Number.isFinite(lower) && !Number.isFinite(upper)) return undefined;
   return new TimeRange(
-    Number.isFinite(lower) ? BigInt(Math.max(Math.floor(lower), 0)) : TimeStamp.MIN,
-    Number.isFinite(upper) ? BigInt(Math.ceil(upper)) : TimeStamp.MAX,
+    Number.isFinite(lower) ? BigInt(Math.max(Math.floor(lower), 0)) : Timestamp.MIN,
+    Number.isFinite(upper) ? BigInt(Math.ceil(upper)) : Timestamp.MAX,
   );
 };
 
@@ -606,14 +606,14 @@ export class ChannelData
 
   // A window that streams ends at the channel's newest sample, so one with none has no
   // bounds. A static window that stopped streaming resolves the same at any time.
-  private windowBounds(end: TimeStamp | undefined): bounds.Bounds {
+  private windowBounds(end: Timestamp | undefined): bounds.Bounds {
     const { window } = this.props;
     if (!this.live && !this.streaming)
-      return resolveWindow(window, TimeStamp.ZERO).numericBounds;
+      return resolveWindow(window, Timestamp.ZERO).numericBounds;
     if (end == null) return bounds.INVALID;
     const home = resolveWindow(window, end);
     if (this.live) return home.numericBounds;
-    return new TimeRange(home.start, TimeStamp.min(home.end, end)).numericBounds;
+    return new TimeRange(home.start, Timestamp.min(home.end, end)).numericBounds;
   }
 
   // A dynamic window keeps its span as samples arrive. A static window that streams

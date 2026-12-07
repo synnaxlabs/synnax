@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { DataType, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { NotFoundError, query } from "@/index";
@@ -20,11 +20,11 @@ const MS = TimeSpan.MILLISECOND.valueOf();
 const createCore = (now = TimeSpan.seconds(1)): SyntheticCore =>
   new SyntheticCore({
     rate: 1000,
-    start: new TimeStamp(0),
-    now: new TimeStamp(now.valueOf()),
+    start: new Timestamp(0),
+    now: new Timestamp(now.valueOf()),
   });
 
-const ms = (n: number): TimeStamp => TimeStamp.milliseconds(n);
+const ms = (n: number): Timestamp => Timestamp.milliseconds(n);
 
 describe("SyntheticCore", () => {
   describe("channels", () => {
@@ -79,7 +79,7 @@ describe("SyntheticCore", () => {
     it("should read raw samples in iterator-sized series", () => {
       const core = createCore(TimeSpan.seconds(250));
       const series = core
-        .read(new TimeRange(ms(0), TimeStamp.seconds(250)), [core.index.key])
+        .read(new TimeRange(ms(0), Timestamp.seconds(250)), [core.index.key])
         .get(core.index.key).series;
       expect(series.map((s) => s.length)).toEqual([100_000, 100_000, 50_000]);
       expect(series.map((s) => s.alignment)).toEqual([
@@ -112,7 +112,7 @@ describe("SyntheticCore", () => {
           .get(core.index.key)
           .series.map((s) => s.timeRange);
       const end = ms(249_999).add(TimeSpan.NANOSECOND);
-      expect(read(new TimeRange(ms(-5), TimeStamp.seconds(300)))).toEqual([
+      expect(read(new TimeRange(ms(-5), Timestamp.seconds(300)))).toEqual([
         new TimeRange(ms(0), ms(100_000)),
         new TimeRange(ms(100_000), ms(200_000)),
         new TimeRange(ms(200_000), end),
@@ -120,7 +120,7 @@ describe("SyntheticCore", () => {
       const inside = new TimeRange(ms(10).add(TimeSpan.NANOSECOND), ms(20));
       expect(read(inside)).toEqual([inside]);
       expect(read(inside, true)).toEqual([inside]);
-      expect(read(new TimeRange(ms(-5), TimeStamp.seconds(300)), true)).toEqual([
+      expect(read(new TimeRange(ms(-5), Timestamp.seconds(300)), true)).toEqual([
         new TimeRange(ms(0), end),
       ]);
     });
@@ -128,7 +128,7 @@ describe("SyntheticCore", () => {
     it("should write only the samples that the lag leaves behind the clock", () => {
       const core = new SyntheticCore({
         rate: 1000,
-        start: new TimeStamp(0),
+        start: new Timestamp(0),
         now: ms(1000),
         lag: TimeSpan.milliseconds(400),
       });
@@ -213,8 +213,8 @@ describe("SyntheticCore", () => {
     it("should read and stream the text of a channel retyped to string", async () => {
       const core = new SyntheticCore({
         rate: 1000,
-        start: new TimeStamp(0),
-        now: TimeStamp.seconds(1),
+        start: new Timestamp(0),
+        now: Timestamp.seconds(1),
         text: (i) => `line ${i}`,
       });
       const { key } = core.data[0];
@@ -234,7 +234,7 @@ describe("SyntheticCore", () => {
     it("should advance the clock", () => {
       const core = createCore();
       core.advance(TimeSpan.seconds(1));
-      expect(core.now()).toEqual(TimeStamp.seconds(2));
+      expect(core.now()).toEqual(Timestamp.seconds(2));
     });
 
     it("should throw when the samples outgrow one alignment domain", () => {

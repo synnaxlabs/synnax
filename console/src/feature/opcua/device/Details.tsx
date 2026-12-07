@@ -9,7 +9,7 @@
 
 import "@/feature/opcua/device/Details.css";
 
-import { status, TimeStamp } from "@synnaxlabs/client";
+import { status, Timestamp } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Caret } from "@synnaxlabs/lyra/caret";
 import { Description } from "@synnaxlabs/lyra/description";
@@ -183,7 +183,7 @@ const Reading = ({
               variant="numeric"
               className={CSS.BE("opc-details", "time")}
             >
-              {new TimeStamp(time).toString("dateTime", "local")}
+              {new Timestamp(time).toString("dateTime", "local")}
             </Text.Text>
           )}
         </Flex.Box>

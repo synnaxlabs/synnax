@@ -10,7 +10,7 @@
 import type { channel, framer } from "@synnaxlabs/client";
 import { createTestClient, testClientParams } from "@synnaxlabs/client/testutil";
 import { theme } from "@synnaxlabs/lyra/theme";
-import { color, DataType, id, TimeStamp } from "@synnaxlabs/x";
+import { color, DataType, id, Timestamp } from "@synnaxlabs/x";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
 import { color as aetherColor } from "@/color/aether";
@@ -52,7 +52,7 @@ interface Holder {
 const hold = async (ch: channel.Channel): Promise<Holder> => {
   const subject = id.create();
   const w = await client.openWriter({
-    start: TimeStamp.now(),
+    start: Timestamp.now(),
     channels: [ch.key],
     controlSubject: { key: subject, name: subject },
   });

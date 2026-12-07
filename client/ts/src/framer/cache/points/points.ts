@@ -19,7 +19,7 @@ import {
   sync,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   unique,
   type Window,
 } from "@synnaxlabs/x";
@@ -50,7 +50,7 @@ export interface Props {
   retrieveChannels: ChannelRetriever;
   /** Reads the newest count stored samples of each channel in the time range. */
   readLatest: (keys: channel.Key[], count: number, tr: TimeRange) => Promise<Frame>;
-  now: () => TimeStamp;
+  now: () => Timestamp;
   /** Retry behavior for failed reads. */
   breaker?: breaker.Config;
 }
@@ -85,7 +85,7 @@ interface Live {
 }
 
 // Returns the start of the tile of the level after the one that holds ts.
-const nextEdge = (ts: TimeStamp, level: number): bigint =>
+const nextEdge = (ts: Timestamp, level: number): bigint =>
   grid.tileRange({ level, tile: grid.tileAt(ts, level) + 1 }).start.valueOf();
 
 // slideKey returns the parts of a limit that a slide keeps. Two limits with equal keys
@@ -114,10 +114,10 @@ export class Points {
   private readonly stopInvalidations: destructor.Destructor;
   // boundary is where tiles end and raw samples begin. It trails rawFrom until the
   // tiles that replace the samples before it land, so no span goes blank.
-  private boundary = TimeStamp.ZERO;
+  private boundary = Timestamp.ZERO;
   // steps holds each rawFrom past the boundary whose tiles a rebuild asked for, oldest
   // first.
-  private steps: TimeStamp[] = [];
+  private steps: Timestamp[] = [];
   // raw holds the raw samples last served, which stand in for blocks being read again.
   private raw: Series[] = [];
   // rawRead is reading while a raw read or its backoff runs, and stopped once the read
@@ -145,7 +145,7 @@ export class Points {
   // any sample for a dynamic window, and of one in the window for a static one. It is
   // null when there is none, and undefined until the first read lands. A read
   // supersedes the reads before it.
-  private stored?: TimeStamp | null;
+  private stored?: Timestamp | null;
   private storedRead = 0;
   // storedFailure counts only while the window streams, as stored does.
   private storedFailure: status.Status | null = null;
@@ -253,7 +253,7 @@ export class Points {
 
   // Reconciles the tiles, raw samples, reads, and pins with the window as of now, and
   // caches the snapshot they make.
-  private rebuild(now: TimeStamp): Snapshot {
+  private rebuild(now: Timestamp): Snapshot {
     this.grown = false;
     this.tileKeys = null;
     const epoch = this.props.store.epoch(this.key);
@@ -266,7 +266,7 @@ export class Points {
       this.memo = {
         snapshot,
         epoch,
-        validUntil: TimeStamp.MAX.valueOf(),
+        validUntil: Timestamp.MAX.valueOf(),
         tail: [],
         growing: -1,
       };
@@ -361,7 +361,7 @@ export class Points {
 
   // Returns when the clock next moves the window across a grid edge that changes its
   // raw blocks, its tiles, or the commit point.
-  private edgeAfter(now: TimeStamp, home: TimeRange): bigint {
+  private edgeAfter(now: Timestamp, home: TimeRange): bigint {
     const margin = cacheReader.COMMIT_MARGIN.valueOf();
     const committed = now.sub(cacheReader.COMMIT_MARGIN);
     let until = nextEdge(now, cacheBlock.RAW_LEVEL);
@@ -415,7 +415,7 @@ export class Points {
     if (this.dynamic || !this.streaming) return home;
     const now = this.props.now();
     if (!home.start.before(now)) return home;
-    return new TimeRange(home.start, TimeStamp.min(home.end, now));
+    return new TimeRange(home.start, Timestamp.min(home.end, now));
   }
 
   // Returns the keys of the tiles a rebuild draws and advances to under the view of the
@@ -533,13 +533,13 @@ export class Points {
   // windows draw them from the raw block edge before the commit point, or from the end
   // of a static window once the end commits. Raw samples never start before the floor
   // of the store.
-  private rawFrom(home: TimeRange): TimeStamp {
+  private rawFrom(home: TimeRange): Timestamp {
     const committed = this.props.now().sub(cacheReader.COMMIT_MARGIN);
     if (!this.dynamic && !home.end.after(committed)) return home.end;
-    const floor = this.floor()?.start ?? TimeStamp.MIN;
+    const floor = this.floor()?.start ?? Timestamp.MIN;
     const level = grid.level(home);
     if (this.dynamic && level <= cacheBlock.RAW_LEVEL)
-      return TimeStamp.max(
+      return Timestamp.max(
         grid.tileRange({ level, tile: grid.tileAt(home.start, level) }).start,
         floor,
       );
@@ -547,7 +547,7 @@ export class Points {
       level: cacheBlock.RAW_LEVEL,
       tile: cacheBlock.rawTile(committed),
     }).start;
-    return TimeStamp.max(home.start, edge, floor);
+    return Timestamp.max(home.start, edge, floor);
   }
 
   private floor(): cacheStore.Floor | undefined {
@@ -564,34 +564,34 @@ export class Points {
   // draws stops growing.
   private cutoff(home: TimeRange): void {
     const floor = this.rawFrom(home).sub(grid.tileSpan(cacheBlock.RAW_LEVEL));
-    this.boundary = TimeStamp.max(this.boundary, floor);
+    this.boundary = Timestamp.max(this.boundary, floor);
   }
 
   // Returns the span raw samples serve: from the boundary to the end of a static
   // window, or on for a dynamic one.
-  private rawRange(home: TimeRange, boundary: TimeStamp = this.boundary): TimeRange {
-    return new TimeRange(boundary, this.dynamic ? TimeStamp.MAX : home.end);
+  private rawRange(home: TimeRange, boundary: Timestamp = this.boundary): TimeRange {
+    return new TimeRange(boundary, this.dynamic ? Timestamp.MAX : home.end);
   }
 
   // tilesEnd is where tiles stop for the boundary: the boundary, or the start of a raw
   // series that crosses it, so no span draws twice.
-  private tilesEnd(boundary: TimeStamp): TimeStamp {
+  private tilesEnd(boundary: Timestamp): Timestamp {
     // A raw series ends within its block, though an open one's range ends at MAX.
     const first = this.raw.find((s) => {
       const { end } = grid.tileRange({
         level: cacheBlock.RAW_LEVEL,
         tile: cacheBlock.rawTile(s.timeRange.start),
       });
-      return TimeStamp.min(s.timeRange.end, end).after(boundary);
+      return Timestamp.min(s.timeRange.end, end).after(boundary);
     });
-    return first == null ? boundary : TimeStamp.min(boundary, first.timeRange.start);
+    return first == null ? boundary : Timestamp.min(boundary, first.timeRange.start);
   }
 
   private targets(
     view: TimeRange,
     home: TimeRange,
     extremesKept: boolean,
-    boundary: TimeStamp = this.boundary,
+    boundary: Timestamp = this.boundary,
   ): cacheTile.Spec[] {
     const aggregation: Aggregation = extremesKept ? "min_max" : this.limit.aggregation;
     // Tiles are cut to [start, end): from the start of a static window to the start of
@@ -606,8 +606,8 @@ export class Points {
       viewed && !raw.start.before(raw.end) ? undefined : this.tilesEnd(boundary);
     const { bound } = this.limit;
     const tiled = new TimeRange(
-      TimeStamp.max(view.start, start ?? view.start, bound?.start ?? view.start),
-      TimeStamp.min(view.end, end ?? view.end, bound?.end ?? view.end),
+      Timestamp.max(view.start, start ?? view.start, bound?.start ?? view.start),
+      Timestamp.min(view.end, end ?? view.end, bound?.end ?? view.end),
     );
     if (!tiled.start.before(tiled.end)) return [];
     const level = grid.level(view);
@@ -806,8 +806,8 @@ export class Points {
     const { store } = this.props;
     const now = this.props.now();
     const last = this.lastBlock(tr);
-    const kept = this.floor()?.kept ?? TimeStamp.MIN;
-    const stored = new TimeRange(TimeStamp.max(tr.start, kept), tr.end);
+    const kept = this.floor()?.kept ?? Timestamp.MIN;
+    const stored = new TimeRange(Timestamp.max(tr.start, kept), tr.end);
     // A waiting join's catch-up read fills the blocks from its first held sample on.
     const joinFrom = this.streaming
       ? this.props.joins.catchUpFrom(this.key, now.sub(cacheReader.COMMIT_MARGIN))
@@ -937,14 +937,14 @@ export class Points {
 
   // Returns the end of the newest sample's span: the newest drawn, or the newest stored
   // when a window that streams has a newer one.
-  private end(tail: Series[] = []): TimeStamp | undefined {
+  private end(tail: Series[] = []): Timestamp | undefined {
     const drawn = this.drawnTime(tail);
     const stored = this.streaming ? this.stored : null;
     if (stored == null) return drawn;
-    return drawn == null ? stored : TimeStamp.max(drawn, stored);
+    return drawn == null ? stored : Timestamp.max(drawn, stored);
   }
 
-  private drawnTime(tail: Series[]): TimeStamp | undefined {
+  private drawnTime(tail: Series[]): Timestamp | undefined {
     const newest = tail.findLast((s) => !s.timeRange.isZero);
     if (newest != null) return newest.timeRange.end;
     const last = this.raw.at(-1);

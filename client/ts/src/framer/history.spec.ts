@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { framer } from "@/framer";
@@ -20,7 +20,7 @@ describe("history changes", () => {
     const [index] = await newIndexedPair(client);
     const write = async (start: number): Promise<void> => {
       const writer = await client.openWriter({
-        start: TimeStamp.seconds(start),
+        start: Timestamp.seconds(start),
         channels: index.key,
       });
       try {
@@ -41,7 +41,7 @@ describe("history changes", () => {
         change = lists.flat().find((c) => c.key === index.key);
       }
       expect(change.timeRange).toEqual(
-        TimeStamp.seconds(10).range(TimeStamp.seconds(11).add(TimeSpan.nanoseconds(1))),
+        Timestamp.seconds(10).range(Timestamp.seconds(11).add(TimeSpan.nanoseconds(1))),
       );
     } finally {
       streamer.close();

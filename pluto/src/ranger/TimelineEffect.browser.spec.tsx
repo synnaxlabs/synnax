@@ -8,16 +8,16 @@
 // included in the file licenses/APL.txt.
 
 import { renderThemed } from "@synnaxlabs/lyra/styletest";
-import { scheduler, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { scheduler, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it, vi } from "vitest";
 import { type Locator, page, userEvent } from "vitest/browser";
 
 import { Ranger } from "@/ranger";
 
-const NOW = TimeStamp.now().nanoseconds;
+const NOW = Timestamp.now().nanoseconds;
 const HOUR = Number(TimeSpan.HOUR.valueOf());
 const DAY = Number(TimeSpan.DAY.valueOf());
-const UNSET = TimeStamp.MAX.nanoseconds;
+const UNSET = Timestamp.MAX.nanoseconds;
 
 /** Opens the `index`th time cell of a rendered timeline. */
 const openCell = async (container: HTMLElement, index: number): Promise<Locator> => {

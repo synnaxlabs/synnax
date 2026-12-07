@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/client";
 
 import { capture, fixtures } from "@/index";
 
@@ -15,7 +15,7 @@ const NEW_LABEL = "Hotfire 04-09";
 /** The green Nominal used to carry, reused for the new label. */
 const GREEN = "10B061";
 // Friday 2025-03-14 10:00 local, matching the set-metadata shot's My Range.
-const START = new TimeStamp(new Date(2025, 2, 14, 10, 0, 0));
+const START = new Timestamp(new Date(2025, 2, 14, 10, 0, 0));
 
 /**
  * Docs `client/ranges/labels`: on a range's overview page, create a new green label

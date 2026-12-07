@@ -7,12 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { DataType, Series, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { DataType, Series, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { stamps as cacheStamps } from "@/framer/cache/stamps";
 
-const T0 = TimeStamp.seconds(1_700_000_000);
+const T0 = Timestamp.seconds(1_700_000_000);
 const T1 = T0.add(TimeSpan.seconds(1));
 const T2 = T0.add(TimeSpan.seconds(2));
 const T3 = T0.add(TimeSpan.seconds(3));
@@ -20,7 +20,7 @@ const T4 = T0.add(TimeSpan.seconds(4));
 const LEADING = (BigInt(0xffffffff) - 1_000_000n) << 32n;
 
 // A write the Core stamps 1ns per sample.
-const write = (alignment: bigint, length: number, stamp: TimeStamp): Series =>
+const write = (alignment: bigint, length: number, stamp: Timestamp): Series =>
   new Series({
     data: new Float32Array(length),
     dataType: DataType.FLOAT32,
@@ -28,7 +28,7 @@ const write = (alignment: bigint, length: number, stamp: TimeStamp): Series =>
     alignment,
   });
 
-const plus = (stamp: TimeStamp, i: number): TimeStamp =>
+const plus = (stamp: Timestamp, i: number): Timestamp =>
   stamp.add(TimeSpan.nanoseconds(i));
 
 describe("Stamps", () => {
@@ -181,7 +181,7 @@ describe("Stamps", () => {
 });
 
 // An index series at alignment holding the stamps.
-const index = (alignment: bigint, ...stamps: TimeStamp[]): Series =>
+const index = (alignment: bigint, ...stamps: Timestamp[]): Series =>
   new Series({
     data: BigInt64Array.from(stamps.map((t) => t.valueOf())),
     dataType: DataType.TIMESTAMP,

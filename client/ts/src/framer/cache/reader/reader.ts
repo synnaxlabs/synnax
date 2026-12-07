@@ -18,7 +18,7 @@ import {
   sync,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
@@ -47,20 +47,20 @@ export const COMMIT_MARGIN = TimeSpan.seconds(1);
 // it.
 interface Request {
   block: cacheBlock.Raw;
-  end: TimeStamp;
+  end: Timestamp;
   catchUp: boolean;
   // The blocks the read filled, which a catch-up keeps until its caller releases them.
   pinned?: Set<cacheBlock.Raw>;
 }
 
 // One Core read from start to end over the blocks first to last, shared by every
-// channel whose blocks need that span. A catch-up read ends at TimeStamp.MAX, and fills
+// channel whose blocks need that span. A catch-up read ends at Timestamp.MAX, and fills
 // the blocks after last that hold the channel's newer samples.
 interface Group {
   first: number;
   last: number;
-  start: TimeStamp;
-  end: TimeStamp;
+  start: Timestamp;
+  end: Timestamp;
   catchUp: boolean;
   entries: Array<scheduler.BatcherEntry<Request>>;
 }
@@ -87,9 +87,9 @@ export interface Props {
   fetchTimeout?: TimeSpan;
   /**
    * The current time on the Core's clock, which stamps every sample.
-   * @default TimeStamp.now
+   * @default Timestamp.now
    */
-  now?: () => TimeStamp;
+  now?: () => Timestamp;
 }
 
 /**
@@ -110,7 +110,7 @@ export class Reader {
       store,
       batchDebounce = DEFAULT_BATCH_DEBOUNCE,
       fetchTimeout = TimeSpan.seconds(30),
-      now = () => TimeStamp.now(),
+      now = () => Timestamp.now(),
     } = props;
     this.props = { readRemote, retrieveChannels, store, fetchTimeout, now };
     this.batcher = new scheduler.Batcher({
@@ -139,7 +139,7 @@ export class Reader {
         b.pending ??
           this.enqueue({
             block: b,
-            end: TimeStamp.min(tr.end, b.range.end),
+            end: Timestamp.min(tr.end, b.range.end),
             catchUp: false,
           }),
       );
@@ -178,7 +178,7 @@ export class Reader {
     const pinned = new Set<cacheBlock.Raw>();
     const release = (): void => store.repin(pinned, new Set());
     try {
-      await this.batcher.enqueue({ block, end: TimeStamp.MAX, catchUp: true, pinned });
+      await this.batcher.enqueue({ block, end: Timestamp.MAX, catchUp: true, pinned });
     } catch (e) {
       release();
       throw errors.fromUnknown(e);
@@ -213,7 +213,7 @@ export class Reader {
         if (group == null) groups.set(key, run);
         else {
           for (const e of run.entries) group.entries.push(e);
-          group.end = TimeStamp.max(group.end, run.end);
+          group.end = Timestamp.max(group.end, run.end);
         }
       }),
     );
@@ -341,15 +341,15 @@ export class Reader {
       );
       const trusted = catchUp
         ? [...partsOf.values()].reduce(
-            (end, parts) => TimeStamp.max(end, newestEnd([...parts.values()], start)),
+            (end, parts) => Timestamp.max(end, newestEnd([...parts.values()], start)),
             start,
           )
         : committed;
       // The Core stamps a series with the span of its domain inside the read, so the
       // channel's samples reach seen.
       const seen = series.reduce(
-        (end, s) => TimeStamp.max(end, s.timeRange.end),
-        TimeStamp.ZERO,
+        (end, s) => Timestamp.max(end, s.timeRange.end),
+        Timestamp.ZERO,
       );
       const rewrote = stale(key) || [...clocks].some((c) => stale(c));
       targets.forEach((r) => {
@@ -365,7 +365,7 @@ export class Reader {
           if (catchUp && requested.has(key)) refetch.add(r);
           return;
         }
-        const end = TimeStamp.max(from, TimeStamp.min(block.range.end, trusted));
+        const end = Timestamp.max(from, Timestamp.min(block.range.end, trusted));
         const aligned: Series[] = [];
         const counts = new Map<number, number>();
         partsOf.forEach((parts, clock) => {
@@ -443,7 +443,7 @@ const NO_PART: cacheBlock.Part = { timestamps: [], series: [], newestEnd: null }
 
 // Returns the end of the span of the newest sample in the parts, or start when there is
 // none.
-const newestEnd = (parts: cacheBlock.Part[], start: TimeStamp): TimeStamp =>
+const newestEnd = (parts: cacheBlock.Part[], start: Timestamp): Timestamp =>
   parts.findLast((p) => p.newestEnd != null)?.newestEnd ?? start;
 
 // Splits one channel's pending requests into runs of adjacent blocks that one Core read
@@ -461,14 +461,14 @@ const runs = (entries: Array<scheduler.BatcherEntry<Request>>): Group[] => {
       coveredEnd.equals(tile === run.first ? run.start : range.start);
     if (joins) {
       run.last = Math.max(run.last, tile);
-      run.end = TimeStamp.max(run.end, entry.req.end, range.end);
+      run.end = Timestamp.max(run.end, entry.req.end, range.end);
       run.entries.push(entry);
     } else
       out.push({
         first: tile,
         last: tile,
         start: coveredEnd,
-        end: TimeStamp.max(entry.req.end, range.end),
+        end: Timestamp.max(entry.req.end, range.end),
         catchUp: entry.req.catchUp,
         entries: [entry],
       });

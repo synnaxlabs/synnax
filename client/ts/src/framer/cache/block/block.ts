@@ -14,7 +14,7 @@ import {
   math,
   Series,
   TimeRange,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
@@ -32,7 +32,7 @@ export interface Block {
   /** The span of the block's samples. */
   readonly range: TimeRange;
   /** When the oldest fetch the block answers reads with landed. */
-  readonly fetchedAt: TimeStamp;
+  readonly fetchedAt: Timestamp;
   /** The bytes of the samples that only the block holds. */
   readonly bytes: number;
   /**
@@ -52,7 +52,7 @@ export interface Block {
 }
 
 /** @returns the tile of the raw block that holds the timestamp. */
-export const rawTile = (ts: TimeStamp): number => grid.tileAt(ts, RAW_LEVEL);
+export const rawTile = (ts: Timestamp): number => grid.tileAt(ts, RAW_LEVEL);
 
 /** @returns the store key of the channel's raw block at the tile. */
 export const rawKey = (ch: channel.Key, tile: number): string => `${ch}/raw/${tile}`;
@@ -165,7 +165,7 @@ export const search = (s: Series, t: bigint, lo = 0): number =>
   lo + array.partitionPoint(s.length - lo, (i) => BigInt(s.data[lo + i]) >= t);
 
 /** @returns the number of samples of the timestamp series stamped before ts. */
-export const countBefore = (timestamps: Series[], ts: TimeStamp): number =>
+export const countBefore = (timestamps: Series[], ts: Timestamp): number =>
   timestamps.reduce((count, s) => count + search(s, ts.valueOf()), 0);
 
 /** The stamps of a clock and samples of one channel that a fetch read in one block. */
@@ -173,14 +173,14 @@ export interface Part {
   timestamps: Series[];
   series: Series[];
   /** The end of the span of the part's newest sample, or null with no samples. */
-  newestEnd: TimeStamp | null;
+  newestEnd: Timestamp | null;
 }
 
 const cut = (s: Series, tr: TimeRange): Series =>
   derive(s, {
     timeRange: new TimeRange(
-      TimeStamp.max(s.timeRange.start, tr.start),
-      TimeStamp.min(s.timeRange.end, tr.end),
+      Timestamp.max(s.timeRange.start, tr.start),
+      Timestamp.min(s.timeRange.end, tr.end),
     ),
   });
 
@@ -206,7 +206,7 @@ export const split = (timestamps: Series[], series: Series[]): Map<number, Part>
   }> = [];
   for (const ts of timestamps)
     for (let lo = 0; lo < ts.length;) {
-      const tile = rawTile(new TimeStamp(ts.data[lo]));
+      const tile = rawTile(new Timestamp(ts.data[lo]));
       const range = grid.tileRange({ level: RAW_LEVEL, tile });
       const hi = search(ts, range.end.valueOf(), lo);
       const part = map.getOrInsert(parts, tile, () => ({
@@ -243,7 +243,7 @@ export const split = (timestamps: Series[], series: Series[]): Map<number, Part>
       edge.part.series.push(
         cut(s.slice(Number(from - lower), Number(to - lower)), edge.range),
       );
-      edge.part.newestEnd = new TimeStamp(
+      edge.part.newestEnd = new Timestamp(
         BigInt(edge.stamps.data[Number(to - 1n - edge.lower)]) + 1n,
       );
       prev = edge.upper;
@@ -285,12 +285,12 @@ const NO_COUNTS: ReadonlyMap<number, number> = new Map();
  */
 export class Raw implements Block {
   readonly range: TimeRange;
-  fetchedAt = TimeStamp.ZERO;
+  fetchedAt = Timestamp.ZERO;
   sealed = false;
   pins = 0;
   /** Fetched samples cover [coveredStart, coveredEnd). */
-  coveredStart: TimeStamp;
-  coveredEnd: TimeStamp;
+  coveredStart: Timestamp;
+  coveredEnd: Timestamp;
   // fetched holds the fetched series of each clock in alignment order, with no overlap.
   // Each clock has an alignment space of its own.
   private readonly _fetched = new Map<number, Series[]>();
@@ -308,7 +308,7 @@ export class Raw implements Block {
   constructor(
     readonly channel: channel.Key,
     readonly tile: number,
-    private readonly now: () => TimeStamp = () => TimeStamp.now(),
+    private readonly now: () => Timestamp = () => Timestamp.now(),
   ) {
     this.range = grid.tileRange({ level: RAW_LEVEL, tile });
     this.coveredStart = this.range.start;
@@ -364,10 +364,10 @@ export class Raw implements Block {
    * block covers every span from coveredStart, since the stream delivers its samples.
    */
   covers(tr: TimeRange): boolean {
-    if (TimeStamp.max(tr.start, this.range.start).before(this.coveredStart))
+    if (Timestamp.max(tr.start, this.range.start).before(this.coveredStart))
       return false;
     return (
-      this.joined || TimeStamp.min(tr.end, this.range.end).beforeEq(this.coveredEnd)
+      this.joined || Timestamp.min(tr.end, this.range.end).beforeEq(this.coveredEnd)
     );
   }
 
@@ -378,13 +378,13 @@ export class Raw implements Block {
    * @param alignment - The block alignment of the first sample to keep.
    * @param start - The time of the sample at the alignment.
    */
-  trim(clock: number, alignment: bigint, start: TimeStamp): void {
+  trim(clock: number, alignment: bigint, start: Timestamp): void {
     const kept = this.fetchedOf(clock).filter(
       (s) => s.alignmentBounds.upper > alignment,
     );
     if (kept.length > 0) this._fetched.set(clock, kept);
     else this._fetched.delete(clock);
-    this.coveredStart = TimeStamp.max(this.coveredStart, start);
+    this.coveredStart = Timestamp.max(this.coveredStart, start);
   }
 
   /**
@@ -394,7 +394,7 @@ export class Raw implements Block {
    * @param alignment - The block alignment of the first sample of the second view.
    * @param at - The time of the sample at the alignment.
    */
-  split(clock: number, alignment: bigint, at: TimeStamp): void {
+  split(clock: number, alignment: bigint, at: Timestamp): void {
     const series = this._fetched.get(clock);
     if (series == null) return;
     const i = series.findIndex(
@@ -418,9 +418,9 @@ export class Raw implements Block {
    * @param through - The piece that reaches end. The count of its clock becomes the
    * block offset after its last sample.
    */
-  extend(end: TimeStamp, through?: Series): void {
+  extend(end: Timestamp, through?: Series): void {
     if (this.coveredEnd.equals(this.range.start)) this.fetchedAt = this.now();
-    this.coveredEnd = TimeStamp.max(this.coveredEnd, end);
+    this.coveredEnd = Timestamp.max(this.coveredEnd, end);
     if (through != null)
       this.counts.set(through.clock, offsetOf(through.alignment) + through.length);
     this.sealed = true;
@@ -448,7 +448,7 @@ export class Raw implements Block {
    * @param offsets - The block offset of the first stamp at or after at, of every clock
    * of the block. The count of each clock becomes its offset.
    */
-  truncate(at: TimeStamp, offsets: ReadonlyMap<number, number>): void {
+  truncate(at: Timestamp, offsets: ReadonlyMap<number, number>): void {
     offsets.forEach((offset, clock) => {
       const alignment = alignmentOf(this.tile, offset);
       this.split(clock, alignment, at);
@@ -473,7 +473,7 @@ export class Raw implements Block {
    * when the block's samples cannot tell it. Call it only on a block of an index
    * channel.
    */
-  indexOffset(t: TimeStamp): number | null {
+  indexOffset(t: Timestamp): number | null {
     if (!t.after(this.coveredStart)) return null;
     if (!this.joined && this.coveredEnd.before(t)) return null;
     const live = this.buffer?.leadingBuffer;
@@ -497,7 +497,7 @@ export class Raw implements Block {
    */
   fill(
     series: Series[],
-    coveredEnd: TimeStamp,
+    coveredEnd: Timestamp,
     counts: ReadonlyMap<number, number> = NO_COUNTS,
   ): void {
     if (this.coveredEnd.equals(this.range.start)) this.fetchedAt = this.now();

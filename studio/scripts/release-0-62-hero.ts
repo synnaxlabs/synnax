@@ -14,7 +14,7 @@ import {
   type Synnax,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/client";
 
 import { capture, fixtures } from "@/index";
@@ -127,7 +127,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       color: { type: "fixed", value: "#7C5CFF" },
       timeRange: new TimeRange(
         tests[0].timeRange.start.sub(TimeSpan.minutes(12)),
-        TimeStamp.MAX,
+        Timestamp.MAX,
       ),
     });
     await label(campaign, ["LOX"]);
@@ -174,7 +174,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     const test = await client.ranges.create({
       name: TEST,
       color: { type: "fixed", value: "#3B7DDB" },
-      timeRange: new TimeRange(start, TimeStamp.MAX),
+      timeRange: new TimeRange(start, Timestamp.MAX),
       parent: campaign.key,
     });
     await label(test, ["LOX"]);
@@ -193,7 +193,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
       {
         name: "Flow",
         color: { type: "fixed", value: "#F5C400" },
-        timeRange: new TimeRange(flowing, TimeStamp.MAX),
+        timeRange: new TimeRange(flowing, Timestamp.MAX),
         parent: test.key,
       },
     ]);

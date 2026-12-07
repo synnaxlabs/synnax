@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Text } from "@synnaxlabs/lyra/text";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { act, fireEvent, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -42,7 +42,7 @@ describe("Breadcrumb", () => {
     });
 
     it("should render the stage icon for the time range", () => {
-      const now = TimeStamp.now();
+      const now = Timestamp.now();
       const c = render(
         <Ranger.Breadcrumb
           name="Burst Test"

@@ -18,7 +18,7 @@ import {
   staticWindow,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   type Window,
 } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
@@ -39,7 +39,7 @@ import { SyntheticCore } from "@/testutil";
 // More points than any window here holds samples, so every sample draws.
 const EXACT = 2 ** 20;
 
-const START = TimeStamp.seconds(1_000_000);
+const START = Timestamp.seconds(1_000_000);
 const POLL = { timeout: 5000, interval: 5 };
 const DEBOUNCE = TimeSpan.milliseconds(5);
 const BREAKER: breaker.Config = {
@@ -214,7 +214,7 @@ describe("Points", () => {
         level,
         tile: grid.tileAt(START.add(span.mult(2)), level),
       });
-      const limitAt = (end: TimeStamp): framer.PointsLimit => ({
+      const limitAt = (end: Timestamp): framer.PointsLimit => ({
         ...TILED,
         view: new TimeRange(end.sub(span), end),
       });
@@ -382,7 +382,7 @@ describe("Points", () => {
     // The end of the span of the last sample before END.
     const LAST = END.sub(TimeSpan.milliseconds(10)).add(TimeSpan.nanoseconds(1));
     // A Core whose writer stopped at END, an hour before its clock.
-    const createIdle = (end: TimeStamp = END): SyntheticCore =>
+    const createIdle = (end: Timestamp = END): SyntheticCore =>
       new SyntheticCore({
         rate: Rate.hz(100),
         start: START,
@@ -440,7 +440,7 @@ describe("Points", () => {
           .toBe(LAST.valueOf());
         const from = END.sub(TimeSpan.minutes(1));
         core.truncate(from);
-        store.invalidate(key, new TimeRange(from, TimeStamp.MAX));
+        store.invalidate(key, new TimeRange(from, Timestamp.MAX));
         await expect
           .poll(() => points.value().end?.valueOf(), POLL)
           .toBe(LAST.sub(TimeSpan.minutes(1)).valueOf());
@@ -489,7 +489,7 @@ describe("Points", () => {
     it("should end a static window that streams at its newest stored sample", async () => {
       const core = createIdle();
       const { subscribe, close } = createPoints(core);
-      const open = staticWindow(new TimeRange(START, TimeStamp.MAX));
+      const open = staticWindow(new TimeRange(START, Timestamp.MAX));
       const points = subscribe(core.data[0].key, open, TILED);
       try {
         await expect
@@ -514,7 +514,7 @@ describe("Points", () => {
           return core.readLatest(keys, count, tr);
         },
       );
-      const range = new TimeRange(END.add(TimeSpan.minutes(10)), TimeStamp.MAX);
+      const range = new TimeRange(END.add(TimeSpan.minutes(10)), Timestamp.MAX);
       const points = subscribe(core.data[0].key, staticWindow(range), TILED);
       try {
         await expect.poll(() => points.value().status.variant, POLL).toBe("success");
@@ -532,7 +532,7 @@ describe("Points", () => {
         if (reduction?.variant === "limit") limits.push(reduction.pointLimit);
         return core.read(tr, keys, reduction);
       });
-      const open = staticWindow(new TimeRange(START, TimeStamp.MAX));
+      const open = staticWindow(new TimeRange(START, Timestamp.MAX));
       const points = subscribe(core.data[0].key, open, TILED);
       try {
         await expect.poll(() => points.value().status.variant, POLL).toBe("success");
@@ -583,14 +583,14 @@ describe("Points", () => {
           return core.readLatest(keys, count, tr);
         },
       );
-      const first = new TimeRange(START, TimeStamp.MAX);
+      const first = new TimeRange(START, Timestamp.MAX);
       const points = subscribe(core.data[0].key, staticWindow(first), TILED);
       try {
         await expect
           .poll(() => points.value().end?.valueOf(), POLL)
           .toBe(LAST.valueOf());
         gate = new Promise<void>((resolve) => (release = resolve));
-        const next = new TimeRange(END.add(TimeSpan.minutes(10)), TimeStamp.MAX);
+        const next = new TimeRange(END.add(TimeSpan.minutes(10)), Timestamp.MAX);
         points.update(staticWindow(next), TILED);
         expect(points.value().status.variant).toBe("loading");
         expect(points.value().end).toBeUndefined();
@@ -607,7 +607,7 @@ describe("Points", () => {
       const core = createIdle();
       const { store, subscribe, close } = createPoints(core);
       const key = core.data[0].key;
-      const open = staticWindow(new TimeRange(START, TimeStamp.MAX));
+      const open = staticWindow(new TimeRange(START, Timestamp.MAX));
       const points = subscribe(key, open, TILED);
       try {
         await expect
@@ -615,7 +615,7 @@ describe("Points", () => {
           .toBe(LAST.valueOf());
         const from = END.sub(TimeSpan.minutes(1));
         core.truncate(from);
-        store.invalidate(key, new TimeRange(from, TimeStamp.MAX));
+        store.invalidate(key, new TimeRange(from, Timestamp.MAX));
         await expect
           .poll(() => points.value().end?.valueOf(), POLL)
           .toBe(LAST.sub(TimeSpan.minutes(1)).valueOf());
@@ -655,7 +655,7 @@ describe("Points", () => {
           throw new Error("connection reset");
         },
       );
-      const open = staticWindow(new TimeRange(START, TimeStamp.MAX));
+      const open = staticWindow(new TimeRange(START, Timestamp.MAX));
       const points = subscribe(core.data[0].key, open, TILED);
       try {
         await expect.poll(() => points.value().status.variant, POLL).toBe("error");
@@ -816,7 +816,7 @@ describe("Points", () => {
     const heldSamples = (
       store: cacheStore.Store,
       key: channel.Key,
-      now: TimeStamp,
+      now: Timestamp,
     ): number => {
       let sum = 0;
       for (let i = cacheBlock.rawTile(now) - 2; i <= cacheBlock.rawTile(now); i++)

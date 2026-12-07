@@ -7,14 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { T0 } from "@/feature/lineplot/t0";
 import { findButton, renderModalOpener } from "@/platform/modals/testutil";
 
-const RANGE = new TimeRange(TimeStamp.seconds(100), TimeStamp.seconds(200));
+const RANGE = new TimeRange(Timestamp.seconds(100), Timestamp.seconds(200));
 const VALUE = Number(RANGE.start.add(TimeSpan.seconds(5)).valueOf());
 
 const openSetT0 = async () => {

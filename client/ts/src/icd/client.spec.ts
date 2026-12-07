@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 
@@ -235,7 +235,7 @@ describe("icd", () => {
           name: "time",
           pointer: "/ts",
           timeFormat: "unix_ns",
-          default: { type: "constant", value: new TimeStamp(2n ** 62n + 1n) },
+          default: { type: "constant", value: new Timestamp(2n ** 62n + 1n) },
         },
         {
           type: "timestamp",

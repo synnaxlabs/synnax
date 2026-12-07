@@ -27,7 +27,7 @@ import {
   staticWindow,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { afterEach, assert, describe, expect, it, vi } from "vitest";
 
@@ -36,7 +36,7 @@ import { telemTest } from "@/telem/aether/testutil";
 import { line } from "@/vis/line/aether";
 
 const RATE = Rate.hz(100);
-const START = TimeStamp.seconds(1_000_000);
+const START = Timestamp.seconds(1_000_000);
 const NOW = START.add(TimeSpan.minutes(10));
 // The newest sample the Core holds at NOW.
 const NEWEST = 59_999;
@@ -60,7 +60,7 @@ const createCore = (props: Partial<SyntheticCoreProps> = {}): SyntheticCore =>
 const newest = (core: SyntheticCore, key: channel.Key): Series =>
   core.readLatest([key], 1).get(key).series[0];
 
-const ns = (t: TimeStamp): number => Number(t.valueOf());
+const ns = (t: Timestamp): number => Number(t.valueOf());
 
 // Returns the separate lines that x and y draw: their ops less the bridges that join
 // them.
@@ -760,7 +760,7 @@ describe("remote", () => {
       const y = create(client, { channel: core.data[0].key, aggregation: "average" });
       await settle(y);
       const lower = ns(START);
-      const upper = ns(HOME.end) + ns(new TimeStamp(TimeSpan.minutes(1)));
+      const upper = ns(HOME.end) + ns(new Timestamp(TimeSpan.minutes(1)));
       y.value({ extremesKept: true, bounds: { lower, upper } });
       const kept = subscribe.mock.calls
         .map(([request]) => request.limit)
@@ -785,7 +785,7 @@ describe("remote", () => {
       // A running range: it started a minute after the Core's first sample, and has no
       // end.
       const FROM = START.add(TimeSpan.minutes(1));
-      const OPEN = staticWindow(new TimeRange(FROM, TimeStamp.MAX));
+      const OPEN = staticWindow(new TimeRange(FROM, Timestamp.MAX));
 
       it("should end its bounds at the newest sample and keep its start", async () => {
         const core = createCore({ end: START.add(TimeSpan.minutes(5)) });
@@ -830,7 +830,7 @@ describe("remote", () => {
         });
         await settle(y);
         const upper = ns(newest(core, key).timeRange.end);
-        const lower = upper - ns(new TimeStamp(TimeSpan.seconds(30)));
+        const lower = upper - ns(new Timestamp(TimeSpan.seconds(30)));
         y.value({ extremesKept: true, bounds: { lower, upper } });
         const kept = subscribe.mock.calls
           .map(([request]) => request.limit)
@@ -848,7 +848,7 @@ describe("remote", () => {
         const subscribe = vi.spyOn(client.feed, "subscribe");
         const y = create(client, { channel: core.data[0].key, window: OPEN });
         const lower = ns(FROM);
-        const upper = lower + ns(new TimeStamp(TimeSpan.minutes(1)));
+        const upper = lower + ns(new Timestamp(TimeSpan.minutes(1)));
         await expect
           .poll(() => {
             y.value({
@@ -861,7 +861,7 @@ describe("remote", () => {
           .toBeGreaterThan(0);
         expect(subscribe.mock.calls[0][0].limit).toEqual(
           expect.objectContaining({
-            bound: new TimeRange(BigInt(lower), TimeStamp.MAX),
+            bound: new TimeRange(BigInt(lower), Timestamp.MAX),
           }),
         );
       });
@@ -871,7 +871,7 @@ describe("remote", () => {
         const x = create(connect(core), {
           channel: core.data[0].key,
           time: true,
-          window: staticWindow(new TimeRange(TimeStamp.MAX, TimeStamp.MAX)),
+          window: staticWindow(new TimeRange(Timestamp.MAX, Timestamp.MAX)),
         });
         await settle(x);
         expect(x.value().data[0]).toEqual(bounds.INVALID);
@@ -979,7 +979,7 @@ describe("remote", () => {
       await settle(x);
       const upper = ns(newest(core, key).timeRange.end);
       expect(x.value().data[0]).toEqual({
-        lower: upper - ns(new TimeStamp(span)),
+        lower: upper - ns(new Timestamp(span)),
         upper,
       });
       core.advance(TimeSpan.seconds(1));
@@ -1004,7 +1004,7 @@ describe("remote", () => {
         const [x] = createLine(core);
         await settle(x);
         const upper = ns(newest(core, core.data[0].key).timeRange.end);
-        const expected = { lower: upper - ns(new TimeStamp(SPAN)), upper };
+        const expected = { lower: upper - ns(new Timestamp(SPAN)), upper };
         expect(x.value().data[0]).toEqual(expected);
         expect(x.value().edge).toBe("rolling");
         core.advance(TimeSpan.minutes(1));
@@ -1027,7 +1027,7 @@ describe("remote", () => {
         const { upper } = x.value().data[0];
         const shown: telem.ValueProps = {
           extremesKept: true,
-          bounds: { lower: upper - ns(new TimeStamp(SPAN)), upper },
+          bounds: { lower: upper - ns(new Timestamp(SPAN)), upper },
         };
         await expect.poll(() => y.value(shown).data[1].length, POLL).toBeGreaterThan(0);
         expect(bounds.isFinite(y.value(shown).data[0])).toBe(true);
@@ -1131,7 +1131,7 @@ describe("remote", () => {
   // A line pairs x and y by alignment, and the Core streams a sample with an alignment
   // that never pairs with the one it reads back.
   describe("live line", () => {
-    const LIVE_START = TimeStamp.seconds(100);
+    const LIVE_START = Timestamp.seconds(100);
     const PERIOD = TimeSpan.milliseconds(100);
 
     const createLive = (): { core: SyntheticCore; client: telem.Client } => {
@@ -1188,7 +1188,7 @@ describe("remote", () => {
       return [x, create({})];
     };
 
-    const sample = (t: TimeStamp): number =>
+    const sample = (t: Timestamp): number =>
       Math.round(t.span(LIVE_START).seconds / PERIOD.seconds);
 
     const samples = (from: number, to: number): number[] =>
@@ -1210,7 +1210,7 @@ describe("remote", () => {
           Array.from({ length: op.count }, (_, i) => {
             const t = op.x.at(op.xOffset + i, true);
             assert(typeof t === "bigint");
-            return sample(new TimeStamp(t));
+            return sample(new Timestamp(t));
           }),
         )
         .sort((a, b) => a - b);

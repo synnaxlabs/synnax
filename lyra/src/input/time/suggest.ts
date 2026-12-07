@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { errors, TimeRange, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { errors, TimeRange, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import type { DurationJSON } from "compromise-dates";
 
 import {
   type Anchors,
   parseTimeSpan,
-  parseTimeStamp,
+  parseTimestamp,
   type Reading,
 } from "@/input/time/grammar";
 
@@ -66,7 +66,7 @@ export interface SuggestOptions {
   /** Reads phrases the grammar cannot. Null limits readings to the grammar. */
   language: Language | null;
   /** The value the input held when editing began. */
-  current?: TimeStamp;
+  current?: Timestamp;
   bound?: Bound;
 }
 
@@ -111,7 +111,7 @@ const expandAbbreviations = (text: string): string =>
 const localZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** Moves `value` to the calendar day of `day`, keeping its time of day. */
-const onDayOf = (value: TimeStamp, day: TimeStamp): TimeStamp => {
+const onDayOf = (value: Timestamp, day: Timestamp): Timestamp => {
   const v = value.date();
   const d = day.date();
   const moved = new Date(
@@ -123,7 +123,7 @@ const onDayOf = (value: TimeStamp, day: TimeStamp): TimeStamp => {
     v.getSeconds(),
     v.getMilliseconds(),
   );
-  return new TimeStamp(moved).add(new TimeSpan(value.valueOf() % 1000000n));
+  return new Timestamp(moved).add(new TimeSpan(value.valueOf() % 1000000n));
 };
 
 const spanWords = (span: TimeSpan): string => span.toString("full") || "0s";
@@ -150,7 +150,7 @@ const distinct = <S extends { value: { valueOf(): bigint } }>(items: S[]): S[] =
   return out;
 };
 
-const stamp = (value: TimeStamp, reading: string): Suggestion<TimeStamp> => ({
+const stamp = (value: Timestamp, reading: string): Suggestion<Timestamp> => ({
   key: value.valueOf().toString(),
   value,
   reading,
@@ -182,18 +182,18 @@ const describeReading = (reading: Reading): string => {
  * relative to the range, and natural language (`tomorrow at 3pm`, `last monday 8:30`,
  * `5m ago`).
  */
-export const suggestTimeStamps = (
+export const suggestTimestamps = (
   text: string,
   { anchors, language, current, bound }: SuggestOptions,
-): Suggestion<TimeStamp>[] => {
-  const out: Suggestion<TimeStamp>[] = [];
+): Suggestion<Timestamp>[] => {
+  const out: Suggestion<Timestamp>[] = [];
   const trimmed = text.trim();
   if (trimmed.length === 0) return [];
   const { now } = anchors;
   const other = bound === "end" ? anchors.start : anchors.end;
   const otherName = bound === "end" ? "the start" : "the end";
 
-  const exact = parseTimeStamp(trimmed, anchors);
+  const exact = parseTimestamp(trimmed, anchors);
   if (exact.ok) out.push(stamp(exact.value, describeReading(exact)));
 
   if (exact.ok && exact.kind === "clock") {
@@ -209,7 +209,7 @@ export const suggestTimeStamps = (
     const span = parseTimeSpan(rest)?.value;
     if (span != null) {
       const word = sign === "+" ? "after" : "before";
-      const shift = (base: TimeStamp): TimeStamp =>
+      const shift = (base: Timestamp): Timestamp =>
         sign === "+" ? base.add(span) : base.sub(span);
       if (current != null)
         out.push(stamp(shift(current), `${spanWords(span)} ${word} the current value`));
@@ -239,11 +239,11 @@ export const suggestTimeStamps = (
   const dates = doc.dates(ctx).get();
   for (const d of dates) {
     if (d.start == null) continue;
-    const start = new TimeStamp(new Date(d.start));
+    const start = new Timestamp(new Date(d.start));
     const wholeDay = d.unit != null && d.unit !== "time";
     out.push(stamp(start, wholeDay ? `start of ${phrase}` : phrase));
     if (wholeDay && bound === "end" && d.end != null)
-      out.push(stamp(new TimeStamp(new Date(d.end)), `end of ${phrase}`));
+      out.push(stamp(new Timestamp(new Date(d.end)), `end of ${phrase}`));
   }
   if (dates.length === 0 && unitRun == null)
     for (const d of doc.durations().get()) {
@@ -369,7 +369,7 @@ const LAST_MILLISECOND = TimeSpan.milliseconds(999).valueOf();
 const readPhrase = (
   text: string,
   language: Language,
-  now: TimeStamp,
+  now: Timestamp,
 ): TimeRange | null => {
   const doc = language(expandAbbreviations(text).toLowerCase());
   const dates = doc.dates({ today: now.date(), timezone: localZone() });
@@ -379,8 +379,8 @@ const readPhrase = (
   if (found.length !== 1) return null;
   const [{ start, end, unit }] = found;
   if (start == null) return null;
-  const from = new TimeStamp(new Date(start));
-  const to = end == null ? from : new TimeStamp(new Date(end));
+  const from = new Timestamp(new Date(start));
+  const to = end == null ? from : new Timestamp(new Date(end));
   // A day, week, or month ends on its last millisecond, and a range excludes its end. A
   // time of day gets the last millisecond of its day too, which is not a real end.
   if (to.valueOf() % TimeSpan.SECOND.valueOf() !== LAST_MILLISECOND)
@@ -399,16 +399,16 @@ interface Side {
 }
 
 // The same time of day on another day. A day with a clock change is not 24 hours long.
-const addDays = (value: TimeStamp, days: number): TimeStamp => {
+const addDays = (value: Timestamp, days: number): Timestamp => {
   const d = value.date();
   const day = new Date(d.getFullYear(), d.getMonth(), d.getDate() + days);
-  return onDayOf(value, new TimeStamp(day));
+  return onDayOf(value, new Timestamp(day));
 };
 
 /** Reads one side of a range: an instant, or a calendar unit with its whole span. */
-const readSide = (text: string, language: Language, now: TimeStamp): Side | null => {
+const readSide = (text: string, language: Language, now: Timestamp): Side | null => {
   const trimmed = text.trim();
-  const exact = parseTimeStamp(trimmed, { now });
+  const exact = parseTimestamp(trimmed, { now });
   const range = exact.ok
     ? new TimeRange(exact.value, exact.value)
     : readPhrase(trimmed, language, now);
@@ -420,7 +420,7 @@ const readSide = (text: string, language: Language, now: TimeStamp): Side | null
   return { range: new TimeRange(addDays(start, -1), addDays(end, -1)), timeOfDay };
 };
 
-type RangeForm = (text: string, language: Language, now: TimeStamp) => TimeRange | null;
+type RangeForm = (text: string, language: Language, now: Timestamp) => TimeRange | null;
 
 const FOR_RE = /^(.+?)\s+for\s+(.+)$/i;
 
@@ -496,7 +496,7 @@ const RANGE_FORMS: RangeForm[] = [readFor, readSince, readBetween, readWhole];
 export const suggestTimeRange = (
   text: string,
   language: Language,
-  now: TimeStamp,
+  now: Timestamp,
 ): TimeRange | null => {
   const trimmed = text.trim();
   for (const read of RANGE_FORMS) {

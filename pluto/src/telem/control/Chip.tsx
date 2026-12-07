@@ -12,7 +12,7 @@ import { Button } from "@synnaxlabs/lyra/button";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { useMemoDeepEqual } from "@synnaxlabs/lyra/memo";
 import { Text } from "@synnaxlabs/lyra/text";
-import { location, TimeStamp } from "@synnaxlabs/x";
+import { location, Timestamp } from "@synnaxlabs/x";
 import { type CSSProperties, type ReactElement, useEffect } from "react";
 import type { z } from "zod";
 
@@ -93,7 +93,7 @@ export const Chip = ({ source, sink, className, ...rest }: ChipProps): ReactElem
         key: "no_chip",
         variant: "disabled",
         message: "No chip connected",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: {},
       },
     },

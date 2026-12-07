@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type certificate, TimeSpan, TimeStamp } from "@synnaxlabs/client";
+import { type certificate, TimeSpan, Timestamp } from "@synnaxlabs/client";
 import { Badge } from "@synnaxlabs/lyra/badge";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { useCombinedRefs } from "@synnaxlabs/lyra/hooks";
@@ -162,7 +162,7 @@ const DATE = new Intl.DateTimeFormat(undefined, {
 
 const DAY = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
-const formatModified = (modified: TimeStamp | undefined, now: TimeStamp): string => {
+const formatModified = (modified: Timestamp | undefined, now: Timestamp): string => {
   if (modified == null) return "";
   const date = modified.date();
   return date.getFullYear() === now.date().getFullYear()
@@ -191,7 +191,7 @@ const formatSize = (bytes: number | undefined): string => {
 
 interface ExpiryProps {
   details: certificate.Details;
-  now: TimeStamp;
+  now: Timestamp;
 }
 
 const Expiry = ({ details, now }: ExpiryProps): ReactElement | null => {
@@ -208,7 +208,7 @@ const Expiry = ({ details, now }: ExpiryProps): ReactElement | null => {
 };
 
 interface ItemProps extends List.ItemProps<string> {
-  now: TimeStamp;
+  now: Timestamp;
   type: TypeFilter;
   onOpen: (entry: Entry) => void;
   /** Called when the pointer enters an entry. */
@@ -327,7 +327,7 @@ export const Entries = ({
   }, [folder, selected]);
   const ref = useRef<HTMLDivElement>(null);
   const combinedRef = useCombinedRefs(ref, propsRef);
-  const typed = useRef({ text: "", at: TimeStamp.ZERO });
+  const typed = useRef({ text: "", at: Timestamp.ZERO });
   useLayoutEffect(() => {
     const el = ref.current;
     const holder = el?.parentElement;
@@ -338,7 +338,7 @@ export const Entries = ({
   }, []);
   useLayoutEffect(() => onScrollX(ref.current?.scrollLeft ?? 0), [onScrollX]);
   const typeAhead = (key: string): void => {
-    const now = TimeStamp.now();
+    const now = Timestamp.now();
     const t = typed.current;
     t.text = t.at.span(now).greaterThan(TYPE_AHEAD_RESET) ? key : `${t.text}${key}`;
     t.at = now;

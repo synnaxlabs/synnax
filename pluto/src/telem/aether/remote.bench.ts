@@ -14,7 +14,7 @@ import {
   staticWindow,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { allocSuite } from "@synnaxlabs/x/bench";
 import { afterAll, test } from "vitest";
@@ -24,7 +24,7 @@ import { telemTest } from "@/telem/aether/testutil";
 
 // Each read is one frame of a line 1000 pixels wide, with every tile it draws cached.
 
-const START = TimeStamp.seconds(1_750_000_000);
+const START = Timestamp.seconds(1_750_000_000);
 const NOW = START.add(TimeSpan.days(7));
 const WEEK = new TimeRange(START, NOW);
 const LIVE_SPAN = TimeSpan.minutes(10);
@@ -64,8 +64,8 @@ const settle = async (
   source: telem.ChannelData,
   view: telem.ValueProps,
 ): Promise<void> => {
-  const deadline = TimeStamp.now().add(TimeSpan.seconds(30));
-  while (TimeStamp.now().before(deadline)) {
+  const deadline = Timestamp.now().add(TimeSpan.seconds(30));
+  while (Timestamp.now().before(deadline)) {
     if (source.value(view).status.variant !== "loading") return;
     await sleep.sleep(TimeSpan.milliseconds(1));
   }

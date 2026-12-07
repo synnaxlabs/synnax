@@ -14,7 +14,7 @@ import {
   disposable,
   errors,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   zod,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -64,7 +64,7 @@ const baseWriterConfigZ = z.object({
    * writer opens on the Core. A writer that writes data channels without their index
    * needs a start, and it must be a sample of that index.
    */
-  start: TimeStamp.z.optional(),
+  start: Timestamp.z.optional(),
   /**
    * controlSubject sets the control subject of the writer. Without a name, the Core
    * names it "<owner> (<qualifier>)": the user or rack that logged in, and its API key
@@ -139,7 +139,7 @@ export interface WriteRequest extends z.input<typeof reqZ> {}
 
 const resZ = z.object({
   command: z.enum(WriterCommand),
-  end: TimeStamp.z,
+  end: Timestamp.z,
   err: errors.payloadZ.optional(),
   authorized: z.boolean(),
 });
@@ -150,7 +150,7 @@ export interface CommitResult {
    * The end of the committed time range. Zero if the commit lacked control or if the
    * writer writes only virtual channels.
    */
-  end: TimeStamp;
+  end: Timestamp;
   /**
    * False if the writer lacked control of a channel with samples to commit, or if the
    * Core refused a write since the last commit. Each refused write is reported at one
@@ -259,7 +259,7 @@ export class Writer {
    *    1. Have exactly one array for each key in the list of keys provided to the
    *       writer's open method.
    *    2. Have equal length arrays for each key.
-   *    3. When writing to an index (i.e. TimeStamp) channel, the values must be
+   *    3. When writing to an index (i.e. Timestamp) channel, the values must be
    *       monotonically increasing.
    *
    * @throws if the writer has accumulated an error. Once write throws, all subsequent
@@ -307,7 +307,7 @@ export class Writer {
    * @throws if the commit fails or any previous writer method has thrown. Once commit
    * throws, the writer must be closed and re-opened to continue use.
    */
-  async commit(): Promise<TimeStamp> {
+  async commit(): Promise<Timestamp> {
     return (await this.commitResult()).end;
   }
 

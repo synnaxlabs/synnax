@@ -10,7 +10,7 @@
 import { ranger } from "@synnaxlabs/client";
 import { createTestClient, rejectRequests } from "@synnaxlabs/client/testutil";
 import { Status } from "@synnaxlabs/lyra/status";
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -20,7 +20,7 @@ import { createAsyncSynnaxWrapper } from "@/testutil";
 
 const client = createTestClient();
 
-const createRange = async (name: string, start: TimeStamp, parent?: string) =>
+const createRange = async (name: string, start: Timestamp, parent?: string) =>
   await client.ranges.create({
     name,
     timeRange: start.spanRange(TimeSpan.seconds(1)),
@@ -34,7 +34,7 @@ describe("useChildren", () => {
   });
 
   it("should read the children of each parent in the order they ran", async () => {
-    const start = TimeStamp.now();
+    const start = Timestamp.now();
     const parent = await createRange("parent", start);
     const late = await createRange("late", start.add(TimeSpan.seconds(2)), parent.key);
     const early = await createRange("early", start, parent.key);
@@ -50,7 +50,7 @@ describe("useChildren", () => {
   });
 
   it("should show a child that a range gains while it reads", async () => {
-    const start = TimeStamp.now();
+    const start = Timestamp.now();
     const parent = await createRange("parent", start);
     const { result } = renderHook(() => Ranger.useChildren({ parents: [parent.key] }), {
       wrapper,
@@ -65,7 +65,7 @@ describe("useChildren", () => {
   });
 
   it("should read the next page of a parent with more children", async () => {
-    const start = TimeStamp.now();
+    const start = Timestamp.now();
     const parent = await createRange("parent", start);
     await client.ranges.create(
       Array.from({ length: 51 }, (_, i) => ({
@@ -93,7 +93,7 @@ describe("useChildren", () => {
   });
 
   it("should add an error status when a read fails", async () => {
-    const parent = await createRange("parent", TimeStamp.now());
+    const parent = await createRange("parent", Timestamp.now());
     const reader = createTestClient();
     const readerWrapper = await createAsyncSynnaxWrapper({ client: reader });
     // A frame from another spec makes the reader fetch the range it names. That fetch

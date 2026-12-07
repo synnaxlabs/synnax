@@ -10,7 +10,7 @@
 import { ethercat } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { caseconv, id, TimeStamp } from "@synnaxlabs/x";
+import { caseconv, id, Timestamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -251,7 +251,7 @@ describe("EtherCAT.Device.HARDWARE.Configure", () => {
     await waitFor(async () => {
       const updated = await retrieve(slave.key);
       expect(updated.identifier).toEqual(identifier);
-      expect(updated.switchedAt).toEqual(new TimeStamp(switchedAt));
+      expect(updated.switchedAt).toEqual(new Timestamp(switchedAt));
     });
   });
 

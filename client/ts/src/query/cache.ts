@@ -15,7 +15,7 @@ import {
   type record,
   type state,
   sync,
-  type TimeStamp,
+  type Timestamp,
 } from "@synnaxlabs/x";
 import type z from "zod";
 
@@ -66,7 +66,7 @@ export interface CacheParams {
    * The clock that the teardown grace of answers and lists reads. Defaults to the
    * system clock.
    */
-  clock?: () => TimeStamp;
+  clock?: () => Timestamp;
 }
 
 /** The most records a table holds by default. */

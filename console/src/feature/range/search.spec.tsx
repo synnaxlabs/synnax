@@ -12,7 +12,7 @@ import { createPanelProject, createTestClient } from "@synnaxlabs/client/testuti
 import { List } from "@synnaxlabs/lyra/list";
 import { Select } from "@synnaxlabs/lyra/select";
 import { Status } from "@synnaxlabs/lyra/status";
-import { TimeRange, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { TimeRange, TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -35,7 +35,7 @@ const client = createTestClient();
 
 /** Creates a range that starts now, so its start formats as "Today ...". */
 const createTodayRange = async (): Promise<ranger.Range> => {
-  const start = TimeStamp.now();
+  const start = Timestamp.now();
   return await createTestRange(client, {
     timeRange: new TimeRange(start, start.add(TimeSpan.HOUR)),
   });

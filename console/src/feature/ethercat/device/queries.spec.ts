@@ -14,7 +14,7 @@ import {
   task,
 } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { TimeStamp } from "@synnaxlabs/x";
+import { Timestamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
@@ -314,7 +314,7 @@ describe("useSetStandalone", () => {
                 name: "Rack Status",
                 variant: "error",
                 message: "Driver not running",
-                time: TimeStamp.now(),
+                time: Timestamp.now(),
                 details: { running: false },
               });
             if (cmd.type === "end") return;
@@ -377,7 +377,7 @@ describe("useReplace", () => {
       name: "Thermocouples",
       identifier: "tc",
       serial: 0,
-      switchedAt: TimeStamp.seconds(5),
+      switchedAt: Timestamp.seconds(5),
     });
     const slave = await createNew(old, { serial: 77 });
     const { result } = renderHook(() => EtherCAT.Device.useReplace(), { wrapper });

@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { Timeout, type UnaryClient } from "@synnaxlabs/freighter";
-import { id, Series, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, Series, sleep, TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { z } from "zod";
 
@@ -37,9 +37,9 @@ const { pem: PEM, privateKeyPem: PRIVATE_KEY } = CERTIFICATE;
 
 // Reads the time of the fake timers, so specs that drive the cache's grace leave the
 // global clock real for the connectivity checks of the live clients.
-const clock = (): TimeStamp => {
+const clock = (): Timestamp => {
   const mocked = vi.getMockedSystemTime();
-  return mocked == null ? TimeStamp.now() : new TimeStamp(mocked);
+  return mocked == null ? Timestamp.now() : new Timestamp(mocked);
 };
 
 interface Request {

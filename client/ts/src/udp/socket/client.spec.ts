@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { sleep, TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -100,7 +100,7 @@ describe("UDP socket", async () => {
         name: s.name,
         variant: "success",
         message: "Connected",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { rack: rack.key, socket: s.key },
       });
       await expect
@@ -121,7 +121,7 @@ describe("UDP socket", async () => {
         name: s.name,
         variant: "warning",
         message: "Degraded",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { rack: rack.key, socket: s.key },
       });
       await expect

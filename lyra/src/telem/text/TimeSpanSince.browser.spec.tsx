@@ -7,13 +7,13 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
 import { renderThemed, treatment } from "@/styletest";
 import { Telem } from "@/telem";
 
-const STAMP = TimeStamp.now().sub(TimeSpan.days(2));
+const STAMP = Timestamp.now().sub(TimeSpan.days(2));
 
 describe("TimeSpanSince", () => {
   it("should draw the elapsed time with tabular digits", async () => {

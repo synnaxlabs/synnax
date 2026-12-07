@@ -8,7 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import type { primitive } from "@/primitive";
-import type { TimeSpan, TimeStamp } from "@/telem/time";
+import type { TimeSpan, Timestamp } from "@/telem/time";
 
 export type CrudeValueExtension<V extends NonNullable<primitive.Value>> = {
   value: V;
@@ -60,4 +60,4 @@ export class ValueExtension<V extends NonNullable<primitive.Value>> {
 }
 
 export type TelemValue =
-  number | bigint | string | boolean | Date | TimeStamp | TimeSpan;
+  number | bigint | string | boolean | Date | Timestamp | TimeSpan;

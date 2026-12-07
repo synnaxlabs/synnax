@@ -14,7 +14,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
 import type { Status } from "@synnaxlabs/lyra/status";
-import { deep, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { deep, sleep, TimeSpan, Timestamp, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -683,7 +683,7 @@ describe("wrapForm", () => {
         name: "",
         variant: "warning",
         message: "device degraded",
-        time: TimeStamp.now(),
+        time: Timestamp.now(),
         details: { rack: rack.key },
       });
       await waitFor(() => expect(seen).toHaveBeenCalled());
@@ -848,7 +848,7 @@ describe("wrapForm", () => {
           name: "Rack Status",
           variant: "success",
           message: "Driver is running",
-          time: TimeStamp.now(),
+          time: Timestamp.now(),
           details: { running: true },
         });
       await beat();

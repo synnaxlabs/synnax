@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { deep, type record, TimeStamp } from "@synnaxlabs/x";
+import { deep, type record, Timestamp } from "@synnaxlabs/x";
 import { render, renderHook } from "@testing-library/react";
 import type { PropsWithChildren, ReactElement } from "react";
 import { describe, expect, it } from "vitest";
@@ -42,7 +42,7 @@ const mockOverride: Form.ContextValue = {
       variant: "success" as const,
       message: "",
       description: undefined,
-      time: TimeStamp.now(),
+      time: Timestamp.now(),
     },
     touched: false,
     required: false,

@@ -14,7 +14,7 @@ import {
   dynamicWindow,
   staticWindow,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   type Window,
 } from "@synnaxlabs/x";
 
@@ -83,7 +83,7 @@ export const keyOf = (ref: ranger.Ref): string =>
 const windowLabel = (w: Window): string =>
   w.variant === "dynamic"
     ? `Rolling ${new TimeSpan(w.timeSpan).toString("semantic")}`
-    : TimeStamp.z.parse(w.timeRange.start).toString("preciseDate", "local");
+    : Timestamp.z.parse(w.timeRange.start).toString("preciseDate", "local");
 
 /**
  * @returns the range a line plot shows for each reference, in order. A key reference is
@@ -108,14 +108,14 @@ export const useResolveRanges = (
           color: colors[i],
           zero:
             window.variant === "static"
-              ? TimeStamp.z.parse(window.timeRange.start)
+              ? Timestamp.z.parse(window.timeRange.start)
               : undefined,
         },
       ];
     }
     const range = found.get(r.key);
     if (range == null) return [];
-    const t0 = r.t0 == null ? undefined : new TimeStamp(r.t0);
+    const t0 = r.t0 == null ? undefined : new Timestamp(r.t0);
     return [
       {
         key: r.key,

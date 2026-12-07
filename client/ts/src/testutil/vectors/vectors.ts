@@ -9,7 +9,7 @@
 
 import { readFileSync } from "node:fs";
 
-import { caseconv, deep, id, sleep, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { caseconv, deep, id, sleep, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type z from "zod";
 
@@ -170,14 +170,14 @@ export const itFiltersLive = <R, W, K>(
       // Waits until no list has fetched for a quiet window, longer than the debounce
       // of a list's refetch, or until the deadline.
       const settle = async (done: () => boolean = () => true): Promise<void> => {
-        const deadline = TimeStamp.now().add(FETCH_TIMEOUT);
+        const deadline = Timestamp.now().add(FETCH_TIMEOUT);
         let count = sent().length;
-        let since = TimeStamp.now();
-        while (TimeStamp.now().before(deadline)) {
+        let since = Timestamp.now();
+        while (Timestamp.now().before(deadline)) {
           await sleep.sleep(TimeSpan.milliseconds(20));
           const next = sent().length;
-          if (next !== count) [count, since] = [next, TimeStamp.now()];
-          else if (done() && TimeStamp.since(since).greaterThan(QUIET)) return;
+          if (next !== count) [count, since] = [next, Timestamp.now()];
+          else if (done() && Timestamp.since(since).greaterThan(QUIET)) return;
         }
       };
       // The refetches that the prepared writes started end first, so every fetch the

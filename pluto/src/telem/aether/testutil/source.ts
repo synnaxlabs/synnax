@@ -18,7 +18,7 @@ import {
   observe,
   Series,
   TimeRange,
-  type TimeStamp,
+  type Timestamp,
 } from "@synnaxlabs/x";
 import { z } from "zod";
 
@@ -47,7 +47,7 @@ export class TestSource<V> implements Source<V>, Telem {
   aggregation?: Aggregation;
   sorted?: boolean;
   edge?: Edge;
-  end?: TimeStamp;
+  end?: Timestamp;
   appended?: number;
   stretches?: bigint[];
   private _value: V;

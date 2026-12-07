@@ -504,7 +504,7 @@ export const slaveZ = z.object({
    * switchedAt is when the Driver last switched the slave to Synnax only. Absent when
    * it never has.
    */
-  switchedAt: telem.timeStampZ.optional(),
+  switchedAt: telem.timestampZ.optional(),
   /** settings are the settings that the catalog describes, read at the last scan. */
   settings: settingsZ.optional(),
   /**
@@ -562,7 +562,7 @@ export const identityZ = z.object({
    * switchedAt is when the Driver last switched the slave to Synnax only. Absent when
    * it never has.
    */
-  switchedAt: telem.timeStampZ.optional(),
+  switchedAt: telem.timestampZ.optional(),
 });
 export interface Identity extends z.infer<typeof identityZ> {}
 export interface New extends z.input<typeof slaveZ> {}

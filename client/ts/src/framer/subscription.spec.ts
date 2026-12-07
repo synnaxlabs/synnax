@@ -17,7 +17,7 @@ import {
   staticWindow,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { assert, describe, expect, it, vi } from "vitest";
 
@@ -33,7 +33,7 @@ const EXACT = 2 ** 20;
 
 const RATE = Rate.hz(100);
 const PERIOD = RATE.period.valueOf();
-const START = TimeStamp.seconds(1_000_000);
+const START = Timestamp.seconds(1_000_000);
 const POLL = { timeout: 5000, interval: 5 };
 
 const OPTIONS: framer.FeedOptions = {
@@ -572,8 +572,8 @@ describe("Feed.subscribe", () => {
         const { series } = sub.value(core.index.key);
         series.series.forEach((s, i) => {
           const block = Number(cacheBlock.domainOf(s.alignment));
-          const first = new TimeStamp(s.at(0, true) as bigint);
-          const last = new TimeStamp(s.at(-1, true) as bigint);
+          const first = new Timestamp(s.at(0, true) as bigint);
+          const last = new Timestamp(s.at(-1, true) as bigint);
           expect(cacheBlock.rawTile(first)).toBe(block);
           expect(cacheBlock.rawTile(last)).toBe(block);
           const prev = series.series[i - 1];

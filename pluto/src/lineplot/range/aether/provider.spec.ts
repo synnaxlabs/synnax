@@ -15,7 +15,7 @@ import {
   id,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { z } from "zod";
@@ -78,14 +78,14 @@ const mount = (recorder = canvasTest.record()): range.Provider => {
 // The strip draws every range in its window, so each test puts its ranges at a random
 // instant in years that ranges near now, and open ranges that start later, never reach.
 // The specs of running ranges set the provider's clock to that instant.
-const ANCHORS = new TimeRange(new TimeStamp([1975, 1, 1]), new TimeStamp([1995, 1, 1]));
+const ANCHORS = new TimeRange(new Timestamp([1975, 1, 1]), new Timestamp([1995, 1, 1]));
 // An open range overlaps every later window, so open ranges start after every anchor.
 const OPEN_ANCHORS = new TimeRange(
-  new TimeStamp([1995, 1, 1]),
-  new TimeStamp([2000, 1, 1]),
+  new Timestamp([1995, 1, 1]),
+  new Timestamp([2000, 1, 1]),
 );
 
-const createAnchor = (anchors: TimeRange = ANCHORS): TimeStamp =>
+const createAnchor = (anchors: TimeRange = ANCHORS): Timestamp =>
   anchors.start.add(TimeSpan.seconds(Math.floor(Math.random() * anchors.span.seconds)));
 
 // The first draw waits for the fetch of a new client, which takes seconds on a loaded
@@ -110,7 +110,7 @@ const create = async (ranges: rangerClient.New[]): Promise<rangerClient.Range[]>
 };
 
 /** Creates one range per [start, end] pair, in seconds past start. */
-const createRanges = async (start: TimeStamp, spans: [number, number][]) =>
+const createRanges = async (start: Timestamp, spans: [number, number][]) =>
   await create(
     spans.map(([from, to]) => ({
       name: `lane-${id.create()}`,
@@ -155,14 +155,14 @@ describe("Provider", () => {
     const [rng] = await create([
       {
         name: `open-${id.create()}`,
-        timeRange: new TimeRange(start, TimeStamp.MAX),
+        timeRange: new TimeRange(start, Timestamp.MAX),
         color: { type: "fixed", value: "#7C3AED" },
       },
     ]);
     // A fresh provider per viewport, since a requery keeps the previous answer until
     // the new one lands. The open ranges of other runs can reach these viewports, so
     // the spec looks for the name of its own.
-    const names = (viewportStart: TimeStamp) => {
+    const names = (viewportStart: Timestamp) => {
       const recorder = canvasTest.record();
       const provider = mount(recorder);
       const props = renderProps(
@@ -424,7 +424,7 @@ describe("Provider", () => {
     try {
       const provider = mount();
       const span = TimeSpan.seconds(30);
-      const start = TimeStamp.now();
+      const start = Timestamp.now();
       for (let elapsed = 0; elapsed < 60; elapsed += 2) {
         const end = start.add(TimeSpan.seconds(elapsed));
         provider.render(renderProps(new TimeRange(end.sub(span), end)));
@@ -439,7 +439,7 @@ describe("Provider", () => {
     const retrieve = vi.spyOn(ranger.listDefinition, "retrieve");
     try {
       const provider = mount();
-      const end = TimeStamp.MAX;
+      const end = Timestamp.MAX;
       const ending = (span: TimeSpan) =>
         provider.render(renderProps(new TimeRange(end.sub(span), end)));
       ending(TimeSpan.seconds(30));
@@ -454,7 +454,7 @@ describe("Provider", () => {
     const retrieve = vi.spyOn(ranger.listDefinition, "retrieve");
     try {
       const provider = mount();
-      const start = TimeStamp.now();
+      const start = Timestamp.now();
       const zoomed = (span: TimeSpan) =>
         provider.render(renderProps(new TimeRange(start, start.add(span))));
       zoomed(TimeSpan.seconds(60));
@@ -468,7 +468,7 @@ describe("Provider", () => {
   });
 
   describe("running ranges", () => {
-    const createRunning = async (now: TimeStamp): Promise<rangerClient.Range> => {
+    const createRunning = async (now: Timestamp): Promise<rangerClient.Range> => {
       const [rng] = await create([
         {
           name: `running-${id.create()}`,
@@ -481,13 +481,13 @@ describe("Provider", () => {
       ]);
       return rng;
     };
-    const lastMinute = (now: TimeStamp): range.ProviderProps => ({
+    const lastMinute = (now: Timestamp): range.ProviderProps => ({
       ...renderProps(
         new TimeRange(now.sub(TimeSpan.seconds(120)), now.sub(TimeSpan.seconds(60))),
       ),
       now,
     });
-    const ahead = (now: TimeStamp): TimeRange =>
+    const ahead = (now: Timestamp): TimeRange =>
       new TimeRange(now.add(TimeSpan.minutes(1)), now.add(TimeSpan.minutes(20)));
 
     it("should show the time since its start at the end of its bar", async () => {
@@ -581,9 +581,9 @@ describe("Provider", () => {
 
     // Expects one redraw of the strip at the given time, and none before it.
     const expectRedrawAt = async (
-      now: TimeStamp,
+      now: Timestamp,
       view: TimeRange,
-      at: TimeStamp,
+      at: Timestamp,
     ): Promise<void> => {
       const provider = mount();
       const props = { ...renderProps(view), now };
@@ -678,7 +678,7 @@ describe("Provider", () => {
     // Props for an x axis with a segment for each [lower, upper] pair, in seconds past
     // start.
     const segmentedProps = (
-      start: TimeStamp,
+      start: Timestamp,
       segments: [number, number][],
     ): range.ProviderProps => {
       const at = (s: number) => Number(start.add(TimeSpan.seconds(s)).valueOf());
@@ -803,7 +803,7 @@ describe("Provider", () => {
       const retrieve = vi.spyOn(ranger.listDefinition, "retrieve");
       try {
         const provider = mount();
-        const start = TimeStamp.now();
+        const start = Timestamp.now();
         provider.render(
           segmentedProps(start, [
             [0, 10],

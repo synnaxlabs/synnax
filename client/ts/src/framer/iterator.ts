@@ -11,13 +11,13 @@ import { EOF, type Stream, type WebSocketClient } from "@synnaxlabs/freighter";
 import {
   type CrudeTimeRange,
   type CrudeTimeSpan,
-  type CrudeTimeStamp,
+  type CrudeTimestamp,
   disposable,
   errors,
   reductionZ,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   zod,
 } from "@synnaxlabs/x";
 import { z } from "zod";
@@ -36,7 +36,7 @@ export const iteratorReqZ = z.object({
   command: z.enum(IteratorCommand),
   span: TimeSpan.z.optional(),
   bounds: TimeRange.z.optional(),
-  stamp: TimeStamp.z.optional(),
+  stamp: Timestamp.z.optional(),
   keys: channel.keyZ.array().optional(),
   chunkSize: z.number().optional(),
   reduction: reductionZ.optional(),
@@ -183,10 +183,10 @@ export class Iterator {
    * @returns false if the iterator is not pointing to a valid segment for a particular
    * channel or has accumulated an error.
    */
-  async seekLE(stamp: CrudeTimeStamp): Promise<boolean> {
+  async seekLE(stamp: CrudeTimestamp): Promise<boolean> {
     return await this.execute({
       command: IteratorCommand.SeekLE,
-      stamp: new TimeStamp(stamp),
+      stamp: new Timestamp(stamp),
     });
   }
 
@@ -197,10 +197,10 @@ export class Iterator {
    * @returns false if the iterator is not pointing to a valid segment for a particular
    * channel or has accumulated an error.
    */
-  async seekGE(stamp: CrudeTimeStamp): Promise<boolean> {
+  async seekGE(stamp: CrudeTimestamp): Promise<boolean> {
     return await this.execute({
       command: IteratorCommand.SeekGE,
-      stamp: new TimeStamp(stamp),
+      stamp: new Timestamp(stamp),
     });
   }
 

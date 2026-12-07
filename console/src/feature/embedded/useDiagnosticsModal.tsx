@@ -17,7 +17,7 @@ import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Modal } from "@synnaxlabs/lyra/modal";
 import { Status } from "@synnaxlabs/lyra/status";
-import { Size, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { Size, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { save } from "@tauri-apps/plugin-dialog";
 import {
   type ReactElement,
@@ -247,7 +247,7 @@ const DiagnosticsModal = () => {
       "Synnax Desktop diagnostics",
       ...(diagnostics == null ? [] : [`Version: ${diagnostics.version}`]),
       `State: ${STATE_MESSAGES[status.state]}`,
-      `Copied: ${TimeStamp.now().toString("ISO", "UTC")}`,
+      `Copied: ${Timestamp.now().toString("ISO", "UTC")}`,
       "",
       toText(parse(log)),
     ].join("\n");
@@ -259,7 +259,7 @@ const DiagnosticsModal = () => {
   const revealLogs = useReveal(showLogs, "Failed to show logs");
   const handleExport = (): void =>
     handleError(async () => {
-      const stamp = TimeStamp.now().toString("ISODate", "local");
+      const stamp = Timestamp.now().toString("ISODate", "local");
       const path = await save({
         title: "Export diagnostics",
         defaultPath: `synnax-diagnostics-${stamp}.zip`,
@@ -287,7 +287,7 @@ const DiagnosticsModal = () => {
               <Field label="Version">{diagnostics.version}</Field>
               {history.readyAt != null && (
                 <Field label="Running since">
-                  {TimeStamp.milliseconds(history.readyAt).toString(
+                  {Timestamp.milliseconds(history.readyAt).toString(
                     "dateTime",
                     "local",
                   )}

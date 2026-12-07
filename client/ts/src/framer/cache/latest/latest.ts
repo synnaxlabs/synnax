@@ -19,7 +19,7 @@ import {
   sync,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   type Window,
 } from "@synnaxlabs/x";
 
@@ -52,7 +52,7 @@ export interface Props {
   /** Reads the newest count stored samples of each channel in the time range. */
   readLatest: (keys: channel.Key[], count: number, tr: TimeRange) => Promise<Frame>;
   retrieveChannels: ChannelRetriever;
-  now: () => TimeStamp;
+  now: () => Timestamp;
   /** Retry behavior for failed reads. */
   breaker?: breaker.Config;
 }
@@ -72,7 +72,7 @@ const INDEX_TRIES = 3;
 interface IndexRead {
   span: bounds.Bounds<bigint>;
   tries: number;
-  retryAt?: TimeStamp;
+  retryAt?: Timestamp;
 }
 
 // A running read of the newest stored samples.
@@ -82,12 +82,12 @@ interface Load {
   // mark is where the series streamed while the load runs start.
   mark: number;
   // end bounds a read after a history change, so every sample after it streams.
-  end?: TimeStamp;
+  end?: Timestamp;
   // repeated is true when the read returns samples that already counted as appended,
   // so they do not count again.
   repeated?: boolean;
   // after starts the read after the samples held, since they already counted.
-  after?: TimeStamp;
+  after?: Timestamp;
   // dropped is true when frames may have dropped before the load lands, so a read of
   // the samples after its read follows.
   dropped?: boolean;
@@ -223,7 +223,7 @@ export class Latest {
    * once the stamps arrive. Null until then, until the channel is found, and when no
    * sample it answers for has the alignment.
    */
-  timeAt(alignment: bigint): TimeStamp | null {
+  timeAt(alignment: bigint): Timestamp | null {
     this.timed = true;
     const { timeSource } = this;
     if (timeSource == null) return null;
@@ -330,11 +330,11 @@ export class Latest {
   // Returns when the window's start passes the front series' end or the leading
   // buffer's start, which trim then drops or closes.
   private leavesAt(): bigint {
-    if (this.window?.variant !== "dynamic") return TimeStamp.MAX.valueOf();
+    if (this.window?.variant !== "dynamic") return Timestamp.MAX.valueOf();
     const span = BigInt(this.window.timeSpan);
     const first = this.series.at(0);
     const leading = this.buffer.leadingBuffer;
-    let at = TimeStamp.MAX.valueOf();
+    let at = Timestamp.MAX.valueOf();
     if (first != null && !first.timeRange.isZero) at = first.timeRange.end.valueOf();
     else if (leading != null) at = leading.timeRange.start.valueOf();
     return at + span;
@@ -408,10 +408,10 @@ export class Latest {
   }
 
   // Returns the timestamp sample at alignment, for an index channel.
-  private sampleAt(alignment: bigint): TimeStamp | null {
+  private sampleAt(alignment: bigint): Timestamp | null {
     for (const s of this.held()) {
       const value = s.atAlignment(alignment);
-      if (value != null) return new TimeStamp(value as bigint);
+      if (value != null) return new Timestamp(value as bigint);
     }
     return null;
   }
@@ -540,10 +540,10 @@ export class Latest {
           let tr =
             this.window == null ? TimeRange.MAX : resolveWindow(this.window, now());
           if (run.end != null)
-            tr = new TimeRange(tr.start, TimeStamp.min(tr.end, run.end));
+            tr = new TimeRange(tr.start, Timestamp.min(tr.end, run.end));
           if (run.after != null)
             tr = new TimeRange(
-              TimeStamp.min(TimeStamp.max(tr.start, run.after), tr.end),
+              Timestamp.min(Timestamp.max(tr.start, run.after), tr.end),
               tr.end,
             );
           const index = this.readIndexKey();
@@ -727,7 +727,7 @@ export class Latest {
   }
 
   // Returns the end of the newest sample's span, or undefined without a time range.
-  private end(): TimeStamp | undefined {
+  private end(): Timestamp | undefined {
     const newest = this.newest();
     if (newest == null) return undefined;
     if (newest === this.buffer.leadingBuffer) return this.buffer.dataTimeRange?.end;

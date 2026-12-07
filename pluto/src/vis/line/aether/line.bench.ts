@@ -16,7 +16,7 @@ import {
   Series,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
 } from "@synnaxlabs/x";
 import { type BenchRunOptions, test } from "vitest";
 
@@ -120,8 +120,8 @@ const buildChunks = ({ rate, span, channels }: Spec): Chunks => {
     const t = template(len);
     const start = period * BigInt(i);
     const timeRange = new TimeRange(
-      new TimeStamp(start),
-      new TimeStamp(start + period * BigInt(len)),
+      new Timestamp(start),
+      new Timestamp(start + period * BigInt(len)),
     );
     const alignment = BigInt(i);
     x.push(
@@ -153,8 +153,8 @@ const buildLive = (): { x: MultiSeries; y: MultiSeries } => {
   for (let i = 0; i < 3; i++) {
     const start = period * BigInt(i * len);
     const timeRange = new TimeRange(
-      new TimeStamp(start),
-      new TimeStamp(start + period * BigInt(len)),
+      new Timestamp(start),
+      new Timestamp(start + period * BigInt(len)),
     );
     const alignment = BigInt(i * len);
     x.push(

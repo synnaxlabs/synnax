@@ -150,7 +150,7 @@ const orderer = /* @__PURE__ */ filter.createOrderer(
         timeRangeStart: record.timeRange.start,
       }),
       (cursor: Cursor) => cursor.timeRangeStart,
-      telem.TimeStamp.sort,
+      telem.Timestamp.sort,
     ),
     time_range_end: /* @__PURE__ */ filter.orderBy(
       (record: Payload): Cursor => ({
@@ -158,7 +158,7 @@ const orderer = /* @__PURE__ */ filter.createOrderer(
         timeRangeEnd: record.timeRange.end,
       }),
       (cursor: Cursor) => cursor.timeRangeEnd,
-      telem.TimeStamp.sort,
+      telem.Timestamp.sort,
     ),
   },
 );

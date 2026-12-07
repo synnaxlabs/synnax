@@ -9,7 +9,7 @@
 
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { id, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { id, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { fireEvent } from "@testing-library/react";
 import type { FC, PropsWithChildren } from "react";
 import { beforeAll, describe, expect, it, onTestFinished, vi } from "vitest";
@@ -38,7 +38,7 @@ describe("Ranger.Select", () => {
       light: "#123456",
     });
     // A range far in the future is never among the running ranges of other specs.
-    const start = TimeStamp.now().add(TimeSpan.days(18250));
+    const start = Timestamp.now().add(TimeSpan.days(18250));
     const rng = await client.ranges.create({
       name: `drag-${id.create()}`,
       timeRange: { start, end: start.add(TimeSpan.hours(1)) },

@@ -20,7 +20,7 @@ import {
   sleep,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   unique,
 } from "@synnaxlabs/x";
 
@@ -48,9 +48,9 @@ export interface SyntheticCoreProps {
   /** The rate of the index channel. */
   rate: CrudeRate;
   /** The time of the first sample. */
-  start: TimeStamp;
+  start: Timestamp;
   /** The time on the Core's clock. Every sample before it is written. */
-  now: TimeStamp;
+  now: Timestamp;
   /**
    * The number of float32 channels sampled on the index.
    * @default 1
@@ -77,7 +77,7 @@ export interface SyntheticCoreProps {
    */
   lag?: TimeSpan;
   /** When the writer stops, as when a test ends. No sample at or after it exists. */
-  end?: TimeStamp;
+  end?: Timestamp;
 }
 
 // A span of a channel's samples rewritten with values moved by delta.
@@ -135,7 +135,7 @@ export class SyntheticCore {
 
   private readonly start: bigint;
   private readonly period: bigint;
-  private clock: TimeStamp;
+  private clock: Timestamp;
   private readonly streamers = new Set<SyntheticStreamer>();
   // restarts holds the first sample of each domain after the first.
   private readonly restarts: number[] = [];
@@ -149,7 +149,7 @@ export class SyntheticCore {
   private readonly dataMisaligned: boolean;
   private readonly text: (i: number) => string;
   private readonly lag: TimeSpan;
-  private end?: TimeStamp;
+  private end?: Timestamp;
   private readonly denied = new Set<channel.Key>();
   private readonly deleted = new Set<channel.Key>();
   private readonly watchers = new Map<
@@ -232,7 +232,7 @@ export class SyntheticCore {
   }
 
   /** @returns the time on the Core's clock. */
-  now = (): TimeStamp => this.clock;
+  now = (): Timestamp => this.clock;
 
   /**
    * Looks up the payload of each of the Core's channels with the given keys or names,
@@ -279,9 +279,9 @@ export class SyntheticCore {
   }
 
   /** Deletes every index and data sample from the time on, and streams the change. */
-  truncate(from: TimeStamp): void {
-    this.end = this.end == null ? from : TimeStamp.min(this.end, from);
-    const timeRange = new TimeRange(from, TimeStamp.MAX);
+  truncate(from: Timestamp): void {
+    this.end = this.end == null ? from : Timestamp.min(this.end, from);
+    const timeRange = new TimeRange(from, Timestamp.MAX);
     const changes = [this.index, ...this.data].map(({ key }) => ({ key, timeRange }));
     const signal = new Series({ data: [changes], dataType: DataType.JSON });
     this.stream(new framer.Frame(this.historyChange.key, signal));
@@ -451,7 +451,7 @@ export class SyntheticCore {
   readFirst(keys: channel.Key[]): framer.Frame {
     this.checkConnected();
     const frame = new framer.Frame();
-    const last = this.samplesBefore(TimeStamp.MAX);
+    const last = this.samplesBefore(Timestamp.MAX);
     keys.forEach((key) => {
       const first = this.unpaused(key, 0, last).find(([lo, hi]) => lo < hi)?.[0];
       if (first != null)
@@ -507,7 +507,7 @@ export class SyntheticCore {
   }
 
   // samplesBefore returns the number of written samples stamped before the time.
-  private samplesBefore(t: TimeStamp): number {
+  private samplesBefore(t: Timestamp): number {
     const elapsed = t.valueOf() - this.start;
     if (elapsed <= 0n) return 0;
     const n = Number((elapsed + this.period - 1n) / this.period);
@@ -553,7 +553,7 @@ export class SyntheticCore {
   }
 
   private value(key: channel.Key, i: number): number {
-    const t = new TimeStamp(this.time(i));
+    const t = new Timestamp(this.time(i));
     return this.rewrites.reduce(
       (v, r) => (r.key === key && r.tr.contains(t) ? v + r.delta : v),
       Math.sin(i / 1000 + key),
@@ -742,7 +742,7 @@ export class SyntheticCore {
 
 // Returns the part of tr inside view.
 const bound = (tr: TimeRange, view: TimeRange): TimeRange =>
-  new TimeRange(TimeStamp.max(tr.start, view.start), TimeStamp.min(tr.end, view.end));
+  new TimeRange(Timestamp.max(tr.start, view.start), Timestamp.min(tr.end, view.end));
 
 /**
  * @returns the number of samples per group that brings count samples under the point

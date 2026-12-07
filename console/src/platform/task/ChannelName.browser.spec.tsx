@@ -11,7 +11,7 @@ import { DataType } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Form } from "@synnaxlabs/lyra/form";
 import { Text } from "@synnaxlabs/lyra/text";
-import { deep, TimeStamp } from "@synnaxlabs/x";
+import { deep, Timestamp } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
@@ -357,7 +357,7 @@ describe("ChannelName", () => {
         });
         const writer = await client.openWriter({
           channels: [index.key],
-          start: TimeStamp.now(),
+          start: Timestamp.now(),
         });
         try {
           await renderInTaskFormWithClient(

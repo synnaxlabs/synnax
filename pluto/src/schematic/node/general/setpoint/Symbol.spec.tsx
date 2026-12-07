@@ -11,7 +11,7 @@ import { type channel, schematic } from "@synnaxlabs/client";
 import { SyntheticCore } from "@synnaxlabs/client/testutil";
 import type { Component } from "@synnaxlabs/lyra/component";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { Rate, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { Rate, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { act, render, type RenderResult, within } from "@testing-library/react";
 import { ReactFlowProvider } from "@xyflow/react";
 import type { ReactElement } from "react";
@@ -109,7 +109,7 @@ describe("Setpoint.Symbol staleness", () => {
     // Fakes only the sweep's clock, so React and the worker still run on real timers.
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "performance"] });
     // Stamps every sample a minute ago, so a readback is stale once one arrives.
-    const now = TimeStamp.now().sub(TimeSpan.minutes(1));
+    const now = Timestamp.now().sub(TimeSpan.minutes(1));
     const core = new SyntheticCore({ rate: Rate.hz(10), start: now, now });
     const FeedWrapper = createSynnaxWrapper({
       client: null,

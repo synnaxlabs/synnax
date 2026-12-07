@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import { type CrudeTimestamp, Timestamp } from "@synnaxlabs/x";
+
 import type { access } from "@/access";
 import type { arc } from "@/arc";
 import { channel } from "@/channel";
@@ -110,7 +112,7 @@ export {
   type CrudeRate,
   type CrudeSize,
   type CrudeTimeSpan,
-  type CrudeTimeStamp,
+  type CrudeTimestamp,
   DataType,
   Density,
   MultiSeries,
@@ -119,11 +121,18 @@ export {
   type TelemValue,
   TimeRange,
   TimeSpan,
-  TimeStamp,
+  Timestamp,
   type TimestampFormat,
   type TimeZone,
   type TypedArray,
 } from "@synnaxlabs/x";
+
+/** @deprecated Use `Timestamp`. The next minor release removes it. */
+export const TimeStamp = Timestamp;
+/** @deprecated Use `Timestamp`. The next minor release removes it. */
+export type TimeStamp = Timestamp;
+/** @deprecated Use `CrudeTimestamp`. The next minor release removes it. */
+export type CrudeTimeStamp = CrudeTimestamp;
 
 export type Policy = access.policy.Policy;
 export type Role = access.role.Role;

@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type destructor, TimeSpan, TimeStamp } from "@synnaxlabs/x";
+import { type destructor, TimeSpan, Timestamp } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { aether } from "@/aether/aether";
@@ -15,7 +15,7 @@ import { telem } from "@/telem/aether";
 
 export const stateZ = z.object({
   source: telem.numberSourceSpecZ.default(telem.noopNumericSourceSpec),
-  time: TimeStamp.z.nullable().default(null),
+  time: Timestamp.z.nullable().default(null),
 });
 
 interface InternalState {
