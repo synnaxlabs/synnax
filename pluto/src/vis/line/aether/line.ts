@@ -651,7 +651,12 @@ export class Line extends aether.Leaf<typeof stateZ, InternalState> {
     if (!isLoading(x) && !isLoading(y)) i.loaded = true;
     // Full-resolution data reduces with the aggregation of the source's reduced reads.
     i.aggregation = y.aggregation ?? DEFAULT_AGGREGATION;
-    const full = buildDrawOperations(x.data[1], y.data[1], DEFAULT_OVERLAP_THRESHOLD);
+    const full = buildDrawOperations(
+      x.data[1],
+      y.data[1],
+      DEFAULT_OVERLAP_THRESHOLD,
+      y.stretches,
+    );
     const size = reduce.groupSize(full, v, groupsPerColumn, i.aggregation, i.groupSize);
     i.groupSize = size;
     const cut =

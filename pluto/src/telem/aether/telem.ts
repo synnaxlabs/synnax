@@ -106,6 +106,11 @@ export interface Result<V> {
   /** The end of the newest sample's span. */
   end?: TimeStamp;
   /**
+   * The stretch of each series in data, in its order, or undefined when one is
+   * unknown. A new writer of a clock starts a new stretch.
+   */
+  stretches?: bigint[];
+  /**
    * The count of samples that arrived at the source. A history change leaves it
    * unchanged, so a count that grows marks an arrival.
    */

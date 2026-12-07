@@ -296,13 +296,10 @@ const createTelemetry = (
     xChannel,
     aggregation,
   };
+  const y = { ...props, channel: yChannel };
   return {
-    x: telem.channelData({
-      ...props,
-      channel: hasX ? xChannel : yChannel,
-      useIndexOfChannel: !hasX,
-    }),
-    y: telem.channelData({ ...props, channel: yChannel }),
+    x: hasX ? telem.channelData({ ...props, channel: xChannel }) : telem.timeOf(y),
+    y: telem.channelData(y),
   };
 };
 
