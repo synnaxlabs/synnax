@@ -1127,6 +1127,34 @@ var _ = Describe("TDMS", func() {
 				To(Equal(tdmsPath(tdmsTime, "it''s é")))
 		})
 
+		It("Should give its key to a float channel named time", func(ctx SpecContext) {
+			index, channels := createIndexed(ctx, telem.Float64T)
+			write(
+				ctx,
+				index,
+				telem.NewSeriesSecondsTSV(1),
+				channels,
+				telem.NewSeriesV[float64](1),
+			)
+			channels[0].Name = tdmsTime
+			named := fmt.Sprintf("%s (%s)", tdmsTime, channels[0].Key())
+			segments := parseTDMS(MustSucceed(framer.NewTDMSEncoder(ctx).Encode(
+				response(
+					channels,
+					[]svcchannel.Channel{index},
+					svcframer.IteratorConfig{},
+				),
+			)))
+			Expect(segments[0].objects).To(Equal([]tdmsObject{
+				{path: "/"},
+				tdmsGroup(tdmsTime),
+				{path: tdmsPath(tdmsTime, tdmsTime)},
+				{path: tdmsPath(tdmsTime, named)},
+			}))
+			Expect(tdmsChannelData(segments, tdmsPath(tdmsTime, named)).data).
+				To(Equal(telem.NewSeriesV[float64](1).Data))
+		})
+
 		It("Should tell apart channels that share a name with each other or time", func(
 			ctx SpecContext,
 		) {
