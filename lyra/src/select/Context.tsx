@@ -47,7 +47,7 @@ export interface ContextProps<K extends record.Key = record.Key>
     PropsWithChildren,
     Partial<Pick<ContextValue<K>, "onSelect" | "setSelected" | "clear">>,
     SelectionState<K> {
-  /** True when clicking the sole selected item changes nothing. */
+  /** True when clicking an already-selected item changes nothing. */
   reselectNoop?: boolean;
   /** Moves the hover onto the item under the pointer. */
   setHover?: (key: K) => void;
