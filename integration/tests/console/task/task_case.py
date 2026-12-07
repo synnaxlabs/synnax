@@ -263,4 +263,5 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
             keys.update(
                 b.index for b in bindings if isinstance(b, sy.opcua.server.Read)
             )
+        self.delete_test_servers()
         delete_channels(self.client, list(keys))

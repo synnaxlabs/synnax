@@ -36,6 +36,10 @@ class OPCUAReadTaskCase(SimulatorCase, ReadTaskCase[sy.opcua.ReadTask]):
         return [ch.channel for ch in task.config.channels]
 
     @override
+    def release_channels(self) -> None:
+        self.delete_test_servers()
+
+    @override
     def create_task(self) -> sy.opcua.ReadTask:
         return sy.opcua.ReadTask(
             name=self.task_name,
@@ -63,6 +67,10 @@ class OPCUAWriteTaskCase(SimulatorCase, WriteTaskCase[sy.opcua.WriteTask]):
 
     def _channel_keys(self, task: sy.opcua.WriteTask) -> list[int]:
         return [ch.cmd_channel for ch in task.config.channels]
+
+    @override
+    def release_channels(self) -> None:
+        self.delete_test_servers()
 
     @staticmethod
     @abstractmethod
