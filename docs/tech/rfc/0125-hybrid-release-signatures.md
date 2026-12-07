@@ -129,12 +129,12 @@ so every candidate of the first hybrid release has both halves.
 
 ### 3.5 Keys and signing
 
-- **Ed25519 half**: The key (`7B5E66A4F279E515`) does not change. It signs in
-  `build.synnax.yaml:1192-1205` and `build.tauri.yaml:343-344`. Today `ci.yaml:1192`,
-  `nightly.yaml:56`, and `test.integration.yaml:220` pass `TAURI_PRIVATE_KEY` to every
-  CI and nightly run. Phase 2 moves it and `TAURI_KEY_PASSWORD` to the `release-signing`
-  environment, and those runs build unsigned. The key stays in the whole Tauri build
-  job, because `tauri build` signs the bundles.
+- **Ed25519 half**: The key (`7B5E66A4F279E515`) does not change. `TAURI_PRIVATE_KEY`
+  and `TAURI_KEY_PASSWORD` are in the `release-signing` environment. The key is only in
+  the sign jobs of `release.yaml` (`sign-console`, `sign-driver`, `sign-core`, and
+  `sign-desktop`), which build nothing. `tauri build` fails with no key, so the Tauri
+  build signs with a throwaway key, and the sign jobs sign the bundles again. CI,
+  nightly, and integration runs never get the key.
 - **ML-DSA half**: A new ML-DSA-87 key. The owner makes the 32-byte seed with the
   signing tool on a trusted computer and stores it in the secret `RELEASE_ML_DSA_KEY` of
   a new `release-signing` environment, open only to `main` and `release/*`. Only the
@@ -144,13 +144,12 @@ so every candidate of the first hybrid release has both halves.
 - **Where it signs**: A new `sign-ml-dsa` job in `build.synnax.yaml` (Core and Driver),
   and the manifest jobs of `release.yaml` that run `publish-updater-manifest` (Console
   and Desktop bundles). These jobs read only `RELEASE_ML_DSA_KEY` and run only the
-  signing tool built from the checkout, so no job holds both keys. Both signing jobs of
-  `build.synnax.yaml` download the binaries by exact name, so a rerun signs no `.sig` or
-  `.mldsa` file.
-- **Environment**: A job that calls a reusable workflow cannot set `environment`. So the
-  signing jobs of `build.synnax.yaml` set it, and the build job of `build.tauri.yaml`
-  sets it only when `inputs.sign_binaries` is true, since CI calls that job from refs
-  that the branch rule rejects.
+  signing tool built from the checkout, so no job holds both keys. The `sign-ml-dsa` job
+  downloads the binaries by exact name, so a rerun signs no `.sig` or `.mldsa` file.
+- **Environment**: A job that calls a reusable workflow cannot set `environment`. So
+  each signing job sets it: the four Ed25519 sign jobs of `release.yaml` and the ML-DSA
+  signing jobs. No build job runs in the environment, so CI can call the builds from
+  refs that the branch rule rejects.
 - **ML-DSA rotation**: Add the new public key to both key lists in one release. From
   then on, CI signs with both keys (one statement each), so an install that skips that
   release, or a patch on an older `release/X.Y`, still checks. Stop signing with the old
