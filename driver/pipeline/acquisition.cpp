@@ -113,17 +113,9 @@ void Acquisition::stopped_with_err(const x::errors::Error &err) {
 }
 
 bool Acquisition::wait_to_reopen(Run &run, const x::errors::Error &err) {
-    if (!err.matches(x::errors::SUBJECT_TAKEN)) {
-        run.refused_since.reset();
-        return this->wait_for_core(err);
-    }
-    const auto now = std::chrono::steady_clock::now();
-    if (!run.refused_since) {
-        run.refused_since = now;
-        this->breaker.reset_unlimited();
-    } else if (now - *run.refused_since >= this->subject_wait.chrono())
-        return false;
-    return this->breaker.wait_unlimited(err);
+    if (run.refusals.record(err)) this->breaker.reset_unlimited();
+    if (!err.matches(x::errors::SUBJECT_TAKEN)) return this->wait_for_core(err);
+    return run.refusals.within(this->subject_wait) && this->breaker.wait_unlimited(err);
 }
 
 void Acquisition::waiting(const x::errors::Error &err) {
@@ -146,7 +138,7 @@ bool Acquisition::run_once(Run &run) {
         this->breaker.stop();
         return false;
     }
-    run.refused_since.reset();
+    run.refusals.record(x::errors::NIL);
     this->breaker.reset_unlimited();
     this->source->writer_opened();
     x::errors::Error source_err;
