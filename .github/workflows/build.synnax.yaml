@@ -409,8 +409,8 @@ jobs:
         with:
           persist-credentials: false
 
-      # Other jobs on the bots clean only to 25 GB free. A Driver and Core build can
-      # need more.
+      # The C++ test and bench jobs clean only to 25 GB free. A Driver and Core build
+      # can need more.
       - name: Free disk space (Ubuntu)
         if: matrix.os == 'ubuntu-build-bot'
         run: integration/scripts/clean_build_caches.sh 40
