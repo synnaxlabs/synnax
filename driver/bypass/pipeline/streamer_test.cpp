@@ -153,7 +153,7 @@ TEST(StreamerTest, SetChannelsReplacesBusChannels) {
         std::make_shared<std::vector<x::telem::Frame>>()
     );
     StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
-    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
+    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}, nullptr));
     ASSERT_NIL(streamer->set_channels({2}));
     bus->publish(x::telem::Frame(1, x::telem::Series(1.0f)));
     bus->publish(x::telem::Frame(2, x::telem::Series(2.0f)));
@@ -178,7 +178,7 @@ TEST(StreamerTest, SetChannelsKeepsBusChannelsWhenCoreRejects) {
           x::errors::VALIDATION}}
     );
     StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
-    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
+    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}, nullptr));
     ASSERT_OCCURRED_AS(streamer->set_channels({2}), x::errors::VALIDATION);
     bus->publish(x::telem::Frame(2, x::telem::Series(2.0f)));
     bus->publish(x::telem::Frame(1, x::telem::Series(1.0f)));
@@ -200,7 +200,7 @@ TEST(StreamerTest, ReopensCoreWithChannelsSetWhileUnreachable) {
         {{std::make_shared<std::vector<x::telem::Frame>>(), {}, x::errors::NIL, sets}}
     );
     StreamerFactory factory(mock_factory, bus, TEST_SUBJECT, TEST_BREAKER);
-    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}));
+    auto streamer = ASSERT_NIL_P(factory.open_streamer({.channels = {1}}, nullptr));
     ASSERT_NIL(streamer->set_channels({2}));
     ASSERT_EVENTUALLY_GE(mock_factory->streamer_opens.load(), 4);
     streamer->close_send();
