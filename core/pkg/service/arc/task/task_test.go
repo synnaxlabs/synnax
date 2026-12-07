@@ -1983,7 +1983,7 @@ var _ = Describe("Task", Ordered, func() {
 				import status
 
 				func slow() {x u8} u8 {
-				    status.set(key_or_name="%[2]s", message="m", variant="info")
+				    status.set("%[2]s", "m", "info")
 				    for i := range(20000000) { y := i }
 				    return x
 				}
