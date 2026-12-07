@@ -601,7 +601,10 @@ const Actions = ({ selectedGroup, onSelectGroup }: ActionsProps): ReactElement =
   );
 };
 
-export interface GroupListProps extends Input.Control<group.Key> {}
+export interface GroupListProps extends Input.Control<group.Key> {
+  /** Called on a click on the group that is already selected. */
+  onReselect?: (key: group.Key) => void;
+}
 
 const GroupListContextMenu = ({
   keys,
@@ -648,7 +651,7 @@ const GroupListContextMenu = ({
 
 const groupListContextMenu = Component.renderProp(GroupListContextMenu);
 
-const GroupList = ({ value, onChange }: GroupListProps): ReactElement => {
+const GroupList = ({ value, onChange, onReselect }: GroupListProps): ReactElement => {
   const staticData = List.useStaticData<group.Key, group.Group>({
     data: Schematic.Node.GROUPS,
   });
@@ -672,6 +675,7 @@ const GroupList = ({ value, onChange }: GroupListProps): ReactElement => {
       {...listProps}
       value={value}
       onChange={onChange}
+      onReselect={onReselect}
       autoSelectOnNone
     >
       <Menu.ContextMenu {...menuProps} menu={groupListContextMenu}>
@@ -798,7 +802,11 @@ export const Symbols = ({ change }: SymbolsProps): ReactElement => {
             flush
             className={CSS.BE("schematic", "symbols", "search")}
           />
-          <GroupList value={groupKey} onChange={setGroupKey} />
+          <GroupList
+            value={groupKey}
+            onChange={setGroupKey}
+            onReselect={() => setSearchTerm("")}
+          />
           <Actions selectedGroup={groupKey} onSelectGroup={setGroupKey} />
         </Flex.Box>
         {symbolList}
