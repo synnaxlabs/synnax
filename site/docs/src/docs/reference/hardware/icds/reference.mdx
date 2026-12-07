@@ -1133,8 +1133,8 @@ save.
 ### Match rules on a topic
 
 These errors come from the [match rules](#match-rules) of the messages that one topic
-reads. A task gives the first three when it deploys, and it does not start. It gives the
-last one while it runs, and it skips the document.
+reads. A task gives the first four when it deploys, and it does not start. It gives the
+last two while it runs, and it skips the document.
 
 <Problem.List>
 
@@ -1158,6 +1158,27 @@ last one while it runs, and it skips the document.
 <Problem.Item message={"messages <a> and <b> match the same value <value>"}>
   <Problem.Cause>The rules of two messages test for the same value.</Problem.Cause>
   <Problem.Fix>Change the value of one rule.</Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={'messages <a> and <b> both match a value at "<p>"'}>
+  <Problem.Cause>
+    A **Present** rule tests a pointer at or above the pointer of another rule, so it
+    matches each document that the other rule matches.
+  </Problem.Cause>
+  <Problem.Fix>
+    Move the **Present** rule to a pointer that no other rule is below.
+  </Problem.Fix>
+</Problem.Item>
+
+<Problem.Item message={"document matches messages <a> and <b>"}>
+  <Problem.Cause>
+    A document holds a value at the pointer of a **Present** rule, and it also matches a
+    value rule or a second **Present** rule.
+  </Problem.Cause>
+  <Problem.Fix>
+    Change the rules so that each document can match only one message, such as by moving
+    the **Present** rule to a pointer that only its own documents hold.
+  </Problem.Fix>
 </Problem.Item>
 
 <Problem.Item message={"the payload matches no message"}>
