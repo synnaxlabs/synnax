@@ -340,8 +340,8 @@ var keywordDocs = map[string]string{
 		doc.TitleWithKind(parser.LiteralF64, "Type"),
 		doc.Paragraph("64-bit floating point number (double precision)."),
 	).Render(),
-	"string": doc.New(
-		doc.TitleWithKind("string", "Type"),
+	parser.LiteralSTR: doc.New(
+		doc.TitleWithKind(parser.LiteralSTR, "Type"),
 		doc.Paragraph("Immutable UTF-8 encoded string."),
 	).Render(),
 	parser.LiteralBOOL: doc.New(
@@ -355,14 +355,6 @@ var keywordDocs = map[string]string{
 	parser.LiteralFALSE: doc.New(
 		doc.TitleWithKind(parser.LiteralFALSE, "Constant"),
 		doc.Paragraph("Boolean false"),
-	).Render(),
-	"timestamp": doc.New(
-		doc.TitleWithKind("timestamp", "Type"),
-		doc.Paragraph("Point in time represented as nanoseconds since Unix epoch."),
-	).Render(),
-	"timespan": doc.New(
-		doc.TitleWithKind("timespan", "Type"),
-		doc.Paragraph("Duration represented as nanoseconds."),
 	).Render(),
 	parser.LiteralSERIES: doc.New(
 		doc.TitleWithKind(parser.LiteralSERIES, "Type"),

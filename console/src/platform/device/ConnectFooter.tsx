@@ -40,9 +40,10 @@ export const ConnectFooter = ({
   const busy = variant === "loading";
   Modals.useBusy(busy);
   let summary: ReactElement | null = null;
-  if (reason != null) summary = <Status.Summary variant="warning" {...reason} />;
+  if (reason != null)
+    summary = <Status.Summary variant="warning" center={false} {...reason} />;
   else if (variant !== "success")
-    summary = <Status.Summary variant={variant} message={message} />;
+    summary = <Status.Summary variant={variant} message={message} center={false} />;
   return (
     <Modal.Footer>
       <Nav.Bar.Start gap="small">

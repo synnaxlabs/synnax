@@ -1133,9 +1133,9 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	if l.EtherCAT, err = ethercat.OpenService(ctx, ethercat.ServiceConfig{
 		Instrumentation: cfg.Child("ethercat"),
 		DB:              cfg.Distribution.DB,
-		Device:          l.Device,
 		Status:          l.Status,
 		Signals:         l.Signals,
+		Legacy:          l.Device,
 	}); !ok(err, l.EtherCAT) {
 		return nil, err
 	}
@@ -1591,7 +1591,12 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 // movedDevices are the resource types that legacy devices move into when their
 // services open, before the Composition migrations run. The policy migration runs once
 // per store, so the list must be complete before a stable release ships it.
-var movedDevices = []resource.Type{resource.TypeNIChassis, resource.TypeNIDevice}
+var movedDevices = []resource.Type{
+	resource.TypeNIChassis,
+	resource.TypeNIDevice,
+	resource.TypeEtherCATMaster,
+	resource.TypeEtherCATSlave,
+}
 
 // typedDevices are the resource types of the devices whose tables hold their own
 // channel links. A heal keeps each of them on the deleted key.
