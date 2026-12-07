@@ -34,7 +34,6 @@ import {
   type Status,
 } from "@/connection/status";
 import {
-  AccessDeniedError,
   AuthError,
   DisconnectedError,
   errorsMiddleware,
@@ -159,8 +158,6 @@ export type FactEvent = Extract<
 
 /** Heartbeats between re-probes of a denied change stream. */
 const DEFAULT_DENIED_STREAM_PROBE_AFTER = 10;
-
-const STREAM_DENIED = "cannot stream changes: live updates are unavailable";
 
 export interface ClientParams {
   /**
@@ -305,18 +302,10 @@ export class Client implements Handle {
 
   /** Folds an outside fact into the connection status. */
   notify(event: FactEvent): void {
-    const wasDenied = this.current.details.streamDenied;
     this.dispatch(event);
-    if (event.type === "stream.denied") {
+    // The denied status reports the refusal, so it is not an internal error.
+    if (event.type === "stream.denied")
       this.probeCountdown = this.deniedStreamProbeAfter;
-      // every probe hits the same refusal; only the first is news
-      if (!wasDenied)
-        this.onInternalError(
-          new InternalError("streamDenied", {
-            cause: new AccessDeniedError(STREAM_DENIED, { cause: event.error }),
-          }),
-        );
-    }
     // a reopened stream may lead to a replaced cluster, and new credentials
     // deserve an immediate verdict: both check right away
     if (event.type === "stream.live" || event.type === "credentials.replaced")

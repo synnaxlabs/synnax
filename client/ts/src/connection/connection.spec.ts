@@ -26,7 +26,6 @@ import {
   AuthError,
   DisconnectedError,
   ExpiredLicenseError,
-  InternalError,
   InvalidCredentialsError,
   MissingCredentialsError,
   MissingLicenseError,
@@ -1610,7 +1609,7 @@ describe("connection", () => {
       await client.close();
     });
 
-    it("should probe a denied stream on a slow cadence and report it once", async () => {
+    it("should probe a denied stream on a slow cadence and report it in the status only", async () => {
       const internal: Error[] = [];
       let checks = 0;
       let probes = 0;
@@ -1641,10 +1640,8 @@ describe("connection", () => {
       const checksAtDenial = checks;
       await expect.poll(() => probes, POLL).toBeGreaterThanOrEqual(2);
       expect(checks - checksAtDenial).toBeGreaterThanOrEqual(3);
-      expect(internal).toHaveLength(1);
-      expect(InternalError.matches(internal[0])).toBe(true);
-      expect(internal[0].message).toBe("Live updates unavailable");
-      expect(AccessDeniedError.matches(internal[0].cause)).toBe(true);
+      expect(client.status.description).not.toEqual("");
+      expect(internal).toEqual([]);
       await client.close();
     });
 

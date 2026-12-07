@@ -162,12 +162,6 @@ const INTERNAL_STATUSES = {
       "The connection status no longer updates, and a lost connection does not " +
       "recover on its own. Reload the window to check again.",
   },
-  streamDenied: {
-    message: "Live updates unavailable",
-    description:
-      "This user cannot read the stream of changes, so lists and values update " +
-      "only when they are fetched again. Ask an administrator for access.",
-  },
   previousCore: {
     message: "Failed to clear data from the previous Core",
     description:
