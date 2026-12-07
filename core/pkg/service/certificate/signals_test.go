@@ -84,9 +84,9 @@ var _ = Describe("Signals", Ordered, func() {
 	}
 	file := func(name string) certificate.Certificate {
 		return certificate.Certificate{Variant: certificate.FileCertificate{
-			Base:            certificate.Base{Name: name},
-			CertificatePath: "/etc/plant.pem",
-			Rack:            layer.Rack.EmbeddedKey,
+			Base: certificate.Base{Name: name},
+			Path: "/etc/plant.pem",
+			Rack: layer.Rack.EmbeddedKey,
 		}}
 	}
 	create := func(ctx context.Context, c *certificate.Certificate) {

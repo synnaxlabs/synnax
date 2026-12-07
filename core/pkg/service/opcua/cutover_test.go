@@ -196,7 +196,7 @@ var _ = Describe("Cutover", func() {
 			Exec(ctx, e.db)).To(Succeed())
 		file, ok := c.Variant.(certificate.FileCertificate)
 		Expect(ok).To(BeTrue())
-		Expect(file.CertificatePath).To(Equal("/pki/own/certs/client.der"))
+		Expect(file.Path).To(Equal("/pki/own/certs/client.der"))
 		Expect(file.PrivateKeyFile).ToNot(BeNil())
 	})
 
