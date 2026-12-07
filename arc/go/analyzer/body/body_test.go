@@ -95,16 +95,6 @@ var _ = Describe("Sequence Analyzer", func() {
 				}
 			}
 		`),
-		Entry("stage name same as sibling sequence name (different scopes)", `
-			sequence main {
-				stage abort {
-				}
-			}
-			sequence abort {
-				stage safed {
-				}
-			}
-		`),
 		Entry("multiple stages in sequence", `
 			sequence main {
 				stage step1 {
@@ -214,6 +204,36 @@ var _ = Describe("Sequence Analyzer", func() {
 				stage main {
 				}
 			`, "conflicts with existing stage"),
+			Entry("a stage with the name of a sequence above it", `
+				sequence abort {
+					stage safed {
+					}
+				}
+				sequence main {
+					stage abort {
+					}
+				}
+			`, "name abort conflicts with existing sequence"),
+			Entry("a stage with the name of a sequence below it", `
+				sequence main {
+					stage abort {
+					}
+				}
+				sequence abort {
+					stage safed {
+					}
+				}
+			`, "name abort conflicts with existing sequence"),
+			Entry("a step of a nested sequence with the name of a stage below it", `
+				sequence main {
+					sequence inner {
+						stage vent {
+						}
+					}
+				}
+				stage vent {
+				}
+			`, "name vent conflicts with existing stage"),
 		)
 	})
 

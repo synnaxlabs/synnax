@@ -11866,34 +11866,6 @@ var _ = Describe("Sequence", func() {
 			},
 		)
 
-		It("Should keep a step of the holder out of an inline copy", func(
-			ctx SpecContext,
-		) {
-			h := open(ctx, `
-			stage watch(limit f32) {
-			    tank > limit => vent
-			}
-			sequence main {
-			    sequence inner {
-			        stage run {
-			            inline watch(10)
-			        }
-			        stage vent {
-			            1 -> valve_a
-			        }
-			    }
-			}
-			stage vent {
-			    1 -> valve_b
-			}
-			start_a == 1 => main`)
-			trigger(h, ctx, startA)
-			level(h, ctx, 15)
-			out, _ := h.Flush()
-			Expect(lastU8(out, valveB)).To(Equal(uint8(1)))
-			Expect(written(out, valveA)).To(BeFalse())
-		})
-
 		DescribeTable("Should take a variable that its sequence writes before the call",
 			func(ctx SpecContext, argument string, expected float32) {
 				h := open(ctx, `

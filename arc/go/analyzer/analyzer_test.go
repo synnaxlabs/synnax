@@ -1900,10 +1900,10 @@ var _ = Describe("Stages and sequences that name each other", func() {
 		))
 	})
 
-	It("Should allow a step with the name of a stage that holds the sequence", func(
+	It("Should reject a step with the name of a stage that holds the sequence", func(
 		bCtx SpecContext,
 	) {
-		analyzeAndExpectWithResolver(bCtx, `
+		ctx := analyzeAndExpectErrorWithResolver(bCtx, `
 			sequence main {
 				sequence inner {
 					stage abort {}
@@ -1916,6 +1916,9 @@ var _ = Describe("Stages and sequences that name each other", func() {
 				inline main
 			}
 		`, chResolver)
+		Expect((*ctx.Diagnostics)[0].Message).To(
+			ContainSubstring("name abort conflicts with existing stage"),
+		)
 	})
 
 	DescribeTable("Should reject inline on a body that is not external",

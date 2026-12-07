@@ -141,14 +141,17 @@ func channelRebindTarget[T antlr.ParserRuleContext](
 // This is called during the first pass of AnalyzeProgram to establish scopes before
 // analyzing function bodies that may reference sequences or stages.
 func CollectDeclarations(ctx context.Context[parser.IProgramContext]) {
+	var bodies []func()
 	for _, item := range ctx.AST.AllTopLevelItem() {
 		// An export with no name is an error that inline does not fix.
-		switch decl := declarationOf(ctx, item, item.EXPORT() == nil).(type) {
-		case parser.ISequenceDeclarationContext:
-			collectSequenceDecl(ctx.Child(decl), ctx.Scope)
-		case parser.IStageDeclarationContext:
-			collectStageDecl(ctx.Child(decl), ctx.Scope)
+		decl := declarationOf(ctx, item, item.EXPORT() == nil)
+		if scope := collectDecl(ctx, decl, ctx.Scope); scope != nil {
+			bodies = append(bodies, func() { collectBodies(ctx, decl.Body(), scope) })
 		}
+	}
+	// A name in a body conflicts with a top-level name above or below it.
+	for _, collect := range bodies {
+		collect()
 	}
 	desugarAnonymousDecls(ctx)
 }
@@ -227,13 +230,26 @@ func collectBodies[T antlr.ParserRuleContext](
 	scope *symbol.Symbol,
 ) {
 	for _, item := range parser.BodyItems(body) {
-		switch decl := declarationOf(ctx, item, true).(type) {
-		case parser.IStageDeclarationContext:
-			collectStageDecl(ctx.Child(decl), scope)
-		case parser.ISequenceDeclarationContext:
-			collectSequenceDecl(ctx.Child(decl), scope)
+		decl := declarationOf(ctx, item, true)
+		if nested := collectDecl(ctx, decl, scope); nested != nil {
+			collectBodies(ctx, decl.Body(), nested)
 		}
 	}
+}
+
+// collectDecl registers the stage or sequence decl under parent and returns its scope.
+func collectDecl[T antlr.ParserRuleContext](
+	ctx context.Context[T],
+	decl parser.Declaration,
+	parent *symbol.Symbol,
+) *symbol.Symbol {
+	switch decl := decl.(type) {
+	case parser.IStageDeclarationContext:
+		return collectStageDecl(ctx.Child(decl), parent)
+	case parser.ISequenceDeclarationContext:
+		return collectSequenceDecl(ctx.Child(decl), parent)
+	}
+	return nil
 }
 
 // namedFlowBody returns the diagnostic for decl, with the fix that removes its name.
@@ -366,13 +382,13 @@ func collectParameters[T antlr.ParserRuleContext](
 	return inputs
 }
 
-// collectSequenceDecl recursively registers a sequence and its children.
+// collectSequenceDecl registers a sequence and returns its scope, nil on an error.
 // Anonymous sequences (no IDENTIFIER) get a synthetic name from
 // AutoName so the scope is still addressable via GetChildByParserRule.
 func collectSequenceDecl(
 	ctx context.Context[parser.ISequenceDeclarationContext],
 	parentScope *symbol.Symbol,
-) {
+) *symbol.Symbol {
 	name := ""
 	if id := ctx.AST.IDENTIFIER(); id != nil {
 		name = id.GetText()
@@ -389,20 +405,20 @@ func collectSequenceDecl(
 	})
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-		return
+		return nil
 	}
 	if name == "" {
 		seqScope.AutoName("seq_")
 	}
-	collectBodies(ctx, ctx.AST.Body(), seqScope)
+	return seqScope
 }
 
-// collectStageDecl registers a stage and the stages and sequences inside it.
+// collectStageDecl registers a stage and returns its scope, nil on an error.
 // Anonymous stages get a synthetic name so they remain addressable.
 func collectStageDecl(
 	ctx context.Context[parser.IStageDeclarationContext],
 	parentScope *symbol.Symbol,
-) {
+) *symbol.Symbol {
 	stageName := ""
 	if id := ctx.AST.IDENTIFIER(); id != nil {
 		stageName = id.GetText()
@@ -419,12 +435,12 @@ func collectStageDecl(
 	})
 	if err != nil {
 		ctx.Diagnostics.Add(diagnostics.Error(err, ctx.AST))
-		return
+		return nil
 	}
 	if stageName == "" {
 		stageScope.AutoName("stage_")
 	}
-	collectBodies(ctx, ctx.AST.Body(), stageScope)
+	return stageScope
 }
 
 // analyzeBody analyzes the items of a stage or sequence body in ctx.Scope, and flags
