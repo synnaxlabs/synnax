@@ -1,0 +1,194 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+package surface_test
+
+import (
+	"os"
+	"path/filepath"
+
+	. "github.com/onsi/ginkgo/v2"
+	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/cmd/surface"
+	. "github.com/synnaxlabs/x/testutil"
+)
+
+const lib = `package lib
+
+// Name is the name.
+const Name = "a" // trailing
+
+//go:embed data.txt
+var data string
+`
+
+var _ = Describe("SameCode", func() {
+	DescribeTable(
+		"Should ignore only comments that are not directives",
+		func(a, b string, same bool) {
+			Expect(surface.SameCode([]byte(a), []byte(b))).To(Equal(same))
+		},
+		Entry("same file", lib, lib, true),
+		Entry("changed doc comment",
+			lib, `package lib
+
+// Name is the name of the thing, with more words.
+const Name = "a"
+
+//go:embed data.txt
+var data string
+`, true),
+		Entry("added block comment", "package lib\n\nvar x = 1\n",
+			"package lib\n\n/* a\nb */\nvar x = 1\n", true),
+		Entry("changed code", lib, `package lib
+
+// Name is the name.
+const Name = "b" // trailing
+
+//go:embed data.txt
+var data string
+`, false),
+		Entry("changed go:embed directive", lib, `package lib
+
+// Name is the name.
+const Name = "a" // trailing
+
+//go:embed other.txt
+var data string
+`, false),
+		Entry("changed build constraint",
+			"//go:build linux\n\npackage lib\n", "//go:build windows\n\npackage lib\n",
+			false),
+		Entry("changed line directive",
+			"package lib\n\n//line a.go:1\nvar x = 1\n",
+			"package lib\n\n//line b.go:1\nvar x = 1\n", false),
+		Entry("comment that joins two tokens",
+			"package lib\n\nvar a/**/b = 1\n", "package lib\n\nvar ab = 1\n", false),
+		Entry("comment with a newline in an expression",
+			"package lib\n\nvar x = 1 +\n2\n", "package lib\n\nvar x = 1 /*\n*/ + 2\n",
+			false),
+		Entry("cgo preamble",
+			"package lib\n\n// #include <a.h>\nimport \"C\"\n",
+			"package lib\n\n// #include <b.h>\nimport \"C\"\n", false),
+		Entry(
+			"invalid source",
+			"package lib\n\nvar x = \"\n",
+			"package lib\n\nvar x = \"\n",
+			false,
+		),
+	)
+})
+
+var _ = Describe("Affected", func() {
+	var base, head string
+
+	write := func(root, name, content string) {
+		GinkgoHelper()
+		p := filepath.Join(root, filepath.FromSlash(name))
+		Expect(os.MkdirAll(filepath.Dir(p), 0o755)).To(Succeed())
+		Expect(os.WriteFile(p, []byte(content), 0o644)).To(Succeed())
+	}
+
+	BeforeEach(func() {
+		base, head = GinkgoT().TempDir(), GinkgoT().TempDir()
+		for _, root := range []string{base, head} {
+			write(root, "go.mod", "module example.com/m\n\ngo 1.22\n")
+			write(root, "app/main.go", `package main
+
+import _ "example.com/m/lib"
+
+func main() {}
+`)
+			write(root, "app/main_test.go", "package main\n")
+			write(root, "lib/lib.go", lib)
+			write(root, "lib/data.txt", "data")
+			write(root, "lib/README.md", "docs")
+			write(root, "other/other.go", "package other\n")
+		}
+	})
+
+	affected := func(ctx SpecContext, changed ...string) string {
+		GinkgoHelper()
+		return MustSucceed(surface.Affected(ctx, base, head, "app", changed))
+	}
+
+	It("Should return nothing when no file changed", func(ctx SpecContext) {
+		Expect(affected(ctx)).To(BeEmpty())
+	})
+
+	It("Should skip a test file", func(ctx SpecContext) {
+		write(head, "app/main_test.go", "package main\n\nvar x = 1\n")
+		Expect(affected(ctx, "app/main_test.go")).To(BeEmpty())
+	})
+
+	It("Should skip a package that is not imported", func(ctx SpecContext) {
+		write(head, "other/other.go", "package other\n\nvar x = 1\n")
+		Expect(affected(ctx, "other/other.go")).To(BeEmpty())
+	})
+
+	It("Should skip a Go file whose comments changed", func(ctx SpecContext) {
+		write(head, "lib/lib.go", "// Package lib is a library.\n"+lib)
+		Expect(affected(ctx, "lib/lib.go")).To(BeEmpty())
+	})
+
+	It("Should return a Go file whose code changed", func(ctx SpecContext) {
+		write(head, "lib/lib.go", lib+"\nvar y = 2\n")
+		Expect(affected(ctx, "other/other.go", "lib/lib.go")).To(Equal("lib/lib.go"))
+	})
+
+	It("Should return a Go file added to an imported package", func(ctx SpecContext) {
+		write(head, "lib/new.go", "package lib\n")
+		Expect(affected(ctx, "lib/new.go")).To(Equal("lib/new.go"))
+	})
+
+	It("Should return a Go file deleted from an imported package",
+		func(ctx SpecContext) {
+			write(base, "lib/old.go", "package lib\n")
+			Expect(affected(ctx, "lib/old.go")).To(Equal("lib/old.go"))
+		})
+
+	It("Should return an embedded file", func(ctx SpecContext) {
+		write(head, "lib/data.txt", "other")
+		Expect(affected(ctx, "lib/data.txt")).To(Equal("lib/data.txt"))
+	})
+
+	It("Should return a file that is not Go in an imported package",
+		func(ctx SpecContext) {
+			Expect(affected(ctx, "lib/README.md")).To(Equal("lib/README.md"))
+		})
+
+	DescribeTable("Should return a module file",
+		func(ctx SpecContext, name string) {
+			Expect(affected(ctx, name)).To(Equal(name))
+		},
+		Entry("go.mod", "go.mod"),
+		Entry("go.sum", "go.sum"),
+		Entry("go.work in another directory", "x/go.work"),
+	)
+
+	It("Should return a package that only the base imports", func(ctx SpecContext) {
+		write(base, "app/main.go", `package main
+
+import (
+	_ "example.com/m/lib"
+	_ "example.com/m/other"
+)
+
+func main() {}
+`)
+		write(head, "other/other.go", "package other\n\nvar x = 1\n")
+		Expect(affected(ctx, "other/other.go")).To(Equal("other/other.go"))
+	})
+
+	It("Should fail when a checkout does not build the package", func(ctx SpecContext) {
+		Expect(os.RemoveAll(filepath.Join(base, "app"))).To(Succeed())
+		Expect(surface.Affected(ctx, base, head, "app", nil)).Error().
+			To(MatchError(ContainSubstring("go list")))
+	})
+})
