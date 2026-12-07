@@ -217,19 +217,19 @@ JSON (rule 176), and `Deprecation` and `Sunset` (rule 189).
 Phases 1 to 4 add machinery that nothing uses yet. Phase 5 binds `/api/v2` beside
 `/api/v1`. Phase 11 merges in the N+1 cycle.
 
-| Phase | Scope                                        | Touches                                                                                    | Depends on |
-| ----- | -------------------------------------------- | ------------------------------------------------------------------------------------------ | ---------- |
-| 1     | Add methods and path params to the Go router | `freighter/go/http`                                                                        | -          |
-| 2     | Add methods and path params to the TS client | `freighter/ts/src`                                                                         | -          |
-| 3     | Add methods and path params to the Py client | `freighter/py/freighter`                                                                   | -          |
-| 4     | Add the Oracle routes declaration            | `oracle`                                                                                   | -          |
-| 5     | Declare and bind the v2 routes on the Core   | `schemas/synnax`, `core/pkg/transport/http`, `core/pkg/server`                             | 1, 4       |
-| 6     | Send problem details and status codes on v2  | `x/go/errors`, `freighter/go/http`, `core/pkg/api`, `core/pkg/transport/http`, `site/docs` | 5          |
-| 7     | Accept JSON Merge Patch on v2 records        | `core/pkg/api`, `oracle`                                                                   | 5          |
-| 8     | Send Deprecation and Sunset on v1 routes     | `core/pkg/transport/http`                                                                  | 5          |
-| 9     | Move the TS client and Console to v2 routes  | `client/ts/src`, `freighter/ts/src`, `console/src`                                         | 2, 6       |
-| 10    | Move the Py client to v2 routes              | `client/py/synnax`, `freighter/py/freighter`                                               | 3, 6       |
-| 11    | Remove the v1 routes from the Core           | `core/pkg/transport/http`, `core/pkg/api`                                                  | 8, 9, 10   |
+| Phase | Scope                                        | Touches                                                                                                                                             | Depends on |
+| ----- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| 1     | Add methods and path params to the Go router | `freighter/go/http`                                                                                                                                 | -          |
+| 2     | Add methods and path params to the TS client | `freighter/ts/src`                                                                                                                                  | -          |
+| 3     | Add methods and path params to the Py client | `freighter/py/freighter`                                                                                                                            | -          |
+| 4     | Add the Oracle routes declaration            | `oracle`                                                                                                                                            | -          |
+| 5     | Declare and bind the v2 routes on the Core   | `schemas/synnax`, `core/pkg/transport/http`, `core/pkg/server`                                                                                      | 1, 4       |
+| 6     | Send problem details and status codes on v2  | `x/go/errors`, `freighter/go/http`, `core/pkg/api`, `core/pkg/transport/http`, `core/pkg/server`, `core/pkg/console`, `core/cmd/start`, `site/docs` | 5          |
+| 7     | Accept JSON Merge Patch on v2 records        | `core/pkg/api`, `oracle`                                                                                                                            | 5          |
+| 8     | Send Deprecation and Sunset on v1 routes     | `core/pkg/transport/http`                                                                                                                           | 5          |
+| 9     | Move the TS client and Console to v2 routes  | `client/ts/src`, `freighter/ts/src`, `console/src`                                                                                                  | 2, 6       |
+| 10    | Move the Py client to v2 routes              | `client/py/synnax`, `freighter/py/freighter`                                                                                                        | 3, 6       |
+| 11    | Remove the v1 routes from the Core           | `core/pkg/transport/http`, `core/pkg/api`                                                                                                           | 8, 9, 10   |
 
 Phase 5 also sets `Cache-Control`, `Accept-Query`, `OPTIONS`, and the CORS settings. It
 adds `QUERY` and `PATCH` to each `cmux.HTTP1Fast` matcher
@@ -243,20 +243,29 @@ Each `errors.Provider` (`x/go/errors/encode.go`) gains a `Types` field that list
 exported type constants. `Codec.Types` returns their union plus `errors.TypeUnknown`,
 the Codec's fallback (`x/go/errors/encode.go:81`). `TypeRoach` is internal only.
 
-One Fiber `ErrorHandler` on the router writes every error body. Today three paths bypass
-it, and Phase 6 makes each return an error instead: `writeError` (`unary_server.go:180`)
-writes handler errors as `400`, and `SendStatus` writes the unary `415` and `406`
-(`unary_server.go:130`, `134`) and the stream `415` (`stream_server.go:155`, `159`). The
-stream `426` (`stream_server.go:142`) already returns `fiber.ErrUpgradeRequired`.
-Fiber's `serverErrorHandler` (v3.7.0 `app.go:1794`) sends request faults such as `413`,
-`431`, and `408` to the same handler. The handler maps a Freighter error by the status
-function and a `*fiber.Error` by its code. A `freighter/go/http` provider, listed in
-`api.NewErrorCodec`, declares one type per code that Fiber or the router can raise. Any
-other code maps to `unknown`. On a `/api/v1` path the handler keeps the `400` and
-`{type, data}` body. After a WebSocket upgrade, errors travel in the stream as today.
-The page test walks `api.NewErrorCodec().Types()` (`core/pkg/api/errors.go`), the Core's
-one wiring site, and fails when a type has no page. Phases 9 and 10 test that a non-2xx
-response with an HTML or empty body becomes a transport error with its status.
+Fiber sets its `ErrorHandler` on the app config, not on a router. So `freighter/go/http`
+exports `ErrorHandler(*errors.Codec)`, and `core/cmd/start/start.go` passes it, built
+from the `api.NewErrorCodec` codec, to a new `SecureHTTPBranch` field that `getConfig`
+(`core/pkg/server/http.go`) sets. That one handler writes every error body. Today three
+paths bypass it, and Phase 6 makes each return an error instead: `writeError`
+(`unary_server.go:180`) writes handler errors as `400`, and `SendStatus` writes the
+unary `415` and `406` (`unary_server.go:130`, `134`) and the stream `415`
+(`stream_server.go:155`, `159`). The stream `426` (`stream_server.go:142`) already
+returns `fiber.ErrUpgradeRequired`. Fiber's `serverErrorHandler` (v3.7.0 `app.go:1794`)
+sends request faults such as `413`, `431`, and `408` to the same handler. The handler
+maps a Freighter error by the status function and a `*fiber.Error` by its code. A
+`freighter/go/http` provider, listed in `api.NewErrorCodec`, declares one type per code
+that Fiber or the router can raise. Any other code maps to `unknown`. On a `/api/v1`
+path the handler keeps the `400` and `{type, data}` body. After a WebSocket upgrade,
+errors travel in the stream as today. The Console catch-all
+(`core/pkg/console/console.go:137`, `GET /*`) answers an unmatched `GET /api/v2/...`
+with `200` and `index.html`, and its route turns an unmatched `POST /api/...` into a
+`405`. Phase 6 replaces it with a last `app.Use` that serves `index.html` only for a
+`GET` outside `/api/` and calls `Next` otherwise, so Fiber's own `404` or `405` reaches
+the handler. The page test walks `api.NewErrorCodec().Types()`
+(`core/pkg/api/errors.go`), the Core's one wiring site, and fails when a type has no
+page. Phases 9 and 10 test that a non-2xx response with an HTML or empty body becomes a
+transport error with its status.
 
 ## 6 Appendix: route map
 
