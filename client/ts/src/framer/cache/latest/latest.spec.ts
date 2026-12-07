@@ -687,6 +687,83 @@ describe("Latest", () => {
     });
   });
 
+  describe("time", () => {
+    // Returns true when the snapshot times each sample, one period apart, and the newest
+    // ends the snapshot.
+    const timedInOrder = (snapshot: framer.Snapshot): boolean => {
+      const { series, time, end } = snapshot;
+      if (time == null) return false;
+      const period = Rate.hz(100).period.valueOf();
+      const times = Array.from(time) as bigint[];
+      return (
+        times.length > 0 &&
+        time.series.every((t, i) => t.length === series.series[i].length) &&
+        times.every((t, i) => i === 0 || t - times[i - 1] === period) &&
+        times.at(-1)! + 1n === end?.valueOf()
+      );
+    };
+
+    it("should stream the index once time is read, then time each sample", async () => {
+      const core = createCore();
+      const { open, close } = createLatest(core);
+      const latest = open(100);
+      try {
+        await expect.poll(() => latest.value().status.variant, POLL).toBe("success");
+        expect(core.streams(core.index.key)).toBe(false);
+        expect(latest.value().time).toBeUndefined();
+        await expect.poll(() => core.streams(core.index.key), POLL).toBe(true);
+        await expect.poll(() => timedInOrder(latest.value()), POLL).toBe(true);
+        core.advance(TimeSpan.milliseconds(100));
+        await expect.poll(() => latest.value().series.series.length, POLL).toBe(2);
+        await expect.poll(() => timedInOrder(latest.value()), POLL).toBe(true);
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
+    it("should time an index channel by its own samples", async () => {
+      const core = createCore();
+      const { open, close } = createLatest(core);
+      const latest = open(10, undefined, core.index.key);
+      try {
+        await expect.poll(() => latest.value().series.length, POLL).toBe(10);
+        const { series, time } = latest.value();
+        expect(time?.series).toHaveLength(series.series.length);
+        time!.series.forEach((t, i) => expect(t).toBe(series.series[i]));
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+
+    it("should time a channel with no index by the stamps of its writes", async () => {
+      const core = createCore(true);
+      const { open, close } = createLatest(core);
+      const key = core.virtual!.key;
+      const latest = open(2, undefined, key);
+      const write = (alignment: bigint, stamp: TimeStamp): Series =>
+        new Series({
+          data: new Float32Array([1]),
+          dataType: DataType.FLOAT32,
+          alignment,
+          timeRange: stamp.spanRange(TimeSpan.NANOSECOND),
+        });
+      const stamp = START.add(TimeSpan.SECOND);
+      try {
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+        core.stream(new framer.Frame(key, write(10n, START)));
+        core.stream(new framer.Frame(key, write(11n, stamp)));
+        await expect.poll(() => latest.value().series.length, POLL).toBe(2);
+        const { time } = latest.value();
+        expect(Array.from(time!)).toEqual([START.valueOf(), stamp.valueOf()]);
+      } finally {
+        latest.close();
+        await close();
+      }
+    });
+  });
+
   describe("timeAt", () => {
     // Returns the alignment of every sample the latest holds.
     const alignmentsOf = (latest: cacheLatest.Latest): bigint[] =>

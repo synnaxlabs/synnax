@@ -10,12 +10,14 @@
 import { Unreachable } from "@synnaxlabs/freighter";
 import {
   DataType,
+  Rate,
   type Reduction,
   Series,
   Size,
   sleep,
   type TimeRange,
   TimeSpan,
+  TimeStamp,
 } from "@synnaxlabs/x";
 import { describe, expect, it } from "vitest";
 
@@ -26,7 +28,7 @@ import { grid } from "@/framer/cache/grid";
 import { store as cacheStore } from "@/framer/cache/store";
 import { tile as cacheTile } from "@/framer/cache/tile";
 import { UnexpectedError } from "@/index";
-import { ManualClock } from "@/testutil";
+import { ManualClock, SyntheticCore } from "@/testutil";
 
 interface Call {
   tr: TimeRange;
@@ -253,6 +255,39 @@ describe("tile", () => {
       await reader.read(createSpec({ start }));
       expect(calls).toHaveLength(2);
       expect(calls[0].tr.start.equals(start)).toBe(true);
+      reader.close();
+    });
+
+    it("should keep the time that the read reduced with each series", async () => {
+      const start = TimeStamp.seconds(1_000_000);
+      const core = new SyntheticCore({
+        rate: Rate.hz(100),
+        start,
+        now: start.add(TimeSpan.minutes(10)),
+      });
+      const { reader } = createReader({
+        readRemote: async (tr, keys, reduction) =>
+          await core.readTimed(tr, keys, reduction),
+      });
+      const level = 18;
+      const tile = grid.tileAt(start, level) + 1;
+      const [data, index] = await Promise.all([
+        reader.read(createSpec({ key: core.data[0].key, level, tile })),
+        reader.read(createSpec({ key: core.index.key, level, tile })),
+      ]);
+      expect(data.series.length).toBeGreaterThan(0);
+      expect(data.time?.series.map((t) => t.length)).toEqual(
+        data.series.series.map((s) => s.length),
+      );
+      expect(Array.from(data.time!)).toEqual(Array.from(index.series));
+      reader.close();
+    });
+
+    it("should leave out the time of a series that the read left untimed", async () => {
+      const { reader } = createReader();
+      const { series, time } = await reader.read(createSpec());
+      expect(series.length).toBe(SAMPLES);
+      expect(time).toBeUndefined();
       reader.close();
     });
 

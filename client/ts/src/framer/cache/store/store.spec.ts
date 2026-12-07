@@ -333,6 +333,26 @@ describe("Store", () => {
     });
   });
 
+  describe("clock", () => {
+    const createData = (key: channel.Key, index: channel.Key): channel.Payload =>
+      new channel.Channel({ key, name: `d${key}`, dataType: "float32", index }).payload;
+
+    it("should return the index that the channel names", () => {
+      const store = new cacheStore.Store();
+      store.setChannel(createData(1, 7));
+      expect(store.clock(1)).toBe(7);
+      expect(store.clock(7)).toBe(7);
+      expect(store.clock(2)).toBeUndefined();
+    });
+
+    it("should return the clock of the samples the stream writes", () => {
+      const store = new cacheStore.Store({ dynamicBufferSize: 100 });
+      store.setChannel(createData(1, 7));
+      store.append(store.raw(1, 100), createPiece(0, [1], 9));
+      expect(store.clock(1)).toBe(9);
+    });
+  });
+
   describe("raw", () => {
     it("should cache an empty raw block on first access", () => {
       const store = new cacheStore.Store();
@@ -386,6 +406,34 @@ describe("Store", () => {
   });
 
   describe("append", () => {
+    it("should start a new series at a piece of another stretch", () => {
+      const store = new cacheStore.Store({ dynamicBufferSize: 100 });
+      const block = store.raw(1, 100);
+      const first = createPiece(0, [1, 2]);
+      const second = createPiece(2, [3]);
+      block.mark({ series: first, stretch: 1n });
+      store.append(block, first);
+      block.mark({ series: second, stretch: 2n });
+      store.append(block, second);
+      expect(block.fetched.map((s) => Array.from(s))).toEqual([[1, 2]]);
+      expect(Array.from(block.buffer?.leadingBuffer ?? [])).toEqual([3]);
+      expect(block.stretchOf(block.fetched[0])).toBe(1n);
+      expect(block.stretchOf(block.buffer!.leadingBuffer!)).toBe(2n);
+    });
+
+    it("should keep pieces of one stretch in one series", () => {
+      const store = new cacheStore.Store({ dynamicBufferSize: 100 });
+      const block = store.raw(1, 100);
+      const first = createPiece(0, [1, 2]);
+      const second = createPiece(2, [3]);
+      block.mark({ series: first, stretch: 1n });
+      store.append(block, first);
+      block.mark({ series: second, stretch: 1n });
+      store.append(block, second);
+      expect(block.fetched).toHaveLength(0);
+      expect(Array.from(block.buffer?.leadingBuffer ?? [])).toEqual([1, 2, 3]);
+    });
+
     it("should join the block and cover it to the end of the piece", () => {
       const store = new cacheStore.Store({ dynamicBufferSize: 100 });
       const block = store.raw(1, 100);

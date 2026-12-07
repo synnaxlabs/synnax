@@ -43,6 +43,25 @@ describe("Stamps", () => {
     expect(s.at(14n)).toEqual(plus(T1, 1));
   });
 
+  it("should time the samples at alignments across two writes", () => {
+    const s = new cacheStamps.Stamps(4);
+    s.record(write(10n, 2, T0));
+    s.record(write(12n, 2, T1));
+    const time = s.timeOf({ lower: 11n, upper: 14n });
+    expect(Array.from(time!)).toEqual(
+      [plus(T0, 1), T1, plus(T1, 1)].map((t) => t.valueOf()),
+    );
+    expect(time?.alignment).toBe(11n);
+  });
+
+  it("should not time alignments that a write does not hold", () => {
+    const s = new cacheStamps.Stamps(4);
+    s.record(write(10n, 2, T0));
+    s.record(write(13n, 2, T1));
+    expect(s.timeOf({ lower: 11n, upper: 14n })).toBeUndefined();
+    expect(s.timeOf({ lower: 9n, upper: 11n })).toBeUndefined();
+  });
+
   it("should time the samples of a large write", () => {
     const s = new cacheStamps.Stamps(1);
     s.record(write(0n, 70_000, T0));
@@ -218,5 +237,30 @@ describe("Index", () => {
     s.retain([span(20n, 21n)]);
     expect(s.at(10n)).toBeNull();
     expect(s.at(20n)).toEqual(T1);
+  });
+
+  it("should return the index samples at alignments inside one series", () => {
+    const s = new cacheStamps.Index();
+    const held = index(10n, T0, T1, T2);
+    s.add([held], [span(10n, 13n)]);
+    expect(Array.from(s.timeOf(span(11n, 13n))!)).toEqual(
+      [T1, T2].map((t) => t.valueOf()),
+    );
+    expect(s.timeOf(span(10n, 13n))).toBe(held);
+  });
+
+  it("should join the index samples of series that touch", () => {
+    const s = new cacheStamps.Index();
+    s.add([index(10n, T0, T1), index(12n, T2)], [span(10n, 13n)]);
+    const time = s.timeOf(span(11n, 13n));
+    expect(Array.from(time!)).toEqual([T1, T2].map((t) => t.valueOf()));
+    expect(time?.alignment).toBe(11n);
+  });
+
+  it("should not time alignments that no index series holds", () => {
+    const s = new cacheStamps.Index();
+    s.add([index(10n, T0), index(12n, T2)], [span(10n, 13n)]);
+    expect(s.timeOf(span(10n, 13n))).toBeUndefined();
+    expect(s.timeOf(span(12n, 14n))).toBeUndefined();
   });
 });

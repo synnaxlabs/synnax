@@ -432,9 +432,11 @@ export class SyntheticCore {
     return frame;
   }
 
-  // Reads the channels with the clocks they name, and keeps the clocks' series as their
-  // time, as the Core's stamper and the client's read adapter do.
-  private async readTimed(
+  /**
+   * Reads the channels as a client does: the frame holds the time of each clock that
+   * its series name, reduced with them.
+   */
+  async readTimed(
     tr: TimeRange,
     keys: channel.Key[],
     reduction?: Reduction,

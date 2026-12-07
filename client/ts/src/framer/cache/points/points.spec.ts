@@ -66,6 +66,17 @@ const isTile = (tr: TimeRange): boolean => {
   );
 };
 
+const PERIOD = Rate.hz(100).period.valueOf();
+
+// Returns true when each sample of the data series is the Core's value of the channel at
+// the stamp in the same position of the time series.
+const pairs = (key: channel.Key, data: Series, time: Series): boolean =>
+  data.length === time.length &&
+  Array.from(time).every((t, j) => {
+    const i = Number(((t as bigint) - START.valueOf()) / PERIOD);
+    return data.at(j) === Math.fround(Math.sin(i / 1000 + key));
+  });
+
 const leadingOf = (store: cacheStore.Store, key: channel.Key): Series | null =>
   store.open(key)?.buffer?.leadingBuffer ?? null;
 
@@ -81,7 +92,7 @@ const createCore = (): SyntheticCore =>
 const createPoints = (
   core: SyntheticCore,
   readRemote: cacheReader.Remote = async (tr, keys, reduction) =>
-    core.read(tr, keys, reduction),
+    await core.readTimed(tr, keys, reduction),
   storeProps: cacheStore.Props = {},
   pointsBreaker: breaker.Config = BREAKER,
   readLatest: cachePoints.Props["readLatest"] = async (keys, count, tr) =>
@@ -1397,5 +1408,125 @@ describe("Points", () => {
     } finally {
       await close();
     }
+  });
+
+  describe("time", () => {
+    const home = new TimeRange(START, START.add(TimeSpan.minutes(8)));
+    const raw = new TimeRange(START, START.add(TimeSpan.seconds(30)));
+
+    it("should give each raw series the stamps of its samples", async () => {
+      const core = createCore();
+      const { subscribe, close } = createPoints(core);
+      const key = core.data[0].key;
+      const points = subscribe(key, staticWindow(raw), RAW);
+      try {
+        await expect.poll(() => points.value().series.length, POLL).toBe(3000);
+        const { series, time } = points.value();
+        expect(time?.series).toHaveLength(series.series.length);
+        series.series.forEach((s, i) =>
+          expect(pairs(key, s, time!.series[i])).toBe(true),
+        );
+      } finally {
+        await close();
+      }
+    });
+
+    it("should time an index channel by its own series", async () => {
+      const core = createCore();
+      const { subscribe, close } = createPoints(core);
+      const points = subscribe(core.index.key, staticWindow(raw), RAW);
+      try {
+        await expect.poll(() => points.value().series.length, POLL).toBe(3000);
+        const { series, time } = points.value();
+        expect(time?.series).toHaveLength(series.series.length);
+        time!.series.forEach((t, i) => expect(t).toBe(series.series[i]));
+      } finally {
+        await close();
+      }
+    });
+
+    it("should give each tile series the stamps that its read reduced with it", async () => {
+      const core = createCore();
+      const { subscribe, close } = createPoints(core);
+      const data = subscribe(core.data[0].key, staticWindow(home), TILED);
+      const index = subscribe(core.index.key, staticWindow(home), TILED);
+      try {
+        await expect.poll(() => data.value().status.variant, POLL).toBe("success");
+        await expect.poll(() => index.value().status.variant, POLL).toBe("success");
+        const { series, time, stretches } = data.value();
+        expect(series.length).toBeGreaterThan(0);
+        expect(time?.series.map((t) => t.length)).toEqual(
+          series.series.map((s) => s.length),
+        );
+        expect(Array.from(time!)).toEqual(Array.from(index.value().series));
+        expect(stretches).toEqual(series.series.map(() => 1n));
+      } finally {
+        await close();
+      }
+    });
+
+    it("should leave out the time of a tile whose read is untimed", async () => {
+      const core = createCore();
+      const { subscribe, close } = createPoints(core, async (tr, keys, reduction) =>
+        core.read(tr, keys, reduction),
+      );
+      const points = subscribe(core.data[0].key, staticWindow(home), TILED);
+      try {
+        await expect.poll(() => points.value().status.variant, POLL).toBe("success");
+        expect(points.value().series.length).toBeGreaterThan(0);
+        expect(points.value().time).toBeUndefined();
+      } finally {
+        await close();
+      }
+    });
+
+    it("should give a waiting join's held samples their stamps", async () => {
+      const core = createCore();
+      const { promise: gate, resolve: release } = Promise.withResolvers<void>();
+      const { subscribe, close } = createPoints(core, async (tr, keys, reduction) => {
+        if (reduction == null) await gate;
+        return await core.readTimed(tr, keys, reduction);
+      });
+      const key = core.data[0].key;
+      const points = subscribe(key, dynamicWindow(TimeSpan.seconds(30)), RAW);
+      try {
+        await expect.poll(() => core.streams(key), POLL).toBe(true);
+        core.advance(TimeSpan.seconds(2));
+        await expect.poll(() => points.value().series.length, POLL).toBe(200);
+        const { series, time } = points.value();
+        expect(time?.series).toHaveLength(series.series.length);
+        series.series.forEach((s, i) =>
+          expect(pairs(key, s, time!.series[i])).toBe(true),
+        );
+      } finally {
+        release();
+        await close();
+      }
+    });
+  });
+
+  describe("stretches", () => {
+    it("should start a new stretch where a new writer starts", async () => {
+      const core = createCore();
+      const { joins, subscribe, close } = createPoints(core);
+      const key = core.data[0].key;
+      const points = subscribe(key, dynamicWindow(TimeSpan.seconds(30)), RAW);
+      try {
+        await expect.poll(() => joins.joined(key), POLL).toBe(true);
+        core.advance(TimeSpan.seconds(1));
+        core.restart();
+        core.advance(TimeSpan.seconds(1));
+        await expect.poll(() => points.value().stretches?.at(-1), POLL).toBe(2n);
+        const { series, stretches, time } = points.value();
+        expect(stretches).toHaveLength(series.series.length);
+        expect(stretches?.[0]).toBe(1n);
+        expect(stretches).toEqual([...stretches!].sort((a, b) => Number(a - b)));
+        series.series.forEach((s, i) =>
+          expect(pairs(key, s, time!.series[i])).toBe(true),
+        );
+      } finally {
+        await close();
+      }
+    });
   });
 });
