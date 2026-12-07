@@ -868,6 +868,37 @@ func (w *logWriter) endStretch(
 	return false, w.dropKept()
 }
 
+// writes reports whether keys, which hold no key twice, are the keys of w.
+func (w *logWriter) writes(keys []ChannelKey) bool {
+	if len(keys) != len(w.keys) {
+		return false
+	}
+	for _, k := range keys {
+		if _, ok := w.byKey[k]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// handOn moves w, whose stretch ended, to holder, the next holder of its clock, which
+// writes from start, as state.Writer.HandOn does. w then goes on as a writer that
+// opened at start. An unstored writer holds no claim, so it always moves.
+func (w *logWriter) handOn(
+	ctx context.Context,
+	start telem.TimeStamp,
+	holder any,
+) (bool, error) {
+	if !w.unstored {
+		if moved, err := w.st.HandOn(ctx, start, holder); err != nil || !moved {
+			return moved, err
+		}
+	}
+	w.lastCommit = start
+	w.last, w.step, w.known = 0, 0, false
+	return true, nil
+}
+
 // dropKept takes the stretch that the clock kept when w has not written, so no write
 // goes on with it.
 func (w *logWriter) dropKept() error {

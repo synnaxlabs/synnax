@@ -13,18 +13,21 @@ import (
 	"context"
 	"slices"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/x/config"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Handoff closes w and opens a writer of cfg on the clock of w in its place, in a new
-// stretch. It fails when w has uncommitted samples. On an error, Handoff closes w, and
-// its error names the clock and the time range of the samples it dropped. A handoff
-// fails on a start of cfg in stored data, as an open does. Handoff fails on the old
-// layout, where each writer of a clock stays open. An error that refuses w before the
-// open of the next writer is marked with ErrHandoffRefused.
+// Handoff hands w to the next holder of its clock as a writer of cfg, in a new stretch.
+// When cfg writes the keys of w with the same bound, w goes on in place with its open
+// segments, and with no file I/O or sync. Otherwise, Handoff closes w and opens a
+// writer of cfg. It fails when w has uncommitted samples. On an error, Handoff closes
+// w, and its error names the clock and the time range of the samples it dropped. A
+// handoff fails on a start of cfg in stored data, as an open does. Handoff fails on the
+// old layout, where each writer of a clock stays open. An error that refuses w before
+// the next writer opens or moves is marked with ErrHandoffRefused.
 func (db *DB) Handoff(
 	ctx context.Context,
 	w *Writer,
@@ -88,9 +91,9 @@ func checkHandoff(w *Writer, cfg WriterConfig) error {
 	return nil
 }
 
-// handoffLog ends the stretch of w, closes w, and opens a writer of cfg, which starts a
-// new stretch. It fails when w has uncommitted samples, which the pointer log layout
-// does not move.
+// handoffLog ends the stretch of w, then moves w in place to cfg, or closes w and opens
+// a writer of cfg. It fails when w has uncommitted samples, which the pointer log
+// layout does not move.
 func (db *DB) handoffLog(
 	ctx context.Context,
 	w *Writer,
@@ -104,6 +107,21 @@ func (db *DB) handoffLog(
 	}
 	if _, err := w.log.endStretch(ctx, nil); err != nil {
 		return nil, errors.Mark(err, ErrHandoffRefused)
+	}
+	cfg.Channels = lo.Uniq(cfg.Channels)
+	if cfg.Bounded == w.cfg.Bounded && w.log.writes(cfg.Channels) {
+		start := cfg.Start
+		if start.IsZero() {
+			start = telem.NewTimeStamp(db.clock.Now())
+		}
+		moved, err := w.log.handOn(ctx, start, cfg.Holder)
+		if err != nil {
+			return nil, err
+		}
+		if moved {
+			w.cfg, w.autoCommit = cfg, *cfg.EnableAutoCommit
+			return w, nil
+		}
 	}
 	if err := w.Close(); err != nil {
 		return nil, errors.Mark(err, ErrHandoffRefused)

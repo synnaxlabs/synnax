@@ -18,6 +18,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/cesium/internal/channel"
 	"github.com/synnaxlabs/cesium/internal/log"
 	"github.com/synnaxlabs/cesium/internal/state"
@@ -1045,6 +1046,114 @@ var _ = Describe("Writer", func() {
 			id := MustSucceed(d.NewSegment(6))
 			n := MustSucceed(d.NewAlignment())
 			Expect(d.Commit(commit(1, n, 0, 150, 150, slot(id, 8)))).To(Succeed())
+		})
+	})
+
+	Describe("HandOn", func() {
+		BeforeEach(func() { start(head(5, 3)) })
+
+		// committed opens a writer of key 5 from 100 that the holder "first" holds, and
+		// commits stamps 100 to 110.
+		committed := func(bounded bool) *state.Writer {
+			GinkgoHelper()
+			cfg := clockWriter(100, bounded, 5)
+			cfg.Holder = "first"
+			w := open(cfg)
+			id := MustSucceed(w.NewSegment(5))
+			n := MustSucceed(w.NewAlignment())
+			Expect(w.Commit(commit(2, n, 0, 100, 110, slot(id, 16)))).To(Succeed())
+			return w
+		}
+
+		It("Should move the claims of a writer to the next start, and name the next "+
+			"holder in a refusal", func(ctx SpecContext) {
+			w := committed(false)
+			Expect(w.HandOn(ctx, 120, "next")).To(BeTrue())
+			Expect(open(clockWriter(115, true, 5)).Close()).To(Succeed())
+			Expect(s.OpenWriter(ctx, clockWriter(200, false, 5))).Error().To(held(
+				5,
+				telem.TimeRange{Start: 120, End: telem.TimeStampMax},
+				telem.TimeRange{Start: 200, End: telem.TimeStampMax},
+				false,
+				"next",
+			))
+		})
+
+		It("Should move nothing when a segment that the writer holds does not end "+
+			"before the next start", func(ctx SpecContext) {
+			w := committed(false)
+			Expect(w.HandOn(ctx, 105, "next")).To(BeFalse())
+			Expect(s.OpenWriter(ctx, clockWriter(200, false, 5))).Error().To(held(
+				5,
+				telem.TimeRange{Start: 100, End: telem.TimeStampMax},
+				telem.TimeRange{Start: 200, End: telem.TimeStampMax},
+				false,
+				"first",
+			))
+		})
+
+		DescribeTable("Should refuse a hand on as an open at its start does",
+			func(
+				ctx SpecContext,
+				setup func() (*state.Writer, int64),
+				refusal types.GomegaMatcher,
+			) {
+				w, at := setup()
+				Expect(w.HandOn(ctx, telem.TimeStamp(at), "next")).Error().To(refusal)
+			},
+			Entry("a start inside the stored data of another writer",
+				func() (*state.Writer, int64) {
+					other := open(clockWriter(200, false, 5))
+					id := MustSucceed(other.NewSegment(5))
+					n := MustSucceed(other.NewAlignment())
+					Expect(other.Commit(commit(2, n, 0, 200, 210, slot(id, 16)))).
+						To(Succeed())
+					Expect(other.Close()).To(Succeed())
+					return committed(false), 205
+				},
+				SatisfyAll(
+					conflict(),
+					MatchError(
+						ContainSubstring("inside its stored data from 200 to 210"),
+					),
+				),
+			),
+			Entry("a claim that reaches the claim of another writer",
+				func() (*state.Writer, int64) {
+					w := committed(true)
+					open(clockWriter(200, false, 5))
+					return w, 250
+				},
+				held(
+					5,
+					telem.TimeRange{Start: 200, End: telem.TimeStampMax},
+					telem.TimeRange{Start: 250, End: 251},
+					false,
+					BeNil(),
+				),
+			),
+			Entry("a key with a live delete intent", func() (*state.Writer, int64) {
+				w := committed(false)
+				durable(&log.Intent{Key: 5})
+				return w, 120
+			}, SatisfyAll(
+				MatchError(query.ErrNotFound),
+				MatchError(ContainSubstring("key 5 has a delete intent")),
+			)),
+		)
+
+		It("Should wait for a delete that the claim at the next start reaches, and "+
+			"move once the delete ends", func(ctx SpecContext) {
+			w := committed(true)
+			d := MustSucceed(s.BeginDelete([]uint32{5}, s.Drops(), 150, 160))
+			moved := make(chan bool, 1)
+			go func() {
+				defer GinkgoRecover()
+				moved <- MustSucceed(w.HandOn(ctx, 155, "next"))
+			}()
+			Consistently(moved, 50*time.Millisecond).ShouldNot(Receive())
+			Expect(d.Release()).To(Succeed())
+			Eventually(moved).Should(Receive(BeTrue()))
 		})
 	})
 

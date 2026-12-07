@@ -213,30 +213,12 @@ func (s *State) OpenWriter(ctx context.Context, cfg WriterConfig) (*Writer, erro
 // openWriter opens w, or returns the released channel of a delete claim that the claim
 // of w reaches, before it checks the stored data that the delete changes.
 func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
+	start, end := w.claimed(w.cfg.Start)
+	released, err := s.admit(w, start, end)
+	if err != nil || released != nil {
+		return released, err
+	}
 	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
-	if err := s.core.checkDropped(keys, w.cfg.Drops); err != nil {
-		return nil, err
-	}
-	start := w.cfg.Start
-	if err := s.core.liveIntent(keys); err != nil {
-		return nil, err
-	}
-	end := telem.TimeStamp(math.MaxInt64)
-	if w.cfg.Bounded {
-		end = start
-	}
-	for key := range w.types {
-		if ch := s.core.channels[key]; ch != nil {
-			for _, o := range ch.claims {
-				if o.w == nil && o.reaches(start, end) {
-					return o.released, nil
-				}
-			}
-		}
-	}
-	if err := s.checkReach(w, start, end); err != nil {
-		return nil, err
-	}
 	for _, key := range keys {
 		if _, ok := w.claims[key]; ok {
 			continue
@@ -256,6 +238,37 @@ func (s *State) openWriter(w *Writer) (<-chan struct{}, error) {
 	s.takeOver(w)
 	s.storeKeysIfChanged()
 	return nil, nil
+}
+
+// claimed returns the start and end of a claim of w from start.
+func (w *Writer) claimed(start telem.TimeStamp) (telem.TimeStamp, telem.TimeStamp) {
+	if w.cfg.Bounded {
+		return start, start
+	}
+	return start, math.MaxInt64
+}
+
+// admit checks a claim of w from start to end as an open of w does. It returns the
+// released channel of a delete claim that the claim reaches, before it checks the
+// stored data that the delete changes.
+func (s *State) admit(w *Writer, start, end telem.TimeStamp) (<-chan struct{}, error) {
+	keys := append(slices.Collect(maps.Keys(w.types)), w.cfg.Clock)
+	if err := s.core.checkDropped(keys, w.cfg.Drops); err != nil {
+		return nil, err
+	}
+	if err := s.core.liveIntent(keys); err != nil {
+		return nil, err
+	}
+	for key := range w.types {
+		if ch := s.core.channels[key]; ch != nil {
+			for _, o := range ch.claims {
+				if o.w == nil && o.reaches(start, end) {
+					return o.released, nil
+				}
+			}
+		}
+	}
+	return nil, s.checkReach(w, start, end)
 }
 
 // checkReach returns an error when w, which claims from start to end, starts inside the
@@ -281,7 +294,7 @@ func (s *State) checkReach(w *Writer, start, end telem.TimeStamp) error {
 		for _, o := range ch.claims {
 			refused := false
 			switch {
-			case o.pinned, o.w == nil:
+			case o.pinned, o.w == nil, o.w == w:
 			case w.cfg.Bounded:
 				refused = o.reaches(start, start)
 			default:
@@ -1082,6 +1095,75 @@ func (r *keepRequest) run(*State) {
 // Keep makes the Close of w keep s as the stretch of its clock, for a later session to
 // go on with. Call it only when every alignment of s that w gave out is committed.
 func (w *Writer) Keep(s Stretch) error { return w.call(&keepRequest{w: w, stretch: s}) }
+
+type handOnRequest struct {
+	w      *Writer
+	start  telem.TimeStamp
+	holder any
+	// released is that of the delete claim that the move waits for, and moved is true
+	// once the claims of w moved. The owner sets both before it answers.
+	released <-chan struct{}
+	moved    bool
+}
+
+func (r *handOnRequest) fail(err error) { r.w.done <- err }
+
+func (r *handOnRequest) run(s *State) {
+	var err error
+	r.released, r.moved, err = s.handOn(r.w, r.start, r.holder)
+	r.w.done <- err
+}
+
+// handOn moves the claims of w to start and names holder as the holder of w, after the
+// checks of an open of w at start. It moves nothing when a segment that w holds does
+// not end before start.
+func (s *State) handOn(
+	w *Writer,
+	start telem.TimeStamp,
+	holder any,
+) (<-chan struct{}, bool, error) {
+	for _, seg := range w.held {
+		if !endsBefore(seg.vis, start) {
+			return nil, false, nil
+		}
+	}
+	start, end := w.claimed(start)
+	released, err := s.admit(w, start, end)
+	if err != nil || released != nil {
+		return released, false, err
+	}
+	for _, c := range w.claims {
+		c.start, c.end = start, end
+	}
+	w.cfg.Start, w.cfg.Holder = start, holder
+	return nil, true, nil
+}
+
+// HandOn hands w to holder, the next holder of its clock, which writes the keys of w
+// from start. It checks and waits as an open of w at start does, returns the errors of
+// that open, and then moves the claims of w to start. It returns false, and moves
+// nothing, when a segment that w holds does not end before start.
+func (w *Writer) HandOn(
+	ctx context.Context,
+	start telem.TimeStamp,
+	holder any,
+) (bool, error) {
+	for {
+		r := &handOnRequest{w: w, start: start, holder: holder}
+		if err := waitFor(ctx, w.s, r, w.done); err != nil {
+			return false, err
+		}
+		if r.released == nil {
+			return r.moved, nil
+		}
+		select {
+		case <-r.released:
+		case <-w.s.exit:
+		case <-ctx.Done():
+			return false, ctx.Err()
+		}
+	}
+}
 
 // Close releases the claims of w and the open segments it holds, which a later writer
 // may take over. Call it once the last entry of w is durable.
