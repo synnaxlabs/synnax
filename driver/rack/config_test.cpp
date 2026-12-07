@@ -706,6 +706,53 @@ TEST_F(RackConfigTest, OutboxConfigDefaults) {
     ASSERT_EQ(cfg.outbox.stuck_after, def.stuck_after);
 }
 
+/// @brief it should load the spool settings from the outage section of the config
+/// file.
+TEST_F(RackConfigTest, LoadSpoolConfigFromFile) {
+    const std::string config_path = DIR + "/spool-config.json";
+    std::ofstream config_file(config_path);
+    config_file << R"({"outage": {
+        "spool_size": "2GB",
+        "spool_min_free": "500MB",
+        "spool_segment_size": "100MB",
+        "spool_sync_size": "8MB",
+        "spool_sync_interval": "500ms",
+        "spool_commit_size": "1MB"
+    }})";
+    config_file.close();
+    x::defer::defer cleanup([&] { std::remove(config_path.c_str()); });
+    x::args::Parser config_args(
+        std::vector<
+            std::string>{"program", "--state-file", STATE_PATH, "--config", config_path}
+    );
+    const auto cfg = ASSERT_NIL_P(Config::resolve(config_args, brk));
+    ASSERT_EQ(cfg.spool.cap, 2ULL * 1000 * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.min_free, 500ULL * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.segment_bytes, 100ULL * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.sync_bytes, 8ULL * 1000 * 1000);
+    ASSERT_EQ(cfg.spool.sync_interval, 500 * x::telem::MILLISECOND);
+    ASSERT_EQ(cfg.spool_commit_size, 1000ULL * 1000);
+}
+
+/// @brief it should report the frames the drainer lost and the segments the spool set
+/// aside.
+TEST(SpoolLostTest, DescribesLossesAndSetAsideSegments) {
+    const auto health = spool_lost(
+        "/data/spool",
+        {.frames = 3, .segments = 1},
+        {{.path = "/data/spool/4.seg.bad",
+          .cause = x::errors::Error(spool::CORRUPT, "frame is not valid")}}
+    );
+    EXPECT_EQ(health.message, "Set aside 1 spool segments");
+    EXPECT_EQ(
+        health.description,
+        "The Core refused 3 spooled frames, most often because it had stored data at "
+        "their times. The Driver deleted 1 spool segments of another cluster. The "
+        "Driver kept the segments that failed their checks in /data/spool: 4.seg.bad: "
+        "frame is not valid."
+    );
+}
+
 /// @brief it should load the outbox settings from the outage section of the config
 /// file.
 TEST_F(RackConfigTest, LoadOutboxConfigFromFile) {
