@@ -436,7 +436,6 @@ public:
     }
 };
 
-// Helper function to create a simple Source with predefined frames
 inline std::shared_ptr<Source>
 simple_source(const std::shared_ptr<std::vector<x::telem::Frame>> &reads) {
     return std::make_shared<Source>(reads);
