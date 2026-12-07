@@ -141,6 +141,20 @@ cc_test(
 )
 
 cc_test(
+    name = "factories_linux_test",
+    srcs = ["factories_linux_test.cpp"],
+    target_compatible_with = ["@platforms//os:linux"],
+    deps = [
+        "//driver/can:tasks",
+        "//driver/rack",
+        "//driver/task",
+        "//x/cpp/breaker",
+        "//x/cpp/thread/rt",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
     name = "factories_darwin_test",
     srcs = ["factories_darwin_test.cpp"],
     tags = ["requires-core"],

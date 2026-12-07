@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+#include <cstdint>
 #include <string>
 
 #include "driver/can/frame.h"
@@ -33,6 +34,18 @@ std::string reset(const synnax::can::Properties &props) {
 
 x::errors::Error refuse(const std::string &msg) {
     return x::errors::Error(transport::CONFIG_ERROR, msg);
+}
+
+/// @brief CALC_MAX_ERROR is CAN_CALC_MAX_ERROR of Linux 6.18 and earlier, in tenths of
+/// a percent. Later kernels refuse sooner, so no kernel takes a bitrate past it.
+constexpr std::uint64_t CALC_MAX_ERROR = 50;
+
+/// @returns true when the kernel can run an interface asked to run at wanted at actual,
+/// with the integer math of can_calc_bittiming. The kernel stores the bitrate that the
+/// clock of the controller reaches, not the one asked for.
+bool reaches(const std::uint32_t actual, const std::uint32_t wanted) {
+    const std::uint64_t diff = actual > wanted ? actual - wanted : wanted - actual;
+    return diff * 1000 / wanted <= CALC_MAX_ERROR;
 }
 }
 
@@ -79,14 +92,14 @@ check(const std::optional<Link> &link, const synnax::can::Properties &props) {
                                 : reset(props))
         );
     if (link->is_virtual()) return x::errors::NIL;
-    if (link->bitrate.has_value() && *link->bitrate != props.bitrate)
+    if (link->bitrate.has_value() && !reaches(*link->bitrate, props.bitrate))
         return refuse(
             port + " runs at " + std::to_string(*link->bitrate) +
             " bit/s, but the device sets " + std::to_string(props.bitrate) +
             " bit/s. Change the bitrate of the device, or run: " + reset(props)
         );
     if (props.fd.has_value() && link->data_bitrate.has_value() &&
-        *link->data_bitrate != props.fd->data_bitrate)
+        !reaches(*link->data_bitrate, props.fd->data_bitrate))
         return refuse(
             port + " runs its CAN FD data phase at " +
             std::to_string(*link->data_bitrate) + " bit/s, but the device sets " +

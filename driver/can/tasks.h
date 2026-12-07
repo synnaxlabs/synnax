@@ -23,6 +23,7 @@
 #include "x/cpp/telem/frame.h"
 #include "x/cpp/telem/telem.h"
 
+#include "driver/bus/device.h"
 #include "driver/can/can.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
@@ -81,17 +82,18 @@ public:
     common::ReadResult read(x::breaker::Breaker &breaker, x::telem::Frame &fr) override;
 };
 
-/// @brief configures a read task that reads entries from the CAN device with props,
-/// through a socket that open opens with the filters of the messages of entries.
+/// @brief configures a read task that reads entries from the CAN device dev, through a
+/// socket that open opens with the filters of the messages of entries.
 /// @param cfg the options of the task.
-/// @returns the error of the retrieve of the ICDs of entries or their channels, and
-/// the error of icd::Reader::create.
+/// @returns the error of the retrieve of the ICDs of entries or their channels, the
+/// error of check_fd for each message that the task reads, and the error of
+/// icd::Reader::create.
 std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const std::shared_ptr<task::Context> &ctx,
     const synnax::task::Task &task,
     const synnax::task::PersistConfig &cfg,
     const std::vector<synnax::bus::ReadEntry> &entries,
-    const synnax::can::Properties &props,
+    const bus::Device<synnax::can::Properties> &dev,
     const Open &open
 );
 }

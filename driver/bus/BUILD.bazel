@@ -33,6 +33,7 @@ cc_library(
         ":tasks",
         "//client/cpp/bus",
         "//client/cpp/device",
+        "//client/cpp/icd",
         "//client/cpp/status",
         "//client/cpp/task",
         "//driver/common",

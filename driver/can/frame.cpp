@@ -62,17 +62,37 @@ std::pair<Frame, x::errors::Error> parse(const std::span<const std::uint8_t> byt
     return {f, x::errors::NIL};
 }
 
-std::pair<bus::Encode, x::errors::Error> header(const synnax::icd::Message &msg) {
+const synnax::icd::CANIdentifier *identifier(const synnax::icd::Message &msg) {
     const auto *binary = std::get_if<synnax::icd::BinaryPayload>(&msg.payload);
-    const synnax::icd::CANIdentifier *can = nullptr;
-    if (binary != nullptr && binary->identifier.has_value())
-        can = std::get_if<synnax::icd::CANIdentifier>(&*binary->identifier);
+    if (binary == nullptr || !binary->identifier.has_value()) return nullptr;
+    return std::get_if<synnax::icd::CANIdentifier>(&*binary->identifier);
+}
+
+x::errors::Error check_fd(
+    const bus::Device<synnax::can::Properties> &dev,
+    const synnax::icd::ICD &ic,
+    const synnax::icd::Message &msg
+) {
+    const auto *can = identifier(msg);
+    if (can == nullptr || !can->fd || dev.props.fd.has_value()) return x::errors::NIL;
+    return x::errors::Error(
+        driver::errors::CONFIGURATION_ERROR,
+        "message " + msg.name + " of ICD " + ic.name +
+            " is a CAN FD frame, but device " + dev.name + " has no CAN FD"
+    );
+}
+
+std::pair<bus::Encode, x::errors::Error>
+header(const synnax::icd::ICD &ic, const synnax::icd::Message &msg) {
+    const auto *can = identifier(msg);
     if (can == nullptr)
         return {
             nullptr,
             x::errors::Error(
                 driver::errors::CONFIGURATION_ERROR,
-                "the message has no CAN identifier to send it with"
+                "message " + msg.name + " of ICD " + ic.name +
+                    " has no CAN identifier, so a CAN task cannot match or send its "
+                    "frames"
             ),
         };
     std::uint32_t word = can->id & (can->extended ? EXTENDED_MASK : STANDARD_MASK);

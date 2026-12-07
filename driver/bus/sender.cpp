@@ -75,15 +75,8 @@ std::pair<Sender, x::errors::Error> Sender::create(
                 target.message.message,
                 &synnax::icd::Message::key
             );
-            auto [encode, header_err] = header(*msg);
-            if (header_err)
-                return {
-                    Sender{},
-                    x::errors::Error(
-                        header_err,
-                        "message " + msg->name + ": " + header_err.data()
-                    ),
-                };
+            auto [encode, header_err] = header(*ic, *msg);
+            if (header_err) return {Sender{}, header_err};
             d.encode = std::move(encode);
         } else if (ic->framing.has_value()) {
             auto [framer, framer_err] = codec::framing::create(*ic->framing);

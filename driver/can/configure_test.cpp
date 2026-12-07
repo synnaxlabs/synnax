@@ -220,9 +220,10 @@ TEST_F(CANConfigure, RefusesWriteOfMessageWithNoCANIdentifier) {
         this->configure(WRITE_TASK_TYPE, this->write(ic, ic.messages[0]).to_json()),
         nullptr
     );
-    ASSERT_NE(
-        this->failure().find("the message has no CAN identifier to send it with"),
-        std::string::npos
+    ASSERT_EQ(
+        this->failure(),
+        "message m0 of ICD " + ic.name +
+            " has no CAN identifier, so a CAN task cannot match or send its frames"
     );
 }
 
@@ -254,6 +255,46 @@ TEST_F(CANConfigure, RefusesWriteOnListenOnlyDevice) {
         this->failure(),
         "The device 'can device' is listen-only, so it cannot send frames. Turn off "
         "listen-only on the device."
+    );
+}
+
+/// @brief it should refuse a write task that sends a CAN FD message on a device with no
+/// CAN FD, as when CAN FD is turned off on the device after the task was saved.
+TEST_F(CANConfigure, RefusesWriteOfFDMessageOnDeviceWithNoFD) {
+    const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 1, .fd = true}});
+    ASSERT_EQ(
+        this->configure(WRITE_TASK_TYPE, this->write(ic, ic.messages[0]).to_json()),
+        nullptr
+    );
+    ASSERT_EQ(
+        this->failure(),
+        "message m0 of ICD " + ic.name +
+            " is a CAN FD frame, but device can device has no CAN FD"
+    );
+}
+
+/// @brief it should refuse a read task that reads a CAN FD message on a device with no
+/// CAN FD, as when CAN FD is turned off on the device after the task was saved.
+TEST_F(CANConfigure, RefusesReadOfFDMessageOnDeviceWithNoFD) {
+    const auto ic = this->create_icd({synnax::icd::CANIdentifier{.id = 1, .fd = true}});
+    const auto &f = std::get<synnax::icd::BinaryPayload>(ic.messages[0].payload);
+    synnax::can::ReadConfig cfg;
+    cfg.device = this->dev.key;
+    cfg.entries = {{
+        .icd = ic.key,
+        .messages = {{
+            .message = ic.messages[0].key,
+            .bindings = {
+                {.field = synnax::icd::base(f.fields[0]).key,
+                 .channel = this->create_channel()}
+            },
+        }},
+    }};
+    ASSERT_EQ(this->configure(READ_TASK_TYPE, cfg.to_json()), nullptr);
+    ASSERT_EQ(
+        this->failure(),
+        "message m0 of ICD " + ic.name +
+            " is a CAN FD frame, but device can device has no CAN FD"
     );
 }
 }

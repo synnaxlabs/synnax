@@ -339,6 +339,7 @@ std::pair<std::unique_ptr<transport::Transport>, x::errors::Error>
 open(const synnax::can::Properties &props, const std::vector<Filter> &filters) {
     const auto [l, link_err] = link(props.port);
     if (link_err) return {nullptr, link_err};
+    if (!l.has_value()) return {nullptr, check(std::nullopt, props)};
     if (const auto err = check(l, props)) return {nullptr, err};
     Fd fd(::socket(PF_CAN, SOCK_RAW | SOCK_NONBLOCK | SOCK_CLOEXEC, CAN_RAW));
     if (fd.get() < 0) {

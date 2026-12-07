@@ -14,9 +14,11 @@
 #include <span>
 #include <utility>
 
+#include "client/cpp/can/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
 
+#include "driver/bus/device.h"
 #include "driver/bus/sender.h"
 
 namespace driver::can {
@@ -71,12 +73,24 @@ struct Frame {
 /// length does not fit the frame.
 std::pair<Frame, x::errors::Error> parse(std::span<const std::uint8_t> bytes);
 
-/// @brief header is the bus::Header of a CAN socket: it puts each payload of msg in a
-/// frame with the CAN identifier of msg. A CAN FD payload pads with zeros to the next
-/// length that a CAN FD frame can hold.
+/// @returns the CAN identifier of msg, or nullptr when msg has none.
+const synnax::icd::CANIdentifier *identifier(const synnax::icd::Message &msg);
+
+/// @brief checks that the CAN device dev can carry the frames of message msg of ic.
+/// @returns CONFIGURATION_ERROR when msg is a CAN FD frame and dev has no CAN FD.
+x::errors::Error check_fd(
+    const bus::Device<synnax::can::Properties> &dev,
+    const synnax::icd::ICD &ic,
+    const synnax::icd::Message &msg
+);
+
+/// @brief header is the bus::Header of a CAN socket: it puts each payload of message
+/// msg of ic in a frame with the CAN identifier of msg. A CAN FD payload pads with
+/// zeros to the next length that a CAN FD frame can hold.
 /// @returns CONFIGURATION_ERROR when msg has no CAN identifier. The Encode returns
 /// VALIDATION when a payload does not fit one frame.
-std::pair<bus::Encode, x::errors::Error> header(const synnax::icd::Message &msg);
+std::pair<bus::Encode, x::errors::Error>
+header(const synnax::icd::ICD &ic, const synnax::icd::Message &msg);
 
 /// @brief Filter selects the frames whose first word, masked with mask, equals id
 /// masked with mask, as the Linux can_filter does.

@@ -13,10 +13,12 @@
 
 #include "gtest/gtest.h"
 
+#include "client/cpp/can/types.gen.h"
 #include "client/cpp/icd/types.gen.h"
 #include "x/cpp/errors/errors.h"
 #include "x/cpp/testutil/testutil.h"
 
+#include "driver/bus/device.h"
 #include "driver/can/frame.h"
 #include "driver/can/testutil.h"
 #include "driver/errors/errors.h"
@@ -31,12 +33,27 @@ synnax::icd::Message message(const synnax::icd::CANIdentifier &can) {
     return m;
 }
 
+/// @returns an ICD named "valves".
+synnax::icd::ICD valves() {
+    synnax::icd::ICD ic;
+    ic.name = "valves";
+    return ic;
+}
+
+/// @returns a device named "bus", with CAN FD when fd is true.
+bus::Device<synnax::can::Properties> device(const bool fd) {
+    bus::Device<synnax::can::Properties> dev;
+    dev.name = "bus";
+    if (fd) dev.props.fd = synnax::can::FD{};
+    return dev;
+}
+
 /// @returns the bytes that the header of a message with can gives for payload.
 std::vector<std::uint8_t> encode(
     const synnax::icd::CANIdentifier &can,
     const std::vector<std::uint8_t> &payload
 ) {
-    const auto enc = ASSERT_NIL_P(header(message(can)));
+    const auto enc = ASSERT_NIL_P(header(valves(), message(can)));
     std::vector<std::uint8_t> out;
     EXPECT_NIL(enc(payload, out));
     return out;
@@ -107,13 +124,40 @@ TEST(Frame, RefusesLengthOverSize) {
     ASSERT_OCCURRED_AS_P(parse(bytes), x::errors::VALIDATION);
 }
 
-/// @brief it should refuse a message with no CAN identifier.
+/// @brief it should refuse a message with no CAN identifier, and name the message and
+/// its ICD.
 TEST(Frame, RefusesHeaderOfMessageWithNoCANIdentifier) {
     synnax::icd::Message m;
+    m.name = "cmd";
     m.payload = synnax::icd::BinaryPayload{};
-    ASSERT_OCCURRED_AS_P(header(m), driver::errors::CONFIGURATION_ERROR);
+    const auto err = header(valves(), m).second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "message cmd of ICD valves has no CAN identifier, so a CAN task cannot match "
+        "or send its frames"
+    );
     m.payload = synnax::icd::TextPayload{};
-    ASSERT_OCCURRED_AS_P(header(m), driver::errors::CONFIGURATION_ERROR);
+    ASSERT_OCCURRED_AS_P(header(valves(), m), driver::errors::CONFIGURATION_ERROR);
+}
+
+/// @brief it should refuse a CAN FD message on a device with no CAN FD, and name the
+/// message, its ICD, and the device.
+TEST(Frame, RefusesFDMessageOnDeviceWithNoFD) {
+    const auto err = check_fd(device(false), valves(), message({.id = 1, .fd = true}));
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    ASSERT_EQ(
+        err.data(),
+        "message cmd of ICD valves is a CAN FD frame, but device bus has no CAN FD"
+    );
+}
+
+/// @brief it should pass a CAN FD message on a device with CAN FD, and a classic
+/// message or a message with no CAN identifier on any device.
+TEST(Frame, PassesMessagesThatTheDeviceCarries) {
+    ASSERT_NIL(check_fd(device(true), valves(), message({.id = 1, .fd = true})));
+    ASSERT_NIL(check_fd(device(false), valves(), message({.id = 1})));
+    ASSERT_NIL(check_fd(device(false), valves(), synnax::icd::Message{}));
 }
 
 /// @brief it should encode a classic frame with the identifier and the payload.
@@ -156,7 +200,7 @@ TEST(Frame, IgnoresBitrateSwitchOfClassicFrame) {
 
 /// @brief it should append each frame after the bytes that out holds.
 TEST(Frame, AppendsToOut) {
-    const auto enc = ASSERT_NIL_P(header(message({.id = 1})));
+    const auto enc = ASSERT_NIL_P(header(valves(), message({.id = 1})));
     std::vector<std::uint8_t> out{9};
     ASSERT_NIL(enc(std::vector<std::uint8_t>{1}, out));
     ASSERT_EQ(out.size(), 1 + CLASSIC_SIZE);
@@ -165,7 +209,7 @@ TEST(Frame, AppendsToOut) {
 
 /// @brief it should refuse a payload larger than a classic frame holds.
 TEST(Frame, RefusesPayloadOverClassicSize) {
-    const auto enc = ASSERT_NIL_P(header(message({.id = 1})));
+    const auto enc = ASSERT_NIL_P(header(valves(), message({.id = 1})));
     std::vector<std::uint8_t> out;
     const auto err = enc(std::vector<std::uint8_t>(9, 0), out);
     ASSERT_OCCURRED_AS(err, x::errors::VALIDATION);
@@ -178,7 +222,7 @@ TEST(Frame, RefusesPayloadOverClassicSize) {
 
 /// @brief it should refuse a payload larger than a CAN FD frame holds.
 TEST(Frame, RefusesPayloadOverFDSize) {
-    const auto enc = ASSERT_NIL_P(header(message({.id = 1, .fd = true})));
+    const auto enc = ASSERT_NIL_P(header(valves(), message({.id = 1, .fd = true})));
     std::vector<std::uint8_t> out;
     ASSERT_OCCURRED_AS(
         enc(std::vector<std::uint8_t>(65, 0), out),

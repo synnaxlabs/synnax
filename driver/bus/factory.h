@@ -18,6 +18,7 @@
 
 #include "client/cpp/bus/types.gen.h"
 #include "client/cpp/device/types.gen.h"
+#include "client/cpp/icd/types.gen.h"
 #include "client/cpp/status/types.gen.h"
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
@@ -92,9 +93,15 @@ struct FactoryConfig {
     /// A write task sends, and a read task sends when an entry polls.
     std::function<x::errors::Error(const Device<Properties> &dev)> check_send =
         [](const Device<Properties> &) { return x::errors::NIL; };
-    /// @brief header gives the header of each message that a write task sends, for a
-    /// transport with a message header of its own. Empty for a transport with none.
-    Header header;
+    /// @brief header gives the header of each message that a write task sends to dev,
+    /// for a transport with a message header of its own. Empty for a transport with
+    /// none.
+    std::function<std::pair<Encode, x::errors::Error>(
+        const Device<Properties> &dev,
+        const synnax::icd::ICD &ic,
+        const synnax::icd::Message &msg
+    )>
+        header;
     /// @brief read configures a read task on dev from its enabled entries, in place of
     /// configure_entries, for a transport whose reads do not split a stream. Empty
     /// uses configure_entries.
@@ -176,6 +183,12 @@ class Factory final : public task::Factory {
         if (err) return {common::ConfigureResult{}, err};
         if (const auto check_err = this->cfg.check_send(dev))
             return {common::ConfigureResult{}, check_err};
+        Header header;
+        if (this->cfg.header)
+            header = [h = this->cfg.header, dev](
+                         const synnax::icd::ICD &ic,
+                         const synnax::icd::Message &msg
+                     ) { return h(dev, ic, msg); };
         return configure_targets(
             ctx,
             task,
@@ -183,7 +196,7 @@ class Factory final : public task::Factory {
             targets,
             this->acquire(ctx, dev),
             this->cfg.datagram,
-            this->cfg.header
+            header
         );
     }
 

@@ -12,7 +12,6 @@
 #include <cstring>
 #include <map>
 #include <optional>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -192,10 +191,15 @@ TEST(Sender, SendsOneFrameAfterStall) {
     ASSERT_EQ(t.writes().size(), 2U);
 }
 
-/// @brief it should refuse a target whose message has no CAN identifier.
+/// @brief it should refuse a target whose message has no CAN identifier, with the error
+/// of the header.
 TEST(Sender, RefusesMessageWithNoCANIdentifier) {
-    const auto [s, err] = Config(std::nullopt).create();
+    const auto err = Config(std::nullopt).create().second;
     ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
-    ASSERT_NE(err.data().find("the message has no CAN identifier"), std::string::npos);
+    ASSERT_EQ(
+        err.data(),
+        "message valve of ICD valves has no CAN identifier, so a CAN task cannot "
+        "match or send its frames"
+    );
 }
 }

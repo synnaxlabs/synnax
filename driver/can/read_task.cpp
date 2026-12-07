@@ -12,7 +12,6 @@
 #include <set>
 #include <string>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "driver/bus/receiver.h"
@@ -26,9 +25,7 @@ namespace {
 /// @returns the filter of the frames of m. A message with no CAN identifier takes
 /// every frame.
 Filter filter_of(const synnax::icd::Message &m) {
-    const auto *binary = std::get_if<synnax::icd::BinaryPayload>(&m.payload);
-    if (binary == nullptr || !binary->identifier.has_value()) return Filter{};
-    const auto *id = std::get_if<synnax::icd::CANIdentifier>(&*binary->identifier);
+    const auto *id = identifier(m);
     return id == nullptr ? Filter{} : filter(*id);
 }
 }
@@ -112,7 +109,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const synnax::task::Task &task,
     const synnax::task::PersistConfig &cfg,
     const std::vector<synnax::bus::ReadEntry> &entries,
-    const synnax::can::Properties &props,
+    const bus::Device<synnax::can::Properties> &dev,
     const Open &open
 ) {
     std::set<synnax::icd::Key> icds;
@@ -149,8 +146,11 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
                     rm.message,
                     &synnax::icd::Message::key
                 );
-                m != ic->messages.end())
+                m != ic->messages.end()) {
+                if (const auto err = check_fd(dev, *ic, *m))
+                    return {common::ConfigureResult{}, err};
                 selected.push_back(filter_of(*m));
+            }
     }
     auto [reader, reader_err] = icd::Reader::create(
         sources,
@@ -169,7 +169,7 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
                 ctx,
                 common::unlimited_retry_config(task.name),
                 std::make_unique<Source>(
-                    [open, props, selected = std::move(selected)] {
+                    [open, props = dev.props, selected = std::move(selected)] {
                         return open(props, selected);
                     },
                     std::move(reader),

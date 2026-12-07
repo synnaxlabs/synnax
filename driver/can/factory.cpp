@@ -62,15 +62,20 @@ std::unique_ptr<task::Factory> create_factory(const Open &open) {
                         "listen-only on the device."
                 );
             },
-        .header = header,
-        .read =
-            [open](
-                const std::shared_ptr<task::Context> &ctx,
-                const synnax::task::Task &task,
-                const synnax::task::PersistConfig &cfg,
-                const std::vector<synnax::bus::ReadEntry> &entries,
-                const Device &dev
-            ) { return configure_entries(ctx, task, cfg, entries, dev.props, open); },
+        .header = [](const Device &dev,
+                     const synnax::icd::ICD &ic,
+                     const synnax::icd::Message &msg)
+            -> std::pair<bus::Encode, x::errors::Error> {
+            if (const auto err = check_fd(dev, ic, msg)) return {nullptr, err};
+            return header(ic, msg);
+        },
+        .read = [open](
+                    const std::shared_ptr<task::Context> &ctx,
+                    const synnax::task::Task &task,
+                    const synnax::task::PersistConfig &cfg,
+                    const std::vector<synnax::bus::ReadEntry> &entries,
+                    const Device &dev
+                ) { return configure_entries(ctx, task, cfg, entries, dev, open); },
     });
 }
 }

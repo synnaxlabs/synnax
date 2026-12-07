@@ -41,12 +41,14 @@ using Encode = std::function<x::errors::Error(
     std::vector<std::uint8_t> &out
 )>;
 
-/// @brief Header returns the Encode that puts each payload of msg in a message of a
-/// transport with a header of its own, such as a CAN frame with the CAN identifier of
-/// msg.
-/// @returns CONFIGURATION_ERROR when the transport cannot send msg.
-using Header = std::function<
-    std::pair<Encode, x::errors::Error>(const synnax::icd::Message &msg)>;
+/// @brief Header returns the Encode that puts each payload of message msg of ic in a
+/// message of a transport with a header of its own, such as a CAN frame with the CAN
+/// identifier of msg.
+/// @returns CONFIGURATION_ERROR, naming msg and ic, when the transport cannot send msg.
+using Header = std::function<std::pair<Encode, x::errors::Error>(
+    const synnax::icd::ICD &ic,
+    const synnax::icd::Message &msg
+)>;
 
 /// @brief Sender sends the messages of the targets of a task on one transport. A target
 /// with no period sends a message for each row of commands, and a target with a period

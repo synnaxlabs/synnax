@@ -199,6 +199,56 @@ TEST(Link, RefusesOtherDataBitrate) {
     );
 }
 
+/// @brief it should pass an interface whose bitrates are off the device's by as much
+/// as the kernel takes, as the kernel stores the bitrates that the controller clock
+/// reaches.
+TEST(Link, PassesBitratesTheKernelReaches) {
+    auto l = link();
+    l.mtu = 72;
+    l.bitrate = 495000;
+    l.data_bitrate = 2020000;
+    auto p = props();
+    p.fd = synnax::can::FD{};
+    ASSERT_NIL(check(l, p));
+    l.bitrate = 474501;
+    l.data_bitrate = 2101999;
+    ASSERT_NIL(check(l, p));
+}
+
+/// @brief it should refuse an interface whose bitrate is further from the device's than
+/// the kernel takes.
+TEST(Link, RefusesBitratePastTheKernelError) {
+    auto l = link();
+    l.bitrate = 474500;
+    assert_check(
+        l,
+        props(),
+        transport::CONFIG_ERROR,
+        "can0 runs at 474500 bit/s, but the device sets 500000 bit/s. Change the "
+        "bitrate of the device, or run: ip link set can0 down && ip link set can0 up "
+        "type can bitrate 500000"
+    );
+}
+
+/// @brief it should refuse an interface whose CAN FD data phase is further from the
+/// device's data bitrate than the kernel takes.
+TEST(Link, RefusesDataBitratePastTheKernelError) {
+    auto l = link();
+    l.mtu = 72;
+    l.data_bitrate = 2102000;
+    auto p = props();
+    p.fd = synnax::can::FD{};
+    assert_check(
+        l,
+        p,
+        transport::CONFIG_ERROR,
+        "can0 runs its CAN FD data phase at 2102000 bit/s, but the device sets "
+        "2000000 bit/s. Change the data bitrate of the device, or run: ip link set "
+        "can0 down && ip link set can0 up type can bitrate 500000 dbitrate 2000000 fd "
+        "on"
+    );
+}
+
 /// @brief it should refuse a listen-only device on an interface that acknowledges
 /// frames.
 TEST(Link, RefusesListenOnlyDeviceOnInterfaceThatAcknowledges) {
