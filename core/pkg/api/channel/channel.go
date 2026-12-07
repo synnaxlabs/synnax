@@ -456,7 +456,6 @@ func (s *Service) retrieve(
 		where := channel.NormalizeWhere(*req.Where)
 		req.Where = &where
 	}
-	// The rewrite of the virtual line moves a top-level name under an and.
 	lookups := exactLookups(req.Where)
 	if req.Where != nil && hasVirtual(*req.Where) {
 		outputs, err := s.outputs(ctx, snap)
@@ -543,12 +542,14 @@ func withOldVirtual(w channel.Where, outputs []channel.Key) channel.Where {
 		{Virtual: new(true)},
 		{Not: &output},
 	}}
-	rest := w
-	rest.Virtual = nil
-	if *w.Virtual {
-		return channel.Where{And: []channel.Where{rest, virtual}}
+	line := virtual
+	if !*w.Virtual {
+		line = channel.Where{Not: &virtual}
 	}
-	return channel.Where{And: []channel.Where{rest, {Not: &virtual}}}
+	w.Virtual = nil
+	// Joining the and of w keeps the path of every other line in a validation error.
+	w.And = append(w.And, line)
+	return w
 }
 
 // enforceLookups returns access denied when the subject of snap cannot retrieve a
