@@ -185,7 +185,8 @@ public:
                 this->retrieve_channels
             ),
             cfg,
-            forwarder_cfg
+            forwarder_cfg,
+            canceler
         );
         if (auto err = forwarder->opened()) return {nullptr, err};
         // Writer closes the gate before it destroys the forwarder.

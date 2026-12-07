@@ -162,7 +162,10 @@ public:
     }
 
     std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
-    open_writer(const synnax::framer::WriterConfig &) override {
+    open_writer(
+        const synnax::framer::WriterConfig &,
+        const std::shared_ptr<freighter::Canceler> &
+    ) override {
         if (this->opens++ > 0) return {nullptr, freighter::UNREACHABLE};
         return {std::make_unique<Writer>(*this), x::errors::NIL};
     }
