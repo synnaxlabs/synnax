@@ -536,7 +536,6 @@ var _ = Describe("Service", Ordered, func() {
 						ctx,
 						db,
 						[]group.Key{first.Key, second.Key},
-						nil,
 					)
 					done <- err
 				}()
