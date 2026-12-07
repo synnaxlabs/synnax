@@ -39,6 +39,7 @@ import {
   retrieveInputZ,
   serverComputed,
 } from "@/ethercat/master/where.gen";
+import { group } from "@/group";
 import { query } from "@/query";
 import type { status } from "@/status";
 import { util } from "@/util";
@@ -91,6 +92,11 @@ export class Client extends query.Retriever<
   private readonly cfg: ClientConfig;
   private readonly store: query.Table<Key, Stored>;
   private readonly dispatcher: actions.Controller<Key, Stored, Action>;
+  /**
+   * Builds requests that move masters between groups. The group must sit under
+   * the rack of each one.
+   */
+  readonly setGroupRequest: group.MoveRequest<Key>;
 
   constructor(cfg: ClientConfig) {
     const { cache, statuses } = cfg;
@@ -154,8 +160,8 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => (await this.fetchThrough(req)).map(stripStatus),
-        matches: (d, req) => matches(d, req.where),
-        serverComputed: (req) => serverComputed(req.where),
+        matches: (d, req) => matches(group.MEMBER_LINES, d, req.where),
+        serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
         serverFields: util.SERVER_FIELDS,
         triggers: [
           query.trigger(
@@ -173,6 +179,9 @@ export class Client extends query.Retriever<
     this.cfg = cfg;
     this.store = store;
     this.dispatcher = dispatcher;
+    this.setGroupRequest = group.createMoveRequest((key, acts) =>
+      dispatcher.request("/ethercat/master/dispatch", key, acts, dispatchResZ),
+    );
   }
 
   /**

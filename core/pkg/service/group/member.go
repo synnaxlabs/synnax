@@ -23,10 +23,11 @@ import (
 
 // CheckMember returns a validation error when a record of type t cannot sit in the
 // group with key, as seen by tx. The group's scope must hold t. holder is the record
-// that holds a device: its parent device, or else its rack. A device sits only in a
-// group under its rack, and a device held by a device sits in no group. A rack or
-// project sits only in a group with no top parent. Pass a nil holder for every type but
-// a device. A nil key is no group, which every record can have.
+// that holds a device: its parent, such as a device, chassis, or master, or else its
+// rack. A device sits only in a group under its rack, and a device held by any record
+// but a rack sits in no group. A rack or project sits only in a group with no top
+// parent. Pass a nil holder for every type but a device. A nil key is no group, which
+// every record can have.
 func CheckMember(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -37,7 +38,7 @@ func CheckMember(
 	if key == nil {
 		return nil
 	}
-	if holder != nil && holder.Type == t {
+	if holder != nil && holder.Type != resource.TypeRack {
 		return validate.PathedError(errors.Wrapf(
 			validate.ErrValidation,
 			"a %s held by %s %s cannot sit in a group",

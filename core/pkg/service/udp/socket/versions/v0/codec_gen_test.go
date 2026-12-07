@@ -17,6 +17,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/udp/socket/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -42,6 +43,7 @@ var _ = Describe("Codec", func() {
 				Name:   "test_3",
 				Local:  net.BindAddress{Host: new(net.IP("test_5")), Port: new(uint16(7))},
 				Remote: new(net.Endpoint{Host: "test_8", Port: 10}),
+				Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 			}),
 			Entry("zero values", v0.Socket{
 				Key:    uuid.Nil(),
@@ -49,6 +51,7 @@ var _ = Describe("Codec", func() {
 				Name:   "",
 				Local:  net.BindAddress{Host: nil, Port: nil},
 				Remote: nil,
+				Group:  nil,
 			}),
 		)
 	})
@@ -61,6 +64,7 @@ func BenchmarkEncodeDecodeSocket(b *testing.B) {
 		Name:   "test_3",
 		Local:  net.BindAddress{Host: new(net.IP("test_5")), Port: new(uint16(7))},
 		Remote: new(net.Endpoint{Host: "test_8", Port: 10}),
+		Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -85,6 +89,7 @@ func FuzzDecodeSocket(f *testing.F) {
 			Name:   "test_3",
 			Local:  net.BindAddress{Host: new(net.IP("test_5")), Port: new(uint16(7))},
 			Remote: new(net.Endpoint{Host: "test_8", Port: 10}),
+			Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780a"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -99,6 +104,7 @@ func FuzzDecodeSocket(f *testing.F) {
 			Name:   "",
 			Local:  net.BindAddress{Host: nil, Port: nil},
 			Remote: nil,
+			Group:  nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

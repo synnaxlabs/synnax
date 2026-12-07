@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/http/server"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
@@ -165,6 +166,11 @@ func (m *move) run(ctx context.Context) error {
 	if p.HealthCheck != nil {
 		next.HealthCheck = m.healthCheck(*p.HealthCheck)
 	}
+	if next.Group, err = device.KeepGroup(
+		ctx, m.tx, m.ins, m.d, resource.TypeHTTPServer, next.Rack.ResourceID(),
+	); err != nil {
+		return err
+	}
 	if next.Auth, err = m.auth(ctx, p); err == nil {
 		err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next)
 	}
@@ -177,9 +183,6 @@ func (m *move) run(ctx context.Context) error {
 			return err
 		}
 		return m.quarantine(ctx, err)
-	}
-	if m.d.Group != nil {
-		m.warn("an HTTP device left its group because typed devices have no groups")
 	}
 	if err = device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.svc.cfg.Status, m.d.Key, next.ResourceID(),

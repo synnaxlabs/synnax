@@ -13,6 +13,7 @@ import { filter, net, payload, telem, uuid, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { channel } from "@/channel";
+import { group } from "@/group";
 import { icd } from "@/icd";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
@@ -230,6 +231,8 @@ export type Where = {
   key?: filter.Set<typeof keyZ>;
   name?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
+  groups?: group.Key[];
+  grouped?: boolean;
 };
 export const whereZ: z.ZodType<Where> = z.strictObject({
   /** and matches when every child matches. */
@@ -250,6 +253,10 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
   name: filter.stringZ.optional(),
   /** rack selects by rack. */
   rack: filter.setZ(rack.keyZ).optional(),
+  /** groups matches the brokers in any of the given groups. */
+  groups: zod.nullToUndefined(group.keyZ.array()),
+  /** grouped matches the brokers in a group, or in no group when false. */
+  grouped: z.boolean().optional(),
 });
 
 /**
@@ -331,6 +338,8 @@ export const brokerZ = z.object({
   edgeCommands: edgeCommandZ.array().default(() => []),
   /** status is the current connection status of the broker. */
   status: statusZ.optional(),
+  /** group is the group the broker sits in, if any. */
+  group: group.keyZ.optional(),
 });
 export interface Broker extends z.infer<typeof brokerZ> {}
 export interface New extends z.input<typeof brokerZ> {}

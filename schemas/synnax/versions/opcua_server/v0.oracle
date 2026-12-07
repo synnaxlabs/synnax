@@ -9,6 +9,7 @@
 
 import "schemas/synnax/versions/certificate/v1"
 import "schemas/synnax/versions/channel/v1"
+import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/secret/v1"
 import "schemas/synnax/versions/status/v2"
@@ -261,6 +262,9 @@ Server struct {
     status     Status?      {
         @doc value  "is the current connection status of the server."
         @go marshal omit
+    }
+    group      group.Key?   {
+        @doc value "is the group the server sits in, if any."
     }
 
     @doc value     "is an OPC UA server that a rack's Driver connects to."

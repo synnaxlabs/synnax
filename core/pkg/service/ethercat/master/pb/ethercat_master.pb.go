@@ -106,7 +106,9 @@ type Master struct {
 	// its index.
 	Slaves []string `protobuf:"bytes,6,rep,name=slaves,proto3" json:"slaves,omitempty"`
 	// status is the current operational status of the master.
-	Status        *pb.Status `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb.Status `protobuf:"bytes,7,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	// group is the group the master sits in, if any.
+	Group         *string `protobuf:"bytes,8,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -188,6 +190,13 @@ func (x *Master) GetStatus() *pb.Status {
 		return x.Status
 	}
 	return nil
+}
+
+func (x *Master) GetGroup() string {
+	if x != nil && x.Group != nil {
+		return *x.Group
+	}
+	return ""
 }
 
 type WhereList struct {
@@ -434,6 +443,50 @@ func (x *RackKeySet) GetIn() *RackKeyList {
 	return nil
 }
 
+type GroupKeyList struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Values        []string               `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GroupKeyList) Reset() {
+	*x = GroupKeyList{}
+	mi := &file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GroupKeyList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GroupKeyList) ProtoMessage() {}
+
+func (x *GroupKeyList) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GroupKeyList.ProtoReflect.Descriptor instead.
+func (*GroupKeyList) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *GroupKeyList) GetValues() []string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
 // Where is a filter that selects EtherCAT masters.
 type Where struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -450,14 +503,18 @@ type Where struct {
 	// interface selects by interface.
 	Interface *pb1.String `protobuf:"bytes,6,opt,name=interface,proto3,oneof" json:"interface,omitempty"`
 	// rack selects by rack.
-	Rack          *RackKeySet `protobuf:"bytes,7,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack *RackKeySet `protobuf:"bytes,7,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	// groups matches the masters in any of the given groups.
+	Groups *GroupKeyList `protobuf:"bytes,8,opt,name=groups,proto3" json:"groups,omitempty"`
+	// grouped matches the masters in a group, or in no group when false.
+	Grouped       *bool `protobuf:"varint,9,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Where) Reset() {
 	*x = Where{}
-	mi := &file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[7]
+	mi := &file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -469,7 +526,7 @@ func (x *Where) String() string {
 func (*Where) ProtoMessage() {}
 
 func (x *Where) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[7]
+	mi := &file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -482,7 +539,7 @@ func (x *Where) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Where.ProtoReflect.Descriptor instead.
 func (*Where) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDescGZIP(), []int{7}
+	return file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Where) GetAnd() *WhereList {
@@ -534,6 +591,20 @@ func (x *Where) GetRack() *RackKeySet {
 	return nil
 }
 
+func (x *Where) GetGroups() *GroupKeyList {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+func (x *Where) GetGrouped() bool {
+	if x != nil && x.Grouped != nil {
+		return *x.Grouped
+	}
+	return false
+}
+
 // Identity holds the master fields that the scanner owns.
 type Identity struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -552,7 +623,7 @@ type Identity struct {
 
 func (x *Identity) Reset() {
 	*x = Identity{}
-	mi := &file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[8]
+	mi := &file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -564,7 +635,7 @@ func (x *Identity) String() string {
 func (*Identity) ProtoMessage() {}
 
 func (x *Identity) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[8]
+	mi := &file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -577,7 +648,7 @@ func (x *Identity) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Identity.ProtoReflect.Descriptor instead.
 func (*Identity) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDescGZIP(), []int{8}
+	return file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *Identity) GetRack() uint32 {
@@ -615,7 +686,7 @@ const file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDesc = "
 	"9core/pkg/service/ethercat/master/pb/ethercat_master.proto\x12\x1aservice.ethercat_master.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\";\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
-	"\x06master\x18\x02 \x01(\tR\x06master\"\xde\x01\n" +
+	"\x06master\x18\x02 \x01(\tR\x06master\"\x83\x02\n" +
 	"\x06Master\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -623,8 +694,10 @@ const file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDesc = "
 	"\tinterface\x18\x04 \x01(\tR\tinterface\x12!\n" +
 	"\fnetwork_name\x18\x05 \x01(\tR\vnetworkName\x12\x16\n" +
 	"\x06slaves\x18\x06 \x03(\tR\x06slaves\x126\n" +
-	"\x06status\x18\a \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01B\t\n" +
-	"\a_status\"F\n" +
+	"\x06status\x18\a \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\b \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
+	"\a_statusB\b\n" +
+	"\x06_group\"F\n" +
 	"\tWhereList\x129\n" +
 	"\x06values\x18\x01 \x03(\v2!.service.ethercat_master.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -639,7 +712,9 @@ const file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDesc = "
 	"RackKeySet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\rH\x00R\x02eq\x88\x01\x01\x127\n" +
 	"\x02in\x18\x02 \x01(\v2'.service.ethercat_master.pb.RackKeyListR\x02inB\x05\n" +
-	"\x03_eq\"\xc4\x03\n" +
+	"\x03_eq\"&\n" +
+	"\fGroupKeyList\x12\x16\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xb1\x04\n" +
 	"\x05Where\x127\n" +
 	"\x03and\x18\x01 \x01(\v2%.service.ethercat_master.pb.WhereListR\x03and\x125\n" +
 	"\x02or\x18\x02 \x01(\v2%.service.ethercat_master.pb.WhereListR\x02or\x128\n" +
@@ -647,13 +722,17 @@ const file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDesc = "
 	"\x03key\x18\x04 \x01(\v2#.service.ethercat_master.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
 	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x126\n" +
 	"\tinterface\x18\x06 \x01(\v2\x13.x.filter.pb.StringH\x03R\tinterface\x88\x01\x01\x12?\n" +
-	"\x04rack\x18\a \x01(\v2&.service.ethercat_master.pb.RackKeySetH\x04R\x04rack\x88\x01\x01B\x06\n" +
+	"\x04rack\x18\a \x01(\v2&.service.ethercat_master.pb.RackKeySetH\x04R\x04rack\x88\x01\x01\x12@\n" +
+	"\x06groups\x18\b \x01(\v2(.service.ethercat_master.pb.GroupKeyListR\x06groups\x12\x1d\n" +
+	"\agrouped\x18\t \x01(\bH\x05R\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\f\n" +
 	"\n" +
 	"_interfaceB\a\n" +
-	"\x05_rack\"w\n" +
+	"\x05_rackB\n" +
+	"\n" +
+	"\b_grouped\"w\n" +
 	"\bIdentity\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x1c\n" +
 	"\tinterface\x18\x02 \x01(\tR\tinterface\x12!\n" +
@@ -673,7 +752,7 @@ func file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDescGZIP(
 	return file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDescData
 }
 
-var file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes = make([]protoimpl.MessageInfo, 10)
 var file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_goTypes = []any{
 	(*StatusDetails)(nil), // 0: service.ethercat_master.pb.StatusDetails
 	(*Master)(nil),        // 1: service.ethercat_master.pb.Master
@@ -682,28 +761,30 @@ var file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_goTypes = []a
 	(*UuidSet)(nil),       // 4: service.ethercat_master.pb.UuidSet
 	(*RackKeyList)(nil),   // 5: service.ethercat_master.pb.RackKeyList
 	(*RackKeySet)(nil),    // 6: service.ethercat_master.pb.RackKeySet
-	(*Where)(nil),         // 7: service.ethercat_master.pb.Where
-	(*Identity)(nil),      // 8: service.ethercat_master.pb.Identity
-	(*pb.Status)(nil),     // 9: service.status.pb.Status
-	(*pb1.String)(nil),    // 10: x.filter.pb.String
+	(*GroupKeyList)(nil),  // 7: service.ethercat_master.pb.GroupKeyList
+	(*Where)(nil),         // 8: service.ethercat_master.pb.Where
+	(*Identity)(nil),      // 9: service.ethercat_master.pb.Identity
+	(*pb.Status)(nil),     // 10: service.status.pb.Status
+	(*pb1.String)(nil),    // 11: x.filter.pb.String
 }
 var file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_depIdxs = []int32{
-	9,  // 0: service.ethercat_master.pb.Master.status:type_name -> service.status.pb.Status
-	7,  // 1: service.ethercat_master.pb.WhereList.values:type_name -> service.ethercat_master.pb.Where
+	10, // 0: service.ethercat_master.pb.Master.status:type_name -> service.status.pb.Status
+	8,  // 1: service.ethercat_master.pb.WhereList.values:type_name -> service.ethercat_master.pb.Where
 	3,  // 2: service.ethercat_master.pb.UuidSet.in:type_name -> service.ethercat_master.pb.UuidList
 	5,  // 3: service.ethercat_master.pb.RackKeySet.in:type_name -> service.ethercat_master.pb.RackKeyList
 	2,  // 4: service.ethercat_master.pb.Where.and:type_name -> service.ethercat_master.pb.WhereList
 	2,  // 5: service.ethercat_master.pb.Where.or:type_name -> service.ethercat_master.pb.WhereList
-	7,  // 6: service.ethercat_master.pb.Where.not:type_name -> service.ethercat_master.pb.Where
+	8,  // 6: service.ethercat_master.pb.Where.not:type_name -> service.ethercat_master.pb.Where
 	4,  // 7: service.ethercat_master.pb.Where.key:type_name -> service.ethercat_master.pb.UuidSet
-	10, // 8: service.ethercat_master.pb.Where.name:type_name -> x.filter.pb.String
-	10, // 9: service.ethercat_master.pb.Where.interface:type_name -> x.filter.pb.String
+	11, // 8: service.ethercat_master.pb.Where.name:type_name -> x.filter.pb.String
+	11, // 9: service.ethercat_master.pb.Where.interface:type_name -> x.filter.pb.String
 	6,  // 10: service.ethercat_master.pb.Where.rack:type_name -> service.ethercat_master.pb.RackKeySet
-	11, // [11:11] is the sub-list for method output_type
-	11, // [11:11] is the sub-list for method input_type
-	11, // [11:11] is the sub-list for extension type_name
-	11, // [11:11] is the sub-list for extension extendee
-	0,  // [0:11] is the sub-list for field type_name
+	7,  // 11: service.ethercat_master.pb.Where.groups:type_name -> service.ethercat_master.pb.GroupKeyList
+	12, // [12:12] is the sub-list for method output_type
+	12, // [12:12] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_init() }
@@ -714,14 +795,14 @@ func file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_init() {
 	file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[1].OneofWrappers = []any{}
 	file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[4].OneofWrappers = []any{}
 	file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[6].OneofWrappers = []any{}
-	file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[7].OneofWrappers = []any{}
+	file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_msgTypes[8].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDesc), len(file_core_pkg_service_ethercat_master_pb_ethercat_master_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   10,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

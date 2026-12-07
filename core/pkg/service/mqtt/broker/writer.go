@@ -16,7 +16,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -82,6 +84,9 @@ func (w Writer) Create(ctx context.Context, b *Broker) error {
 	if err := w.prepare(ctx, *b); err != nil {
 		return err
 	}
+	if err := w.checkGroup(ctx, *b); err != nil {
+		return err
+	}
 	if err := w.table.NewCreate().Exclusive().Entry(b).Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -138,6 +143,9 @@ func (w Writer) update(
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	if err := w.checkGroup(ctx, next); err != nil {
+		return err
+	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
 		return w.setStatus(ctx, next)
 	}
@@ -150,4 +158,14 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Broker](keys...)).
 		Exec(ctx, w.tx)
+}
+
+func (w Writer) checkGroup(ctx context.Context, b Broker) error {
+	return group.CheckMember(
+		ctx,
+		w.tx,
+		b.Group,
+		resource.TypeMqttBroker,
+		new(b.Rack.ResourceID()),
+	)
 }

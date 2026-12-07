@@ -17,7 +17,9 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/certificate"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/synnax/pkg/service/tls"
 	"github.com/synnaxlabs/x/errors"
@@ -60,6 +62,9 @@ func (w Writer) Create(ctx context.Context, e *Environment) error {
 	if err := w.prepare(ctx, *e); err != nil {
 		return err
 	}
+	if err := w.checkGroup(ctx, *e); err != nil {
+		return err
+	}
 	if err := w.table.NewCreate().Exclusive().Entry(e).Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -94,6 +99,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 			return updated, nil
 		}).
 		Exec(ctx, w.tx); err != nil {
+		return err
+	}
+	if err := w.checkGroup(ctx, next); err != nil {
 		return err
 	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
@@ -185,4 +193,14 @@ func (w Writer) checkTLS(ctx context.Context, e Environment) error {
 		return validate.PathedError(err, "transport")
 	}
 	return err
+}
+
+func (w Writer) checkGroup(ctx context.Context, e Environment) error {
+	return group.CheckMember(
+		ctx,
+		w.tx,
+		e.Group,
+		resource.TypeSiftEnvironment,
+		new(e.Rack.ResourceID()),
+	)
 }

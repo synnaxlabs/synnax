@@ -15,6 +15,9 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -63,6 +66,9 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 		d.Key = uuid.New()
 	}
 	if err := d.Validate(); err != nil {
+		return err
+	}
+	if err := w.checkGroup(ctx, *d); err != nil {
 		return err
 	}
 	if err := w.table.NewCreate().Exclusive().Entry(d).Exec(ctx, w.tx); err != nil {
@@ -122,6 +128,9 @@ func (w Writer) Update(
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	if err := w.checkGroup(ctx, next); err != nil {
+		return err
+	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
 		return w.setStatus(ctx, next)
 	}
@@ -134,4 +143,12 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Device](keys...)).
 		Exec(ctx, w.tx)
+}
+
+func (w Writer) checkGroup(ctx context.Context, d Device) error {
+	holder := d.Rack.ResourceID()
+	if d.Chassis != nil {
+		holder = chassis.ResourceID(*d.Chassis)
+	}
+	return group.CheckMember(ctx, w.tx, d.Group, resource.TypeNIDevice, &holder)
 }

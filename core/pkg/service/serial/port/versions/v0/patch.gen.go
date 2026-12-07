@@ -65,6 +65,8 @@ func (p *Port) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&p.Writes, c.Next(), func(def *Port) {
 			p.Writes = def.Writes
 		})
+	case "group":
+		return patch.OptionalValue(&p.Group, c.Next())
 	default:
 		return c.UnknownField()
 	}

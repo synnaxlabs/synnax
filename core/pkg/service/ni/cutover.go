@@ -212,11 +212,17 @@ func (c cutover) moveChassis(
 			return err
 		}
 	}
-	next.Key = legacy.TypedKey(d.Key)
-	if err := w.Create(ctx, &next); err != nil {
+	g, err := legacy.KeepGroup(
+		ctx, c.tx, c.ins, d, resource.TypeNIChassis, next.Rack.ResourceID(),
+	)
+	if err != nil {
 		return err
 	}
-	if err := c.setChassis(ctx, modules, &next.Key); err != nil {
+	next.Key, next.Group = legacy.TypedKey(d.Key), g
+	if err = w.Create(ctx, &next); err != nil {
+		return err
+	}
+	if err = c.setChassis(ctx, modules, &next.Key); err != nil {
 		return err
 	}
 	c.chassis[d.Key] = next.Key
@@ -336,6 +342,15 @@ func (c cutover) moveDevice(
 			return err
 		}
 	}
+	holder := next.Rack.ResourceID()
+	if next.Chassis != nil {
+		holder = chassis.ResourceID(*next.Chassis)
+	}
+	if next.Group, err = legacy.KeepGroup(
+		ctx, c.tx, c.ins, d, resource.TypeNIDevice, holder,
+	); err != nil {
+		return err
+	}
 	next.Key = legacy.TypedKey(d.Key)
 	if err = w.Create(ctx, &next); err != nil {
 		return err
@@ -373,13 +388,6 @@ func (c cutover) finish(
 		resource.ID,
 	) error,
 ) error {
-	if d.Group != nil {
-		c.ins.L.Warn(
-			"an NI device left its group because typed devices have no groups",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-		)
-	}
 	return carry(ctx, c.tx, c.statuses, d.Key, id)
 }
 

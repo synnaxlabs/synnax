@@ -17,6 +17,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	v1 "github.com/synnaxlabs/synnax/pkg/service/ni/chassis/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/signals"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -96,7 +97,7 @@ func OpenService(ctx context.Context, cfgs ...ServiceConfig) (s *Service, err er
 	if s.table, err = gorp.OpenTable(ctx, gorp.TableConfig[Key, Chassis]{
 		DB:              cfg.DB,
 		Name:            tableName,
-		Migrations:      []gorp.Migration{pending},
+		Migrations:      []gorp.Migration{v1.Migration, pending},
 		Indexes:         s.indexes.all(),
 		References:      s.indexes.references(),
 		Instrumentation: cfg.Instrumentation,

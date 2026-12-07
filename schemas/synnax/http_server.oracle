@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
+import "schemas/synnax/group"
 import "schemas/synnax/rack"
 import "schemas/synnax/secret"
 import "schemas/synnax/status"
@@ -322,6 +323,15 @@ Server struct {
         @go marshal omit
         @include
     }
+    group                   group.Key?     {
+        @cpp omit
+        @doc value     "is the group the server sits in, if any."
+        @group pinned
+        @group scope   device
+        @patch
+        @ref kind      place
+        @ref on_delete detach
+    }
 
     action Create {
         server Server
@@ -353,6 +363,15 @@ Where filter Server {
     key
     name
     rack
+    groups  group.Key[] {
+        @cpp omit
+        @doc value "matches the servers in any of the given groups."
+    }
+    grouped bool        {
+        @cpp omit
+        @doc value "matches the servers in a group, or in no group when false."
+        @go match  MatchHasGroup
+    }
 
     @doc value         "is a filter that selects HTTP servers."
     @go request_output "core/pkg/api/http/server"

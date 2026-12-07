@@ -15,6 +15,8 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -87,6 +89,9 @@ func (w Writer) Create(ctx context.Context, s *Socket) error {
 	if s.Key == uuid.Nil() {
 		s.Key = uuid.New()
 	}
+	if err := w.checkGroup(ctx, *s); err != nil {
+		return err
+	}
 	if err := w.table.NewCreate().Exclusive().Entry(s).Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -126,6 +131,9 @@ func (w Writer) Apply(ctx context.Context, key Key, acts ...Action) error {
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	if err := w.checkGroup(ctx, next); err != nil {
+		return err
+	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
 		if err := w.setStatus(ctx, next); err != nil {
 			return err
@@ -141,4 +149,14 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Socket](keys...)).
 		Exec(ctx, w.tx)
+}
+
+func (w Writer) checkGroup(ctx context.Context, s Socket) error {
+	return group.CheckMember(
+		ctx,
+		w.tx,
+		s.Group,
+		resource.TypeUDPSocket,
+		new(s.Rack.ResourceID()),
+	)
 }

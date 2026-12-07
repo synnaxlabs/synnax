@@ -19,6 +19,8 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
@@ -177,6 +179,9 @@ func (w Writer) Create(ctx context.Context, d *Device) error {
 	if d.Key == uuid.Nil() {
 		d.Key = uuid.New()
 	}
+	if err := w.checkGroup(ctx, *d); err != nil {
+		return err
+	}
 	if err := w.table.NewCreate().Exclusive().Entry(d).Exec(ctx, w.tx); err != nil {
 		return err
 	}
@@ -216,6 +221,9 @@ func (w Writer) update(
 		Exec(ctx, w.tx); err != nil {
 		return err
 	}
+	if err := w.checkGroup(ctx, next); err != nil {
+		return err
+	}
 	if next.Name != prev.Name || next.Rack != prev.Rack {
 		return w.setStatus(ctx, next)
 	}
@@ -234,4 +242,14 @@ func (w Writer) Delete(ctx context.Context, keys ...Key) error {
 	return w.table.NewDelete().
 		Where(gorp.MatchKeys[Key, Device](keys...)).
 		Exec(ctx, w.tx)
+}
+
+func (w Writer) checkGroup(ctx context.Context, d Device) error {
+	return group.CheckMember(
+		ctx,
+		w.tx,
+		d.Group,
+		resource.TypeLabjackDevice,
+		new(d.Rack.ResourceID()),
+	)
 }

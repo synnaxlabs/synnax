@@ -106,7 +106,9 @@ type Socket struct {
 	// Absent when the socket only receives.
 	Remote *pb.Endpoint `protobuf:"bytes,5,opt,name=remote,proto3,oneof" json:"remote,omitempty"`
 	// status is the current status of the socket.
-	Status        *pb1.Status `protobuf:"bytes,6,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb1.Status `protobuf:"bytes,6,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	// group is the group the socket sits in, if any.
+	Group         *string `protobuf:"bytes,7,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -181,6 +183,13 @@ func (x *Socket) GetStatus() *pb1.Status {
 		return x.Status
 	}
 	return nil
+}
+
+func (x *Socket) GetGroup() string {
+	if x != nil && x.Group != nil {
+		return *x.Group
+	}
+	return ""
 }
 
 type WhereList struct {
@@ -427,6 +436,50 @@ func (x *RackKeySet) GetIn() *RackKeyList {
 	return nil
 }
 
+type GroupKeyList struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Values        []string               `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GroupKeyList) Reset() {
+	*x = GroupKeyList{}
+	mi := &file_core_pkg_service_udp_socket_pb_udp_socket_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GroupKeyList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GroupKeyList) ProtoMessage() {}
+
+func (x *GroupKeyList) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_udp_socket_pb_udp_socket_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GroupKeyList.ProtoReflect.Descriptor instead.
+func (*GroupKeyList) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_udp_socket_pb_udp_socket_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *GroupKeyList) GetValues() []string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
 // Where is a filter that selects UDP sockets.
 type Where struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -441,14 +494,18 @@ type Where struct {
 	// name selects by name.
 	Name *pb2.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// rack selects by rack.
-	Rack          *RackKeySet `protobuf:"bytes,6,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack *RackKeySet `protobuf:"bytes,6,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	// groups matches the sockets in any of the given groups.
+	Groups *GroupKeyList `protobuf:"bytes,7,opt,name=groups,proto3" json:"groups,omitempty"`
+	// grouped matches the sockets in a group, or in no group when false.
+	Grouped       *bool `protobuf:"varint,8,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Where) Reset() {
 	*x = Where{}
-	mi := &file_core_pkg_service_udp_socket_pb_udp_socket_proto_msgTypes[7]
+	mi := &file_core_pkg_service_udp_socket_pb_udp_socket_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -460,7 +517,7 @@ func (x *Where) String() string {
 func (*Where) ProtoMessage() {}
 
 func (x *Where) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_udp_socket_pb_udp_socket_proto_msgTypes[7]
+	mi := &file_core_pkg_service_udp_socket_pb_udp_socket_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -473,7 +530,7 @@ func (x *Where) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Where.ProtoReflect.Descriptor instead.
 func (*Where) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_udp_socket_pb_udp_socket_proto_rawDescGZIP(), []int{7}
+	return file_core_pkg_service_udp_socket_pb_udp_socket_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *Where) GetAnd() *WhereList {
@@ -518,6 +575,20 @@ func (x *Where) GetRack() *RackKeySet {
 	return nil
 }
 
+func (x *Where) GetGroups() *GroupKeyList {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+func (x *Where) GetGrouped() bool {
+	if x != nil && x.Grouped != nil {
+		return *x.Grouped
+	}
+	return false
+}
+
 var File_core_pkg_service_udp_socket_pb_udp_socket_proto protoreflect.FileDescriptor
 
 const file_core_pkg_service_udp_socket_pb_udp_socket_proto_rawDesc = "" +
@@ -525,16 +596,18 @@ const file_core_pkg_service_udp_socket_pb_udp_socket_proto_rawDesc = "" +
 	"/core/pkg/service/udp/socket/pb/udp_socket.proto\x12\x15service.udp_socket.pb\x1a'core/pkg/service/status/pb/status.proto\x1a\x1bx/go/filter/pb/filter.proto\x1a\x15x/go/net/pb/net.proto\";\n" +
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
-	"\x06socket\x18\x02 \x01(\tR\x06socket\"\xee\x01\n" +
+	"\x06socket\x18\x02 \x01(\tR\x06socket\"\x93\x02\n" +
 	"\x06Socket\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
 	"\x04name\x18\x03 \x01(\tR\x04name\x12+\n" +
 	"\x05local\x18\x04 \x01(\v2\x15.x.net.pb.BindAddressR\x05local\x12/\n" +
 	"\x06remote\x18\x05 \x01(\v2\x12.x.net.pb.EndpointH\x00R\x06remote\x88\x01\x01\x126\n" +
-	"\x06status\x18\x06 \x01(\v2\x19.service.status.pb.StatusH\x01R\x06status\x88\x01\x01B\t\n" +
+	"\x06status\x18\x06 \x01(\v2\x19.service.status.pb.StatusH\x01R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\a \x01(\tH\x02R\x05group\x88\x01\x01B\t\n" +
 	"\a_remoteB\t\n" +
-	"\a_status\"A\n" +
+	"\a_statusB\b\n" +
+	"\x06_group\"A\n" +
 	"\tWhereList\x124\n" +
 	"\x06values\x18\x01 \x03(\v2\x1c.service.udp_socket.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -549,18 +622,24 @@ const file_core_pkg_service_udp_socket_pb_udp_socket_proto_rawDesc = "" +
 	"RackKeySet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\rH\x00R\x02eq\x88\x01\x01\x122\n" +
 	"\x02in\x18\x02 \x01(\v2\".service.udp_socket.pb.RackKeyListR\x02inB\x05\n" +
-	"\x03_eq\"\xe5\x02\n" +
+	"\x03_eq\"&\n" +
+	"\fGroupKeyList\x12\x16\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xcd\x03\n" +
 	"\x05Where\x122\n" +
 	"\x03and\x18\x01 \x01(\v2 .service.udp_socket.pb.WhereListR\x03and\x120\n" +
 	"\x02or\x18\x02 \x01(\v2 .service.udp_socket.pb.WhereListR\x02or\x123\n" +
 	"\x03not\x18\x03 \x01(\v2\x1c.service.udp_socket.pb.WhereH\x00R\x03not\x88\x01\x01\x125\n" +
 	"\x03key\x18\x04 \x01(\v2\x1e.service.udp_socket.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
 	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12:\n" +
-	"\x04rack\x18\x06 \x01(\v2!.service.udp_socket.pb.RackKeySetH\x03R\x04rack\x88\x01\x01B\x06\n" +
+	"\x04rack\x18\x06 \x01(\v2!.service.udp_socket.pb.RackKeySetH\x03R\x04rack\x88\x01\x01\x12;\n" +
+	"\x06groups\x18\a \x01(\v2#.service.udp_socket.pb.GroupKeyListR\x06groups\x12\x1d\n" +
+	"\agrouped\x18\b \x01(\bH\x04R\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\a\n" +
-	"\x05_rackB\xd5\x01\n" +
+	"\x05_rackB\n" +
+	"\n" +
+	"\b_groupedB\xd5\x01\n" +
 	"\x19com.service.udp_socket.pbB\x0eUdpSocketProtoP\x01Z6github.com/synnaxlabs/synnax/pkg/service/udp/socket/pb\xa2\x02\x03SUP\xaa\x02\x14Service.UdpSocket.Pb\xca\x02\x14Service\\UdpSocket\\Pb\xe2\x02 Service\\UdpSocket\\Pb\\GPBMetadata\xea\x02\x16Service::UdpSocket::Pbb\x06proto3"
 
 var (
@@ -575,7 +654,7 @@ func file_core_pkg_service_udp_socket_pb_udp_socket_proto_rawDescGZIP() []byte {
 	return file_core_pkg_service_udp_socket_pb_udp_socket_proto_rawDescData
 }
 
-var file_core_pkg_service_udp_socket_pb_udp_socket_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
+var file_core_pkg_service_udp_socket_pb_udp_socket_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
 var file_core_pkg_service_udp_socket_pb_udp_socket_proto_goTypes = []any{
 	(*StatusDetails)(nil),  // 0: service.udp_socket.pb.StatusDetails
 	(*Socket)(nil),         // 1: service.udp_socket.pb.Socket
@@ -584,30 +663,32 @@ var file_core_pkg_service_udp_socket_pb_udp_socket_proto_goTypes = []any{
 	(*UuidSet)(nil),        // 4: service.udp_socket.pb.UuidSet
 	(*RackKeyList)(nil),    // 5: service.udp_socket.pb.RackKeyList
 	(*RackKeySet)(nil),     // 6: service.udp_socket.pb.RackKeySet
-	(*Where)(nil),          // 7: service.udp_socket.pb.Where
-	(*pb.BindAddress)(nil), // 8: x.net.pb.BindAddress
-	(*pb.Endpoint)(nil),    // 9: x.net.pb.Endpoint
-	(*pb1.Status)(nil),     // 10: service.status.pb.Status
-	(*pb2.String)(nil),     // 11: x.filter.pb.String
+	(*GroupKeyList)(nil),   // 7: service.udp_socket.pb.GroupKeyList
+	(*Where)(nil),          // 8: service.udp_socket.pb.Where
+	(*pb.BindAddress)(nil), // 9: x.net.pb.BindAddress
+	(*pb.Endpoint)(nil),    // 10: x.net.pb.Endpoint
+	(*pb1.Status)(nil),     // 11: service.status.pb.Status
+	(*pb2.String)(nil),     // 12: x.filter.pb.String
 }
 var file_core_pkg_service_udp_socket_pb_udp_socket_proto_depIdxs = []int32{
-	8,  // 0: service.udp_socket.pb.Socket.local:type_name -> x.net.pb.BindAddress
-	9,  // 1: service.udp_socket.pb.Socket.remote:type_name -> x.net.pb.Endpoint
-	10, // 2: service.udp_socket.pb.Socket.status:type_name -> service.status.pb.Status
-	7,  // 3: service.udp_socket.pb.WhereList.values:type_name -> service.udp_socket.pb.Where
+	9,  // 0: service.udp_socket.pb.Socket.local:type_name -> x.net.pb.BindAddress
+	10, // 1: service.udp_socket.pb.Socket.remote:type_name -> x.net.pb.Endpoint
+	11, // 2: service.udp_socket.pb.Socket.status:type_name -> service.status.pb.Status
+	8,  // 3: service.udp_socket.pb.WhereList.values:type_name -> service.udp_socket.pb.Where
 	3,  // 4: service.udp_socket.pb.UuidSet.in:type_name -> service.udp_socket.pb.UuidList
 	5,  // 5: service.udp_socket.pb.RackKeySet.in:type_name -> service.udp_socket.pb.RackKeyList
 	2,  // 6: service.udp_socket.pb.Where.and:type_name -> service.udp_socket.pb.WhereList
 	2,  // 7: service.udp_socket.pb.Where.or:type_name -> service.udp_socket.pb.WhereList
-	7,  // 8: service.udp_socket.pb.Where.not:type_name -> service.udp_socket.pb.Where
+	8,  // 8: service.udp_socket.pb.Where.not:type_name -> service.udp_socket.pb.Where
 	4,  // 9: service.udp_socket.pb.Where.key:type_name -> service.udp_socket.pb.UuidSet
-	11, // 10: service.udp_socket.pb.Where.name:type_name -> x.filter.pb.String
+	12, // 10: service.udp_socket.pb.Where.name:type_name -> x.filter.pb.String
 	6,  // 11: service.udp_socket.pb.Where.rack:type_name -> service.udp_socket.pb.RackKeySet
-	12, // [12:12] is the sub-list for method output_type
-	12, // [12:12] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	7,  // 12: service.udp_socket.pb.Where.groups:type_name -> service.udp_socket.pb.GroupKeyList
+	13, // [13:13] is the sub-list for method output_type
+	13, // [13:13] is the sub-list for method input_type
+	13, // [13:13] is the sub-list for extension type_name
+	13, // [13:13] is the sub-list for extension extendee
+	0,  // [0:13] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_udp_socket_pb_udp_socket_proto_init() }
@@ -618,14 +699,14 @@ func file_core_pkg_service_udp_socket_pb_udp_socket_proto_init() {
 	file_core_pkg_service_udp_socket_pb_udp_socket_proto_msgTypes[1].OneofWrappers = []any{}
 	file_core_pkg_service_udp_socket_pb_udp_socket_proto_msgTypes[4].OneofWrappers = []any{}
 	file_core_pkg_service_udp_socket_pb_udp_socket_proto_msgTypes[6].OneofWrappers = []any{}
-	file_core_pkg_service_udp_socket_pb_udp_socket_proto_msgTypes[7].OneofWrappers = []any{}
+	file_core_pkg_service_udp_socket_pb_udp_socket_proto_msgTypes[8].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_udp_socket_pb_udp_socket_proto_rawDesc), len(file_core_pkg_service_udp_socket_pb_udp_socket_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   8,
+			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/channel/v2"
+import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/status/v2"
 
@@ -157,6 +158,9 @@ Port struct {
     status Status?                   {
         @doc value  "is the current status of the port."
         @go marshal omit
+    }
+    group  group.Key?                {
+        @doc value "is the group the port sits in, if any."
     }
 
     @doc value     "is a serial port that a rack's Driver opens."

@@ -81,6 +81,8 @@ message Port {
   Line line = 5;
   // status is the current status of the port.
   optional .service.status.pb.Status status = 8;
+  // group is the group the port sits in, if any.
+  optional string group = 9;
 }
 message WhereList {
   repeated Where values = 1;
@@ -109,6 +111,9 @@ message RackKeySet {
   // in matches a value equal to an element of in.
   RackKeyList in = 2;
 }
+message GroupKeyList {
+  repeated string values = 1;
+}
 
 // Where is a filter that selects serial ports.
 message Where {
@@ -124,4 +129,8 @@ message Where {
   optional .x.filter.pb.String name = 5;
   // rack selects by rack.
   optional RackKeySet rack = 6;
+  // groups matches the ports in any of the given groups.
+  GroupKeyList groups = 7;
+  // grouped matches the ports in a group, or in no group when false.
+  optional bool grouped = 8;
 }

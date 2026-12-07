@@ -20,14 +20,17 @@ import (
 	"strings"
 	"uuid"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/gorp/migrate"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/master"
 	"github.com/synnaxlabs/synnax/pkg/service/ethercat/slave"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/patch"
 	"github.com/synnaxlabs/x/telem"
@@ -193,8 +196,12 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 			break
 		}
 	}
-	err := m.svc.Masters.NewWriter(m.tx).Create(ctx, &mst)
+	g, err := m.group(ctx, rows)
 	if err != nil {
+		return err
+	}
+	mst.Group = g
+	if err = m.svc.Masters.NewWriter(m.tx).Create(ctx, &mst); err != nil {
 		if !errors.Is(err, validate.ErrValidation) {
 			return err
 		}
@@ -222,6 +229,32 @@ func (m move) network(ctx context.Context, n network, rows []legacyRow) error {
 			Path:  []string{"slaves"},
 			Value: keys,
 		})),
+	)
+}
+
+// group returns the group of the master of rows: the group that every slave of rows
+// sits in, or nil when they sit in no group or in different ones. A slave sits on its
+// master, so it cannot keep a group of its own.
+func (m move) group(ctx context.Context, rows []legacyRow) (*group.Key, error) {
+	first := rows[0]
+	for _, r := range rows {
+		if lo.FromPtr(r.Group) != lo.FromPtr(first.Group) {
+			for _, r := range rows {
+				if r.Group != nil {
+					m.warn(r.Device, "an EtherCAT slave left its group because the "+
+						"slaves of its network sit in different groups")
+				}
+			}
+			return nil, nil
+		}
+	}
+	return device.KeepGroup(
+		ctx,
+		m.tx,
+		m.ins,
+		first.Device,
+		resource.TypeEtherCATMaster,
+		first.Rack.ResourceID(),
 	)
 }
 
@@ -260,10 +293,6 @@ func (m move) slave(ctx context.Context, mst master.Key, r legacyRow) (bool, err
 			return false, err
 		}
 		return false, m.quarantine(ctx, r.Device, err.Error())
-	}
-	if r.Group != nil {
-		m.warn(r.Device, "an EtherCAT slave left its group because typed devices "+
-			"have no groups")
 	}
 	if err := device.CarryStatus[slave.StatusDetails](
 		ctx, m.tx, m.cfg.Status, r.Key, slave.ResourceID(next.Key),

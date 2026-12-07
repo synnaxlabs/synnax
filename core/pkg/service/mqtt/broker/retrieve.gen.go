@@ -15,6 +15,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -38,6 +39,7 @@ type Retrieve struct {
 type indexes struct {
 	name   *gorp.SortedIndex[Key, Broker, string]
 	rack   *gorp.KeyReference[Key, Broker, rack.Key]
+	group  *gorp.KeyReference[Key, Broker, group.Key]
 	search *gorp.SearchIndex[Key, Broker]
 }
 
@@ -70,6 +72,32 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Broker, group.Key]{
+			Name:     "group",
+			Table:    "group",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Place,
+			Targets: func(e *Broker) []group.Key {
+				if e.Group == nil {
+					return nil
+				}
+				return []group.Key{*e.Group}
+			},
+			Detach: func(e *Broker, _ group.Key) { e.Group = nil },
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Broker,
+				to map[group.Key]group.Key,
+			) error {
+				if e.Group != nil {
+					if t, ok := to[*e.Group]; ok {
+						*e.Group = t
+					}
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewSearchIndex[Key, Broker](
 			"search",
 			func(e *Broker) []string {
@@ -93,6 +121,7 @@ func (i indexes) all() []gorp.Index[Key, Broker] {
 func (i indexes) references() []gorp.Reference[Key, Broker] {
 	return []gorp.Reference[Key, Broker]{
 		i.rack,
+		i.group,
 	}
 }
 
@@ -213,6 +242,38 @@ func MatchNames(vals ...string) Filter {
 			}),
 		)
 	}
+}
+
+// MatchGroups returns a filter for brokers
+// whose Group matches any of the provided
+// values.
+func MatchGroups(vals ...group.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Broker] {
+		return r.indexes.group.Filter(vals...)
+	}
+}
+
+// MatchHasGroup returns a filter for brokers whose
+// Group holds a target when has is true, and holds none when has is false.
+func MatchHasGroup(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Broker] {
+		return r.indexes.group.FilterHolding(has)
+	}
+}
+
+// setGroup returns an update that sets the Group of the
+// brokers with keys to v.
+func setGroup(
+	table *gorp.Table[Key, Broker],
+	v *group.Key,
+	keys ...Key,
+) gorp.Update[Key, Broker] {
+	return table.NewUpdate().
+		Where(gorp.MatchKeys[Key, Broker](keys...)).
+		Change(func(_ gorp.Context, e Broker) Broker {
+			e.Group = v
+			return e
+		})
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve

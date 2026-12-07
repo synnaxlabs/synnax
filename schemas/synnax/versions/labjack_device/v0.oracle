@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/versions/channel/v1"
+import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/status/v2"
 
@@ -387,6 +388,9 @@ Device struct {
     }
     ports             Ports        {
         @doc value "holds the channel maps and the accessories of the device's model."
+    }
+    group             group.Key?   {
+        @doc value "is the group the device sits in, if any."
     }
 
     @doc value     "is a LabJack T-series device."

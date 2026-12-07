@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server/versions/v0"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -260,6 +261,7 @@ var _ = Describe("Codec", func() {
 						Channel:  channel.Key(25),
 					},
 				},
+				Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
 			}),
 			Entry("zero values", v0.Server{
 				Key:  uuid.Nil(),
@@ -287,6 +289,7 @@ var _ = Describe("Codec", func() {
 				},
 				Reads:  []v0.Read{},
 				Writes: []v0.Write{},
+				Group:  nil,
 			}),
 			Entry("empty collections", v0.Server{
 				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -314,6 +317,7 @@ var _ = Describe("Codec", func() {
 				},
 				Reads:  []v0.Read{},
 				Writes: []v0.Write{},
+				Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
 			}),
 		)
 	})
@@ -575,6 +579,7 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 				Channel:  channel.Key(25),
 			},
 		},
+		Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -1076,6 +1081,7 @@ func FuzzDecodeServer(f *testing.F) {
 					Channel:  channel.Key(25),
 				},
 			},
+			Group: new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567819"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1110,6 +1116,7 @@ func FuzzDecodeServer(f *testing.F) {
 			},
 			Reads:  []v0.Read{},
 			Writes: []v0.Write{},
+			Group:  nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -1144,6 +1151,7 @@ func FuzzDecodeServer(f *testing.F) {
 			},
 			Reads:  []v0.Read{},
 			Writes: []v0.Write{},
+			Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567818"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

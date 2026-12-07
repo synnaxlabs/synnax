@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	certificate "github.com/synnaxlabs/synnax/pkg/service/certificate/versions/v1"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server/versions/v0"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	secret "github.com/synnaxlabs/synnax/pkg/service/secret/versions/v1"
@@ -197,6 +198,7 @@ var _ = Describe("Codec", func() {
 					},
 				},
 				Unresolved: []v0.Unresolved{{Variant: v0.ReadUnresolved{Read: fullyPopulatedRead}}},
+				Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
 			}),
 			Entry("zero values", v0.Server{
 				Key:  uuid.Nil(),
@@ -214,6 +216,7 @@ var _ = Describe("Codec", func() {
 				Reads:      []v0.Read{},
 				Writes:     []v0.Write{},
 				Unresolved: []v0.Unresolved{},
+				Group:      nil,
 			}),
 			Entry("empty collections", v0.Server{
 				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -231,6 +234,7 @@ var _ = Describe("Codec", func() {
 				Reads:      []v0.Read{},
 				Writes:     []v0.Write{},
 				Unresolved: []v0.Unresolved{},
+				Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 			}),
 		)
 	})
@@ -412,6 +416,7 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 			},
 		},
 		Unresolved: []v0.Unresolved{{Variant: v0.ReadUnresolved{Read: fullyPopulatedRead}}},
+		Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -753,6 +758,7 @@ func FuzzDecodeServer(f *testing.F) {
 				},
 			},
 			Unresolved: []v0.Unresolved{{Variant: v0.ReadUnresolved{Read: fullyPopulatedRead}}},
+			Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567817"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -777,6 +783,7 @@ func FuzzDecodeServer(f *testing.F) {
 			Reads:      []v0.Read{},
 			Writes:     []v0.Write{},
 			Unresolved: []v0.Unresolved{},
+			Group:      nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -801,6 +808,7 @@ func FuzzDecodeServer(f *testing.F) {
 			Reads:      []v0.Read{},
 			Writes:     []v0.Write{},
 			Unresolved: []v0.Unresolved{},
+			Group:      new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780f"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

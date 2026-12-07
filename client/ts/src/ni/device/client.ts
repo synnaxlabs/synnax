@@ -12,6 +12,7 @@ import { array, type destructor, id } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { actions } from "@/actions";
+import { group } from "@/group";
 import { createOf, reduceAll } from "@/ni/device/actions";
 import {
   type Action,
@@ -93,6 +94,11 @@ export class Client extends query.Retriever<
   private readonly store: query.Table<Key, Stored>;
   private readonly send: actions.SendDispatch<Key, Action>;
   private readonly dispatcher: actions.Controller<Key, Stored, Action>;
+  /**
+   * Builds requests that move devices between groups. The group must sit under
+   * the rack of each one.
+   */
+  readonly setGroupRequest: group.MoveRequest<Key>;
 
   constructor(cfg: ClientConfig) {
     const { cache, statuses } = cfg;
@@ -157,8 +163,8 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => (await this.fetchThrough(req)).map(stripStatus),
-        matches: (d, req) => matches(d, req.where),
-        serverComputed: (req) => serverComputed(req.where),
+        matches: (d, req) => matches(group.MEMBER_LINES, d, req.where),
+        serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
         serverFields: util.SERVER_FIELDS,
         triggers: [
           query.trigger(
@@ -177,6 +183,9 @@ export class Client extends query.Retriever<
     this.store = store;
     this.send = send;
     this.dispatcher = dispatcher;
+    this.setGroupRequest = group.createMoveRequest((key, acts) =>
+      dispatcher.request("/ni/device/dispatch", key, acts, dispatchResZ),
+    );
   }
 
   /**

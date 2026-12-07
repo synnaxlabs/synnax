@@ -207,6 +207,17 @@ var _ = Describe("Member", func() {
 			))
 		})
 
+		It("Should reject a slave held by a master", func(ctx SpecContext) {
+			g := create(ctx, resource.TypeDevice, new(rackID("r1")))
+			holder := resource.ID{Type: resource.TypeEtherCATMaster, Key: "m1"}
+			Expect(group.CheckMember(
+				ctx, db, &g.Key, resource.TypeEtherCATSlave, &holder,
+			)).To(MatchError(
+				"group: a ethercat_slave held by ethercat_master m1 cannot sit in a " +
+					"group: validation error",
+			))
+		})
+
 		It("Should allow a rack in a top-level device group", func(ctx SpecContext) {
 			g := create(ctx, resource.TypeDevice, nil)
 			Expect(group.CheckMember(ctx, db, &g.Key, resource.TypeRack, nil)).

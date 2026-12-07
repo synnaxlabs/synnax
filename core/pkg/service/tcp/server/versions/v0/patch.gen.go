@@ -33,6 +33,8 @@ func (s *Server) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&s.Writes, c.Next(), func(def *Server) {
 			s.Writes = def.Writes
 		})
+	case "group":
+		return patch.OptionalValue(&s.Group, c.Next())
 	default:
 		return c.UnknownField()
 	}

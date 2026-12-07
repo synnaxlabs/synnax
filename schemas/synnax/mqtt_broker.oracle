@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
+import "schemas/synnax/group"
 import "schemas/synnax/icd"
 import "schemas/synnax/rack"
 import "schemas/synnax/secret"
@@ -312,6 +313,14 @@ Broker struct {
         @go marshal omit
         @include
     }
+    group         group.Key?     {
+        @doc value     "is the group the broker sits in, if any."
+        @group pinned
+        @group scope   device
+        @patch
+        @ref kind      place
+        @ref on_delete detach
+    }
 
     action Create {
         broker Broker
@@ -343,6 +352,13 @@ Where filter Broker {
     key
     name
     rack
+    groups  group.Key[] {
+        @doc value "matches the brokers in any of the given groups."
+    }
+    grouped bool        {
+        @doc value "matches the brokers in a group, or in no group when false."
+        @go match  MatchHasGroup
+    }
 
     @doc value         "is a filter that selects MQTT brokers."
     @go request_output "core/pkg/api/mqtt/broker"

@@ -7,6 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/versions/group/v1"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/secret/v1"
 import "schemas/synnax/versions/status/v2"
@@ -70,6 +71,9 @@ Environment struct {
     status    Status?     {
         @doc value  "is the current connection status of the environment."
         @go marshal omit
+    }
+    group     group.Key?  {
+        @doc value "is the group the environment sits in, if any."
     }
 
     @doc value     "is a Sift environment that a rack sends data to."

@@ -11,14 +11,15 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, Any, Literal, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from synnax import channel, rack as rack_, status as status_
+from synnax import channel, group as group_, rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter
+from x.filter import shorthand
 
 CONNECTION_USB: Literal["LJM_ctUSB"] = "LJM_ctUSB"
 
@@ -691,6 +692,8 @@ class Where(BaseModel):
         serial: Selects by serial.
         model: Selects by model.
         rack: Selects by rack.
+        groups: Matches the devices in any of the given groups.
+        grouped: Matches the devices in a group, or in no group when false.
     """
 
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
@@ -703,6 +706,13 @@ class Where(BaseModel):
     serial: filter.Ordered[int] | None = None
     model: filter.Set[Model] | None = None
     rack: filter.Set[rack_.Key] | None = None
+    groups: list[group_.Key] | None = None
+    grouped: bool | None = None
+
+    @field_validator("groups", mode="before")
+    @classmethod
+    def _read_lists(cls, value: Any) -> Any:
+        return shorthand.read_list(value)
 
 
 # WhereInput is a Where written as a partial record.
@@ -718,6 +728,8 @@ WhereInput = TypedDict(
         "serial": filter.OrderedInput[int],
         "model": filter.SetInput[Model],
         "rack": filter.SetInput[rack_.Key],
+        "groups": group_.Key | list[group_.Key],
+        "grouped": bool,
     },
     total=False,
 )
@@ -777,6 +789,7 @@ class Device(BaseModel):
         status: Is the current operational status of the device.
         model: Is the model of the device. It selects the ports the device has.
         ports: Holds the channel maps and the accessories of the device's model.
+        group: Is the group the device sits in, if any.
     """
 
     key: Key = Field(default_factory=uuid4)
@@ -790,6 +803,7 @@ class Device(BaseModel):
     status: Status | None = None
     model: Model
     ports: Ports
+    group: group_.Key | None = None
 
     @_override
     def __hash__(self) -> int:

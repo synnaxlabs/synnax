@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import "schemas/synnax/channel"
+import "schemas/synnax/group"
 import "schemas/synnax/rack"
 import "schemas/synnax/status"
 import "schemas/x/filter"
@@ -207,6 +208,15 @@ Port struct {
         @go marshal omit
         @include
     }
+    group  group.Key?                {
+        @cpp omit
+        @doc value     "is the group the port sits in, if any."
+        @group pinned
+        @group scope   device
+        @patch
+        @ref kind      place
+        @ref on_delete detach
+    }
 
     action Create {
         port Port
@@ -238,6 +248,15 @@ Where filter Port {
     key
     name
     rack
+    groups  group.Key[] {
+        @cpp omit
+        @doc value "matches the ports in any of the given groups."
+    }
+    grouped bool        {
+        @cpp omit
+        @doc value "matches the ports in a group, or in no group when false."
+        @go match  MatchHasGroup
+    }
 
     @doc value         "is a filter that selects serial ports."
     @go request_output "core/pkg/api/serial/port"

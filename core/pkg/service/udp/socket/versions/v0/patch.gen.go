@@ -37,6 +37,8 @@ func (s *Socket) Patch(c patch.Cursor) error {
 		}
 		s.Remote = &next
 		return nil
+	case "group":
+		return patch.OptionalValue(&s.Group, c.Next())
 	default:
 		return c.UnknownField()
 	}

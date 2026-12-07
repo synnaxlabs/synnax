@@ -12,6 +12,7 @@
 import { filter, uuid, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
+import { group } from "@/group";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
@@ -69,6 +70,8 @@ export type Where = {
   name?: filter.String;
   interface?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
+  groups?: group.Key[];
+  grouped?: boolean;
 };
 export const whereZ: z.ZodType<Where> = z.strictObject({
   /** and matches when every child matches. */
@@ -91,6 +94,10 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
   interface: filter.stringZ.optional(),
   /** rack selects by rack. */
   rack: filter.setZ(rack.keyZ).optional(),
+  /** groups matches the masters in any of the given groups. */
+  groups: zod.nullToUndefined(group.keyZ.array()),
+  /** grouped matches the masters in a group, or in no group when false. */
+  grouped: z.boolean().optional(),
 });
 
 /**
@@ -146,6 +153,8 @@ export const masterZ = z.object({
     .default(() => []),
   /** status is the current operational status of the master. */
   status: statusZ.optional(),
+  /** group is the group the master sits in, if any. */
+  group: group.keyZ.optional(),
 });
 export interface Master extends z.infer<typeof masterZ> {}
 export interface New extends z.input<typeof masterZ> {}

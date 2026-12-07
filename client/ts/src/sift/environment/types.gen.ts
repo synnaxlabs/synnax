@@ -12,6 +12,7 @@
 import { filter, net, uuid, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
+import { group } from "@/group";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { secret } from "@/secret";
@@ -83,6 +84,8 @@ export type Where = {
   key?: filter.Set<typeof keyZ>;
   name?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
+  groups?: group.Key[];
+  grouped?: boolean;
 };
 export const whereZ: z.ZodType<Where> = z.strictObject({
   /** and matches when every child matches. */
@@ -103,6 +106,10 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
   name: filter.stringZ.optional(),
   /** rack selects by rack. */
   rack: filter.setZ(rack.keyZ).optional(),
+  /** groups matches the environments in any of the given groups. */
+  groups: zod.nullToUndefined(group.keyZ.array()),
+  /** grouped matches the environments in a group, or in no group when false. */
+  grouped: z.boolean().optional(),
 });
 
 /**
@@ -159,6 +166,8 @@ export const environmentZ = z.object({
     .refine((v) => v !== "00000000-0000-0000-0000-000000000000", "API key is required"),
   /** status is the current connection status of the environment. */
   status: statusZ.optional(),
+  /** group is the group the environment sits in, if any. */
+  group: group.keyZ.optional(),
 });
 export interface Environment extends z.infer<typeof environmentZ> {}
 export interface New extends z.input<typeof environmentZ> {}

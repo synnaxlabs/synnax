@@ -19,6 +19,7 @@ import (
 	"uuid"
 
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	"github.com/synnaxlabs/x/validate"
@@ -187,6 +188,8 @@ type Port struct {
 	Writes map[string]WriteChannel `json:"writes" msgpack:"writes"`
 	// Status is the current status of the port.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
+	// Group is the group the port sits in, if any.
+	Group *group.Key `json:"group,omitzero" msgpack:"group,omitempty"`
 }
 
 // SetDefaults sets every field that has a schema default to that default.

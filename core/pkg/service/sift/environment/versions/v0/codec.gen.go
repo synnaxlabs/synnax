@@ -12,6 +12,7 @@
 package v0
 
 import (
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/x/encoding/orc"
 	"github.com/synnaxlabs/x/errors"
@@ -29,6 +30,12 @@ func (e Environment) EncodeOrc(w *orc.Writer) error {
 		return err
 	}
 	w.Write(e.APIKey[:])
+	if e.Group != nil {
+		w.Bool(true)
+		w.Write((*e.Group)[:])
+	} else {
+		w.Bool(false)
+	}
 	return nil
 }
 
@@ -56,6 +63,19 @@ func (e *Environment) DecodeOrc(r *orc.Reader) error {
 	}
 	if _, err := r.Read(e.APIKey[:]); err != nil {
 		return err
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			var hv group.Key
+			if _, err := r.Read(hv[:]); err != nil {
+				return err
+			}
+			e.Group = &hv
+		}
 	}
 	return nil
 }

@@ -18,6 +18,7 @@ import (
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/ni/chassis"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
@@ -46,6 +47,7 @@ type indexes struct {
 	alias                     *gorp.LookupIndex[Key, Device, string]
 	rack                      *gorp.KeyReference[Key, Device, rack.Key]
 	chassis                   *gorp.KeyReference[Key, Device, chassis.Key]
+	group                     *gorp.KeyReference[Key, Device, group.Key]
 	analogInputIndex          *gorp.KeyReference[Key, Device, channel.Key]
 	analogInputTemperature    *gorp.KeyReference[Key, Device, channel.Key]
 	analogInputChannels       *gorp.KeyReference[Key, Device, channel.Key]
@@ -130,6 +132,32 @@ func newIndexes() indexes {
 				if e.Chassis != nil {
 					if t, ok := to[*e.Chassis]; ok {
 						*e.Chassis = t
+					}
+				}
+				return nil
+			},
+		}),
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Device, group.Key]{
+			Name:     "group",
+			Table:    "group",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Place,
+			Targets: func(e *Device) []group.Key {
+				if e.Group == nil {
+					return nil
+				}
+				return []group.Key{*e.Group}
+			},
+			Detach: func(e *Device, _ group.Key) { e.Group = nil },
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Device,
+				to map[group.Key]group.Key,
+			) error {
+				if e.Group != nil {
+					if t, ok := to[*e.Group]; ok {
+						*e.Group = t
 					}
 				}
 				return nil
@@ -865,6 +893,7 @@ func (i indexes) references() []gorp.Reference[Key, Device] {
 	return []gorp.Reference[Key, Device]{
 		i.rack,
 		i.chassis,
+		i.group,
 		i.analogInputIndex,
 		i.analogInputTemperature,
 		i.analogInputChannels,
@@ -1064,6 +1093,38 @@ func MatchHasChassis(has bool) Filter {
 	return func(r Retrieve) gorp.Filter[Key, Device] {
 		return r.indexes.chassis.FilterHolding(has)
 	}
+}
+
+// MatchGroups returns a filter for devices
+// whose Group matches any of the provided
+// values.
+func MatchGroups(vals ...group.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Device] {
+		return r.indexes.group.Filter(vals...)
+	}
+}
+
+// MatchHasGroup returns a filter for devices whose
+// Group holds a target when has is true, and holds none when has is false.
+func MatchHasGroup(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Device] {
+		return r.indexes.group.FilterHolding(has)
+	}
+}
+
+// setGroup returns an update that sets the Group of the
+// devices with keys to v.
+func setGroup(
+	table *gorp.Table[Key, Device],
+	v *group.Key,
+	keys ...Key,
+) gorp.Update[Key, Device] {
+	return table.NewUpdate().
+		Where(gorp.MatchKeys[Key, Device](keys...)).
+		Change(func(_ gorp.Context, e Device) Device {
+			e.Group = v
+			return e
+		})
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve

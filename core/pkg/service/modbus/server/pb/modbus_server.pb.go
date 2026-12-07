@@ -900,7 +900,9 @@ type Server struct {
 	// writes bind the values that write tasks write to their command channels.
 	Writes []*Write `protobuf:"bytes,7,rep,name=writes,proto3" json:"writes,omitempty"`
 	// status is the current connection status of the server.
-	Status        *pb1.Status `protobuf:"bytes,8,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	Status *pb1.Status `protobuf:"bytes,8,opt,name=status,proto3,oneof" json:"status,omitempty"`
+	// group is the group the server sits in, if any.
+	Group         *string `protobuf:"bytes,9,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -989,6 +991,13 @@ func (x *Server) GetStatus() *pb1.Status {
 		return x.Status
 	}
 	return nil
+}
+
+func (x *Server) GetGroup() string {
+	if x != nil && x.Group != nil {
+		return *x.Group
+	}
+	return ""
 }
 
 type WhereList struct {
@@ -1235,6 +1244,50 @@ func (x *RackKeySet) GetIn() *RackKeyList {
 	return nil
 }
 
+type GroupKeyList struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Values        []string               `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GroupKeyList) Reset() {
+	*x = GroupKeyList{}
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GroupKeyList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GroupKeyList) ProtoMessage() {}
+
+func (x *GroupKeyList) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GroupKeyList.ProtoReflect.Descriptor instead.
+func (*GroupKeyList) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *GroupKeyList) GetValues() []string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
 // Where is a filter that selects Modbus servers.
 type Where struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1249,14 +1302,18 @@ type Where struct {
 	// name selects by name.
 	Name *pb2.String `protobuf:"bytes,5,opt,name=name,proto3,oneof" json:"name,omitempty"`
 	// rack selects by rack.
-	Rack          *RackKeySet `protobuf:"bytes,6,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack *RackKeySet `protobuf:"bytes,6,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	// groups matches the servers in any of the given groups.
+	Groups *GroupKeyList `protobuf:"bytes,7,opt,name=groups,proto3" json:"groups,omitempty"`
+	// grouped matches the servers in a group, or in no group when false.
+	Grouped       *bool `protobuf:"varint,8,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Where) Reset() {
 	*x = Where{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[15]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1268,7 +1325,7 @@ func (x *Where) String() string {
 func (*Where) ProtoMessage() {}
 
 func (x *Where) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[15]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1281,7 +1338,7 @@ func (x *Where) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Where.ProtoReflect.Descriptor instead.
 func (*Where) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{15}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *Where) GetAnd() *WhereList {
@@ -1326,6 +1383,20 @@ func (x *Where) GetRack() *RackKeySet {
 	return nil
 }
 
+func (x *Where) GetGroups() *GroupKeyList {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+func (x *Where) GetGrouped() bool {
+	if x != nil && x.Grouped != nil {
+		return *x.Grouped
+	}
+	return false
+}
+
 type ConnectionTcpPayload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// address is the address of the server. Absent port takes 502.
@@ -1338,7 +1409,7 @@ type ConnectionTcpPayload struct {
 
 func (x *ConnectionTcpPayload) Reset() {
 	*x = ConnectionTcpPayload{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[16]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1350,7 +1421,7 @@ func (x *ConnectionTcpPayload) String() string {
 func (*ConnectionTcpPayload) ProtoMessage() {}
 
 func (x *ConnectionTcpPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[16]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1363,7 +1434,7 @@ func (x *ConnectionTcpPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectionTcpPayload.ProtoReflect.Descriptor instead.
 func (*ConnectionTcpPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{16}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *ConnectionTcpPayload) GetAddress() *pb3.Address {
@@ -1399,7 +1470,7 @@ type ConnectionRtuPayload struct {
 
 func (x *ConnectionRtuPayload) Reset() {
 	*x = ConnectionRtuPayload{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[17]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1411,7 +1482,7 @@ func (x *ConnectionRtuPayload) String() string {
 func (*ConnectionRtuPayload) ProtoMessage() {}
 
 func (x *ConnectionRtuPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[17]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1424,7 +1495,7 @@ func (x *ConnectionRtuPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConnectionRtuPayload.ProtoReflect.Descriptor instead.
 func (*ConnectionRtuPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{17}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *ConnectionRtuPayload) GetSerialPort() string {
@@ -1476,7 +1547,7 @@ type ValueWholePayload struct {
 
 func (x *ValueWholePayload) Reset() {
 	*x = ValueWholePayload{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[18]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1488,7 +1559,7 @@ func (x *ValueWholePayload) String() string {
 func (*ValueWholePayload) ProtoMessage() {}
 
 func (x *ValueWholePayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[18]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1501,7 +1572,7 @@ func (x *ValueWholePayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValueWholePayload.ProtoReflect.Descriptor instead.
 func (*ValueWholePayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{18}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ValueWholePayload) GetDataType() pb.NumericDataType {
@@ -1535,7 +1606,7 @@ type ValueBitPayload struct {
 
 func (x *ValueBitPayload) Reset() {
 	*x = ValueBitPayload{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[19]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1547,7 +1618,7 @@ func (x *ValueBitPayload) String() string {
 func (*ValueBitPayload) ProtoMessage() {}
 
 func (x *ValueBitPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[19]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1560,7 +1631,7 @@ func (x *ValueBitPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValueBitPayload.ProtoReflect.Descriptor instead.
 func (*ValueBitPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{19}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ValueBitPayload) GetBit() uint32 {
@@ -1582,7 +1653,7 @@ type ValueStringPayload struct {
 
 func (x *ValueStringPayload) Reset() {
 	*x = ValueStringPayload{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[20]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1594,7 +1665,7 @@ func (x *ValueStringPayload) String() string {
 func (*ValueStringPayload) ProtoMessage() {}
 
 func (x *ValueStringPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[20]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1607,7 +1678,7 @@ func (x *ValueStringPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValueStringPayload.ProtoReflect.Descriptor instead.
 func (*ValueStringPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{20}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ValueStringPayload) GetLength() uint32 {
@@ -1632,7 +1703,7 @@ type LocationCoilPayload struct {
 
 func (x *LocationCoilPayload) Reset() {
 	*x = LocationCoilPayload{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[21]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1644,7 +1715,7 @@ func (x *LocationCoilPayload) String() string {
 func (*LocationCoilPayload) ProtoMessage() {}
 
 func (x *LocationCoilPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[21]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1657,7 +1728,7 @@ func (x *LocationCoilPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocationCoilPayload.ProtoReflect.Descriptor instead.
 func (*LocationCoilPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{21}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{22}
 }
 
 type LocationDiscreteInputPayload struct {
@@ -1668,7 +1739,7 @@ type LocationDiscreteInputPayload struct {
 
 func (x *LocationDiscreteInputPayload) Reset() {
 	*x = LocationDiscreteInputPayload{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[22]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1680,7 +1751,7 @@ func (x *LocationDiscreteInputPayload) String() string {
 func (*LocationDiscreteInputPayload) ProtoMessage() {}
 
 func (x *LocationDiscreteInputPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[22]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1693,7 +1764,7 @@ func (x *LocationDiscreteInputPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocationDiscreteInputPayload.ProtoReflect.Descriptor instead.
 func (*LocationDiscreteInputPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{22}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{23}
 }
 
 type LocationHoldingRegisterPayload struct {
@@ -1706,7 +1777,7 @@ type LocationHoldingRegisterPayload struct {
 
 func (x *LocationHoldingRegisterPayload) Reset() {
 	*x = LocationHoldingRegisterPayload{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[23]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1718,7 +1789,7 @@ func (x *LocationHoldingRegisterPayload) String() string {
 func (*LocationHoldingRegisterPayload) ProtoMessage() {}
 
 func (x *LocationHoldingRegisterPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[23]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1731,7 +1802,7 @@ func (x *LocationHoldingRegisterPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocationHoldingRegisterPayload.ProtoReflect.Descriptor instead.
 func (*LocationHoldingRegisterPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{23}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *LocationHoldingRegisterPayload) GetValue() *Value {
@@ -1751,7 +1822,7 @@ type LocationInputRegisterPayload struct {
 
 func (x *LocationInputRegisterPayload) Reset() {
 	*x = LocationInputRegisterPayload{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[24]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1763,7 +1834,7 @@ func (x *LocationInputRegisterPayload) String() string {
 func (*LocationInputRegisterPayload) ProtoMessage() {}
 
 func (x *LocationInputRegisterPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[24]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1776,7 +1847,7 @@ func (x *LocationInputRegisterPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use LocationInputRegisterPayload.ProtoReflect.Descriptor instead.
 func (*LocationInputRegisterPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{24}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *LocationInputRegisterPayload) GetValue() *Value {
@@ -1800,7 +1871,7 @@ type WriteValueWholePayload struct {
 
 func (x *WriteValueWholePayload) Reset() {
 	*x = WriteValueWholePayload{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[25]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1812,7 +1883,7 @@ func (x *WriteValueWholePayload) String() string {
 func (*WriteValueWholePayload) ProtoMessage() {}
 
 func (x *WriteValueWholePayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[25]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1825,7 +1896,7 @@ func (x *WriteValueWholePayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteValueWholePayload.ProtoReflect.Descriptor instead.
 func (*WriteValueWholePayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{25}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *WriteValueWholePayload) GetDataType() pb.NumericDataType {
@@ -1859,7 +1930,7 @@ type WriteValueBitPayload struct {
 
 func (x *WriteValueBitPayload) Reset() {
 	*x = WriteValueBitPayload{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[26]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1871,7 +1942,7 @@ func (x *WriteValueBitPayload) String() string {
 func (*WriteValueBitPayload) ProtoMessage() {}
 
 func (x *WriteValueBitPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[26]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1884,7 +1955,7 @@ func (x *WriteValueBitPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteValueBitPayload.ProtoReflect.Descriptor instead.
 func (*WriteValueBitPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{26}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *WriteValueBitPayload) GetBit() uint32 {
@@ -1902,7 +1973,7 @@ type WriteLocationCoilPayload struct {
 
 func (x *WriteLocationCoilPayload) Reset() {
 	*x = WriteLocationCoilPayload{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[27]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1914,7 +1985,7 @@ func (x *WriteLocationCoilPayload) String() string {
 func (*WriteLocationCoilPayload) ProtoMessage() {}
 
 func (x *WriteLocationCoilPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[27]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1927,7 +1998,7 @@ func (x *WriteLocationCoilPayload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteLocationCoilPayload.ProtoReflect.Descriptor instead.
 func (*WriteLocationCoilPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{27}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{28}
 }
 
 type WriteLocationHoldingRegisterPayload struct {
@@ -1940,7 +2011,7 @@ type WriteLocationHoldingRegisterPayload struct {
 
 func (x *WriteLocationHoldingRegisterPayload) Reset() {
 	*x = WriteLocationHoldingRegisterPayload{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[28]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1952,7 +2023,7 @@ func (x *WriteLocationHoldingRegisterPayload) String() string {
 func (*WriteLocationHoldingRegisterPayload) ProtoMessage() {}
 
 func (x *WriteLocationHoldingRegisterPayload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[28]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1965,7 +2036,7 @@ func (x *WriteLocationHoldingRegisterPayload) ProtoReflect() protoreflect.Messag
 
 // Deprecated: Use WriteLocationHoldingRegisterPayload.ProtoReflect.Descriptor instead.
 func (*WriteLocationHoldingRegisterPayload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{28}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *WriteLocationHoldingRegisterPayload) GetValue() *WriteValue {
@@ -1990,7 +2061,7 @@ type Connection struct {
 
 func (x *Connection) Reset() {
 	*x = Connection{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[29]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2002,7 +2073,7 @@ func (x *Connection) String() string {
 func (*Connection) ProtoMessage() {}
 
 func (x *Connection) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[29]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2015,7 +2086,7 @@ func (x *Connection) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Connection.ProtoReflect.Descriptor instead.
 func (*Connection) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{29}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *Connection) GetBaseConnection() *BaseConnection {
@@ -2081,7 +2152,7 @@ type Value struct {
 
 func (x *Value) Reset() {
 	*x = Value{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[30]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2093,7 +2164,7 @@ func (x *Value) String() string {
 func (*Value) ProtoMessage() {}
 
 func (x *Value) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[30]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2106,7 +2177,7 @@ func (x *Value) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Value.ProtoReflect.Descriptor instead.
 func (*Value) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{30}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *Value) GetVariant() isValue_Variant {
@@ -2182,7 +2253,7 @@ type Location struct {
 
 func (x *Location) Reset() {
 	*x = Location{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[31]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2194,7 +2265,7 @@ func (x *Location) String() string {
 func (*Location) ProtoMessage() {}
 
 func (x *Location) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[31]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2207,7 +2278,7 @@ func (x *Location) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Location.ProtoReflect.Descriptor instead.
 func (*Location) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{31}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *Location) GetBaseLocation() *BaseLocation {
@@ -2302,7 +2373,7 @@ type WriteValue struct {
 
 func (x *WriteValue) Reset() {
 	*x = WriteValue{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[32]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2314,7 +2385,7 @@ func (x *WriteValue) String() string {
 func (*WriteValue) ProtoMessage() {}
 
 func (x *WriteValue) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[32]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2327,7 +2398,7 @@ func (x *WriteValue) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteValue.ProtoReflect.Descriptor instead.
 func (*WriteValue) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{32}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *WriteValue) GetVariant() isWriteValue_Variant {
@@ -2387,7 +2458,7 @@ type WriteLocation struct {
 
 func (x *WriteLocation) Reset() {
 	*x = WriteLocation{}
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[33]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2399,7 +2470,7 @@ func (x *WriteLocation) String() string {
 func (*WriteLocation) ProtoMessage() {}
 
 func (x *WriteLocation) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[33]
+	mi := &file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2412,7 +2483,7 @@ func (x *WriteLocation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WriteLocation.ProtoReflect.Descriptor instead.
 func (*WriteLocation) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{33}
+	return file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *WriteLocation) GetBaseLocation() *BaseLocation {
@@ -2513,7 +2584,7 @@ const file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDesc = "" +
 	"\x06server\x18\x02 \x01(\tR\x06server\x12\x1c\n" +
 	"\tconnected\x18\x03 \x01(\bR\tconnected\x12:\n" +
 	"\x05stats\x18\x04 \x01(\v2\x1f.service.modbus_server.pb.StatsH\x00R\x05stats\x88\x01\x01B\b\n" +
-	"\x06_stats\"\x8a\x03\n" +
+	"\x06_stats\"\xaf\x03\n" +
 	"\x06Server\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -2524,8 +2595,10 @@ const file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDesc = "" +
 	"\x0erequest_policy\x18\x05 \x01(\v2'.service.modbus_server.pb.RequestPolicyR\rrequestPolicy\x124\n" +
 	"\x05reads\x18\x06 \x03(\v2\x1e.service.modbus_server.pb.ReadR\x05reads\x127\n" +
 	"\x06writes\x18\a \x03(\v2\x1f.service.modbus_server.pb.WriteR\x06writes\x126\n" +
-	"\x06status\x18\b \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01B\t\n" +
-	"\a_status\"D\n" +
+	"\x06status\x18\b \x01(\v2\x19.service.status.pb.StatusH\x00R\x06status\x88\x01\x01\x12\x19\n" +
+	"\x05group\x18\t \x01(\tH\x01R\x05group\x88\x01\x01B\t\n" +
+	"\a_statusB\b\n" +
+	"\x06_group\"D\n" +
 	"\tWhereList\x127\n" +
 	"\x06values\x18\x01 \x03(\v2\x1f.service.modbus_server.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -2540,18 +2613,24 @@ const file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDesc = "" +
 	"RackKeySet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\rH\x00R\x02eq\x88\x01\x01\x125\n" +
 	"\x02in\x18\x02 \x01(\v2%.service.modbus_server.pb.RackKeyListR\x02inB\x05\n" +
-	"\x03_eq\"\xf4\x02\n" +
+	"\x03_eq\"&\n" +
+	"\fGroupKeyList\x12\x16\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\xdf\x03\n" +
 	"\x05Where\x125\n" +
 	"\x03and\x18\x01 \x01(\v2#.service.modbus_server.pb.WhereListR\x03and\x123\n" +
 	"\x02or\x18\x02 \x01(\v2#.service.modbus_server.pb.WhereListR\x02or\x126\n" +
 	"\x03not\x18\x03 \x01(\v2\x1f.service.modbus_server.pb.WhereH\x00R\x03not\x88\x01\x01\x128\n" +
 	"\x03key\x18\x04 \x01(\v2!.service.modbus_server.pb.UuidSetH\x01R\x03key\x88\x01\x01\x12,\n" +
 	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12=\n" +
-	"\x04rack\x18\x06 \x01(\v2$.service.modbus_server.pb.RackKeySetH\x03R\x04rack\x88\x01\x01B\x06\n" +
+	"\x04rack\x18\x06 \x01(\v2$.service.modbus_server.pb.RackKeySetH\x03R\x04rack\x88\x01\x01\x12>\n" +
+	"\x06groups\x18\a \x01(\v2&.service.modbus_server.pb.GroupKeyListR\x06groups\x12\x1d\n" +
+	"\agrouped\x18\b \x01(\bH\x04R\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\a\n" +
-	"\x05_rack\"\\\n" +
+	"\x05_rackB\n" +
+	"\n" +
+	"\b_grouped\"\\\n" +
 	"\x14ConnectionTcpPayload\x12+\n" +
 	"\aaddress\x18\x01 \x01(\v2\x11.x.net.pb.AddressR\aaddress\x12\x17\n" +
 	"\aunit_id\x18\x02 \x01(\rR\x06unitId\"\x8c\x02\n" +
@@ -2658,7 +2737,7 @@ func file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDescGZIP() []
 }
 
 var file_core_pkg_service_modbus_server_pb_modbus_server_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
+var file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
 var file_core_pkg_service_modbus_server_pb_modbus_server_proto_goTypes = []any{
 	(WriteFunction)(0),                          // 0: service.modbus_server.pb.WriteFunction
 	(BaudRate)(0),                               // 1: service.modbus_server.pb.BaudRate
@@ -2679,80 +2758,82 @@ var file_core_pkg_service_modbus_server_pb_modbus_server_proto_goTypes = []any{
 	(*UuidSet)(nil),                             // 16: service.modbus_server.pb.UuidSet
 	(*RackKeyList)(nil),                         // 17: service.modbus_server.pb.RackKeyList
 	(*RackKeySet)(nil),                          // 18: service.modbus_server.pb.RackKeySet
-	(*Where)(nil),                               // 19: service.modbus_server.pb.Where
-	(*ConnectionTcpPayload)(nil),                // 20: service.modbus_server.pb.ConnectionTcpPayload
-	(*ConnectionRtuPayload)(nil),                // 21: service.modbus_server.pb.ConnectionRtuPayload
-	(*ValueWholePayload)(nil),                   // 22: service.modbus_server.pb.ValueWholePayload
-	(*ValueBitPayload)(nil),                     // 23: service.modbus_server.pb.ValueBitPayload
-	(*ValueStringPayload)(nil),                  // 24: service.modbus_server.pb.ValueStringPayload
-	(*LocationCoilPayload)(nil),                 // 25: service.modbus_server.pb.LocationCoilPayload
-	(*LocationDiscreteInputPayload)(nil),        // 26: service.modbus_server.pb.LocationDiscreteInputPayload
-	(*LocationHoldingRegisterPayload)(nil),      // 27: service.modbus_server.pb.LocationHoldingRegisterPayload
-	(*LocationInputRegisterPayload)(nil),        // 28: service.modbus_server.pb.LocationInputRegisterPayload
-	(*WriteValueWholePayload)(nil),              // 29: service.modbus_server.pb.WriteValueWholePayload
-	(*WriteValueBitPayload)(nil),                // 30: service.modbus_server.pb.WriteValueBitPayload
-	(*WriteLocationCoilPayload)(nil),            // 31: service.modbus_server.pb.WriteLocationCoilPayload
-	(*WriteLocationHoldingRegisterPayload)(nil), // 32: service.modbus_server.pb.WriteLocationHoldingRegisterPayload
-	(*Connection)(nil),                          // 33: service.modbus_server.pb.Connection
-	(*Value)(nil),                               // 34: service.modbus_server.pb.Value
-	(*Location)(nil),                            // 35: service.modbus_server.pb.Location
-	(*WriteValue)(nil),                          // 36: service.modbus_server.pb.WriteValue
-	(*WriteLocation)(nil),                       // 37: service.modbus_server.pb.WriteLocation
-	(pb.NumericDataType)(0),                     // 38: x.telem.pb.NumericDataType
-	(*pb1.Status)(nil),                          // 39: service.status.pb.Status
-	(*pb2.String)(nil),                          // 40: x.filter.pb.String
-	(*pb3.Address)(nil),                         // 41: x.net.pb.Address
+	(*GroupKeyList)(nil),                        // 19: service.modbus_server.pb.GroupKeyList
+	(*Where)(nil),                               // 20: service.modbus_server.pb.Where
+	(*ConnectionTcpPayload)(nil),                // 21: service.modbus_server.pb.ConnectionTcpPayload
+	(*ConnectionRtuPayload)(nil),                // 22: service.modbus_server.pb.ConnectionRtuPayload
+	(*ValueWholePayload)(nil),                   // 23: service.modbus_server.pb.ValueWholePayload
+	(*ValueBitPayload)(nil),                     // 24: service.modbus_server.pb.ValueBitPayload
+	(*ValueStringPayload)(nil),                  // 25: service.modbus_server.pb.ValueStringPayload
+	(*LocationCoilPayload)(nil),                 // 26: service.modbus_server.pb.LocationCoilPayload
+	(*LocationDiscreteInputPayload)(nil),        // 27: service.modbus_server.pb.LocationDiscreteInputPayload
+	(*LocationHoldingRegisterPayload)(nil),      // 28: service.modbus_server.pb.LocationHoldingRegisterPayload
+	(*LocationInputRegisterPayload)(nil),        // 29: service.modbus_server.pb.LocationInputRegisterPayload
+	(*WriteValueWholePayload)(nil),              // 30: service.modbus_server.pb.WriteValueWholePayload
+	(*WriteValueBitPayload)(nil),                // 31: service.modbus_server.pb.WriteValueBitPayload
+	(*WriteLocationCoilPayload)(nil),            // 32: service.modbus_server.pb.WriteLocationCoilPayload
+	(*WriteLocationHoldingRegisterPayload)(nil), // 33: service.modbus_server.pb.WriteLocationHoldingRegisterPayload
+	(*Connection)(nil),                          // 34: service.modbus_server.pb.Connection
+	(*Value)(nil),                               // 35: service.modbus_server.pb.Value
+	(*Location)(nil),                            // 36: service.modbus_server.pb.Location
+	(*WriteValue)(nil),                          // 37: service.modbus_server.pb.WriteValue
+	(*WriteLocation)(nil),                       // 38: service.modbus_server.pb.WriteLocation
+	(pb.NumericDataType)(0),                     // 39: x.telem.pb.NumericDataType
+	(*pb1.Status)(nil),                          // 40: service.status.pb.Status
+	(*pb2.String)(nil),                          // 41: x.filter.pb.String
+	(*pb3.Address)(nil),                         // 42: x.net.pb.Address
 }
 var file_core_pkg_service_modbus_server_pb_modbus_server_proto_depIdxs = []int32{
 	0,  // 0: service.modbus_server.pb.RequestPolicy.write_function:type_name -> service.modbus_server.pb.WriteFunction
-	38, // 1: service.modbus_server.pb.Number.data_type:type_name -> x.telem.pb.NumericDataType
-	35, // 2: service.modbus_server.pb.Read.location:type_name -> service.modbus_server.pb.Location
-	37, // 3: service.modbus_server.pb.Write.location:type_name -> service.modbus_server.pb.WriteLocation
+	39, // 1: service.modbus_server.pb.Number.data_type:type_name -> x.telem.pb.NumericDataType
+	36, // 2: service.modbus_server.pb.Read.location:type_name -> service.modbus_server.pb.Location
+	38, // 3: service.modbus_server.pb.Write.location:type_name -> service.modbus_server.pb.WriteLocation
 	11, // 4: service.modbus_server.pb.StatusDetails.stats:type_name -> service.modbus_server.pb.Stats
-	33, // 5: service.modbus_server.pb.Server.connection:type_name -> service.modbus_server.pb.Connection
+	34, // 5: service.modbus_server.pb.Server.connection:type_name -> service.modbus_server.pb.Connection
 	5,  // 6: service.modbus_server.pb.Server.request_policy:type_name -> service.modbus_server.pb.RequestPolicy
 	9,  // 7: service.modbus_server.pb.Server.reads:type_name -> service.modbus_server.pb.Read
 	10, // 8: service.modbus_server.pb.Server.writes:type_name -> service.modbus_server.pb.Write
-	39, // 9: service.modbus_server.pb.Server.status:type_name -> service.status.pb.Status
-	19, // 10: service.modbus_server.pb.WhereList.values:type_name -> service.modbus_server.pb.Where
+	40, // 9: service.modbus_server.pb.Server.status:type_name -> service.status.pb.Status
+	20, // 10: service.modbus_server.pb.WhereList.values:type_name -> service.modbus_server.pb.Where
 	15, // 11: service.modbus_server.pb.UuidSet.in:type_name -> service.modbus_server.pb.UuidList
 	17, // 12: service.modbus_server.pb.RackKeySet.in:type_name -> service.modbus_server.pb.RackKeyList
 	14, // 13: service.modbus_server.pb.Where.and:type_name -> service.modbus_server.pb.WhereList
 	14, // 14: service.modbus_server.pb.Where.or:type_name -> service.modbus_server.pb.WhereList
-	19, // 15: service.modbus_server.pb.Where.not:type_name -> service.modbus_server.pb.Where
+	20, // 15: service.modbus_server.pb.Where.not:type_name -> service.modbus_server.pb.Where
 	16, // 16: service.modbus_server.pb.Where.key:type_name -> service.modbus_server.pb.UuidSet
-	40, // 17: service.modbus_server.pb.Where.name:type_name -> x.filter.pb.String
+	41, // 17: service.modbus_server.pb.Where.name:type_name -> x.filter.pb.String
 	18, // 18: service.modbus_server.pb.Where.rack:type_name -> service.modbus_server.pb.RackKeySet
-	41, // 19: service.modbus_server.pb.ConnectionTcpPayload.address:type_name -> x.net.pb.Address
-	1,  // 20: service.modbus_server.pb.ConnectionRtuPayload.baud_rate:type_name -> service.modbus_server.pb.BaudRate
-	2,  // 21: service.modbus_server.pb.ConnectionRtuPayload.parity:type_name -> service.modbus_server.pb.Parity
-	3,  // 22: service.modbus_server.pb.ConnectionRtuPayload.stop_bits:type_name -> service.modbus_server.pb.StopBits
-	38, // 23: service.modbus_server.pb.ValueWholePayload.data_type:type_name -> x.telem.pb.NumericDataType
-	34, // 24: service.modbus_server.pb.LocationHoldingRegisterPayload.value:type_name -> service.modbus_server.pb.Value
-	34, // 25: service.modbus_server.pb.LocationInputRegisterPayload.value:type_name -> service.modbus_server.pb.Value
-	38, // 26: service.modbus_server.pb.WriteValueWholePayload.data_type:type_name -> x.telem.pb.NumericDataType
-	36, // 27: service.modbus_server.pb.WriteLocationHoldingRegisterPayload.value:type_name -> service.modbus_server.pb.WriteValue
-	4,  // 28: service.modbus_server.pb.Connection.base_connection:type_name -> service.modbus_server.pb.BaseConnection
-	20, // 29: service.modbus_server.pb.Connection.tcp:type_name -> service.modbus_server.pb.ConnectionTcpPayload
-	21, // 30: service.modbus_server.pb.Connection.rtu:type_name -> service.modbus_server.pb.ConnectionRtuPayload
-	22, // 31: service.modbus_server.pb.Value.whole:type_name -> service.modbus_server.pb.ValueWholePayload
-	23, // 32: service.modbus_server.pb.Value.bit:type_name -> service.modbus_server.pb.ValueBitPayload
-	24, // 33: service.modbus_server.pb.Value.string:type_name -> service.modbus_server.pb.ValueStringPayload
-	8,  // 34: service.modbus_server.pb.Location.base_location:type_name -> service.modbus_server.pb.BaseLocation
-	25, // 35: service.modbus_server.pb.Location.coil:type_name -> service.modbus_server.pb.LocationCoilPayload
-	26, // 36: service.modbus_server.pb.Location.discrete_input:type_name -> service.modbus_server.pb.LocationDiscreteInputPayload
-	27, // 37: service.modbus_server.pb.Location.holding_register:type_name -> service.modbus_server.pb.LocationHoldingRegisterPayload
-	28, // 38: service.modbus_server.pb.Location.input_register:type_name -> service.modbus_server.pb.LocationInputRegisterPayload
-	29, // 39: service.modbus_server.pb.WriteValue.whole:type_name -> service.modbus_server.pb.WriteValueWholePayload
-	30, // 40: service.modbus_server.pb.WriteValue.bit:type_name -> service.modbus_server.pb.WriteValueBitPayload
-	8,  // 41: service.modbus_server.pb.WriteLocation.base_location:type_name -> service.modbus_server.pb.BaseLocation
-	31, // 42: service.modbus_server.pb.WriteLocation.coil:type_name -> service.modbus_server.pb.WriteLocationCoilPayload
-	32, // 43: service.modbus_server.pb.WriteLocation.holding_register:type_name -> service.modbus_server.pb.WriteLocationHoldingRegisterPayload
-	44, // [44:44] is the sub-list for method output_type
-	44, // [44:44] is the sub-list for method input_type
-	44, // [44:44] is the sub-list for extension type_name
-	44, // [44:44] is the sub-list for extension extendee
-	0,  // [0:44] is the sub-list for field type_name
+	19, // 19: service.modbus_server.pb.Where.groups:type_name -> service.modbus_server.pb.GroupKeyList
+	42, // 20: service.modbus_server.pb.ConnectionTcpPayload.address:type_name -> x.net.pb.Address
+	1,  // 21: service.modbus_server.pb.ConnectionRtuPayload.baud_rate:type_name -> service.modbus_server.pb.BaudRate
+	2,  // 22: service.modbus_server.pb.ConnectionRtuPayload.parity:type_name -> service.modbus_server.pb.Parity
+	3,  // 23: service.modbus_server.pb.ConnectionRtuPayload.stop_bits:type_name -> service.modbus_server.pb.StopBits
+	39, // 24: service.modbus_server.pb.ValueWholePayload.data_type:type_name -> x.telem.pb.NumericDataType
+	35, // 25: service.modbus_server.pb.LocationHoldingRegisterPayload.value:type_name -> service.modbus_server.pb.Value
+	35, // 26: service.modbus_server.pb.LocationInputRegisterPayload.value:type_name -> service.modbus_server.pb.Value
+	39, // 27: service.modbus_server.pb.WriteValueWholePayload.data_type:type_name -> x.telem.pb.NumericDataType
+	37, // 28: service.modbus_server.pb.WriteLocationHoldingRegisterPayload.value:type_name -> service.modbus_server.pb.WriteValue
+	4,  // 29: service.modbus_server.pb.Connection.base_connection:type_name -> service.modbus_server.pb.BaseConnection
+	21, // 30: service.modbus_server.pb.Connection.tcp:type_name -> service.modbus_server.pb.ConnectionTcpPayload
+	22, // 31: service.modbus_server.pb.Connection.rtu:type_name -> service.modbus_server.pb.ConnectionRtuPayload
+	23, // 32: service.modbus_server.pb.Value.whole:type_name -> service.modbus_server.pb.ValueWholePayload
+	24, // 33: service.modbus_server.pb.Value.bit:type_name -> service.modbus_server.pb.ValueBitPayload
+	25, // 34: service.modbus_server.pb.Value.string:type_name -> service.modbus_server.pb.ValueStringPayload
+	8,  // 35: service.modbus_server.pb.Location.base_location:type_name -> service.modbus_server.pb.BaseLocation
+	26, // 36: service.modbus_server.pb.Location.coil:type_name -> service.modbus_server.pb.LocationCoilPayload
+	27, // 37: service.modbus_server.pb.Location.discrete_input:type_name -> service.modbus_server.pb.LocationDiscreteInputPayload
+	28, // 38: service.modbus_server.pb.Location.holding_register:type_name -> service.modbus_server.pb.LocationHoldingRegisterPayload
+	29, // 39: service.modbus_server.pb.Location.input_register:type_name -> service.modbus_server.pb.LocationInputRegisterPayload
+	30, // 40: service.modbus_server.pb.WriteValue.whole:type_name -> service.modbus_server.pb.WriteValueWholePayload
+	31, // 41: service.modbus_server.pb.WriteValue.bit:type_name -> service.modbus_server.pb.WriteValueBitPayload
+	8,  // 42: service.modbus_server.pb.WriteLocation.base_location:type_name -> service.modbus_server.pb.BaseLocation
+	32, // 43: service.modbus_server.pb.WriteLocation.coil:type_name -> service.modbus_server.pb.WriteLocationCoilPayload
+	33, // 44: service.modbus_server.pb.WriteLocation.holding_register:type_name -> service.modbus_server.pb.WriteLocationHoldingRegisterPayload
+	45, // [45:45] is the sub-list for method output_type
+	45, // [45:45] is the sub-list for method input_type
+	45, // [45:45] is the sub-list for extension type_name
+	45, // [45:45] is the sub-list for extension extendee
+	0,  // [0:45] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_modbus_server_pb_modbus_server_proto_init() }
@@ -2765,30 +2846,30 @@ func file_core_pkg_service_modbus_server_pb_modbus_server_proto_init() {
 	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[9].OneofWrappers = []any{}
 	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[12].OneofWrappers = []any{}
 	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[14].OneofWrappers = []any{}
-	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[15].OneofWrappers = []any{}
-	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[18].OneofWrappers = []any{}
-	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[20].OneofWrappers = []any{}
-	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[25].OneofWrappers = []any{}
-	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[29].OneofWrappers = []any{
+	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[16].OneofWrappers = []any{}
+	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[19].OneofWrappers = []any{}
+	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[21].OneofWrappers = []any{}
+	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[26].OneofWrappers = []any{}
+	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[30].OneofWrappers = []any{
 		(*Connection_Tcp)(nil),
 		(*Connection_Rtu)(nil),
 	}
-	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[30].OneofWrappers = []any{
+	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[31].OneofWrappers = []any{
 		(*Value_Whole)(nil),
 		(*Value_Bit)(nil),
 		(*Value_String_)(nil),
 	}
-	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[31].OneofWrappers = []any{
+	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[32].OneofWrappers = []any{
 		(*Location_Coil)(nil),
 		(*Location_DiscreteInput)(nil),
 		(*Location_HoldingRegister)(nil),
 		(*Location_InputRegister)(nil),
 	}
-	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[32].OneofWrappers = []any{
+	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[33].OneofWrappers = []any{
 		(*WriteValue_Whole)(nil),
 		(*WriteValue_Bit)(nil),
 	}
-	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[33].OneofWrappers = []any{
+	file_core_pkg_service_modbus_server_pb_modbus_server_proto_msgTypes[34].OneofWrappers = []any{
 		(*WriteLocation_Coil)(nil),
 		(*WriteLocation_HoldingRegister)(nil),
 	}
@@ -2798,7 +2879,7 @@ func file_core_pkg_service_modbus_server_pb_modbus_server_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDesc), len(file_core_pkg_service_modbus_server_pb_modbus_server_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   34,
+			NumMessages:   35,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

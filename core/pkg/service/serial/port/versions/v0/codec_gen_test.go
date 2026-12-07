@@ -18,6 +18,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
+	group "github.com/synnaxlabs/synnax/pkg/service/group/versions/v1"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/serial/port/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -82,6 +83,7 @@ var _ = Describe("Codec", func() {
 					},
 				},
 				Writes: map[string]v0.WriteChannel{"test_14": {Channel: channel.Key(16)}},
+				Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
 			}),
 			Entry("zero values", v0.Port{
 				Key:  uuid.Nil(),
@@ -97,6 +99,7 @@ var _ = Describe("Codec", func() {
 				},
 				Reads:  map[string]v0.ReadChannels{},
 				Writes: map[string]v0.WriteChannel{},
+				Group:  nil,
 			}),
 			Entry("empty collections", v0.Port{
 				Key:  uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
@@ -112,6 +115,7 @@ var _ = Describe("Codec", func() {
 				},
 				Reads:  map[string]v0.ReadChannels{},
 				Writes: map[string]v0.WriteChannel{},
+				Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
 			}),
 		)
 	})
@@ -194,6 +198,7 @@ func BenchmarkEncodeDecodePort(b *testing.B) {
 			},
 		},
 		Writes: map[string]v0.WriteChannel{"test_14": {Channel: channel.Key(16)}},
+		Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -319,6 +324,7 @@ func FuzzDecodePort(f *testing.F) {
 				},
 			},
 			Writes: map[string]v0.WriteChannel{"test_14": {Channel: channel.Key(16)}},
+			Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567810"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -341,6 +347,7 @@ func FuzzDecodePort(f *testing.F) {
 			},
 			Reads:  map[string]v0.ReadChannels{},
 			Writes: map[string]v0.WriteChannel{},
+			Group:  nil,
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -363,6 +370,7 @@ func FuzzDecodePort(f *testing.F) {
 			},
 			Reads:  map[string]v0.ReadChannels{},
 			Writes: map[string]v0.WriteChannel{},
+			Group:  new(group.Key(uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef123456780d"))),
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

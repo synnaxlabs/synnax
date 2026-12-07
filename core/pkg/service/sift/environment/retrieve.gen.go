@@ -15,6 +15,7 @@ import (
 	"context"
 
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/x/compare"
 	"github.com/synnaxlabs/x/set"
@@ -38,6 +39,7 @@ type Retrieve struct {
 type indexes struct {
 	name   *gorp.SortedIndex[Key, Environment, string]
 	rack   *gorp.KeyReference[Key, Environment, rack.Key]
+	group  *gorp.KeyReference[Key, Environment, group.Key]
 	search *gorp.SearchIndex[Key, Environment]
 }
 
@@ -70,6 +72,32 @@ func newIndexes() indexes {
 				return nil
 			},
 		}),
+		group: gorp.NewKeyReference(gorp.KeyReferenceConfig[Key, Environment, group.Key]{
+			Name:     "group",
+			Table:    "group",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Place,
+			Targets: func(e *Environment) []group.Key {
+				if e.Group == nil {
+					return nil
+				}
+				return []group.Key{*e.Group}
+			},
+			Detach: func(e *Environment, _ group.Key) { e.Group = nil },
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Environment,
+				to map[group.Key]group.Key,
+			) error {
+				if e.Group != nil {
+					if t, ok := to[*e.Group]; ok {
+						*e.Group = t
+					}
+				}
+				return nil
+			},
+		}),
 		search: gorp.NewSearchIndex[Key, Environment](
 			"search",
 			func(e *Environment) []string {
@@ -93,6 +121,7 @@ func (i indexes) all() []gorp.Index[Key, Environment] {
 func (i indexes) references() []gorp.Reference[Key, Environment] {
 	return []gorp.Reference[Key, Environment]{
 		i.rack,
+		i.group,
 	}
 }
 
@@ -213,6 +242,38 @@ func MatchNames(vals ...string) Filter {
 			}),
 		)
 	}
+}
+
+// MatchGroups returns a filter for environments
+// whose Group matches any of the provided
+// values.
+func MatchGroups(vals ...group.Key) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Environment] {
+		return r.indexes.group.Filter(vals...)
+	}
+}
+
+// MatchHasGroup returns a filter for environments whose
+// Group holds a target when has is true, and holds none when has is false.
+func MatchHasGroup(has bool) Filter {
+	return func(r Retrieve) gorp.Filter[Key, Environment] {
+		return r.indexes.group.FilterHolding(has)
+	}
+}
+
+// setGroup returns an update that sets the Group of the
+// environments with keys to v.
+func setGroup(
+	table *gorp.Table[Key, Environment],
+	v *group.Key,
+	keys ...Key,
+) gorp.Update[Key, Environment] {
+	return table.NewUpdate().
+		Where(gorp.MatchKeys[Key, Environment](keys...)).
+		Change(func(_ gorp.Context, e Environment) Environment {
+			e.Group = v
+			return e
+		})
 }
 
 // Where applies the provided filter to the query, binding it to the Retrieve

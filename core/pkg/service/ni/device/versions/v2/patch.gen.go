@@ -81,6 +81,8 @@ func (d *Device) Patch(c patch.Cursor) error {
 		return patch.Defaulted(&d.DigitalOutput, c.Next(), func(def *Device) {
 			d.DigitalOutput = def.DigitalOutput
 		})
+	case "group":
+		return patch.OptionalValue(&d.Group, c.Next())
 	default:
 		return c.UnknownField()
 	}

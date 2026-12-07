@@ -1065,7 +1065,9 @@ type Device struct {
 	// model is the model of the device. It selects the ports the device has.
 	Model Model `protobuf:"varint,10,opt,name=model,proto3,enum=service.labjack_device.pb.Model" json:"model,omitempty"`
 	// ports holds the channel maps and the accessories of the device's model.
-	Ports         *Ports `protobuf:"bytes,11,opt,name=ports,proto3" json:"ports,omitempty"`
+	Ports *Ports `protobuf:"bytes,11,opt,name=ports,proto3" json:"ports,omitempty"`
+	// group is the group the device sits in, if any.
+	Group         *string `protobuf:"bytes,12,opt,name=group,proto3,oneof" json:"group,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1175,6 +1177,13 @@ func (x *Device) GetPorts() *Ports {
 		return x.Ports
 	}
 	return nil
+}
+
+func (x *Device) GetGroup() string {
+	if x != nil && x.Group != nil {
+		return *x.Group
+	}
+	return ""
 }
 
 type WhereList struct {
@@ -1657,6 +1666,50 @@ func (x *RackKeySet) GetIn() *RackKeyList {
 	return nil
 }
 
+type GroupKeyList struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Values        []string               `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GroupKeyList) Reset() {
+	*x = GroupKeyList{}
+	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GroupKeyList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GroupKeyList) ProtoMessage() {}
+
+func (x *GroupKeyList) ProtoReflect() protoreflect.Message {
+	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GroupKeyList.ProtoReflect.Descriptor instead.
+func (*GroupKeyList) Descriptor() ([]byte, []int) {
+	return file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *GroupKeyList) GetValues() []string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
 // Where is a filter that selects LabJack devices.
 type Where struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -1675,14 +1728,18 @@ type Where struct {
 	// model selects by model.
 	Model *ModelSet `protobuf:"bytes,7,opt,name=model,proto3,oneof" json:"model,omitempty"`
 	// rack selects by rack.
-	Rack          *RackKeySet `protobuf:"bytes,8,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	Rack *RackKeySet `protobuf:"bytes,8,opt,name=rack,proto3,oneof" json:"rack,omitempty"`
+	// groups matches the devices in any of the given groups.
+	Groups *GroupKeyList `protobuf:"bytes,9,opt,name=groups,proto3" json:"groups,omitempty"`
+	// grouped matches the devices in a group, or in no group when false.
+	Grouped       *bool `protobuf:"varint,10,opt,name=grouped,proto3,oneof" json:"grouped,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Where) Reset() {
 	*x = Where{}
-	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[11]
+	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1694,7 +1751,7 @@ func (x *Where) String() string {
 func (*Where) ProtoMessage() {}
 
 func (x *Where) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[11]
+	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1707,7 +1764,7 @@ func (x *Where) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Where.ProtoReflect.Descriptor instead.
 func (*Where) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDescGZIP(), []int{11}
+	return file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *Where) GetAnd() *WhereList {
@@ -1766,6 +1823,20 @@ func (x *Where) GetRack() *RackKeySet {
 	return nil
 }
 
+func (x *Where) GetGroups() *GroupKeyList {
+	if x != nil {
+		return x.Groups
+	}
+	return nil
+}
+
+func (x *Where) GetGrouped() bool {
+	if x != nil && x.Grouped != nil {
+		return *x.Grouped
+	}
+	return false
+}
+
 type PortsT4Payload struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// analog_input maps an analog input port to the channel that holds its samples.
@@ -1782,7 +1853,7 @@ type PortsT4Payload struct {
 
 func (x *PortsT4Payload) Reset() {
 	*x = PortsT4Payload{}
-	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[12]
+	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1794,7 +1865,7 @@ func (x *PortsT4Payload) String() string {
 func (*PortsT4Payload) ProtoMessage() {}
 
 func (x *PortsT4Payload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[12]
+	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1807,7 +1878,7 @@ func (x *PortsT4Payload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortsT4Payload.ProtoReflect.Descriptor instead.
 func (*PortsT4Payload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDescGZIP(), []int{12}
+	return file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *PortsT4Payload) GetAnalogInput() map[string]uint32 {
@@ -1857,7 +1928,7 @@ type PortsT7Payload struct {
 
 func (x *PortsT7Payload) Reset() {
 	*x = PortsT7Payload{}
-	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[13]
+	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1869,7 +1940,7 @@ func (x *PortsT7Payload) String() string {
 func (*PortsT7Payload) ProtoMessage() {}
 
 func (x *PortsT7Payload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[13]
+	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1882,7 +1953,7 @@ func (x *PortsT7Payload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortsT7Payload.ProtoReflect.Descriptor instead.
 func (*PortsT7Payload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDescGZIP(), []int{13}
+	return file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *PortsT7Payload) GetMux80Attached() bool {
@@ -1936,7 +2007,7 @@ type PortsT8Payload struct {
 
 func (x *PortsT8Payload) Reset() {
 	*x = PortsT8Payload{}
-	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[14]
+	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1948,7 +2019,7 @@ func (x *PortsT8Payload) String() string {
 func (*PortsT8Payload) ProtoMessage() {}
 
 func (x *PortsT8Payload) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[14]
+	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1961,7 +2032,7 @@ func (x *PortsT8Payload) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PortsT8Payload.ProtoReflect.Descriptor instead.
 func (*PortsT8Payload) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDescGZIP(), []int{14}
+	return file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *PortsT8Payload) GetAnalogInput() map[string]uint32 {
@@ -2008,7 +2079,7 @@ type Ports struct {
 
 func (x *Ports) Reset() {
 	*x = Ports{}
-	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[15]
+	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2020,7 +2091,7 @@ func (x *Ports) String() string {
 func (*Ports) ProtoMessage() {}
 
 func (x *Ports) ProtoReflect() protoreflect.Message {
-	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[15]
+	mi := &file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2033,7 +2104,7 @@ func (x *Ports) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Ports.ProtoReflect.Descriptor instead.
 func (*Ports) Descriptor() ([]byte, []int) {
-	return file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDescGZIP(), []int{15}
+	return file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *Ports) GetVariant() isPorts_Variant {
@@ -2100,7 +2171,7 @@ const file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDesc = "" 
 	"\rStatusDetails\x12\x12\n" +
 	"\x04rack\x18\x01 \x01(\rR\x04rack\x12\x16\n" +
 	"\x06device\x18\x02 \x01(\tR\x06device\x12\x1c\n" +
-	"\tconnected\x18\x03 \x01(\bR\tconnected\"\xee\x03\n" +
+	"\tconnected\x18\x03 \x01(\bR\tconnected\"\x93\x04\n" +
 	"\x06Device\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x12\n" +
 	"\x04rack\x18\x02 \x01(\rR\x04rack\x12\x12\n" +
@@ -2118,10 +2189,12 @@ const file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDesc = "" 
 	"\x06status\x18\t \x01(\v2\x19.service.status.pb.StatusH\x02R\x06status\x88\x01\x01\x126\n" +
 	"\x05model\x18\n" +
 	" \x01(\x0e2 .service.labjack_device.pb.ModelR\x05model\x126\n" +
-	"\x05ports\x18\v \x01(\v2 .service.labjack_device.pb.PortsR\x05portsB\r\n" +
+	"\x05ports\x18\v \x01(\v2 .service.labjack_device.pb.PortsR\x05ports\x12\x19\n" +
+	"\x05group\x18\f \x01(\tH\x03R\x05group\x88\x01\x01B\r\n" +
 	"\v_read_indexB\x14\n" +
 	"\x12_write_state_indexB\t\n" +
-	"\a_status\"E\n" +
+	"\a_statusB\b\n" +
+	"\x06_group\"E\n" +
 	"\tWhereList\x128\n" +
 	"\x06values\x18\x01 \x03(\v2 .service.labjack_device.pb.WhereR\x06values\"\"\n" +
 	"\bUuidList\x12\x16\n" +
@@ -2157,7 +2230,9 @@ const file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDesc = "" 
 	"RackKeySet\x12\x13\n" +
 	"\x02eq\x18\x01 \x01(\rH\x00R\x02eq\x88\x01\x01\x126\n" +
 	"\x02in\x18\x02 \x01(\v2&.service.labjack_device.pb.RackKeyListR\x02inB\x05\n" +
-	"\x03_eq\"\x95\x04\n" +
+	"\x03_eq\"&\n" +
+	"\fGroupKeyList\x12\x16\n" +
+	"\x06values\x18\x01 \x03(\tR\x06values\"\x81\x05\n" +
 	"\x05Where\x126\n" +
 	"\x03and\x18\x01 \x01(\v2$.service.labjack_device.pb.WhereListR\x03and\x124\n" +
 	"\x02or\x18\x02 \x01(\v2$.service.labjack_device.pb.WhereListR\x02or\x127\n" +
@@ -2166,13 +2241,18 @@ const file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDesc = "" 
 	"\x04name\x18\x05 \x01(\v2\x13.x.filter.pb.StringH\x02R\x04name\x88\x01\x01\x12E\n" +
 	"\x06serial\x18\x06 \x01(\v2(.service.labjack_device.pb.Uint32OrderedH\x03R\x06serial\x88\x01\x01\x12>\n" +
 	"\x05model\x18\a \x01(\v2#.service.labjack_device.pb.ModelSetH\x04R\x05model\x88\x01\x01\x12>\n" +
-	"\x04rack\x18\b \x01(\v2%.service.labjack_device.pb.RackKeySetH\x05R\x04rack\x88\x01\x01B\x06\n" +
+	"\x04rack\x18\b \x01(\v2%.service.labjack_device.pb.RackKeySetH\x05R\x04rack\x88\x01\x01\x12?\n" +
+	"\x06groups\x18\t \x01(\v2'.service.labjack_device.pb.GroupKeyListR\x06groups\x12\x1d\n" +
+	"\agrouped\x18\n" +
+	" \x01(\bH\x06R\agrouped\x88\x01\x01B\x06\n" +
 	"\x04_notB\x06\n" +
 	"\x04_keyB\a\n" +
 	"\x05_nameB\t\n" +
 	"\a_serialB\b\n" +
 	"\x06_modelB\a\n" +
-	"\x05_rack\"\xe8\x05\n" +
+	"\x05_rackB\n" +
+	"\n" +
+	"\b_grouped\"\xe8\x05\n" +
 	"\x0ePortsT4Payload\x12]\n" +
 	"\fanalog_input\x18\x01 \x03(\v2:.service.labjack_device.pb.PortsT4Payload.AnalogInputEntryR\vanalogInput\x12`\n" +
 	"\ranalog_output\x18\x02 \x03(\v2;.service.labjack_device.pb.PortsT4Payload.AnalogOutputEntryR\fanalogOutput\x12`\n" +
@@ -2450,7 +2530,7 @@ func file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDescGZIP() 
 }
 
 var file_core_pkg_service_labjack_device_pb_labjack_device_proto_enumTypes = make([]protoimpl.EnumInfo, 9)
-var file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
 var file_core_pkg_service_labjack_device_pb_labjack_device_proto_goTypes = []any{
 	(Connection)(0),              // 0: service.labjack_device.pb.Connection
 	(Model)(0),                   // 1: service.labjack_device.pb.Model
@@ -2472,33 +2552,34 @@ var file_core_pkg_service_labjack_device_pb_labjack_device_proto_goTypes = []any
 	(*ModelSet)(nil),             // 17: service.labjack_device.pb.ModelSet
 	(*RackKeyList)(nil),          // 18: service.labjack_device.pb.RackKeyList
 	(*RackKeySet)(nil),           // 19: service.labjack_device.pb.RackKeySet
-	(*Where)(nil),                // 20: service.labjack_device.pb.Where
-	(*PortsT4Payload)(nil),       // 21: service.labjack_device.pb.PortsT4Payload
-	(*PortsT7Payload)(nil),       // 22: service.labjack_device.pb.PortsT7Payload
-	(*PortsT8Payload)(nil),       // 23: service.labjack_device.pb.PortsT8Payload
-	(*Ports)(nil),                // 24: service.labjack_device.pb.Ports
-	nil,                          // 25: service.labjack_device.pb.PortsT4Payload.AnalogInputEntry
-	nil,                          // 26: service.labjack_device.pb.PortsT4Payload.AnalogOutputEntry
-	nil,                          // 27: service.labjack_device.pb.PortsT4Payload.DigitalInputEntry
-	nil,                          // 28: service.labjack_device.pb.PortsT4Payload.DigitalOutputEntry
-	nil,                          // 29: service.labjack_device.pb.PortsT7Payload.AnalogInputEntry
-	nil,                          // 30: service.labjack_device.pb.PortsT7Payload.AnalogOutputEntry
-	nil,                          // 31: service.labjack_device.pb.PortsT7Payload.DigitalInputEntry
-	nil,                          // 32: service.labjack_device.pb.PortsT7Payload.DigitalOutputEntry
-	nil,                          // 33: service.labjack_device.pb.PortsT8Payload.AnalogInputEntry
-	nil,                          // 34: service.labjack_device.pb.PortsT8Payload.AnalogOutputEntry
-	nil,                          // 35: service.labjack_device.pb.PortsT8Payload.DigitalInputEntry
-	nil,                          // 36: service.labjack_device.pb.PortsT8Payload.DigitalOutputEntry
-	(*pb.Status)(nil),            // 37: service.status.pb.Status
-	(*pb1.String)(nil),           // 38: x.filter.pb.String
-	(*pb2.CommandStatePair)(nil), // 39: service.channel.pb.CommandStatePair
+	(*GroupKeyList)(nil),         // 20: service.labjack_device.pb.GroupKeyList
+	(*Where)(nil),                // 21: service.labjack_device.pb.Where
+	(*PortsT4Payload)(nil),       // 22: service.labjack_device.pb.PortsT4Payload
+	(*PortsT7Payload)(nil),       // 23: service.labjack_device.pb.PortsT7Payload
+	(*PortsT8Payload)(nil),       // 24: service.labjack_device.pb.PortsT8Payload
+	(*Ports)(nil),                // 25: service.labjack_device.pb.Ports
+	nil,                          // 26: service.labjack_device.pb.PortsT4Payload.AnalogInputEntry
+	nil,                          // 27: service.labjack_device.pb.PortsT4Payload.AnalogOutputEntry
+	nil,                          // 28: service.labjack_device.pb.PortsT4Payload.DigitalInputEntry
+	nil,                          // 29: service.labjack_device.pb.PortsT4Payload.DigitalOutputEntry
+	nil,                          // 30: service.labjack_device.pb.PortsT7Payload.AnalogInputEntry
+	nil,                          // 31: service.labjack_device.pb.PortsT7Payload.AnalogOutputEntry
+	nil,                          // 32: service.labjack_device.pb.PortsT7Payload.DigitalInputEntry
+	nil,                          // 33: service.labjack_device.pb.PortsT7Payload.DigitalOutputEntry
+	nil,                          // 34: service.labjack_device.pb.PortsT8Payload.AnalogInputEntry
+	nil,                          // 35: service.labjack_device.pb.PortsT8Payload.AnalogOutputEntry
+	nil,                          // 36: service.labjack_device.pb.PortsT8Payload.DigitalInputEntry
+	nil,                          // 37: service.labjack_device.pb.PortsT8Payload.DigitalOutputEntry
+	(*pb.Status)(nil),            // 38: service.status.pb.Status
+	(*pb1.String)(nil),           // 39: x.filter.pb.String
+	(*pb2.CommandStatePair)(nil), // 40: service.channel.pb.CommandStatePair
 }
 var file_core_pkg_service_labjack_device_pb_labjack_device_proto_depIdxs = []int32{
 	0,  // 0: service.labjack_device.pb.Device.connection:type_name -> service.labjack_device.pb.Connection
-	37, // 1: service.labjack_device.pb.Device.status:type_name -> service.status.pb.Status
+	38, // 1: service.labjack_device.pb.Device.status:type_name -> service.status.pb.Status
 	1,  // 2: service.labjack_device.pb.Device.model:type_name -> service.labjack_device.pb.Model
-	24, // 3: service.labjack_device.pb.Device.ports:type_name -> service.labjack_device.pb.Ports
-	20, // 4: service.labjack_device.pb.WhereList.values:type_name -> service.labjack_device.pb.Where
+	25, // 3: service.labjack_device.pb.Device.ports:type_name -> service.labjack_device.pb.Ports
+	21, // 4: service.labjack_device.pb.WhereList.values:type_name -> service.labjack_device.pb.Where
 	12, // 5: service.labjack_device.pb.UuidSet.in:type_name -> service.labjack_device.pb.UuidList
 	14, // 6: service.labjack_device.pb.Uint32Ordered.in:type_name -> service.labjack_device.pb.Uint32List
 	1,  // 7: service.labjack_device.pb.ModelList.values:type_name -> service.labjack_device.pb.Model
@@ -2507,38 +2588,39 @@ var file_core_pkg_service_labjack_device_pb_labjack_device_proto_depIdxs = []int
 	18, // 10: service.labjack_device.pb.RackKeySet.in:type_name -> service.labjack_device.pb.RackKeyList
 	11, // 11: service.labjack_device.pb.Where.and:type_name -> service.labjack_device.pb.WhereList
 	11, // 12: service.labjack_device.pb.Where.or:type_name -> service.labjack_device.pb.WhereList
-	20, // 13: service.labjack_device.pb.Where.not:type_name -> service.labjack_device.pb.Where
+	21, // 13: service.labjack_device.pb.Where.not:type_name -> service.labjack_device.pb.Where
 	13, // 14: service.labjack_device.pb.Where.key:type_name -> service.labjack_device.pb.UuidSet
-	38, // 15: service.labjack_device.pb.Where.name:type_name -> x.filter.pb.String
+	39, // 15: service.labjack_device.pb.Where.name:type_name -> x.filter.pb.String
 	15, // 16: service.labjack_device.pb.Where.serial:type_name -> service.labjack_device.pb.Uint32Ordered
 	17, // 17: service.labjack_device.pb.Where.model:type_name -> service.labjack_device.pb.ModelSet
 	19, // 18: service.labjack_device.pb.Where.rack:type_name -> service.labjack_device.pb.RackKeySet
-	25, // 19: service.labjack_device.pb.PortsT4Payload.analog_input:type_name -> service.labjack_device.pb.PortsT4Payload.AnalogInputEntry
-	26, // 20: service.labjack_device.pb.PortsT4Payload.analog_output:type_name -> service.labjack_device.pb.PortsT4Payload.AnalogOutputEntry
-	27, // 21: service.labjack_device.pb.PortsT4Payload.digital_input:type_name -> service.labjack_device.pb.PortsT4Payload.DigitalInputEntry
-	28, // 22: service.labjack_device.pb.PortsT4Payload.digital_output:type_name -> service.labjack_device.pb.PortsT4Payload.DigitalOutputEntry
-	29, // 23: service.labjack_device.pb.PortsT7Payload.analog_input:type_name -> service.labjack_device.pb.PortsT7Payload.AnalogInputEntry
-	30, // 24: service.labjack_device.pb.PortsT7Payload.analog_output:type_name -> service.labjack_device.pb.PortsT7Payload.AnalogOutputEntry
-	31, // 25: service.labjack_device.pb.PortsT7Payload.digital_input:type_name -> service.labjack_device.pb.PortsT7Payload.DigitalInputEntry
-	32, // 26: service.labjack_device.pb.PortsT7Payload.digital_output:type_name -> service.labjack_device.pb.PortsT7Payload.DigitalOutputEntry
-	33, // 27: service.labjack_device.pb.PortsT8Payload.analog_input:type_name -> service.labjack_device.pb.PortsT8Payload.AnalogInputEntry
-	34, // 28: service.labjack_device.pb.PortsT8Payload.analog_output:type_name -> service.labjack_device.pb.PortsT8Payload.AnalogOutputEntry
-	35, // 29: service.labjack_device.pb.PortsT8Payload.digital_input:type_name -> service.labjack_device.pb.PortsT8Payload.DigitalInputEntry
-	36, // 30: service.labjack_device.pb.PortsT8Payload.digital_output:type_name -> service.labjack_device.pb.PortsT8Payload.DigitalOutputEntry
-	21, // 31: service.labjack_device.pb.Ports.t4:type_name -> service.labjack_device.pb.PortsT4Payload
-	22, // 32: service.labjack_device.pb.Ports.t7:type_name -> service.labjack_device.pb.PortsT7Payload
-	23, // 33: service.labjack_device.pb.Ports.t8:type_name -> service.labjack_device.pb.PortsT8Payload
-	39, // 34: service.labjack_device.pb.PortsT4Payload.AnalogOutputEntry.value:type_name -> service.channel.pb.CommandStatePair
-	39, // 35: service.labjack_device.pb.PortsT4Payload.DigitalOutputEntry.value:type_name -> service.channel.pb.CommandStatePair
-	39, // 36: service.labjack_device.pb.PortsT7Payload.AnalogOutputEntry.value:type_name -> service.channel.pb.CommandStatePair
-	39, // 37: service.labjack_device.pb.PortsT7Payload.DigitalOutputEntry.value:type_name -> service.channel.pb.CommandStatePair
-	39, // 38: service.labjack_device.pb.PortsT8Payload.AnalogOutputEntry.value:type_name -> service.channel.pb.CommandStatePair
-	39, // 39: service.labjack_device.pb.PortsT8Payload.DigitalOutputEntry.value:type_name -> service.channel.pb.CommandStatePair
-	40, // [40:40] is the sub-list for method output_type
-	40, // [40:40] is the sub-list for method input_type
-	40, // [40:40] is the sub-list for extension type_name
-	40, // [40:40] is the sub-list for extension extendee
-	0,  // [0:40] is the sub-list for field type_name
+	20, // 19: service.labjack_device.pb.Where.groups:type_name -> service.labjack_device.pb.GroupKeyList
+	26, // 20: service.labjack_device.pb.PortsT4Payload.analog_input:type_name -> service.labjack_device.pb.PortsT4Payload.AnalogInputEntry
+	27, // 21: service.labjack_device.pb.PortsT4Payload.analog_output:type_name -> service.labjack_device.pb.PortsT4Payload.AnalogOutputEntry
+	28, // 22: service.labjack_device.pb.PortsT4Payload.digital_input:type_name -> service.labjack_device.pb.PortsT4Payload.DigitalInputEntry
+	29, // 23: service.labjack_device.pb.PortsT4Payload.digital_output:type_name -> service.labjack_device.pb.PortsT4Payload.DigitalOutputEntry
+	30, // 24: service.labjack_device.pb.PortsT7Payload.analog_input:type_name -> service.labjack_device.pb.PortsT7Payload.AnalogInputEntry
+	31, // 25: service.labjack_device.pb.PortsT7Payload.analog_output:type_name -> service.labjack_device.pb.PortsT7Payload.AnalogOutputEntry
+	32, // 26: service.labjack_device.pb.PortsT7Payload.digital_input:type_name -> service.labjack_device.pb.PortsT7Payload.DigitalInputEntry
+	33, // 27: service.labjack_device.pb.PortsT7Payload.digital_output:type_name -> service.labjack_device.pb.PortsT7Payload.DigitalOutputEntry
+	34, // 28: service.labjack_device.pb.PortsT8Payload.analog_input:type_name -> service.labjack_device.pb.PortsT8Payload.AnalogInputEntry
+	35, // 29: service.labjack_device.pb.PortsT8Payload.analog_output:type_name -> service.labjack_device.pb.PortsT8Payload.AnalogOutputEntry
+	36, // 30: service.labjack_device.pb.PortsT8Payload.digital_input:type_name -> service.labjack_device.pb.PortsT8Payload.DigitalInputEntry
+	37, // 31: service.labjack_device.pb.PortsT8Payload.digital_output:type_name -> service.labjack_device.pb.PortsT8Payload.DigitalOutputEntry
+	22, // 32: service.labjack_device.pb.Ports.t4:type_name -> service.labjack_device.pb.PortsT4Payload
+	23, // 33: service.labjack_device.pb.Ports.t7:type_name -> service.labjack_device.pb.PortsT7Payload
+	24, // 34: service.labjack_device.pb.Ports.t8:type_name -> service.labjack_device.pb.PortsT8Payload
+	40, // 35: service.labjack_device.pb.PortsT4Payload.AnalogOutputEntry.value:type_name -> service.channel.pb.CommandStatePair
+	40, // 36: service.labjack_device.pb.PortsT4Payload.DigitalOutputEntry.value:type_name -> service.channel.pb.CommandStatePair
+	40, // 37: service.labjack_device.pb.PortsT7Payload.AnalogOutputEntry.value:type_name -> service.channel.pb.CommandStatePair
+	40, // 38: service.labjack_device.pb.PortsT7Payload.DigitalOutputEntry.value:type_name -> service.channel.pb.CommandStatePair
+	40, // 39: service.labjack_device.pb.PortsT8Payload.AnalogOutputEntry.value:type_name -> service.channel.pb.CommandStatePair
+	40, // 40: service.labjack_device.pb.PortsT8Payload.DigitalOutputEntry.value:type_name -> service.channel.pb.CommandStatePair
+	41, // [41:41] is the sub-list for method output_type
+	41, // [41:41] is the sub-list for method input_type
+	41, // [41:41] is the sub-list for extension type_name
+	41, // [41:41] is the sub-list for extension extendee
+	0,  // [0:41] is the sub-list for field type_name
 }
 
 func init() { file_core_pkg_service_labjack_device_pb_labjack_device_proto_init() }
@@ -2551,8 +2633,8 @@ func file_core_pkg_service_labjack_device_pb_labjack_device_proto_init() {
 	file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[6].OneofWrappers = []any{}
 	file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[8].OneofWrappers = []any{}
 	file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[10].OneofWrappers = []any{}
-	file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[11].OneofWrappers = []any{}
-	file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[15].OneofWrappers = []any{
+	file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[12].OneofWrappers = []any{}
+	file_core_pkg_service_labjack_device_pb_labjack_device_proto_msgTypes[16].OneofWrappers = []any{
 		(*Ports_T4)(nil),
 		(*Ports_T7)(nil),
 		(*Ports_T8)(nil),
@@ -2563,7 +2645,7 @@ func file_core_pkg_service_labjack_device_pb_labjack_device_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDesc), len(file_core_pkg_service_labjack_device_pb_labjack_device_proto_rawDesc)),
 			NumEnums:      9,
-			NumMessages:   28,
+			NumMessages:   29,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

@@ -21,6 +21,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/opcua/server"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/opcua/versions/v2"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/secret"
 	taskversions "github.com/synnaxlabs/synnax/pkg/service/task/versions"
 	taskv2 "github.com/synnaxlabs/synnax/pkg/service/task/versions/v2"
@@ -154,6 +155,11 @@ func (m move) run(ctx context.Context, d device.Device) error {
 		return device.Quarantine(ctx, m.tx, m.ins, d, reason)
 	}
 	next := m.server(d, p.Connection)
+	if next.Group, err = device.KeepGroup(
+		ctx, m.tx, m.ins, d, resource.TypeOPCUAServer, next.Rack.ResourceID(),
+	); err != nil {
+		return err
+	}
 	if err = m.credentials(ctx, d, p.Connection, &next); err != nil {
 		return err
 	}
@@ -165,13 +171,6 @@ func (m move) run(ctx context.Context, d device.Device) error {
 			return discardErr
 		}
 		return device.Quarantine(ctx, m.tx, m.ins, d, err.Error())
-	}
-	if d.Group != nil {
-		m.ins.L.Warn(
-			"an OPC UA device left its group because typed devices have no groups",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-		)
 	}
 	if err = device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.cfg.Status, d.Key, next.ResourceID(),

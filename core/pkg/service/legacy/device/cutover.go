@@ -19,11 +19,13 @@ import (
 
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/query"
 	xuuid "github.com/synnaxlabs/x/uuid"
+	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 )
 
@@ -125,4 +127,31 @@ func CarryStatus[D any](
 	next.Description = prev.Description
 	next.Time = prev.Time
 	return statuses.NewWriter(tx).Set(ctx, &next)
+}
+
+// KeepGroup returns the group of d when a record of type t that holder holds can sit in
+// it, as seen by tx. When it cannot, KeepGroup logs a warning and returns nil, so the
+// typed record moves without a group.
+func KeepGroup(
+	ctx context.Context,
+	tx gorp.Tx,
+	ins alamos.Instrumentation,
+	d Device,
+	t resource.Type,
+	holder resource.ID,
+) (*group.Key, error) {
+	err := group.CheckMember(ctx, tx, d.Group, t, &holder)
+	if errors.Is(err, validate.ErrValidation) {
+		ins.L.Warn(
+			"a device left its group because its typed record cannot sit in it",
+			zap.String("key", d.Key),
+			zap.String("name", d.Name),
+			zap.Error(err),
+		)
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return d.Group, nil
 }

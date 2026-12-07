@@ -13,6 +13,7 @@ import { filter, spatial, uuid, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { channel } from "@/channel";
+import { group } from "@/group";
 import { niChassis } from "@/ni/chassis";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
@@ -302,6 +303,8 @@ export type Where = {
   alias?: filter.String;
   model?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
+  groups?: group.Key[];
+  grouped?: boolean;
 };
 export const whereZ: z.ZodType<Where> = z.strictObject({
   /** and matches when every child matches. */
@@ -330,6 +333,10 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
   model: filter.stringZ.optional(),
   /** rack selects by rack. */
   rack: filter.setZ(rack.keyZ).optional(),
+  /** groups matches the devices in any of the given groups. */
+  groups: zod.nullToUndefined(group.keyZ.array()),
+  /** grouped matches the devices in a group, or in no group when false. */
+  grouped: z.boolean().optional(),
 });
 
 /** StatusDetails identifies the device and rack that a status pertains to. */
@@ -442,6 +449,8 @@ export const deviceZ = z.object({
   digitalOutput: z.record(zod.uint16, digitalOutputChannelsZ).default(() => ({})),
   /** status is the current operational status of the device. */
   status: statusZ.optional(),
+  /** group is the group the device sits in, if any. */
+  group: group.keyZ.optional(),
 });
 export interface Device extends z.infer<typeof deviceZ> {}
 export interface New extends z.input<typeof deviceZ> {}

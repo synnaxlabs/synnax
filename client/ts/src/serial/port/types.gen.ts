@@ -13,6 +13,7 @@ import { caseconv, filter, uuid, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
 import { channel } from "@/channel";
+import { group } from "@/group";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
@@ -98,6 +99,8 @@ export type Where = {
   key?: filter.Set<typeof keyZ>;
   name?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
+  groups?: group.Key[];
+  grouped?: boolean;
 };
 export const whereZ: z.ZodType<Where> = z.strictObject({
   /** and matches when every child matches. */
@@ -118,6 +121,10 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
   name: filter.stringZ.optional(),
   /** rack selects by rack. */
   rack: filter.setZ(rack.keyZ).optional(),
+  /** groups matches the ports in any of the given groups. */
+  groups: zod.nullToUndefined(group.keyZ.array()),
+  /** grouped matches the ports in a group, or in no group when false. */
+  grouped: z.boolean().optional(),
 });
 
 /** Cursor is a position in an order of ports: the sort value and the key of a port. */
@@ -177,6 +184,8 @@ export const portZ = z.object({
   ),
   /** status is the current status of the port. */
   status: statusZ.optional(),
+  /** group is the group the port sits in, if any. */
+  group: group.keyZ.optional(),
 });
 export interface Port extends z.infer<typeof portZ> {}
 export interface New extends z.input<typeof portZ> {}

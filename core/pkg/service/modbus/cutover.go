@@ -20,11 +20,11 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/modbus/server"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/net"
 	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
-	"go.uber.org/zap"
 )
 
 const (
@@ -147,6 +147,11 @@ func (m move) run(ctx context.Context, d device.Device) error {
 	}
 	next, reason := newServer(d, p)
 	if reason == "" {
+		if next.Group, err = device.KeepGroup(
+			ctx, m.tx, m.ins, d, resource.TypeModbusServer, next.Rack.ResourceID(),
+		); err != nil {
+			return err
+		}
 		err = m.svc.Servers.NewWriter(m.tx).Create(ctx, &next)
 		if err != nil && !errors.Is(err, validate.ErrValidation) {
 			return err
@@ -157,13 +162,6 @@ func (m move) run(ctx context.Context, d device.Device) error {
 	}
 	if reason != "" {
 		return device.Quarantine(ctx, m.tx, m.ins, d, reason)
-	}
-	if d.Group != nil {
-		m.ins.L.Warn(
-			"a Modbus device left its group because typed devices have no groups",
-			zap.String("key", d.Key),
-			zap.String("name", d.Name),
-		)
 	}
 	if err = device.CarryStatus[server.StatusDetails](
 		ctx, m.tx, m.cfg.Status, d.Key, server.ResourceID(next.Key),

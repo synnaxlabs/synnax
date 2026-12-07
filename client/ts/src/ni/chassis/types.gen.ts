@@ -12,6 +12,7 @@
 import { filter, uuid, zod } from "@synnaxlabs/x";
 import { z } from "zod";
 
+import { group } from "@/group";
 import { rack } from "@/rack";
 import { resource } from "@/resource";
 import { status } from "@/status";
@@ -59,6 +60,8 @@ export type Where = {
   resourceName?: filter.String;
   model?: filter.String;
   rack?: filter.Set<typeof rack.keyZ>;
+  groups?: group.Key[];
+  grouped?: boolean;
 };
 export const whereZ: z.ZodType<Where> = z.strictObject({
   /** and matches when every child matches. */
@@ -85,6 +88,10 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
   model: filter.stringZ.optional(),
   /** rack selects by rack. */
   rack: filter.setZ(rack.keyZ).optional(),
+  /** groups matches the chassis in any of the given groups. */
+  groups: zod.nullToUndefined(group.keyZ.array()),
+  /** grouped matches the chassis in a group, or in no group when false. */
+  grouped: z.boolean().optional(),
 });
 
 /** StatusDetails identifies the chassis and rack that a status pertains to. */
@@ -146,6 +153,8 @@ export const chassisZ = z.object({
   model: z.string().min(1, "Model is required"),
   /** status is the current operational status of the chassis. */
   status: statusZ.optional(),
+  /** group is the group the chassis sits in, if any. */
+  group: group.keyZ.optional(),
 });
 export interface Chassis extends z.infer<typeof chassisZ> {}
 export interface New extends z.input<typeof chassisZ> {}
