@@ -229,7 +229,8 @@ the browser uses 5 s (Fetch §4.8). The web Console that the Core serves is same
   `propagation.TraceContext` (`alamos/go/testutil/instrumentation.go:95`). The Core sets
   both and adds the middleware to the router. Each problem body carries the trace ID in
   the extension member `trace_id` (RFC 9457 §3.2).
-- **HSTS**: Each response over TLS sends `Strict-Transport-Security: max-age=86400`,
+- **HSTS**: Off by default. The Core setting `hsts_enabled` (`--hsts-enabled`) turns it
+  on, and then each response over TLS sends `Strict-Transport-Security: max-age=86400`,
   with no `includeSubDomains` and no `preload`. A browser ignores the field over plain
   HTTP (RFC 6797 §8.1), so an insecure Core sends nothing. The policy applies to every
   port of the host (RFC 6797 Appendix B). After a browser notes it, a certificate error
@@ -268,12 +269,38 @@ the browser uses 5 s (Fetch §4.8). The web Console that the Core serves is same
 - **Overload**: During startup and shutdown, the Core answers `503` with `Retry-After`
   (RFC 9110 §15.6.4, §10.2.3) before any handler runs. So a client can retry any method.
   The clients wait as `Retry-After` says, at most 10 s each time and 3 times in total.
+- **HTTP/2**: Comes before HTTP/3, with these limits:
+  - fasthttp has no HTTP/2 (fasthttp issue 144). The secure mux sends HTTP/2 to a
+    `net/http` server that serves the Fiber app through `adaptor.FiberApp`.
+  - Browsers use HTTP/2 only over TLS with ALPN `h2` (RFC 9113 §3.2, caniuse). An
+    insecure Core stays on HTTP/1.1. Cleartext `h2c` (RFC 9113 §3.3) would help only
+    non-browser clients, so the Core does not add it.
+  - Today the secure mux sends each non-HTTP/1.1 connection to gRPC (`cmux.Any()`,
+    `core/pkg/server/grpc.go:61`). gRPC moves to a match on the first `content-type`
+    header with `application/grpc` (`cmux.HTTP2HeaderField`), and the rest of HTTP/2
+    goes to `net/http`. gRPC's `ServeHTTP` on one `net/http` server is the other option,
+    but grpc-go marks it experimental and says that it lacks some features. A client
+    that waits for the server SETTINGS before it sends headers stalls on a header
+    matcher (cmux README, for Java). The phase tests the C++ gRPC client of the Driver
+    against it.
+  - Go 1.27 `net/http` has RFC 8441 extended CONNECT off by default
+    (`GODEBUG=http2xconnect=1`, golang/go issue 71128), and the adaptor cannot hijack a
+    connection. So streams stay on HTTP/1.1 WebSockets, although Chrome, Firefox, and
+    Safari support RFC 8441.
+  - The gain: one connection carries all unary calls of the Console. Chrome opens at
+    most 6 HTTP/1.1 connections per host (`client_socket_pool_manager.cc`), and HTTP/2
+    removes that limit and head-of-line blocking between requests. The phase measures
+    the latency of the Console's unary calls over both before it ships.
+  - Clients: the Console uses the fetch of its webview, which has HTTP/2. undici uses
+    HTTP/2 through ALPN (`allowH2`, default `true`). httpx needs `http2=True` and the
+    `httpx[http2]` extra. urllib3 needs `urllib3.http2.inject_into_urllib3()`. libcurl
+    uses HTTP/2 over TLS by default with nghttp2 (`CURL_HTTP_VERSION_2TLS`).
 - **HTTP/3**: The target, with these limits:
-  - fasthttp has no HTTP/2 or HTTP/3 (fasthttp issue 1973). The Core adds a quic-go
-    `http3.Server` beside the fasthttp listener, and the server serves the Fiber app
-    through `adaptor.FiberApp`. A move off Fiber would rewrite every route for one
-    transport, so the second server is the smaller step. Go has no public HTTP/3 yet
-    (golang/go issue 70914).
+  - fasthttp has no HTTP/3 (fasthttp issue 1973). The Core adds a quic-go `http3.Server`
+    beside the TCP listener, and the server serves the Fiber app through
+    `adaptor.FiberApp`. A move off Fiber would rewrite every route for one transport, so
+    the second server is the smaller step. Go has no public HTTP/3 yet (golang/go issue
+    70914).
   - QUIC needs TLS 1.3 (RFC 9001 §4.2), so an insecure Core serves TCP only.
   - A browser finds HTTP/3 through `Alt-Svc` (RFC 7838, RFC 9114 §3.1.1) or an HTTPS DNS
     record (RFC 9460). Its first request uses TCP, and it falls back to TCP when a
@@ -287,7 +314,7 @@ the browser uses 5 s (Fetch §4.8). The web Console that the Core serves is same
     WKWebView but not in WebKitGTK. Node undici, httpx, and urllib3 have no HTTP/3.
     libcurl has it with ngtcp2 (`CURL_HTTP_VERSION_3`).
 
-  Phase 19 starts only when a Core with a publicly trusted certificate shows a measured
+  Phase 20 starts only when a Core with a publicly trusted certificate shows a measured
   gain over TCP.
 
 ## 3 Compatibility
@@ -313,8 +340,8 @@ JSON (rule 176), and `Deprecation` and `Sunset` (rule 189).
 ## 5 Implementation phases
 
 Phases 1 to 4 add machinery that nothing uses yet. Phase 5 binds `/api/v2` beside
-`/api/v1`. Phase 11 merges in the N+1 cycle. Phases 12 to 19 build the §2.7 profile, and
-each one is one small PR. Phase 19 is last, and it waits for the HTTP/3 gates in §2.7.
+`/api/v1`. Phase 11 merges in the N+1 cycle. Phases 12 to 20 build the §2.7 profile, and
+each one is one small PR. Phase 20 is last, and it waits for the HTTP/3 gates in §2.7.
 
 | Phase | Scope                                               | Touches                                                                                                                                                                                           | Depends on |
 | ----- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
@@ -330,13 +357,14 @@ each one is one small PR. Phase 19 is last, and it waits for the HTTP/3 gates in
 | 10    | Move the Py client to v2 routes                     | `client/py/synnax`, `freighter/py/freighter`                                                                                                                                                      | 3, 6       |
 | 11    | Remove the v1 routes from the Core                  | `core/pkg/transport/http`, `core/pkg/api`                                                                                                                                                         | 8, 9, 10   |
 | 12    | Accept trace context and return trace IDs           | `alamos/go`, `freighter/go/alamos`, `freighter/go/http`, `core/cmd/start`                                                                                                                         | 6          |
-| 13    | Send HSTS on every TLS response                     | `core/pkg/server`                                                                                                                                                                                 | -          |
+| 13    | Add an opt-in HSTS setting for TLS responses        | `core/pkg/server`, `core/cmd/start`                                                                                                                                                               | -          |
 | 14    | Compress unary responses with zstd and gzip         | `freighter/go/http`, `oracle`, `schemas/synnax`                                                                                                                                                   | 4          |
 | 15    | Set a configurable unary body limit                 | `core/pkg/server`, `core/cmd/start`                                                                                                                                                               | 6          |
 | 16    | Send ETag and check If-Match on v2 writes           | `gorp`, `core/pkg/api`, `freighter/go/http`                                                                                                                                                       | 5          |
 | 17    | Add Referrer-Policy and tighten the Console CSP     | `core/pkg/console`                                                                                                                                                                                | -          |
 | 18    | Answer 503 with Retry-After at startup and shutdown | `core/pkg/server`, `freighter/ts/src`, `freighter/py/freighter`                                                                                                                                   | 6          |
-| 19    | Serve HTTP/3 beside HTTP/1.1                        | `core/pkg/server`, `core/cmd/start`, `freighter/go/http`                                                                                                                                          | 18         |
+| 19    | Serve HTTP/2 over TLS beside HTTP/1.1               | `core/pkg/server`, `core/cmd/start`, `freighter/go/http`                                                                                                                                          | 18         |
+| 20    | Serve HTTP/3 beside HTTP/1.1 and HTTP/2             | `core/pkg/server`, `core/cmd/start`, `freighter/go/http`                                                                                                                                          | 19         |
 
 Phase 5 also sets `Cache-Control`, `Accept-Query`, `OPTIONS`, and the CORS settings. It
 adds `QUERY` and `PATCH` to each `cmux.HTTP1Fast` matcher
