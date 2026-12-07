@@ -160,6 +160,24 @@ describe("ICD.Entries", () => {
     expect(item.getAttribute("aria-selected")).toBe("true");
   });
 
+  it("should keep the panes after a remove that closes an ICD", async () => {
+    const binary = icd.binaryPayloadZ.parse({ format: "binary" });
+    const first = await createEntry(client, binary);
+    const second = await createEntry(client, binary);
+    await renderEntries({ entries: [first, second] });
+    const pane = await findDetailsPane();
+    const { name } = await client.icds.retrieve(second.icd);
+    const [item] = await screen.findAllByRole("treeitem", { name: new RegExp(name) });
+    fireEvent.contextMenu(item);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove" }));
+    await waitFor(() =>
+      expect(
+        screen.queryAllByRole("treeitem", { name: new RegExp(name) }),
+      ).toHaveLength(0),
+    );
+    expect(await findDetailsPane()).toBe(pane);
+  });
+
   it("should add the message of a later entry to the ICD of the first", async () => {
     const { key, device } = await renderEntries();
     await addEntry(device);

@@ -37,7 +37,11 @@ Context.displayName = "ICD.FormatsContext";
 /** @returns the forms that an enclosing WithFormats opens. */
 export const useFormats = (): Formats => useContext(Context);
 
-/** @returns the open form of an ICD that the task reads. */
+/**
+ * @returns the open form of an ICD that the task reads.
+ * @throws {Error} if the form is not open, as in the render before a new ICD's form
+ * opens. Read a form in render with formats.get.
+ */
 export const formatOf = (formats: Formats, key: icd.Key): FormatForm => {
   const format = formats.get(key);
   if (format == null) throw new Error(`The form of ICD ${key} is not open`);
@@ -137,7 +141,7 @@ export const addDisabledReason = ({
 /**
  * @returns why an add cannot make a message in the ICD of the most entries, as
  * addDisabledReason says. Undefined when no entry has an ICD, so the add makes a new
- * one.
+ * one, and while the form of that ICD is not open yet.
  */
 export const useAddDisabledReason = (
   entries: { icd: icd.Key }[],
@@ -145,8 +149,8 @@ export const useAddDisabledReason = (
   const client = PSynnax.use();
   const formats = useFormats();
   const home = mostRead(entries);
-  const edits = home == null ? [] : [{ icd: home }];
-  return addDisabledReason({ client, formats, edits });
+  if (home == null || !formats.has(home)) return undefined;
+  return addDisabledReason({ client, formats, edits: [{ icd: home }] });
 };
 
 /** @returns a message of an open ICD, or undefined when the ICD has none. */
