@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 import classify
 from classify import (
@@ -76,7 +77,7 @@ class TestReadSurfaces:
         surfaces = {s.name: s for s in read_surfaces(tmp_path)}
         assert surfaces["core-windows"].status == "skipped"
 
-    def test_reads_the_job_names_of_an_older_branch(self, tmp_path: Path) -> None:
+    def test_reads_the_job_names_of_an_older_run(self, tmp_path: Path) -> None:
         (tmp_path / "jobs").write_text("Compare core\n")
         surfaces = {s.name: s for s in read_surfaces(tmp_path)}
         assert surfaces["core"].status == "error"
@@ -577,3 +578,13 @@ class TestMain:
         gh.timeline = [HUMAN_ADDED]
         classify.main()
         assert [args[3] for args, _ in gh.writes] == [COMMENTS]
+
+
+def test_should_title_each_compare_job_as_its_surface() -> None:
+    """The classifier finds a compare job by its title, so the two lists must agree."""
+    root = Path(__file__).resolve().parents[3]
+    workflow = yaml.safe_load(
+        (root / ".github/workflows/check.classify.yaml").read_text()
+    )
+    matrix = workflow["jobs"]["surface"]["strategy"]["matrix"]["include"]
+    assert {e["surface"]: e["title"] for e in matrix} == classify.SURFACES

@@ -117,7 +117,7 @@ def read_surfaces(root: Path) -> list[Surface]:
     than a surface has no job for it, which is not a failure. A run with no surface job
     at all never compared anything, so each of its reports is an error."""
     jobs = (root / "jobs").read_text().splitlines()
-    # A run from a branch cut before the job titles names each job by its key.
+    # A run that finished before the jobs took their titles names each job by its key.
     compared = {
         name
         for name, title in SURFACES.items()
