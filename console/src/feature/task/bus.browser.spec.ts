@@ -104,9 +104,9 @@ const TEXT = icd.textPayloadZ.parse({
 describe.each(MAKES)("$name read task form", ({ task, channels, createDevice }) => {
   const { FORMS, READ_SCHEMAS, READ_TYPE } = task;
 
-  /** Renders, as the user of as, the form of a draft read task on device. */
+  /** Renders, as the user of as, the form of a draft read task on device, if any. */
   const renderDraft = async (
-    device: string,
+    device: string | undefined,
     entries: bus.ReadEntry[] = [],
     as: Synnax = client,
   ) => {
@@ -138,7 +138,7 @@ describe.each(MAKES)("$name read task form", ({ task, channels, createDevice }) 
 
   it("should ask for a device while the task has none", async () => {
     await createDevice(client);
-    await renderDraft("");
+    await renderDraft(undefined);
     await screen.findByText("No device selected");
   });
 
