@@ -127,8 +127,6 @@ func (o oracle) expectRanked(keys []int, term string) {
 	}
 }
 
-// randomText joins random words. Its pieces include capitals, a rune whose lowercase
-// form is longer ('İ'), and an invalid UTF-8 byte.
 type rankOracle[V any] interface {
 	~map[int]V
 	expectRanked(keys []int, term string)
@@ -175,6 +173,8 @@ func expectAgreement[O rankOracle[V], V any](
 	)
 }
 
+// randomText joins random words. Its pieces include capitals, a rune whose lowercase
+// form is longer ('İ'), and an invalid UTF-8 byte.
 func randomText(rng *rand.Rand) string {
 	const separators = " _-./"
 	pieces := []string{"a", "b", "c", "é", "A", "İ", "Σ", "\xff"}
