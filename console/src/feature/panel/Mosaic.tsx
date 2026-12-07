@@ -212,8 +212,9 @@ const LiveContent = (): ReactElement => {
 // Escape that clears a selection before it ends the overlay.
 const Content = (): ReactElement => {
   const focused = Session.Panel.useSelectIsTabFocused();
+  const { title } = PlatformPanel.useTab();
   return (
-    <Shortcut.Area active={focused}>
+    <Shortcut.Area active={focused} name={title}>
       {focused && <TabCommands />}
       <Shortcut.Area active>
         <PlatformPanel.ResourceGuard FallbackComponent={DeletedContent}>

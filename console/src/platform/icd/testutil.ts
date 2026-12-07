@@ -35,25 +35,26 @@ export const createSecondKey = (): icd.Key =>
   `${uuid.create().slice(0, 19)}8000-000000000001`;
 
 /**
- * Opens the message format field that shows current, searches for an ICD name, and
- * waits for the search to answer. Until then the list shows its first page, and the
- * answer replaces those rows, so a row found there can be detached by the next read.
+ * Opens the message format field that shows current, searches for term, such as the
+ * name of an ICD or of a message, and waits for the search to answer: every option
+ * shows term. Until then the list shows its first page, and the answer replaces those
+ * rows, so a row found there can be detached by the next read.
  * @returns the dialog.
  */
-export const searchMessageFormats = async (current: string, icdName: string) => {
+export const searchMessageFormats = async (current: string, term: string) => {
   fireEvent.click(await findDialogTriggerByText(current));
   const dialogs = await screen.findAllByRole("dialog");
   const dialog = within(dialogs[dialogs.length - 1]);
   fireEvent.change(await dialog.findByPlaceholderText("Search message formats..."), {
-    target: { value: icdName },
+    target: { value: term },
   });
   await waitFor(() => {
     const options = within(dialog.getByRole("listbox")).queryAllByRole("option");
     if (
       options.length === 0 ||
-      options.some((o) => o.textContent?.includes(icdName) !== true)
+      options.some((o) => o.textContent?.includes(term) !== true)
     )
-      throw new Error(`the search for ${icdName} has not answered`);
+      throw new Error(`the search for ${term} has not answered`);
   });
   return dialog;
 };

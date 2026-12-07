@@ -13,7 +13,7 @@ import subprocess
 import sys
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -21,6 +21,7 @@ from agent_progress import (
     Progress,
     days,
     exists,
+    failed_jobs,
     latest_run,
     load,
     merge,
@@ -29,6 +30,7 @@ from agent_progress import (
     plan,
     slices,
     start,
+    summary,
     unfinished,
     week,
     weekday,
@@ -352,6 +354,153 @@ class TestUnfinished:
         assert unfinished(None, {}) == []
 
 
+def _job(
+    name: str, conclusion: str | None, *steps: tuple[str, str | None]
+) -> dict[str, Any]:
+    return {
+        "name": name,
+        "conclusion": conclusion,
+        "steps": [
+            {
+                "name": n,
+                "number": i + 1,
+                "status": "in_progress" if c is None else "completed",
+                "conclusion": c,
+            }
+            for i, (n, c) in enumerate(steps)
+        ],
+    }
+
+
+def _pr(number: int, title: str, *labels: str) -> dict[str, Any]:
+    return {
+        "number": number,
+        "title": title,
+        "url": f"https://pr/{number}",
+        "labels": [{"name": n} for n in labels],
+    }
+
+
+class TestFailedJobs:
+    """Tests for the failed jobs of a run and where each failed."""
+
+    def test_should_name_a_post_step_that_failed_after_the_agent(self) -> None:
+        job = _job(
+            "Agent (go-arc-0-1) / Run (claude)",
+            "failure",
+            ("Mint the GitHub App token", "success"),
+            ("Run the agent", "success"),
+            ("Upload the progress", "success"),
+            ("Post Mint the GitHub App token", None),
+        )
+        assert failed_jobs([job]) == {
+            "after the agent step": ["go-arc-0-1 (Post Mint the GitHub App token)"]
+        }
+
+    def test_should_tell_the_agent_step_from_a_step_before_it(self) -> None:
+        agent = _job(
+            "Agent (a-1) / Run (claude)", "failure", ("Run the agent", "failure")
+        )
+        setup = _job(
+            "Agent (b-1) / Run (claude)",
+            "failure",
+            ("Install the agent CLIs", "failure"),
+            ("Run the agent", "skipped"),
+        )
+        assert failed_jobs([agent, setup]) == {
+            "in the agent step": ["a-1 (Run the agent)"],
+            "before the agent step": ["b-1 (Install the agent CLIs)"],
+        }
+
+    def test_should_skip_passed_and_running_jobs(self) -> None:
+        jobs = [
+            _job("Agent (a-1) / Run (claude)", "success", ("Run the agent", "success")),
+            _job("Post to Slack", None, ("Post the PRs the run opened", None)),
+        ]
+        assert failed_jobs(jobs) == {}
+
+    def test_should_name_a_job_with_no_agent_step_by_its_name(self) -> None:
+        job = _job("Plan the slices", "failure", ("Plan the slices", "failure"))
+        assert failed_jobs([job]) == {"": ["Plan the slices (Plan the slices)"]}
+
+    def test_should_name_the_conclusion_of_a_job_with_no_steps(self) -> None:
+        job = {"name": "Agent (a-1) / Run (claude)", "conclusion": "cancelled"}
+        assert failed_jobs([job]) == {"": ["a-1 (cancelled)"]}
+
+
+class TestSummary:
+    """Tests for the Slack text of a bug hunt run."""
+
+    SAVED: ClassVar[dict[str, Any]] = {
+        "run": "7",
+        "slices": [_slice("a-1", 0, ["x", "y"]), _slice("b-1", 1, ["z"])],
+        "left": [],
+    }
+    DONE: ClassVar[dict[str, Progress | None]] = {
+        "a-1": Progress(run="7", run_done=["x", "y"]),
+        "b-1": Progress(run="7", run_done=["z"]),
+    }
+
+    def head(self, text: str) -> str:
+        return text.split("\n")[0]
+
+    def test_should_say_every_slice_finished(self) -> None:
+        text = summary(self.SAVED, self.DONE, [], [], "https://run")
+        assert self.head(text) == (
+            "*Bug hunt*: 0 PRs opened. Every slice finished. <https://run|Run>"
+        )
+
+    def test_should_not_say_slices_did_not_finish_for_a_failed_post_step(
+        self,
+    ) -> None:
+        job = _job(
+            "Agent (a-1) / Run (claude)",
+            "failure",
+            ("Run the agent", "success"),
+            ("Post Mint the GitHub App token", None),
+        )
+        text = summary(self.SAVED, self.DONE, [], [job], "https://run")
+        assert self.head(text) == (
+            "*Bug hunt*: 0 PRs opened. 1 job failed after the agent step: a-1 "
+            "(Post Mint the GitHub App token). <https://run|Run>"
+        )
+
+    def test_should_name_the_slices_that_left_units(self) -> None:
+        progress = {"a-1": Progress(run="7", run_done=["x"]), "b-1": None}
+        text = summary(self.SAVED, progress, [], [], "https://run")
+        assert "2 slices left 2 units for the next run: a-1, b-1." in self.head(text)
+
+    def test_should_count_the_slices_over_the_limit(self) -> None:
+        saved = {**self.SAVED, "left": [_slice("c-1", 2, ["w"])]}
+        text = summary(saved, self.DONE, [], [], "https://run")
+        assert "1 more slice waits for the next run." in self.head(text)
+
+    def test_should_say_the_plan_could_not_be_read(self) -> None:
+        text = summary(None, {}, [], [], "https://run")
+        assert "The plan and progress of the run could not be read." in self.head(text)
+        assert "Every slice finished." not in text
+
+    def test_should_list_one_line_per_pr_by_tier(self) -> None:
+        prs = [
+            _pr(1, "Fix <a> & b", "review/human"),
+            _pr(2, "Fix c", "review/bot"),
+            _pr(3, "Fix d"),
+        ]
+        text = summary(self.SAVED, self.DONE, prs, [], "https://run")
+        assert text.split("\n")[1:] == [
+            "Label - Classify can still raise a tier and request a review.",
+            "",
+            "*Needs your review*",
+            "• <https://pr/1|#1> Fix &lt;a&gt; &amp; b",
+            "",
+            "*No tier label*",
+            "• <https://pr/3|#3> Fix d",
+            "",
+            "*review/bot, merging on their own*",
+            "• <https://pr/2|#2> Fix c",
+        ]
+
+
 class TestPlan:
     """Tests for the slices that run, and the slices left for the next run."""
 
@@ -535,6 +684,19 @@ class TestMain:
         ]
         run(*args, cwd=tmp_path)
         assert not (tmp_path / "c.json").exists()
+
+    def test_should_print_the_summary_of_the_run(self, tmp_path: Path) -> None:
+        (tmp_path / "run/bug-hunt-plan").mkdir(parents=True)
+        (tmp_path / "run/bug-hunt-plan/plan.json").write_text(
+            json.dumps({"run": "7", "slices": [_slice("a-1", 0, ["x"])], "left": []})
+        )
+        (tmp_path / "prs.json").write_text(json.dumps([_pr(1, "Fix a")]))
+        (tmp_path / "jobs.json").write_text("[]")
+        args = ["summary", "--dir", "run", "--prs", "prs.json", "--jobs", "jobs.json"]
+        out = run(*args, "--run-url", "https://run", cwd=tmp_path)
+        assert out.startswith(
+            "*Bug hunt*: 1 PR opened. 1 slice left 1 unit for the next run: a-1. "
+        )
 
 
 class TestFetch:

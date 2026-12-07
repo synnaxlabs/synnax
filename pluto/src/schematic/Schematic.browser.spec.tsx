@@ -73,6 +73,8 @@ interface RenderOptions {
   edges?: schematic.New["edges"];
   selected?: string[];
   onSelectionChange?: (keys: string[]) => void;
+  /** Whether the schematic has a canvas menu. */
+  menu?: boolean;
   children?: ReactNode;
 }
 
@@ -84,6 +86,7 @@ const renderSchematic = async (
     edges,
     selected = [],
     onSelectionChange = () => {},
+    menu = true,
     children,
   }: RenderOptions = {},
 ): Promise<{
@@ -121,7 +124,7 @@ const renderSchematic = async (
               onViewportModeChange={() => {}}
               selected={selected}
               onSelectionChange={onSelectionChange}
-              menu={<PartsMenu />}
+              menu={menu ? <PartsMenu /> : undefined}
             >
               {children}
             </Schematic.Schematic>
@@ -325,6 +328,17 @@ describe("Schematic", () => {
       expect(await pressMenuKey(outside)).toBe(true);
       outside.remove();
       expect(utils.queryByRole("menuitem", { hidden: true })).toBeNull();
+    });
+
+    it("should leave the menu keys to the browser without a menu", async () => {
+      const { utils } = await renderSchematic(PUMP, { selected: ["n1"], menu: false });
+      await utils.findByText("Pump");
+      const container = utils.container.querySelector<HTMLElement>(
+        ".pluto-diagram__container",
+      );
+      if (container == null) throw new Error("the schematic drew no container");
+      container.focus();
+      expect(await pressMenuKey(container)).toBe(true);
     });
 
     const TANKS: schematic.New["nodes"] = [
