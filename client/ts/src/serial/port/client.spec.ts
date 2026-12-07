@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { NotFoundError, ValidationError } from "@/index";
@@ -40,9 +40,9 @@ describe("Serial port", async () => {
 
     it("should keep the channels that deploys made", async () => {
       const [index, lat, cmd] = await client.channels.create([
-        { name: uuid.create(), dataType: "timestamp", isIndex: true },
-        { name: uuid.create(), dataType: "float64", virtual: true },
-        { name: uuid.create(), dataType: "float64", virtual: true },
+        { name: id.create(), dataType: "timestamp", isIndex: true },
+        { name: id.create(), dataType: "float64", virtual: true },
+        { name: id.create(), dataType: "float64", virtual: true },
       ]);
       const s = await client.serial.ports.create({
         ...createNew(),
