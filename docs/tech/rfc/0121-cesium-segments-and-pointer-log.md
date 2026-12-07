@@ -197,8 +197,9 @@ held: continuation picks only a clock that a key of the group already names. A
 `synnax purge` adds the clocks of its keys in the same way. A range delete also ends
 each clock that it leaves with no user, with no Intent and no note. `DB.Clocks` takes an
 optional time range: with one, it returns each clock that the keys' segments in that
-range name. The Core passes each such clock that has no record to `DeleteTimeRange` as a
-clock to cut, which the refusal above never applies to: in the same entry as the
+range name. The Core passes each such clock that has no record to `DeleteTimeRange` in
+an argument of clocks to cut, apart from the keys, since Cesium keeps no channel records
+to tell them apart. The refusal above applies only to the keys: in the same entry as the
 Tombstones of the keys, Cesium logs a Tombstone of the clock over each part of the range
 that no live pointer of another key names (§5.6). So a clock whose last user goes keeps
 no live pointer, its segments unlink, and Cesium forgets the key with its last segment
@@ -723,11 +724,13 @@ The steps:
    it is valid on disk, or else removes them in the orphan pass (§6). A writer takes
    this path only for segments that it holds: when a loser's sync fails on a segment
    that a handoff moved, the failed mark stays, and the holder's next `Sync` sees it and
-   takes the path. Past the commit limit the step logs no Seal: it seals each segment in
-   memory only, so no takeover passes the seal (§5.8). The Tombstone or Drop that
-   empties such a segment carries its Seal in the same entry, so a delete still frees
-   the file with no restart (§5.2). The first frame of the next log carries the Seals of
-   the rest (§5.3 step 2). Until then a close writes no clean mark, so the Restart of
+   takes the path. Past the commit limit, and while the log refuses writes for ENOSPC
+   (§5.2), the step logs no Seal: it seals each segment in memory only, so no takeover
+   passes the seal (§5.8). The Tombstone or Drop that empties such a segment carries its
+   Seal in the same entry, so a delete still frees the file with no restart (§5.2). The
+   next frame that the log takes carries the Seals of the rest: after an ENOSPC refusal,
+   on the same log once space frees, and past the commit limit, the first frame of the
+   next log (§5.3 step 2). Until then a close writes no clean mark, so the Restart of
    the next start seals them (§5.5 step 9). The writer's next write that stores starts
    new segments.
 5. If not, `Sync` queues its pending list to the log owner, in list order, with the
