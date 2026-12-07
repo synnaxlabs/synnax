@@ -100,6 +100,7 @@ import (
 	"github.com/synnaxlabs/x/lifetime"
 	"github.com/synnaxlabs/x/override"
 	"github.com/synnaxlabs/x/service"
+	"github.com/synnaxlabs/x/set"
 	"github.com/synnaxlabs/x/validate"
 	"go.uber.org/zap"
 	"golang.org/x/sync/errgroup"
@@ -1186,6 +1187,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}); !ok(err, l.Sift) {
 		return nil, err
 	}
+	ok(nil, io.NoFailCloserFunc(l.Rack.CopyOutages(rackedDevices...)))
 	if l.File, err = file.OpenService(ctx, file.ServiceConfig{
 		Instrumentation: cfg.Child("file"),
 		DB:              cfg.Distribution.DB,
@@ -1376,6 +1378,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		DB:              cfg.Distribution.DB,
 		Channel:         l.Channel,
 		Framer:          l.Framer,
+		Control:         cfg.Distribution.Control,
 		Status:          l.Status,
 		GetProgram:      l.Arc.DeployProgram,
 		Ranger:          l.Ranger,
@@ -1477,6 +1480,7 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	}
 	if l.Impact, err = impact.OpenService(impact.ServiceConfig{
 		RecordOf: l.TaskHolders.RecordOf,
+		Drops:    set.New(resource.TypeTask),
 		Deleters: map[resource.Type]impact.Deleter{
 			resource.TypeChannel: channelDeleter(l.Channel, l.Tree),
 			resource.TypeTask:    taskDeleter(l.Task, l.TaskStopper),
@@ -1521,6 +1525,25 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 	return l, nil
 }
 
+// rackedDevices are the resource types of the records that a rack's Driver connects
+// to. When the Driver stops reporting, each of them gets the outage of its rack.
+var rackedDevices = []resource.Type{
+	resource.TypeNIChassis,
+	resource.TypeNIDevice,
+	resource.TypeOPCUAServer,
+	resource.TypeModbusServer,
+	resource.TypeLabjackDevice,
+	resource.TypeHTTPServer,
+	resource.TypeEtherCATMaster,
+	resource.TypeEtherCATSlave,
+	resource.TypeMqttBroker,
+	resource.TypeKafkaCluster,
+	resource.TypeSiftEnvironment,
+	resource.TypeTCPServer,
+	resource.TypeUDPSocket,
+	resource.TypeSerialPort,
+}
+
 // movedDevices are the resource types that legacy devices move into when their
 // services open, before the Composition migrations run. The policy migration runs once
 // per store, so the list must be complete before a stable release ships it.
@@ -1540,6 +1563,7 @@ var typedDevices = []resource.Type{
 	resource.TypeLabjackDevice,
 	resource.TypeHTTPServer,
 	resource.TypeEtherCATSlave,
+	resource.TypeTCPServer,
 }
 
 // channelPolicies returns what a heal does with each reference to the channel table:

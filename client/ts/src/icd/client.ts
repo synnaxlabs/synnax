@@ -51,6 +51,7 @@ import {
   serverComputed,
 } from "@/icd/where.gen";
 import { query } from "@/query";
+import { util } from "@/util";
 
 export const ACTION_CHANNEL_NAME = "sy_icd_action_set";
 export const DELETE_CHANNEL_NAME = "sy_icd_delete";
@@ -139,8 +140,8 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await uses.fetch(req),
-        // An ICD whose uses the client does not hold fetches the query again.
-        matches: (icd, req) => (uses.lacks(icd, req) ? null : matches(icd, req.where)),
+        // A matching ICD whose uses the client does not hold fetches the query again.
+        matches: (icd, req) => uses.match(icd, req, matches(icd, req.where)),
         serverComputed: (req) => serverComputed(req.where),
         triggers: [uses.trigger],
       },
@@ -335,27 +336,18 @@ export class Client extends query.Retriever<
 
   /** Deletes the ICDs with the given keys. */
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.cfg.unary.send(
-          "/icd/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyResZ,
-        ),
+      commit: async (keys) =>
+        await this.cfg.unary.send("/icd/delete", { keys }, deleteReqZ, emptyResZ),
     });
-    drop();
   }
 
   /** Subscribes to every ICD delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<ICD>> {

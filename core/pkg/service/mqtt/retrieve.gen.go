@@ -95,6 +95,17 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					return false
 				})
 			},
+			Drop: func(e *ReadConfig, t icd.Key) {
+				e.Entries = slices.DeleteFunc(e.Entries, func(v10 ReadEntry) bool {
+					switch v11 := v10.Variant.(type) {
+					case PlainReadEntry:
+						if v11.ICD == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -168,6 +179,22 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					}
 				}
 			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				for i20 := range e.Entries {
+					switch v21 := e.Entries[i20].Variant.(type) {
+					case PlainReadEntry:
+						for i22 := range v21.Messages {
+							v21.Messages[i22].Bindings = slices.DeleteFunc(v21.Messages[i22].Bindings, func(v23 icd.ReadBinding) bool {
+								if v23.Channel == t {
+									return true
+								}
+								return false
+							})
+						}
+						e.Entries[i20].Variant = v21
+					}
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -232,6 +259,17 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 						e.Entries[i3].Variant = v4
 					}
 				}
+			},
+			Drop: func(e *ReadConfig, t channel.Key) {
+				e.Entries = slices.DeleteFunc(e.Entries, func(v10 ReadEntry) bool {
+					switch v11 := v10.Variant.(type) {
+					case SparkplugReadEntry:
+						if v11.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -326,6 +364,17 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					return false
 				})
 			},
+			Drop: func(e *WriteConfig, t icd.Key) {
+				e.Targets = slices.DeleteFunc(e.Targets, func(v10 WriteTarget) bool {
+					switch v11 := v10.Variant.(type) {
+					case PlainWriteTarget:
+						if v11.ICD == t {
+							return true
+						}
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -403,6 +452,23 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					}
 				}
 			},
+			Drop: func(e *WriteConfig, t channel.Key) {
+				for i19 := range e.Targets {
+					switch v20 := e.Targets[i19].Variant.(type) {
+					case PlainWriteTarget:
+						v20.Message.Bindings = slices.DeleteFunc(v20.Message.Bindings, func(v21 icd.WriteBinding) bool {
+							switch v22 := v21.Variant.(type) {
+							case icd.ChannelWriteBinding:
+								if v22.Channel == t {
+									return true
+								}
+							}
+							return false
+						})
+						e.Targets[i19].Variant = v20
+					}
+				}
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -469,6 +535,17 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 						e.Targets[i3].Variant = v4
 					}
 				}
+			},
+			Drop: func(e *WriteConfig, t channel.Key) {
+				e.Targets = slices.DeleteFunc(e.Targets, func(v10 WriteTarget) bool {
+					switch v11 := v10.Variant.(type) {
+					case SparkplugWriteTarget:
+						if v11.Channel == t {
+							return true
+						}
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,
@@ -556,6 +633,14 @@ func edgeConfigReferences() []gorp.Reference[uuid.UUID, EdgeConfig] {
 					}
 				}
 			},
+			Drop: func(e *EdgeConfig, t channel.Key) {
+				e.Tags = slices.DeleteFunc(e.Tags, func(v6 EdgeTag) bool {
+					if v6.Channel == t {
+						return true
+					}
+					return false
+				})
+			},
 			Retarget: func(
 				_ context.Context,
 				_ gorp.Tx,
@@ -602,6 +687,14 @@ func edgeConfigReferences() []gorp.Reference[uuid.UUID, EdgeConfig] {
 						e.Tags[i2].CommandChannel = 0
 					}
 				}
+			},
+			Drop: func(e *EdgeConfig, t channel.Key) {
+				e.Tags = slices.DeleteFunc(e.Tags, func(v6 EdgeTag) bool {
+					if v6.CommandChannel == t {
+						return true
+					}
+					return false
+				})
 			},
 			Retarget: func(
 				_ context.Context,

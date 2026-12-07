@@ -15,13 +15,18 @@ export interface HandlerProps {
   command: string;
   /** Runs when the command runs. */
   onRun: () => void;
+  /**
+   * Runs onRun again on each repeat of a held key, as a held arrow key scrolls. It
+   * suits a command that steps, such as a zoom. Defaults to false.
+   */
+  repeat?: boolean;
 }
 
 /**
  * Provides a command to the enclosing area while it is mounted. Render it only while
  * the command applies, so the key goes to the next area the rest of the time.
  */
-export const Handler = ({ command, onRun }: HandlerProps): null => {
-  useCommand(command, onRun);
+export const Handler = ({ command, onRun, repeat }: HandlerProps): null => {
+  useCommand(command, onRun, { repeat });
   return null;
 };

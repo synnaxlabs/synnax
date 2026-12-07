@@ -42,7 +42,7 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Framer *framer.Service
-	// Channel is used to retrieve channel metadata for validating writes.
+	// Channel retrieves the channel metadata that validates writes.
 	//
 	// [REQUIRED]
 	Channel *channel.Service

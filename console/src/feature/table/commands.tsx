@@ -15,7 +15,7 @@ import { Command } from "@/platform/command";
 import { Table as PlatformTable } from "@/platform/table";
 
 const CreateCommand = Command.create({
-  key: "create_table",
+  key: "table_create",
   name: "Create table",
   icon: <Table.CreateIcon />,
   useOnSelect: PlatformTable.useCreate,

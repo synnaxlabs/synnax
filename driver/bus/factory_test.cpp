@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -129,5 +130,22 @@ TEST(BusFactoryConfig, DefaultReportSetsLegacyDeviceStatus) {
     ASSERT_EQ(statuses.size(), 1);
     EXPECT_EQ(statuses[0].owner, synnax::device::resource_id("boiler"));
     EXPECT_TRUE(statuses[0].details.connected);
+}
+/// @brief it should return the key of a legacy device as written.
+TEST(DeviceKey, LegacyKey) {
+    EXPECT_EQ(device_key(std::string("boiler")), "boiler");
+    EXPECT_EQ(device_key(std::string()), "");
+}
+
+/// @brief it should return the string form of a typed device key.
+TEST(DeviceKey, TypedKey) {
+    const auto key = x::uuid::create();
+    EXPECT_EQ(device_key(std::optional<x::uuid::UUID>(key)), key.to_string());
+}
+
+/// @brief it should return an empty key for a missing or nil typed device key.
+TEST(DeviceKey, MissingTypedKey) {
+    EXPECT_EQ(device_key(std::optional<x::uuid::UUID>()), "");
+    EXPECT_EQ(device_key(std::optional<x::uuid::UUID>(x::uuid::UUID())), "");
 }
 }

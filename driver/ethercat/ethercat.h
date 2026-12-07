@@ -51,9 +51,9 @@ class Factory final : public task::Factory {
 
 public:
     /// @brief constructs a Factory with the default manager. Each bus start reads the
-    /// settings of the slave devices saved on rack through client, and stops retrying
-    /// within three quarters of op_timeout, the step limit of a task operation, so its
-    /// error shows before the start warns that it is slow.
+    /// settings of the slaves of the masters saved on rack through client, and stops
+    /// retrying within three quarters of op_timeout, the step limit of a task
+    /// operation, so its error shows before the start warns that it is slow.
     Factory(
         std::shared_ptr<synnax::Synnax> client,
         synnax::rack::Key rack,
@@ -62,9 +62,9 @@ public:
     );
 
     /// @brief constructs a Factory with a custom manager. Each bus start reads the
-    /// settings of the slave devices saved on rack through client, and stops retrying
-    /// within three quarters of op_timeout, the step limit of a task operation, so its
-    /// error shows before the start warns that it is slow.
+    /// settings of the slaves of the masters saved on rack through client, and stops
+    /// retrying within three quarters of op_timeout, the step limit of a task
+    /// operation, so its error shows before the start warns that it is slow.
     Factory(
         std::unique_ptr<master::Manager> manager,
         std::shared_ptr<synnax::Synnax> client,

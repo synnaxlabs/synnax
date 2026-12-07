@@ -35,7 +35,7 @@ type idxWriter struct {
 	idx      struct {
 		// Index is the index used to resolve timestamps for domains in the DB.
 		*index.Domain
-		// Key is the channel key of the index.
+		// ch is the channel of the index.
 		ch channel.Channel
 		// db is the unary database of the index channel. Consulted for the current
 		// write cursor when this group does not write the index itself.
@@ -44,7 +44,6 @@ type idxWriter struct {
 		// resolution (resolveCommitEnd). Only relevant when writingToIdx is true.
 		highWaterMark telem.TimeStamp
 	}
-	// numWriteCalls tracks the number of write calls made to the idxWriter.
 	numWriteCalls int
 	// sampleCount is the total number of samples written to the index as if it were a
 	// single logical channel. i.e. N channels with M samples will result in a sample

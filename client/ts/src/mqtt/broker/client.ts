@@ -137,7 +137,9 @@ export class Client extends query.Retriever<
     const single = cache.queries<RetrieveSingleParams, Broker, Key, Broker>({
       name: "mqtt.broker",
       table: composed,
-      fetch: async (q) => [(await this.fetchSingle(q)).key],
+      fetch: async (q) => [
+        (await util.retrieveSingleWithStatus(this.store, "MQTT broker", q)).key,
+      ],
       compose: (records, q) =>
         q.includeStatus === true ? records[0] : stripStatus(records[0]),
       keyOf: (q) => q.key,
@@ -238,17 +240,12 @@ export class Client extends query.Retriever<
   onSet(
     handler: (broker: Stored, origin: query.SetOrigin, added: boolean) => void,
   ): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set")
-        handler(event.value, event.origin, event.added === true);
-    });
+    return util.onSet(this.store, handler);
   }
 
   /** Subscribes to every broker delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private compose(cached: Stored, includeStatus: boolean): Broker {
@@ -260,36 +257,17 @@ export class Client extends query.Retriever<
   private async fetchThrough(
     req: RetrieveParams | OneParams | FilterParams,
   ): Promise<Broker[]> {
-    const { store: statuses } = this.cfg.statuses;
-    return await this.store.track(
-      async (since) =>
-        await statuses.track(async (statusSince) => {
-          const { brokers, seq } = await this.cfg.unary.send(
-            "/mqtt/broker/retrieve",
-            req,
-            retrieveParamsZ,
-            retrieveResponseZ,
-          );
-          this.store.ingest(brokers.map(stripStatus), { since, seq });
-          brokers.forEach(({ status: st }) => {
-            if (st != null) statuses.ingest(st, { since: statusSince });
-          });
-          return brokers;
-        }),
+    return await util.fetchWithStatuses(
+      { store: this.store, statuses: this.cfg.statuses.store, strip: stripStatus },
+      async () => {
+        const { brokers, seq } = await this.cfg.unary.send(
+          "/mqtt/broker/retrieve",
+          req,
+          retrieveParamsZ,
+          retrieveResponseZ,
+        );
+        return { records: brokers, seq };
+      },
     );
-  }
-
-  private async fetchSingle(q: RetrieveSingleParams): Promise<Stored> {
-    // The refresh covers a cached broker whose status has not synced.
-    const brokers = await this.store.retrieve([q.key], {
-      refresh: q.includeStatus === true,
-    });
-    util.checkForMultipleOrNoResults(
-      "MQTT broker",
-      { where: { key: { eq: q.key } } },
-      brokers,
-      true,
-    );
-    return brokers[0];
   }
 }

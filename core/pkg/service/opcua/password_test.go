@@ -143,7 +143,7 @@ var _ = Describe("Password", func() {
 			})).To(Succeed())
 			s := secret.Secret{Variant: secret.FileSecret{
 				Base:     secret.Base{Name: "Pump password"},
-				FileName: "pump.txt",
+				Filename: "pump.txt",
 				Rack:     other.Key,
 			}}
 			Expect(e.db.WithTx(ctx, func(tx gorp.Tx) error {

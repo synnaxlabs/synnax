@@ -48,7 +48,10 @@ describe("queries", () => {
         },
       );
       await waitFor(() => expect(result.current).not.toBeNull());
-      expect(result.current?.status).toBeDefined();
+      expect(result.current?.status).toMatchObject({
+        variant: "warning",
+        message: "Driver status unknown",
+      });
       expect(result.current?.status?.time.nanoseconds).toBeGreaterThan(0);
     });
 
@@ -59,7 +62,10 @@ describe("queries", () => {
         { wrapper },
       );
       await waitFor(() => expect(result1.current).not.toBeNull());
-      expect(result1.current?.status).toBeDefined();
+      expect(result1.current?.status).toMatchObject({
+        variant: "warning",
+        message: "Driver status unknown",
+      });
       expect(result1.current?.status?.time.nanoseconds).toBeGreaterThan(0);
       const rackStatus: rack.Status = status.create<typeof rack.statusDetailsZ>({
         owner: rack.resourceID(testRack.key),

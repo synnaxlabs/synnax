@@ -83,33 +83,11 @@ var _ = Describe("Planned delete breaker 4", func() {
 		onDetach = nil
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		channels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, b2Channel]{
-			DB:     db,
-			Name:   "channel",
-			Issued: func(uint32) bool { return true },
-		}))
+		channels = openB2Channels(ctx, db)
 		tasks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b2Task]{
-			DB:   db,
-			Name: "task",
-			References: []gorp.Reference[string, b2Task]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Task, uint32]{
-					Name:     "reads",
-					Table:    "channel",
-					OnDelete: gorp.Restrict,
-					Kind:     gorp.Use,
-					Targets:  func(t *b2Task) []uint32 { return slices.Clone(t.Reads) },
-				}),
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Task, uint32]{
-					Name:     "plotted",
-					Table:    "channel",
-					OnDelete: gorp.Detach,
-					Kind:     gorp.Use,
-					Targets:  func(t *b2Task) []uint32 { return slices.Clone(t.Plotted) },
-					Detach: func(t *b2Task, k uint32) {
-						t.Plotted = b2Without(t.Plotted, k)
-					},
-				}),
-			},
+			DB:         db,
+			Name:       "task",
+			References: b2TaskReferences(),
 			OnRewrite: func(ctx context.Context, tx gorp.Tx, t b2Task) error {
 				if onDetach == nil {
 					return nil
@@ -133,16 +111,7 @@ var _ = Describe("Planned delete breaker 4", func() {
 						return []string{p.Task}
 					},
 				}),
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Plot, uint32]{
-					Name:     "plotted",
-					Table:    "channel",
-					OnDelete: gorp.Detach,
-					Kind:     gorp.Use,
-					Targets:  func(p *b2Plot) []uint32 { return slices.Clone(p.Plotted) },
-					Detach: func(p *b2Plot, k uint32) {
-						p.Plotted = b2Without(p.Plotted, k)
-					},
-				}),
+				b2PlotPlottedReference(),
 			},
 		}))
 		statuses = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b2Status]{

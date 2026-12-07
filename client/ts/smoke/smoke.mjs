@@ -45,7 +45,7 @@ if (read.length !== 2) throw new Error(`Read ${read.length} samples, not 2`);
 const project = await client.projects.create({ name });
 const download = await client.projects.export(project.key, { encoding: "JSON" });
 const bundle = new Uint8Array(await new Response(download).arrayBuffer());
-const upload = await client.projects.import(bundle, { fileName: `${name}.zip` });
+const upload = await client.projects.import(bundle, { filename: `${name}.zip` });
 if (upload.name !== name) throw new Error(`Uploaded ${upload.name}, not ${name}`);
 
 await client.close();

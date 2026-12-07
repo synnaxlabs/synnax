@@ -19,6 +19,7 @@ import { Fragment, type ReactElement, useState } from "react";
 
 import { pressMatches, Search, useSearch } from "@/app/command/Search";
 import { collect, type Entry, matches, type Section } from "@/app/command/sections";
+import { Settings } from "@/app/settings";
 import { Command } from "@/feature/command";
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
@@ -84,9 +85,6 @@ const filter = (sections: Section[], term: string, keys: string[] | null): Secti
     }))
     .filter(({ entries }) => entries.length > 0);
 
-// The window provides it only while it shows the workspace, where a tab can open.
-const CHANGE_KEYS_COMMAND = "open_keyboard_settings";
-
 interface FooterProps {
   /** Leaves out the button that changes the keys when absent. */
   onChangeKeys?: () => void;
@@ -131,7 +129,7 @@ export const Sheet = (): ReactElement => {
   };
   const handleChangeKeys = () => {
     close();
-    ctx.run(CHANGE_KEYS_COMMAND);
+    ctx.run(Settings.OPEN_KEYBOARD_COMMAND);
   };
   // The sheet reads the keys at the moment it opens, before it takes the focus.
   Shortcut.useCommand(Command.SHEET_COMMAND, () => {
@@ -141,7 +139,8 @@ export const Sheet = (): ReactElement => {
     }
     const gestures = getGestures();
     const keys = collect(ctx);
-    setChangeKeys(ctx.available(CHANGE_KEYS_COMMAND));
+    // The window provides it only while it shows the workspace, where a tab can open.
+    setChangeKeys(ctx.available(Settings.OPEN_KEYBOARD_COMMAND));
     setSections(
       gestures.length === 0 ? keys : [...keys, { name: "Mouse", entries: gestures }],
     );

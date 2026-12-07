@@ -172,8 +172,6 @@ export class Paths {
           moved.add(event.key);
           schedule();
         });
-        // A trim drops a folder with no event, which would drop the path from the
-        // answer.
         // A fetch for another answer can find that the Core now leaves a path absent,
         // or sends it again.
         const onHide = (keys: Set<Key>): void => {
@@ -181,6 +179,8 @@ export class Paths {
           if (hid.length > 0) onEvent(hid);
         };
         this.hideHandlers.add(onHide);
+        // A trim drops a folder with no event, which would drop the path from the
+        // answer.
         const offHold = groups.store.hold({
           held: () => {
             const held = new Set<group.Key>();

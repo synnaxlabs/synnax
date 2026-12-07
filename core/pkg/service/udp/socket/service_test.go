@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
@@ -80,7 +81,7 @@ var _ = Describe("Service", func() {
 	}
 
 	Describe("Create", func() {
-		It("Should mint a key, store the socket, and write a pending status", func(
+		It("Should mint a key, store the socket, and write an unmonitored status", func(
 			ctx SpecContext,
 		) {
 			s := create(ctx)
@@ -88,8 +89,8 @@ var _ = Describe("Service", func() {
 			Expect(retrieve(ctx, s.Key)).To(Equal(s))
 			st := MustSucceed(retrieveStatus(ctx, s.Key))
 			Expect(st.Name).To(Equal("Telemetry downlink"))
-			Expect(st.Variant).To(Equal(status.VariantInfo))
-			Expect(st.Message).To(Equal("Waiting for the Driver"))
+			Expect(st.Variant).To(Equal(status.VariantDisabled))
+			Expect(st.Message).To(Equal("Connection not monitored"))
 			Expect(st.Details).
 				To(Equal(socket.StatusDetails{Rack: rackKey, Socket: s.Key}))
 		})
@@ -203,6 +204,83 @@ var _ = Describe("Service", func() {
 				Apply(ctx, uuid.New(), set([]string{"name"}, "Uplink"))).
 				To(MatchError(query.ErrNotFound))
 		})
+	})
+
+	Describe("OrderBy", func() {
+		var (
+			middle socket.Socket
+			keys   []socket.Key
+		)
+		BeforeEach(func(ctx SpecContext) {
+			names := []string{"Valve", "amber", "Breaker"}
+			keys = make([]socket.Key, 0, len(names))
+			for _, name := range names {
+				s := newSocket()
+				s.Name = name
+				Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
+				keys = append(keys, s.Key)
+				middle = s
+			}
+			// An ordered retrieve reads only committed index state.
+			Expect(tx.Commit(ctx)).To(Succeed())
+		})
+		names := func(ctx SpecContext, o socket.Order) []string {
+			GinkgoHelper()
+			var res []socket.Socket
+			Expect(svc.NewRetrieve().
+				Where(socket.MatchKeys(keys...)).
+				OrderBy(o).
+				Entries(&res).
+				Exec(ctx, env.DB)).To(Succeed())
+			return lo.Map(res, func(s socket.Socket, _ int) string { return s.Name })
+		}
+
+		DescribeTable(
+			"Should walk the sockets by name, ignoring case",
+			func(ctx SpecContext, dir gorp.Direction, expected []string) {
+				Expect(names(ctx, socket.OrderByName(dir))).To(Equal(expected))
+			},
+			Entry(
+				"ascending",
+				gorp.DirectionAsc,
+				[]string{"amber", "Breaker", "Valve"},
+			),
+			Entry(
+				"descending",
+				gorp.DirectionDesc,
+				[]string{"Valve", "Breaker", "amber"},
+			),
+		)
+
+		DescribeTable(
+			"Should start strictly past the name and key",
+			func(ctx SpecContext, dir gorp.Direction, expected []string) {
+				o := socket.OrderByNameAfter(dir, middle.Name, middle.Key)
+				Expect(names(ctx, o)).To(Equal(expected))
+			},
+			Entry("ascending", gorp.DirectionAsc, []string{"Valve"}),
+			Entry("descending", gorp.DirectionDesc, []string{"amber"}),
+		)
+
+		DescribeTable(
+			"Should match names in their exact case",
+			func(ctx SpecContext, match, expected []string) {
+				var res []socket.Socket
+				Expect(svc.NewRetrieve().
+					Where(socket.MatchNames(match...)).
+					Entries(&res).
+					Exec(ctx, env.DB)).To(Succeed())
+				Expect(lo.Map(res, func(s socket.Socket, _ int) string {
+					return s.Name
+				})).To(ConsistOf(expected))
+			},
+			Entry(
+				"the same case",
+				[]string{"Valve", "amber"},
+				[]string{"Valve", "amber"},
+			),
+			Entry("another case", []string{"VALVE", "Amber"}, []string{}),
+		)
 	})
 
 	Describe("Delete", func() {

@@ -88,10 +88,11 @@ func dirNameToKey(name string) (ChannelKey, error) {
 // key that Open skipped. Close waits for the removals. A removal that fails goes to the
 // error handler, and the next Open removes the files. On the pointer log layout, Delete
 // waits until Run or Close starts, and returns ErrDBClosed at a Close. The files go
-// while Run runs, with no wait for open iterators, and Close does not wait for them. A
-// removal waits for a read in progress, and an iterator open at the delete can fail its
-// next read with an error. On the pointer log layout, a Delete of a key whose removal
-// failed also tries the removal again.
+// while Run runs. A segment file that an open read uses stays until no read uses it,
+// and the directory of the key goes with its last segment file. Until then, a channel
+// of the key cannot be created. Close waits for the unlinks in flight. A removal that
+// an open read still holds when Run ends finishes at the next Open. A Delete of a key
+// whose removal failed also tries the removal again.
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
 	if db.engine != nil {
@@ -170,10 +171,7 @@ func (db *DB) startRemoval(key ChannelKey, releaseIndex func()) {
 			err = db.fs.SyncDir("")
 		}
 		if err != nil {
-			db.errorHandler(channel.Wrap(key, errors.Mark(
-				errors.Wrap(err, "failed to remove the files of a deleted channel"),
-				ErrRemoveFailed,
-			)))
+			db.errorHandler(removeFailedError(key, err))
 			if releaseIndex != nil {
 				db.drops.Lock()
 				db.drops.kept = append(db.drops.kept, releaseIndex)
@@ -192,6 +190,15 @@ func (db *DB) startRemoval(key ChannelKey, releaseIndex func()) {
 			db.releasing.Add(-1)
 		}
 	})
+}
+
+// removeFailedError returns err, a failed removal of the files of the deleted key,
+// marked with ErrRemoveFailed.
+func removeFailedError(key ChannelKey, err error) error {
+	return channel.Wrap(key, errors.Mark(
+		errors.Wrap(err, "failed to remove the files of a deleted channel"),
+		ErrRemoveFailed,
+	))
 }
 
 // removeChannelDir removes the data files of the channel directory name in fs, then its

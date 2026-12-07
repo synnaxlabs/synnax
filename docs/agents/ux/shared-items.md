@@ -39,6 +39,9 @@
   never refuses the save, so the confirm stays enabled when the task lookup fails, and
   shows the error. A blank name reads "this message" or "this ICD". The editor removes a
   field at once: that is a direct edit of the ICD.
+- A save of a task drops each link to a field that an ICD edit removed. It keeps each
+  other break that the stored task has, and the task shows it as an error. The Core
+  refuses a save that adds a new break, and a new task must have none.
 - The message format field of a task names the ICD and counts the tasks that use it, as
   the ICD icon and "<ICD> · Used by N tasks", and its popover lists them. The icon, not
   a word after the name, marks it as an ICD, so a name the user wrote shows as written.

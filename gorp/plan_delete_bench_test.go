@@ -28,44 +28,12 @@ func openDeletePlanBench(
 	*gorp.Table[int32, dependentsBenchHolder],
 ) {
 	b.Helper()
-	db := openBenchDB(b)
-	ctx := b.Context()
-	targets, err := gorp.OpenTable(ctx, gorp.TableConfig[int32, benchEntry]{
-		DB:     db,
-		Name:   "target",
-		Issued: func(int32) bool { return true },
-	})
-	if err != nil {
-		b.Fatal(err)
-	}
-	holderTable, err := gorp.OpenTable(
-		ctx,
-		gorp.TableConfig[int32, dependentsBenchHolder]{
-			DB:         db,
-			Name:       "holder",
-			References: newDependentsBenchRefs(),
-		},
-	)
-	if err != nil {
-		b.Fatal(err)
-	}
-	b.Cleanup(func() {
-		if err := errors.Join(holderTable.Close(), targets.Close()); err != nil {
-			b.Error(err)
-		}
-	})
+	db, targets, holderTable := openDependentsBench(b, n)
 	entries := make([]benchEntry, n)
 	for i := range entries {
 		entries[i] = benchEntry{ID: int32(i), Data: "target"}
 	}
-	if err = targets.NewCreate().Entries(&entries).Exec(ctx, db); err != nil {
-		b.Fatal(err)
-	}
-	held := make([]dependentsBenchHolder, 3*n)
-	for i := range held {
-		held[i] = dependentsBenchHolder{Key: int32(i), Targets: []int32{int32(i % n)}}
-	}
-	if err = holderTable.NewCreate().Entries(&held).Exec(ctx, db); err != nil {
+	if err := targets.NewCreate().Entries(&entries).Exec(b.Context(), db); err != nil {
 		b.Fatal(err)
 	}
 	return db, targets, holderTable

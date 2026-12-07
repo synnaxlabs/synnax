@@ -35,6 +35,8 @@ class TestNIDeviceClient:
         assert got.name == "NI 9205"
         assert got.rack == rack.key
         assert got.status is not None
+        assert got.status.details is not None
+        assert got.status.details.device == dev.key
 
     def test_retrieve_by_filter(self, client: sy.Synnax, rack: sy.Rack) -> None:
         """Should retrieve the devices that a filter field selects."""

@@ -49,16 +49,16 @@ describe("Channel", () => {
       expect(channel.dataType).toEqual(DataType.FLOAT32);
     });
 
-    test("leaves builtIn to the Core", async () => {
+    test("leaves builtin to the Core", async () => {
       const crude: channel.New = {
         name: id.create(),
         dataType: DataType.FLOAT32,
         virtual: true,
-        // @ts-expect-error - only the Core sets builtIn.
-        builtIn: true,
+        // @ts-expect-error - only the Core sets builtin.
+        builtin: true,
       };
       const ch = await client.channels.create(crude);
-      expect(ch.builtIn).toBe(false);
+      expect(ch.builtin).toBe(false);
     });
 
     test("create calculated", async () => {

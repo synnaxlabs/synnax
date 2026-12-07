@@ -9,7 +9,7 @@
 
 import { type channel, DataType, group, type Synnax } from "@synnaxlabs/client";
 import {
-  builtInsFetches,
+  builtinsFetches,
   createChannelGroup,
   createTestClient,
   holdRequests,
@@ -315,8 +315,8 @@ describe("Channel select", () => {
     const createReadyClient = async (): Promise<Synnax> => {
       const client = createTestClient();
       const send = spyOnSend(client);
-      await expect.poll(() => builtInsFetches(send).length).toBeGreaterThan(0);
-      await builtInsFetches(send)[0];
+      await expect.poll(() => builtinsFetches(send).length).toBeGreaterThan(0);
+      await builtinsFetches(send)[0];
       return client;
     };
 

@@ -136,9 +136,10 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await uses.fetch(req),
-        // An enumeration whose uses the client does not hold fetches the query again.
+        // A matching enumeration whose uses the client does not hold fetches the query
+        // again.
         matches: (enumeration, req) =>
-          uses.lacks(enumeration, req) ? null : matches(enumeration, req.where),
+          uses.match(enumeration, req, matches(enumeration, req.where)),
         serverComputed: (req) => serverComputed(req.where),
         triggers: [uses.trigger],
       },
@@ -248,20 +249,13 @@ export class Client extends query.Retriever<
    * @throws {Error} if one is built in or a record uses it. The Core then deletes none.
    */
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
-        await this.unary.send(
-          "/enumeration/delete",
-          { keys: keysArr },
-          deleteReqZ,
-          emptyZ,
-        ),
+      commit: async (keys) =>
+        await this.unary.send("/enumeration/delete", { keys }, deleteReqZ, emptyZ),
     });
-    drop();
   }
 
   /**

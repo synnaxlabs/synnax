@@ -236,6 +236,8 @@ export class Series<T extends TelemValue = TelemValue> {
    * for an ArrayBuffer and for an empty JS array.
    * @throws RangeError when an ArrayBuffer's byte length is not a multiple of the
    * data type's density.
+   * @throws TypeError when the data type is UUID and a string sample is not a valid
+   * UUID.
    */
   constructor(props: SeriesParams | CrudeSeries) {
     if (isCrudeSeries(props)) props = { data: props };
@@ -319,13 +321,15 @@ export class Series<T extends TelemValue = TelemValue> {
         : isArray
           ? data
           : Array.from<number | bigint>(data);
-      const first = data_[0];
+      let first = data_[0];
       if (
         first instanceof TimeStamp ||
         first instanceof Date ||
         first instanceof TimeSpan
-      )
+      ) {
         data_ = data_.map((v) => new TimeStamp(v as CrudeTimeStamp).valueOf());
+        first = data_[0];
+      }
       if (this.dataType.equals(DataType.STRING)) {
         this.cachedLength = data_.length;
         const encoded = (data_ as string[]).map((s) => new TextEncoder().encode(s));
@@ -364,6 +368,12 @@ export class Series<T extends TelemValue = TelemValue> {
           offset += e.byteLength;
         }
         this._data = buf;
+      } else if (this.dataType.equals(DataType.UUID) && typeof first === "string") {
+        const density = this.dataType.density.valueOf();
+        const bytes = new Uint8Array(data_.length * density);
+        for (let i = 0; i < data_.length; i++)
+          bytes.set(uuid.toBytes(data_[i] as string), i * density);
+        this._data = bytes.buffer;
       } else if (this.dataType.equals(DataType.BOOLEAN)) {
         const bytes = new Uint8Array(data_.length);
         for (let i = 0; i < data_.length; i++) bytes[i] = data_[i] ? 1 : 0;
@@ -1389,19 +1399,15 @@ class StringSeriesIterator implements Iterator<string> {
 
 class JSONSeriesIterator implements Iterator<unknown> {
   private readonly wrapped: Iterator<string>;
-  private static schema = z.record(z.string(), z.unknown());
 
   constructor(wrapped: Iterator<string>) {
     this.wrapped = wrapped;
   }
 
-  next(): IteratorResult<object> {
+  next(): IteratorResult<unknown> {
     const next = this.wrapped.next();
     if (next.done === true) return { done: true, value: undefined };
-    return {
-      done: false,
-      value: binary.JSON_CODEC.decodeString(next.value, JSONSeriesIterator.schema),
-    };
+    return { done: false, value: binary.JSON_CODEC.decodeString(next.value) };
   }
 }
 

@@ -5,16 +5,17 @@
 To get started contributing to Pluto, read the development environment setup guide for
 [macOS](../docs/tech/setup-macos.md) or [Windows](../docs/tech/setup-windows.md).
 
-## Running the Storybook
+## Running the development server
 
-Before running the storybook, you must build the upstream dependencies. To do this, run
-the following command from the root of the repository:
+Before running the development server, you must build the upstream dependencies. To do
+this, run the following command from the root of the repository:
 
 ```bash
 pnpm build:pluto
 ```
 
-Then, to run the storybook, run the following command from the root of the repository:
+Then, to start the Vite development server of Pluto, run the following command from the
+root of the repository:
 
 ```bash
 pnpm dev:pluto
@@ -23,11 +24,6 @@ pnpm dev:pluto
 If you make a change to an upstream dependency, you will need to rebuild it in order for
 the changes to reflect in the development server. For more information on this process,
 see the [TypeScript Build Guide](../docs/tech/typescript/build.md).
-
-### Important note
-
-Vite HMR (Hot Module Reload) does not work consistently with the latest Storybook
-version. You may need to (hard) reload the page to see your changes.
 
 ## Running the tests
 
@@ -66,21 +62,21 @@ of functionality.
 ### Module naming conventions and imports
 
 Naming conventions are scoped to a module, meaning that a component's name is only
-unique within the module it is defined in. For example, a `ButtonIcon` component is
-within the `button` module in a file called `Icon.tsx` and the component is named
-`Icon`. When using the component in another module, we would import it as follows:
+unique within the module it is defined in. For example, a color swatch component is
+within the `color` folder in a file called `Swatch.tsx` and the component is named
+`Swatch`. When using the component in another module, we would import it as follows:
 
 ```tsx
-import { Button } from "@/button";
+import { Color } from "@/color";
 
 const MyComponent = () => {
-  return <Button.Button>...</Button.Button>;
+  return <Color.Swatch value={{ type: "fixed", value: [0, 0, 0, 1] }} />;
 };
 ```
 
 ### The worker component tree
 
-**TL;DR - Modules with uppercase names i.e. `Button` are only usable in the main thread,
+**TL;DR - Modules with uppercase names i.e. `Color` are only usable in the main thread,
 and modules with lowercase names i.e. `color` are usable in both the main and worker
 threads.**
 
@@ -99,19 +95,19 @@ As `tsx` files cannot be imported into web-workers, we need to be careful about 
 imports we use in different sections of the codebase. To help with this, we've
 established a "case-convention" for modules that are safe to be used in web-workers.
 
-Uppercase modules, like the `Button` module above, are **only** usable in the main
+Uppercase modules, like the `Color` module above, are **only** usable in the main
 thread, and are uppercase to satisfy the `jsx` compiler. Lowercase modules, like the
-`color` module are safe to be used in both the main and worker threads.
+`color` module, are safe to be used in both the main and worker threads.
 
 This means that we **often have modules with the same name, but different casing**. For
-example, the `Color` module contains React components like the `Color.Picker` and
-`Color.Swatch` which cannot be used in web-workers, and the `color` module contains
-primitives like the `color.Color` class and the `color.Crude` type.
+example, the `Color` module from `@/color` contains React components like the
+`Color.Swatch` and `Color.Editor` which cannot be used in web-workers. The `color`
+module from `@/color/aether` holds the worker code, such as `color.resolve` and
+`color.SeriesProvider`. A worker-safe module lives in its own folder, so it never
+imports a `tsx` file.
 
 This means that uppercase (main thread) modules are typically **extensions** of the
-lowercase (worker thread) modules. For example, the `Color` module _re-exports_ the
-`color.Color` class as `Color.Color` along with the `Color.Picker` and `Color.Swatch`
-and other main thread-specific tooling.
+lowercase (worker thread) modules.
 
 ### Z-indexing
 

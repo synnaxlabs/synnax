@@ -193,8 +193,8 @@ class TestStreamer:
 
     def test_open_streamer_no_channels(self, client: sy.Synnax) -> None:
         """Should not throw an exception when a streamer is opened with no channels"""
-        with client.open_streamer([]):
-            pass
+        with client.open_streamer([]) as s:
+            assert s.read(timeout=0.1) is None
 
     def test_open_streamer_channel_not_found(self, client: sy.Synnax) -> None:
         """Should throw an exception when a streamer is opened with an unknown
@@ -458,7 +458,8 @@ class TestAsyncStreamerClose:
         write(client, virtual_channel, [1])
         write(client, virtual_channel, [2])
         async with asyncio.timeout(READ_TIMEOUT):
-            await s.read()
+            frame = await s.read()
+        assert list(frame[virtual_channel.key]) == [1]
         await asyncio.sleep(0.1)
         await s.close()
 

@@ -229,7 +229,7 @@ plain text. The Driver cannot log in with a user certificate.
 | Policy                      | `security_policy`                 | None                       | `"None"` goes only with the mode `"None"`. See [security policies](#security-policies).   |
 | Certificate                 | `client_certificate`              | Empty                      | The key of a certificate with a private key. Empty uses the Driver certificate.           |
 | Server certificate          | `server_certificate`              | Empty                      | The key of the trusted certificate. Empty trusts the certificate of the first connection. |
-| Validate server certificate | `certificate_validation_disabled` | `False`                    | The switch shows the opposite value.                                                      |
+| Validate server certificate | `certificate_validation_disabled` | `False`                    | The checkbox shows the opposite value.                                                    |
 | Request timeout             | `client_timeout_ms`               | 5,000 ms                   | The wait for a reply to each request and connection attempt.                              |
 | Session timeout             | `session_timeout_ms`              | 1,200,000 ms (20 minutes)  | How long the server keeps a session that gets no requests.                                |
 | Channel lifetime            | `secure_channel_lifetime_ms`      | 600,000 ms (10 minutes)    | How long the keys of the connection last before the Driver renews them.                   |

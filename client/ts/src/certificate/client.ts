@@ -144,11 +144,12 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await this.fetchThrough(req),
-        // A certificate whose uses the client does not hold fetches the query again.
-        matches: (certificate, req) =>
-          req.includeUses === true && !uses.has(certificate.key)
-            ? null
-            : matches(LINES, certificate, req.where),
+        // A matching certificate whose uses the client does not hold fetches the query
+        // again.
+        matches: (certificate, req) => {
+          if (!matches(LINES, certificate, req.where)) return false;
+          return req.includeUses === true && !uses.has(certificate.key) ? null : true;
+        },
         serverComputed: (req) => serverComputed(LINES, req.where),
       },
       compose: (certificate, q) =>
@@ -227,20 +228,18 @@ export class Client extends query.Retriever<
    * secret of its private key.
    */
   async delete(keys: Key | Key[], opts: query.WriteOptions = {}): Promise<void> {
-    const keysArr = array.toArray(keys);
-    const drop = () => [this.store.delete(keysArr)];
-    await query.optimistic({
-      rollbacks: drop(),
+    await query.optimisticDelete({
+      table: this.store,
+      keys,
       onOptimistic: opts.onOptimistic,
-      commit: async () =>
+      commit: async (keys) =>
         await this.cfg.unary.send(
           "/certificate/delete",
-          { keys: keysArr },
+          { keys },
           deleteReqZ,
           emptyResZ,
         ),
     });
-    drop();
   }
 
   private async fetchThrough(req: RetrieveRequest): Promise<query.Answer<Certificate>> {

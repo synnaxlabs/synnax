@@ -64,6 +64,46 @@ func b2Without(keys []uint32, t uint32) []uint32 {
 	return slices.DeleteFunc(keys, func(k uint32) bool { return k == t })
 }
 
+func openB2Channels(ctx SpecContext, db *gorp.DB) *gorp.Table[uint32, b2Channel] {
+	GinkgoHelper()
+	return MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, b2Channel]{
+		DB:     db,
+		Name:   "channel",
+		Issued: func(uint32) bool { return true },
+	}))
+}
+
+func b2TaskReferences() []gorp.Reference[string, b2Task] {
+	return []gorp.Reference[string, b2Task]{
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Task, uint32]{
+			Name:     "reads",
+			Table:    "channel",
+			OnDelete: gorp.Restrict,
+			Kind:     gorp.Use,
+			Targets:  func(t *b2Task) []uint32 { return slices.Clone(t.Reads) },
+		}),
+		gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Task, uint32]{
+			Name:     "plotted",
+			Table:    "channel",
+			OnDelete: gorp.Detach,
+			Kind:     gorp.Use,
+			Targets:  func(t *b2Task) []uint32 { return slices.Clone(t.Plotted) },
+			Detach:   func(t *b2Task, k uint32) { t.Plotted = b2Without(t.Plotted, k) },
+		}),
+	}
+}
+
+func b2PlotPlottedReference() gorp.Reference[string, b2Plot] {
+	return gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Plot, uint32]{
+		Name:     "plotted",
+		Table:    "channel",
+		OnDelete: gorp.Detach,
+		Kind:     gorp.Use,
+		Targets:  func(p *b2Plot) []uint32 { return slices.Clone(p.Plotted) },
+		Detach:   func(p *b2Plot, k uint32) { p.Plotted = b2Without(p.Plotted, k) },
+	})
+}
+
 var _ = Describe("Planned delete breaker 2", func() {
 	var (
 		db       *gorp.DB
@@ -75,33 +115,11 @@ var _ = Describe("Planned delete breaker 2", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New(), gorp.WithCodec(msgpack.Codec)))
 		StartRun(db.Run)
-		channels = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[uint32, b2Channel]{
-			DB:     db,
-			Name:   "channel",
-			Issued: func(uint32) bool { return true },
-		}))
+		channels = openB2Channels(ctx, db)
 		tasks = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b2Task]{
-			DB:   db,
-			Name: "task",
-			References: []gorp.Reference[string, b2Task]{
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Task, uint32]{
-					Name:     "reads",
-					Table:    "channel",
-					OnDelete: gorp.Restrict,
-					Kind:     gorp.Use,
-					Targets:  func(t *b2Task) []uint32 { return slices.Clone(t.Reads) },
-				}),
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Task, uint32]{
-					Name:     "plotted",
-					Table:    "channel",
-					OnDelete: gorp.Detach,
-					Kind:     gorp.Use,
-					Targets:  func(t *b2Task) []uint32 { return slices.Clone(t.Plotted) },
-					Detach: func(t *b2Task, k uint32) {
-						t.Plotted = b2Without(t.Plotted, k)
-					},
-				}),
-			},
+			DB:         db,
+			Name:       "task",
+			References: b2TaskReferences(),
 		}))
 		plots = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b2Plot]{
 			DB:   db,
@@ -114,16 +132,7 @@ var _ = Describe("Planned delete breaker 2", func() {
 					Kind:     gorp.Place,
 					Targets:  func(p *b2Plot) []string { return []string{p.Task} },
 				}),
-				gorp.NewKeyReference(gorp.KeyReferenceConfig[string, b2Plot, uint32]{
-					Name:     "plotted",
-					Table:    "channel",
-					OnDelete: gorp.Detach,
-					Kind:     gorp.Use,
-					Targets:  func(p *b2Plot) []uint32 { return slices.Clone(p.Plotted) },
-					Detach: func(p *b2Plot, k uint32) {
-						p.Plotted = b2Without(p.Plotted, k)
-					},
-				}),
+				b2PlotPlottedReference(),
 			},
 		}))
 		statuses = MustOpen(gorp.OpenTable(ctx, gorp.TableConfig[string, b2Status]{

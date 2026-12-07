@@ -30,7 +30,7 @@
 //   - Type variables with optional constraints (numeric, integer, float)
 //
 // Function Types:
-//   - Functions with named inputs, outputs, and configuration parameters
+//   - Functions with named inputs and outputs
 //
 // # Usage
 //

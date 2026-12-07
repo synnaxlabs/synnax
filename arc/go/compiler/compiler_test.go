@@ -3709,6 +3709,25 @@ var _ = Describe("Compiler", func() {
 			assertResult(results[0], 1.0)
 		})
 
+		DescribeTable(
+			"should keep an indexed write to a stateful series from the first call",
+			func(ctx SpecContext, write string) {
+				output := MustSucceed(compileWithHostImports(ctx, fmt.Sprintf(`
+				func test() i64 {
+					s series i64 $= [0, 0]
+					%s
+					return s[0]
+				}`, write), nil))
+				mod := MustSucceed(r.Instantiate(ctx, output.WASM))
+				test := mod.ExportedFunction("test")
+				for _, expected := range []uint64{1, 2, 3} {
+					Expect(test.Call(ctx)).To(ConsistOf(expected))
+				}
+			},
+			Entry("assignment", "s[0] = s[0] + 1"),
+			Entry("compound assignment", "s[0] += 1"),
+		)
+
 		Describe("Index function", func() {
 			// The body of the function before and after its host call. The host
 			// call sits inside the if block, so an index in range does not reach it.

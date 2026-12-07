@@ -99,7 +99,7 @@ export type Where = {
   leaseholder?: filter.Set<typeof node.keyZ>;
   dataType?: filter.Set<typeof telem.dataTypeZ>;
   isIndex?: filter.Bool;
-  builtIn?: filter.Bool;
+  builtin?: filter.Bool;
   virtual?: boolean;
   path?: filter.Set<z.ZodString>;
   groups?: group.Key[];
@@ -128,8 +128,8 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
   dataType: filter.setZ(telem.dataTypeZ).optional(),
   /** isIndex selects by is_index. */
   isIndex: filter.boolZ.optional(),
-  /** builtIn matches the built-in channels, or every other channel when false. */
-  builtIn: filter.boolZ.optional(),
+  /** builtin matches the built-in channels, or every other channel when false. */
+  builtin: filter.boolZ.optional(),
   /**
    * virtual matches virtual channels that are not calculated, or every other channel
    * when false.
@@ -211,8 +211,8 @@ export const payloadZ = z.object({
    * be used for streaming purposes.
    */
   virtual: z.boolean().default(false),
-  /** builtIn is true for a channel that a Core service makes for its own work. */
-  builtIn: z.boolean().default(false),
+  /** builtin is true for a channel that a Core service makes for its own work. */
+  builtin: z.boolean().default(false),
   /**
    * expression is an Arc expression for calculated channels. If set, the channel is
    * automatically configured as virtual.

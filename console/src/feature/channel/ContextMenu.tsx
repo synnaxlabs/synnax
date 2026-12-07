@@ -32,8 +32,6 @@ export interface ContextMenuProps {
   replacedItems?: readonly MenuItemKey[];
   /** Edits the name of the channel. Without it, Rename is absent. */
   onRename?: (record: channel.Channel) => void;
-  /** The command whose keys Rename shows on this surface. Rename binds nothing. */
-  renameShortcut?: string;
   /** Items the surface adds after Rename, such as Group selection in a tree. */
   editMenuItems?: ReactNode;
   /** Items the surface adds among the copy and link items. */
@@ -53,7 +51,6 @@ export const ContextMenu = ({
   primaryMenuItems,
   replacedItems = NO_ITEMS,
   onRename,
-  renameShortcut,
   editMenuItems,
   extraMenuItems,
 }: ContextMenuProps): ReactElement => {
@@ -62,6 +59,7 @@ export const ContextMenu = ({
   const ids = channel.resourceID(keys);
   const canUpdate = Access.useUpdateGranted(ids);
   const canDelete = Access.useDeleteGranted(ids);
+  const { rename } = Tree.useMenuCommands();
   const handleLink = Core.useCopyLinkToClipboard();
   const openCalculated = Channel.useCalculatedModal();
   const openDelete = Impact.useDialog();
@@ -92,11 +90,8 @@ export const ContextMenu = ({
       <Menu.Divider />
       {canUpdate && (
         <>
-          {single != null && onRename != null && !single.builtIn && (
-            <Base.RenameItem
-              onClick={() => onRename(single)}
-              shortcut={renameShortcut}
-            />
+          {single != null && onRename != null && !single.builtin && (
+            <Base.RenameItem onClick={() => onRename(single)} shortcut={rename} />
           )}
           {editMenuItems}
         </>

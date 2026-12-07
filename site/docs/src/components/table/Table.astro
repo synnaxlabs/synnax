@@ -13,20 +13,26 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 // A cell that only says Yes or No shows a mark instead, except in the first column.
-const MARKS: Record<string, string> = {
-    Yes: renderToStaticMarkup(
-        createElement(Icon.Check, {
-            className: "docs-mark docs-mark--yes",
-            "aria-label": "Yes",
-        }),
-    ),
-    No: renderToStaticMarkup(
-        createElement(Icon.Subtract, {
-            className: "docs-mark docs-mark--no",
-            "aria-label": "No",
-        }),
-    ),
-};
+const MARKS = new Map<string, string>([
+    [
+        "Yes",
+        renderToStaticMarkup(
+            createElement(Icon.Check, {
+                className: "docs-mark docs-mark--yes",
+                "aria-label": "Yes",
+            }),
+        ),
+    ],
+    [
+        "No",
+        renderToStaticMarkup(
+            createElement(Icon.Subtract, {
+                className: "docs-mark docs-mark--no",
+                "aria-label": "No",
+            }),
+        ),
+    ],
+]);
 
 const props = Astro.props;
 const html = await Astro.slots.render("default");
@@ -80,7 +86,7 @@ const labeled = html
                     ? " data-whole"
                     : "";
             const cell = `${label}${empty}${whole}${numClass(col)}${attrs}`;
-            const content = (col > 0 ? MARKS[value] : undefined) ?? body;
+            const content = (col > 0 ? MARKS.get(value) : undefined) ?? body;
             return `<td ${cell}><span>${content}</span></td>`;
         });
     })

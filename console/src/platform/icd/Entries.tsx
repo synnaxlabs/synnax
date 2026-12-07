@@ -18,19 +18,11 @@ import { Text } from "@synnaxlabs/lyra/text";
 import type { Tree } from "@synnaxlabs/lyra/tree";
 import { ICD as PICD, Synnax as PSynnax } from "@synnaxlabs/pluto";
 import { deep, payload } from "@synnaxlabs/x";
-import {
-  type Dispatch,
-  type PropsWithChildren,
-  type ReactElement,
-  type RefObject,
-  type SetStateAction,
-  useRef,
-  useState,
-} from "react";
+import { type PropsWithChildren, type ReactElement, useRef, useState } from "react";
 
 import { CSS } from "@/platform/css";
 import { Empty } from "@/platform/empty";
-import { MessageLabel, SuitRead } from "@/platform/icd/Bindings";
+import { MessageLabel } from "@/platform/icd/Bindings";
 import { type BoundMessage, messageOf } from "@/platform/icd/configure";
 import {
   AddField,
@@ -247,13 +239,6 @@ const EntryDetails = ({
 interface PanesProps extends EntriesProps {
   /** The escaped name of the device, which starts the names of new channels. */
   prefix: string;
-  /** The key of each selected tree item. */
-  selected: string[];
-  onSelect: Dispatch<SetStateAction<string[]>>;
-  expanded: string[];
-  onExpand: Dispatch<SetStateAction<string[]>>;
-  /** The key of each message that the task made. */
-  made: RefObject<Set<string>>;
 }
 
 export interface EntriesProps {
@@ -262,20 +247,16 @@ export interface EntriesProps {
 }
 
 /** The entries as a tree, beside the details of the selected item. */
-const Panes = ({
-  device,
-  prefix,
-  selected,
-  onSelect,
-  expanded,
-  onExpand,
-  made,
-}: PanesProps): ReactElement => {
+const Panes = ({ device, prefix }: PanesProps): ReactElement => {
   const client = PSynnax.use();
   const ctx = PForm.useContext();
   const handleError = Status.useErrorHandler();
   const formats = useFormats();
   const entries = PForm.useFieldValue(ENTRIES);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [expanded, setExpanded] = useState(() => initialExpanded(entries));
+  const made = useRef(new Set<string>());
+  const treeRef = useRef<HTMLDivElement>(null);
   const addDisabledReason = useAddDisabledReason(entries);
   const {
     tree,
@@ -297,9 +278,10 @@ const Panes = ({
     fallbackPayload: () => streamPayload(ctx.get(ENTRIES).value, messagesOf(formats)),
     made,
     selected,
-    onSelect,
+    onSelect: setSelected,
     expanded,
-    onExpand,
+    onExpand: setExpanded,
+    treeRef,
   });
 
   /**
@@ -326,8 +308,9 @@ const Panes = ({
       messages: [icd.readMessageZ.parse({ message: message.key })],
     });
     PForm.fieldListUtils(ctx, ENTRIES).push(entry);
-    onSelect([entry.key]);
+    setSelected([entry.key]);
     tree.expand(entry.key);
+    treeRef.current?.focus();
   };
   // Adds run one at a time, so a second click cannot make a second ICD.
   const addExclusive = useExclusiveCallback(add);
@@ -400,6 +383,7 @@ const Panes = ({
       list={
         <Task.Views.TreeList
           {...tree}
+          ref={treeRef}
           onSelect={handleSelect}
           menu={contextMenu}
           emptyMessage="No entries"
@@ -476,28 +460,11 @@ const EntryPlans = ({ prefix, stored, children }: EntryPlansProps): ReactElement
  */
 export const Entries = ({ device }: EntriesProps): ReactElement => {
   const entries = PForm.useFieldValue(ENTRIES);
-  // A new ICD mounts the children of WithFormats again, so their state lives here.
-  const [selected, setSelected] = useState<string[]>([]);
-  const [expanded, setExpanded] = useState(() => initialExpanded(entries));
-  const made = useRef(new Set<string>());
   const prefix = channel.escapeInvalidName(device.name);
   return (
     <WithFormats icdKeys={entries.map((e) => e.icd)}>
       <EntryPlans prefix={prefix} stored={device.read}>
-        <Panes
-          device={device}
-          prefix={prefix}
-          selected={selected}
-          onSelect={setSelected}
-          expanded={expanded}
-          onExpand={setExpanded}
-          made={made}
-        />
-        {entries.flatMap(({ key, messages }) =>
-          messages.map(({ message }, read) => (
-            <SuitRead key={`${key}/${message}`} path={entryPath(key)} read={read} />
-          )),
-        )}
+        <Panes device={device} prefix={prefix} />
       </EntryPlans>
     </WithFormats>
   );

@@ -33,6 +33,7 @@
 #include "driver/bus/holders.h"
 #include "driver/bus/receiver.h"
 #include "driver/bus/tasks.h"
+#include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
 #include "driver/pipeline/testutil/pipeline.h"
@@ -71,19 +72,9 @@ struct Lines {
     };
 
     Lines() {
-        synnax::icd::DelimitedTextField v;
-        v.key = x::uuid::create();
-        v.name = "v";
-        v.position = 1;
-        synnax::icd::Message m;
-        m.key = x::uuid::create();
-        m.name = "reading";
-        m.payload = synnax::icd::TextPayload{.prefix = "T", .fields = {v}};
-        this->ic.key = x::uuid::create();
-        this->ic.name = "sensor";
-        this->ic.framing = synnax::icd::DelimitedFraming{};
-        this->ic.messages = {m};
-        this->read = {.message = m.key, .bindings = {{.field = v.key, .channel = 2}}};
+        const auto v = bus::testutil::text_field("v", 1);
+        this->ic = bus::testutil::text_icd(v, {.prefix = "T"});
+        this->read = bus::testutil::read_entry(this->ic, v, 2).messages[0];
     }
 };
 

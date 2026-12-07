@@ -453,7 +453,7 @@ x::errors::Error check_stranded_processes() {
         // The PID file holds the supervisor, which runs the Driver of the service.
         const bool supervised = official_pid != 0 && parent_pid(pid) == official_pid;
         if (pid != official_pid && pid != current_pid && !supervised) {
-            LOG(WARNING) << "found stranded driver process with PID: " << pid;
+            LOG(WARNING) << "found stranded Driver process with PID: " << pid;
             found_stranded = true;
             if (kill(pid, SIGTERM) != 0) {
                 LOG(WARNING) << "failed to terminate process " << pid << ": "

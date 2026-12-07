@@ -87,8 +87,33 @@ type keyEntry struct {
 	order  []ref
 	claims []*claim
 	pub    atomic.Pointer[Channel]
+	count  *pubCount
 	// visSpan and durSpan join the spans of every segment in each view.
 	visSpan, durSpan span
+}
+
+// pubCount counts the publishes of the owner, for a reader that loads more than one
+// Channel: it is odd while a request of the owner publishes, and grows by two with each
+// request that publishes. Only the owner writes it.
+type pubCount struct {
+	n    atomic.Uint64
+	open bool
+}
+
+// begin makes the count odd before the first publish of a request.
+func (p *pubCount) begin() {
+	if !p.open {
+		p.open = true
+		p.n.Add(1)
+	}
+}
+
+// end makes the count even again at the end of a request that published.
+func (p *pubCount) end() {
+	if p.open {
+		p.open = false
+		p.n.Add(1)
+	}
 }
 
 func byID(o *segEntry, id uint64) int { return cmp.Compare(o.vis.ID, id) }
@@ -274,17 +299,15 @@ func sameSegment(a, b Segment) bool {
 		a.TailCRC == b.TailCRC && slices.Equal(a.Pointers, b.Pointers)
 }
 
-// publish stores a new visible Channel of c for readers, or nil when c has no segment.
+// publish stores a new visible Channel of c for readers, which holds no segment when c
+// has none. Only a Drop stores nil, as the state then does not hold the key.
 func (c *keyEntry) publish() {
-	if len(c.segs) == 0 {
-		c.pub.Store(nil)
-		return
-	}
 	ch := &Channel{Key: c.key, sealed: c.sealed, order: c.order, last: c.visSpan.last}
 	ch.open = make([]Segment, 0, len(c.open))
 	for _, s := range c.open {
 		ch.open = append(ch.open, s.vis)
 	}
+	c.count.begin()
 	c.pub.Store(ch)
 }
 

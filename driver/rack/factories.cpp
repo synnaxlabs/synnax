@@ -77,14 +77,18 @@ void configure_state(const Config &config, FactoryList &factories) {
                 .message = OUTBOX_FAILURE_MSG,
                 .description =
                     config.outbox_err.data() +
-                    " Until then, Arc tasks that set statuses fail to start.",
+                    " Until then, Arc tasks that set statuses or use ranges fail to "
+                    "start.",
             })
         );
         return;
     }
     if (!config.incompatible_core_version) {
         factories.push_back(
-            std::make_unique<status::Factory>(status::Health{}, config.outbox_alert)
+            std::make_unique<status::Factory>(
+                status::Health{},
+                std::vector{config.outbox_alert, config.keys_alert}
+            )
         );
         return;
     }
@@ -155,9 +159,18 @@ void configure_arc(
     FactoryList &factories,
     const std::shared_ptr<x::thread::rt::Manager> &rt_manager
 ) {
-    configure_integration(config, factories, arc::INTEGRATION_NAME, [&rt_manager]() {
-        return std::make_unique<arc::Factory>(rt_manager);
-    });
+    configure_integration(
+        config,
+        factories,
+        arc::INTEGRATION_NAME,
+        [&config, &rt_manager]() {
+            return std::make_unique<arc::Factory>(
+                rt_manager,
+                config.status_keys_store,
+                config.arc
+            );
+        }
+    );
 }
 
 void configure_ethercat(
