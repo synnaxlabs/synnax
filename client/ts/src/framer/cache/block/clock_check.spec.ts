@@ -153,10 +153,15 @@ describe("Check: cache blocks on more than one clock", () => {
           ),
         ),
     });
-    await reader.fill(new TimeRange(seconds(0), seconds(5)), data);
+    // A read must bring the clock of each series it returns, so each read also reads
+    // the old clock. Both blocks start at the same time, so they share one Core read.
+    const fill = async (tr: TimeRange): Promise<void> => {
+      await Promise.all([reader.fill(tr, data), reader.fill(tr, old)]);
+    };
+    await fill(new TimeRange(seconds(0), seconds(5)));
     // The second read starts at the coverage end of the first, at 29 s.
     now = seconds(60);
-    await reader.fill(new TimeRange(seconds(0), seconds(40)), data);
+    await fill(new TimeRange(seconds(0), seconds(40)));
     const block = store.findRaw(data, 0);
     expect(valuesOf(block?.fetchedOf(old))).toEqual([1, 2, 3, 4]);
     expect(block?.fetchedOf(old).at(-1)?.alignment).toBe(cacheBlock.alignmentOf(0, 4));
