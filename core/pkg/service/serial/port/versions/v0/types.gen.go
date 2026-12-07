@@ -179,6 +179,8 @@ type StatusDetails struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Port is the key of the port.
 	Port Key `json:"port" msgpack:"port"`
+	// Connected is true when a task on the port holds it open.
+	Connected bool `json:"connected" msgpack:"connected"`
 }
 
 // Status is the status of a port.
