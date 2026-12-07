@@ -212,6 +212,7 @@ type Transport struct {
 	ICDCreate   freighter.UnaryServer[icd.CreateRequest, icd.CreateResponse]
 	ICDRetrieve freighter.UnaryServer[icd.RetrieveRequest, icd.RetrieveResponse]
 	ICDCheck    freighter.UnaryServer[icd.CheckRequest, icd.CheckResponse]
+	ICDShapes   freighter.UnaryServer[icd.ShapesRequest, icd.ShapesResponse]
 	ICDDispatch freighter.UnaryServer[icd.DispatchRequest, icd.DispatchResponse]
 	ICDImport   freighter.UnaryServer[icd.ImportRequest, icd.ImportResponse]
 	ICDDelete   freighter.UnaryServer[icd.DeleteRequest, struct{}]
@@ -677,6 +678,7 @@ func (l *Layer) BindTo(t Transport) {
 		t.ICDCreate,
 		t.ICDRetrieve,
 		t.ICDCheck,
+		t.ICDShapes,
 		t.ICDDispatch,
 		t.ICDImport,
 		t.ICDDelete,
@@ -1032,6 +1034,7 @@ func (l *Layer) BindTo(t Transport) {
 	t.ICDCreate.BindHandler(bind.Write(l.binder, l.ICD.Create))
 	t.ICDRetrieve.BindHandler(bind.Read(l.binder, l.ICD.Retrieve))
 	t.ICDCheck.BindHandler(bind.Read(l.binder, l.ICD.Check))
+	t.ICDShapes.BindHandler(l.ICD.Shapes)
 	t.ICDDispatch.BindHandler(bind.Write(l.binder, l.ICD.Dispatch))
 	t.ICDImport.BindHandler(bind.Write(l.binder, l.ICD.Import))
 	t.ICDDelete.BindHandler(bind.Write(l.binder, l.ICD.Delete))
@@ -1402,6 +1405,7 @@ func NewLayer(cfgs ...LayerConfig) (*Layer, error) {
 	}
 	if l.Group, err = group.NewService(group.ServiceConfig{
 		Group: cfg.Service.Group,
+		Tree:  cfg.Service.Tree,
 	}); err != nil {
 		return nil, err
 	}

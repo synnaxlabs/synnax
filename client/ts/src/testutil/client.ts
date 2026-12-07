@@ -183,6 +183,64 @@ export const holdRequests = (
 };
 
 /**
+ * Holds each frame that a stream of client reads from engage until release, as a slow
+ * stream would, so the response to a request can arrive before the changes it made.
+ * held counts the held frames. Call it before the client opens a stream, inside a test:
+ * the hold ends when that test finishes.
+ */
+export const holdChanges = (client: Synnax) => {
+  const released = Promise.withResolvers<void>();
+  let engaged = false;
+  let held = 0;
+  const open = client.openStreamer.bind(client);
+  const spy = vi.spyOn(client, "openStreamer").mockImplementation(async (config) => {
+    const streamer = await open(config);
+    const read = streamer.read.bind(streamer);
+    vi.spyOn(streamer, "read").mockImplementation(async () => {
+      const frame = await read();
+      if (engaged) {
+        held++;
+        await released.promise;
+      }
+      return frame;
+    });
+    return streamer;
+  });
+  onTestFinished(() => {
+    released.resolve();
+    spy.mockRestore();
+  });
+  return {
+    engage: () => {
+      engaged = true;
+    },
+    release: () => released.resolve(),
+    held: () => held,
+  };
+};
+
+/**
+ * Tracks each request that client sends from now on. idle is true while no request
+ * waits for its response. Call it inside a test: the tracking ends when that test
+ * finishes.
+ */
+export const trackRequests = (client: Synnax, field: "transport" = "transport") => {
+  const { unary } = client[field];
+  const send = unary.send.bind(unary);
+  let waiting = 0;
+  const spy = vi.spyOn(unary, "send").mockImplementation(async (...args) => {
+    waiting++;
+    try {
+      return await send(...args);
+    } finally {
+      waiting--;
+    }
+  });
+  onTestFinished(() => spy.mockRestore());
+  return { idle: () => waiting === 0 };
+};
+
+/**
  * Waits until the client's cache is current: its change stream is live and a reconcile
  * succeeded after the stream last went live or missed changes, so a lookup that the
  * cache can answer sends no request.

@@ -523,7 +523,8 @@ var _ = Describe("Service", func() {
 				return icd.NewRemoveAction(icd.RemovePayload{
 					Path: []string{"messages"}, Key: f.m.Key.String(),
 				})
-			}, " does not exist in ICD Plant. Change the config, then deploy the task."),
+			}, `Topic "plant/status": the ICD Plant does not have the message. Change `+
+				"the config, then deploy the task."),
 		)
 
 		It("Should save an entry of a message with no fields and report it on the "+
@@ -562,7 +563,21 @@ var _ = Describe("Service", func() {
 				)
 				read := readMessage(other, binding(other, 0, f.value))
 				return []map[string]any{icdEntry("plant/x", f.ic, read)}
-			}, "entries.0.messages.0.message", "does not exist in ICD Plant"),
+			}, "entries.0.messages.0.message",
+				`topic "plant/x": the ICD Plant does not have the message`),
+			Entry("a message that the ICD lacks, in an entry with no topic",
+				func(f format) []map[string]any {
+					other := jsonMessage(
+						"Other",
+						nil,
+						jsonField("v", "/v", icd.FloatJSONField{}),
+					)
+					read := readMessage(other, binding(other, 0, f.value))
+					return []map[string]any{icdEntry("", f.ic, read)}
+				},
+				"entries.0.messages.0.message",
+				"entries.0.messages.0.message: the ICD Plant does not have the message",
+			),
 			Entry("a field that the message lacks", func(f format) []map[string]any {
 				read := readMessage(f.m, map[string]any{
 					"field": uuid.New(), "channel": f.value.Key(),
@@ -1165,6 +1180,27 @@ var _ = Describe("Service", func() {
 			},
 		)
 
+		It("Should reject a target with no topic that sends a message its ICD lacks, "+
+			"with no name", func(ctx SpecContext) {
+			ic, _, _ := createSetpoint(ctx)
+			other := jsonMessage(
+				"Other",
+				nil,
+				jsonField("v", "/v", icd.FloatJSONField{}),
+			)
+			cmd := createCommand(ctx, telem.Float64T)
+			Expect(tasks.Create(ctx, svc.Write, msgpack.EncodedJSON{
+				"targets": []any{
+					messageTarget("", ic, other, channelBinding(other, 0, cmd)),
+				},
+			})).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError(ContainSubstring(
+					"targets.0.message: the ICD Plant does not have the message",
+				)),
+			))
+		})
+
 		It("Should reject a null binding", func(ctx SpecContext) {
 			_, _, target := createSetpoint(ctx)
 			message, ok := target["message"].(map[string]any)
@@ -1323,7 +1359,8 @@ var _ = Describe("Service", func() {
 			st := taskStatus(ctx, key)
 			Expect(st.Variant).To(Equal(status.VariantError))
 			Expect(st.Description).To(ContainSubstring(
-				"Message " + m.Key.String() + " does not exist in ICD",
+				"Target plant/x: the ICD Plant does not have the message. Change the " +
+					"config, then deploy the task.",
 			))
 		})
 

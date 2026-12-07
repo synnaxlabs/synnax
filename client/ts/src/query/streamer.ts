@@ -105,6 +105,8 @@ export interface Streamer {
    * handling. A no-op when the stream was never demanded.
    */
   close: () => Promise<void>;
+  /** Resolves once the listeners have handled each change received so far. */
+  applied: () => Promise<void>;
 }
 
 /**
@@ -251,5 +253,6 @@ export const createStreamer = ({
       if (streamer != null) await streamer.close();
       await applied;
     },
+    applied: async () => await applied,
   };
 };

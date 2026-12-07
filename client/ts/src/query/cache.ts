@@ -422,6 +422,14 @@ export class Cache {
   }
 
   /**
+   * Resolves once the listeners have handled each change that the stream received so
+   * far, so a change that arrived with another is in the cache too.
+   */
+  async applied(): Promise<void> {
+    await this.streamer?.applied();
+  }
+
+  /**
    * Subscribes to the change stream going down: a drop that starts a reconnect, a
    * failure that ends it, a reset, or a close. No change made while it is down ever
    * arrives. Returns a destructor that unsubscribes.

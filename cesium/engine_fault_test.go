@@ -208,6 +208,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			SatisfyAll(
 				MatchError(errSyncFault),
 				MatchError(ContainSubstring("failed to write the head of log 2")),
+				Not(beMarked(cesium.ErrCleanFailed)),
 			),
 			Succeed(),
 		),
@@ -215,6 +216,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			"a failed removal of a log that the switch no longer needs",
 			cleanFails,
 			SatisfyAll(
+				beMarked(cesium.ErrCleanFailed),
 				MatchError(errRemoveFault),
 				MatchError(ContainSubstring(
 					"failed to remove the heads and logs that log 3 no longer needs",
@@ -227,6 +229,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			"a failed unlink of a dead segment",
 			unlinkFails,
 			SatisfyAll(
+				beMarked(cesium.ErrCleanFailed),
 				MatchError(errRemoveFault),
 				MatchError(ContainSubstring(
 					"failed to unlink the file of a dead segment",
@@ -238,6 +241,7 @@ var _ = Describe("Engine storage faults on the pointer log", func() {
 			"a failed orphan pass",
 			orphanFails,
 			SatisfyAll(
+				beMarked(cesium.ErrCleanFailed),
 				MatchError(errRemoveFault),
 				MatchError(ContainSubstring("the orphan pass failed")),
 			),
@@ -316,6 +320,7 @@ var _ = Describe("Dead segments on the pointer log, with a failed unlink", func(
 		Expect(clean.Close()).To(Succeed())
 		unlinkFault := func(key cesium.ChannelKey) types.GomegaMatcher {
 			return SatisfyAll(
+				beMarked(cesium.ErrCleanFailed),
 				MatchError(errRemoveFault),
 				MatchError(ContainSubstring(
 					"failed to unlink the file of a dead segment",

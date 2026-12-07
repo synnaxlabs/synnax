@@ -401,10 +401,10 @@ func (e *engine) run(ctx context.Context, removeDeleted func(context.Context)) e
 		orphaned := make(chan error, 1)
 		e.exec(func() { orphaned <- e.orphans(snapshot) })
 		if orphanErr := <-orphaned; orphanErr != nil {
-			e.errorHandler(errors.Wrap(
+			e.errorHandler(errors.Mark(errors.Wrap(
 				orphanErr,
 				"the orphan pass failed, and the next start runs it again",
-			))
+			), ErrCleanFailed))
 		}
 	}
 	close(e.ready)

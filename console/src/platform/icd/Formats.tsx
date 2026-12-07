@@ -219,12 +219,18 @@ interface WithFormatProps extends PropsWithChildren {
 const WithFormat = ({ icdKey, children }: WithFormatProps): ReactElement => {
   const isPreview = Task.useIsPreview();
   const canEdit = Access.useUpdateGranted(icd.resourceID(icdKey));
-  const { form, flush } = PICD.useForm({
+  const { form, flush, settled } = PICD.useForm({
     query: { key: icdKey },
     mode: isPreview || !canEdit ? "preview" : "normal",
   });
   PICD.useCheck({ key: icdKey, form });
-  Task.useFlushFirst(flush);
+  // An ICD edit changes the config hash of each task that uses it, and a deploy pins
+  // its start to the hash that the cache holds.
+  Task.useFlushFirst(async () => {
+    if (!(await flush())) return false;
+    await settled();
+    return true;
+  });
   const formats = new Map(useContext(Context)).set(icdKey, form);
   return <Context value={formats}>{children}</Context>;
 };

@@ -232,7 +232,7 @@ std::pair<std::vector<driver::icd::Writer>, x::errors::Error> build_writers(
     writers.reserve(endpoints.size());
     for (const auto &ep: endpoints) {
         if (ep.disabled) continue;
-        const auto name = "endpoint " + ep.method + " " + ep.path;
+        const auto name = endpoint_name(ep.method, ep.path);
         if (!ep.icd.has_value() || !ep.message.has_value())
             return {
                 std::vector<driver::icd::Writer>(),
