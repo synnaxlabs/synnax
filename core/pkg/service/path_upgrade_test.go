@@ -16,7 +16,9 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service"
 	"github.com/synnaxlabs/synnax/pkg/service/arc"
+	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channelv1 "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v1"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -53,10 +55,35 @@ func listsOf(ctx context.Context, n testutil.Node, key arc.Key) [2][]channel.Key
 	return [2][]channel.Key{a.Base().Reads, a.Base().Writes}
 }
 
+// applyTo applies acts to the stored calculation that writes the channel with key.
+func applyTo(
+	ctx context.Context,
+	n testutil.Node,
+	l *service.Layer,
+	key channel.Key,
+	acts ...calculation.Action,
+) error {
+	GinkgoHelper()
+	c := calculationOf(ctx, n, l.Calculation, key)
+	return n.DB.WithTx(ctx, func(tx gorp.Tx) error {
+		_, _, err := l.Calculation.NewWriter(tx).ApplyTo(ctx, c, acts...)
+		return err
+	})
+}
+
+// setExpression returns the action that sets the expression of a calculation.
+func setExpression(expression string) calculation.Action {
+	return calculation.NewSetAction(calculation.SetPayload{
+		Path:  []string{"expression"},
+		Value: expression,
+	})
+}
+
 var _ = Describe("Path upgrade", func() {
 	const (
 		kept     = "Kept a channel name in text"
 		repeated = "Chose one of several channels of a name"
+		failed   = "Failed to compile calculation"
 	)
 
 	It("Should write the path of each channel in a folder that a bare name reads",
@@ -154,29 +181,151 @@ var _ = Describe("Path upgrade", func() {
 		Expect(statusDescriptions(ctx, n, kept)).To(BeEmpty())
 	})
 
-	It("Should report a bare name of a calculation that reads a channel in a folder "+
-		"that Arc cannot read", func(ctx SpecContext) {
+	Describe(
+		"A calculation that reads a channel in a folder that Arc cannot read",
+		func() {
+			var (
+				n      testutil.Node
+				l      *service.Layer
+				stored []channelv1.Channel
+			)
+			BeforeEach(func(ctx SpecContext) {
+				n = testutil.NewNode(ctx)
+				stand := folder("Stand A")
+				stored = storeV062(
+					ctx,
+					n,
+					[]string{"pt", "pt", "doubled"},
+					func(cs []channelv1.Channel) {
+						cs[1].Group = &stand.Key
+						cs[2].Expression = "return pt * 2"
+					},
+					stand,
+				)
+				l = MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			})
+
+			It("Should keep its bare name, add the channel to its reads, and fail its "+
+				"compile", func(ctx SpecContext) {
+				c := calculationOf(ctx, n, l.Calculation, stored[2].Key())
+				Expect(c.Expression).To(Equal("return pt * 2"))
+				Expect(c.Reads).To(Equal([]channel.Key{stored[1].Key()}))
+				Expect(statusDescriptions(ctx, n, kept)).To(ConsistOf(
+					`The text of calculated channel "doubled" reads channel "pt" by a ` +
+						`bare name at line 1, column 8. A bare name now reads only a ` +
+						`channel that is not in a folder. The upgrade did not write the ` +
+						`path "Stand A.pt" of the channel that the text read before, ` +
+						`because Arc cannot read a folder name of the path. Calculated ` +
+						`channel "doubled" does not compile until its text reads that ` +
+						`path. Rename the folder whose name Arc cannot read, then write ` +
+						`the new path in the text.`,
+				))
+				Expect(statusDescriptions(ctx, n, failed)).To(ConsistOf(
+					ContainSubstring(`"pt" reads channel "Stand A.pt"`),
+				))
+			})
+
+			DescribeTable("Should refuse an edit that leaves the name bare",
+				func(ctx SpecContext, act calculation.Action) {
+					Expect(applyTo(ctx, n, l, stored[2].Key(), act)).To(MatchError(
+						ContainSubstring(`"pt" reads channel "Stand A.pt"`),
+					))
+					Expect(calculationOf(ctx, n, l.Calculation, stored[2].Key()).Reads).
+						To(Equal([]channel.Key{stored[1].Key()}))
+				},
+				Entry("an expression edit", setExpression("return pt * 3")),
+				Entry("an edit of the operations alone", calculation.NewSetAction(
+					calculation.SetPayload{
+						Path:  []string{"operations"},
+						Value: []calculation.Operation{},
+					},
+				)),
+			)
+		},
+	)
+
+	Describe(
+		"A calculation whose text holds a local of the name that it reads",
+		func() {
+			var (
+				n      testutil.Node
+				l      *service.Layer
+				stored []channelv1.Channel
+			)
+			BeforeEach(func(ctx SpecContext) {
+				n = testutil.NewNode(ctx)
+				plant := folder("plant")
+				stored = storeV062(
+					ctx,
+					n,
+					[]string{"pt", "pt", "sum"},
+					func(cs []channelv1.Channel) {
+						cs[1].Group = &plant.Key
+						cs[2].Expression = "y := pt * 1\npt := 2.0\nreturn y + pt"
+					},
+					plant,
+				)
+				l = MustOpenContext(svctestutil.OpenLayer(ctx, n))
+			})
+
+			It("Should keep its bare name, add the channel to its reads, and fail its "+
+				"compile with a channel of the name that is not in a folder", func(
+				ctx SpecContext,
+			) {
+				c := calculationOf(ctx, n, l.Calculation, stored[2].Key())
+				Expect(c.Expression).To(Equal("y := pt * 1\npt := 2.0\nreturn y + pt"))
+				Expect(c.Reads).To(Equal([]channel.Key{stored[1].Key()}))
+				Expect(statusDescriptions(ctx, n, kept)).To(ConsistOf(
+					ContainSubstring(
+						`Calculated channel "sum" does not compile until its ` +
+							`text reads that path. Rename the symbol or the folder that takes ` +
+							`the name, then write the path in the text.`,
+					),
+				))
+				Expect(statusDescriptions(ctx, n, repeated)).To(BeEmpty())
+				Expect(statusDescriptions(ctx, n, failed)).To(ConsistOf(
+					ContainSubstring(
+						`"pt" now reads a channel that is not in a folder, ` +
+							`but it read channel "plant.pt" before`,
+					),
+				))
+			})
+
+			It("Should take an edit that writes the path, and read the channel by its "+
+				"path", func(ctx SpecContext) {
+				Expect(applyTo(
+					ctx,
+					n,
+					l,
+					stored[2].Key(),
+					setExpression("y := plant.pt * 1\npt := 2.0\nreturn y + pt"),
+				)).To(Succeed())
+				Expect(calculationOf(ctx, n, l.Calculation, stored[2].Key()).Reads).
+					To(Equal([]channel.Key{stored[1].Key()}))
+			})
+		},
+	)
+
+	It("Should list a kept channel of an Arc that imports a module, and fail its "+
+		"compile", func(ctx SpecContext) {
 		n := testutil.NewNode(ctx)
 		stand := folder("Stand A")
 		stored := storeV062(
 			ctx,
 			n,
-			[]string{"pt", "pt", "doubled"},
-			func(cs []channelv1.Channel) {
-				cs[1].Group = &stand.Key
-				cs[2].Expression = "return pt * 2"
-			},
+			[]string{"pt", "pt"},
+			func(cs []channelv1.Channel) { cs[1].Group = &stand.Key },
 			stand,
 		)
-		MustOpenContext(svctestutil.OpenLayer(ctx, n))
-		Expect(expressionOf(ctx, n, stored[2].Key())).To(Equal("return pt * 2"))
-		Expect(statusDescriptions(ctx, n, kept)).To(ConsistOf(
-			`The text of calculated channel "doubled" reads channel "pt" at line 1, ` +
-				`column 8. A bare name now reads only a channel that is not in a ` +
-				`folder, but the upgrade did not write the path "Stand A.pt", because ` +
-				`Arc cannot read a folder name of the path. Edit the text, or rename ` +
-				`a folder of the path, so that the text reads the path.`,
-		))
+		storeModule(ctx, n, "export func f() f32 { return 1.0 }")
+		text := "import m\nfunc g() f32 { return pt + m.f() }"
+		arcs := storeArcs(ctx, n, []string{text}, nil)
+		l := MustOpenContext(svctestutil.OpenLayer(ctx, n))
+		Expect(sourceOf(ctx, n, arcs[0])).To(Equal(text))
+		Expect(listsOf(ctx, n, arcs[0])).
+			To(Equal([2][]channel.Key{{stored[1].Key()}, nil}))
+		Expect(l.Arc.CompileProgram(ctx, arcs[0])).Error().
+			To(MatchError(ContainSubstring(`"pt" reads channel "Stand A.pt"`)))
 	})
 
 	It("Should warn for a name that channels in other folders also hold", func(
@@ -238,12 +387,14 @@ var _ = Describe("Path upgrade", func() {
 			To(Equal([2][]channel.Key{{stored[0].Key()}, nil}))
 		Expect(folderName(ctx, n, math.Key)).To(Equal("math"))
 		Expect(statusDescriptions(ctx, n, kept)).To(ConsistOf(
-			`The text of Arc "text" reads channel "inf" at line 2, column 23. A bare ` +
-				`name now reads only a channel that is not in a folder, but the ` +
-				`upgrade did not write the path "math.inf", because a symbol that ` +
-				`the text declares holds the name there, or the path names a member ` +
-				`of an imported module. Edit the text, or rename a folder of the ` +
-				`path, so that the text reads the path.`,
+			`The text of Arc "text" reads channel "inf" by a bare name at line 2, ` +
+				`column 23. A bare name now reads only a channel that is not in a ` +
+				`folder. The upgrade did not write the path "math.inf" of the channel ` +
+				`that the text read before, because a symbol that the text declares ` +
+				`holds the name there, or the path names a member of an imported ` +
+				`module. Arc "text" does not compile until its text reads that path. ` +
+				`Rename the symbol or the folder that takes the name, then write the ` +
+				`path in the text.`,
 		))
 	})
 

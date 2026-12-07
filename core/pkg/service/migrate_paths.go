@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
@@ -36,11 +37,12 @@ import (
 // channel of that name with the highest key (channelv1.PathRename), since an older Core
 // read any one of them, in no fixed order. When that channel is in a folder, the name
 // becomes its path, read with cfg. The name stays bare when Arc cannot read the path,
-// or when the text cannot take it, and then an Arc adds the channel to its lists, which
-// its compile checks. A warning status reports each name kept bare, except an Arc name
-// whose path Arc cannot read, which the lists of the Arc keep. It also reports each
-// name read in a folder that channels in other folders also hold. It runs after
-// newRenameReport, so text holds the new names.
+// or when the text cannot take it, and then an Arc adds the channel to its lists, and a
+// calculation to its reads, which their compiles check. A warning status reports each
+// name kept bare, except an Arc name whose path Arc cannot read, which the lists of the
+// Arc keep. It also reports each name in a folder whose path the upgrade wrote, when
+// channels in other folders also hold the name. It runs after newRenameReport, so text
+// holds the new names.
 func newPathMigration(cfg parser.Config, statuses *status.Service) gorp.Migration {
 	return migrate.New(
 		"v63_channel_paths",
@@ -139,14 +141,13 @@ func (p *pathPass) arc(
 		if !res.Parsed {
 			return nil
 		}
-		r, wr, err := rw.Channels(ctx, src)
+		r, wr, err := rw.Held(ctx, src, res)
 		if err != nil {
 			return err
 		}
-		reads = append(reads, rw.Bare(res, r)...)
-		writes = append(writes, rw.Bare(res, wr)...)
-		read.Add(r...)
-		read.Add(wr...)
+		reads = append(reads, r...)
+		writes = append(writes, wr...)
+		read.Add(p.rewritten(res)...)
 		return nil
 	}
 	renamed, err := arc.RewriteSource(ctx, rw, a.Type(), &b.Source, done)
@@ -167,7 +168,9 @@ func (p *pathPass) arc(
 	return true, nil
 }
 
-// calculations rewrites the expression of each calculation.
+// calculations rewrites the expression of each calculation. Each channel in a folder
+// that the expression still reads by a bare name joins the reads of its calculation, so
+// that a compile reads the name as that channel and refuses it.
 func (p *pathPass) calculations(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -195,7 +198,6 @@ func (p *pathPass) calculations(
 		if err != nil {
 			return err
 		}
-		// A calculation has no list of channels to keep reading such a channel by.
 		unreadable, err := rw.Unreadable(ctx, src)
 		if err != nil {
 			return err
@@ -207,22 +209,33 @@ func (p *pathPass) calculations(
 		if err = p.reportKept(ctx, w, noun, name, "", kept); err != nil {
 			return err
 		}
-		read := make(set.Set[channel.Key])
-		for _, r := range res.References {
-			if k, ok := p.renames.Bound(r.Name); ok && r.Binding == symbol.KindChannel {
-				read.Add(k)
-			}
-		}
+		read := set.New(p.rewritten(res)...)
 		if err = p.reportRepeats(ctx, w, noun, name, read); err != nil {
 			return err
 		}
-		if res.Text != c.Expression {
-			c.Expression = res.Text
+		reads := slices.Sorted(slices.Values(
+			lo.Uniq(slices.Concat(c.Reads, rw.Kept(kept.References))),
+		))
+		if res.Text != c.Expression || !slices.Equal(reads, c.Reads) {
+			c.Expression, c.Reads = res.Text, reads
 			changed = append(changed, c)
 		}
 	}
 	return gorp.WrapWriter[calculation.Key, calculation.Calculation](tx).
 		Set(ctx, changed...)
+}
+
+// rewritten returns each channel that a reference of res reads by the path that the
+// upgrade wrote.
+func (p *pathPass) rewritten(res channelv1.Result) []channel.Key {
+	var keys []channel.Key
+	for _, r := range res.References {
+		k, ok := p.renames.Bound(r.Name)
+		if ok && !r.Kept && r.Binding == symbol.KindChannel {
+			keys = append(keys, k)
+		}
+	}
+	return keys
 }
 
 // reportKept writes a warning status for each reference that res kept bare in the text
@@ -233,36 +246,46 @@ func (p *pathPass) reportKept(
 	noun, holder, function string,
 	res channelv1.Result,
 ) error {
+	text := noun
 	if function != "" {
-		noun = fmt.Sprintf("function %q of %s", function, noun)
+		text = fmt.Sprintf("function %q of %s", function, noun)
 	}
 	for _, r := range res.References {
 		if !r.Kept {
 			continue
 		}
 		why := "the text does not parse, or its names do not bind"
+		fix := "Fix the text, then write the path in it."
 		if _, unreadable := parser.UnreadableHint(r.NewName, p.cfg); unreadable {
 			why = "Arc cannot read a folder name of the path"
+			fix = "Rename the folder whose name Arc cannot read, then write the new " +
+				"path in the text."
 		} else if r.Captured {
 			why = "a symbol that the text declares holds the name there, or the " +
 				"path names a member of an imported module"
+			fix = "Rename the symbol or the folder that takes the name, then write " +
+				"the path in the text."
 		}
 		s := status.Status[any]{
 			Name:    holder,
 			Variant: status.VariantWarning,
 			Message: "Kept a channel name in text",
 			Description: fmt.Sprintf(
-				"The text of %s %q reads channel %q at line %d, column %d. A bare "+
-					"name now reads only a channel that is not in a folder, but the "+
-					"upgrade did not write the path %q, because %s. Edit the text, or "+
-					"rename a folder of the path, so that the text reads the path.",
-				noun,
+				"The text of %s %q reads channel %q by a bare name at line %d, "+
+					"column %d. A bare name now reads only a channel that is not in a "+
+					"folder. The upgrade did not write the path %q of the channel "+
+					"that the text read before, because %s. %s %q does not compile "+
+					"until its text reads that path. %s",
+				text,
 				holder,
 				r.Name,
 				r.Line,
 				r.Column+1,
 				r.NewName,
 				why,
+				strings.ToUpper(noun[:1])+noun[1:],
+				holder,
+				fix,
 			),
 			Time: telem.Now(),
 		}

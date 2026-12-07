@@ -212,102 +212,124 @@ var _ = Describe("Path rename", func() {
 		})
 	})
 
-	Describe("Channels", func() {
+	Describe("Held", func() {
 		w := pathRewriter(
 			map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("out")},
-			map[v1.Key]string{1: "Stand A.pt", 2: "Stand A.out"},
+			map[v1.Key]string{1: "plant.pt", 2: "plant.out"},
 		)
+		held := func(ctx SpecContext, src v1.Source) ([]v1.Key, []v1.Key) {
+			GinkgoHelper()
+			return MustSucceed2(w.Held(ctx, src, MustSucceed(w.Rewrite(ctx, src))))
+		}
 
-		It("Should return the channels that the nodes and functions of a program "+
-			"read and write", func(ctx SpecContext) {
-			reads, writes := MustSucceed2(w.Channels(ctx, program(
+		It("Should list no channel whose path the rewrite wrote", func(
+			ctx SpecContext,
+		) {
+			reads, writes := held(ctx, program(
 				"func pass() {v f64} f64 { return v }\n"+
 					"func copy() { out = pt }\n"+
 					"pt -> pass() -> out",
-			)))
-			Expect(reads).To(Equal([]v1.Key{1}))
-			Expect(writes).To(Equal([]v1.Key{2}))
-		})
-
-		It("Should return the channels that the functions of a module read and "+
-			"write", func(ctx SpecContext) {
-			reads, writes := MustSucceed2(w.Channels(ctx, v1.Source{
-				Text: "export func copy() { out = pt }",
-				Form: v1.FormModule,
-			}))
-			Expect(reads).To(Equal([]v1.Key{1}))
-			Expect(writes).To(Equal([]v1.Key{2}))
-		})
-
-		It("Should return the channels that a graph function body reads", func(
-			ctx SpecContext,
-		) {
-			reads, writes := MustSucceed2(w.Channels(ctx, body("{ return pt }")))
-			Expect(reads).To(Equal([]v1.Key{1}))
-			Expect(writes).To(BeEmpty())
-		})
-
-		It("Should return no channels of a text that does not parse", func(
-			ctx SpecContext,
-		) {
-			reads, writes := MustSucceed2(w.Channels(ctx, program("func {")))
+			))
 			Expect(reads).To(BeEmpty())
 			Expect(writes).To(BeEmpty())
 		})
 
-		It("Should return no channels of a text that does not analyze", func(
-			ctx SpecContext,
-		) {
-			reads, writes := MustSucceed2(w.Channels(ctx, program(
+		DescribeTable(
+			"Should list the channels that a text still reads and writes by a bare "+
+				"name",
+			func(ctx SpecContext, src v1.Source, reads, writes []v1.Key) {
+				w := pathRewriter(
+					map[v1.Key]v1.TextChannel{1: f64("pt"), 2: f64("out")},
+					map[v1.Key]string{1: "plant.pt", 2: "Stand A.out"},
+				)
+				r, wr := MustSucceed2(
+					w.Held(ctx, src, MustSucceed(w.Rewrite(ctx, src))),
+				)
+				Expect(r).To(Equal(reads))
+				Expect(wr).To(Equal(writes))
+			},
+			Entry(
+				"of the nodes and functions of a program",
+				program("func copy() { out = pt }\npt -> copy()"),
+				nil,
+				[]v1.Key{2},
+			),
+			Entry(
+				"of the functions of a module",
+				v1.Source{Text: "export func copy() { out = pt }", Form: v1.FormModule},
+				nil,
+				[]v1.Key{2},
+			),
+			Entry("of a graph function body", body("{ return out }"), []v1.Key{2}, nil),
+		)
+
+		It("Should list as reads the channels that the kept references of a text "+
+			"that does not analyze bind", func(ctx SpecContext) {
+			reads, writes := held(ctx, program(
 				"func copy() { out = pt }\npt -> missing() -> out",
-			)))
+			))
+			Expect(reads).To(Equal([]v1.Key{1, 2}))
+			Expect(writes).To(BeEmpty())
+		})
+
+		It("Should list no channel of a text that does not parse", func(
+			ctx SpecContext,
+		) {
+			reads, writes := held(ctx, program("func {"))
 			Expect(reads).To(BeEmpty())
+			Expect(writes).To(BeEmpty())
+		})
+
+		It("Should list only the channels in folders that the text still reads by "+
+			"a bare name", func(ctx SpecContext) {
+			w := pathRewriter(
+				map[v1.Key]v1.TextChannel{
+					1: f64("inf"),
+					2: f64("pt"),
+					3: f64("ox"),
+					4: f64("top"),
+				},
+				map[v1.Key]string{1: "math.inf", 2: "plant.pt", 3: "Stand A.ox"},
+			)
+			src := program("import math\nfunc f() f64 { return inf + pt + ox + top }")
+			reads, writes := MustSucceed2(
+				w.Held(ctx, src, MustSucceed(w.Rewrite(ctx, src))),
+			)
+			Expect(reads).To(Equal([]v1.Key{1, 3}))
 			Expect(writes).To(BeEmpty())
 		})
 
 		It("Should fail for a calculation", func(ctx SpecContext) {
-			Expect(w.Channels(ctx, calculation("return pt"))).Error().
+			Expect(w.Held(ctx, calculation("return pt"), v1.Result{})).Error().
 				To(MatchError(ContainSubstring("no channels of text form")))
 		})
 	})
 
-	Describe("Bare", func() {
+	Describe("Kept", func() {
 		w := pathRewriter(
-			map[v1.Key]v1.TextChannel{
-				1: f64("inf"),
-				2: f64("pt"),
-				3: f64("ox"),
-				4: f64("top"),
-			},
-			map[v1.Key]string{1: "math.inf", 2: "plant.pt", 3: "Stand A.ox"},
+			map[v1.Key]v1.TextChannel{1: f64("inf"), 2: f64("ox"), 3: f64("top")},
+			map[v1.Key]string{1: "math.inf", 2: "Stand A.ox"},
 		)
-		var res v1.Result
-		BeforeEach(func(ctx SpecContext) {
-			res = MustSucceed(w.Rewrite(ctx, program(
-				"import math\nfunc f() f64 { return inf + pt + ox + top }",
-			)))
+
+		It("Should return each channel in a folder that a kept reference binds, "+
+			"sorted with no repeats", func() {
+			Expect(w.Kept([]v1.Reference{
+				{Name: "ox", Kept: true},
+				{Name: "inf", Kept: true},
+				{Name: "ox", Kept: true},
+			})).To(Equal([]v1.Key{1, 2}))
 		})
 
 		DescribeTable(
-			"Should return a channel in a folder that the text still reads by a bare "+
-				"name",
-			func(key v1.Key) {
-				Expect(w.Bare(res, []v1.Key{key})).To(Equal([]v1.Key{key}))
-			},
-			Entry("a reference that the rewrite kept", v1.Key(1)),
-			Entry("a path that Arc cannot read", v1.Key(3)),
+			"Should leave out a reference",
+			func(ref v1.Reference) { Expect(w.Kept([]v1.Reference{ref})).To(BeEmpty()) },
+			Entry("that the rewrite wrote", v1.Reference{Name: "ox"}),
+			Entry(
+				"of a channel that is not in a folder",
+				v1.Reference{Name: "top", Kept: true},
+			),
+			Entry("of no channel", v1.Reference{Name: "missing", Kept: true}),
 		)
-
-		DescribeTable(
-			"Should leave out a channel that the text does not read by a bare name",
-			func(key v1.Key) { Expect(w.Bare(res, []v1.Key{key})).To(BeEmpty()) },
-			Entry("a path that the rewrite wrote", v1.Key(2)),
-			Entry("a channel that is not in a folder", v1.Key(4)),
-		)
-
-		It("Should keep the order of keys", func() {
-			Expect(w.Bare(res, []v1.Key{3, 2, 1})).To(Equal([]v1.Key{3, 1}))
-		})
 	})
 
 	Describe("Unreadable", func() {

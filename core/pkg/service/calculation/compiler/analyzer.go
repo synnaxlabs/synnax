@@ -53,8 +53,15 @@ type Analyzer struct {
 	symbols  arc.SymbolResolver
 	resolver *cachingResolver
 	cfg      parser.Config
-	// snap reads the folders of the analyzed outputs that are not stored yet.
+	// snap reads the folders of the analyzed outputs that are not stored yet, and the
+	// channels that each analysis keeps.
 	snap gorp.Snapshot
+	// channels reads the channels that each analysis keeps.
+	channels *channel.Service
+	// lookups records the reads of the channels that each analysis keeps. It is nil
+	// when
+	// no caller checks them again.
+	lookups *resolver.Lookups
 	// stl holds the Arc standard library symbols, built on the first analysis.
 	// symbol.NewRoot copies them into each analysis, so later analyses reuse them.
 	stl []*symbol.Symbol
@@ -77,6 +84,17 @@ func NewAnalyzer(
 		cfg:      parser.ConfigOf(cfgs...),
 		snap:     snap,
 	}
+}
+
+// WithChannels makes a read, in its snapshot, the channels that an analysis keeps
+// through channels, and record the reads in lookups for resolver.CompileConsistent.
+// lookups may be nil when no caller checks the reads again. It returns a.
+func (a *Analyzer) WithChannels(
+	channels *channel.Service,
+	lookups *resolver.Lookups,
+) *Analyzer {
+	a.channels, a.lookups = channels, lookups
+	return a
 }
 
 func (r *cachingResolver) Resolve(
@@ -136,15 +154,38 @@ type AnalysisResult struct {
 // AnalyzeExpression parses expression as the calculation that writes output, infers its
 // return type, and extracts the set of channel dependencies. A derivative operation
 // makes the output a float64 channel. Later calls resolve the output with its analyzed
-// type. An expression that fails analysis returns *diagnostics.Diagnostics. A channel
-// read that fails returns its error.
+// type. kept holds the channels that the stored calculation reads: an expression that
+// reads a channel in a folder of kept by a bare name fails, as resolver.BareGuard
+// describes. Analyzing with kept needs WithChannels. An expression that fails analysis
+// returns *diagnostics.Diagnostics. A channel read that fails returns its error.
 func (a *Analyzer) AnalyzeExpression(
 	ctx context.Context,
 	output channel.Channel,
 	expression string,
 	derivative bool,
+	kept ...channel.Key,
 ) (AnalysisResult, error) {
-	a.resolver.SymbolResolver = resolver.NewConsistent(a.symbols)
+	if len(kept) > 0 && a.channels == nil {
+		return AnalysisResult{}, errors.New(
+			"cannot analyze an expression that keeps channels with no channel service",
+		)
+	}
+	lookups := a.lookups
+	if lookups == nil {
+		lookups = new(resolver.Lookups)
+	}
+	guard, err := resolver.NewBareGuard(
+		ctx,
+		a.channels,
+		a.snap,
+		lookups,
+		resolver.NewConsistent(a.symbols),
+		kept,
+	)
+	if err != nil {
+		return AnalysisResult{}, err
+	}
+	a.resolver.SymbolResolver = guard
 	a.resolver.unresolved = make(set.Set[string])
 	a.resolver.readErr = nil
 	t, err := parser.ParseBlock(fmt.Sprintf("{%s}", expression), a.cfg)
@@ -155,16 +196,28 @@ func (a *Analyzer) AnalyzeExpression(
 		a.stl = calculationSymbols()
 	}
 	root := symbol.NewRoot(a.resolver, a.stl, symbol.WithParserConfig(a.cfg))
+	guard.Bind(root)
 	aCtx := acontext.NewRoot(ctx, t, root).WithConfig(a.cfg)
 	dataType := statement.AnalyzeFunctionBody(aCtx)
 	if a.resolver.readErr != nil {
 		return AnalysisResult{}, a.resolver.readErr
 	}
+	var failed error
 	if !aCtx.Diagnostics.Ok() {
+		failed = aCtx.Diagnostics
+	} else if failed = guard.Check(
+		ctx,
+		[]types.Channels{channelsOf(aCtx, t)},
+	); failed != nil {
+		if _, ok := errors.AsType[*diagnostics.Diagnostics](failed); !ok {
+			return AnalysisResult{}, failed
+		}
+	}
+	if failed != nil {
 		return AnalysisResult{
 			Deps:       reads(aCtx, t),
 			Unresolved: a.resolver.unresolved.Slice(),
-		}, aCtx.Diagnostics
+		}, failed
 	}
 	inferredDataType, ok := dataType.ToTelem()
 	if !ok {
@@ -205,11 +258,19 @@ func readsOf(
 	aCtx acontext.Context[parser.IBlockContext],
 	t parser.IBlockContext,
 ) map[uint32]string {
+	return channelsOf(aCtx, t).Read
+}
+
+// channelsOf returns the channels that the analysis of block t resolved.
+func channelsOf(
+	aCtx acontext.Context[parser.IBlockContext],
+	t parser.IBlockContext,
+) types.Channels {
 	funcScope, err := aCtx.Scope.GetChildByParserRule(t)
 	if err != nil {
-		return nil
+		return types.Channels{}
 	}
-	return funcScope.Channels.Read
+	return funcScope.Channels
 }
 
 // keysOf returns the keys of names, in order.

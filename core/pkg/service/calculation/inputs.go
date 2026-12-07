@@ -57,7 +57,8 @@ type Unsaved struct {
 	// Compiled is true when a compile in the same transaction found Reads, so Inputs
 	// reads them instead of analyzing the expression again.
 	Compiled bool
-	// Reads are the channels that the expression reads, when Compiled is true.
+	// Reads are the channels that the stored calculation reads. Inputs reads them when
+	// Compiled is true, and otherwise keeps them as an analysis keeps them.
 	Reads channel.Keys
 }
 
@@ -71,7 +72,7 @@ func (s *Service) newAnalyzer(
 		symbols,
 		snap,
 		parser.Config{AllowDashedNames: resolver.AllowDashedNames(s.channels)},
-	)
+	).WithChannels(s.channels, nil)
 }
 
 // Inputs returns the stored channels that the calculations of outputs and the unsaved
@@ -156,6 +157,7 @@ func (s *Service) pendingOf(
 			},
 			Expression: c.Expression,
 			Operations: c.Operations,
+			Reads:      c.Reads,
 		})
 	}
 	return level, nil
@@ -177,6 +179,7 @@ func calculationReads(
 		u.Output,
 		u.Expression,
 		compiler.HasDerivative(u.Operations),
+		u.Reads...,
 	)
 	if _, ok := errors.AsType[*diagnostics.Diagnostics](err); err != nil && !ok {
 		return nil, err

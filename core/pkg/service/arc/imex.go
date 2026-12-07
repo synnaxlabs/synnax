@@ -78,7 +78,7 @@ func (s *Service) Decode(ctx context.Context, env imex.Envelope) (imex.Write, er
 // writePaths writes, in each text of a, the path of each channel of tx in a folder that
 // a bare name reads, as a Core read the name while a bare name read a channel in any
 // folder (channel.PathRename). It returns the lists of a: the channels in folders that
-// the texts still read and write by a bare name (channelv1.Rewriter.Bare).
+// the texts still read and write by a bare name (channelv1.Rewriter.Held).
 func (s *Service) writePaths(
 	ctx context.Context,
 	tx gorp.Tx,
@@ -98,12 +98,12 @@ func (s *Service) writePaths(
 		if !res.Parsed {
 			return nil
 		}
-		r, wr, err := w.Channels(ctx, src)
+		r, wr, err := w.Held(ctx, src, res)
 		if err != nil {
 			return err
 		}
-		reads = append(reads, w.Bare(res, r)...)
-		writes = append(writes, w.Bare(res, wr)...)
+		reads = append(reads, r...)
+		writes = append(writes, wr...)
 		return nil
 	}
 	b := a.Base()

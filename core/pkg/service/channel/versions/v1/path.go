@@ -131,11 +131,57 @@ func (w Rewriter) Unreadable(ctx context.Context, src Source) ([]Reference, erro
 	return refs, nil
 }
 
-// Channels returns the channels that the text of src reads and writes as w.Renames
+// Held returns each channel in a folder that the text of src, which res rewrote, still
+// reads and writes by a bare name, each sorted with no repeats. When the text does not
+// compile without the modules of a Core, the reads are each channel in a folder that a
+// kept reference of res, or a reference that Arc cannot read, binds. It reads no
+// calculation.
+func (w Rewriter) Held(
+	ctx context.Context,
+	src Source,
+	res Result,
+) ([]Key, []Key, error) {
+	reads, writes, analyzed, err := w.channels(ctx, src)
+	if err != nil {
+		return nil, nil, err
+	}
+	if analyzed {
+		return w.bare(res, reads), w.bare(res, writes), nil
+	}
+	unreadable, err := w.Unreadable(ctx, src)
+	if err != nil {
+		return nil, nil, err
+	}
+	return w.Kept(slices.Concat(res.References, unreadable)), nil, nil
+}
+
+// Kept returns each channel in a folder that a kept reference of refs binds, sorted
+// with
+// no repeats.
+func (w Rewriter) Kept(refs []Reference) []Key {
+	kept := make(set.Set[Key])
+	for _, r := range refs {
+		k, ok := w.Renames.Bound(r.Name)
+		if !ok || !r.Kept {
+			continue
+		}
+		if _, folded := w.Renames.Path(k); folded {
+			kept.Add(k)
+		}
+	}
+	keys := kept.Slice()
+	slices.Sort(keys)
+	return keys
+}
+
+// channels returns the channels that the text of src reads and writes as w.Renames
 // binds its names, each sorted with no repeats: of a program, those of its nodes and
-// functions, and of a graph function, those of its body. It returns none when the text
-// does not compile. It reads no calculation.
-func (w Rewriter) Channels(ctx context.Context, src Source) ([]Key, []Key, error) {
+// functions, and of a graph function, those of its body. It reports false when the text
+// does not compile.
+func (w Rewriter) channels(
+	ctx context.Context,
+	src Source,
+) ([]Key, []Key, bool, error) {
 	root := symbol.NewRoot(
 		names{renames: w.Renames},
 		w.Ambient,
@@ -144,18 +190,21 @@ func (w Rewriter) Channels(ctx context.Context, src Source) ([]Key, []Key, error
 	var held []types.Channels
 	switch src.Form {
 	case FormProgram, FormModule:
-		held = w.programChannels(ctx, src, root)
+		var analyzed bool
+		if held, analyzed = w.programChannels(ctx, src, root); !analyzed {
+			return nil, nil, false, nil
+		}
 	case FormBody:
 		p, parsed, err := w.parse(ctx, src, src.Text, names{renames: w.Renames})
 		if err != nil || !parsed {
-			return nil, nil, err
+			return nil, nil, false, err
 		}
 		p.analyze()
 		held = []types.Channels{p.scope.Channels}
 	case FormCalculation:
 		fallthrough
 	default:
-		return nil, nil, errors.Newf("no channels of text form %d", src.Form)
+		return nil, nil, false, errors.Newf("no channels of text form %d", src.Form)
 	}
 	reads, writes := make(set.Set[Key]), make(set.Set[Key])
 	for _, c := range held {
@@ -173,19 +222,14 @@ func (w Rewriter) Channels(ctx context.Context, src Source) ([]Key, []Key, error
 	r, wr := reads.Slice(), writes.Slice()
 	slices.Sort(r)
 	slices.Sort(wr)
-	return r, wr, nil
+	return r, wr, true, nil
 }
 
-// Bare returns, of keys, each channel in a folder that the text that res rewrote still
+// bare returns, of keys, each channel in a folder that the text that res rewrote still
 // reads by a bare name: Arc cannot read its path with w.Config, or res kept a reference
 // of it. It keeps the order of keys.
-func (w Rewriter) Bare(res Result, keys []Key) []Key {
-	kept := make(set.Set[Key])
-	for _, r := range res.References {
-		if k, ok := w.Renames.Bound(r.Name); ok && r.Kept {
-			kept.Add(k)
-		}
-	}
+func (w Rewriter) bare(res Result, keys []Key) []Key {
+	kept := set.New(w.Kept(res.References)...)
 	var bare []Key
 	for _, k := range keys {
 		path, ok := w.Renames.Path(k)
@@ -201,15 +245,15 @@ func (w Rewriter) Bare(res Result, keys []Key) []Key {
 }
 
 // programChannels returns the channels of the nodes and functions of the program or
-// module that src holds, and none when its text does not compile under root.
+// module that src holds. It reports false when its text does not compile under root.
 func (w Rewriter) programChannels(
 	ctx context.Context,
 	src Source,
 	root *symbol.Symbol,
-) []types.Channels {
+) ([]types.Channels, bool) {
 	t, diag := text.Parse(text.Text{Raw: src.Text}, w.Config)
 	if diag != nil {
-		return nil
+		return nil, false
 	}
 	analyze := text.Analyze
 	if src.Form == FormModule {
@@ -217,9 +261,9 @@ func (w Rewriter) programChannels(
 	}
 	program, diag := analyze(ctx, t, root, w.Config)
 	if diag != nil && !diag.Ok() {
-		return nil
+		return nil, false
 	}
-	return channelsOf(program)
+	return channelsOf(program), true
 }
 
 // channelsOf returns the channels of each node and function of program.

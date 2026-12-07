@@ -987,7 +987,7 @@ func (g *Graph) clearNodeStatus(
 func (g *Graph) newAnalyzer(tx gorp.Tx) *compiler.Analyzer {
 	return compiler.NewAnalyzer(resolver.New(g.svc, tx), tx, parser.Config{
 		AllowDashedNames: resolver.AllowDashedNames(g.svc),
-	})
+	}).WithChannels(g.svc, nil)
 }
 
 func (g *Graph) inspectNode(
@@ -1008,6 +1008,7 @@ func (g *Graph) inspectNode(
 		ch,
 		c.Expression,
 		compiler.HasDerivative(c.Operations),
+		c.Reads...,
 	)
 	nd := node{Channel: ch, calculation: c}
 	if err == nil {
