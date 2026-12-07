@@ -65,9 +65,9 @@ channels = client.channels.retrieve([tank_pressure.key, tank_temperature.key])
 When you pass one name or key, `retrieve` returns one channel. A name with no `.` finds
 the channel of that name at the top level. For a channel in a folder, pass its path,
 such as `engine.tank_pressure`. `retrieve` raises `sy.NotFoundError` when no channel
-matches, and the error names the path of a channel in a folder that has the name. When
-you pass a list, `retrieve` returns a list and leaves out the channels that it does not
-find. To get one channel for any other filter, pass `one=True`.
+matches. If you can see a channel with that name at another path, the error names the
+path. When you pass a list, `retrieve` returns a list and leaves out the channels that
+it does not find. To get one channel for any other filter, pass `one=True`.
 
 A list can hold names, paths, and keys. A key never changes, but a name can change.
 Store keys in programs that run for a long time.
@@ -90,9 +90,9 @@ const byKey = await client.channels.retrieve([tankPressure.key, sameChannel.key]
 When you pass one name or key, `retrieve` returns one channel. A name with no `.` finds
 the channel of that name at the top level. For a channel in a folder, pass its path,
 such as `engine.tank_pressure`. `retrieve` throws a `NotFoundError` when no channel
-matches, and the error names the path of a channel in a folder that has the name. When
-you pass an array, `retrieve` returns an array and leaves out the channels that it does
-not find. To get one channel for any other filter, pass `one: true`.
+matches. If you can see a channel with that name at another path, the error names the
+path. When you pass an array, `retrieve` returns an array and leaves out the channels
+that it does not find. To get one channel for any other filter, pass `one: true`.
 
 An array can hold names, paths, and keys. A key never changes, but a name can change.
 Store keys in programs that run for a long time.
