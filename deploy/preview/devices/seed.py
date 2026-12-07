@@ -161,15 +161,14 @@ def seed_modbus(client: sy.Synnax, host: str) -> None:
 
 
 def seed_http(client: sy.Synnax, host: str) -> None:
-    dev = client.devices.create(
-        http.Device(
-            host=f"{host}:{common.HTTP_PORT}",
-            secure=False,
-            verify_ssl=False,
-            timeout_ms=5000,
+    server = client.http.servers.create(
+        http.server.Server(
             name="HTTP Simulator",
             rack=running_rack(client, "http").key,
-            health_check=http.HealthCheck(path="/health"),
+            address=net.Address(host=host, port=common.HTTP_PORT),
+            transport=sy.tls.PlaintextTransport(),
+            timeout=5 * sy.TimeSpan.SECOND,
+            health_check=http.server.HealthCheck(path="/health"),
         )
     )
     names = ["temperature", "pressure"]
@@ -182,7 +181,7 @@ def seed_http(client: sy.Synnax, host: str) -> None:
     client.tasks.configure(
         http.ReadTask(
             name="HTTP Read",
-            device=dev.key,
+            device=server.key,
             rate=1,
             data_saving_disabled=True,
             endpoints=[
