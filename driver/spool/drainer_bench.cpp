@@ -75,7 +75,10 @@ void drain(benchmark::State &state) {
                 }
                 x::telem::Frame fr;
                 fr.emplace(index.key, x::telem::Series(times));
-                fr.emplace(data.key, x::telem::Series(std::vector<float>(samples, 1.5f)));
+                fr.emplace(
+                    data.key,
+                    x::telem::Series(std::vector<float>(samples, 1.5f))
+                );
                 bytes += samples * (sizeof(std::int64_t) + sizeof(float));
                 if (const auto write_err = writer->write(fr)) {
                     state.SkipWithError(write_err.message());
