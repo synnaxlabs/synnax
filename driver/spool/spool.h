@@ -197,6 +197,7 @@ class Reader {
     std::uint64_t key;
     std::unordered_map<std::uint32_t, x::telem::DataType> types;
     std::unique_ptr<journal::Reader> file;
+    std::unique_ptr<journal::OffsetFile> offset;
     std::uint64_t pos = 0;
     x::errors::Error failed;
 

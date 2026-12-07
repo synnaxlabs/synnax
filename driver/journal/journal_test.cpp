@@ -24,6 +24,7 @@
 #include "absl/crc/crc32c.h"
 #include "gtest/gtest.h"
 
+#include "x/cpp/fs/file.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "driver/journal/journal.h"
@@ -110,6 +111,26 @@ encode(const std::uint32_t salt, const std::uint8_t type, const std::string &pay
         len + static_cast<char>(type) + payload
     ));
     return len + le32(crc) + static_cast<char>(type) + payload;
+}
+
+/// @brief commits offset through a new OffsetFile at path.
+x::errors::Error commit_offset(
+    const std::filesystem::path &path,
+    const Magic &magic,
+    const Offset &offset,
+    const x::fs::OnCreate &on_create = x::fs::no_create_hook
+) {
+    auto [file, err] = OffsetFile::open(path, magic, on_create);
+    if (err) return err;
+    return file->commit(offset);
+}
+
+/// @returns the offset of a new OffsetFile at path.
+std::pair<std::optional<Offset>, x::errors::Error>
+read_offset(const std::filesystem::path &path, const Magic &magic) {
+    auto [file, err] = OffsetFile::open(path, magic);
+    if (err) return {std::nullopt, err};
+    return {file->offset(), x::errors::NIL};
 }
 
 /// @brief encodes an offset slot with a valid checksum for salt.
@@ -1032,8 +1053,11 @@ TEST_F(JournalTest, OffsetWithNoValidSlotIsCorrupt) {
 /// @brief it should write each commit to the other slot, in place.
 TEST_F(JournalTest, CommitAlternatesOffsetSlots) {
     const auto offset_path = this->dir / "0.offset";
+    const auto file = ASSERT_NIL_P(OffsetFile::open(offset_path, OFFSET));
+    EXPECT_FALSE(file->offset().has_value());
     for (std::uint64_t seq = 1; seq <= 100; seq++) {
-        ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = seq, .pos = seq}));
+        ASSERT_NIL(file->commit({.segment = seq, .pos = seq}));
+        EXPECT_EQ(file->offset().value().segment, seq);
         EXPECT_EQ(slot_seq(offset_path, (seq - 1) % 2), seq);
         const auto offset = ASSERT_NIL_P(read_offset(offset_path, OFFSET));
         EXPECT_EQ(offset.value().segment, seq);
@@ -1119,7 +1143,9 @@ TEST_F(JournalTest, OffsetWithBadMagicIsUnknownMagic) {
 /// delete sharing, as a virus scanner can.
 TEST_F(JournalTest, CommitsOffsetWhileFileIsHeld) {
     const auto offset_path = this->dir / "0.offset";
-    ASSERT_NIL(commit_offset(offset_path, OFFSET, {.segment = 1, .pos = 20}));
+    const auto file = ASSERT_NIL_P(OffsetFile::open(offset_path, OFFSET));
+    ASSERT_NIL(file->commit({.segment = 1, .pos = 20}));
+    ASSERT_NIL(file->commit({.segment = 2, .pos = 30}));
     const HANDLE h = CreateFileW(
         offset_path.c_str(),
         GENERIC_READ,
@@ -1130,12 +1156,43 @@ TEST_F(JournalTest, CommitsOffsetWhileFileIsHeld) {
         nullptr
     );
     ASSERT_NE(h, INVALID_HANDLE_VALUE);
-    const auto err = commit_offset(offset_path, OFFSET, {.segment = 2, .pos = 30});
+    auto err = x::errors::NIL;
+    for (std::uint64_t seg = 3; seg <= 10 && !err; seg++)
+        err = file->commit({.segment = seg, .pos = 40});
     CloseHandle(h);
     ASSERT_NIL(err);
-    EXPECT_EQ(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).value().segment, 2);
+    EXPECT_EQ(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).value().segment, 10);
 }
 #endif
+
+/// @brief it should keep committing on its open handle while another handle holds
+/// the file open.
+TEST_F(JournalTest, CommitsOffsetWhileAnotherHandleIsOpen) {
+    const auto offset_path = this->dir / "0.offset";
+    const auto file = ASSERT_NIL_P(OffsetFile::open(offset_path, OFFSET));
+    ASSERT_NIL(file->commit({.segment = 1, .pos = 20}));
+    const auto other = ASSERT_NIL_P(x::fs::File::open_read(offset_path));
+    for (std::uint64_t seq = 2; seq <= 10; seq++) {
+        ASSERT_NIL(file->commit({.segment = seq, .pos = 20}));
+        std::string buf(8, '\0');
+        const auto pos = HEADER_SIZE + ((seq - 1) % 2) * OFFSET_SLOT_SIZE +
+                         RECORD_PREFIX_SIZE;
+        ASSERT_EQ(ASSERT_NIL_P(other->read(pos, buf.data(), buf.size())), 8);
+        EXPECT_EQ(buf, le64(seq));
+    }
+    EXPECT_EQ(ASSERT_NIL_P(read_offset(offset_path, OFFSET)).value().segment, 10);
+}
+
+/// @brief it should keep the last offset when a commit fails.
+TEST_F(JournalTest, FailedCommitKeepsLastOffset) {
+    const auto offset_path = this->dir / "0.offset";
+    const auto file = ASSERT_NIL_P(OffsetFile::open(offset_path, OFFSET));
+    ASSERT_NIL(file->commit({.segment = 1, .pos = 20}));
+    std::filesystem::remove(offset_path);
+    std::filesystem::create_directories(offset_path);
+    ASSERT_OCCURRED_AS(file->commit({.segment = 2, .pos = 30}), x::fs::FS_ERROR);
+    EXPECT_EQ(file->offset().value().segment, 1);
+}
 
 /// @brief it should call on_create with the temp file of a new offset file only.
 TEST_F(JournalTest, CommitOffsetCallsOnCreate) {

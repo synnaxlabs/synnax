@@ -581,12 +581,7 @@ x::errors::Error Reader::commit() {
             BASE_ERROR,
             "segment " + std::to_string(this->key) + " is removed"
         );
-    return journal::commit_offset(
-        this->spool.offset_path(this->key),
-        OFFSET_MAGIC,
-        {.segment = this->key, .pos = this->pos},
-        this->spool.cfg.on_create
-    );
+    return this->offset->commit({.segment = this->key, .pos = this->pos});
 }
 
 Spool::Spool(Config cfg, std::unique_ptr<x::fs::Lock> lock):
@@ -835,9 +830,15 @@ Spool::open_reader(const std::uint64_t key) {
     reader->types = types_of(*header);
     reader->header = std::move(*header);
     reader->pos = file->pos();
-    auto [offset, o_err] = journal::read_offset(this->offset_path(key), OFFSET_MAGIC);
+    auto [offset_file, o_err] = journal::OffsetFile::open(
+        this->offset_path(key),
+        OFFSET_MAGIC,
+        this->cfg.on_create
+    );
     offset_lock.unlock();
     if (o_err) return {nullptr, o_err};
+    const auto offset = offset_file->offset();
+    reader->offset = std::move(offset_file);
     if (offset) {
         if (offset->segment != key)
             return {

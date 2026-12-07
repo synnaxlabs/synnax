@@ -608,8 +608,12 @@ TEST_F(OutboxTest, SavesOffsetOnlyAfterSync) {
         ASSERT_EVENTUALLY_EQ(outbox->size(), 0);
     }
     const auto offset = ASSERT_NIL_P(
-        journal::read_offset(this->dir / "offset", OFFSET_MAGIC)
-    );
+                            journal::OffsetFile::open(
+                                this->dir / "offset",
+                                OFFSET_MAGIC
+                            )
+    )
+                            ->offset();
     ASSERT_TRUE(offset.has_value());
     EXPECT_EQ(offset.value().segment, 0);
     EXPECT_EQ(offset.value().pos, journal::HEADER_SIZE);
@@ -645,11 +649,8 @@ TEST_F(OutboxTest, RefusesOffsetPastSegmentEnd) {
         ASSERT_NIL(outbox->set_status(set_of("first"), nullptr));
     }
     ASSERT_NIL(
-        journal::commit_offset(
-            this->dir / "offset",
-            OFFSET_MAGIC,
-            {.segment = 0, .pos = 1000}
-        )
+        ASSERT_NIL_P(journal::OffsetFile::open(this->dir / "offset", OFFSET_MAGIC))
+            ->commit({.segment = 0, .pos = 1000})
     );
     auto [outbox, err] = Outbox::open({.dir = this->dir});
     ASSERT_OCCURRED_AS(err, journal::CORRUPT);
@@ -855,8 +856,12 @@ TEST_F(OutboxTest, KeepsCompactionWhenOffsetSaveFails) {
                 const auto n = ++saves;
                 if (n == 2) return x::errors::Error(journal::BASE_ERROR, "disk failed");
                 if (n == 1)
-                    first = journal::read_offset(this->dir / "offset", OFFSET_MAGIC)
-                                .first;
+                    if (const auto f = journal::OffsetFile::open(
+                                           this->dir / "offset",
+                                           OFFSET_MAGIC
+                        )
+                                           .first)
+                        first = f->offset();
                 return err;
             },
         };
@@ -928,11 +933,8 @@ TEST_F(OutboxTest, RemovesSegmentOfStoppedCompaction) {
             ASSERT_NIL(outbox->set_status(set_of(msg), nullptr));
     }
     ASSERT_NIL(
-        journal::commit_offset(
-            this->dir / "offset",
-            OFFSET_MAGIC,
-            {.segment = 0, .pos = journal::HEADER_SIZE}
-        )
+        ASSERT_NIL_P(journal::OffsetFile::open(this->dir / "offset", OFFSET_MAGIC))
+            ->commit({.segment = 0, .pos = journal::HEADER_SIZE})
     );
     const auto partial = this->dir / "5.calls";
     {

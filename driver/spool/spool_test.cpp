@@ -815,13 +815,10 @@ TEST_F(SpoolTest, ReadsOffsetAtCloseRecordAsFullyRead) {
     for (const std::uint64_t past: {0, 1}) {
         const auto path = this->write_segment();
         const auto close = std::filesystem::file_size(path) - CLOSE_RECORD_SIZE;
-        ASSERT_NIL(
-            journal::commit_offset(
-                this->dir / "0.offset",
-                OFFSET_MAGIC,
-                {.segment = 0, .pos = close + past}
-            )
-        );
+        ASSERT_NIL(ASSERT_NIL_P(
+                       journal::OffsetFile::open(this->dir / "0.offset", OFFSET_MAGIC)
+        )
+                       ->commit({.segment = 0, .pos = close + past}));
         ASSERT_TRUE(unseal(path));
         const auto spool = this->open_spool();
         const auto reader = ASSERT_NIL_P(spool->open_reader(0));
@@ -834,11 +831,8 @@ TEST_F(SpoolTest, ReadsOffsetAtCloseRecordAsFullyRead) {
 TEST_F(SpoolTest, RejectsOffsetOfOtherSegment) {
     const auto path = this->write_segment();
     ASSERT_NIL(
-        journal::commit_offset(
-            this->dir / "0.offset",
-            OFFSET_MAGIC,
-            {.segment = 1, .pos = std::filesystem::file_size(path)}
-        )
+        ASSERT_NIL_P(journal::OffsetFile::open(this->dir / "0.offset", OFFSET_MAGIC))
+            ->commit({.segment = 1, .pos = std::filesystem::file_size(path)})
     );
     const auto spool = this->open_spool();
     ASSERT_OCCURRED_AS_P(spool->open_reader(0), CORRUPT);
@@ -848,11 +842,8 @@ TEST_F(SpoolTest, RejectsOffsetOfOtherSegment) {
 TEST_F(SpoolTest, RejectsOffsetInHeader) {
     static_cast<void>(this->write_segment());
     ASSERT_NIL(
-        journal::commit_offset(
-            this->dir / "0.offset",
-            OFFSET_MAGIC,
-            {.segment = 0, .pos = journal::HEADER_SIZE}
-        )
+        ASSERT_NIL_P(journal::OffsetFile::open(this->dir / "0.offset", OFFSET_MAGIC))
+            ->commit({.segment = 0, .pos = journal::HEADER_SIZE})
     );
     const auto spool = this->open_spool();
     ASSERT_OCCURRED_AS_P(spool->open_reader(0), CORRUPT);
@@ -1504,7 +1495,8 @@ TEST_F(SpoolTest, RemovesSegmentWithCutOffFileStart) {
 TEST_F(SpoolTest, RemovesOrphanOffset) {
     std::filesystem::create_directories(this->dir);
     ASSERT_NIL(
-        journal::commit_offset(this->dir / "2.offset", OFFSET_MAGIC, {.segment = 2})
+        ASSERT_NIL_P(journal::OffsetFile::open(this->dir / "2.offset", OFFSET_MAGIC))
+            ->commit({.segment = 2})
     );
     ASSERT_NIL_P(Spool::open(Config{.dir = this->dir, .cap = DEFAULT_CAP}));
     ASSERT_FALSE(std::filesystem::exists(this->dir / "2.offset"));
@@ -1530,7 +1522,8 @@ TEST_F(SpoolTest, SetsAsideToNextFreeName) {
     std::filesystem::create_directories(this->dir);
     append_record(this->dir / "0.seg", {.type = 2, .payload = ""});
     ASSERT_NIL(
-        journal::commit_offset(this->dir / "0.offset", OFFSET_MAGIC, {.segment = 0})
+        ASSERT_NIL_P(journal::OffsetFile::open(this->dir / "0.offset", OFFSET_MAGIC))
+            ->commit({.segment = 0})
     );
     append_file(this->dir / "0.seg.bad", "");
     append_file(this->dir / "0.offset.bad", "");

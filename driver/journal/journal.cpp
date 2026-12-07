@@ -540,23 +540,9 @@ std::optional<Slot> decode_slot(const Header &header, const char *data) {
     };
 }
 
-/// @returns the bytes of a new offset file that holds offset.
-std::string new_offset_file(const Magic &magic, const Offset &offset) {
-    const Header header{
-        .salt = static_cast<std::uint32_t>(std::random_device()()),
-        .sync_bytes = 0,
-        .max_payload = OFFSET_SIZE,
-    };
-    auto buf = encode_header(magic, header);
-    encode_slot(buf, header.salt, {.seq = 1, .offset = offset});
-    buf.resize(HEADER_SIZE + 2 * slot_size(header), '\0');
-    return buf;
-}
-
 /// @brief reads the offset file in file.
 /// @returns std::nullopt for a file shorter than a file start that holds only zeros,
-/// which a crash during the first commit can leave. The errors of read_offset for a
-/// file that exists.
+/// which a crash during the first commit can leave. The errors of OffsetFile::open.
 std::pair<std::optional<Slots>, x::errors::Error> load_slots(
     const x::fs::File &file,
     const std::filesystem::path &path,
@@ -599,56 +585,90 @@ std::pair<std::optional<Slots>, x::errors::Error> load_slots(
 }
 }
 
-std::pair<std::optional<Offset>, x::errors::Error>
-read_offset(const std::filesystem::path &path, const Magic &magic) {
-    if (auto err = x::fs::remove_temps(path)) return {std::nullopt, err};
+OffsetFile::OffsetFile(
+    std::filesystem::path path,
+    const Magic &magic,
+    x::fs::OnCreate on_create
+):
+    path(std::move(path)), magic(magic), on_create(std::move(on_create)) {}
+
+std::pair<std::unique_ptr<OffsetFile>, x::errors::Error> OffsetFile::open(
+    std::filesystem::path path,
+    const Magic &magic,
+    x::fs::OnCreate on_create
+) {
+    if (auto err = x::fs::remove_temps(path)) return {nullptr, err};
+    auto f = std::unique_ptr<OffsetFile>(
+        new OffsetFile(std::move(path), magic, std::move(on_create))
+    );
     std::error_code ec;
-    if (!std::filesystem::exists(path, ec)) {
-        if (ec) return {std::nullopt, fs_error("failed to stat " + path.string(), ec)};
-        return {std::nullopt, x::errors::NIL};
+    if (!std::filesystem::exists(f->path, ec)) {
+        if (ec) return {nullptr, fs_error("failed to stat " + f->path.string(), ec)};
+        return {std::move(f), x::errors::NIL};
     }
-    auto [file, err] = x::fs::File::open_read(path);
-    if (err) return {std::nullopt, err};
-    auto [slots, l_err] = load_slots(*file, path, magic);
-    if (l_err || !slots) return {std::nullopt, l_err};
-    return {slots->newest.offset, x::errors::NIL};
+    auto [file, err] = x::fs::File::open_rw(f->path);
+    if (err) return {nullptr, err};
+    auto [slots, l_err] = load_slots(*file, f->path, magic);
+    if (l_err) return {nullptr, l_err};
+    f->file = std::move(file);
+    if (slots) {
+        f->salt = slots->header.salt;
+        f->slot_bytes = slot_size(slots->header);
+        f->seq = slots->newest.seq;
+        f->index = slots->index;
+        f->committed = slots->newest.offset;
+    }
+    return {std::move(f), x::errors::NIL};
 }
 
-x::errors::Error commit_offset(
-    const std::filesystem::path &path,
-    const Magic &magic,
-    const Offset &offset,
-    const x::fs::OnCreate &on_create
-) {
-    std::error_code ec;
-    if (!std::filesystem::exists(path, ec)) {
-        if (ec) return fs_error("failed to stat " + path.string(), ec);
-        return x::fs::create_new(
-            path,
-            new_offset_file(magic, offset),
-            FILE_MODE,
-            on_create
-        );
+std::optional<Offset> OffsetFile::offset() const {
+    return this->committed;
+}
+
+x::errors::Error OffsetFile::commit(const Offset &offset) {
+    if (this->seq == 0) {
+        const Header header{
+            .salt = static_cast<std::uint32_t>(std::random_device()()),
+            .sync_bytes = 0,
+            .max_payload = OFFSET_SIZE,
+        };
+        auto buf = encode_header(this->magic, header);
+        encode_slot(buf, header.salt, {.seq = 1, .offset = offset});
+        buf.resize(HEADER_SIZE + 2 * slot_size(header), '\0');
+        if (this->file == nullptr) {
+            if (auto err = x::fs::create_new(
+                    this->path,
+                    buf,
+                    FILE_MODE,
+                    this->on_create
+                ))
+                return err;
+        } else {
+            if (auto err = this->file->write_at(0, buf)) return err;
+            if (auto err = this->file->sync()) return err;
+        }
+        this->salt = header.salt;
+        this->slot_bytes = slot_size(header);
+        this->seq = 1;
+        this->index = 0;
+        this->committed = offset;
+        return x::errors::NIL;
     }
-    auto [file, err] = x::fs::File::open_rw(path);
-    if (err) return err;
-    auto [slots, l_err] = load_slots(*file, path, magic);
-    if (l_err) return l_err;
-    if (!slots) {
-        if (err = file->write_at(0, new_offset_file(magic, offset)); err) return err;
-        return file->sync();
+    // Only a commit that created the file leaves it unopened.
+    if (this->file == nullptr) {
+        auto [file, err] = x::fs::File::open_rw(this->path);
+        if (err) return err;
+        this->file = std::move(file);
     }
-    // A failed sync can leave the newest slot only in the OS cache, and the write below
-    // replaces the other slot.
-    if (err = file->sync(); err) return err;
     std::string buf;
-    encode_slot(
-        buf,
-        slots->header.salt,
-        {.seq = slots->newest.seq + 1, .offset = offset}
-    );
-    const auto pos = HEADER_SIZE + (1 - slots->index) * slot_size(slots->header);
-    if (err = file->write_at(pos, buf); err) return err;
-    return file->sync();
+    encode_slot(buf, this->salt, {.seq = this->seq + 1, .offset = offset});
+    const auto other = 1 - this->index;
+    if (auto err = this->file->write_at(HEADER_SIZE + other * this->slot_bytes, buf))
+        return err;
+    if (auto err = this->file->sync()) return err;
+    this->seq++;
+    this->index = other;
+    this->committed = offset;
+    return x::errors::NIL;
 }
 }
