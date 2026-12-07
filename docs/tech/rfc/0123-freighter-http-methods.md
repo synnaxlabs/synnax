@@ -246,9 +246,9 @@ the Codec's fallback (`x/go/errors/encode.go:81`). `TypeRoach` is internal only.
 Fiber sets its `ErrorHandler` on the app config, not on a router. So `freighter/go/http`
 exports `NewApp(fiber.Config, *errors.Codec)`, which sets the handler, and every app
 comes from it. A `forbidigo` rule in `.golangci.yaml` bans `fiber.New` outside
-`freighter/go/http`, so no app can miss the handler. Phase 6 moves all 24 calls in the
-repo: `core/pkg/server/http.go:57`, where `core/cmd/start/start.go` passes the
-`api.NewErrorCodec` codec through a new `SecureHTTPBranch` field;
+`freighter/go/http`, so no app can miss the handler. Phase 6 moves every `fiber.New`
+call in the repo: `core/pkg/server/http.go:57`, where `core/cmd/start/start.go` passes
+the `api.NewErrorCodec` codec through a new `SecureHTTPBranch` field;
 `freighter/integration/main.go:26`, which builds its codec there and passes it to both
 `NewApp` and `http.BindTo`; and the specs in `freighter/go/http`,
 `freighter/integration/http`, `core/pkg/api`, `core/pkg/console`, `core/pkg/transport`,
