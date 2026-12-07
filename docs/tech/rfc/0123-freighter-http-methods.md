@@ -217,19 +217,19 @@ JSON (rule 176), and `Deprecation` and `Sunset` (rule 189).
 Phases 1 to 4 add machinery that nothing uses yet. Phase 5 binds `/api/v2` beside
 `/api/v1`. Phase 11 merges in the N+1 cycle.
 
-| Phase | Scope                                        | Touches                                                        | Depends on |
-| ----- | -------------------------------------------- | -------------------------------------------------------------- | ---------- |
-| 1     | Add methods and path params to the Go router | `freighter/go/http`                                            | -          |
-| 2     | Add methods and path params to the TS client | `freighter/ts/src`                                             | -          |
-| 3     | Add methods and path params to the Py client | `freighter/py/freighter`                                       | -          |
-| 4     | Add the Oracle routes declaration            | `oracle`                                                       | -          |
-| 5     | Declare and bind the v2 routes on the Core   | `schemas/synnax`, `core/pkg/transport/http`, `core/pkg/server` | 1, 4       |
-| 6     | Send problem details and status codes on v2  | `freighter/go/http`, `core/pkg/transport/http`, `site/docs`    | 5          |
-| 7     | Accept JSON Merge Patch on v2 records        | `core/pkg/api`, `oracle`                                       | 5          |
-| 8     | Send Deprecation and Sunset on v1 routes     | `core/pkg/transport/http`                                      | 5          |
-| 9     | Move the TS client and Console to v2 routes  | `client/ts/src`, `freighter/ts/src`, `console/src`             | 2, 6       |
-| 10    | Move the Py client to v2 routes              | `client/py/synnax`, `freighter/py/freighter`                   | 3, 6       |
-| 11    | Remove the v1 routes from the Core           | `core/pkg/transport/http`, `core/pkg/api`                      | 8, 9, 10   |
+| Phase | Scope                                        | Touches                                                                                    | Depends on |
+| ----- | -------------------------------------------- | ------------------------------------------------------------------------------------------ | ---------- |
+| 1     | Add methods and path params to the Go router | `freighter/go/http`                                                                        | -          |
+| 2     | Add methods and path params to the TS client | `freighter/ts/src`                                                                         | -          |
+| 3     | Add methods and path params to the Py client | `freighter/py/freighter`                                                                   | -          |
+| 4     | Add the Oracle routes declaration            | `oracle`                                                                                   | -          |
+| 5     | Declare and bind the v2 routes on the Core   | `schemas/synnax`, `core/pkg/transport/http`, `core/pkg/server`                             | 1, 4       |
+| 6     | Send problem details and status codes on v2  | `x/go/errors`, `freighter/go/http`, `core/pkg/api`, `core/pkg/transport/http`, `site/docs` | 5          |
+| 7     | Accept JSON Merge Patch on v2 records        | `core/pkg/api`, `oracle`                                                                   | 5          |
+| 8     | Send Deprecation and Sunset on v1 routes     | `core/pkg/transport/http`                                                                  | 5          |
+| 9     | Move the TS client and Console to v2 routes  | `client/ts/src`, `freighter/ts/src`, `console/src`                                         | 2, 6       |
+| 10    | Move the Py client to v2 routes              | `client/py/synnax`, `freighter/py/freighter`                                               | 3, 6       |
+| 11    | Remove the v1 routes from the Core           | `core/pkg/transport/http`, `core/pkg/api`                                                  | 8, 9, 10   |
 
 Phase 5 also sets `Cache-Control`, `Accept-Query`, `OPTIONS`, and the CORS settings. It
 adds `QUERY` and `PATCH` to each `cmux.HTTP1Fast` matcher
@@ -239,9 +239,11 @@ connection with each method. Phase 5 splits by service when it passes a few hund
 lines. Phase 9 checks a `QUERY` with a body in each Tauri webview (WebView2, WKWebView,
 WebKitGTK). Phase 6 adds the error pages: an `errors` content collection with one
 Markdown page per Freighter type, served by `site/docs/src/pages/errors/[type].astro`.
-No registry lists the types, so the pages are hand-written, and a Phase 6 test fails
-when the Core can send a type with no page. Phases 9 and 10 test that a non-2xx response
-with an HTML or empty body becomes a transport error with its status.
+Each `errors.Provider` (`x/go/errors/encode.go`) gains a `Types` field that lists its
+exported type constants, and `Codec.Types` returns their union. The test walks
+`api.NewErrorCodec().Types()` (`core/pkg/api/errors.go`), the Core's one wiring site,
+and fails when a type has no page. Phases 9 and 10 test that a non-2xx response with an
+HTML or empty body becomes a transport error with its status.
 
 ## 6 Appendix: route map
 
