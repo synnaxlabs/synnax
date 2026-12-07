@@ -14,7 +14,8 @@ import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { binary } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { page, server } from "vitest/browser";
 
 import { OPCUA } from "@/feature/opcua";
 import { createOPCDevice, SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
@@ -231,6 +232,22 @@ describe("OPCUA.Device.useConnectModal", () => {
     expect(screen.getByText("Validate server certificate")).toBeTruthy();
     clickSecurityMode("None");
     await waitFor(() => expect(screen.queryByText("Client certificate")).toBeNull());
+  });
+
+  it("should put the validation checkbox on the line of its label", async () => {
+    const { width, height } = server.config.browser.viewport;
+    onTestFinished(async () => await page.viewport(width, height));
+    // The connect dialog is wider than the default viewport.
+    await page.viewport(1200, 1000);
+    await renderModalOpener(OPCUA.Device.useConnectModal, [{}], { client });
+    fireEvent.click(await screen.findByText("Sign"));
+    const label = (
+      await screen.findByText("Validate server certificate")
+    ).getBoundingClientRect();
+    const box = getSwitch("Validate server certificate").getBoundingClientRect();
+    expect(box.left).toBeGreaterThan(label.right);
+    expect(box.top).toBeLessThan(label.bottom);
+    expect(box.bottom).toBeGreaterThan(label.top);
   });
 
   it("should save a policy other than None with a security mode", async () => {

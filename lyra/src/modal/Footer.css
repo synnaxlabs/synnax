@@ -15,6 +15,11 @@
     .lyra-navbar__content {
         &.lyra--start {
             padding-left: var(--pluto-modal-inset);
+
+            /* A status that leads the footer starts on the content edge of the body. */
+            & > :is(.lyra-status__summary, .lyra-status__text):first-child {
+                margin-left: calc(4.5rem - var(--pluto-modal-inset));
+            }
         }
 
         &.lyra--end {
