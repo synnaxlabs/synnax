@@ -31,6 +31,7 @@ cc_library(
         "//driver/bypass",
         "//driver/control",
         "//driver/outbox",
+        "//driver/spool",
         "//x/cpp/breaker",
         "//x/cpp/json",
         "//x/cpp/log",
