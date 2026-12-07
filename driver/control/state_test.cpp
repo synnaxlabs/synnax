@@ -1131,4 +1131,54 @@ TEST(StatesTest, SetSkipsAGateThatCannotReopen) {
     states.set({});
     ASSERT_EQ(calls, (std::vector<std::string>{"arc", "operator"}));
 }
+
+/// @brief opens ARC, OPERATOR, and a third gate in that order, each recording its
+/// on_connect calls in calls.
+void open_three_gates(States &states, std::vector<std::string> &calls) {
+    for (const auto &subject:
+         {ARC, OPERATOR, x::control::Subject{.key = "py-1", .name = "python"}})
+        states.open_gate(subject, {1}, {100}, [&calls, name = subject.name] {
+            calls.push_back(name);
+            return true;
+        });
+}
+
+/// @brief it should start the next gate only once when the reopens of a gate keep
+/// failing.
+TEST(StatesTest, RepeatedFailedReopensStartTheNextGateOnce) {
+    States states;
+    std::vector<std::string> calls;
+    open_three_gates(states, calls);
+    states.disconnect();
+    states.set({});
+    states.closed_on_core(ARC);
+    states.closed_on_core(ARC);
+    ASSERT_EQ(calls, (std::vector<std::string>{"arc", "operator"}));
+}
+
+/// @brief it should not start another gate when a gate that opened on the Core loses
+/// its stream.
+TEST(StatesTest, ALostStreamAfterTheOpenStartsNoOtherGate) {
+    States states;
+    std::vector<std::string> calls;
+    open_three_gates(states, calls);
+    states.disconnect();
+    states.set({});
+    states.opened_on_core(ARC);
+    states.closed_on_core(ARC);
+    ASSERT_EQ(calls, (std::vector<std::string>{"arc", "operator"}));
+}
+
+/// @brief it should not start another gate on the last close of a writer whose gate
+/// closed and already started the next one.
+TEST(StatesTest, CloseAfterCloseGateStartsNoOtherGate) {
+    States states;
+    std::vector<std::string> calls;
+    open_three_gates(states, calls);
+    states.disconnect();
+    states.set({});
+    states.close_gate(ARC);
+    states.closed_on_core(ARC);
+    ASSERT_EQ(calls, (std::vector<std::string>{"arc", "operator"}));
+}
 }

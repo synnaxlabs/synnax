@@ -63,6 +63,8 @@ class States {
     std::unordered_set<std::string> on_core;
     /// @brief the gates whose on_connect ran since the last set.
     std::unordered_set<std::string> signalled;
+    /// @brief the signalled gates that started the next gate since the last set.
+    std::unordered_set<std::string> advanced;
     std::uint64_t next_order = 0;
     bool connected = true;
 
@@ -228,7 +230,15 @@ class States {
             if (next == nullptr) return;
             this->signalled.insert(next->subject.key);
             if (next->on_connect()) return;
+            this->advanced.insert(next->subject.key);
         }
+    }
+
+    /// @brief lets the signalled gate of key start the next gate, once per set.
+    /// Requires mu.
+    void advance_locked(const std::string &key) {
+        if (!this->connected || !this->signalled.contains(key)) return;
+        if (this->advanced.insert(key).second) this->connect_next_locked();
     }
 
     /// @brief applies to every channel the increases of the writers open on the Core,
@@ -471,6 +481,7 @@ private:
             this->recompute_all();
             // Under mu, so close_gate waits for a call that reaches a closing writer.
             this->signalled.clear();
+            this->advanced.clear();
             this->connect_next_locked();
         }
         this->end_read_locked();
@@ -618,7 +629,7 @@ public:
             }
             this->recompute(channel);
         }
-        if (this->connected) this->connect_next_locked();
+        this->advance_locked(subject.key);
     }
 
     /// @brief records that the Core writer of subject closed, failed, or lost its
@@ -627,8 +638,7 @@ public:
         std::unique_lock lock(this->mu);
         this->on_core.erase(subject.key);
         // A writer that fails to reopen must not hold back the gates after it.
-        if (this->connected && this->signalled.contains(subject.key))
-            this->connect_next_locked();
+        this->advance_locked(subject.key);
         const auto it = this->gates.find(subject.key);
         if (it == this->gates.end()) return;
         for (const auto &[channel, _]: it->second.authorities)
@@ -637,7 +647,7 @@ public:
 
     /// @brief opens a gate for a local writer with the authorities it opens with, one
     /// for all channels or one per channel. An empty list means absolute authority.
-    /// @param on_connect called once after each set that marks the Core connected,
+    /// @param on_connect called at most once per set that marks the Core connected,
     /// once the earlier gates opened on the Core, until the gate closes. It returns
     /// false when the writer cannot reopen, so the next gate goes at once. It runs
     /// under the lock of the States, so it must not call them.
@@ -681,9 +691,7 @@ public:
         const auto channels = it->second.authorities;
         const bool waits = this->decided_by_core(subject.key);
         this->gates.erase(it);
-        if (this->connected && this->signalled.contains(subject.key) &&
-            !this->on_core.contains(subject.key))
-            this->connect_next_locked();
+        this->advance_locked(subject.key);
         if (waits) {
             this->closed.insert(subject.key);
             return;
