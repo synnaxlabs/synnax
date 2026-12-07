@@ -8,6 +8,7 @@
 #  included in the file licenses/APL.txt.
 
 import re
+from typing import ClassVar
 
 from playwright.sync_api import Locator
 
@@ -63,7 +64,46 @@ class FormMixin:
 
     name: str
     layout: LayoutClient
+    device: str
     form_values: dict[str, str | bool]
+    chan_type: ClassVar[str]
+    """The channel type that the form names, such as "Voltage"."""
+
+    def _open_form(
+        self,
+        layout: LayoutClient,
+        name: str,
+        device: str,
+        port: int | None,
+        *,
+        exact: bool,
+    ) -> None:
+        """Select chan_type, and set the port, or read it when port is None. Record
+        the channel type, the device that the task set, and the port."""
+        self.layout = layout
+        self.device = device
+        self.name = name
+        layout.click_btn("Channel type")
+        layout.select_from_dropdown(self.chan_type, exact=exact)
+        self.form_values = {
+            "Channel type": self.chan_type,
+            "Device": layout.get_dropdown_value("Device"),
+        }
+        if port is not None:
+            set_port(layout, port)
+            self.form_values["Port"] = str(port)
+        else:
+            self.form_values["Port"] = get_port(layout)
+
+    def _configure_bound(self, label: str, value: float | None, *, read: bool) -> None:
+        """Fill the bound field, such as "Minimum value". When value is None, record
+        its current value if read is set."""
+        field = self.layout.page.get_by_label(label, exact=True)
+        if value is not None:
+            field.fill(str(value))
+            self.form_values[label] = str(value)
+        elif read:
+            self.form_values[label] = field.input_value()
 
     def assert_form(self) -> None:
         """Assert that form values match expected values."""
