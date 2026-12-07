@@ -495,6 +495,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
     // Undo states are rebuilt objects on every update; comparing them would
     // be pure waste, so equality is disabled.
     this.undos = new query.Table<Key, UndoState<Action>>({
+      name: this.docs.name,
       onError: this.params.onError,
       equal: () => false,
     });
@@ -1687,6 +1688,7 @@ export class Controller<Key extends record.Key, State extends query.Data, Action
   ): query.Listener<z.ZodType<Frame<Key, Action>>> {
     return {
       channel,
+      records: this.docs.name,
       schema,
       onChange: (frames) => {
         this.docs.batch(() =>

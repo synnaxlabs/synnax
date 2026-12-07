@@ -101,7 +101,7 @@ const createListeners = (
   channel: string,
   schema: z.ZodType,
   onChange: Mock,
-): query.Listener[] => [{ channel, schema, onChange }];
+): query.Listener[] => [{ channel, records: "documents", schema, onChange }];
 
 interface CacheArgs extends query.CacheParams {
   listeners: query.Listener[];
@@ -235,7 +235,9 @@ describe("openStreamer", () => {
       const closeStreamer = await openStreamer(
         createCacheArgs({
           onError,
-          listeners: [{ channel: "test", schema, onChange, onInvalid }],
+          listeners: [
+            { channel: "test", records: "documents", schema, onChange, onInvalid },
+          ],
           openStreamer: createFrameStreamer(frames),
         }),
       );
@@ -250,6 +252,7 @@ describe("openStreamer", () => {
       const [err] = onError.mock.calls[0];
       expect(InternalError.matches(err)).toBe(true);
       expect(err.message).toBe("Failed to show a change");
+      expect(err.subject).toBe("Documents");
       expect(err.cause.message).toBe("failed to parse streamer change for test");
     });
 
@@ -262,7 +265,11 @@ describe("openStreamer", () => {
       const fetch = vi.fn(async (keys: string[]) =>
         keys.map((key) => ({ key, value: 9 })),
       );
-      const table = new query.Table<string, Entry>({ onError: vi.fn(), fetch });
+      const table = new query.Table<string, Entry>({
+        name: "documents",
+        onError: vi.fn(),
+        fetch,
+      });
       const listener = query
         .createSetListener<typeof entryZ, string, Entry>("set_ch", entryZ)
         .bind(table);
@@ -296,7 +303,11 @@ describe("openStreamer", () => {
       const fetch = vi.fn(async (keys: string[]) =>
         keys.map((key) => ({ key, value: 1 })),
       );
-      const table = new query.Table<string, Entry>({ onError: vi.fn(), fetch });
+      const table = new query.Table<string, Entry>({
+        name: "documents",
+        onError: vi.fn(),
+        fetch,
+      });
       table.set(["k1", "k2", "k3"].map((key) => ({ key, value: 0 })));
       const listener = query
         .createFetchListener<z.ZodString, string, Entry>("fetch_ch", z.string())
@@ -350,8 +361,8 @@ describe("openStreamer", () => {
       ];
 
       const listeners: query.Listener[] = [
-        { channel: "test", schema, onChange: listener1 },
-        { channel: "test2", schema, onChange: listener2 },
+        { channel: "test", records: "documents", schema, onChange: listener1 },
+        { channel: "test2", records: "documents", schema, onChange: listener2 },
       ];
 
       const closeStreamer = await openStreamer(
@@ -368,6 +379,7 @@ describe("openStreamer", () => {
       const [err] = onError.mock.calls[0];
       expect(InternalError.matches(err)).toBe(true);
       expect(err.message).toBe("Failed to show a change");
+      expect(err.subject).toBe("Documents");
       expect(err.cause).toEqual(
         expect.objectContaining({
           message: "failed to handle streamer change for test",
@@ -425,8 +437,8 @@ describe("openStreamer", () => {
       const closeStreamer = await openStreamer(
         createCacheArgs({
           listeners: [
-            { channel: "test", schema, onChange: listener1 },
-            { channel: "test", schema, onChange: listener2 },
+            { channel: "test", records: "documents", schema, onChange: listener1 },
+            { channel: "test", records: "documents", schema, onChange: listener2 },
           ],
           onError: vi.fn(),
           openStreamer: createFrameStreamer(frames),
@@ -529,9 +541,9 @@ describe("openStreamer", () => {
       const schema = z.object({ value: z.number() });
 
       const listeners: query.Listener[] = [
-        { channel: "test", schema, onChange: listener1 },
-        { channel: "test", schema, onChange: listener2 },
-        { channel: "test", schema, onChange: listener3 },
+        { channel: "test", records: "documents", schema, onChange: listener1 },
+        { channel: "test", records: "documents", schema, onChange: listener2 },
+        { channel: "test", records: "documents", schema, onChange: listener3 },
       ];
 
       const frames = [
@@ -568,9 +580,9 @@ describe("openStreamer", () => {
       const schema = z.object({ value: z.number() });
 
       const listeners: query.Listener[] = [
-        { channel: "test", schema, onChange: listener1 },
-        { channel: "test", schema, onChange: listener2 },
-        { channel: "test", schema, onChange: listener3 },
+        { channel: "test", records: "documents", schema, onChange: listener1 },
+        { channel: "test", records: "documents", schema, onChange: listener2 },
+        { channel: "test", records: "documents", schema, onChange: listener3 },
       ];
 
       const frames = [
@@ -617,9 +629,9 @@ describe("openStreamer", () => {
       const schema = z.object({ value: z.number() });
 
       const listeners: query.Listener[] = [
-        { channel: "test", schema, onChange: listener1 },
-        { channel: "test", schema, onChange: listener2 },
-        { channel: "test", schema, onChange: listener3 },
+        { channel: "test", records: "documents", schema, onChange: listener1 },
+        { channel: "test", records: "documents", schema, onChange: listener2 },
+        { channel: "test", records: "documents", schema, onChange: listener3 },
       ];
 
       const frames = [
@@ -662,9 +674,9 @@ describe("openStreamer", () => {
       const schema = z.object({ value: z.number() });
 
       const listeners: query.Listener[] = [
-        { channel: "test", schema, onChange: listener1 },
-        { channel: "test", schema, onChange: listener2 },
-        { channel: "test", schema, onChange: listener3 },
+        { channel: "test", records: "documents", schema, onChange: listener1 },
+        { channel: "test", records: "documents", schema, onChange: listener2 },
+        { channel: "test", records: "documents", schema, onChange: listener3 },
       ];
 
       const frames = [
@@ -708,8 +720,8 @@ describe("openStreamer", () => {
       const schema2 = z.object({ value: z.string() });
 
       const listeners: query.Listener[] = [
-        { channel: "test", schema: schema1, onChange: listener1 },
-        { channel: "test", schema: schema2, onChange: listener2 },
+        { channel: "test", records: "documents", schema: schema1, onChange: listener1 },
+        { channel: "test", records: "documents", schema: schema2, onChange: listener2 },
       ];
 
       // Data that satisfies schema1 but not schema2
@@ -753,9 +765,24 @@ describe("openStreamer", () => {
       const schema = z.object({ id: z.number() });
 
       const listeners: query.Listener[] = [
-        { channel: "user_create", schema, onChange: createListener },
-        { channel: "user_delete", schema, onChange: deleteListener },
-        { channel: "user_update", schema, onChange: updateListener },
+        {
+          channel: "user_create",
+          records: "documents",
+          schema,
+          onChange: createListener,
+        },
+        {
+          channel: "user_delete",
+          records: "documents",
+          schema,
+          onChange: deleteListener,
+        },
+        {
+          channel: "user_update",
+          records: "documents",
+          schema,
+          onChange: updateListener,
+        },
       ];
 
       const frames = [
@@ -802,7 +829,12 @@ describe("openStreamer", () => {
           executionOrder.push(channel);
         });
         listeners[channel] = listener;
-        channelListeners.push({ channel, schema, onChange: listener });
+        channelListeners.push({
+          channel,
+          records: "documents",
+          schema,
+          onChange: listener,
+        });
       });
 
       const frames = [
@@ -849,8 +881,18 @@ describe("openStreamer", () => {
       const rangeSchema = z.object({ key: z.string(), name: z.string() });
 
       const listeners: query.Listener[] = [
-        { channel: "sy_range_set", schema: rangeSchema, onChange: setListener },
-        { channel: "sy_range_delete", schema: rangeSchema, onChange: deleteListener },
+        {
+          channel: "sy_range_set",
+          records: "documents",
+          schema: rangeSchema,
+          onChange: setListener,
+        },
+        {
+          channel: "sy_range_delete",
+          records: "documents",
+          schema: rangeSchema,
+          onChange: deleteListener,
+        },
       ];
 
       const frames = [
@@ -887,7 +929,7 @@ describe("openStreamer", () => {
         const listener = vi.fn().mockImplementation(() => {
           executionOrder.push(channel);
         });
-        listeners.push({ channel, schema, onChange: listener });
+        listeners.push({ channel, records: "documents", schema, onChange: listener });
       });
 
       const frames = [
@@ -925,7 +967,7 @@ describe("openStreamer", () => {
         const listener = vi.fn().mockImplementation(() => {
           executionOrder.push(channel);
         });
-        listeners.push({ channel, schema, onChange: listener });
+        listeners.push({ channel, records: "documents", schema, onChange: listener });
       });
 
       const frames = [
@@ -970,7 +1012,7 @@ describe("openStreamer", () => {
         const listener = vi.fn().mockImplementation(() => {
           executionOrder.push(channel);
         });
-        listeners.push({ channel, schema, onChange: listener });
+        listeners.push({ channel, records: "documents", schema, onChange: listener });
       });
 
       const frames = [
@@ -1132,9 +1174,15 @@ describe("openStreamer", () => {
       const numericSchema = z.number();
 
       const listeners: query.Listener[] = [
-        { channel: "json_channel", schema: jsonSchema, onChange: jsonListener },
+        {
+          channel: "json_channel",
+          records: "documents",
+          schema: jsonSchema,
+          onChange: jsonListener,
+        },
         {
           channel: "numeric_channel",
+          records: "documents",
           schema: numericSchema,
           onChange: numericListener,
         },

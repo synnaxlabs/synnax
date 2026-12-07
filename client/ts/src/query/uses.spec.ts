@@ -45,7 +45,7 @@ describe("Uses", () => {
       request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
       type: "recs",
     });
-    const i = createTable.mock.calls.findIndex(([p]) => p.name === "recs.uses");
+    const i = createTable.mock.calls.findLastIndex(([p]) => p.name === "recs");
     const store = createTable.mock.results[i].value;
     const listener = vi.fn();
     store.subscribe(listener);
@@ -226,7 +226,7 @@ describe("Uses", () => {
       request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
       type: "recs",
     });
-    const i = createTable.mock.calls.findIndex(([p]) => p.name === "recs.uses");
+    const i = createTable.mock.calls.findLastIndex(([p]) => p.name === "recs");
     const store = createTable.mock.results[i].value;
     uses.created(["a", "b"]);
     uses.trigger.attach(

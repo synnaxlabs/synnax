@@ -586,7 +586,9 @@ export class Space<
   ): void {
     // A closed space has no subscribers left to answer.
     if (this.closed) return;
-    this.hooks.onError(new InternalError(kind, { cause: exc }));
+    this.hooks.onError(
+      new InternalError(kind, { cause: exc, records: this.config.table.name }),
+    );
   }
 
   /**

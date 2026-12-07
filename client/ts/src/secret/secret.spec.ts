@@ -1337,7 +1337,11 @@ describe("Secret", () => {
     };
 
     const reported = (cause: Error) =>
-      expect.objectContaining({ message: "Failed to keep a view current", cause });
+      expect.objectContaining({
+        message: "Failed to keep a view current",
+        subject: "Secrets",
+        cause,
+      });
 
     it("should report a failed refetch of uses that a new subscriber lacks", async () => {
       useFakeTimers();
@@ -1468,6 +1472,7 @@ describe("Secret", () => {
       expect(errors.splice(0)).toEqual([
         expect.objectContaining({
           message: "Failed to keep a view current",
+          subject: "Secrets",
           cause: core.failure,
         }),
       ]);

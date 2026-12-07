@@ -85,7 +85,7 @@ const createTables = (
   });
 
   const kvPairs = cache.createTable<string, kv.Pair>({
-    name: "range_kv",
+    name: "range metadata",
     listen: [
       query.createSetListener(kv.SET_CHANNEL_NAME, kv.pairZ, {
         key: (changed) => kv.createPairKey(changed),

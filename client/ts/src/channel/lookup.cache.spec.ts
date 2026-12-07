@@ -243,6 +243,7 @@ describe("channel lookup cache", { retry: RECONCILE_RETRY }, () => {
       .toContainEqual(
         expect.objectContaining({
           message: "Failed to load some records",
+          subject: "Channels",
           cause: new Error("failed to read the folders of channel paths", {
             cause: refused,
           }),

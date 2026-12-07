@@ -442,6 +442,7 @@ export class Client extends query.Retriever<
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     cache.listen({
       channel: COMMAND_CHANNEL_NAME,
+      records: store.name,
       schema: commandZ,
       onChange: (commands) =>
         statusStore.batch(() =>
@@ -482,7 +483,7 @@ export class Client extends query.Retriever<
       );
     });
     const composed = cache.derive<Key, Omit<Task, "status">, Task>({
-      name: "task.composed",
+      name: "tasks",
       source: store,
       compose: (record) => this.compose(record),
       equal: (a, b) => deep.equal(a.payload, b.payload),

@@ -428,7 +428,7 @@ export class Client extends query.Retriever<
     });
     cache.listen(dispatcher.listener(ACTION_CHANNEL_NAME, scopedActionZ));
     const composed = cache.derive<Key, Channel, Channel>({
-      name: "channel.composed",
+      name: "channels",
       source: store,
       compose: (record) => this.compose(record.payload, { status: true, uses: false }),
       equal: (a, b) => deep.equal(a.payload, b.payload),
@@ -467,6 +467,7 @@ export class Client extends query.Retriever<
           cache.onError(
             new InternalError("recordLoad", {
               cause: new Error("failed to fetch built-in channels", { cause: exc }),
+              records: store.name,
             }),
           );
         });

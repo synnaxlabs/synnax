@@ -897,7 +897,9 @@ export class Lists<
   }
 
   private report(exc: unknown, kind: "viewRefresh" | "notify" = "viewRefresh"): void {
-    this.hooks.onError(new InternalError(kind, { cause: exc }));
+    this.hooks.onError(
+      new InternalError(kind, { cause: exc, records: this.config.table.name }),
+    );
   }
 }
 

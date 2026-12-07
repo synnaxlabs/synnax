@@ -228,7 +228,12 @@ describe("Cache", () => {
       cache.createTable({ name: "docs" });
       await cache.ensureStreaming();
       expect(() =>
-        cache.listen({ channel: "late", schema: z.string(), onChange: vi.fn() }),
+        cache.listen({
+          channel: "late",
+          records: "documents",
+          schema: z.string(),
+          onChange: vi.fn(),
+        }),
       ).toThrow("after streaming");
       await cache.close();
     });
@@ -428,6 +433,10 @@ describe("Cache", () => {
         await expect.poll(() => onError.mock.calls.length).toBe(1);
         expect(onError.mock.calls[0][0]).toMatchObject({
           message: "Failed to keep a view current",
+          subject: "Docs",
+          description:
+            "Views of docs may show old data until it changes again. Reload the " +
+            "window to fetch it again.",
         });
         await cache.close();
       });
@@ -633,7 +642,12 @@ describe("Cache", () => {
         new MockStreamer([new framer.Frame({ commands: new Series(["start"]) })]);
       const cache = makeEngine(opener);
       const onChange = vi.fn();
-      cache.listen({ channel: "commands", schema: z.string(), onChange });
+      cache.listen({
+        channel: "commands",
+        records: "documents",
+        schema: z.string(),
+        onChange,
+      });
       await cache.ensureStreaming();
       await expect.poll(() => onChange.mock.calls.length).toBe(1);
       expect(onChange).toHaveBeenCalledWith(["start"]);
@@ -1552,7 +1566,12 @@ describe("Cache", () => {
         name: "docs",
         listen: [query.createSetListener("docs_set", schema)],
       });
-      cache.listen({ channel: "docs_set", schema, onChange: delivered });
+      cache.listen({
+        channel: "docs_set",
+        records: "documents",
+        schema,
+        onChange: delivered,
+      });
       await cache.ensureStreaming();
       await cache.reset();
       await expect.poll(() => delivered.mock.calls.length).toBe(1);

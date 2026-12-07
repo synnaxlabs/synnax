@@ -221,6 +221,10 @@ describe("A failed fetch of the built-in keys", () => {
     expect(err).toEqual(
       expect.objectContaining({
         message: "Failed to load some records",
+        subject: "Channels",
+        description:
+          "Views of channels may leave out records that they should show. Reload " +
+          "the window to fetch them again.",
         cause: expect.objectContaining({
           message: "failed to fetch built-in channels",
           cause: expect.objectContaining({ message: "boom" }),

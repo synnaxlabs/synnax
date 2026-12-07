@@ -37,7 +37,8 @@ type Q = { k: string };
 const qA: Q = { k: "a" };
 const qB: Q = { k: "b" };
 
-const newTable = () => new query.Table<string, Rec>({ onError: () => {} });
+const newTable = () =>
+  new query.Table<string, Rec>({ name: "documents", onError: () => {} });
 
 /** Rule-1 space: the query addresses one record by key; answers compose to
  *  that record's value. */
@@ -2616,8 +2617,14 @@ describe("Answers", () => {
     }
 
     it("notifies a server-computed answer of a content-only change without a fetch", async () => {
-      const primary = new query.Table<string, Rec>({ onError: () => {} });
-      const foreign = new query.Table<string, Rel>({ onError: () => {} });
+      const primary = new query.Table<string, Rec>({
+        name: "documents",
+        onError: () => {},
+      });
+      const foreign = new query.Table<string, Rel>({
+        name: "documents",
+        onError: () => {},
+      });
       primary.set("a", rec("a", 1));
       const fetch = vi.fn(async () => ["a"]);
       const answers = new space.Space<{ tag: string }, Rec[], string, Rec>({
@@ -2641,10 +2648,14 @@ describe("Answers", () => {
 
     it("rechecks and backfills keys surfaced by a foreign-table projection", async () => {
       const primary = new query.Table<string, Rec>({
+        name: "documents",
         onError: () => {},
         fetch: async (keys) => keys.map((k) => rec(k, 10)),
       });
-      const foreign = new query.Table<string, Rel>({ onError: () => {} });
+      const foreign = new query.Table<string, Rel>({
+        name: "documents",
+        onError: () => {},
+      });
       foreign.set("a", { key: "a" });
       const answers = new space.Space<{ tag: string }, Rec[], string, Rec>({
         name: "things",
@@ -2697,13 +2708,17 @@ describe("Answers", () => {
       },
     ])("handles $failure during backfill", async ({ error, reports, records }) => {
       const primary = new query.Table<string, Rec>({
+        name: "documents",
         onError: () => {},
         fetch: async (keys) => {
           if (keys.includes("gone")) throw error;
           return keys.map((k) => rec(k, 10));
         },
       });
-      const foreign = new query.Table<string, Rel>({ onError: () => {} });
+      const foreign = new query.Table<string, Rel>({
+        name: "documents",
+        onError: () => {},
+      });
       const onError = vi.fn();
       const answers = new space.Space<{ tag: string }, Rec[], string, Rec>(
         {
@@ -2732,7 +2747,10 @@ describe("Answers", () => {
 
     it("schedules a wholesale refetch when a watch projects refetch", async () => {
       const table = newTable();
-      const foreign = new query.Table<string, Rel>({ onError: () => {} });
+      const foreign = new query.Table<string, Rel>({
+        name: "documents",
+        onError: () => {},
+      });
       const fetch = vi.fn(async () => {
         table.set("a", rec("a", 1));
         return ["a"];
@@ -2944,7 +2962,8 @@ describe("referential stability", () => {
     name: string;
   }
   const doc = (key: string, name: string): Doc => ({ key, name });
-  const newDocTable = () => new query.Table<string, Doc>({ onError: () => {} });
+  const newDocTable = () =>
+    new query.Table<string, Doc>({ name: "documents", onError: () => {} });
   /** Identity-compose single space: the answer is the table entry itself. */
   const identitySpace = (
     table: query.Table<string, Doc>,
@@ -3014,7 +3033,10 @@ describe("referential stability", () => {
 
   it("recomposes a subscribed answer when a watched foreign table changes", async () => {
     const table = newDocTable();
-    const foreign = new query.Table<string, Doc>({ onError: () => {} });
+    const foreign = new query.Table<string, Doc>({
+      name: "documents",
+      onError: () => {},
+    });
     let suffix = "";
     const answers = new space.Space<Q, Doc, string, Doc>({
       name: "doc",

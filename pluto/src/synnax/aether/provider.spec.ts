@@ -158,6 +158,26 @@ describe("synnax.aether.Provider", () => {
     );
   });
 
+  it("names an InternalError after the kind of record that it belongs to", () => {
+    const key = "synnax-provider-internal-records";
+    const agg = makeAggregator(key);
+    const provider = makeProvider(key, agg);
+    update(provider, key, { ...PARAMS, name: "Lab Core" });
+    constructed.at(-1)?.onInternalError?.(
+      new InternalError("notify", {
+        cause: new Error("subscriber broke"),
+        records: "ranges",
+      }),
+    );
+    const [stat] = agg.state.statuses;
+    expect(stat.name).toBe("Ranges");
+    expect(stat.message).toBe("Failed to show a change");
+    expect(stat.description).toBe(
+      "Views of ranges may not show the latest data. Reload the window to refresh " +
+        "them. subscriber broke",
+    );
+  });
+
   it("closes the client when props swap to null", () => {
     const key = "synnax-provider-null";
     const provider = makeProvider(key);

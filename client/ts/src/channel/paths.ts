@@ -379,6 +379,7 @@ export class Paths {
     this.cfg.onError(
       new InternalError("recordLoad", {
         cause: new Error("failed to read the folders of channel paths", { cause: exc }),
+        records: this.cfg.channels.name,
       }),
     );
   }

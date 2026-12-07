@@ -108,7 +108,11 @@ const setupStore = (
 ) => {
   const errors: Error[] = [];
   const onError = (error: Error) => errors.push(error);
-  const docs = new query.Table<string, Doc>({ onError, fetch: opts.fetch });
+  const docs = new query.Table<string, Doc>({
+    name: "documents",
+    onError,
+    fetch: opts.fetch,
+  });
   const epochs = new observe.Observer<number>();
   const downs = new observe.Observer<void>();
   const send = vi.fn<actions.SendDispatch<string, Action>>(
@@ -279,7 +283,10 @@ describe("actions.Controller", () => {
     });
 
     it("rejects and rolls back a dispatch when the controller has no send", async () => {
-      const docs = new query.Table<string, Doc>({ onError: () => {} });
+      const docs = new query.Table<string, Doc>({
+        name: "documents",
+        onError: () => {},
+      });
       const controller = new actions.Controller<string, Doc, Action>({
         store: docs,
         onError: () => {},
@@ -1591,6 +1598,7 @@ describe("actions.Controller", () => {
         // reaches it.
         cache.listen({
           channel: "formats_action_set",
+          records: "documents",
           schema: z.unknown(),
           onChange: async () => await scheduler.nextTask(),
         });
@@ -2479,7 +2487,11 @@ describe("actions.Controller", () => {
       });
       const errors: Error[] = [];
       const onError = (error: Error) => errors.push(error);
-      const docs = new query.Table<string, Plot>({ onError, fetch: async () => [] });
+      const docs = new query.Table<string, Plot>({
+        name: "documents",
+        onError,
+        fetch: async () => [],
+      });
       const epochs = new observe.Observer<number>();
       const color: PlotAction = { type: "color", key: "r", color: "#f00" };
       const controller = new actions.Controller<string, Plot, PlotAction>({
@@ -2582,7 +2594,10 @@ describe("actions.Controller", () => {
         Object.assign(draft, a.plot);
         return { inverse: [], targets: [] };
       });
-      const docs = new query.Table<string, Plot>({ onError: () => {} });
+      const docs = new query.Table<string, Plot>({
+        name: "documents",
+        onError: () => {},
+      });
       const epochs = new observe.Observer<number>();
       const controller = new actions.Controller<string, Plot, PlotAction>({
         store: docs,

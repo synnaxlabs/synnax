@@ -23,8 +23,9 @@ const stateZ = z.object({ props: synnaxParamsZ.nullable() });
 
 /**
  * Reports e, an internal error of the client of the Core named name, through handle. An
- * InternalError gives its own message and description, and any other error is a failure
- * to sync with the Core.
+ * InternalError gives its own message and description, and is named after the kind of
+ * record it belongs to when it has one. Any other error is a failure to sync with the
+ * Core.
  */
 export const handleInternalError = (
   handle: (exc: unknown, heading: clientStatus.Heading) => void,
@@ -32,7 +33,11 @@ export const handleInternalError = (
   name: string,
 ): void => {
   if (InternalError.matchExact(e))
-    handle(e.cause, { message: e.message, name, description: e.description });
+    handle(e.cause, {
+      message: e.message,
+      name: e.subject ?? name,
+      description: e.description,
+    });
   else handle(e, { message: "Failed to sync with Core", name });
 };
 

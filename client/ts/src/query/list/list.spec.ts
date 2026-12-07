@@ -70,7 +70,7 @@ const createCore = (records: Rec[]) => {
 const byName: Order = { field: "name" };
 
 const setup = (records: Rec[], hooks: space.Hooks = {}) => {
-  const table = new query.Table<string, Rec>({ onError: () => {} });
+  const table = new query.Table<string, Rec>({ name: "documents", onError: () => {} });
   const { core, fetch } = createCore(records);
   const lists = new list.Lists<Q, Rec, string, Rec, Cursor, Order>(
     {
@@ -100,7 +100,10 @@ describe("Lists", () => {
     });
 
     it("should hold the seq that the fetch answers", async () => {
-      const table = new query.Table<string, Rec>({ onError: () => {} });
+      const table = new query.Table<string, Rec>({
+        name: "documents",
+        onError: () => {},
+      });
       const lists = new list.Lists<Q, Rec, string, Rec, Cursor, Order>(
         {
           name: "thing",
@@ -777,9 +780,13 @@ describe("Lists", () => {
   describe("watched tables", () => {
     const setupWatched = (records: Rec[], contentOnly = false) => {
       const statuses = new query.Table<string, { key: string; variant: string }>({
+        name: "documents",
         onError: () => {},
       });
-      const table = new query.Table<string, Rec>({ onError: () => {} });
+      const table = new query.Table<string, Rec>({
+        name: "documents",
+        onError: () => {},
+      });
       const { core, fetch } = createCore(records);
       const lists = new list.Lists<
         Q,
@@ -1197,7 +1204,13 @@ describe("Lists", () => {
       await list.retrieve();
       table.set("2", rec("2", "b"));
       expect(onError).toHaveBeenCalledWith(
-        expect.objectContaining({ message: "Failed to show a change" }),
+        expect.objectContaining({
+          message: "Failed to show a change",
+          subject: "Documents",
+          description:
+            "Views of documents may not show the latest data. Reload the window to " +
+            "refresh them.",
+        }),
       );
     });
   });
