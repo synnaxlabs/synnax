@@ -1163,6 +1163,14 @@ struct BinaryTestSetup {
         return ASSERT_NIL_P(this->state->node("target"));
     }
 
+    /// @returns the node that the math module creates for the target of the program.
+    std::unique_ptr<runtime::node::Node> create_node() {
+        Module module;
+        return ASSERT_NIL_P(module.create(
+            runtime::node::Config(this->ir, this->ir.nodes[2], this->make_target_node())
+        ));
+    }
+
     runtime::state::Node make_lhs_node() {
         return ASSERT_NIL_P(this->state->node("lhs"));
     }
@@ -1276,10 +1284,7 @@ void write_rhs_i32(
 
 TEST(MathAddTest, AddsF64ElementWise) {
     BinaryTestSetup setup(types::Kind::F64, "add");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1299,10 +1304,7 @@ TEST(MathAddTest, AddsF64ElementWise) {
 
 TEST(MathAddTest, AddsI32ElementWise) {
     BinaryTestSetup setup(types::Kind::I32, "add");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1320,10 +1322,7 @@ TEST(MathAddTest, AddsI32ElementWise) {
 
 TEST(MathSubtractTest, SubtractsF64ElementWise) {
     BinaryTestSetup setup(types::Kind::F64, "subtract");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1339,10 +1338,7 @@ TEST(MathSubtractTest, SubtractsF64ElementWise) {
 
 TEST(MathSubtractTest, SubtractsI32ElementWise) {
     BinaryTestSetup setup(types::Kind::I32, "subtract");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1360,10 +1356,7 @@ TEST(MathSubtractTest, SubtractsI32ElementWise) {
 
 TEST(MathMultiplyTest, MultipliesF64ElementWise) {
     BinaryTestSetup setup(types::Kind::F64, "multiply");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1378,10 +1371,7 @@ TEST(MathMultiplyTest, MultipliesF64ElementWise) {
 
 TEST(MathMultiplyTest, MultipliesI32ElementWise) {
     BinaryTestSetup setup(types::Kind::I32, "multiply");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1398,10 +1388,7 @@ TEST(MathMultiplyTest, MultipliesI32ElementWise) {
 
 TEST(MathDivideTest, DividesF64ElementWise) {
     BinaryTestSetup setup(types::Kind::F64, "divide");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1416,10 +1403,7 @@ TEST(MathDivideTest, DividesF64ElementWise) {
 
 TEST(MathDivideTest, DividesI32ElementWise) {
     BinaryTestSetup setup(types::Kind::I32, "divide");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1436,10 +1420,7 @@ TEST(MathDivideTest, DividesI32ElementWise) {
 
 TEST(MathModTest, ModsF64ElementWise) {
     BinaryTestSetup setup(types::Kind::F64, "mod");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1454,10 +1435,7 @@ TEST(MathModTest, ModsF64ElementWise) {
 
 TEST(MathModTest, ModsI32ElementWise) {
     BinaryTestSetup setup(types::Kind::I32, "mod");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1476,10 +1454,7 @@ TEST(MathDivideTest, ReportsAZeroIntegerDivisor) {
     for (const auto *node_type: {"divide", "mod"}) {
         SCOPED_TRACE(node_type);
         BinaryTestSetup setup(types::Kind::I32, node_type);
-        Module module;
-        auto node = ASSERT_NIL_P(module.create(
-            runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-        ));
+        auto node = setup.create_node();
         const auto sec = x::telem::SECOND.nanoseconds();
         auto lhs = setup.make_lhs_node();
         auto rhs = setup.make_rhs_node();
@@ -1507,10 +1482,7 @@ void expect_min_by_negative_one(const types::Kind kind) {
          {std::pair{"divide", std::numeric_limits<T>::min()}, std::pair{"mod", T{0}}}) {
         SCOPED_TRACE(node_type);
         BinaryTestSetup setup(kind, node_type);
-        Module module;
-        auto node = ASSERT_NIL_P(module.create(
-            runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-        ));
+        auto node = setup.create_node();
         const std::vector<int64_t> ts{x::telem::SECOND.nanoseconds()};
         auto lhs = setup.make_lhs_node();
         auto rhs = setup.make_rhs_node();
@@ -1572,10 +1544,7 @@ TEST(MathNegTest, NegatesI32ElementWise) {
 
 TEST(MathArithmeticTest, HandlesMismatchedSeriesLengths) {
     BinaryTestSetup setup(types::Kind::F64, "add");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1737,10 +1706,7 @@ INSTANTIATE_TEST_SUITE_P(
 
 TEST(MathArithmeticTest, TakesTimeFromTheLongerInput) {
     BinaryTestSetup setup(types::Kind::F64, "add");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1757,10 +1723,7 @@ TEST(MathArithmeticTest, TakesTimeFromTheLongerInput) {
 
 TEST(MathArithmeticTest, KeepsLhsTimeWhenLengthsMatch) {
     BinaryTestSetup setup(types::Kind::F64, "add");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
@@ -1776,10 +1739,7 @@ TEST(MathArithmeticTest, KeepsLhsTimeWhenLengthsMatch) {
 
 TEST(MathArithmeticTest, NoChangeWhenInputsNotRefreshed) {
     BinaryTestSetup setup(types::Kind::F64, "add");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     auto ctx = make_context();
     bool changed = false;
     ctx.mark_changed = [&](size_t) { changed = true; };
@@ -1789,10 +1749,7 @@ TEST(MathArithmeticTest, NoChangeWhenInputsNotRefreshed) {
 
 TEST(MathArithmeticTest, PropagatesAlignmentFromBothInputs) {
     BinaryTestSetup setup(types::Kind::F64, "add");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
     auto lhs_data = x::mem::make_local_shared<x::telem::Series>(
@@ -1826,10 +1783,7 @@ TEST(MathArithmeticTest, PropagatesAlignmentFromBothInputs) {
 
 TEST(MathArithmeticTest, DoesNotMutateTheInputTimeSeries) {
     BinaryTestSetup setup(types::Kind::F64, "add");
-    Module module;
-    auto node = ASSERT_NIL_P(module.create(
-        runtime::node::Config(setup.ir, setup.ir.nodes[2], setup.make_target_node())
-    ));
+    auto node = setup.create_node();
     const auto sec = x::telem::SECOND.nanoseconds();
     auto lhs = setup.make_lhs_node();
     auto rhs = setup.make_rhs_node();
