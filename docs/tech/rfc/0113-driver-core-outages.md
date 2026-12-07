@@ -238,13 +238,24 @@ does, so it never stops the shared Core. The tests run from `driver_tests.json` 
 Linux and Windows runners, which also covers the spool and outbox files on Windows. A
 parameter selects the fault: a Core restart, a Core kill (SIGKILL or `TerminateProcess`,
 with no clean close), or a silent network loss through `SeverableProxy`
-(`integration/framework/proxy.py`). `cores.Process` gets `kill`, `stop`, and `start`,
-because `restart` cannot keep the Core down while the test acts. The proxy gets `stall`
-and `resume`. From `stall` to `resume`, it forwards no byte on any connection, old or
-new, and accepts new connections without forwarding them. A Driver reconnect therefore
-cannot end the outage, and only the keepalive of §3.0 finds the loss. The outage length
-is the stimulus, so it is a `hold` with a reason. Each wait for an effect polls a rack
-status, a task status, or a sample count after a timestamp.
+(`integration/framework/proxy.py`). The outage length is the stimulus, so it is a `hold`
+with a reason. Each wait for an effect polls a rack status, a task status, or a sample
+count after a timestamp. The framework changes:
+
+- **`cores.Process`**: Gets `kill`, `stop`, and `start`, because `restart` cannot keep
+  the Core down while the test acts. The tests construct it with `persisted=True`.
+  `stop` and `kill` keep the log and the data directory, and `start` takes an optional
+  binary for a swap onto another Core.
+- **`drivers.Process`**: Gets a `restart` that keeps the state directory, which holds
+  the spool, the outbox, and the rack key, and takes an optional binary. It takes the
+  `outage` settings of the Driver config.
+- **`SeverableProxy`**: Gets `stall` and `resume`, and a bind address. From `stall` to
+  `resume`, it accepts new connections and forwards no byte on any connection, old or
+  new. It does not pass a close from either side through, so a Core that drops the dead
+  connection does not tell the Driver. It sets the flag under its lock, as `sever` does,
+  and on `resume` a pump sends the chunk it holds, so a connection that outlives a short
+  stall keeps its HTTP/2 framing. A Driver reconnect therefore cannot end the outage,
+  and only the keepalive of §3.0 finds the loss.
 
 Every data check asserts the guarantee of §3.3, not more. Frames the Core had not read
 when its writer failed are lost, so each outage may leave one gap, at its start: after
@@ -267,23 +278,27 @@ spooled span and the live span after reconnect have no gap, and no sample repeat
   After reconnect, the Core holds the status and the range with times in the outage, and
   the range has the key that the Arc returned. The outbox keeps every call on disk, so
   this check allows no loss.
-- **`driver/outage_spool_full`** (phase 7): The Driver config caps the spool at 16 MB,
-  so it fills in seconds. An outage long enough to fill the default cap takes hours, and
-  the rack spec `WaitsForAnUnreachableCorePastTheRetryLimit` covers the wait with no
-  limit. The drained span has no gap but the one at its start. The samples missing
-  between its end and the first live sample equal the refused count in the task status.
+- **`driver/outage_spool_full`** (phase 7): The Driver config caps the spool at 256 kB,
+  with 64 kB segments and both sync limits at 16 kB, and the counting Arc runs on a 1 ms
+  interval, so the spool fills in about 15 s. An outage long enough to fill the default
+  cap takes hours, and the rack spec `WaitsForAnUnreachableCorePastTheRetryLimit` covers
+  the wait with no limit. The drained span has no gap but the one at its start. The
+  samples missing between its end and the first live sample equal the refused count in
+  the task status.
 - **`driver/outage_restart`** (principle 2): The test restarts the Driver during the
   outage. The Driver runs no task until the Core returns, then drains the spool and
   outbox from before the restart.
-- **`driver/outage_new_minor`** (phase 12): CI builds a second Core and a second Driver,
-  each one minor up, through `-ldflags -X` and the `SYNNAX_DRIVER_VERSION` define. The
-  test restarts its Core onto the newer Core on the same data directory. The rack shows
-  "Driver needs an update", the Driver takes no start command, and the counting Arc
-  keeps running. The test then replaces the Driver with the newer one, as an operator
-  would, and the counts drain into the newer Core with no gap after the minor change. A
-  Core refuses data that a newer minor opened, so the test never starts the first Core
-  again. It proves that tasks run on past a new minor and that the updated Driver drains
-  what the old one kept.
+- **`driver/outage_new_minor`** (phase 12): A dev build (0.0) pairs with every version,
+  and a Core refuses data that a newer release opened, so the test uses versions that
+  avoid both. CI builds a Driver stamped with a release minor through the
+  `SYNNAX_DRIVER_VERSION` define, and a Core stamped one minor up through `-ldflags -X`.
+  The test starts on the dev Core, which pairs with the stamped Driver, then starts the
+  stamped Core on the same data directory. The rack shows "Driver needs an update", the
+  Driver takes no start command, and the counting Arc keeps running. The test then
+  replaces the stamped Driver with the dev Driver on the same state directory, as an
+  operator updates one, and the counts drain into the newer Core with no gap after the
+  minor change. The test never goes back to an older Core. It proves that tasks run on
+  past a new minor and that the updated Driver drains what the old one kept.
 
 The HITL tests prove the same on real hardware, whose vendor drivers and timing a
 simulator does not copy. They never stop the shared Core, so they cut the network
@@ -295,11 +310,11 @@ between a remote Driver and the Core. They assert the gap rule above.
   LabJack T7 read holds rate × span samples within one period, less the gap. An Arc on
   server-2 sets a LabJack digital output from the Arduino count during the cut, and the
   Core gets those commands after the drain.
-- **`hitl/crio_outage`**: An NI analog read on the cRIO across a cut. `SeverableProxy`
-  gets a bind address, so it can listen on the runner's address on the rig network, and
-  the cRIO dials the Core through it. The proxy needs nothing on the cRIO, where the
-  `iptables` rule of server-2 may not apply. The drained index has no gap at the task's
-  rate but the one above.
+- **`hitl/crio_outage`**: An NI analog read on the cRIO across a cut. The cRIO dials the
+  Core through a `SeverableProxy` that listens on the runner's address on the rig
+  network, and the runner's firewall allows its port. The proxy needs nothing on the
+  cRIO, where the `iptables` rule of server-2 may not apply. The drained index has no
+  gap at the task's rate but the one above.
 
 On the rig, Windows runs only the Core, whose embedded Driver stops with it, so the
 Windows Driver gets its outage tests from the integration suite alone.
