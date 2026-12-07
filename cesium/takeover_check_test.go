@@ -543,13 +543,17 @@ var _ = Describe("Takeover check", func() {
 		names := segments(fs, takeoverText)
 		Expect(names).To(HaveLen(1))
 		f := MustSucceed(fs.Open(names[0], os.O_RDONLY))
-		// noStart is the offset of a trailer whose block starts no sample, in the
+		// noStart is the offset of a trailer whose block starts no sample, and
+		// variableTrailer the size of the trailer of a variable-density block, in the
 		// segment format.
-		const noStart uint32 = 0xFFFFFFFF
-		const stride = segment.BlockSize + segment.VariableTrailer
-		trailer := make([]byte, segment.VariableTrailer)
+		const (
+			noStart         uint32 = 0xFFFFFFFF
+			variableTrailer        = 16
+		)
+		const stride = segment.BlockSize + variableTrailer
+		trailer := make([]byte, variableTrailer)
 		for k := int64(0); (k+1)*segment.BlockSize <= stream; k++ {
-			MustSucceed(f.ReadAt(trailer, (k+1)*stride-segment.VariableTrailer))
+			MustSucceed(f.ReadAt(trailer, (k+1)*stride-variableTrailer))
 			pos, off := 0, noStart
 			for i, start := range starts {
 				if start < k*segment.BlockSize {
