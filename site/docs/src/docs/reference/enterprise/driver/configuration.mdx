@@ -210,16 +210,6 @@ The file cannot hold comments.
     "outbox_max_retry_interval": 5,
     "outbox_sync_interval": 1,
     "outbox_stuck_after": 300,
-    "outbox_status_keys": 1024
-  },
-  "manager": {
-    "op_timeout": 60,
-    "poll_interval": 1,
-    "shutdown_timeout": 30,
-    "worker_count": 4,
-    "core_warning_delay": 30
-  },
-  "outage": {
     "queue_size": 268435456,
     "drain_timeout": 5,
     "drop_report_interval": 5,
@@ -227,6 +217,12 @@ The file cannot hold comments.
     "max_reopen_interval": 60,
     "forward_interval": 0.002,
     "forward_size": 262144
+  },
+  "manager": {
+    "op_timeout": 60,
+    "poll_interval": 1,
+    "shutdown_timeout": 30,
+    "worker_count": 4
   },
   "integrations": [
     "arc",
