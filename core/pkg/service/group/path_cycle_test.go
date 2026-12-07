@@ -75,6 +75,7 @@ var _ = Describe("Writes over a stored folder cycle", func() {
 	}
 
 	open := func(ctx SpecContext, scope resource.Type) {
+		GinkgoHelper()
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
 		first, second = uuid.New(), uuid.New()
