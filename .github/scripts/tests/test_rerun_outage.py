@@ -181,6 +181,7 @@ class FakeAPI:
         self.heads: dict[int, str] = {}
         self.refused: set[int] = set()
         self.faulted: set[int] = set()
+        self.list_faulted = False
         self.calls: list[tuple[str, ...]] = []
 
     def __call__(self, *args: str) -> str:
@@ -205,6 +206,8 @@ class FakeAPI:
         if "head_sha=" in path:
             sha = path.split("head_sha=")[1].split("&")[0]
             return f"{self.newest[sha]}\n"
+        if self.list_faulted:
+            raise subprocess.CalledProcessError(TEMPFAIL, "gh_api.sh")
         return lines(self.runs)
 
     @property
@@ -322,6 +325,14 @@ class TestSweep:
         assert reran == [OK_FAILED["id"]]
         assert failed == []
         assert f"::warning::CI run {OK_QUEUED['id']}" in capsys.readouterr().out
+
+    def test_should_leave_the_sweep_to_the_next_one_after_a_fault_on_the_run_list(
+        self, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        api = fake(OK_QUEUED)
+        api.list_faulted = True
+        assert sweep(api, REPO, pulls(OK_QUEUED), NOW) == ([], [])
+        assert "::warning::the list of failed CI runs" in capsys.readouterr().out
 
 
 class TestMain:

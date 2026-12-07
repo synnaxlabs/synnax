@@ -94,12 +94,21 @@ jobs:
                   -f "inputs[run_id]=$run" -f "inputs[head_sha]=$sha" -f "inputs[pr]=$1"
               fi
           }
-          # A failure must not stop the rest, so the job fails only at the end.
+          # A failure must not stop the rest, so the job fails only at the end. A
+          # GitHub fault that outlasts the retries of gh_api.sh (status 75) only
+          # warns, because the next sweep sends the pull request again.
           failed=0
+          check() {
+            if (($? == 75)); then
+              echo "::warning::#$pr: GitHub fault, the next sweep retries"
+            else
+              failed=1
+            fi
+          }
           for pr in $PRS; do
-            classify "$pr" || failed=1
-            dispatch check.review.yaml -f "inputs[pr]=$pr" || failed=1
-            dispatch merge.auto.yaml -f "inputs[pr]=$pr" || failed=1
+            classify "$pr" || check
+            dispatch check.review.yaml -f "inputs[pr]=$pr" || check
+            dispatch merge.auto.yaml -f "inputs[pr]=$pr" || check
           done
           exit "$failed"
 
