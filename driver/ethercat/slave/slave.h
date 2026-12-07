@@ -244,7 +244,8 @@ struct Config {
     }
 };
 
-/// @brief static properties of an EtherCAT slave device stored in device.properties.
+/// @brief the properties of an EtherCAT slave that a task reads, built from its typed
+/// slave and its master.
 struct Properties {
     /// @brief network interface the slave is connected to.
     std::string network;
