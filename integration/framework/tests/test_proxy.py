@@ -11,6 +11,7 @@ import socket
 import threading
 from collections.abc import Iterator
 
+import psutil
 import pytest
 
 from framework.proxy import SeverableProxy
@@ -139,16 +140,28 @@ class TestSeverableProxy:
             assert _round_trip(conn, b"ping") == b"ping"
 
     def test_should_listen_on_the_listen_host(self, target: Target) -> None:
+        host = _external_host()
+        if host is None:
+            pytest.skip("the host has no IPv4 address off loopback")
         proxy = SeverableProxy(
-            target_host="127.0.0.1", target_port=target.port, listen_host="0.0.0.0"
+            target_host="127.0.0.1", target_port=target.port, listen_host=host
         )
         try:
             assert proxy._listener is not None
-            assert proxy._listener.getsockname()[0] == "0.0.0.0"
-            with _connect(proxy) as conn:
+            assert proxy._listener.getsockname()[0] == host
+            with socket.create_connection((host, proxy.port), timeout=5) as conn:
                 assert _round_trip(conn, b"ping") == b"ping"
         finally:
             proxy.close()
+
+
+def _external_host() -> str | None:
+    """Returns an IPv4 address of the host off loopback, or None."""
+    for addrs in psutil.net_if_addrs().values():
+        for addr in addrs:
+            if addr.family == socket.AF_INET and not addr.address.startswith("127."):
+                return str(addr.address)
+    return None
 
 
 def _expect_silent(conn: socket.socket) -> None:
