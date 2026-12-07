@@ -527,10 +527,11 @@ jobs:
       repository: ghcr.io/synnaxlabs/synnax
       unused_by_forks: true
       prebuilt: true
-      # The binary build sits on the merge-queue critical path. The larger runner is
-      # billed, so pull requests keep the free one.
+      # The binary build sits on the merge-queue critical path, so merge groups use a
+      # build bot. Pull requests keep the free hosted runner.
       runner:
-        ${{ github.event_name == 'merge_group' && 'ubuntu-8-core' || 'ubuntu-latest' }}
+        ${{ github.event_name == 'merge_group' && 'ubuntu-build-bot' || 'ubuntu-latest'
+        }}
 
   # Pull requests only: a merge group's change already passed it, and a full run has no
   # base to compare against. The bench/accepted label turns a regression into a warning.
