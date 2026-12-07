@@ -11,7 +11,7 @@
 
 from abc import abstractmethod
 from collections.abc import Callable
-from typing import Unpack
+from typing import Unpack, override
 
 import synnax as sy
 from framework.test_case import Config
@@ -75,19 +75,12 @@ class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]):
         self._channels: list[int] = []
 
     @abstractmethod
-    def task(
-        self, *, name: str, device: sy.device.Key, entries: list[sy.bus.ReadEntry]
-    ) -> ReadTaskT:
-        """Return the read task named name that reads entries from device."""
+    def task(self, *, name: str, entries: list[sy.bus.ReadEntry]) -> ReadTaskT:
+        """Return the read task named name that reads entries from the device of the
+        simulator."""
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> ReadTaskT:
+    @override
+    def create_task(self) -> ReadTaskT:
         idx = create_index(self.client, f"{self.channel_prefix}_time")
         self._channels = [
             create_channel(
@@ -107,7 +100,7 @@ class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]):
         )
         ic = self.client.icds.create(
             sy.icd.ICD(
-                name=device.name,
+                name=self.device_name,
                 messages=[message],
                 framing=sy.icd.DelimitedFraming(),
             )
@@ -118,8 +111,7 @@ class BusReadCase[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]):
             for f, ch in zip(fields, self._channels, strict=True)
         ]
         return self.task(
-            name=task_name,
-            device=device.key,
+            name=self.task_name,
             entries=[
                 sy.bus.ReadEntry(
                     icd=ic.key,
@@ -150,23 +142,16 @@ class BusWriteCase[TaskT: Task](SimulatorCase, WriteTaskCase[TaskT]):
         self._lines = SETPOINT_LINES
 
     @abstractmethod
-    def task(
-        self, *, name: str, device: sy.device.Key, targets: list[sy.bus.WriteTarget]
-    ) -> TaskT:
-        """Return the write task named name that sends targets to device."""
+    def task(self, *, name: str, targets: list[sy.bus.WriteTarget]) -> TaskT:
+        """Return the write task named name that sends targets to the device of the
+        simulator."""
 
     @abstractmethod
     def received(self) -> list[str]:
         """Return the lines that the simulator has received, oldest first."""
 
-    def create(
-        self,
-        *,
-        device: sy.Device,
-        task_name: str,
-        sample_rate: sy.Rate,
-        stream_rate: sy.Rate,
-    ) -> TaskT:
+    @override
+    def create_task(self) -> TaskT:
         idx = create_index(self.client, f"{self.channel_prefix}_cmd_time")
         cmd = create_channel(
             self.client,
@@ -182,15 +167,14 @@ class BusWriteCase[TaskT: Task](SimulatorCase, WriteTaskCase[TaskT]):
         )
         ic = self.client.icds.create(
             sy.icd.ICD(
-                name=device.name,
+                name=self.device_name,
                 messages=[message],
                 framing=sy.icd.DelimitedFraming(),
             )
         )
         self.track_test_icds([ic])
         return self.task(
-            name=task_name,
-            device=device.key,
+            name=self.task_name,
             targets=[
                 sy.bus.WriteTarget(
                     icd=ic.key,

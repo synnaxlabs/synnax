@@ -256,4 +256,12 @@ class ConsoleTaskCase(SimulatorCase, ConsoleCase):
                 keys.update(_keys_in(device.properties.get(group, {})))
         except sy.NotFoundError:
             pass
+        for server in self.client.tcp.servers.retrieve(
+            name=[self.sim_classes[0].device_name]
+        ):
+            for read in server.reads.values():
+                keys.add(read.index)
+                keys.update(read.channels.values())
+            keys.update(server.writes.values())
+        keys.discard(0)
         delete_channels(self.client, list(keys))
