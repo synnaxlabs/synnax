@@ -19,11 +19,13 @@ import (
 	"github.com/synnaxlabs/gorp"
 	dnode "github.com/synnaxlabs/synnax/pkg/distribution/node"
 	disttestutil "github.com/synnaxlabs/synnax/pkg/distribution/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/access"
 	acttestutil "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
@@ -749,6 +751,75 @@ var _ = Describe("Writer", func() {
 			Expect(
 				retrieve(ctx, first.Output)[0].Expression,
 			).To(Equal("return base * 2"))
+		})
+	})
+
+	Describe("WithAllowed", func() {
+		It("Should name no channel of a cycle through a channel that allowed refuses",
+			func(ctx SpecContext) {
+				createVirtual(ctx, "base")
+				first := calculation.Calculation{
+					Output:     createVirtual(ctx, "first").Key(),
+					Expression: "return base * 2",
+				}
+				Expect(create(ctx, &first)).To(Succeed())
+				second := calculation.Calculation{
+					Output:     createVirtual(ctx, "second").Key(),
+					Expression: "return first + 1",
+				}
+				Expect(create(ctx, &second)).To(Succeed())
+				edit := func(allowed func(resource.ID) bool) error {
+					return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+						_, err := svc.NewWriter(tx).
+							WithAllowed(allowed).
+							Apply(ctx, first.Key, calculation.NewSetAction(
+								calculation.SetPayload{
+									Path:  []string{"expression"},
+									Value: "return second * 2",
+								},
+							))
+						return err
+					})
+				}
+				hidden := channel.ResourceID(second.Output)
+				Expect(edit(func(id resource.ID) bool { return id != hidden })).
+					To(SatisfyAll(
+						MatchError(access.ErrDenied),
+						Not(MatchError(validate.ErrValidation)),
+						Not(MatchError(ContainSubstring("first"))),
+						Not(MatchError(ContainSubstring("second"))),
+						Not(MatchError(ContainSubstring(first.Output.String()))),
+						Not(MatchError(ContainSubstring(second.Output.String()))),
+					))
+				Expect(edit(func(resource.ID) bool { return true })).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("first -> second -> first")),
+				))
+			})
+
+		It("Should suggest no channel that allowed refuses", func(ctx SpecContext) {
+			hidden := createVirtual(ctx, "pressure_hidden")
+			out := createVirtual(ctx, "doubled")
+			compile := func(allowed func(resource.ID) bool) error {
+				return node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.NewWriter(tx).WithAllowed(allowed).Create(
+						ctx,
+						&calculation.Calculation{
+							Output:     out.Key(),
+							Expression: "return pressure_hidde * 2",
+						},
+					)
+				})
+			}
+			refused := channel.ResourceID(hidden.Key())
+			Expect(compile(func(id resource.ID) bool { return id != refused })).
+				To(SatisfyAll(
+					MatchError(ContainSubstring("pressure_hidde")),
+					Not(MatchError(ContainSubstring("pressure_hidden"))),
+				))
+			Expect(compile(func(resource.ID) bool { return true })).To(
+				MatchError(ContainSubstring("did you mean: pressure_hidden")),
+			)
 		})
 	})
 

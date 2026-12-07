@@ -13,6 +13,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/synnaxlabs/arc"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/calculation/compiler"
@@ -60,10 +61,10 @@ type Unsaved struct {
 	Reads channel.Keys
 }
 
-// newAnalyzer returns an analyzer that resolves channels through snap.
-func (s *Service) newAnalyzer(snap gorp.Snapshot) *compiler.Analyzer {
+// newAnalyzer returns an analyzer that resolves channels through symbols.
+func (s *Service) newAnalyzer(symbols arc.SymbolResolver) *compiler.Analyzer {
 	return compiler.NewAnalyzer(
-		resolver.New(s.channels, snap),
+		symbols,
 		parser.Config{AllowDashedNames: resolver.AllowDashedNames(s.channels)},
 	)
 }
@@ -102,7 +103,7 @@ func (s *Service) Inputs(
 	if len(level) == 0 {
 		return nil, nil
 	}
-	analyzer := s.newAnalyzer(snap)
+	analyzer := s.newAnalyzer(resolver.New(s.channels, snap))
 	for len(level) > 0 {
 		var next channel.Keys
 		for _, u := range level {

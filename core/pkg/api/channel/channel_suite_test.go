@@ -105,9 +105,9 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 			Mirrors: channel.MirrorTables(),
 		}),
 	)
-	createChannels = bind.Write(binder, apiSvc.Create)
+	createChannels = bind.WriteRetrievable(binder, apiSvc.Create)
 	deleteChannels = bind.Write(binder, apiSvc.Delete)
-	dispatch = bind.Write(binder, apiSvc.Dispatch)
+	dispatch = bind.WriteRetrievable(binder, apiSvc.Dispatch)
 	retrieveChannels = bind.Read(binder, apiSvc.Retrieve)
 	countLimited = bind.Read(binder, apiSvc.CountLimited)
 	author = MustSucceed(
