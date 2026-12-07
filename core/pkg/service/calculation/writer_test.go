@@ -354,6 +354,98 @@ var _ = Describe("Writer", func() {
 		})
 	})
 
+	Describe("ApplyTo", func() {
+		expression := func(e string) func(calculation.Calculation) calculation.Action {
+			return func(calculation.Calculation) calculation.Action {
+				return calculation.NewSetAction(
+					calculation.SetPayload{Path: []string{"expression"}, Value: e},
+				)
+			}
+		}
+
+		It("Should return the calculation that it stores and a set of its new reads",
+			func(ctx SpecContext) {
+				createVirtual(ctx, "first")
+				second := createVirtual(ctx, "second")
+				out := createVirtual(ctx, "doubled")
+				c := calculation.Calculation{
+					Output:     out.Key(),
+					Expression: "return first * 2",
+				}
+				Expect(create(ctx, &c)).To(Succeed())
+				var (
+					stored   calculation.Calculation
+					computed []calculation.Action
+				)
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					stored, computed = MustSucceed2(svc.NewWriter(tx).ApplyTo(
+						ctx,
+						c,
+						expression("return second * 2")(c),
+					))
+					return nil
+				})).To(Succeed())
+				Expect(stored.Expression).To(Equal("return second * 2"))
+				Expect(retrieve(ctx, out.Key())).To(ConsistOf(stored))
+				Expect(computed).To(Equal([]calculation.Action{
+					calculation.NewSetAction(calculation.SetPayload{
+						Path:  []string{"reads"},
+						Value: []channel.Key{second.Key()},
+					}),
+				}))
+			},
+		)
+
+		It("Should compute no action for an edit that keeps the reads", func(
+			ctx SpecContext,
+		) {
+			out := createVirtual(ctx, "doubled")
+			c := calculation.Calculation{Output: out.Key(), Expression: "return 2"}
+			Expect(create(ctx, &c)).To(Succeed())
+			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+				stored, computed := MustSucceed2(
+					svc.NewWriter(tx).ApplyTo(ctx, c, expression("return 4")(c)),
+				)
+				Expect(stored.Expression).To(Equal("return 4"))
+				Expect(computed).To(BeEmpty())
+				return nil
+			})).To(Succeed())
+		})
+
+		DescribeTable("Should store nothing and return no calculation when it fails",
+			func(
+				ctx SpecContext,
+				act func(calculation.Calculation) calculation.Action,
+				matcher OmegaMatcher,
+			) {
+				out := createVirtual(ctx, "doubled")
+				c := calculation.Calculation{Output: out.Key(), Expression: "return 2"}
+				Expect(create(ctx, &c)).To(Succeed())
+				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
+					Expect(svc.NewWriter(tx).ApplyTo(ctx, c, act(c))).Error().
+						To(matcher)
+					return nil
+				})).To(Succeed())
+				Expect(retrieve(ctx, out.Key())).To(ConsistOf(c))
+			},
+			Entry("on a create", func(c calculation.Calculation) calculation.Action {
+				return calculation.NewCreateAction(
+					calculation.CreatePayload{Calculation: c},
+				)
+			}, MatchError(validate.ErrValidation)),
+			Entry(
+				"on an empty expression",
+				expression(""),
+				MatchError(validate.ErrValidation),
+			),
+			Entry(
+				"on an expression that does not compile",
+				expression("return missing * 2"),
+				MatchError(ContainSubstring("missing")),
+			),
+		)
+	})
+
 	Describe("Announcements", func() {
 		It(
 			"Should announce the calculation of a stored output that a create links to "+

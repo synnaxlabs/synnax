@@ -97,6 +97,26 @@ var _ = Describe("Actions", Ordered, func() {
 		}))
 	})
 
+	It("Should attach announced actions as one batch without applying them", func(
+		ctx SpecContext,
+	) {
+		ch := create(ctx, virtual)
+		recorded := len(rec.Snapshot())
+		acts := []channel.Action{set("description", "announced")}
+		var id uint64
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			id = svc.NewWriter(tx).WithDispatchKey("dk").Announce(ch.Key(), acts...)
+			return nil
+		})).To(Succeed())
+		Expect(rec.Snapshot()[recorded:]).To(ConsistOf(SatisfyAll(
+			HaveField("Key", ch.Key()),
+			HaveField("ID", id),
+			HaveField("DispatchKey", "dk"),
+			HaveField("Actions", Equal(acts)),
+		)))
+		Expect(retrieve(ctx, ch.Key())).To(Equal(ch))
+	})
+
 	It(
 		"Should not attach a create when it retrieves a channel by name",
 		func(ctx SpecContext) {
