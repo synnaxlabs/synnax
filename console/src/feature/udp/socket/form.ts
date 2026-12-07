@@ -20,7 +20,7 @@ import { z } from "zod";
 export const formSchema = z
   .object({
     key: udp.socket.keyZ.or(z.literal("")),
-    rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
+    rack: rack.keyZ.refine((v) => v !== 0, "Driver is required"),
     name: z.string().min(1, "Name is required"),
     localAddress: z.string(),
     localPort: zod.uint16,
