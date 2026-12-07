@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { channel, group, type rack, resource, type Synnax } from "@synnaxlabs/client";
+import {
+  channel,
+  device,
+  group,
+  rack,
+  resource,
+  type Synnax,
+} from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Haul } from "@synnaxlabs/lyra/haul";
 import { Menu } from "@synnaxlabs/lyra/menu";
@@ -745,8 +752,8 @@ export interface ResourceItemSuiteConfig<R extends { key: string; name: string }
 }
 
 /**
- * Tests that a tree item lists a resource of a rack, shows a rename from another
- * client, and previews a dragged resource with its type name.
+ * Tests that a tree item lists a resource of a rack, offers to group it, shows a rename
+ * from another client, and previews a dragged resource with its type name.
  */
 export const describeResourceItem = <R extends { key: string; name: string }>(
   name: string,
@@ -774,6 +781,21 @@ export const describeResourceItem = <R extends { key: string; name: string }>(
     });
 
     cfg.extra?.(renderTree);
+
+    it(`should offer to group the ${cfg.noun}`, async () => {
+      const created = await cfg.create(client, rackKey);
+      const id = cfg.resourceID(created.key);
+      const ItemMenu = cfg.items[id.type]?.ContextMenu;
+      if (ItemMenu == null) throw new Error(`no menu for ${id.type}`);
+      await renderTreeContextMenu(ItemMenu, {
+        client,
+        resources: [createResource(id, created.name)],
+        rootID: device.TYPE_RESOURCE_ID,
+        parentID: rack.resourceID(rackKey),
+        items: cfg.items,
+      });
+      expect(await screen.findByText("Group selection")).toBeTruthy();
+    });
 
     it("should show a rename from another client", async () => {
       const created = await renderTree();

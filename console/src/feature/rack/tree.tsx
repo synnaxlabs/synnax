@@ -194,7 +194,22 @@ export const GROUP_MEMBER: Group.Member = {
     Tree.createSource(client.racks, { where: { groups: [key] } }, toResource),
 };
 
-const DROPPABLE_TYPES = new Set<resource.Type>(["group", "device"]);
+const DROPPABLE_TYPES = new Set<resource.Type>([
+  "group",
+  "device",
+  "ni_chassis",
+  "ni_device",
+  "opcua_server",
+  "mqtt_broker",
+  "kafka_cluster",
+  "sift_environment",
+  "http_server",
+  "ethercat_master",
+  "labjack_device",
+  "modbus_server",
+  "tcp_server",
+  "serial_port",
+]);
 
 const TreeItem = Tree.createItem({
   useRename,
@@ -209,19 +224,19 @@ const TreeItem = Tree.createItem({
     ),
     Tree.createSource(
       client.ni.chassis,
-      { where: { rack: { eq: Number(id.key) } } },
+      { where: { rack: { eq: Number(id.key) }, grouped: false } },
       Tree.toResource("ni_chassis"),
     ),
     Tree.createSource(
       client.ni.devices,
-      { where: { rack: { eq: Number(id.key) } } },
+      { where: { rack: { eq: Number(id.key) }, grouped: false } },
       Tree.toResource("ni_device"),
     ),
     ...(FLAGS.typedOPCUAServers
       ? [
           Tree.createSource(
             client.opcua.servers,
-            { where: { rack: { eq: Number(id.key) } } },
+            { where: { rack: { eq: Number(id.key) }, grouped: false } },
             Tree.toResource("opcua_server"),
           ),
         ]
@@ -230,7 +245,7 @@ const TreeItem = Tree.createItem({
       ? [
           Tree.createSource(
             client.mqtt.brokers,
-            { where: { rack: { eq: Number(id.key) } } },
+            { where: { rack: { eq: Number(id.key) }, grouped: false } },
             Tree.toResource("mqtt_broker"),
           ),
         ]
@@ -239,7 +254,7 @@ const TreeItem = Tree.createItem({
       ? [
           Tree.createSource(
             client.kafka.clusters,
-            { where: { rack: { eq: Number(id.key) } } },
+            { where: { rack: { eq: Number(id.key) }, grouped: false } },
             Tree.toResource("kafka_cluster"),
           ),
         ]
@@ -248,7 +263,7 @@ const TreeItem = Tree.createItem({
       ? [
           Tree.createSource(
             client.sift.environments,
-            { where: { rack: { eq: Number(id.key) } } },
+            { where: { rack: { eq: Number(id.key) }, grouped: false } },
             Tree.toResource("sift_environment"),
           ),
         ]
@@ -257,21 +272,21 @@ const TreeItem = Tree.createItem({
       ? [
           Tree.createSource(
             client.http.servers,
-            { where: { rack: { eq: Number(id.key) } } },
+            { where: { rack: { eq: Number(id.key) }, grouped: false } },
             Tree.toResource("http_server"),
           ),
         ]
       : []),
     Tree.createSource(
       client.ethercat.masters,
-      { where: { rack: { eq: Number(id.key) } } },
+      { where: { rack: { eq: Number(id.key) }, grouped: false } },
       Tree.toResource("ethercat_master"),
     ),
     ...(FLAGS.typedLabJackDevices
       ? [
           Tree.createSource(
             client.labjack.devices,
-            { where: { rack: { eq: Number(id.key) } } },
+            { where: { rack: { eq: Number(id.key) }, grouped: false } },
             Tree.toResource("labjack_device"),
           ),
         ]
@@ -280,7 +295,7 @@ const TreeItem = Tree.createItem({
       ? [
           Tree.createSource(
             client.modbus.servers,
-            { where: { rack: { eq: Number(id.key) } } },
+            { where: { rack: { eq: Number(id.key) }, grouped: false } },
             Tree.toResource("modbus_server"),
           ),
         ]
@@ -289,7 +304,7 @@ const TreeItem = Tree.createItem({
       ? [
           Tree.createSource(
             client.tcp.servers,
-            { where: { rack: { eq: Number(id.key) } } },
+            { where: { rack: { eq: Number(id.key) }, grouped: false } },
             Tree.toResource("tcp_server"),
           ),
         ]
@@ -298,7 +313,7 @@ const TreeItem = Tree.createItem({
       ? [
           Tree.createSource(
             client.serial.ports,
-            { where: { rack: { eq: Number(id.key) } } },
+            { where: { rack: { eq: Number(id.key) }, grouped: false } },
             Tree.toResource("serial_port"),
           ),
         ]

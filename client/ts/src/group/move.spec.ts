@@ -10,7 +10,10 @@
 import { describe, expect, it } from "vitest";
 
 import { device } from "@/device";
+import { ethercat } from "@/ethercat";
 import { group } from "@/group";
+import { ni } from "@/ni";
+import { opcua } from "@/opcua";
 import { project } from "@/project";
 import { rack } from "@/rack";
 import type { resource } from "@/resource";
@@ -51,6 +54,37 @@ describe("canMove", () => {
     it("should keep a device held by another device in place", () => {
       const from = [device.resourceID("p"), rack.resourceID(1)];
       expect(canMove(from, [rack.resourceID(1)])).toBe(false);
+    });
+  });
+
+  describe("typed device", () => {
+    const root = device.TYPE_RESOURCE_ID;
+    const canMove = (id: resource.ID, from: resource.ID[], to: resource.ID[]) =>
+      group.canMove({
+        root,
+        destination,
+        ancestors: [...to, root],
+        moved: [{ id, ancestors: [...from, root] }],
+      });
+
+    it("should keep a typed device under its rack", () => {
+      const id = opcua.server.resourceID("s");
+      expect(canMove(id, [rack.resourceID(1)], [rack.resourceID(1)])).toBe(true);
+      expect(canMove(id, [rack.resourceID(1)], [rack.resourceID(2)])).toBe(false);
+    });
+
+    it("should move a typed device out of one group into another", () => {
+      const id = opcua.server.resourceID("s");
+      const from = [group.resourceID("h"), rack.resourceID(1)];
+      expect(canMove(id, from, [rack.resourceID(1)])).toBe(true);
+    });
+
+    it("should keep a typed device held by another record in place", () => {
+      const r = rack.resourceID(1);
+      const module = ni.device.resourceID("m");
+      expect(canMove(module, [ni.chassis.resourceID("c"), r], [r])).toBe(false);
+      const slave = ethercat.slave.resourceID("s");
+      expect(canMove(slave, [ethercat.master.resourceID("m"), r], [r])).toBe(false);
     });
   });
 

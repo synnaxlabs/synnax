@@ -10,9 +10,11 @@
 import {
   arc,
   device,
+  ethercat,
   group,
   ni,
   NotFoundError,
+  opcua,
   rack,
   type resource,
   status,
@@ -28,6 +30,7 @@ import { fireEvent, type RenderOptions, screen, waitFor } from "@testing-library
 import { describe, expect, it } from "vitest";
 
 import { Device } from "@/feature/device";
+import { Group } from "@/feature/group";
 import { NI } from "@/feature/ni";
 import { OPCUA } from "@/feature/opcua";
 import { SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
@@ -148,6 +151,19 @@ describe("rack tree item", () => {
           root,
         ]),
       ).toBe(false);
+    });
+
+    it("should accept a typed device of its own rack out of a group", () => {
+      const from = [group.resourceID("g"), rack.resourceID(1), root];
+      expect(canDrop(opcua.server.resourceID("s"), from)).toBe(true);
+    });
+
+    it("should refuse a typed device that another record holds", () => {
+      const r = rack.resourceID(1);
+      const module = ni.device.resourceID("m");
+      expect(canDrop(module, [ni.chassis.resourceID("c"), r, root])).toBe(false);
+      const slave = ethercat.slave.resourceID("s");
+      expect(canDrop(slave, [ethercat.master.resourceID("m"), r, root])).toBe(false);
     });
 
     it("should refuse a rack", () => {
@@ -313,6 +329,48 @@ describe("rack children", () => {
     expandTreeRow(r.name);
     await findTreeRow(chassis.name);
     expect(screen.queryByText(module.name)).toBeNull();
+  });
+});
+
+describe("rack groups", () => {
+  it("should list a typed device in its group, not on the rack", async () => {
+    const r = await createRack();
+    const g = await client.groups.create({
+      parent: rack.resourceID(r.key),
+      name: uniqueName("group"),
+    });
+    const createChassis = async (grp?: group.Key) =>
+      await client.ni.chassis.create({
+        rack: r.key,
+        name: uniqueName("chassis"),
+        resourceName: uniqueName("res"),
+        model: "cDAQ-9178",
+        group: grp,
+      });
+    const loose = await createChassis();
+    const grouped = await createChassis(g.key);
+    // Groups list their members by the scope of the tree, so the tree is rooted at the
+    // device scope.
+    await renderLiveTree({
+      client,
+      root: device.TYPE_RESOURCE_ID,
+      items: {
+        ...Rack.TREE_ITEMS,
+        ...NI.Chassis.TREE_ITEMS,
+        ...Group.createTreeItems([NI.Chassis.GROUP_MEMBER]),
+      },
+      listRoot: (c) => [
+        Tree.createSource(c.racks, { key: [r.key] }, (rk) =>
+          Tree.toResource("rack")(rk.payload),
+        ),
+      ],
+    });
+    await findTreeRow(r.name);
+    expandTreeRow(r.name);
+    await findTreeRow(loose.name);
+    expect(screen.queryByText(grouped.name)).toBeNull();
+    expandTreeRow(g.name);
+    expect(await findTreeRow(grouped.name)).not.toBeNull();
   });
 });
 

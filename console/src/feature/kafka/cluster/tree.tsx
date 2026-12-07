@@ -18,6 +18,7 @@ import { Access, Status } from "@synnaxlabs/pluto";
 
 import { useDelete, useRename, useRetrieve } from "@/feature/kafka/cluster/queries";
 import { ContextMenu } from "@/platform/context-menu";
+import { Group } from "@/platform/group";
 import { Tree } from "@/platform/tree";
 
 const useDeleteCluster = Tree.createUseDelete({
@@ -51,6 +52,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           shortcut={ContextMenu.RENAME_COMMAND}
         />
       )}
+      {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
@@ -94,3 +96,9 @@ const TreeItem = Tree.createItem({
 });
 
 export const TREE_ITEMS = { kafka_cluster: TreeItem } satisfies Tree.Items;
+
+/** Lists the records that sit in a group. */
+export const GROUP_MEMBER = Group.createMember(
+  "kafka_cluster",
+  (c) => c.kafka.clusters,
+);

@@ -21,6 +21,7 @@ import { Device } from "@/feature/ni/device";
 import { Task } from "@/feature/ni/task";
 import { ContextMenu } from "@/platform/context-menu";
 import { Device as PlatformDevice } from "@/platform/device";
+import { Group } from "@/platform/group";
 import { Task as PlatformTask } from "@/platform/task";
 import { Tree } from "@/platform/tree";
 
@@ -129,7 +130,7 @@ const TASK_ITEMS = [
 
 const TreeContextMenu: Tree.ContextMenu = (props) => {
   const {
-    selection: { ids },
+    selection: { ids, parentID },
   } = props;
   const resourceIDs = ids.map((id) => ni.device.resourceID(id.key));
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
@@ -186,6 +187,9 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
           shortcut={ContextMenu.RENAME_COMMAND}
         />
       )}
+      {hasUpdatePermission && parentID?.type !== "ni_chassis" && (
+        <Group.CreateFromSelectionItem {...props} />
+      )}
       <Menu.Divider />
       <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
@@ -229,3 +233,6 @@ const TreeItem = Tree.createItem({
 });
 
 export const TREE_ITEMS = { ni_device: TreeItem } satisfies Tree.Items;
+
+/** Lists the records that sit in a group. */
+export const GROUP_MEMBER = Group.createMember("ni_device", (c) => c.ni.devices);
