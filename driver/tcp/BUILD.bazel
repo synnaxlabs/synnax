@@ -115,6 +115,7 @@ cc_test(
         "//client/cpp/task",
         "//client/cpp/tcp",
         "//client/cpp/testutil",
+        "//driver/bus/testutil",
         "//driver/task",
         "//x/cpp/breaker",
         "//x/cpp/telem",
