@@ -184,6 +184,14 @@ var _ = Describe("Run", func() {
 			Entry("no file", "-kid", "1", "-version", "0.63.0"),
 			Entry("two files", "-kid", "1", "-version", "0.63.0", "a", "b"),
 			Entry("unknown flag", "-seed", "x", "file"),
+			Entry(
+				"version with a v prefix",
+				"-kid",
+				"1",
+				"-version",
+				"v0.63.0",
+				"file",
+			),
 		)
 	})
 

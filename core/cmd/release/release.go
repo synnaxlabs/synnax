@@ -22,6 +22,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/synnaxlabs/synnax/pkg/release"
 	"github.com/synnaxlabs/x/errors"
@@ -106,6 +107,9 @@ func sign(
 	}
 	if flags.NArg() != 1 || *kid == "" || *version == "" {
 		return usageError(stderr, "sign needs -kid, -version, and one file")
+	}
+	if strings.HasPrefix(*version, "v") {
+		return usageError(stderr, "-version must not start with v")
 	}
 	path := flags.Arg(0)
 	if *name == "" {

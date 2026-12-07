@@ -19,6 +19,7 @@ import (
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/synnax/pkg/release"
 	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 var rawURL = base64.RawURLEncoding
@@ -79,7 +80,10 @@ var _ = Describe("Statement", func() {
 		It("Should reject a key of another parameter set", func() {
 			small := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA44()))
 			Expect(release.Sign(small, "1", statement)).Error().
-				To(MatchError(ContainSubstring("needs an ML-DSA-87 key")))
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("needs an ML-DSA-87 key")),
+				))
 		})
 	})
 

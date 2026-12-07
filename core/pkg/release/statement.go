@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // Statement names a release file and holds its SHA-512 hash. Its ML-DSA-87 signature
@@ -56,7 +57,8 @@ var rawURL = base64.RawURLEncoding
 // base64url parts. priv must be an ML-DSA-87 key.
 func Sign(priv *mldsa.PrivateKey, kid string, s Statement) (string, error) {
 	if priv.PublicKey().Parameters() != mldsa.MLDSA87() {
-		return "", errors.Newf(
+		return "", errors.Wrapf(
+			validate.ErrValidation,
 			"a release statement needs an %s key",
 			statementAlgorithm,
 		)
