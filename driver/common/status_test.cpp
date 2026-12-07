@@ -265,6 +265,20 @@ TEST(TestTaskStateHandler, testStopSendsFieldErrors) {
     );
 }
 
+/// @brief it should send a validation error with malformed field errors as plain text,
+/// with no data.
+TEST(TestTaskStateHandler, testStopSendsMalformedFieldErrorsAsText) {
+    const auto ctx = create_context();
+    const synnax::task::Task task{.name = "task1", .type = "ni_analog_read"};
+    auto handler = StatusHandler(ctx, task);
+    const std::string malformed = R"({"errors":[1]})";
+    handler.error(x::errors::Error(x::errors::VALIDATION, malformed), "Failed to stop");
+    handler.send_stop("stop_cmd");
+    ASSERT_EQ(ctx->snapshot().size(), 1);
+    EXPECT_EQ(ctx->snapshot()[0].description, malformed);
+    EXPECT_FALSE(ctx->snapshot()[0].details.data.has_value());
+}
+
 /// @brief it should drop the field errors of an earlier error on a warning and on the
 /// status that clears it.
 TEST(TestTaskStateHandler, testWarningDropsFieldErrors) {

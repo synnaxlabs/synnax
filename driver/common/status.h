@@ -27,27 +27,43 @@
 namespace driver::common {
 const std::string SCAN_CMD_TYPE = "scan";
 
-/// @brief returns the field errors of a parser validation error, in the form
-/// {"errors": [{"path", "message"}]}, or nothing for any other error.
-inline std::optional<x::json::json::object_t>
-field_errors(const x::errors::Error &err) {
+/// @brief the field errors of a parser validation error.
+struct FieldErrors {
+    /// @brief the status data that holds the errors, as
+    /// {"errors": [{"path", "message"}]}.
+    x::json::json::object_t data;
+    /// @brief each error on its own line, as "path: message".
+    std::string description;
+};
+
+/// @brief returns the field errors of a parser validation error, or nothing for any
+/// other error.
+inline std::optional<FieldErrors> field_errors(const x::errors::Error &err) {
     if (!err.matches(x::errors::VALIDATION)) return std::nullopt;
-    auto parsed = x::json::json::parse(err.data(), nullptr, false);
-    if (!parsed.is_object() || !parsed.contains("errors") ||
-        !parsed["errors"].is_array())
-        return std::nullopt;
-    return parsed.get<x::json::json::object_t>();
+    // Task destructors send statuses through here, so no JSON error may escape. A
+    // malformed shape is plain error text.
+    try {
+        auto parsed = x::json::json::parse(err.data(), nullptr, false);
+        if (!parsed.is_object() || !parsed.contains("errors") ||
+            !parsed["errors"].is_array())
+            return std::nullopt;
+        std::vector<std::string> lines;
+        for (const auto &field: parsed["errors"])
+            lines.push_back(
+                field.value("path", "") + ": " + field.value("message", "")
+            );
+        return FieldErrors{
+            .data = parsed.get<x::json::json::object_t>(),
+            .description = x::strings::join(lines, "\n"),
+        };
+    } catch (const x::json::json::exception &) { return std::nullopt; }
 }
 
 /// @brief returns the text of a configuration error, with each field error of a parser
 /// validation error on its own line as "path: message".
 inline std::string config_err_description(const x::errors::Error &err) {
     const auto fields = field_errors(err);
-    if (!fields.has_value()) return err.data();
-    std::vector<std::string> lines;
-    for (const auto &field: fields->at("errors"))
-        lines.push_back(field.value("path", "") + ": " + field.value("message", ""));
-    return x::strings::join(lines, "\n");
+    return fields.has_value() ? fields->description : err.data();
 }
 
 /// @brief a utility structure for managing the state of tasks. A status that answers no
@@ -309,8 +325,11 @@ private:
     /// @brief sets the status text for err, and replaces the data with its field
     /// errors. Requires mu.
     void set_err_text(const std::string &message, const x::errors::Error &err) {
-        this->set_text(message, config_err_description(err));
-        this->status.details.data = field_errors(err);
+        auto fields = field_errors(err);
+        this->set_text(message, fields.has_value() ? fields->description : err.data());
+        this->status.details.data = fields.has_value()
+                                      ? std::optional(std::move(fields->data))
+                                      : std::nullopt;
     }
 
     [[nodiscard]] static bool
@@ -437,7 +456,9 @@ inline std::pair<std::unique_ptr<task::Task>, bool> handle_config_err(
         status.details.running = false;
         status.variant = synnax::status::VARIANT_ERROR;
         status.message = "Failed to configure task";
-        status.description = config_err_description(res.second);
+        auto fields = field_errors(res.second);
+        status.description = fields.has_value() ? fields->description
+                                                : res.second.data();
         if (const auto live = ctx->latest_status(task.key);
             live.has_value() && live->details.running) {
             status.details = live->details;
@@ -445,7 +466,9 @@ inline std::pair<std::unique_ptr<task::Task>, bool> handle_config_err(
             status.description = "The task still runs its last deployed config. " +
                                  status.description;
         }
-        status.details.data = field_errors(res.second);
+        status.details.data = fields.has_value()
+                                ? std::optional(std::move(fields->data))
+                                : std::nullopt;
         // Ack the start so a waiting caller resolves with the failure, not a timeout. A
         // redeploy answers no command, so its status shows as the state of the task.
         const bool redeploy = cmd_key == driver::task::REDEPLOY;
