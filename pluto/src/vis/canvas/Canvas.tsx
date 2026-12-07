@@ -145,8 +145,7 @@ export const Canvas = ({
   const combinedElRef = useCombinedRefs(elRef, resizeRef);
 
   useEffect(() => {
-    // Handle device pixel ratio change i.e. when the user moves the window to a
-    // different display.
+    // The device pixel ratio changes when the user moves the window to another display.
     const handleChange = (): void => {
       if (
         window.devicePixelRatio === dpr ||
