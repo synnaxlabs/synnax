@@ -216,6 +216,7 @@ func newFactory(cfgs ...kafka.FactoryConfig) driver.Factory {
 		ICD:          icdSvc,
 		PingTimeout:  2 * telem.Second,
 		FetchMaxWait: 100 * telem.Millisecond,
+		StageTimeout: telem.Second,
 	}}, cfgs...)...))
 }
 

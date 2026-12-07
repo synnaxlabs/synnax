@@ -136,6 +136,11 @@ var _ = Describe("Factory", func() {
 				func(c *kafka.FactoryConfig) { c.SkipHold = -telem.Second },
 				"skip_hold: must be positive",
 			),
+			Entry(
+				"stage timeout",
+				func(c *kafka.FactoryConfig) { c.StageTimeout = -telem.Second },
+				"stage_timeout: must be positive",
+			),
 		)
 	})
 

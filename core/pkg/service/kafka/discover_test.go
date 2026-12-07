@@ -170,7 +170,7 @@ var _ = Describe("Discover", func() {
 		GinkgoHelper()
 		Expect(stat.Variant).To(Equal(status.VariantError))
 		Expect(stat.Message).To(Equal("Broker did not answer"))
-		Expect(stat.Description).To(Equal("The broker did not answer within 5s. " +
+		Expect(stat.Description).To(Equal("The broker did not answer within 1s. " +
 			"Check that the TLS and SASL settings match the listener of the broker."))
 	}
 

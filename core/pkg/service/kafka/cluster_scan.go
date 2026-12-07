@@ -419,5 +419,5 @@ func (s clusterScanner) connection(
 		}
 		return err
 	})
-	return conn, err
+	return s.cfg.probing(conn), err
 }

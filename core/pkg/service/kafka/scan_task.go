@@ -12,14 +12,12 @@ package kafka
 import (
 	"context"
 
-	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/driver"
 	"github.com/synnaxlabs/synnax/pkg/service/kafka/cluster"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
 	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/errors"
-	"github.com/synnaxlabs/x/telem"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -47,12 +45,7 @@ type browseArgs struct {
 }
 
 // scanner pings Kafka cluster devices and answers the commands of the scan task.
-type scanner struct {
-	// timeout bounds one ping.
-	timeout telem.TimeSpan
-	db      *gorp.DB
-	device  *device.Service
-}
+type scanner struct{ cfg FactoryConfig }
 
 var _ driver.Scanner[device.Device] = scanner{}
 
@@ -66,7 +59,7 @@ func (s scanner) Check(ctx context.Context, dev device.Device) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, s.timeout.Duration())
+	ctx, cancel := context.WithTimeout(ctx, s.cfg.PingTimeout.Duration())
 	defer cancel()
 	return ping(ctx, conn)
 }
@@ -89,7 +82,7 @@ func (s scanner) Exec(
 		if err != nil {
 			return nil, settingsFailure(err)
 		}
-		return nil, testConnection(ctx, conn)
+		return nil, testConnection(ctx, s.cfg.probing(conn))
 	case browseCommand:
 		var args browseArgs
 		if err := unmarshalArgs(cmd, &args); err != nil {
@@ -151,11 +144,11 @@ func unmarshalArgs(cmd task.Command, args any) error {
 // connection returns the connection of the cluster device with key. It returns a
 // driver.Failure when the device holds settings that cannot open a client.
 func (s scanner) connection(ctx context.Context, key device.Key) (connection, error) {
-	conn, err := resolveConnection(ctx, s.db, s.device, key)
+	conn, err := resolveConnection(ctx, s.cfg.DB, s.cfg.Device, key)
 	if errors.Is(err, validate.ErrValidation) {
 		return connection{}, settingsFailure(err)
 	}
-	return conn, err
+	return s.cfg.probing(conn), err
 }
 
 func validateScanConfig(cfg *ScanConfig) error {
@@ -202,12 +195,8 @@ func (f *factory) configureScan(t task.Task) (*driver.ScanTask, bool, error) {
 		return st, !cfg.Disabled, nil
 	}
 	st, err := driver.NewScanTask(driver.DeviceScanTaskConfig{
-		Instrumentation: f.cfg.Child("scan"),
-		Scanner: scanner{
-			timeout: f.cfg.PingTimeout,
-			db:      f.cfg.DB,
-			device:  f.cfg.Device,
-		},
+		Instrumentation:    f.cfg.Child("scan"),
+		Scanner:            scanner{cfg: f.cfg},
 		DB:                 f.cfg.DB,
 		Status:             f.cfg.Status,
 		Channel:            f.cfg.Channel,

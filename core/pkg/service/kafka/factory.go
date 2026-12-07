@@ -89,6 +89,11 @@ type FactoryConfig struct {
 	//
 	// [OPTIONAL] - Defaults to driver.SkipHold.
 	SkipHold telem.TimeSpan
+	// StageTimeout bounds one stage of a connection test, and the reach and metadata
+	// read of a browse or a sample.
+	//
+	// [OPTIONAL] - Defaults to 5 seconds.
+	StageTimeout telem.TimeSpan
 	alamos.Instrumentation
 	// Typed is true when the scan task checks the typed Kafka clusters of its rack in
 	// place of the cluster devices, and read and write tasks take the key of a typed
@@ -104,6 +109,7 @@ var (
 		PingTimeout:  10 * telem.Second,
 		FetchMaxWait: 5 * telem.Second,
 		SkipHold:     telem.TimeSpan(driver.SkipHold),
+		StageTimeout: 5 * telem.Second,
 	}
 )
 
@@ -123,6 +129,7 @@ func (c FactoryConfig) Override(other FactoryConfig) FactoryConfig {
 	c.PingTimeout = override.Numeric(c.PingTimeout, other.PingTimeout)
 	c.FetchMaxWait = override.Numeric(c.FetchMaxWait, other.FetchMaxWait)
 	c.SkipHold = override.Numeric(c.SkipHold, other.SkipHold)
+	c.StageTimeout = override.Numeric(c.StageTimeout, other.StageTimeout)
 	return c
 }
 
@@ -141,7 +148,15 @@ func (c FactoryConfig) Validate() error {
 	v.Positive("ping_timeout", c.PingTimeout)
 	v.Positive("fetch_max_wait", c.FetchMaxWait)
 	v.Positive("skip_hold", c.SkipHold)
+	v.Positive("stage_timeout", c.StageTimeout)
 	return v.Error()
+}
+
+// probing returns conn with the stage timeout of c, for a connection test, a browse, or
+// a sample.
+func (c FactoryConfig) probing(conn connection) connection {
+	conn.stageTimeout = c.StageTimeout.Duration()
+	return conn
 }
 
 type factory struct {

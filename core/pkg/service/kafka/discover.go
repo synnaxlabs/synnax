@@ -254,7 +254,7 @@ func openCluster(
 	if err != nil {
 		return nil, nil, err
 	}
-	mdCtx, cancel := context.WithTimeout(ctx, stageTimeout)
+	mdCtx, cancel := context.WithTimeout(ctx, conn.stageTimeout)
 	details, err := describeTopics(mdCtx, cl, topics)
 	cancel()
 	if err == nil {
