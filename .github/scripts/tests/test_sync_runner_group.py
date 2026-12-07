@@ -42,7 +42,9 @@ class Harness:
             "GITHUB_REPOSITORY": "synnaxlabs/synnax",
         }
 
-    def group(self, workflows: list[str], *, restricted: bool = True) -> None:
+    def group(
+        self, workflows: list[str], *, restricted: bool = True, repositories: int = 1
+    ) -> None:
         self.gh.serve(
             "api orgs/synnaxlabs/actions/runner-groups/5",
             {
@@ -56,7 +58,7 @@ class Harness:
         )
         self.gh.serve(
             "api orgs/synnaxlabs/actions/runner-groups/5/repositories",
-            {"total_count": 2, "repositories": [{"id": 11}, {"id": 12}]},
+            {"total_count": repositories},
         )
 
     def branches(self, *names: str) -> None:
@@ -82,21 +84,16 @@ class Harness:
         bodies = [body for body in self.gh.inputs() if body is not None]
         if not bodies:
             return None
-        assert len(bodies) == 2
+        assert len(bodies) == 1
         body = json.loads(bodies[0])
         assert body["restricted_to_workflows"] is True
         # GitHub's schema requires the name and defaults the settings left out.
         assert body["name"] == "agent-runners"
-        assert body["visibility"] == "selected"
+        # A visibility in the update clears the group's repositories.
+        assert "visibility" not in body
         assert body["allows_public_repositories"] is True
         workflows: list[str] = body["selected_workflows"]
         return workflows
-
-    def repositories(self) -> list[int]:
-        """Returns the repositories the script put back on the group."""
-        body = json.loads(self.gh.inputs()[-1] or "{}")
-        repositories: list[int] = body["selected_repository_ids"]
-        return repositories
 
 
 @pytest.fixture
@@ -115,15 +112,13 @@ class TestSyncRunnerGroup:
         assert harness.patched() == sorted(MAIN + entries("release/0.62"))
         assert f"added {WORKFLOWS}/agent.yaml@refs/heads/release/0.62" in result.stdout
 
-    def test_keeps_the_repositories_of_the_group(self, harness: Harness) -> None:
-        harness.group(MAIN)
+    def test_fails_when_the_group_has_no_repositories(self, harness: Harness) -> None:
+        harness.group(MAIN + entries("release/0.62"), repositories=0)
         harness.branches("release/0.62")
         result = harness.run()
-        assert result.returncode == 0, result.stderr
-        assert harness.repositories() == [11, 12]
-        put = harness.gh.calls()[-1]
-        assert put[1] == "orgs/synnaxlabs/actions/runner-groups/5/repositories"
-        assert put[put.index("-X") + 1] == "PUT"
+        assert result.returncode != 0
+        assert "runner group 5 has no repositories" in result.stderr
+        assert harness.patched() is None
 
     def test_removes_the_entries_of_a_deleted_release_branch(
         self, harness: Harness
