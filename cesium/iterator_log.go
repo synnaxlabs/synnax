@@ -247,7 +247,9 @@ type logCursor struct {
 	rd   *segment.Reader
 	open int
 	// seeked is true from a seek of c until a step or the next OpenReader, so only the
-	// first range reader after a seek may fill the block cache.
+	// first range reader after a seek may fill the block cache. A seek from no range,
+	// or to a range more than one position away, sets it. Another seek keeps it as it
+	// was, since the iterator moves each step of a fixed span with a seek.
 	seeked bool
 }
 
@@ -296,7 +298,9 @@ func (c *logCursor) at(pos int) bool {
 // finds no range leaves the cursor at pos with no range, so it never offers a range
 // outside its load.
 func (c *logCursor) seek(pos int) bool {
-	c.seeked = true
+	if !c.valid || pos < c.pos-1 || pos > c.pos+1 {
+		c.seeked = true
+	}
 	if !c.at(pos) {
 		c.pos, c.cur = pos, state.Range{}
 	}

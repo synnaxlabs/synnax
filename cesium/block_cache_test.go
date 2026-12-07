@@ -240,4 +240,80 @@ var _ = Describe("Block cache", func() {
 			Expect(pointRead(ctx, db, data, reads, stamps[10*per])).
 				To(BeNumerically(">", 0))
 		})
+
+	Describe("A seek", func() {
+		var (
+			db     *cesium.DB
+			data   cesium.ChannelKey
+			reads  *atomic.Int64
+			stamps []telem.TimeStamp
+			it     *cesium.Iterator
+		)
+		// open writes domains of per samples, and opens an iterator over them.
+		open := func(ctx SpecContext, domains, per int) {
+			GinkgoHelper()
+			var idx cesium.ChannelKey
+			idx, data = GenerateChannelKey(), GenerateChannelKey()
+			reads = &atomic.Int64{}
+			db = openCounted(ctx, idx, data, data, reads)
+			stamps = writeDomains(ctx, db, idx, data, domains, per)
+			it = MustOpen(db.OpenIterator(cesium.IteratorConfig{
+				Bounds:   telem.TimeRangeMax,
+				Channels: []cesium.ChannelKey{data},
+			}))
+		}
+		// next reads span from the view of it, and expects n samples.
+		next := func(span telem.TimeSpan, n int64) {
+			GinkgoHelper()
+			Expect(it.Next(span)).To(BeTrue())
+			Expect(it.Value().Get(data).Len()).To(Equal(n))
+		}
+
+		It("Should add no block from the second step of a backward scan with a span",
+			func(ctx SpecContext) {
+				// One domain of twelve full blocks, which each Prev reads one block of.
+				const per = 8_192
+				open(ctx, 1, 12*per)
+				Expect(it.SeekLast()).To(BeTrue())
+				Expect(it.Prev(per * telem.Millisecond)).To(BeTrue())
+				Expect(it.Prev(per * telem.Millisecond)).To(BeTrue())
+				Expect(it.Value().Get(data).Len()).To(Equal(int64(per)))
+				Expect(pointRead(ctx, db, data, reads, stamps[10*per])).
+					To(BeNumerically(">", 0))
+			})
+
+		It("Should add the block of the first read after a seek to a range two or "+
+			"more positions away", func(ctx SpecContext) {
+			// 400 domains of 100 samples in full blocks 0 to 3. Domain 286 lies in
+			// block 3.
+			open(ctx, 400, 100)
+			Expect(it.SeekGE(stamps[0])).To(BeTrue())
+			next(50*telem.Millisecond, 50)
+			Expect(it.SeekGE(stamps[28_600])).To(BeTrue())
+			next(50*telem.Millisecond, 50)
+			Expect(pointRead(ctx, db, data, reads, stamps[28_672])).To(BeZero())
+		})
+
+		It("Should add the block of the first read after a seek from no range",
+			func(ctx SpecContext) {
+				open(ctx, 400, 100)
+				Expect(it.SeekLE(stamps[0] - 1)).To(BeFalse())
+				Expect(it.SeekGE(stamps[0])).To(BeTrue())
+				next(50*telem.Millisecond, 50)
+				Expect(pointRead(ctx, db, data, reads, stamps[60])).To(BeZero())
+			})
+
+		It("Should add no block from a read after a seek to the range of the cursor",
+			func(ctx SpecContext) {
+				// One domain of twelve full blocks.
+				const per = 8_192
+				open(ctx, 1, 12*per)
+				Expect(it.SeekGE(stamps[0])).To(BeTrue())
+				next(per*telem.Millisecond, per)
+				Expect(it.SeekGE(stamps[5*per])).To(BeTrue())
+				next(per*telem.Millisecond, per)
+				Expect(pointRead(ctx, db, data, reads, stamps[5*per])).
+					To(BeNumerically(">", 0))
+			})
+	})
 })
