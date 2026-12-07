@@ -58,7 +58,7 @@ export const NETWORK: Network[] = [
   { ...MQTT.Device.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
   { ...Sift.Device.NETWORK, ContextMenuItems: Sift.ContextMenuItems },
   { ...Serial.Device.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
-  { ...TCP.Device.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
+  { ...TCP.Server.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
   { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
 ];
 
@@ -109,15 +109,11 @@ const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
   ...(FLAGS.typedModbusServers
     ? { [Modbus.Device.INTEGRATION_KEY]: Modbus.Server.Connect }
     : {}),
-  ...(FLAGS.typedTCPServers
-    ? { [TCP.Device.INTEGRATION_KEY]: TCP.Server.Connect }
-    : {}),
 };
 
 /**
  * The integrations that the connect picker connects by address. With
- * `typedModbusServers` or `typedTCPServers` on, a new Modbus or TCP server goes to its
- * typed server table.
+ * `typedModbusServers` on, a new Modbus server goes to its typed server table.
  */
 export const CONNECT_NETWORK: Network[] = NETWORK.map((n) => {
   const Connect = TYPED_CONNECTS[n.key];

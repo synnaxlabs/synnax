@@ -19,7 +19,6 @@ import { renderPalette } from "@/feature/command/testutil";
 import { Serial } from "@/feature/serial";
 import { createSerialDevice } from "@/feature/serial/testutil";
 import { TCP } from "@/feature/tcp";
-import { createTCPDevice } from "@/feature/tcp/testutil";
 import { UDP } from "@/feature/udp";
 import { createUDPDevice } from "@/feature/udp/testutil";
 import type { Command } from "@/platform/command";
@@ -46,8 +45,11 @@ interface Make {
     INTEGRATION: Task.Integration;
     COMMANDS: Command.Command[];
   };
-  ContextMenuItems: FC<Device.ContextMenuItemsProps>;
-  createDevice: (client: Synnax) => Promise<device.Device>;
+  /** The legacy devices of the make, whose menu creates tasks. */
+  devices?: {
+    ContextMenuItems: FC<Device.ContextMenuItemsProps>;
+    create: (client: Synnax) => Promise<device.Device>;
+  };
 }
 
 const MAKES: Make[] = [
@@ -55,22 +57,24 @@ const MAKES: Make[] = [
     name: "Serial",
     sentenceName: "serial",
     task: Serial.Task,
-    ContextMenuItems: Serial.ContextMenuItems,
-    createDevice: createSerialDevice,
+    devices: {
+      ContextMenuItems: Serial.ContextMenuItems,
+      create: createSerialDevice,
+    },
   },
   {
     name: "TCP",
     sentenceName: "TCP",
     task: TCP.Task,
-    ContextMenuItems: TCP.ContextMenuItems,
-    createDevice: createTCPDevice,
   },
   {
     name: "UDP",
     sentenceName: "UDP",
     task: UDP.Task,
-    ContextMenuItems: UDP.ContextMenuItems,
-    createDevice: createUDPDevice,
+    devices: {
+      ContextMenuItems: UDP.ContextMenuItems,
+      create: createUDPDevice,
+    },
   },
 ];
 
@@ -78,7 +82,7 @@ const VERBS = ["read", "write"] as const;
 
 describe.each(MAKES)(
   "$name tasks",
-  ({ sentenceName, task: t, ContextMenuItems, createDevice }) => {
+  ({ sentenceName, task: t, devices }) => {
     const TYPES = { read: t.READ_TYPE, write: t.WRITE_TYPE };
 
     it("should find the bound channels and fields of the enabled entries", () => {
@@ -125,10 +129,12 @@ describe.each(MAKES)(
       },
     );
 
-    it.each(VERBS)(
+    it.skipIf(devices == null).each(VERBS)(
       "should create a %s task draft bound to the device from its menu",
       async (verb) => {
-        const dev = await createDevice(client);
+        assertDefined(devices);
+        const { ContextMenuItems, create } = devices;
+        const dev = await create(client);
         const resource = createDeviceResource(dev);
         const { store } = await renderMenuItem(
           <ContextMenuItems

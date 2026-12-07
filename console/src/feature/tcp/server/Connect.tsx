@@ -14,7 +14,6 @@ import { Modal } from "@synnaxlabs/lyra/modal";
 import type { Flux } from "@synnaxlabs/pluto";
 import type { ReactElement } from "react";
 
-import { INTEGRATION_KEY } from "@/feature/tcp/device/types";
 import {
   formPath,
   type formSchema,
@@ -22,6 +21,7 @@ import {
   type RetrieveQuery,
   useForm,
 } from "@/feature/tcp/server/queries";
+import { INTEGRATION_KEY, MAKE } from "@/feature/tcp/server/types";
 import { Analytics } from "@/platform/analytics";
 import { Device as PlatformDevice } from "@/platform/device";
 import { Rack } from "@/platform/rack";
@@ -121,3 +121,14 @@ const NAME_INPUT_PROPS = {
 } as const;
 
 const HOST_INPUT_PROPS = { placeholder: "192.168.1.20" } as const;
+
+export const NETWORK: PlatformDevice.Network = {
+  key: INTEGRATION_KEY,
+  name: "TCP",
+  title: "TCP device",
+  description: "Read and write ICD messages on a TCP connection.",
+  icon: <Icon.Network />,
+  make: MAKE,
+  location: { shape: "address" },
+  Connect,
+};

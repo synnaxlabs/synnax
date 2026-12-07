@@ -18,7 +18,7 @@ import { describeResourceItem } from "@/platform/tree/testutil";
 describeResourceItem("TCP server tree item", {
   noun: "server",
   typeName: "TCP server",
-  items: TCP.Server.TREE_ITEMS,
+  items: TCP.TREE_ITEMS,
   resourceID: tcp.server.resourceID,
   createRack: async (client) =>
     await client.racks.create({ name: uniqueName("tcp_rack") }),

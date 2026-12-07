@@ -65,7 +65,7 @@ const TREE_ITEMS: Tree.Items = {
     : {}),
   ...(FLAGS.typedLabJackDevices ? LabJack.Device.TREE_ITEMS : {}),
   ...(FLAGS.typedModbusServers ? Modbus.Server.TREE_ITEMS : {}),
-  ...(FLAGS.typedTCPServers ? TCP.Server.TREE_ITEMS : {}),
+  ...TCP.TREE_ITEMS,
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,
   ...Log.TREE_ITEMS,

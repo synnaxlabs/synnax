@@ -11,7 +11,7 @@ import { READ_TYPE, WRITE_TYPE } from "@/feature/tcp/task/types";
 import { Panel } from "@/platform/panel";
 import type { Task } from "@/platform/task";
 
-export { COMMANDS, INTEGRATION } from "@/feature/tcp/task/integration";
+export { COMMANDS, INTEGRATION, TASK_ITEMS } from "@/feature/tcp/task/integration";
 export * from "@/feature/tcp/task/types";
 
 export const FORMS: Task.Forms = {
