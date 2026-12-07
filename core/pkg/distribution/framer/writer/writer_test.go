@@ -1177,7 +1177,7 @@ var _ = Describe("Writer", func() {
 					kept := slices.Index(authorized, false)
 					Expect(kept).ToNot(Equal(-1))
 					Expect(authorized[kept:]).ToNot(ContainElement(true))
-					var want []telem.TimeStamp
+					want := make([]telem.TimeStamp, 0, kept+51)
 					for i := range kept + 1 {
 						want = append(want, telem.TimeStamp(10+i)*telem.SecondTS)
 					}
@@ -1192,7 +1192,7 @@ var _ = Describe("Writer", func() {
 					Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
 					fr := iter.Value()
 					Expect(iter.Close()).To(Succeed())
-					var stamps []telem.TimeStamp
+					stamps := make([]telem.TimeStamp, 0, fr.Get(idx.Key()).Len())
 					for _, s := range fr.Get(idx.Key()).Series {
 						stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
 					}
@@ -1223,7 +1223,7 @@ var _ = Describe("Writer", func() {
 					write(taker, 14)
 					// The segment syncs fail and the log syncs do not, so the engine
 					// takes the samples back and keeps running.
-					var segments []string
+					segments := make([]string, 0, len(keys))
 					for _, key := range keys {
 						dir := strconv.Itoa(int(key))
 						infos := MustSucceed(tsFS.List(path.Join("cesium", dir)))

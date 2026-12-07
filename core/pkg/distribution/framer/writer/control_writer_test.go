@@ -1740,7 +1740,8 @@ var _ = Describe("Writer control on the pointer log", func() {
 			Expect(MustSucceed(low.Commit(ctx))).To(Equal(13*telem.SecondTS + 1))
 			Expect(low.Close()).To(Succeed())
 			f := MustSucceed(db.Read(ctx, telem.TimeRangeMax, keys...))
-			var stamps, values []int64
+			stamps := make([]int64, 0, f.Get(idx).Len())
+			values := make([]int64, 0, f.Get(data).Len())
 			for _, s := range f.Get(idx).Series {
 				for _, t := range s.Unmarshal[telem.TimeStamp]() {
 					stamps = append(stamps, int64(t/telem.SecondTS))
