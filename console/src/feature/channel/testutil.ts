@@ -84,8 +84,24 @@ export const createPlot = async (
 };
 
 /**
- * Opens the delete dialog of channels from the channel tree menu, as client. extra
- * renders beside the menu, such as a feed of the statuses that the dialog adds.
+ * Waits until the delete dialog shows and, when it lists a pick, gives the focus to
+ * the first pick. That focus closes a selector opened before it.
+ */
+const waitForShown = async (): Promise<void> =>
+  await waitFor(() => {
+    const frame = document.querySelector(`.${CSS.B("impact")}`);
+    assertDefined(frame);
+    expect(frame).not.toHaveClass(CSS.BM("impact", "unpainted"));
+    const first = frame.querySelector(
+      `.${CSS.BE("impact", "pick")} :is(input, button)`,
+    );
+    if (first != null) expect(first).toHaveFocus();
+  });
+
+/**
+ * Opens the delete dialog of channels from the channel tree menu, as client, and waits
+ * until it shows. extra renders beside the menu, such as a feed of the statuses that
+ * the dialog adds.
  */
 export const openDelete = async (
   client: Synnax,
@@ -102,6 +118,7 @@ export const openDelete = async (
     extra,
   });
   fireEvent.click(await screen.findByText("Delete"));
+  await waitForShown();
 };
 
 /** Returns the drawn box of a check, inside the larger area that takes its click. */
