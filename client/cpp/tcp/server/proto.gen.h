@@ -100,6 +100,7 @@ StatusDetails::to_proto() const {
     ::service::tcp_server::pb::StatusDetails pb;
     pb.set_rack(this->rack);
     pb.set_server(this->server.to_string());
+    pb.set_connected(this->connected);
     return {pb, x::errors::NIL};
 }
 
@@ -112,6 +113,7 @@ StatusDetails::from_proto(const ::service::tcp_server::pb::StatusDetails &pb) {
         if (err) return {{}, err};
         cpp.server = v;
     }
+    cpp.connected = pb.connected();
     return {cpp, x::errors::NIL};
 }
 

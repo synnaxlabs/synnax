@@ -77,9 +77,6 @@ var _ = Describe("Device properties", Ordered, func() {
 			"baud_rate": 9600,
 			"data_bits": 4,
 		}, "properties.data_bits", "must be greater than or equal to 5"),
-		Entry("TCP with no host", tcp.Make, msgpack.EncodedJSON{
-			"port": 502,
-		}, "properties.host", "required"),
 		Entry("UDP with a remote with no port", udp.Make, msgpack.EncodedJSON{
 			"remote": map[string]any{"host": "127.0.0.1"},
 		}, "properties.remote.port", "must be greater than or equal to 1"),
@@ -100,7 +97,6 @@ var _ = Describe("Device properties", Ordered, func() {
 			Expect(err).To(MatchError(validate.ErrValidation))
 			Expect(err).To(MatchError(ContainSubstring(`"/read/entry#message/index"`)))
 		},
-		Entry("TCP", tcp.Make, msgpack.EncodedJSON{"host": "127.0.0.1", "port": 502}),
 		Entry("UDP", udp.Make, msgpack.EncodedJSON{"local_port": 5032}),
 	)
 
@@ -116,7 +112,6 @@ var _ = Describe("Device properties", Ordered, func() {
 			"baud_rate": 9600,
 			"data_bits": 8,
 		}),
-		Entry("TCP", tcp.Make, msgpack.EncodedJSON{"host": "127.0.0.1", "port": 502}),
 		Entry("UDP", udp.Make, msgpack.EncodedJSON{"local_port": 5032}),
 	)
 
@@ -144,17 +139,6 @@ var _ = Describe("Device properties", Ordered, func() {
 			"baud_rate": 9600,
 			"data_bits": 8,
 			"write":     write,
-		}),
-		Entry("TCP", tcp.Make, msgpack.EncodedJSON{"host": "127.0.0.1", "port": 502}),
-		Entry("TCP with write channels", tcp.Make, msgpack.EncodedJSON{
-			"host":  "127.0.0.1",
-			"port":  502,
-			"write": write,
-		}),
-		Entry("TCP with read channels", tcp.Make, msgpack.EncodedJSON{
-			"host": "127.0.0.1",
-			"port": 502,
-			"read": read,
 		}),
 		Entry(
 			"UDP with a local port",

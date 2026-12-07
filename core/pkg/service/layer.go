@@ -1023,7 +1023,6 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 		},
 		Properties: map[string]func(msgpack.EncodedJSON) error{
 			serial.Make: device.CheckProperties[serial.Properties](),
-			tcp.Make:    device.CheckProperties[tcp.Properties](),
 			udp.Make:    device.CheckProperties(udp.Properties.CheckLocal),
 		},
 	}); !ok(err, l.Device) {
@@ -1524,7 +1523,11 @@ func OpenLayer(ctx context.Context, cfgs ...LayerConfig) (l *Layer, err error) {
 // movedDevices are the resource types that legacy devices move into when their
 // services open, before the Composition migrations run. The policy migration runs once
 // per store, so the list must be complete before a stable release ships it.
-var movedDevices = []resource.Type{resource.TypeNIChassis, resource.TypeNIDevice}
+var movedDevices = []resource.Type{
+	resource.TypeNIChassis,
+	resource.TypeNIDevice,
+	resource.TypeTCPServer,
+}
 
 // typedDevices are the resource types of the devices whose tables hold their own
 // channel links. A heal keeps each of them on the deleted key.

@@ -30,7 +30,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Make is the make of a device that the Driver reaches over TCP.
+// Make is the first word of the TCP task types.
 const Make = "tcp"
 
 // ServiceConfig is the configuration for opening the TCP service.

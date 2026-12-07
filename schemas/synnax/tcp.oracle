@@ -39,7 +39,7 @@ ReadConfig struct extends task.PersistConfig {
 }
 
 WriteConfig struct extends task.StartConfig {
-    device  tcp_server.Key? {
+    device  tcp_server.Key?   {
         @doc value     "is the key of the TCP server to write to, if any."
         @ref kind      use
         @ref on_delete restrict
