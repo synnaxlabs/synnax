@@ -174,7 +174,8 @@ struct Slaves {
     /// @brief returns the slave with slave_key, retrieving it and its master from
     /// client on first use. Sets a field error at path + "device" on cfg and returns
     /// nullptr when slave_key is absent, the Core does not give the slave or its
-    /// master, or the slave is on another network than the slaves before it.
+    /// master, the master does not list a slave with no serial number, or the slave is
+    /// on another network than the slaves before it.
     const slave::Properties *resolve(
         synnax::Synnax &client,
         const std::optional<::synnax::ethercat::slave::Key> &slave_key,
@@ -201,12 +202,21 @@ struct Slaves {
         auto props = properties(s, m);
         // A scan leaves an unplugged module out of the bus order. Its own position
         // past the bus makes the task report the module at start, where it retries.
-        if (!props)
+        // Only a serial finds the module again, wherever it comes back.
+        if (!props) {
+            if (s.serial == 0) {
+                cfg.field_err(
+                    path + "device",
+                    "module " + s.name + " is not on the bus of " + m.name
+                );
+                return nullptr;
+            }
             props = properties(
                 s,
                 m.interface,
                 static_cast<uint16_t>(m.slaves.size() + ++this->unlisted)
             );
+        }
         if (this->by_key.empty())
             this->network = props->network;
         else if (props->network != this->network) {

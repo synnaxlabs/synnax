@@ -638,6 +638,32 @@ TEST_F(EtherCATReadTest, StartWaitsForASlaveOffTheBusOfItsMaster) {
     ASSERT_NIL(source.stop());
 }
 
+/// @brief it should report a channel on a slave with no serial number that its master
+/// does not list, since only its position can find it on the bus.
+TEST_F(EtherCATReadTest, ParseConfigRejectsASlaveWithNoSerialOffTheBusOfItsMaster) {
+    const auto no_serial = testutil::create_slave(
+        *this->client,
+        this->rack.key,
+        NETWORK_INTERFACE,
+        slave_properties(1, 0)
+    );
+    ASSERT_NIL(this->client->ethercat.masters.dispatch(
+        no_serial.master,
+        {synnax::ethercat::master::set(
+            {.path = {"slaves"}, .value = x::json::json::array()}
+        )}
+    ));
+    auto cfg = this->create_int16_config();
+    cfg["channels"][0]["device"] = no_serial.key.to_string();
+    auto parser = x::json::Parser(cfg);
+    ReadTaskConfig task_cfg(this->client, parser);
+    ASSERT_OCCURRED_AS(parser.error(), x::errors::VALIDATION);
+    const auto errors = parser.error_json()["errors"];
+    ASSERT_EQ(errors.size(), 1);
+    EXPECT_EQ(errors[0]["path"], "channels.0.device");
+    EXPECT_EQ(errors[0]["message"], "module Test Module is not on the bus of eth0");
+}
+
 /// @brief it should reject a task whose channels are all disabled.
 TEST_F(EtherCATReadTest, ParseConfigRejectsATaskWithNoEnabledChannel) {
     const auto data_ch = this->create_data_channel("analog", x::telem::INT16_T);
