@@ -359,7 +359,12 @@ class Series[T: SampleValue = SampleValue](ArrayOperators):
                 arr = data
             if arr.dtype.kind == "O":
                 samples = arr.tolist()
-                data_type = data_type or DataType(samples)
+                if data_type is None:
+                    present = [s for s in samples if s is not None]
+                    data_type = DataType(present or samples)
+                # None is JSON null, and a missing value for any other type.
+                if data_type != DataType.JSON and any(s is None for s in samples):
+                    raise _missing_values(data)
                 data_ = _encode_samples(samples, data_type)
             else:
                 data_type = data_type or DataType(arr.dtype)
@@ -595,15 +600,22 @@ def _from_pandas(data: pd.Series) -> tuple[np.ndarray, DataType | None]:
         return data.dt.tz_convert(None).to_numpy(), None
     if isinstance(dtype, np.dtype) and dtype.kind != "O":
         return data.to_numpy(), None
-    if data.isna().any():
-        name = "" if data.name is None else f" {data.name!r}"
-        raise ValueError(f"[Series] - pandas column{name} has missing values")
+    # None stays, since it is JSON null. Series refuses it for other types.
+    if any(m and v is not None for m, v in zip(data.isna(), data, strict=True)):
+        raise _missing_values(data)
     if isinstance(dtype, pd.StringDtype):
         return data.to_numpy(dtype=object), DataType.STRING
     np_dtype = getattr(dtype, "numpy_dtype", None)
     if isinstance(np_dtype, np.dtype):
         return data.to_numpy(dtype=np_dtype), None
     return data.to_numpy(dtype=object), None
+
+
+def _missing_values(data: object) -> ValueError:
+    if not _is_pandas_series(data):
+        return ValueError("[Series] - array has missing values")
+    name = "" if data.name is None else f" {data.name!r}"
+    return ValueError(f"[Series] - pandas column{name} has missing values")
 
 
 def _is_pandas_series(data: object) -> TypeIs[pd.Series]:

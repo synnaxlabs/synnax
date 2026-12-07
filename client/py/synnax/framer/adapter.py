@@ -26,7 +26,7 @@ from synnax.telem import (
     Reduction,
     Series,
 )
-from x.telem import is_crude_series
+from x.telem import JSON_SAMPLE_TYPES, is_crude_series
 
 
 class ReadFrameAdapter:
@@ -318,7 +318,7 @@ class WriteFrameAdapter:
                 return Frame([key], [self._series(key, series)])
             # For a JSON channel, a list of lists is one series of array samples.
             if self._is_json(key) and all(
-                isinstance(s, (list, dict, str, int, float)) for s in series
+                isinstance(s, JSON_SAMPLE_TYPES) for s in series
             ):
                 samples = np.empty(len(series), dtype=object)
                 for i, s in enumerate(series):

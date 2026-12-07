@@ -813,7 +813,12 @@ class TestWriter:
         """Should write back a DataFrame read from JSON channels whose samples are
         arrays, numbers, or a mix of objects and strings, as a DataFrame, a Frame of
         it, or a Frame of NumPy arrays"""
-        samples: list[list[Any]] = [[[1, 2], [3]], [1, 2], [{"a": 1}, "b"]]
+        samples: list[list[Any]] = [
+            [[1, 2], [3]],
+            [1, 2],
+            [{"a": 1}, "b"],
+            [{"a": 1}, None],
+        ]
 
         def create() -> tuple[sy.Channel, list[sy.Channel]]:
             idx = client.channels.create(
@@ -851,15 +856,20 @@ class TestWriter:
         for ch, s in zip(dst, samples, strict=True):
             assert list(f[ch.key]) == s
 
-    def test_write_json_arrays_to_single_key(self, client: sy.Synnax) -> None:
-        """Should write a list of lists for one JSON channel as array samples"""
+    @pytest.mark.parametrize(
+        "values", [[[1, 2], [3]], [[1, 2], None], [{"a": 1}, None]]
+    )
+    def test_write_json_arrays_to_single_key(
+        self, client: sy.Synnax, values: list[CrudeSeries]
+    ) -> None:
+        """Should write a list of lists or of JSON nulls for one JSON channel as its
+        samples"""
         idx = client.channels.create(
             name=random_name(), is_index=True, data_type=sy.DataType.TIMESTAMP
         )
         js = client.channels.create(
             name=random_name(), index=idx.key, data_type=sy.DataType.JSON
         )
-        values: list[CrudeSeries] = [[1, 2], [3]]
         with client.open_writer(
             start=sy.TimeStamp.now(), channels=[js.key], auto_index=True
         ) as w:

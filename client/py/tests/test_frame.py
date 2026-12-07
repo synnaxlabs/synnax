@@ -686,7 +686,13 @@ class TestWriteFrameAdapter:
 
     @pytest.mark.parametrize(
         "values",
-        [[[1, 2], [3]], [1, {"a": 1}], [{"a": 1}, "s"]],
+        [
+            [[1, 2], [3]],
+            [1, {"a": 1}],
+            [{"a": 1}, "s"],
+            [{"a": 1}, None],
+            [[1, 2], None],
+        ],
     )
     def test_adapt_non_object_json_samples(
         self,
@@ -763,13 +769,13 @@ class TestWriteFrameAdapter:
         assert list(f.series[0]) == [1, 2]
 
     @pytest.mark.parametrize(
-        ("dtype", "data_type"),
+        ("dtype", "data_type", "values"),
         [
-            ("str", sy.DataType.STRING),
-            ("string", sy.DataType.STRING),
-            ("object", sy.DataType.STRING),
-            ("object", sy.DataType.JSON),
-            ("Int64", sy.DataType.INT64),
+            ("str", sy.DataType.STRING, ["a", None]),
+            ("string", sy.DataType.STRING, ["a", None]),
+            ("object", sy.DataType.STRING, ["a", None]),
+            ("object", sy.DataType.JSON, ["a", np.nan]),
+            ("Int64", sy.DataType.INT64, [1, None]),
         ],
     )
     def test_refuse_pandas_column_with_missing_values(
@@ -778,11 +784,12 @@ class TestWriteFrameAdapter:
         pandas_adapters: dict[bool, WriteFrameAdapter],
         dtype: str,
         data_type: sy.DataType,
+        values: list[Any],
     ) -> None:
-        """Should refuse a pandas column with missing values and name its column."""
+        """Should refuse a pandas column with missing values and name its column. None
+        is a JSON null, so a JSON column is missing a value only where it holds NaN."""
         ch = pandas_channels[data_type]
         adapter = pandas_adapters[False]
-        values: list[Any] = [1, None] if dtype == "Int64" else ["a", None]
         col = pd.Series(values, dtype=dtype)
         with pytest.raises(ValueError, match=f"'{ch.name}' has missing values"):
             adapter.adapt(pd.DataFrame({ch.name: col}))

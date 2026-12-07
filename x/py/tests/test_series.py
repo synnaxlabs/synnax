@@ -598,6 +598,42 @@ class TestSeries:
         assert s.data_type == telem.DataType.JSON
         assert list(s) == values
 
+    @pytest.mark.parametrize(
+        "values", [[{"a": 1}, None], [[1, 2], None], [None, "b", [3]]]
+    )
+    @pytest.mark.parametrize("crude", ["list", "np", "pd"])
+    @pytest.mark.parametrize("data_type", [None, telem.DataType.JSON])
+    def test_construction_keeps_none_as_json_null(
+        self, values: list[Any], crude: str, data_type: telem.DataType | None
+    ) -> None:
+        """Should keep None as a JSON null in samples that are JSON"""
+        data: telem.CrudeSeries = values
+        if crude == "pd":
+            data = pd.Series(values, dtype=object)
+        elif crude == "np":
+            data = np.empty(len(values), dtype=object)
+            data[:] = values
+        s = telem.Series(data, data_type=data_type)
+        assert s.data_type == telem.DataType.JSON
+        assert list(s) == values
+
+    @pytest.mark.parametrize("missing", [np.nan, pd.NA])
+    def test_construction_refuses_pd_missing_marker_as_json(self, missing: Any) -> None:
+        """Should refuse NaN and NA in a pandas object column for JSON, since only None
+        is a JSON null"""
+        data = pd.Series([{"a": 1}, missing], dtype=object, name="config")
+        with pytest.raises(ValueError, match="'config' has missing values"):
+            telem.Series(data, data_type=telem.DataType.JSON)
+
+    @pytest.mark.parametrize("data_type", [None, telem.DataType.STRING])
+    def test_construction_refuses_none_for_other_types(
+        self, data_type: telem.DataType | None
+    ) -> None:
+        """Should refuse None in an object array whose samples are not JSON"""
+        data = np.array(["a", None], dtype=object)
+        with pytest.raises(ValueError, match="missing values"):
+            telem.Series(data, data_type=data_type)
+
     def test_construction_refuses_mixed_scalars(self) -> None:
         """Should not infer JSON for a mix of plain scalars"""
         values: list[Any] = [1, "a"]
