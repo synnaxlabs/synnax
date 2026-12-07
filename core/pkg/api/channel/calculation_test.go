@@ -591,10 +591,12 @@ var _ = Describe("Calculation records", func() {
 				}
 			}
 			unnamed := func(text string, hidden ...apichannel.Channel) OmegaMatcher {
-				matchers := []OmegaMatcher{
+				matchers := make([]OmegaMatcher, 0, 2+2*len(hidden))
+				matchers = append(
+					matchers,
 					MatchError(validate.ErrValidation),
 					MatchError(ContainSubstring(text)),
-				}
+				)
 				for _, ch := range hidden {
 					matchers = append(
 						matchers,
