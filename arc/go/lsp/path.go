@@ -90,6 +90,16 @@ func callFollows(tokens []antlr.Token, i int) bool {
 	return false
 }
 
+// calleeAt reports whether a call follows the name that the identifier at i is a
+// segment of, as in `len(x)` or `math.avg(x)`.
+func calleeAt(tokens []antlr.Token, i int) bool {
+	for i+2 < len(tokens) && tokens[i+1].GetTokenType() == parser.ArcLexerDOT &&
+		tokens[i+2].GetTokenType() == parser.ArcLexerIDENTIFIER {
+		i += 2
+	}
+	return callFollows(tokens, i)
+}
+
 // pathToken is a dotted name on one line and its range.
 type pathToken struct {
 	name parser.Name

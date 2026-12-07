@@ -312,7 +312,10 @@ class TestEtherCATReadTask:
             type="ethercat_read",
             config=task.config.model_dump(),
         )
-        sy.ethercat.ReadTask(created_task)
+        retrieved = sy.ethercat.ReadTask(client.tasks.retrieve(key=created_task.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
 
 @pytest.mark.ethercat
@@ -466,7 +469,10 @@ class TestEtherCATWriteTask:
             type="ethercat_write",
             config=task.config.model_dump(),
         )
-        sy.ethercat.WriteTask(created_task)
+        retrieved = sy.ethercat.WriteTask(client.tasks.retrieve(key=created_task.key))
+        assert retrieved.config.model_dump(exclude={"key"}) == task.config.model_dump(
+            exclude={"key"}
+        )
 
     def test_write_task_serialization_round_trip(
         self, client: sy.Synnax, task_targets: TaskTargets

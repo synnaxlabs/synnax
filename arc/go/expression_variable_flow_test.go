@@ -59,6 +59,42 @@ var _ = Describe("Expression variables in flows", func() {
 		Expect(series[len(series)-1].Unmarshal[float64]()).To(ContainElement(4.0))
 	})
 
+	It(
+		"Should send each sample that a write to a variable holds",
+		func(ctx SpecContext) {
+			h := newRuntimeHarness(ctx, `
+		sequence main {
+			y f64 := 0.0
+			stage s {
+				x -> y
+				y -> out
+			}
+		}
+		x => main`, channelSymbols(
+				map[string]channelDef{
+					"x":   {types.F64(), 100},
+					"out": {types.F64(), 200},
+				},
+			),
+				channels.Digest{Key: 100, DataType: telem.Float64T},
+				channels.Digest{Key: 200, DataType: telem.Float64T},
+			)
+			defer h.Close(ctx)
+			for range 2 {
+				h.Ingest(100, telem.NewSeriesV(1.0, 2.0, 3.0))
+				h.Tick(ctx, telem.Millisecond)
+				h.channelState.ClearReads()
+			}
+			out, _ := h.Flush()
+			series := out.Get(200)
+			values := make([]float64, 0, series.Len())
+			for _, s := range series.Series {
+				values = append(values, s.Unmarshal[float64]()...)
+			}
+			Expect(values).To(Equal([]float64{0, 1, 2, 3}))
+		},
+	)
+
 	DescribeTable("Should send a variable with a computed initializer",
 		func(ctx SpecContext, source string, expected []float64) {
 			h := newRuntimeHarness(ctx, source, channelSymbols(

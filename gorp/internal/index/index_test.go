@@ -57,8 +57,9 @@ func (m singleValue) Stage(s *scope, key int, value string) {
 	m.Multi.Stage(s, key, []string{value})
 }
 
-var _ = Describe("Index", func() {
-	for name, newEngine := range map[string]func() engine{
+// engines returns a constructor for each engine, keyed by engine name.
+func engines() map[string]func() engine {
+	return map[string]func() engine{
 		"Lookup": func() engine { return index.NewLookup[*scope, int, string]() },
 		"Sorted": func() engine {
 			return index.NewSorted[*scope, int, string](cmp.Compare[int])
@@ -66,7 +67,11 @@ var _ = Describe("Index", func() {
 		"Multi": func() engine {
 			return singleValue{index.NewMulti[*scope, int, string]()}
 		},
-	} {
+	}
+}
+
+var _ = Describe("Index", func() {
+	for name, newEngine := range engines() {
 		Describe(name, func() {
 			Describe("Bulk load", func() {
 				It("Should serve the loaded mappings", func() {

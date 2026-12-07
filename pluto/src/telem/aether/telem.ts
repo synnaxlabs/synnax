@@ -23,9 +23,8 @@ import { z } from "zod";
 const transferrable = z.instanceof(ArrayBuffer);
 
 /**
- * Metadata about a telemetry source. This metadata can be thought of as a pointer
- * to the underlying telemetry source, and is intended for use as a main thread proxy
- * to the telemetry source on the worker thread.
+ * Describes a telemetry source or sink on the worker thread. The main thread holds it
+ * as a proxy for that telemetry.
  */
 export const specZ = z.object({
   type: z.string(),
@@ -44,11 +43,7 @@ export const sinkTransformerSpecZ = specZ.extend({
   variant: z.literal("sink-transformer"),
 });
 
-/**
- * Metadata about a telemetry source. This metadata can be thought of as a pointer
- * to the underlying telemetry source, and is intended for use as a main thread proxy
- * to the telemetry source on the worker thread.
- */
+/** See {@link specZ}. */
 export type Spec = z.infer<typeof specZ>;
 
 export type SourceSpec<V extends string> = z.infer<typeof sourceSpecZ> & {

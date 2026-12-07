@@ -137,7 +137,9 @@ export class Client extends query.Retriever<
     const single = cache.queries<RetrieveSingleParams, Server, Key, Server>({
       name: "http.server",
       table: composed,
-      fetch: async (q) => [(await this.fetchSingle(q)).key],
+      fetch: async (q) => [
+        (await util.retrieveSingleWithStatus(this.store, "HTTP server", q)).key,
+      ],
       compose: (records, q) =>
         q.includeStatus === true ? records[0] : stripStatus(records[0]),
       keyOf: (q) => q.key,
@@ -242,16 +244,12 @@ export class Client extends query.Retriever<
 
   /** Subscribes to every server set delivered to the cache. Statuses excluded. */
   onSet(handler: (server: Stored) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "set") handler(event.value);
-    });
+    return util.onSet(this.store, (value) => handler(value));
   }
 
   /** Subscribes to every server delete delivered to the cache. */
   onDelete(handler: (key: Key) => void): destructor.Destructor {
-    return this.store.subscribe((event) => {
-      if (event.variant === "delete") handler(event.key);
-    });
+    return util.onDelete(this.store, handler);
   }
 
   private compose(cached: Stored, includeStatus: boolean): Server {
@@ -263,36 +261,17 @@ export class Client extends query.Retriever<
   private async fetchThrough(
     req: RetrieveParams | OneParams | FilterParams,
   ): Promise<Server[]> {
-    const { store: statuses } = this.cfg.statuses;
-    return await this.store.track(
-      async (since) =>
-        await statuses.track(async (statusSince) => {
-          const { servers, seq } = await this.cfg.unary.send(
-            "/http/server/retrieve",
-            req,
-            retrieveParamsZ,
-            retrieveResponseZ,
-          );
-          this.store.ingest(servers.map(stripStatus), { since, seq });
-          servers.forEach(({ status: st }) => {
-            if (st != null) statuses.ingest(st, { since: statusSince });
-          });
-          return servers;
-        }),
+    return await util.fetchWithStatuses(
+      { store: this.store, statuses: this.cfg.statuses.store, strip: stripStatus },
+      async () => {
+        const { servers, seq } = await this.cfg.unary.send(
+          "/http/server/retrieve",
+          req,
+          retrieveParamsZ,
+          retrieveResponseZ,
+        );
+        return { records: servers, seq };
+      },
     );
-  }
-
-  private async fetchSingle(q: RetrieveSingleParams): Promise<Stored> {
-    // The refresh covers a cached server whose status has not synced.
-    const servers = await this.store.retrieve([q.key], {
-      refresh: q.includeStatus === true,
-    });
-    util.checkForMultipleOrNoResults(
-      "HTTP server",
-      { where: { key: { eq: q.key } } },
-      servers,
-      true,
-    );
-    return servers[0];
   }
 }

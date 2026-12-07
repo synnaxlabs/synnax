@@ -70,6 +70,8 @@ interface Memo {
   epoch: number;
   // When the clock moves the window across a grid edge.
   validUntil: bigint;
+  // The samples a waiting join held when the snapshot was built.
+  tail: Series[];
 }
 
 // The stream and join of a window that reaches past the commit point.
@@ -231,7 +233,7 @@ export class Points {
       return this.rebuild(now);
     const status = this.status();
     if (!this.grown && status === memo.snapshot.status) return memo.snapshot;
-    const time = this.time();
+    const time = this.time(memo.tail);
     // The rebuild cuts the stream's buffer at a static window's end.
     if (!this.dynamic && time?.after(this.home().end)) return this.rebuild(now);
     this.grown = false;
@@ -252,7 +254,7 @@ export class Points {
         status: this.status(),
         streaming: this.streaming,
       };
-      this.memo = { snapshot, epoch, validUntil: TimeStamp.MAX.valueOf() };
+      this.memo = { snapshot, epoch, validUntil: TimeStamp.MAX.valueOf(), tail: [] };
       return snapshot;
     }
     this.stream(this.index);
@@ -282,6 +284,7 @@ export class Points {
       snapshot,
       epoch: this.props.store.epoch(this.key),
       validUntil: this.edgeAfter(now, home),
+      tail,
     };
     return snapshot;
   }

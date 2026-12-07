@@ -81,6 +81,29 @@ protected:
         };
     }
 
+    /// @brief parses a config that writes coil_ch to coil 0 and reg_ch to holding
+    /// register 1.
+    void parse_coil_and_register() {
+        x::json::json task_cfg{
+            {"device", this->dev.key},
+            {"channels",
+             x::json::json::array(
+                 {{{"type", "coil"},
+                   {"address", 0},
+                   {"disabled", false},
+                   {"channel", this->coil_ch.key}},
+                  {{"type", "holding_register"},
+                   {"address", 1},
+                   {"disabled", false},
+                   {"channel", this->reg_ch.key},
+                   {"data_type", "uint16"}}}
+             )}
+        };
+        auto p = x::json::Parser(task_cfg);
+        this->cfg = std::make_unique<WriteTaskConfig>(this->client, p);
+        ASSERT_NIL(p.error());
+    }
+
     /// @brief creates a write task of the parsed config that streams its commands from
     /// the mock streamer factory.
     std::unique_ptr<common::WriteTask> create_write_task() {
@@ -130,32 +153,12 @@ TEST(ModbusChannels, OutputRegisterResolvesDeviceOrder) {
 TEST_F(ModbusWriteTest, testBasicWrite) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.host = "127.0.0.1";
-    slave_cfg.port = 1502;
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
-    x::json::json task_cfg{
-        {"device", this->dev.key},
-        {"channels",
-         x::json::json::array(
-             {{{"type", "coil"},
-               {"address", 0},
-               {"disabled", false},
-               {"channel", coil_ch.key}},
-              {{"type", "holding_register"},
-               {"address", 1},
-               {"disabled", false},
-               {"channel", reg_ch.key},
-               {"data_type", "uint16"}}}
-         )}
-    };
-
-    auto p = x::json::Parser(task_cfg);
-    cfg = std::make_unique<WriteTaskConfig>(client, p);
-    ASSERT_NIL(p.error());
+    ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
     const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame fr(2);
     fr.emplace(coil_ch.key, x::telem::Series(static_cast<uint8_t>(1)));
@@ -183,8 +186,6 @@ TEST_F(ModbusWriteTest, testBasicWrite) {
 TEST_F(ModbusWriteTest, testMultipleDataTypes) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.host = "127.0.0.1";
-    slave_cfg.port = 1502;
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
@@ -347,8 +348,6 @@ TEST_F(ModbusWriteTest, testUnboundDisabledChannel) {
 TEST_F(ModbusWriteTest, testConcurrentWrites) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.host = "127.0.0.1";
-    slave_cfg.port = 1502;
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
@@ -435,8 +434,6 @@ TEST_F(ModbusWriteTest, testConcurrentWrites) {
 TEST_F(ModbusWriteTest, testWriteVerification) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.host = "127.0.0.1";
-    slave_cfg.port = 1502;
     slave_cfg.coils[0] = 0;
     slave_cfg.holding_registers[0] = 0;
     slave_cfg.holding_registers[1] = 0;
@@ -445,25 +442,7 @@ TEST_F(ModbusWriteTest, testWriteVerification) {
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
-    x::json::json task_cfg{
-        {"device", this->dev.key},
-        {"channels",
-         x::json::json::array(
-             {{{"type", "coil"},
-               {"address", 0},
-               {"disabled", false},
-               {"channel", coil_ch.key}},
-              {{"type", "holding_register"},
-               {"address", 1},
-               {"disabled", false},
-               {"channel", reg_ch.key},
-               {"data_type", "uint16"}}}
-         )}
-    };
-
-    auto p = x::json::Parser(task_cfg);
-    cfg = std::make_unique<WriteTaskConfig>(client, p);
-    ASSERT_NIL(p.error());
+    ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
 
     const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame fr(2);
@@ -511,32 +490,12 @@ TEST_F(ModbusWriteTest, testWriteVerification) {
 TEST_F(ModbusWriteTest, testLastWriteWins) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.host = "127.0.0.1";
-    slave_cfg.port = 1502;
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());
     x::defer::defer stop_slave([&slave] { slave.stop(); });
 
-    x::json::json task_cfg{
-        {"device", this->dev.key},
-        {"channels",
-         x::json::json::array(
-             {{{"type", "coil"},
-               {"address", 0},
-               {"disabled", false},
-               {"channel", coil_ch.key}},
-              {{"type", "holding_register"},
-               {"address", 1},
-               {"disabled", false},
-               {"channel", reg_ch.key},
-               {"data_type", "uint16"}}}
-         )}
-    };
-
-    auto p = x::json::Parser(task_cfg);
-    cfg = std::make_unique<WriteTaskConfig>(client, p);
-    ASSERT_NIL(p.error());
+    ASSERT_NO_FATAL_FAILURE(this->parse_coil_and_register());
 
     const auto reads = std::make_shared<std::vector<x::telem::Frame>>();
     x::telem::Frame fr(2);
@@ -569,8 +528,6 @@ TEST_F(ModbusWriteTest, testLastWriteWins) {
 TEST_F(ModbusWriteTest, testMultipleUint8HoldingRegisters) {
     this->setup_task_config();
     testutil::SlaveConfig slave_cfg;
-    slave_cfg.host = "127.0.0.1";
-    slave_cfg.port = 1502;
 
     auto slave = testutil::Slave(slave_cfg);
     ASSERT_NIL(slave.start());

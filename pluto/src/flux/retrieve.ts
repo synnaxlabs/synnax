@@ -186,8 +186,8 @@ const useSettled = <Query extends query.Params, Data extends query.Data>(
 
 /// A Suspense-shaped retrieve hook that returns the data directly. The hook
 /// either returns the resolved value or suspends on the in-flight promise.
-/// Concurrent reads of the same query share one fetch via the domain client's
-/// query cache. Client-side listeners push new values into the cache, which
+/// Concurrent reads of the same query share one fetch through the in-flight map
+/// of Flux. Client-side listeners push new values into the cache, which
 /// notifies subscribed consumers without re-suspending.
 export interface Use<Query extends query.Params, Data extends state.State> {
   (query: Query): Data;
@@ -231,11 +231,11 @@ export interface UseRefresh<Query extends query.Params> {
   (): (query: Query) => void;
 }
 
-/// A hook reading a deletion as a value instead of throwing it: the corpse
-/// while the record is deleted, null while it is present, re-rendering when
-/// that flips. Reach for it only where rendering absence is the caller's job,
-/// so a restore heals the surface without an error boundary to reset. Every
-/// other read should suspend and throw.
+/// A hook reading a deletion as a value instead of throwing it: a Tombstone, which
+/// holds the deleted record's name, while the record is deleted, null while it is
+/// present, re-rendering when that flips. Reach for it only where rendering absence
+/// is the caller's job, so a restore heals the surface without an error boundary to
+/// reset. Every other read should suspend and throw.
 export interface UseTombstone<Query extends query.Params> {
   (query: Query): Tombstone | null;
 }

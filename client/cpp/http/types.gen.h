@@ -20,7 +20,7 @@
 #include "client/cpp/task/types.gen.h"
 #include "x/cpp/http/types.gen.h"
 #include "x/cpp/json/json.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/rate.h"
 
 namespace synnax::http {
 

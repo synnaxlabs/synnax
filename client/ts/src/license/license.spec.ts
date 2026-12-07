@@ -99,7 +99,9 @@ describe("license", () => {
         objects: [license.RESOURCE_ID],
         actions: ["retrieve"],
       });
-      await expect(granted.license.retrieve()).resolves.toBeDefined();
+      await expect(granted.license.retrieve()).resolves.toEqual(
+        await client.license.retrieve(),
+      );
     });
 
     it("should deny the license without a grant on its ID", async () => {

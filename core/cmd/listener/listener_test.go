@@ -539,8 +539,61 @@ var _ = Describe("Listener", func() {
 					},
 				}.Resolve(prov, foreignFC, false, true)).
 					Error().
-					To(MatchError(ContainSubstring("the embedded Driver cannot verify it")))
+					To(MatchError(ContainSubstring("the embedded Driver cannot verify")))
 			},
 		)
+
+		Describe("ML-DSA certificates", func() {
+			var mldsaFS xfs.FS
+			BeforeEach(func() {
+				mldsaFS = xfs.NewMem()
+				f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+					FS:           mldsaFS,
+					Hosts:        []address.Address{"localhost:9090"},
+					KeyAlgorithm: cert.KeyAlgorithmMLDSA65,
+				}))
+				Expect(f.CreateCAPair()).To(Succeed())
+				Expect(f.CreateNodePair()).To(Succeed())
+			})
+
+			resolve := func(lc cert.LoaderConfig, hasDriver bool) error {
+				GinkgoHelper()
+				lc.FS = mldsaFS
+				p := MustSucceed(security.NewProvider(security.ProviderConfig{
+					LoaderConfig: lc,
+					Insecure:     new(false),
+				}))
+				_, err := listener.Configs{
+					{
+						Address:   "localhost:9090",
+						Cert:      listener.CertConfig{Source: file.SourceType},
+						Advertise: true,
+					},
+				}.Resolve(p, cert.FactoryConfig{LoaderConfig: lc}, false, hasDriver)
+				return err
+			}
+
+			It(
+				"Should reject ML-DSA files made by synnax cert while the Driver dials",
+				func() {
+					Expect(resolve(cert.LoaderConfig{}, true)).To(SatisfyAll(
+						MatchError(ContainSubstring("uses ML-DSA")),
+						MatchError(ContainSubstring("--no-driver")),
+					))
+				},
+			)
+
+			It(
+				"Should reject a supplied ML-DSA certificate while the Driver dials",
+				func() {
+					Expect(resolve(cert.LoaderConfig{CACertPath: "absent.crt"}, true)).
+						To(MatchError(ContainSubstring("uses ML-DSA")))
+				},
+			)
+
+			It("Should accept ML-DSA files when the Driver is off", func() {
+				Expect(resolve(cert.LoaderConfig{}, false)).To(Succeed())
+			})
+		})
 	})
 })

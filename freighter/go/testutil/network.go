@@ -20,7 +20,7 @@ import (
 )
 
 // Network is a mock network implementation that is ideal for in-memory testing
-// scenarios. It serves as a factory for freighter.Stream and freighter.Unary.
+// scenarios. It serves as a factory for unary and stream servers and clients.
 type Network[RQ, RS freighter.Payload] struct {
 	mu struct {
 		entries      []networkEntry[RQ, RS]

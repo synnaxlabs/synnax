@@ -8,43 +8,24 @@
 // included in the file licenses/APL.txt.
 
 import { device, type Synnax } from "@synnaxlabs/client";
-import { createTestClient, waitForStreamLive } from "@synnaxlabs/client/testutil";
-import type { Status } from "@synnaxlabs/lyra/status";
+import { createTestClient } from "@synnaxlabs/client/testutil";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { render, waitFor } from "@testing-library/react";
+import { waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { Device } from "@/feature/device";
-import { createTestDevice } from "@/platform/device/testutil";
-import { CaptureStatuses, createConsoleWrapper } from "@/testutil";
+import {
+  createTestDevice,
+  renderListener as renderDeviceListener,
+} from "@/platform/device/testutil";
 
 const client = createTestClient();
 // Writes devices as the Driver does, so the client under test receives them from the
 // change stream.
 const driver = createTestClient();
 
-const Listener = (): null => {
-  Device.useListenForChanges();
-  return null;
-};
-
-const renderListener = async (
-  listening: Synnax = client,
-): Promise<{
-  statuses: () => Status.NotificationSpec[];
-}> => {
-  const { wrapper } = await createConsoleWrapper({ client: listening });
-  let latest: Status.NotificationSpec[] = [];
-  render(
-    <>
-      <Listener />
-      <CaptureStatuses onStatuses={(s) => (latest = s)} />
-    </>,
-    { wrapper },
-  );
-  await waitForStreamLive(listening.connection);
-  return { statuses: () => latest };
-};
+const renderListener = async (listening: Synnax = client) =>
+  await renderDeviceListener(Device.useListenForChanges, listening);
 
 describe("device/useListenForChanges", () => {
   it("notifies once when a new unconfigured device connects", async () => {
