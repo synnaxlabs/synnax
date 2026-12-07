@@ -265,10 +265,9 @@ describe("TCP server", async () => {
         writes,
       });
       await sent;
-      expect(await other.tcp.servers.retrieve({ key: s.key })).toMatchObject({
-        reads,
-        writes,
-      });
+      await expect
+        .poll(async () => await other.tcp.servers.retrieve({ key: s.key }))
+        .toMatchObject({ reads, writes });
     });
 
     it("should refuse a read whose channel is not a channel key", async () => {
