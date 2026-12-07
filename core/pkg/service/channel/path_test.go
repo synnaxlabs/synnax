@@ -185,6 +185,27 @@ var _ = Describe("Paths", Ordered, func() {
 		})
 	})
 
+	It("Should delete by name only the channel of the name that is not in a folder",
+		func(ctx SpecContext) {
+			name := UniqueChannelName()
+			var atTop, inStand channel.Key
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				atTop = create(tx, ctx, name, nil)
+				inStand = create(tx, ctx, name, &standKey)
+				return nil
+			})).To(Succeed())
+			places := channel.MatchSiblings(
+				group.Sibling{Name: name},
+				group.Sibling{Parent: standKey, Name: name},
+			)
+			Expect(keysAt(ctx, db, places)).To(ConsistOf(atTop, inStand))
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.NewWriter(tx).DeleteManyByNames(ctx, []string{name}, false)
+			})).To(Succeed())
+			Expect(keysAt(ctx, db, places)).To(ConsistOf(inStand))
+		},
+	)
+
 	It("Should find a channel and a folder that its transaction staged", func(
 		ctx SpecContext,
 	) {
