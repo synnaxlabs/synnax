@@ -53,7 +53,7 @@ var _ = Describe("NewArcSymbolResolver", func() {
 
 	It("Should mark built-in channels as not Renameable", func(ctx SpecContext) {
 		ch := &channel.Channel{
-			Name:     "resolver_built_in_ch",
+			Name:     "resolver_builtin_ch",
 			Virtual:  true,
 			DataType: telem.Float32T,
 		}
@@ -62,14 +62,14 @@ var _ = Describe("NewArcSymbolResolver", func() {
 		})).To(Succeed())
 
 		sym := MustSucceed(
-			svc.NewArcSymbolResolver(db).Resolve(ctx, "resolver_built_in_ch"),
+			svc.NewArcSymbolResolver(db).Resolve(ctx, "resolver_builtin_ch"),
 		)
 		Expect(sym.Renameable).To(BeFalse())
 	})
 
 	It("Should keep the partial matches of a search when a built-in channel matches "+
 		"every word", func(ctx SpecContext) {
-		builtIn := channel.Channel{
+		builtin := channel.Channel{
 			Name:     "kiwiberry_mangosteen",
 			Virtual:  true,
 			DataType: telem.Float32T,
@@ -81,7 +81,7 @@ var _ = Describe("NewArcSymbolResolver", func() {
 		}
 		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
 			w := svc.NewWriter(tx)
-			if err := w.Declare(ctx, &builtIn); err != nil {
+			if err := w.Declare(ctx, &builtin); err != nil {
 				return err
 			}
 			return w.Create(ctx, &partial)
@@ -92,7 +92,7 @@ var _ = Describe("NewArcSymbolResolver", func() {
 				if err := w.Delete(ctx, partial.Key(), false); err != nil {
 					return err
 				}
-				return w.Delete(ctx, builtIn.Key(), true)
+				return w.Delete(ctx, builtin.Key(), true)
 			})).To(Succeed())
 		})
 		Expect(svc.NewArcSymbolResolver(db).Search(ctx, "kiwiberry mangosteen")).

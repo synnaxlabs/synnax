@@ -18,27 +18,27 @@ import { Node } from "@/schematic/node";
 import { Custom } from "@/schematic/node/common/custom";
 import { createAsyncSynnaxWrapper } from "@/testutil";
 
-describe("Schematic.Node.BUILT_INS", () => {
+describe("Schematic.Node.BUILTINS", () => {
   it("should hold a spec for each symbol that the Core lists", async () => {
     const builtins = await createTestClient().schematics.symbols.retrieveBuiltins();
-    expect([...Node.BUILT_INS.keys()].sort()).toEqual(
+    expect([...Node.BUILTINS.keys()].sort()).toEqual(
       builtins.map((b) => b.name).sort(),
     );
   });
 
   it("should list each symbol in a group of the symbols toolbar", () => {
     const grouped = new Set(Node.GROUPS.flatMap((g) => g.symbols));
-    expect([...Node.BUILT_INS.keys()].filter((name) => !grouped.has(name))).toEqual([]);
+    expect([...Node.BUILTINS.keys()].filter((name) => !grouped.has(name))).toEqual([]);
   });
 
   it("should hold no spec for a name that only an object prototype has", () => {
-    expect(Node.BUILT_INS.get("constructor")).toBeUndefined();
+    expect(Node.BUILTINS.get("constructor")).toBeUndefined();
   });
 
   it("should give each symbol the states and commands the Core lists", async () => {
     const builtins = await createTestClient().schematics.symbols.retrieveBuiltins();
     for (const { name, states, commands } of builtins) {
-      const spec = Node.BUILT_INS.get(name);
+      const spec = Node.BUILTINS.get(name);
       expect({ name, states: spec?.states, commands: spec?.commands }).toEqual({
         name,
         states,
@@ -48,7 +48,7 @@ describe("Schematic.Node.BUILT_INS", () => {
   });
 
   it("should give each part selectors that select a shape of its drawing", () => {
-    for (const [name, spec] of Node.BUILT_INS) {
+    for (const [name, spec] of Node.BUILTINS) {
       const svg = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
       const selectors = spec.parts.flatMap((p) => p.selectors);
       expect({
@@ -59,7 +59,7 @@ describe("Schematic.Node.BUILT_INS", () => {
   });
 
   it("should give the root of each drawing a stroke width of 2", () => {
-    for (const [name, spec] of Node.BUILT_INS) {
+    for (const [name, spec] of Node.BUILTINS) {
       const svg = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
       expect({ name, width: svg.documentElement.getAttribute("stroke-width") }).toEqual(
         {
@@ -71,7 +71,7 @@ describe("Schematic.Node.BUILT_INS", () => {
   });
 
   it("should give each drawing with detail lines the detail part", () => {
-    for (const [name, spec] of Node.BUILT_INS)
+    for (const [name, spec] of Node.BUILTINS)
       if (spec.drawing.markup.includes("pluto--detail"))
         expect({ name, parts: spec.parts.map((p) => p.key) }).toEqual({
           name,
@@ -85,7 +85,7 @@ describe("Schematic.Node.BUILT_INS", () => {
       el.tagName === "text"
         ? el.querySelector(":scope > tspan.pluto--solid") != null
         : el.matches(".pluto--solid");
-    for (const [name, spec] of Node.BUILT_INS) {
+    for (const [name, spec] of Node.BUILTINS) {
       const svg = new DOMParser().parseFromString(spec.drawing.markup, "image/svg+xml");
       const reads = [
         ...svg.querySelectorAll("[fill*='--pluto-symbol'], [style*='--pluto-symbol']"),
@@ -105,7 +105,7 @@ describe("Schematic.Node.BUILT_INS", () => {
   it("should give each symbol a spec that the Core accepts", async () => {
     const client = createTestClient();
     const symbols = await client.schematics.symbols.create({
-      symbols: [...Node.BUILT_INS].map(([name, data]) => ({ name, data })),
+      symbols: [...Node.BUILTINS].map(([name, data]) => ({ name, data })),
     });
     await client.schematics.symbols.delete(symbols.map((s) => s.key));
   });
@@ -140,14 +140,14 @@ describe("Schematic.Node.BUILT_INS", () => {
       paints: Custom.Paint[],
       nodeColor?: color.Color,
     ) => {
-      const spec = Node.BUILT_INS.get(name);
+      const spec = Node.BUILTINS.get(name);
       if (spec == null) throw new Error(`expected a spec for ${name}`);
       const states = spec.states.map((s) =>
         s.type === "enumeration" ? { ...s, enumeration: colored } : s,
       );
       const { result } = renderHook(
         () =>
-          Custom.usePaints({ ...spec, states }, value, { builtIn: true, nodeColor }),
+          Custom.usePaints({ ...spec, states }, value, { builtin: true, nodeColor }),
         { wrapper },
       );
       await waitFor(() => expect(result.current).toEqual(paints));

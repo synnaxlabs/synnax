@@ -133,9 +133,12 @@ type DB struct {
 		// channels is the channel list of the pointer log layout.
 		channels map[ChannelKey]logChannel
 		// torn holds the keys of the pointer log layout whose directory holds no
-		// segment and no channel file that passes its check: a create or a removal that
-		// a crash cut short, or a removal that failed or stopped after its Drop. A
-		// create of the key writes over its files, and a Delete removes them.
+		// segment that the state names and no channel file that passes its check: a
+		// directory that Open finds with a file other than a segment or check file,
+		// such as the channel file of a create that a crash cut short, or one that a
+		// removal left when it failed or stopped after its Drop. A Delete removes its
+		// files. A create writes over them, but a failed removal of the directory
+		// refuses a create until a Delete or the next Open removes the directory.
 		torn set.Set[ChannelKey]
 		// deleting holds the keys of the pointer log layout whose delete Run has not
 		// finished.

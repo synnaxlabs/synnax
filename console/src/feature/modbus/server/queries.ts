@@ -53,7 +53,7 @@ const PICKED = {
 
 /** The fields of a server that its connect form edits. An empty key is a new server. */
 export const formSchema = modbus.server.serverZ.pick(PICKED).extend({
-  rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
+  rack: rack.keyZ.refine((v) => v !== 0, "Driver is required"),
   key: modbus.server.keyZ.or(z.literal("")),
   status: modbus.server.statusZ.optional(),
 });
