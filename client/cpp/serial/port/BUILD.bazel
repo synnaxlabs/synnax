@@ -45,3 +45,13 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+cc_test(
+    name = "proto_test",
+    srcs = ["proto_test.cpp"],
+    deps = [
+        ":port",
+        "//x/cpp/testutil",
+        "@googletest//:gtest_main",
+    ],
+)
