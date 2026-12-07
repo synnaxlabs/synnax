@@ -62,9 +62,6 @@ class DisconnectTask[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]
     - self.simulator_process: Running simulator process
     """
 
-    REFUSAL: str = "because task"
-    """Text of the error that refuses to delete the device of a task."""
-
     def device_key(self) -> str:
         """Return the key of the device that the task uses."""
         return self.client.devices.retrieve(name=self.device_name).key
@@ -90,7 +87,7 @@ class DisconnectTask[ReadTaskT: ReadTask](SimulatorCase, ReadTaskCase[ReadTaskT]
         try:
             self.delete_device(device_key)
         except sy.ValidationError as e:
-            assert self.REFUSAL in str(e), f"Refusal should name the task, got {e}"
+            assert "because task" in str(e), f"Refusal should name the task, got {e}"
             self.log(f"  Correctly refused: {e}")
         else:
             self.fail("Core deleted a device that a task uses")
@@ -117,8 +114,6 @@ class DisconnectOpcua(DisconnectTask[sy.opcua.ReadTask], OPCUAReadMixed):
     """
     OPC UA disconnect/reconnect test.
     """
-
-    REFUSAL = "references it"
 
     def device_key(self) -> str:
         return str(self.client.opcua.servers.retrieve(name=self.device_name).key)
