@@ -348,13 +348,23 @@ describe("AnalogWrite", () => {
     });
     first.unmount();
     const [original] = commanded(firstTask.config.channels);
-    const deployed = await client.devices.retrieve({
-      key: dev.key,
-      schemas: NI.Device.SCHEMAS,
-    });
+    const [deployed] = await NI.Device.retrieveTargets(
+      client,
+      [dev.key],
+      "analogOutput",
+    );
+    const { stateIndex } = deployed.channels;
     await client.tasks.delete(first.draft.key);
+    // The Core refuses to delete a channel that the device holds, so clear it first.
+    await client.ni.devices.dispatch(
+      dev.key,
+      ni.device.set({
+        path: ["analog_output"],
+        value: { 0: { command: original.cmdChannel } },
+      }),
+    );
     await client.channels.delete(original.stateChannel);
-    await client.channels.delete(deployed.properties.analogOutput.stateIndex);
+    await client.channels.delete(stateIndex);
     const second = await renderAnalogWrite(config);
     await deployAndAwaitTask(client, second.container, second.draft.key);
     await waitFor(async () => {

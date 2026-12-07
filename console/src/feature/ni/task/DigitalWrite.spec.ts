@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { task } from "@synnaxlabs/client";
+import { ni, type task } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { Text } from "@synnaxlabs/lyra/text";
 import { id } from "@synnaxlabs/x";
@@ -286,13 +286,23 @@ describe("DigitalWrite", () => {
     });
     first.unmount();
     const [{ cmdChannel, stateChannel }] = firstTask.config.channels;
-    const deployed = await client.devices.retrieve({
-      key: dev.key,
-      schemas: NI.Device.SCHEMAS,
-    });
+    const [deployed] = await NI.Device.retrieveTargets(
+      client,
+      [dev.key],
+      "digitalOutput",
+    );
+    const { stateIndex } = deployed.channels;
     await client.tasks.delete(first.draft.key);
+    // The Core refuses to delete a channel that the device holds, so clear it first.
+    await client.ni.devices.dispatch(
+      dev.key,
+      ni.device.set({
+        path: ["digital_output"],
+        value: { 0: { lines: { 0: { command: cmdChannel } } } },
+      }),
+    );
     await client.channels.delete(stateChannel);
-    await client.channels.delete(deployed.properties.digitalOutput.stateIndex);
+    await client.channels.delete(stateIndex);
     const second = await renderDigitalWrite(config);
     await deployAndAwaitTask(client, second.container, second.draft.key);
     await waitFor(async () => {
