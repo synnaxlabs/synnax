@@ -282,11 +282,12 @@ jobs:
             f=$(go list -export -f '{{.Export}}' "./$p")
             echo "=== $p $f"
             ar tv "$f" || true
-            go tool nm -size -sort size "$f" | head -25
+            go tool nm -size "$f" > "$RUNNER_TEMP/nm.txt"
+            echo "symbols: $(wc -l < "$RUNNER_TEMP/nm.txt")"
             echo "--- grouped"
-            go tool nm -size "$f" | awk '{n=$4; sub(/\[.*/,"",n); s[n]+=$2; c[n]++} END {for (k in s) print s[k], c[k], k}' | sort -rn | head -25
+            awk '{n=$4; sub(/\[.*/,"",n); s[n]+=$2; c[n]++} END {for (k in s) print s[k], c[k], k}' "$RUNNER_TEMP/nm.txt" | sort -rn > "$RUNNER_TEMP/g.txt"; head -30 "$RUNNER_TEMP/g.txt"
             echo "--- by package"
-            go tool nm -size "$f" | awk '{n=$4; sub(/\..*/,"",n); s[n]+=$2} END {for (k in s) print s[k], k}' | sort -rn | head -15
+            awk '{n=$4; sub(/\..*/,"",n); s[n]+=$2} END {for (k in s) print s[k], k}' "$RUNNER_TEMP/nm.txt" | sort -rn > "$RUNNER_TEMP/p.txt"; head -15 "$RUNNER_TEMP/p.txt"
           done
 
       # The config reports only lines changed since the merge base, which the
