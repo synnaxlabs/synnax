@@ -310,6 +310,23 @@ var _ = Describe("Writer takeover on the pointer log", func() {
 			expectWritten(ctx, 0)
 		})
 
+	It("Should roll a segment at the commit that gives it 4,096 pointers", func(
+		ctx SpecContext,
+	) {
+		w := openWriter(ctx, 10*telem.SecondTS)
+		counts := make([]int, 0, 3)
+		for i := range 4097 {
+			write(ctx, w, 16, telem.TimeStamp(10+i)*telem.SecondTS)
+			Expect(w.EndDomain(ctx, nil)).To(BeFalse())
+			if i >= 4094 {
+				counts = append(counts, len(segments(fixed)))
+			}
+		}
+		Expect(w.Close()).To(Succeed())
+		Expect(counts).To(Equal([]int{1, 1, 2}))
+		expectWritten(ctx, 4094)
+	})
+
 	It("Should seal at the open a segment whose first stamp is 7 days before the "+
 		"start, and leave its file as it was", func(ctx SpecContext) {
 		session(ctx, 10*telem.SecondTS, 100)

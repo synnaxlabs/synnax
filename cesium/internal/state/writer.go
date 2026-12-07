@@ -345,8 +345,8 @@ func (s *State) takeOver(w *Writer) {
 
 // endsBefore returns true when the last stamp of seg is before at, or seg has none.
 func endsBefore(seg Segment, at telem.TimeStamp) bool {
-	n := len(seg.Pointers)
-	return n == 0 || seg.Pointers[n-1].Last < at
+	p, ok := seg.Pointers.Last()
+	return !ok || p.Last < at
 }
 
 // Held returns the open segment that w holds for key, and false when it holds none. It
@@ -599,10 +599,10 @@ func (w *Writer) Commit(commits ...*log.Commit) error {
 }
 
 // grown is the visible view of a segment that the records of a commit in check leave.
-// changed is true once a record grows it, and the view then owns its pointers.
+// changed is true once a record grows it.
 type grown struct {
 	seg             *segEntry
-	ptrs            []Pointer
+	ptrs            Pointers
 	span            span
 	length, tailCRC uint32
 	changed         bool
@@ -673,7 +673,7 @@ func (s *State) checkVisible(w *Writer, c *log.Commit) error {
 					first, last, p.First, p.Last)
 			}
 		}
-		g.ptrs, g.span, _ = growView(g.ptrs, g.span, g.length, c, slot, g.changed)
+		g.ptrs, g.span, _ = growView(g.ptrs, g.span, g.length, c, slot)
 		g.length, g.tailCRC, g.changed = slot.Length, slot.TailCRC, true
 	}
 	return nil
@@ -717,7 +717,7 @@ func (s *State) commitVisible(w *Writer, commits []*log.Commit) error {
 	}
 	for _, g := range s.grown {
 		seg := g.seg
-		n := len(seg.vis.Pointers)
+		n := seg.vis.Pointers.Len()
 		seg.vis.Pointers, seg.visSpan = g.ptrs, g.span
 		seg.vis.Length, seg.vis.TailCRC = g.length, g.tailCRC
 		ch := s.core.channels[seg.key]
@@ -851,13 +851,12 @@ func (s *State) takeBack(w *Writer, unknown bool) ([]log.Seal, []Taken) {
 // covers, and false when there are none. Only a commit can extend the last durable
 // pointer, with later stamps.
 func undurable(seg *segEntry) (telem.TimeRange, bool) {
-	sp, n := noSpan(), len(seg.dur.pointers)
-	for i, p := range seg.vis.Pointers {
-		switch {
-		case i >= n:
+	sp, n := noSpan(), seg.dur.pointers.Len()
+	for i, p := range seg.vis.Pointers.All() {
+		if i >= n {
 			sp = sp.cover(p)
-		case p.Last != seg.dur.pointers[i].Last:
-			sp = sp.cover(Pointer{First: seg.dur.pointers[i].Last + 1, Last: p.Last})
+		} else if d := seg.dur.pointers.At(i); p.Last != d.Last {
+			sp = sp.cover(Pointer{First: d.Last + 1, Last: p.Last})
 		}
 	}
 	if sp.first > sp.last {
@@ -883,8 +882,8 @@ func (s *State) takeBackSegment(
 		delete(w.held, seg.key)
 		s.discard(seg)
 	} else {
-		ch.cut(seg, len(seg.dur.pointers))
-		seg.vis.Pointers, seg.visSpan = slices.Clone(seg.dur.pointers), seg.dur.span
+		ch.cut(seg, seg.dur.pointers.Len())
+		seg.vis.Pointers, seg.visSpan = seg.dur.pointers.clip(), seg.dur.span
 		seg.vis.Length, seg.vis.TailCRC = seg.dur.length, seg.dur.tailCRC
 		ch.respan()
 		seals = append(seals, s.sealVisible(w, seg))
@@ -930,12 +929,12 @@ func (r *switchRequest) run(s *State) {
 			seals = append(seals, s.sealUnheld(seg))
 		default:
 			kept = append(kept, seg)
-			total += len(seg.dur.pointers)
+			total += seg.dur.pointers.Len()
 		}
 	}
 	slices.SortFunc(kept, func(a, b *segEntry) int {
 		return cmp.Or(
-			cmp.Compare(len(b.dur.pointers), len(a.dur.pointers)),
+			cmp.Compare(b.dur.pointers.Len(), a.dur.pointers.Len()),
 			cmp.Compare(a.vis.ID, b.vis.ID),
 		)
 	})
@@ -944,7 +943,7 @@ func (r *switchRequest) run(s *State) {
 			break
 		}
 		seals = append(seals, s.sealUnheld(seg))
-		total -= len(seg.dur.pointers)
+		total -= seg.dur.pointers.Len()
 	}
 	sortSeals(seals)
 	if len(seals) > 0 {
@@ -962,13 +961,12 @@ func (*switchRequest) fail(error) {}
 // atBound returns true when seg, which no writer holds, is at a bound of s, or when its
 // first stamp is more than the span bound from now, before or after it.
 func (s *State) atBound(seg Segment, now telem.TimeStamp) bool {
-	n := len(seg.Pointers)
-	if n == 0 {
+	last, ok := seg.Pointers.Last()
+	if !ok {
 		return s.cfg.Bounds.Reached(seg, 0)
 	}
-	away := telem.TimeSpan(now - seg.Pointers[0].First)
-	return s.cfg.Bounds.Reached(seg, seg.Pointers[n-1].Last) ||
-		max(away, -away) > s.cfg.Bounds.Span
+	away := telem.TimeSpan(now - seg.Pointers.At(0).First)
+	return s.cfg.Bounds.Reached(seg, last.Last) || max(away, -away) > s.cfg.Bounds.Span
 }
 
 // sealUnheld seals seg, which no writer holds, in the visible view, and returns its
