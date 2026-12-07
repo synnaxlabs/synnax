@@ -22,6 +22,7 @@ const TreeItem = Device.createStatusTreeItem({
   useRetrieve,
   useDelete,
   useConnectModal,
+  linkable: true,
 });
 
 export const TREE_ITEMS = { tcp_server: TreeItem } satisfies Tree.Items;
