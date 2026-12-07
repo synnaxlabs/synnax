@@ -9,17 +9,7 @@
 
 import { createHash, randomBytes } from "node:crypto";
 
-import {
-  and,
-  arrayOverlaps,
-  desc,
-  eq,
-  inArray,
-  isNotNull,
-  isNull,
-  max,
-  or,
-} from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, max } from "drizzle-orm";
 
 import { type Reader, schema, type Store } from "@/server/db";
 import { badRequest, concealed, forbidden, notFound } from "@/server/errors";
@@ -78,33 +68,6 @@ const lastUse = async (db: Reader, org: string): Promise<Date | null> => {
   return row?.at ?? null;
 };
 
-/**
- * isBanned returns whether the user is banned, or a banned user ever linked a machine
- * that shares a hash with `fingerprint`.
- */
-const isBanned = async (
-  db: Reader,
-  userID: string,
-  fingerprint: string[],
-): Promise<boolean> => {
-  const [row] = await db
-    .select({ key: schema.organization.key })
-    .from(schema.organization)
-    .leftJoin(schema.license, eq(schema.license.organization, schema.organization.key))
-    .leftJoin(schema.activation, eq(schema.activation.license, schema.license.key))
-    .where(
-      and(
-        isNotNull(schema.organization.bannedAt),
-        or(
-          eq(schema.organization.ownerUserID, userID),
-          arrayOverlaps(schema.activation.fingerprint, fingerprint),
-        ),
-      ),
-    )
-    .limit(1);
-  return row != null;
-};
-
 /** superseded picks the linked machines that share a hash with the one logging in. */
 export const superseded = (machines: Machine[], fingerprint: string[]): Machine[] =>
   machines.filter(({ activation: a }) =>
@@ -137,8 +100,7 @@ export const machinesFor = async (
  * machine and with the channel cap of the organization, and returns its license key
  * beside the secret that renews it. A machine that logs in again replaces its earlier
  * link, so it stays one entry. Nothing is stored when signing fails.
- * @throws {HTTPError} 500, as an unexpected failure does, when the user is banned or
- * on a banned user's machine.
+ * @throws {HTTPError} 500, as an unexpected failure does, when the user is banned.
  */
 export const link = async (
   store: Store,
@@ -150,11 +112,14 @@ export const link = async (
   const linked = await store.transact(async (tx) => {
     // Serializes a user's links, so a concurrent one sees this link and supersedes it.
     const [locked] = await tx
-      .select({ desktopChannels: schema.organization.desktopChannels })
+      .select({
+        desktopChannels: schema.organization.desktopChannels,
+        bannedAt: schema.organization.bannedAt,
+      })
       .from(schema.organization)
       .where(eq(schema.organization.key, org.key))
       .for("update");
-    if (await isBanned(tx, userID, fingerprint)) throw concealed();
+    if (locked.bannedAt != null) throw concealed();
     const previous = await lastUse(tx, org.key);
     const machines = await machinesFor(tx, org.key);
     for (const old of superseded(machines, fingerprint)) {
@@ -257,8 +222,8 @@ export interface Renewed {
 /**
  * renew slides the expiry of a machine's license, gives it the channel cap of its
  * organization, and returns a fresh license key. Throws a 403 with the code `unlinked`
- * when the machine was unlinked after `resolve` found it, or when its owner is banned
- * or it is a banned user's machine, so it logs out as an unlinked machine does.
+ * when the machine was unlinked after `resolve` found it, or when its owner is banned,
+ * so it logs out as an unlinked machine does.
  * Nothing is stored when signing fails.
  */
 export const renew = async (
@@ -272,14 +237,14 @@ export const renew = async (
       .select({
         owner: schema.organization.ownerUserID,
         desktopChannels: schema.organization.desktopChannels,
+        bannedAt: schema.organization.bannedAt,
       })
       .from(schema.organization)
       .where(eq(schema.organization.key, row.license.organization))
       .for("update");
     if (org?.owner == null)
       throw new Error(`desktop license ${row.license.key} has no personal owner`);
-    if (await isBanned(tx, org.owner, row.activation.fingerprint))
-      throw forbidden(LOGGED_OUT, UNLINKED);
+    if (org.bannedAt != null) throw forbidden(LOGGED_OUT, UNLINKED);
     const previous = await lastUse(tx, row.license.organization);
     const [held] = await tx
       .select({ channels: schema.license.channels })
@@ -455,9 +420,9 @@ export interface SetBannedArgs {
 
 /**
  * setBanned bans a user from Synnax Desktop, or lifts the ban. A banned user cannot log
- * in, and their machines log out at their next renewal, as does any other account on
- * those machines. The user is not told: the log-in fails as an outage does, and a
- * renewal fails as it does for a machine logged out from the portal. Staff only.
+ * in, and their machines log out at their next renewal. The user is not told: the
+ * log-in fails as an outage does, and a renewal fails as it does for a machine logged
+ * out from the portal. Staff only.
  * @throws {HTTPError} 404 when the user has no personal organization.
  */
 export const setBanned = async (

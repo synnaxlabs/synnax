@@ -694,31 +694,10 @@ describe("desktop ledger", () => {
       expect(await store.query.select().from(schema.license)).toHaveLength(1);
     });
 
-    it("should refuse another account's log-in on a banned user's machine", async () => {
-      await linkMachine([HASH_A, HASH_B]);
-      await ban();
-      await expect(linkAs("user_b", [HASH_B], RENEWED)).rejects.toMatchObject(
-        CONCEALED,
-      );
-    });
-
-    it("should refuse a log-in on a machine the banned user logged out", async () => {
-      const linked = await linkMachine([HASH_A]);
-      await unlink(store, {
-        activationKey: linked.activation.key,
-        actor: "user_a",
-        now: NOW,
-      });
-      await ban();
-      await expect(linkAs("user_b", [HASH_A], RENEWED)).rejects.toMatchObject(
-        CONCEALED,
-      );
-    });
-
-    it("should let another account log in on a different machine", async () => {
+    it("should let another account log in on the banned user's machine", async () => {
       await linkMachine([HASH_A]);
       await ban();
-      const other = await linkAs("user_b", [HASH_C], RENEWED);
+      const other = await linkAs("user_b", [HASH_A], RENEWED);
       expect(other.license.revokedAt).toBeNull();
     });
 
@@ -741,18 +720,8 @@ describe("desktop ledger", () => {
       expect(await eventsOf("renew")).toHaveLength(0);
     });
 
-    it("should log out another account's machine that a banned user linked", async () => {
+    it("should renew another account's machine that the banned user also linked", async () => {
       const theirs = await linkAs("user_b", [HASH_A]);
-      await linkMachine([HASH_A]);
-      await ban();
-      const machine = await resolve(store, theirs.secret);
-      await expect(
-        renew(store, signer(), { machine, now: RENEWED }),
-      ).rejects.toMatchObject(LOGGED_OUT);
-    });
-
-    it("should renew another account's machine that no banned user linked", async () => {
-      const theirs = await linkAs("user_b", [HASH_C]);
       await linkMachine([HASH_A]);
       await ban();
       const machine = await resolve(store, theirs.secret);
