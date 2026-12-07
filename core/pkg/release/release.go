@@ -42,7 +42,7 @@ type Config struct {
 // that the desktop Console updater checks.
 var DefaultConfig = Config{
 	URL:          "https://github.com/synnaxlabs/synnax/releases/download",
-	PublicKey:    "RWQgxxfjVfpFyJKxsLvQ4hcTpvkSs4DJq0kIvcvdk49PTCCkovyHWZr1",
+	PublicKey:    "RWQV5XnypGZee6srtdT2W0j01RTgCv5QJtt1kpgMiwLJFuyO4f4ptFyf",
 	StallTimeout: time.Minute,
 }
 
