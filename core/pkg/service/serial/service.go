@@ -30,7 +30,7 @@ import (
 	"github.com/synnaxlabs/x/validate"
 )
 
-// Make is the make of a device that the Driver reaches on a serial port.
+// Make is the first word of the serial task types.
 const Make = "serial"
 
 // ServiceConfig is the configuration for opening the serial service.
