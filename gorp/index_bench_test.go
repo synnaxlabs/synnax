@@ -212,16 +212,7 @@ func BenchmarkTableCreate(b *testing.B) {
 		b.Run("index="+tc.kind, func(b *testing.B) {
 			db := openBenchDB(b)
 			ctx := context.Background()
-			table, err := gorp.OpenTable(
-				ctx,
-				gorp.TableConfig[int32, indexBenchEntry]{
-					DB:      db,
-					Indexes: tc.indexes(),
-				},
-			)
-			if err != nil {
-				b.Fatal(err)
-			}
+			table := openIndexBenchTable(b, ctx, db, tc.indexes()...)
 			b.ReportAllocs()
 			b.ResetTimer()
 			for i := range b.N {
