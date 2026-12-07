@@ -9,7 +9,7 @@
 
 import "@/platform/device/Row.css";
 
-import { sift, status } from "@synnaxlabs/client";
+import { sift, status, task } from "@synnaxlabs/client";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { List } from "@synnaxlabs/lyra/list";
@@ -18,22 +18,32 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Tree as PTree } from "@synnaxlabs/lyra/tree";
 import { Access, Location, Status } from "@synnaxlabs/pluto";
 
-import { useDelete, useRename, useRetrieve } from "@/feature/sift/environment/queries";
+import { Environment } from "@/feature/sift/environment";
+import { Task } from "@/feature/sift/task";
 import { ContextMenu } from "@/platform/context-menu";
 import { CSS } from "@/platform/css";
+import { Device } from "@/platform/device";
 import { Tree } from "@/platform/tree";
 
 const useDeleteEnvironment = Tree.createUseDelete({
   type: "Sift environment",
-  useUpdate: useDelete,
+  useUpdate: Environment.useDelete,
   convertKey: String,
 });
 
 const useRenameEnvironment = Tree.createUseRename({
-  useUpdate: useRename,
+  useUpdate: Environment.useRename,
   resourceID: sift.environment.resourceID,
   convertKey: String,
 });
+
+const TASK_ITEMS = [
+  Device.createTaskContextMenuItem({
+    itemKey: "sift.streamTask",
+    label: "Create stream task",
+    useCreate: Task.useCreateStream,
+  }),
+];
 
 const TreeContextMenu: Tree.ContextMenu = (props) => {
   const {
@@ -42,12 +52,23 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
   const resourceIDs = ids.map((id) => sift.environment.resourceID(id.key));
   const hasUpdatePermission = Access.useUpdateGranted(resourceIDs);
   const hasDeletePermission = Access.useDeleteGranted(resourceIDs);
+  const hasCreateTaskPermission = Access.useCreateGranted(task.TYPE_RESOURCE_ID);
   const handleDelete = useDeleteEnvironment(props);
   const resources = Tree.useResources(props.state, ids);
   const rename = useRenameEnvironment();
+  const connect = Environment.useConnectModal();
   if (ids.length === 0) return null;
   return (
     <ContextMenu.Menu>
+      {hasUpdatePermission && ids.length === 1 && (
+        <Menu.Item
+          itemKey="editConnection"
+          onClick={() => void connect({ deviceKey: ids[0].key })}
+        >
+          <Icon.Edit />
+          Edit connection
+        </Menu.Item>
+      )}
       {hasUpdatePermission && ids.length === 1 && (
         <ContextMenu.RenameItem
           onClick={() => rename(resources[0])}
@@ -55,6 +76,18 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
         />
       )}
       <Menu.Divider />
+      {ids.length === 1 && hasCreateTaskPermission && (
+        <>
+          {TASK_ITEMS.map((Item) => (
+            <Item
+              key={Item.itemKey}
+              deviceKeys={[ids[0].key]}
+              beforeCreate={() => {}}
+            />
+          ))}
+          <Menu.Divider />
+        </>
+      )}
       <Tree.CopyContextMenuItem resources={resources} />
       <Menu.Divider />
       {hasDeletePermission && <ContextMenu.DeleteItem onClick={handleDelete} />}
@@ -68,7 +101,7 @@ const LOCATION_FORMAT: Location.Format = { shape: "address" };
 
 const Content = ({ resource, className, icon: _icon, ...rest }: Tree.ContentProps) => {
   const { itemKey } = rest;
-  const { data: environment } = useRetrieve({ key: resource.id.key });
+  const { data: environment } = Environment.useRetrieve({ key: resource.id.key });
   const highlight = Tree.useHighlight();
   const address = environment?.address;
   const location =

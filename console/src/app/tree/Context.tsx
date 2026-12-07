@@ -60,7 +60,7 @@ const TREE_ITEMS: Tree.Items = {
   ...OPCUA.TREE_ITEMS,
   ...MQTT.TREE_ITEMS,
   ...Kafka.TREE_ITEMS,
-  ...(FLAGS.typedSiftEnvironments ? Sift.Environment.TREE_ITEMS : {}),
+  ...Sift.TREE_ITEMS,
   ...HTTP.TREE_ITEMS,
   ...EtherCAT.Master.TREE_ITEMS,
   ...EtherCAT.Slave.TREE_ITEMS,
