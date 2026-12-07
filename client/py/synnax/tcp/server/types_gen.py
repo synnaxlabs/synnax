@@ -11,12 +11,12 @@
 
 from __future__ import annotations
 
-from typing import TypeAlias, TypedDict, override as _override
+from typing import Annotated, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from synnax import rack as rack_, status as status_
+from synnax import bus, channel, rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter, net
 
@@ -114,6 +114,12 @@ class Server(BaseModel):
         rack: Is the key of the rack whose Driver connects to the server.
         name: Is a human-readable name for the server.
         address: Is the host and port of the server.
+        reads: Holds the channels that deploying read tasks made for each message, keyed
+            by the key of the read entry and the key of the message joined as
+            <entry>#<message>. The next deploy reuses them.
+        writes: Holds the command channel that deploying write tasks made for each bound
+            field, keyed by the key of the write target and the key of the field joined
+            as <target>#<field>. The next deploy reuses them.
         status: Is the current connection status of the server.
     """
 
@@ -121,6 +127,10 @@ class Server(BaseModel):
     rack: rack_.Key = Field(gt=0, le=4294967295)
     name: str = Field(min_length=1)
     address: net.Endpoint
+    reads: dict[str, bus.ReadChannels] = Field(default_factory=dict)
+    writes: dict[str, Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=dict
+    )
     status: Status | None = None
 
     @_override

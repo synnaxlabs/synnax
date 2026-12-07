@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"uuid"
 
+	bus "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	status "github.com/synnaxlabs/synnax/pkg/service/status/versions/v2"
 	net "github.com/synnaxlabs/x/net/versions/v0"
@@ -47,6 +49,14 @@ type Server struct {
 	Name string `json:"name" msgpack:"name"`
 	// Address is the host and port of the server.
 	Address net.Endpoint `json:"address" msgpack:"address"`
+	// Reads holds the channels that deploying read tasks made for each message, keyed
+	// by the key of the read entry and the key of the message joined as
+	// <entry>#<message>. The next deploy reuses them.
+	Reads map[string]bus.ReadChannels `json:"reads" msgpack:"reads"`
+	// Writes holds the command channel that deploying write tasks made for each bound
+	// field, keyed by the key of the write target and the key of the field joined as
+	// <target>#<field>. The next deploy reuses them.
+	Writes map[string]channel.Key `json:"writes" msgpack:"writes"`
 	// Status is the current connection status of the server.
 	Status *Status `json:"status,omitzero" msgpack:"status,omitempty"`
 }

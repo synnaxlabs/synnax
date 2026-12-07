@@ -12,6 +12,7 @@
 package v0
 
 import (
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	icd "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	"github.com/synnaxlabs/x/encoding/orc"
 	telem "github.com/synnaxlabs/x/telem/versions/v0"
@@ -47,6 +48,60 @@ func (p *Poll) DecodeOrc(r *orc.Reader) error {
 			return err
 		}
 		p.Rate = telem.Rate(rawV)
+	}
+	return nil
+}
+
+// EncodeOrc writes the value to w in the Orc binary format.
+func (rc ReadChannels) EncodeOrc(w *orc.Writer) error {
+	w.Uint32(uint32(rc.Index))
+	w.Bool(rc.Channels != nil)
+	if rc.Channels != nil {
+		w.Uint32(uint32(len(rc.Channels)))
+		for key, val := range rc.Channels {
+			w.String(key)
+			w.Uint32(uint32(val))
+		}
+	}
+	return nil
+}
+
+// DecodeOrc reads the value from r in the Orc binary format.
+func (rc *ReadChannels) DecodeOrc(r *orc.Reader) error {
+	{
+		rawV, err := r.Uint32()
+		if err != nil {
+			return err
+		}
+		rc.Index = channel.Key(rawV)
+	}
+	{
+		present, err := r.Bool()
+		if err != nil {
+			return err
+		}
+		if present {
+			n, err := r.CollectionLen()
+			if err != nil {
+				return err
+			}
+			rc.Channels = make(map[string]channel.Key, n)
+			for range n {
+				var key string
+				var val channel.Key
+				if key, err = r.String(); err != nil {
+					return err
+				}
+				{
+					rawV, err := r.Uint32()
+					if err != nil {
+						return err
+					}
+					val = channel.Key(rawV)
+				}
+				rc.Channels[key] = val
+			}
+		}
 	}
 	return nil
 }
