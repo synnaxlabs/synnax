@@ -18,7 +18,6 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/calculation"
 	"github.com/synnaxlabs/x/diagnostics"
 	"github.com/synnaxlabs/x/errors"
-	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
 )
 
@@ -29,18 +28,23 @@ var _ = Describe("Calculation diagnostics check", func() {
 		u := createUser(ctx)
 		grant(ctx, access.AllActions, u.ResourceID(), anyChannel, anyCalculation)
 		out := createVirtual(ctx)
-		_, err := create(AuthedCtx(ctx, u), apicalculation.CreateRequest{
+		Expect(create(AuthedCtx(ctx, u), apicalculation.CreateRequest{
 			Calculations: []apicalculation.Input{{
 				Calculation: calculation.Calculation{
 					Output:     out.Key(),
 					Expression: "return missing * 2",
 				},
 			}},
-		})
-		Expect(err).To(MatchError(ContainSubstring("missing")))
-		_, ok := errors.AsType[*diagnostics.Diagnostics](err)
-		Expect(ok).To(BeTrue(), "%v holds diagnostics", err)
-		pathErr := MustBeOk(errors.AsType[validate.PathError](err))
-		Expect(pathErr.Path).To(Equal([]string{"calculations", "0", "expression"}))
+		})).Error().To(SatisfyAll(
+			MatchError(ContainSubstring("missing")),
+			WithTransform(func(err error) bool {
+				_, ok := errors.AsType[*diagnostics.Diagnostics](err)
+				return ok
+			}, BeTrue()),
+			WithTransform(func(err error) []string {
+				pathErr, _ := errors.AsType[validate.PathError](err)
+				return pathErr.Path
+			}, Equal([]string{"calculations", "0", "expression"})),
+		))
 	})
 })
