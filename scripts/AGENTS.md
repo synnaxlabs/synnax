@@ -9,7 +9,10 @@ easy to get wrong by hand.
 - `fix.sh` — adds copyright headers to files and formats them with Prettier, Ruff,
   `golangci-lint fmt`, and clang-format. With no arguments it fixes files changed
   against the merge base with `origin/main`; `--staged` fixes staged files and stages
-  the fixes; file arguments fix only those files. It skips a formatter it cannot find.
+  the fixes; file arguments fix only those files. With no Prettier, it fails for a file
+  that CI checks with Prettier: run `pnpm install`. It skips any other formatter it
+  cannot find. It leaves Go files under `testdata` unformatted, as a module run of
+  `golangci-lint fmt` does, because analyzer fixtures need their long lines.
 - Go has no repo script: format with `golangci-lint fmt` in the module (dry run:
   `--diff`), driven by the formatters in the root `.golangci.yaml`.
 - `clang_format.sh <path>` / `clang_format.sh --files <f1> <f2> ...` — formats
@@ -47,6 +50,19 @@ Prettier (TS) and Ruff (Python) run via each toolchain's own CLI, not a repo scr
   module or test code use. It runs Knip in production mode, then traces each finding. An
   export that only other modules' tests use is allowed only in a test utility directory
   (`testutil`, `test`, or `mock`).
+- `uv run --project scripts scripts/check_dead_code_go.py` — runs the pinned `deadcode`
+  in each Go module for Linux, Windows, and macOS, and reports the functions that no
+  main package or test of any module reaches on any of them. It skips the `driver` and
+  `console` tags, so a helper that only their files call belongs in those files. It
+  fails on a finding that `.github/dead-code-go.json` does not list, and on a listed
+  function that is no longer dead. Remove a new finding; after you remove listed code,
+  `--write` updates the list. The `dead-code-go` CI job runs it.
+- `uv run --project scripts scripts/check_dead_code_py.py` — runs the pinned `vulture`
+  with a minimum confidence of 80 over the uv workspace members. It fails on a finding
+  that `.github/dead-code-py.json` does not list, and on a listed finding that is gone.
+  Line numbers do not count. Remove a new finding, or prefix an argument that a
+  signature needs with an underscore; after you remove listed code, `--write` updates
+  the list. The `dead-code-py` CI job runs it.
 - `pack_ts.sh <package> <dir>` — builds and packs `@synnaxlabs/<package>` and its Synnax
   dependencies, then installs it in a new project in `<dir>`.
   `check_declarations_ts.sh <package> <dir>` then runs `tsc` on that project with
@@ -144,6 +160,16 @@ runners belong to the organization. A seat stops itself when it is idle. Each se
 starts gets a usable Claude login from `logins.py`, the shared pool of subscription
 tokens in Secrets Manager.
 
+The Core on the box stores the scaler log in `runner_scaler_history`, one line per
+sample, timestamped by `runner_scaler_history_time`. Each line names its pool or runner.
+`<Pool>: N jobs queued, ...` logs each change in a pool's queue. It ends with
+`starting <runners>` when the scaler starts instances, `none needed` when runners cover
+the queue, `none ready to start` when a stopped instance waits out its last command, and
+`none to start` when no stopped instance is left. `<Pool>: 0 jobs queued` ends the
+queue. A closed gate hides the queue, so it logs no end.
+`<runner> online <span> after its start` is when a runner in a `starting` line connects.
+Read it next to `runner_<pool>_queue_wait`.
+
 Deploy with the `Deploy - Runners` workflow. Its checkboxes select the controller, a
 Core release or dev build, a backup of the Core, and the runner agents, and the steps
 run in one fixed order. It copies the `RUNNERS_*` repo secrets into Parameter Store and
@@ -153,6 +179,10 @@ the box.
 `agent.py` runs on each runner. From the box, `agent_deploy.py` starts each stopped
 runner and installs `agent_boot.py` on all of them. The scaler stops the idle runners
 again. `agent_boot.py` downloads the agent at the deployed commit on each start.
+
+A host with no GitHub runner, such as the Bazel cache, gets the agent alone. Give its
+instance the `RunnerAgent` tag, with the name its agent reports under as the value. It
+needs no `STARTS` entry. The deploy never stops its agent and never starts the host.
 
 The `Sync - Runner webhook ranges` workflow runs `hook_ranges.py` daily. It keeps the
 controller's TCP 9091 rules in sync with the `hooks` ranges in GitHub's meta API.

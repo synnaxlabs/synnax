@@ -10,6 +10,8 @@
 import { channel } from "@synnaxlabs/client";
 import { json } from "@synnaxlabs/x";
 
+import { within } from "@/platform/icd/pointer";
+
 /**
  * @returns a name for the field at each pointer, apart from taken and from each other,
  * also as a channel name. The tokens of a pointer join with "_", so "/motor/speed"
@@ -40,5 +42,18 @@ export const copyName = (name: string, taken: string[]): string => {
   const [, base = name, last = "1"] = TRAILING_NUMBER.exec(name) ?? [];
   let n = BigInt(last) + 1n;
   while (names.has(channel.escapeInvalidName(`${base}_${n}`))) n++;
+  return `${base}_${n}`;
+};
+
+/**
+ * @returns a pointer for a copy of the field at pointer, apart from pointers. It
+ * numbers the pointer as copyName numbers a name: "/flow" gives "/flow_2". A pointer is
+ * taken when one of pointers is it or reads a value in it.
+ */
+export const copyPointer = (pointer: string, pointers: string[]): string => {
+  const [, base = pointer, last = "1"] = TRAILING_NUMBER.exec(pointer) ?? [];
+  const taken = (p: string) => pointers.some((q) => within(q, p));
+  let n = BigInt(last) + 1n;
+  while (taken(`${base}_${n}`)) n++;
   return `${base}_${n}`;
 };

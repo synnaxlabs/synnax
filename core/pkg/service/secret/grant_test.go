@@ -212,8 +212,8 @@ var _ = Describe("Grants", func() {
 		)
 		DescribeTable(
 			"Should drop the line endings at the end of a file secret",
-			func(ctx SpecContext, fileName, value string) {
-				s := e.createFile(ctx, "Token", fileName, coreRack)
+			func(ctx SpecContext, filename, value string) {
+				s := e.createFile(ctx, "Token", filename, coreRack)
 				Expect(e.svc.Reveal(ctx, e.db, s.Base().Key)).To(Equal(
 					map[secret.Key][]byte{s.Base().Key: []byte(value)},
 				))
@@ -242,7 +242,7 @@ var _ = Describe("Grants", func() {
 			e := newEnv(ctx)
 			s := e.createFile(ctx, "Client key", "k.pem", coreRack)
 			Expect(e.svc.Reveal(ctx, e.db, s.Base().Key)).Error().To(MatchError(
-				`secret "Client key" is a file, but the Core has no secrets folder: ` +
+				`read secret "Client key": the Core has no secrets folder: ` +
 					"validation error",
 			))
 		})
@@ -253,6 +253,22 @@ var _ = Describe("Grants", func() {
 				MatchError(
 					ContainSubstring(`secret "Client key" is a file, so rack 2`),
 				),
+			))
+		})
+	})
+	Describe("ReadFile", func() {
+		It("Should read a file of the secrets folder as it is", func() {
+			Expect(e.svc.ReadFile("lf.txt")).To(Equal([]byte("token\n")))
+		})
+		It("Should fail for a file that the secrets folder does not hold", func() {
+			Expect(e.svc.ReadFile("missing.pem")).Error().
+				To(MatchError(fs.ErrNotExist))
+		})
+		It("Should refuse a read when the Core has no secrets folder", func(
+			ctx SpecContext,
+		) {
+			Expect(newEnv(ctx).svc.ReadFile("k.pem")).Error().To(MatchError(
+				"the Core has no secrets folder: validation error",
 			))
 		})
 	})

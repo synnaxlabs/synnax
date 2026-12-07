@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package v0 holds the version 0 format of a role, which is the current format. Its
+// migrations re-key stored roles, re-encode them from MessagePack to Orc, and name
+// roles that have no name.
 package v0
 
 import (

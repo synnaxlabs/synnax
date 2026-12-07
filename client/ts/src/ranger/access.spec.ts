@@ -122,7 +122,7 @@ describe("range", () => {
         name: "test",
         timeRange: new TimeRange({ start: 1, end: 2 }),
       });
-      await client.labels.label(ranger.resourceID(rng.key), [lbl.key]);
+      await client.ranges.editLabels(rng.key, { added: [lbl.key] });
       const onError = vi.fn();
       const userClient = await createTestClientWithPolicy(
         client,

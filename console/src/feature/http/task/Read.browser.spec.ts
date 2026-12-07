@@ -8,21 +8,39 @@
 // included in the file licenses/APL.txt.
 
 import { channel, http, icd, type Synnax, type task } from "@synnaxlabs/client";
-import { createTestClient, holdRequests } from "@synnaxlabs/client/testutil";
+import {
+  createTestClient,
+  createTestClientWithRole,
+  holdRequests,
+} from "@synnaxlabs/client/testutil";
+import type { Status } from "@synnaxlabs/lyra/status";
+import { treatment } from "@synnaxlabs/lyra/styletest";
 import { DataType, type payload, uuid } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, onTestFinished } from "vitest";
+import { page, server } from "vitest/browser";
 import type { z } from "zod";
 
 import { HTTP } from "@/feature/http";
 import { createHTTPDevice } from "@/feature/http/testutil";
-import { pickMessageFormat } from "@/platform/icd/testutil";
+import { createRunningRack } from "@/platform/device/testutil";
 import {
+  pickMessageFormat,
+  pickNewMessage,
+  retrieveNames,
+  searchMessageFormats,
+} from "@/platform/icd/testutil";
+import {
+  answerNextCommand,
   awaitEditableForm,
   awaitTare,
   clickDeploy,
   deployAndAwaitTask,
+  expectRedeployTooltip,
+  findDetailsButton,
+  findDetailsPane,
+  findListButton,
   preloadForms,
   renderTaskFormTab,
   type RenderTaskFormTabOptions,
@@ -42,7 +60,7 @@ const renderRead = async (options: RenderTaskFormTabOptions = {}) => {
 };
 
 const addEndpoint = async (): Promise<void> => {
-  fireEvent.click(await screen.findByRole("button", { name: "Add endpoint" }));
+  fireEvent.click(await findListButton("Add endpoint"));
   await screen.findByText("Request");
 };
 
@@ -70,6 +88,8 @@ const createDraft = async (
 preloadForms(HTTP.Task.FORMS);
 
 const client = createTestClient();
+
+const NO_FIELDS = "Message has no fields";
 
 const createField = (name: string, kind: payload.Kind = "float"): icd.JSONField =>
   icd.jsonFieldZ.parse({ name, pointer: `/${name}`, type: kind });
@@ -109,6 +129,7 @@ const addMessage = async (
   ep: HTTP.Task.ReadEndpoint,
   name: string,
   fields: icd.JSONField[],
+  match: icd.JSONMatch = { type: "string", pointer: "/kind", value: name },
 ): Promise<icd.Message> => {
   const icdKey = ep.icd;
   assertDefined(icdKey, "the endpoint reads no ICD");
@@ -117,7 +138,7 @@ const addMessage = async (
     name,
     payload: {
       format: "json",
-      match: { type: "string", pointer: "/kind", value: name },
+      match,
       fields,
     },
   };
@@ -182,17 +203,64 @@ describe("Read", () => {
     expect(screen.queryByText("No endpoints")).toBeNull();
   });
 
+  it("should name the ICD of each endpoint that reads one in the redeploy tooltip", async () => {
+    const first = await createEndpoint({ path: "/a" });
+    const second = await createEndpoint({ path: "/b" });
+    const raw = http.readEndpointZ.parse({ path: "/c" });
+    const { draft } = await renderWithDevice([first, raw, second]);
+    const [a, b] = await retrieveNames(
+      client,
+      [first, second].map(({ icd: key }) => {
+        assertDefined(key);
+        return key;
+      }),
+    );
+    await reportTaskRunning(client, draft, "stale");
+    await expectRedeployTooltip(
+      `This task or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+    );
+  });
+
   it("should show the empty state and add + select an endpoint", async () => {
     await renderWithDevice();
-    await screen.findByText("Select an endpoint or field to configure");
+    await screen.findByText("No endpoint selected");
     await screen.findByText("No endpoints");
     await addEndpoint();
+    expect(screen.getAllByText("New endpoint").map(treatment)).not.toContain("code");
     expect(screen.getByRole("button", { name: "GET" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "POST" })).toBeTruthy();
     expect(screen.getByPlaceholderText("/api/data")).toBeTruthy();
     expect(screen.getByText("Headers")).toBeTruthy();
     expect(screen.getByText("Query parameters")).toBeTruthy();
-    expect(screen.queryByText("Select an endpoint or field to configure")).toBeNull();
+    expect(screen.queryByText("No endpoint selected")).toBeNull();
+  });
+
+  it("should add an endpoint from the empty details pane", async () => {
+    await renderWithDevice();
+    fireEvent.click(await findDetailsButton("Add endpoint"));
+    await screen.findByText("Request");
+  });
+
+  it("should offer no add in the empty details pane of a preview", async () => {
+    const dev = await createHTTPDevice(client);
+    const draft = await createDraft(client, createReadConfig(dev.key, []));
+    // A preview never turns editable, so the spec does not wait for that.
+    await renderTaskFormTab(HTTP.Task.FORMS[HTTP.Task.READ_TYPE], {
+      client,
+      as: await createTestClientWithRole(client, "Viewer"),
+      taskKey: draft.key,
+    });
+    const details = await findDetailsPane();
+    await within(details).findByText("No endpoint selected");
+    expect(within(details).queryByRole("button", { name: "Add endpoint" })).toBeNull();
+  });
+
+  it("should focus the tree on a new endpoint", async () => {
+    await renderWithDevice();
+    await addEndpoint();
+    const item = await screen.findByRole("treeitem", { name: /New endpoint/ });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tree")));
+    expect(item.getAttribute("aria-selected")).toBe("true");
   });
 
   it("should make an ICD named after the task for the message of a new endpoint", async () => {
@@ -270,7 +338,7 @@ describe("Read", () => {
     ]);
     fireEvent.contextMenu(await screen.findByRole("treeitem", { name: /\/a/ }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Add message" }));
-    await screen.findByRole("treeitem", { name: "GET /a 2" });
+    await screen.findByRole("treeitem", { name: /^GET \/a 2/ });
     await waitFor(async () =>
       expect((await retrieveEndpoints(draft.key))[0].messages).toHaveLength(2),
     );
@@ -307,6 +375,59 @@ describe("Read", () => {
         2,
       ),
     );
+  });
+
+  it("should add a field to an endpoint whose message is binary", async () => {
+    const ep = await createEndpoint({ key: "ep1", path: "/data" });
+    const icdKey = ep.icd;
+    assertDefined(icdKey, "the endpoint reads no ICD");
+    const { draft } = await renderWithDevice([ep]);
+    await client.icds.dispatch(
+      icdKey,
+      icd.set({
+        path: ["messages", ep.messages[0].message, "payload"],
+        value: { format: "binary", fields: [] },
+      }),
+    );
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/data/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
+    await screen.findByLabelText("Start bit");
+    await waitFor(async () =>
+      expect(
+        (await client.icds.retrieve({ key: icdKey })).messages[0].payload.fields,
+      ).toMatchObject([{ kind: "unsigned", startBit: 0, bitLength: 8 }]),
+    );
+    await waitFor(async () =>
+      expect((await retrieveEndpoints(draft.key))[0].messages[0].bindings).toHaveLength(
+        1,
+      ),
+    );
+  });
+
+  it("should mark an endpoint until its message has a field", async () => {
+    await renderWithDevice([await createEndpoint({ key: "ep1", path: "/data" })]);
+    const item = await screen.findByRole("treeitem", { name: /\/data/ });
+    await within(item).findByRole("img", { name: NO_FIELDS });
+    fireEvent.click(item);
+    fireEvent.click(await screen.findByRole("button", { name: "Add field" }));
+    await waitFor(() =>
+      expect(within(item).queryByRole("img", { name: NO_FIELDS })).toBeNull(),
+    );
+  });
+
+  it("should mark a later message with no fields and its endpoint", async () => {
+    const ep = await createEndpoint({
+      key: "ep1",
+      path: "/data",
+      fields: [createField("v")],
+    });
+    await addMessage(ep, "status", []);
+    await renderWithDevice([ep]);
+    const message = await screen.findByRole("treeitem", { name: /^status/ });
+    await within(message).findByRole("img", { name: NO_FIELDS });
+    // The endpoint comes before the item of its first message, which shares its name.
+    const [endpoint] = screen.getAllByRole("treeitem", { name: /GET \/data/ });
+    within(endpoint).getByRole("img", { name: NO_FIELDS });
   });
 
   it("should read a message of another ICD with each of its fields", async () => {
@@ -480,10 +601,59 @@ describe("Read", () => {
       (await retrieveEndpoints(draft.key))[0].messages[0].bindings;
     await readAgain("temperature", bindings);
     await waitFor(async () =>
-      expect(await bindings()).toEqual([
-        { field: temperature.key, channel: ch.key, dataType: "" },
-      ]),
+      expect(await bindings()).toEqual([{ field: temperature.key, channel: ch.key }]),
     );
+  });
+
+  it("should show the message formats 480px wide and cut a long name", async () => {
+    const { width, height } = server.config.browser.viewport;
+    onTestFinished(async () => await page.viewport(width, height));
+    await page.viewport(1280, 800);
+    const ep = await createEndpoint({
+      key: "ep1",
+      path: "/data",
+      fields: [createField("v")],
+    });
+    const place = "the main feed pump on the north skid of plant 2";
+    const long = `${uniqueName("status")} of ${place}`;
+    const shared = await client.icds.create({
+      name: uniqueName("pump"),
+      messages: [
+        {
+          key: uuid.create(),
+          name: long,
+          payload: { format: "json", fields: [createField("pressure")] },
+        },
+      ],
+    });
+    await renderWithDevice([ep]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/data/ }));
+    const dialog = await searchMessageFormats("GET /data", shared.name);
+    const name = await dialog.findByText(long);
+    const box = screen.getAllByRole("dialog").at(-1)?.getBoundingClientRect();
+    expect(box?.width).toBeGreaterThanOrEqual(480);
+    expect(getComputedStyle(name).whiteSpace).toBe("nowrap");
+    expect(name.scrollWidth).toBeGreaterThan(name.clientWidth);
+  });
+
+  it("should read a new message in the ICD of the endpoint", async () => {
+    const ep = await createEndpoint({
+      key: "ep1",
+      path: "/data",
+      fields: [createField("temperature")],
+    });
+    const icdKey = ep.icd;
+    assertDefined(icdKey, "the endpoint reads no ICD");
+    const { draft } = await renderWithDevice([ep]);
+    fireEvent.click(await screen.findByRole("treeitem", { name: /\/data/ }));
+    await pickNewMessage("GET /data", "New JSON message");
+    await waitFor(async () => {
+      const [read] = await retrieveEndpoints(draft.key);
+      const { messages } = await client.icds.retrieve({ key: icdKey });
+      expect(messages).toHaveLength(2);
+      expect(messages[1].payload).toEqual({ format: "json", fields: [] });
+      expect(read.messages).toMatchObject([{ message: messages[1].key, bindings: [] }]);
+    });
   });
 
   it("should keep the stored channel of a pointer when the message format changes", async () => {
@@ -517,7 +687,7 @@ describe("Read", () => {
       expect((await retrieveEndpoints(draft.key))[0].messages).toEqual([
         {
           message: message.key,
-          bindings: [{ field: next.key, channel: ch.key, dataType: "" }],
+          bindings: [{ field: next.key, channel: ch.key }],
         },
       ]),
     );
@@ -542,9 +712,7 @@ describe("Read", () => {
       (await retrieveEndpoints(draft.key))[0].messages[0].bindings;
     await readAgain("temperature", bindings);
     await waitFor(async () =>
-      expect(await bindings()).toEqual([
-        { field: temperature.key, channel: ch.key, dataType: "" },
-      ]),
+      expect(await bindings()).toEqual([{ field: temperature.key, channel: ch.key }]),
     );
   });
 
@@ -574,7 +742,7 @@ describe("Read", () => {
     await readAgain("pressure", bindings);
     await waitFor(async () =>
       expect(await bindings()).toEqual([
-        { field: pressureField.key, channel: pressure.key, dataType: "" },
+        { field: pressureField.key, channel: pressure.key },
       ]),
     );
   });
@@ -605,9 +773,7 @@ describe("Read", () => {
       (await retrieveEndpoints(draft.key))[0].messages[0].bindings;
     await readAgain("temperature", bindings);
     await waitFor(async () =>
-      expect(await bindings()).toEqual([
-        { field: temperature.key, channel: 0, dataType: "" },
-      ]),
+      expect(await bindings()).toEqual([{ field: temperature.key, channel: 0 }]),
     );
   });
 
@@ -646,9 +812,7 @@ describe("Read", () => {
       (await retrieveEndpoints(draft.key))[1].messages[0].bindings;
     await readAgain("temperature", bindings);
     await waitFor(async () =>
-      expect(await bindings()).toEqual([
-        { field: temperature.key, channel: 0, dataType: "" },
-      ]),
+      expect(await bindings()).toEqual([{ field: temperature.key, channel: 0 }]),
     );
   });
 
@@ -686,9 +850,7 @@ describe("Read", () => {
       (await retrieveEndpoints(draft.key))[1].messages[0].bindings;
     await readAgain("temperature", bindings);
     await waitFor(async () =>
-      expect(await bindings()).toEqual([
-        { field: temperature.key, channel: 0, dataType: "" },
-      ]),
+      expect(await bindings()).toEqual([{ field: temperature.key, channel: 0 }]),
     );
   });
 
@@ -754,7 +916,7 @@ describe("Read", () => {
       (await retrieveEndpoints(draft.key))[0].messages[0].bindings;
     await readAgain("mode", bindings);
     await waitFor(async () =>
-      expect(await bindings()).toEqual([{ field: mode.key, channel: 0, dataType: "" }]),
+      expect(await bindings()).toEqual([{ field: mode.key, channel: 0 }]),
     );
   });
 
@@ -779,9 +941,7 @@ describe("Read", () => {
       (await retrieveEndpoints(draft.key))[0].messages[0].bindings;
     await readAgain("temperature", bindings);
     await waitFor(async () =>
-      expect(await bindings()).toEqual([
-        { field: temperature.key, channel: 0, dataType: "" },
-      ]),
+      expect(await bindings()).toEqual([{ field: temperature.key, channel: 0 }]),
     );
   });
 
@@ -845,7 +1005,7 @@ describe("Read", () => {
     ]);
   });
 
-  it("should name and store the channels of a later message by that message", async () => {
+  it("should name the channels of a later message after the endpoint and store them by that message", async () => {
     const ep = await createEndpoint({
       key: "ep1",
       path: "/data",
@@ -857,7 +1017,7 @@ describe("Read", () => {
     const created = await deploy(container, draft.key);
     const [, later] = created.config.endpoints[0].messages;
     const ch = await client.channels.retrieve(later.bindings[0].channel);
-    expect(ch.name).toBe(`${channel.escapeInvalidName(dev.name)}_data_status_w`);
+    expect(ch.name).toBe(`${channel.escapeInvalidName(dev.name)}_data_w`);
     const stored = await client.devices.retrieve({
       key: dev.key,
       schemas: HTTP.Device.SCHEMAS,
@@ -865,6 +1025,31 @@ describe("Read", () => {
     expect(stored.properties.read[`/data#${status.key}`].channels).toEqual({
       "/w": ch.key,
     });
+  });
+
+  it("should add the kind of a later message to a channel name that another message takes", async () => {
+    const ep = await createEndpoint({
+      key: "ep1",
+      path: "/data",
+      fields: [createField("v")],
+    });
+    await addMessage(ep, "code", [createField("code"), createField("v")], {
+      type: "present",
+      pointer: "/code",
+    });
+    const { container, draft, dev } = await renderWithDevice([ep]);
+    await screen.findAllByRole("treeitem", { name: /\/data/ });
+    const created = await deploy(container, draft.key);
+    const [first, later] = created.config.endpoints[0].messages;
+    const names = await client.channels.retrieve(
+      [...first.bindings, ...later.bindings].map(({ channel }) => channel),
+    );
+    const prefix = `${channel.escapeInvalidName(dev.name)}_data`;
+    expect(names.map(({ name }) => name)).toEqual([
+      `${prefix}_v`,
+      `${prefix}_code`,
+      `${prefix}_code_v`,
+    ]);
   });
 
   it("should deploy with the channels stored under the path and move them to the message", async () => {
@@ -897,6 +1082,39 @@ describe("Read", () => {
     expect(properties.read).toEqual({
       [`/data#${ep.messages[0].message}`]: stored,
     });
+  });
+
+  it("should preview a numbered name for a new channel of a text field whose name is taken", async () => {
+    const level = createField("level");
+    const ep = await createEndpoint({ path: "/data", fields: [level] });
+    assertDefined(ep.icd, "the endpoint reads no ICD");
+    await client.icds.dispatch(
+      ep.icd,
+      icd.set({
+        path: ["messages", ep.messages[0].message, "payload"],
+        value: icd.textPayloadZ.parse({
+          format: "text",
+          fields: [
+            icd.textFieldZ.parse({
+              key: level.key,
+              name: "level",
+              encoding: "delimited",
+              position: 1,
+            }),
+          ],
+        }),
+      }),
+    );
+    const dev = await createHTTPDevice(client);
+    await client.channels.create({
+      name: `${dev.name}_data_level`,
+      dataType: DataType.FLOAT64,
+      virtual: true,
+    });
+    const draft = await createDraft(client, createReadConfig(dev.key, [ep]));
+    await renderRead({ client, taskKey: draft.key });
+    fireEvent.click(await screen.findByRole("treeitem", { name: /^level/ }));
+    await screen.findByDisplayValue(`${dev.name}_data_level_2`);
   });
 
   it("should deploy a new channel for a field whose stored channel a disabled endpoint binds", async () => {
@@ -1055,6 +1273,35 @@ describe("Read", () => {
     expect(ch.name).toBe(`${channel.escapeInvalidName(dev.name)}_data_v`);
   });
 
+  it("should name an endpoint with an empty path as a new endpoint when its message is gone", async () => {
+    const ep = await createEndpoint({ key: "ep1", fields: [createField("v")] });
+    assertDefined(ep.icd, "the endpoint reads no ICD");
+    const dev = await createHTTPDevice(client);
+    const draft = await createDraft(client, createReadConfig(dev.key, [ep]));
+    await client.icds.dispatch(
+      ep.icd,
+      icd.remove({ path: ["messages"], key: ep.messages[0].message }),
+    );
+    const statuses: Status.NotificationSpec[] = [];
+    const { container } = await renderRead({
+      taskKey: draft.key,
+      onStatuses: (next) => {
+        statuses.length = 0;
+        statuses.push(...next);
+      },
+    });
+    await screen.findByRole("treeitem", { name: /New endpoint/ });
+    await clickDeploy(container);
+    await waitFor(() =>
+      expect(statuses).toContainEqual(
+        expect.objectContaining({
+          message: "Failed to start task",
+          description: "The message of new GET endpoint is missing",
+        }),
+      ),
+    );
+  });
+
   it("should skip a disabled endpoint on deploy", async () => {
     const ep = await createEndpoint({
       key: "ep1",
@@ -1098,43 +1345,401 @@ describe("Read", () => {
   });
 });
 
-describe("plotChannels", () => {
-  it("should find the enabled fields of every endpoint", () => {
-    const plotChannels = HTTP.Task.INTEGRATION.plotChannels?.[HTTP.Task.READ_TYPE];
-    assertDefined(plotChannels, "read tasks have no channels to plot");
-    const config = {
-      endpoints: [
+/** A response with a timestamp, a number, and a string. */
+const RESPONSE: icd.ShapesResponse = {
+  samples: [
+    {
+      format: "json",
+      payload: '{"time": 1700000000000000000, "temp": 21.5, "state": "ON"}',
+      truncated: false,
+    },
+  ],
+  shapes: [
+    {
+      sources: [],
+      containers: [],
+      count: 1,
+      index: "/time",
+      fields: [
         {
-          fields: [
-            { channel: 1, disabled: false },
-            { channel: 2, disabled: true },
-          ],
+          pointer: "/time",
+          type: "number",
+          kind: "timestamp",
+          timeFormat: "unix_ns",
+          sample: "1700000000000000000",
+          enumLabels: [],
+          optional: false,
+          constant: true,
         },
-        { fields: [{ channel: 3, disabled: false }] },
+        {
+          pointer: "/temp",
+          type: "number",
+          kind: "float",
+          sample: "21.5",
+          enumLabels: [],
+          optional: false,
+          constant: true,
+        },
+        {
+          pointer: "/state",
+          type: "string",
+          kind: "string",
+          sample: '"ON"',
+          enumLabels: [],
+          optional: false,
+          constant: true,
+        },
       ],
-    };
-    expect(plotChannels(config)).toEqual([1, 3]);
+    },
+  ],
+};
+
+/** A response with one number, for a second request. */
+const RATE_RESPONSE: icd.ShapesResponse = {
+  samples: [{ format: "json", payload: '{"rate": 10}', truncated: false }],
+  shapes: [
+    {
+      sources: [],
+      containers: [],
+      count: 1,
+      fields: [
+        {
+          pointer: "/rate",
+          type: "number",
+          kind: "float",
+          sample: "10",
+          enumLabels: [],
+          optional: false,
+          constant: true,
+        },
+      ],
+    },
+  ],
+};
+
+/** Renders the task on a device of a rack that runs an HTTP scan task. */
+const renderScanned = async (endpoints: HTTP.Task.ReadEndpoint[]) => {
+  const rack = await createRunningRack(client, "http");
+  const scan = await rack.createTask({
+    name: uniqueName("http_scan"),
+    type: HTTP.Device.SCAN_TYPE,
+    config: {},
+  });
+  const dev = await createHTTPDevice(client, { rack: rack.key });
+  const draft = await createDraft(client, createReadConfig(dev.key, endpoints));
+  const rendered = await renderRead({ taskKey: draft.key });
+  return { ...rendered, dev, draft, scan };
+};
+
+/**
+ * Opens Add data from the details of the endpoint at path, and answers its sample of
+ * the endpoint as a Driver does.
+ * @returns the dialog and the sample command.
+ */
+const openAddData = async (
+  scan: task.Task,
+  path: string,
+  answer: Parameters<typeof answerNextCommand>[2] = { data: RESPONSE },
+) => {
+  fireEvent.click(await screen.findByRole("treeitem", { name: new RegExp(path) }));
+  const { answered } = await answerNextCommand(client, scan, {
+    ...answer,
+    type: HTTP.Device.SAMPLE_COMMAND_TYPE,
+  });
+  fireEvent.click(await findDetailsButton("Add data"));
+  const dialog = within(await screen.findByRole("dialog"));
+  return { dialog, command: await answered };
+};
+
+/**
+ * Selects the endpoint at path in the Add data dialog, and answers its sample as a
+ * Driver does, with data.
+ * @returns the sample command.
+ */
+const selectSource = async (
+  dialog: ReturnType<typeof within>,
+  scan: task.Task,
+  path: string,
+  data: icd.ShapesResponse = RESPONSE,
+): Promise<task.Command> => {
+  const { answered } = await answerNextCommand(client, scan, {
+    data,
+    type: HTTP.Device.SAMPLE_COMMAND_TYPE,
+  });
+  fireEvent.click(dialog.getByRole("treeitem", { name: new RegExp(path) }));
+  return await answered;
+};
+
+/** @returns the item of a value of the response in the Add data dialog. */
+const findValue = async (dialog: ReturnType<typeof within>, pointer: string) => {
+  const box = await dialog.findByRole("checkbox", { name: `Record ${pointer}` });
+  const item: HTMLElement | null = box.closest('[role="option"]');
+  assertDefined(item);
+  return within(item);
+};
+
+/** @returns the JSON fields of the first message of an ICD. */
+const retrieveFields = async (key: icd.Key): Promise<icd.JSONField[]> => {
+  const [message] = (await client.icds.retrieve(key)).messages;
+  return message.payload.format === "json" ? message.payload.fields : [];
+};
+
+describe("Add data", () => {
+  it("should send the request of the endpoint over the connection of the device", async () => {
+    const ep = await createEndpoint({
+      key: "ep1",
+      path: "/status",
+      queryParams: [{ parameter: "limit", value: "10" }],
+    });
+    const { scan, dev } = await renderScanned([ep]);
+    const { command } = await openAddData(scan, "/status");
+    const props = dev.properties;
+    expect(command.args).toMatchObject({
+      connection: {
+        baseUrl: `${props.secure ? "https" : "http"}://${dev.location}`,
+        timeoutMs: props.timeoutMs,
+        verifySsl: props.verifySsl,
+      },
+      endpoint: {
+        method: "GET",
+        path: "/status",
+        queryParams: [{ parameter: "limit", value: "10" }],
+      },
+    });
   });
 
-  it("should find the bound channels of each enabled endpoint that reads an ICD", () => {
-    const plotChannels = HTTP.Task.INTEGRATION.plotChannels?.[HTTP.Task.READ_TYPE];
-    assertDefined(plotChannels, "read tasks have no channels to plot");
-    const endpoint = (disabled: boolean, ...channels: number[][]) => ({
-      disabled,
-      icd: uuid.create(),
-      messages: channels.map((keys) => ({
-        message: uuid.create(),
-        bindings: keys.map((channel) => ({ field: uuid.create(), channel })),
-      })),
+  it("should add the picked values to the message of the endpoint, indexed by the timestamp", async () => {
+    const ep = await createEndpoint({ key: "ep1", path: "/status" });
+    const icdKey = ep.icd;
+    assertDefined(icdKey, "the endpoint reads no ICD");
+    const { scan, draft } = await renderScanned([ep]);
+    const { dialog } = await openAddData(scan, "/status");
+    const time = await findValue(dialog, "/time");
+    time.getByText("Index");
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Record /temp" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    const fields = await waitFor(async () => {
+      const held = await retrieveFields(icdKey);
+      expect(held).toMatchObject([
+        { pointer: "/time", type: "timestamp", timeFormat: "unix_ns" },
+        { pointer: "/temp", type: "float" },
+      ]);
+      return held;
     });
-    const config = {
-      endpoints: [
-        endpoint(false, [1, 0], [2]),
-        endpoint(true, [3]),
-        { disabled: true, fields: [{ channel: 4, disabled: false }] },
-        { fields: [{ channel: 5, disabled: false }] },
-      ],
-    };
-    expect(plotChannels(config)).toEqual([1, 2, 5]);
+    await waitFor(async () => {
+      const [{ messages }] = await retrieveEndpoints(draft.key);
+      expect(messages[0].index).toBe(fields[0].key);
+      expect(messages[0].bindings.map(({ field }) => field)).toEqual(
+        fields.map(({ key }) => key),
+      );
+    });
+  });
+
+  it("should add a string value as a string field", async () => {
+    const ep = await createEndpoint({ key: "ep1", path: "/status" });
+    const icdKey = ep.icd;
+    assertDefined(icdKey, "the endpoint reads no ICD");
+    const { scan } = await renderScanned([ep]);
+    const { dialog } = await openAddData(scan, "/status");
+    fireEvent.click(await dialog.findByRole("checkbox", { name: "Record /state" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    await waitFor(async () =>
+      expect(await retrieveFields(icdKey)).toMatchObject([
+        { pointer: "/time" },
+        { pointer: "/state", type: "string" },
+      ]),
+    );
+  });
+
+  it("should lock a value that the endpoint reads and add no index to it", async () => {
+    const ep = await createEndpoint({
+      key: "ep1",
+      path: "/status",
+      fields: [createField("temp")],
+    });
+    const icdKey = ep.icd;
+    assertDefined(icdKey, "the endpoint reads no ICD");
+    const { scan, draft } = await renderScanned([ep]);
+    const { dialog } = await openAddData(scan, "/status");
+    (await findValue(dialog, "/temp")).getByText("In task");
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Record /state" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    await waitFor(async () => {
+      expect(await retrieveFields(icdKey)).toMatchObject([
+        { pointer: "/temp" },
+        { pointer: "/state" },
+      ]);
+      const [{ messages }] = await retrieveEndpoints(draft.key);
+      expect(messages[0].index).toBeUndefined();
+      expect(messages[0].bindings).toHaveLength(2);
+    });
+  });
+
+  it("should read a picked value that the message holds and the endpoint does not read", async () => {
+    const temp = createField("temp");
+    const ep = await createEndpoint({ key: "ep1", path: "/status", fields: [temp] });
+    ep.messages[0].bindings = [];
+    const icdKey = ep.icd;
+    assertDefined(icdKey, "the endpoint reads no ICD");
+    const { scan, draft } = await renderScanned([ep]);
+    const { dialog } = await openAddData(scan, "/status");
+    fireEvent.click(await dialog.findByRole("checkbox", { name: "Record /temp" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    await waitFor(async () => {
+      const fields = await retrieveFields(icdKey);
+      expect(fields.map(({ pointer }) => pointer)).toEqual(["/temp", "/time"]);
+      const [{ messages }] = await retrieveEndpoints(draft.key);
+      expect(messages[0].bindings.map(({ field }) => field)).toEqual([
+        temp.key,
+        fields[1].key,
+      ]);
+    });
+  });
+
+  it("should show the text of a response that is not JSON", async () => {
+    const { scan } = await renderScanned([
+      await createEndpoint({ key: "ep1", path: "/status" }),
+    ]);
+    const { dialog } = await openAddData(scan, "/status", {
+      data: {
+        samples: [{ format: "text", payload: "service up", truncated: false }],
+        shapes: [],
+      },
+    });
+    await dialog.findByText(
+      "The response is not JSON, so it has no values to pick. Add fields by hand.",
+    );
+    dialog.getByText("service up");
+  });
+
+  it("should say that a JSON response with no values has none to pick", async () => {
+    const { scan } = await renderScanned([
+      await createEndpoint({ key: "ep1", path: "/status" }),
+    ]);
+    const { dialog } = await openAddData(scan, "/status", {
+      data: {
+        samples: [{ format: "json", payload: "[1, 2]", truncated: false }],
+        shapes: [{ sources: [], containers: [], count: 1, fields: [] }],
+      },
+    });
+    await dialog.findByText("The response has no values to pick. Add fields by hand.");
+    dialog.getByText("[1, 2]");
+  });
+
+  it("should send the request of another endpoint when the user selects it", async () => {
+    const { scan } = await renderScanned([
+      await createEndpoint({ key: "ep1", path: "/status" }),
+      await createEndpoint({ key: "ep2", path: "/config" }),
+    ]);
+    const { dialog } = await openAddData(scan, "/status");
+    await findValue(dialog, "/temp");
+    const command = await selectSource(dialog, scan, "/config", RATE_RESPONSE);
+    expect(command.args).toMatchObject({ endpoint: { path: "/config" } });
+    await findValue(dialog, "/rate");
+  });
+
+  it("should pick every free value of an endpoint from its box in the tree", async () => {
+    const ep = await createEndpoint({ key: "ep1", path: "/status" });
+    const icdKey = ep.icd;
+    assertDefined(icdKey, "the endpoint reads no ICD");
+    const { scan } = await renderScanned([ep]);
+    const { dialog } = await openAddData(scan, "/status");
+    await findValue(dialog, "/temp");
+    fireEvent.click(dialog.getByRole("checkbox", { name: "Pick GET /status" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+    await waitFor(async () =>
+      expect((await retrieveFields(icdKey)).map(({ pointer }) => pointer)).toEqual([
+        "/time",
+        "/temp",
+        "/state",
+      ]),
+    );
+  });
+
+  it("should add the timestamp of a response whose only value it is", async () => {
+    const ep = await createEndpoint({ key: "ep1", path: "/status" });
+    const icdKey = ep.icd;
+    assertDefined(icdKey, "the endpoint reads no ICD");
+    const { scan, draft } = await renderScanned([ep]);
+    const [time] = RESPONSE.shapes[0].fields;
+    const { dialog } = await openAddData(scan, "/status", {
+      data: {
+        samples: [
+          { format: "json", payload: `{"time": ${time.sample}}`, truncated: false },
+        ],
+        shapes: [{ ...RESPONSE.shapes[0], fields: [time] }],
+      },
+    });
+    fireEvent.click(await dialog.findByRole("checkbox", { name: "Record /time" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 1 field" }));
+    await waitFor(async () => {
+      const fields = await retrieveFields(icdKey);
+      expect(fields).toMatchObject([{ pointer: "/time", type: "timestamp" }]);
+      const [{ messages }] = await retrieveEndpoints(draft.key);
+      expect(messages[0].index).toBe(fields[0].key);
+    });
+  });
+
+  it("should add nothing when the user clears the last picked value", async () => {
+    const { scan } = await renderScanned([
+      await createEndpoint({ key: "ep1", path: "/status" }),
+    ]);
+    const { dialog } = await openAddData(scan, "/status");
+    const temp = await dialog.findByRole("checkbox", { name: "Record /temp" });
+    fireEvent.click(temp);
+    await waitFor(() => expect(temp).toBeChecked());
+    fireEvent.click(temp);
+    await waitFor(() =>
+      expect(dialog.getByRole("button", { name: "Add fields" })).toBeDisabled(),
+    );
+  });
+
+  it("should send the request of the endpoint again", async () => {
+    const { scan } = await renderScanned([
+      await createEndpoint({ key: "ep1", path: "/status" }),
+    ]);
+    const { dialog } = await openAddData(scan, "/status");
+    await findValue(dialog, "/temp");
+    const { answered } = await answerNextCommand(client, scan, {
+      data: RATE_RESPONSE,
+      type: HTTP.Device.SAMPLE_COMMAND_TYPE,
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Send the request again" }));
+    await answered;
+    await findValue(dialog, "/rate");
+  });
+
+  it("should append a value that two endpoints pick from one message once", async () => {
+    const status = await createEndpoint({ key: "ep1", path: "/status" });
+    const icdKey = status.icd;
+    assertDefined(icdKey, "the endpoint reads no ICD");
+    const mirror: HTTP.Task.ReadEndpoint = { ...status, key: "ep2", path: "/mirror" };
+    const { scan, draft } = await renderScanned([status, mirror]);
+    const { dialog } = await openAddData(scan, "/status");
+    fireEvent.click(await dialog.findByRole("checkbox", { name: "Record /temp" }));
+    await selectSource(dialog, scan, "/mirror");
+    fireEvent.click(await dialog.findByRole("checkbox", { name: "Record /temp" }));
+    fireEvent.click(dialog.getByRole("button", { name: "Add 2 fields" }));
+    await waitFor(async () => {
+      const fields = await retrieveFields(icdKey);
+      expect(fields.map(({ pointer }) => pointer)).toEqual(["/time", "/temp"]);
+      const keys = fields.map(({ key }) => key);
+      for (const { messages } of await retrieveEndpoints(draft.key))
+        expect(messages[0].bindings.map(({ field }) => field)).toEqual(keys);
+    });
+  });
+
+  it("should show why the request failed", async () => {
+    const { scan } = await renderScanned([
+      await createEndpoint({ key: "ep1", path: "/status" }),
+    ]);
+    const { dialog } = await openAddData(scan, "/status", {
+      variant: "error",
+      message: "Server rejected the request",
+      description: "The server answered 404 Not Found.",
+    });
+    await dialog.findByText("Request failed");
+    dialog.getByText("Failed to send request");
+    dialog.getByText("Server rejected the request. The server answered 404 Not Found.");
   });
 });

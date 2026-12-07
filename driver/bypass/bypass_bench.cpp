@@ -326,7 +326,8 @@ static void BM_EndToEnd(benchmark::State &state) {
     auto mock_writer_factory = std::make_shared<
         driver::pipeline::testutil::WriterFactory>(mock_writes);
     auto [server_writer, open_err] = mock_writer_factory->open_writer(
-        synnax::framer::WriterConfig{.channels = keys}
+        synnax::framer::WriterConfig{.channels = keys},
+        nullptr
     );
 
     driver::bypass::pipeline::Writer writer(

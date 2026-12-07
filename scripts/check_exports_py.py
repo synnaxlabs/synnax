@@ -18,12 +18,17 @@ utility. A name stays public when an `__init__.py` re-exports it, when a public 
 used elsewhere carries it in an annotation or a base class, or when a `pyproject.toml`
 entry point names it. The check skips generated files and `__init__.py` definitions.
 
+A name that an open pull request will use waits in the `pending` list of
+`.github/exports-py.json`. The check fails on an entry that names no public definition
+or that a module already imports, so the caller removes it when it lands.
+
     uv run --project scripts scripts/check_exports_py.py
 """
 
 import argparse
 import ast
 import itertools
+import json
 import sys
 import tomllib
 import warnings
@@ -94,6 +99,40 @@ class Finding:
             "only test code imports it" if self.tests_only else "no module imports it"
         )
         return f"{self.path}:{self.line}: {self.name} is public but {users}"
+
+
+@dataclass(frozen=True, kw_only=True)
+class Pending:
+    """A public name that a pull request not yet merged will import."""
+
+    module: str
+    name: str
+    caller: str
+    """The branch or pull request that will import the name."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class StalePending:
+    """A pending entry that names no public definition or a name a module imports."""
+
+    entry: Pending
+
+    def __str__(self) -> str:
+        return (
+            f"{PENDING_PATH}: pending {self.entry.module}.{self.entry.name} is "
+            "imported or not defined; remove the entry"
+        )
+
+
+PENDING_PATH = ".github/exports-py.json"
+
+
+def load_pending(repo: Path) -> tuple[Pending, ...]:
+    """Returns the pending entries of the repository, or none when it has no file."""
+    path = repo / PENDING_PATH
+    if not path.exists():
+        return ()
+    return tuple(Pending(**e) for e in json.loads(path.read_text())["pending"])
 
 
 def module_name(root: Path, *, path: Path) -> str:
@@ -309,8 +348,14 @@ def walk(tree: ast.AST) -> Iterator[ast.AST]:
             yield from walk(quoted.body)
 
 
-def check(repo: Path, *, packages: tuple[Package, ...] = PACKAGES) -> list[Finding]:
-    """Returns the wrongly public names in packages, sorted by path and line."""
+def check(
+    repo: Path,
+    *,
+    packages: tuple[Package, ...] = PACKAGES,
+    waiting_on: tuple[Pending, ...] = (),
+) -> list[Finding | StalePending]:
+    """Returns the wrongly public names in packages, sorted by path and line, then the
+    pending entries that are stale."""
     modules = load(repo, packages=packages)
     known = {m.name for m in modules if not m.test or m.utility}
     defs: dict[tuple[str, str], tuple[Module, ast.stmt]] = {}
@@ -344,6 +389,12 @@ def check(repo: Path, *, packages: tuple[Package, ...] = PACKAGES) -> list[Findi
             if key in defs and key not in used:
                 used.add(key)
                 pending.append(key)
+    waiting = {(p.module, p.name) for p in waiting_on}
+    stale: list[Finding | StalePending] = [
+        StalePending(entry=p)
+        for p in waiting_on
+        if (p.module, p.name) not in defs or (p.module, p.name) in used
+    ]
     findings = [
         Finding(
             path=str(m.path.relative_to(repo)),
@@ -352,9 +403,9 @@ def check(repo: Path, *, packages: tuple[Package, ...] = PACKAGES) -> list[Findi
             tests_only=(mod, name) in tested,
         )
         for (mod, name), (m, node) in defs.items()
-        if (mod, name) not in used
+        if (mod, name) not in used and (mod, name) not in waiting
     ]
-    return sorted(findings, key=lambda f: (f.path, f.line))
+    return [*sorted(findings, key=lambda f: (f.path, f.line)), *stale]
 
 
 def main() -> None:
@@ -362,7 +413,8 @@ def main() -> None:
     parser.add_argument(
         "repo", nargs="?", default=".", help="repository root (default: .)"
     )
-    findings = check(Path(parser.parse_args().repo).resolve())
+    repo = Path(parser.parse_args().repo).resolve()
+    findings = check(repo, waiting_on=load_pending(repo))
     for f in findings:
         print(f)
     if findings:

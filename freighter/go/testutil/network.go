@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package testutil gives an in-memory Freighter network for tests and shared unary and
+// stream specs that each transport, such as grpc and http, runs against itself.
 package testutil
 
 import (
@@ -18,7 +20,7 @@ import (
 )
 
 // Network is a mock network implementation that is ideal for in-memory testing
-// scenarios. It serves as a factory for freighter.Stream and freighter.Unary.
+// scenarios. It serves as a factory for unary and stream servers and clients.
 type Network[RQ, RS freighter.Payload] struct {
 	mu struct {
 		entries      []networkEntry[RQ, RS]
@@ -65,7 +67,7 @@ func (n *Network[RQ, RS]) UnaryServer(host address.Address) *UnaryServer[RQ, RS]
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	pHost := n.parseTarget(host)
-	s := &UnaryServer[RQ, RS]{network: n, address: pHost}
+	s := &UnaryServer[RQ, RS]{address: pHost}
 	n.mu.unaryRoutes[pHost] = s
 	return s
 }

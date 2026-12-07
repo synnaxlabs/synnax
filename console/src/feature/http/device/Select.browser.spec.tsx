@@ -38,13 +38,17 @@ describe("HTTP Device.Select", () => {
 
   it("should open the connect modal when an unconfigured HTTP server is selected", async () => {
     const client = createTestClient();
-    const dev = await createTestDevice(client, {
-      name: uniqueName("http_server"),
-      make: HTTP.Device.MAKE,
-      model: "HTTP server",
-      properties: HTTP.Device.ZERO_PROPERTIES,
-      configured: false,
-    });
+    const dev = await createTestDevice(
+      client,
+      {
+        name: uniqueName("http_server"),
+        make: HTTP.Device.MAKE,
+        model: "HTTP server",
+        properties: HTTP.Device.ZERO_PROPERTIES,
+        configured: false,
+      },
+      HTTP.Device.SCHEMAS,
+    );
     await renderSelect(client);
     fireEvent.click(await findDialogTrigger());
     await pickOption(dev.name, "Search devices...");

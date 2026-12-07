@@ -1,0 +1,80 @@
+// Copyright 2026 Synnax Labs, Inc.
+//
+// Use of this software is governed by the Business Source License included in the file
+// licenses/BSL.txt.
+//
+// As of the Change Date specified in that file, in accordance with the Business Source
+// License, use of this software will be governed by the Apache License, Version 2.0,
+// included in the file licenses/APL.txt.
+
+import "schemas/synnax/versions/rack/v3"
+import "schemas/synnax/versions/secret/v1"
+import "schemas/synnax/versions/status/v2"
+import "schemas/synnax/versions/tls/v0"
+import "schemas/x/versions/net/v0"
+
+Key = uuid {
+    @doc value "uniquely identifies a Sift environment."
+}
+
+Transport union on type {
+    plaintext {
+        @doc value "connects over plain TCP."
+    }
+    tls extends tls.TLS {
+        @doc value "connects over TLS."
+    }
+
+    @doc value  "is the transport that the Core connects to the Sift API over."
+    @go marshal
+}
+
+StatusDetails struct {
+    rack        rack.Key {
+        @doc value "is the key of the rack the environment belongs to."
+    }
+    environment Key      {
+        @doc value "is the key of the environment."
+    }
+    connected   bool = false {
+        @doc value "is true when the Core is connected to the environment."
+    }
+
+    @doc value "identifies the environment and rack that a status pertains to."
+}
+
+Status = status.Status<StatusDetails> {
+    @doc value "is the connection status of an environment."
+}
+
+Environment struct {
+    key       Key = create {
+        @doc value "uniquely identifies the environment."
+        @key
+    }
+    rack      rack.Key    {
+        @doc value "is the key of the rack that connects to the environment."
+    }
+    name      string      {
+        @doc value "is a human-readable name for the environment."
+    }
+    address   net.Address {
+        @doc value "is the address of the Sift gRPC API. Absent port takes 443."
+    }
+    transport Transport = tls {
+        @doc value "is the transport that the Core connects to the Sift API over."
+    }
+    api_key   secret.Key  {
+        @doc value "is the secret that holds the Sift API key."
+    }
+    status    Status?     {
+        @doc value  "is the current connection status of the environment."
+        @go marshal omit
+    }
+
+    @doc value     "is a Sift environment that a rack sends data to."
+    @go entry      "sift_environment"
+    @go marshal
+    @go migrate
+    @resource type "sift_environment"
+}

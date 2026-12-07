@@ -9,7 +9,7 @@
 
 import {
   array,
-  type destructor,
+  destructor,
   errors,
   map,
   type record,
@@ -49,7 +49,7 @@ import type { Data, FetchOptions, Params } from "@/query/types";
  *    full answer that loses a member refetches to fill the slot.
  * 3. server-computed — any other field named in `serverFields` is set on the
  *    query, `serverComputed` holds, or neither `keyOf` nor `matches` applies:
- *    debounced wholesale refetch.
+ *    throttled wholesale refetch.
  */
 export interface Config<
   P extends Params,
@@ -121,6 +121,8 @@ export interface Hooks {
    * reconnect. Defaults to a stream that is always live.
    */
   epoch?: () => number;
+  /** Whether the change stream is up now. Defaults to true. */
+  live?: () => boolean;
   /**
    * Whether change delivery keeps subscribed answers current. False when the
    * cache is detached or the cluster refused the stream. Defaults to true.
@@ -141,6 +143,19 @@ export interface Hooks {
 
 export const DEFAULT_DEBOUNCE = TimeSpan.milliseconds(100);
 export const DEFAULT_TEARDOWN_GRACE = TimeSpan.seconds(5);
+
+/**
+ * Whether a failed refetch of an answer needs a report. An answer that its triggers
+ * cover keeps showing, and the reconnect of a down stream refetches. Otherwise each
+ * subscriber waits on the answer with nothing to show.
+ */
+export const reportsFailedRefetch = (
+  hooks: Hooks,
+  { subscribed, covered }: { subscribed: boolean; covered: boolean },
+): boolean =>
+  subscribed &&
+  !covered &&
+  !(hooks.maintained?.() !== false && hooks.live?.() === false);
 
 /**
  * Opens change delivery in the background, since a streaming failure must never block
@@ -200,12 +215,13 @@ interface Query<
   pendingRechecks?: Set<K>;
   /** Counts fetches and resets. A refetch applies only while it is the newest. */
   generation: number;
-  /** Keys rechecked while a refetch was in flight, replayed over its answer. */
+  /** Keys rechecked while a refetch is in flight, replayed over its answer. Set only
+   *  while the refetch of the current generation is in flight. */
   refetchRechecks?: Set<K>;
   /** Set when a full limited answer lost a member: it may leave out matches until a
    *  server answer replaces it. */
   vacated?: boolean;
-  /** Set when a fetch in flight deferred a refetch; honored on settle. */
+  /** Set when a fetch or refetch in flight deferred a refetch; honored when it ends. */
   refetchOnSettle?: boolean;
   /** Set when the stream reconnected during a fetch in flight. The fetch may predate
    *  the reconnect, so the query refetches on settle, even when the fetch failed. */
@@ -246,8 +262,12 @@ export class Space<
   /** Composed corpses interned per tombstone and params, so deleted answers
    *  stay referentially stable. Identity composes reuse the tombstone. */
   private readonly corpses = new WeakMap<Deleted<V>, Map<string, Deleted<D>>>();
-  /** Answers for reads with no live query, interned per entry and params. */
-  private readonly entryAnswers = new WeakMap<object, Map<string, D>>();
+  /** Answers for reads with no live query, interned per entry and params, with the
+   *  trigger versions that each was composed at. */
+  private readonly entryAnswers = new WeakMap<
+    object,
+    Map<string, { versions: number[]; value: D }>
+  >();
   private readonly config: Config<P, D, K, V>;
   private readonly hooks: Hooks & {
     onError: NonNullable<Hooks["onError"]>;
@@ -413,8 +433,10 @@ export class Space<
    * answer on every change or deletion. Maintenance for the query runs while at least
    * one subscriber exists and survives the last unsubscribe by the grace window, so a
    * quick remount skips the reconfirm refetch. Returns a destructor that unsubscribes.
+   * A closed space subscribes nothing.
    */
   onChange(params: P, handler: ChangeHandler<D>): destructor.Destructor {
+    if (this.closed) return destructor.NOOP;
     void startStreaming(this.hooks, (exc) => this.report(exc));
     const query = this.ensure(params);
     query.handlers.add(handler);
@@ -422,8 +444,8 @@ export class Space<
     if (query.teardown == null) this.maintain(query);
     else if (this.staleFor(query)) this.scheduleRefetch(query);
     return () => {
-      query.handlers.delete(handler);
-      if (query.handlers.size > 0) return;
+      // A second release, or one after close, finds no handler, so it does nothing.
+      if (!query.handlers.delete(handler) || query.handlers.size > 0) return;
       if (this.grace.isZero) return this.teardownQuery(query);
       query.idleSince = this.clock();
       this.armSweep();
@@ -453,6 +475,8 @@ export class Space<
         clearTimeout(query.refetchTimer);
         query.refetchTimer = undefined;
       }
+      query.refetchOnSettle = false;
+      query.refetchRechecks = undefined;
       query.state = { variant: "unfetched" };
       query.generation++;
       query.handlers.forEach((handler) => {
@@ -479,8 +503,8 @@ export class Space<
       this.sweepTimer = undefined;
     }
     this.queries.forEach((query) => {
-      query.teardown?.forEach((d) => d());
-      if (query.refetchTimer != null) clearTimeout(query.refetchTimer);
+      this.teardownQuery(query);
+      query.handlers.clear();
     });
     this.queries.clear();
   }
@@ -605,21 +629,23 @@ export class Space<
     );
   }
 
-  /** Composes a rule-1 answer for a read with no live query, interned per entry
-   *  and params. The memo dies with the entry it is keyed on, which a table
-   *  replaces on every content change. */
+  /** Composes a rule-1 answer for a read with no live query, interned per entry,
+   *  params, and trigger versions. A table replaces an entry on every content change,
+   *  and a trigger table can change the answer with no change to the entry. */
   private entryAnswerOf(entry: V, params: P): D {
     if (typeof entry !== "object" || entry === null)
       return this.config.compose([entry], params);
     const hashed = hash(params);
+    const versions = (this.config.triggers ?? []).map((t) => t.version());
     let perEntry = this.entryAnswers.get(entry);
     if (perEntry == null) {
       perEntry = new Map();
       this.entryAnswers.set(entry, perEntry);
     }
-    if (perEntry.has(hashed)) return perEntry.get(hashed) as D;
+    const held = perEntry.get(hashed);
+    if (held != null && array.equal(held.versions, versions)) return held.value;
     const value = this.config.compose([entry], params);
-    perEntry.set(hashed, value);
+    perEntry.set(hashed, { versions, value });
     return value;
   }
 
@@ -732,6 +758,8 @@ export class Space<
       clearTimeout(query.refetchTimer);
       query.refetchTimer = undefined;
     }
+    query.refetchOnSettle = false;
+    query.refetchRechecks = undefined;
     const basis = this.basis();
     query.generation++;
     const promise = this.config.fetch(query.params, options).then(
@@ -796,8 +824,20 @@ export class Space<
       if (query.generation !== generation) return;
       // A refetch revalidates an answer the caller already has. Failing to
       // confirm it is not grounds for taking it away, but reads stop trusting it.
-      if (query.state.variant === "ready") return this.markStale(query);
+      if (query.state.variant === "ready") {
+        this.markStale(query);
+        if (
+          reportsFailedRefetch(this.hooks, {
+            subscribed: query.handlers.size > 0,
+            covered: this.triggersCover(query.params, query.state.keys),
+          })
+        )
+          this.report(reason);
+        this.refetchDeferred(query);
+        return;
+      }
       query.state = { variant: "error", error: errors.fromUnknown(reason) };
+      this.refetchDeferred(query);
       return;
     }
     if (query.refetchRechecks === rechecks) query.refetchRechecks = undefined;
@@ -813,6 +853,14 @@ export class Space<
     // applies again.
     this.applyRechecks(query, rechecks);
     this.touch(query);
+    this.refetchDeferred(query);
+  }
+
+  /** Schedules the refetch that a change during the ended refetch deferred. */
+  private refetchDeferred(query: Query<P, K, D, V>): void {
+    if (query.refetchOnSettle !== true) return;
+    query.refetchOnSettle = false;
+    if (query.teardown != null) this.scheduleRefetch(query);
   }
 
   /** The connection epoch, or null when change delivery is off. */
@@ -859,18 +907,18 @@ export class Space<
   }
 
   private scheduleRefetch(query: Query<P, K, D, V>): void {
-    // A fetch in flight publishes its own keys on settle, and a refetch racing
-    // it resolves into a state its result no longer matches, so it is dropped.
-    if (query.state.variant === "loading") {
+    // A fetch in flight can predate the change, and a refetch that starts before it
+    // settles drops its answer. So the change refetches once the fetch ends.
+    if (query.state.variant === "loading" || query.refetchRechecks != null) {
       query.refetchOnSettle = true;
       return;
     }
-    if (query.refetchTimer != null) clearTimeout(query.refetchTimer);
-    const wait = DEFAULT_DEBOUNCE.milliseconds;
+    // A set timer stays, so a steady stream of changes cannot hold the refetch off.
+    if (query.refetchTimer != null) return;
     query.refetchTimer = setTimeout(() => {
       query.refetchTimer = undefined;
       void this.refetch(query);
-    }, wait);
+    }, DEFAULT_DEBOUNCE.milliseconds);
   }
 
   private isServerComputed(params: P): boolean {
@@ -933,7 +981,7 @@ export class Space<
     }
 
     if (this.isServerComputed(params) || (key == null && matches == null)) {
-      // Rule 3: server-computed. Any change triggers a debounced wholesale refetch, and
+      // Rule 3: server-computed. Any change triggers a throttled wholesale refetch, and
       // membership is never patched locally. A change to a current member's entry
       // notifies immediately, so optimistic writes render without waiting on the
       // refetch.

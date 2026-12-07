@@ -117,7 +117,7 @@ class OPCUAGrantLogin(SimulatorCase):
     def test_file_password_grant_does_not_name(self) -> None:
         """The file holds the right password, so a Driver that read it would log in."""
         self.log("Testing: File password the grant does not name")
-        other = self.client.secrets.set(
+        other = self.client.secrets.create(
             name=f"OPC UA login test {sy.TimeStamp.now()}", value="unused"
         )
         try:
@@ -156,7 +156,7 @@ class OPCUAGrantLogin(SimulatorCase):
         path = self.secrets_dir / name
         path.write_text((CERT_DIR / "client-private-key.pem").read_text())
         try:
-            c = self.client.certificates.set(
+            c = self.client.certificates.create(
                 certificate.FileCertificate(
                     name=f"OPC UA file login test {name}",
                     certificate_path=str(CERT_DIR / "client-certificate.der"),
@@ -176,7 +176,7 @@ class OPCUAGrantLogin(SimulatorCase):
     ) -> sy.task.Status:
         """Logs in with the password in a new secret and the file client certificate
         with key, which the grant names when granted is true."""
-        s = self.client.secrets.set(
+        s = self.client.secrets.create(
             name=f"OPC UA login test {sy.TimeStamp.now()}", value=TLS_AUTH_PASSWORD
         )
         try:
@@ -199,9 +199,9 @@ class OPCUAGrantLogin(SimulatorCase):
         path = self.secrets_dir / name
         path.write_text(password)
         try:
-            s = self.client.secrets.set(
+            s = self.client.secrets.create(
                 name=f"OPC UA file login test {name}",
-                file_name=name,
+                filename=name,
                 rack=self.rack.key,
             )
             try:
@@ -212,7 +212,7 @@ class OPCUAGrantLogin(SimulatorCase):
             path.unlink()
 
     def _test_with_password(self, password: str, *, granted: bool) -> sy.task.Status:
-        s = self.client.secrets.set(
+        s = self.client.secrets.create(
             name=f"OPC UA login test {sy.TimeStamp.now()}", value=password
         )
         try:

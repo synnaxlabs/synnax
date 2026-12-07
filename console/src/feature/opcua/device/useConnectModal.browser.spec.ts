@@ -9,11 +9,13 @@
 
 import { type rack, task, TimeSpan } from "@synnaxlabs/client";
 import { CERTIFICATE, createTestClient } from "@synnaxlabs/client/testutil";
+import { treatment } from "@synnaxlabs/lyra/styletest";
 import { stubClipboardWriteText } from "@synnaxlabs/lyra/testutil";
 import { binary } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { page, server } from "vitest/browser";
 
 import { OPCUA } from "@/feature/opcua";
 import { createOPCDevice, SERVER_CERTIFICATE } from "@/feature/opcua/testutil";
@@ -23,7 +25,7 @@ import {
   findButton,
   findLastButton,
   getSwitch,
-  pressSaveTrigger,
+  pressSubmit,
   renderModalOpener,
 } from "@/platform/modals/testutil";
 import { findOption } from "@/platform/picker/testutil";
@@ -64,6 +66,9 @@ const NEXT_DRIVER_CERTIFICATE: OPCUA.Device.CertificateInfo = {
 
 const TEST_CONNECTION = { type: OPCUA.Device.TEST_CONNECTION_COMMAND_TYPE };
 
+const DEPRECATED_POLICY_WARNING =
+  "This policy uses SHA-1, which is not safe. Select a SHA-256 policy if the server supports one.";
+
 const ENDPOINTS: OPCUA.Device.Endpoint[] = [
   {
     url: "opc.tcp://localhost:4840",
@@ -98,21 +103,21 @@ const ENDPOINTS: OPCUA.Device.Endpoint[] = [
 const GET_ENDPOINTS = { type: OPCUA.Device.GET_ENDPOINTS_COMMAND_TYPE };
 
 const createPassword = async () =>
-  await client.secrets.set({
+  await client.secrets.create({
     name: uniqueName("opc_password"),
     source: "stored",
     value: "hunter2",
   });
 
 const createServerCertificate = async () =>
-  await client.certificates.set({
+  await client.certificates.create({
     name: uniqueName("opc_server_certificate"),
     source: "stored",
     pem: SERVER_CERTIFICATE.pem,
   });
 
 const createClientCertificate = async (privateKeyPem?: string) =>
-  await client.certificates.set({
+  await client.certificates.create({
     name: uniqueName("opc_client_certificate"),
     source: "stored",
     pem: CERTIFICATE.pem,
@@ -203,6 +208,7 @@ describe("OPCUA.Device.useConnectModal", () => {
           clientTimeoutMs: 2000,
           secureChannelLifetimeMs: 60_000,
           sessionTimeoutMs: 120_000,
+          readNodeTimeout: 45_000_000_000,
         },
       },
     });
@@ -211,6 +217,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     });
     await screen.findByDisplayValue(dev.name);
     expect(screen.getByDisplayValue("2s")).toBeTruthy();
+    expect(screen.getByDisplayValue("45s")).toBeTruthy();
     expect(screen.getByDisplayValue("1min")).toBeTruthy();
     expect(screen.getByDisplayValue("2min")).toBeTruthy();
     expect(screen.getByDisplayValue("opc.tcp://existing-server:4840")).toBeTruthy();
@@ -230,6 +237,41 @@ describe("OPCUA.Device.useConnectModal", () => {
     await waitFor(() => expect(screen.queryByText("Client certificate")).toBeNull());
   });
 
+  it("should put the validation checkbox on the line of its label", async () => {
+    const { width, height } = server.config.browser.viewport;
+    onTestFinished(async () => await page.viewport(width, height));
+    // The connect dialog is wider than the default viewport.
+    await page.viewport(1200, 1000);
+    await renderModalOpener(OPCUA.Device.useConnectModal, [{}], { client });
+    fireEvent.click(await screen.findByText("Sign"));
+    const label = (
+      await screen.findByText("Validate server certificate")
+    ).getBoundingClientRect();
+    const box = getSwitch("Validate server certificate").getBoundingClientRect();
+    expect(box.left).toBeGreaterThan(label.right);
+    expect(box.top).toBeLessThan(label.bottom);
+    expect(box.bottom).toBeGreaterThan(label.top);
+  });
+
+  it("should put the server certificate note under the certificate control", async () => {
+    const { width, height } = server.config.browser.viewport;
+    onTestFinished(async () => await page.viewport(width, height));
+    await page.viewport(1200, 1000);
+    await renderModalOpener(OPCUA.Device.useConnectModal, [{}], { client });
+    fireEvent.click(await screen.findByText("Sign"));
+    const note = (
+      await screen.findByText("No certificate yet. Connect to get one from the server.")
+    ).getBoundingClientRect();
+    const certificate = getInputItem("Server certificate")
+      .querySelector(".lyra-input-label + *")!
+      .getBoundingClientRect();
+    const policy = getInputItem("Policy")
+      .querySelector(".lyra-input-label + *")!
+      .getBoundingClientRect();
+    expect(note.left).toBe(policy.left);
+    expect(note.top).toBeGreaterThanOrEqual(certificate.bottom);
+  });
+
   it("should save a policy other than None with a security mode", async () => {
     const rack = await createRunningRack(client, "opc");
     const scan = await createScanTask(rack);
@@ -241,7 +283,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     fireEvent.click(await screen.findByText("Sign"));
     await screen.findByText("Basic 256-bit with SHA-256");
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -250,6 +292,30 @@ describe("OPCUA.Device.useConnectModal", () => {
       securityMode: "Sign",
       securityPolicy: "Basic256Sha256",
     });
+  });
+
+  it("should save a node read timeout typed in seconds as nanoseconds", async () => {
+    const rack = await createRunningRack(client, "opc");
+    const scan = await createScanTask(rack);
+    const { result } = await renderModalOpener(
+      OPCUA.Device.useConnectModal,
+      [{ rack: rack.key }],
+      { client },
+    );
+    const field = await screen.findByDisplayValue("20s");
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: "30" } });
+    fireEvent.blur(field);
+    await screen.findByDisplayValue("30s");
+    const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
+    pressSubmit();
+    await answered;
+    const key = await result();
+    if (key == null) throw new Error("the modal closed without a device");
+    const dev = await client.devices.retrieve({ key, schemas: OPCUA.Device.SCHEMAS });
+    expect(dev.properties.connection.readNodeTimeout).toEqual(
+      Number(TimeSpan.seconds(30).valueOf()),
+    );
   });
 
   it("should save policy None when the security mode returns to None", async () => {
@@ -267,7 +333,7 @@ describe("OPCUA.Device.useConnectModal", () => {
       expect(screen.queryByText("Basic 256-bit with SHA-256")).toBeNull(),
     );
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -290,7 +356,7 @@ describe("OPCUA.Device.useConnectModal", () => {
       target: { value: "opc.tcp://localhost:4840" },
     });
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -309,7 +375,7 @@ describe("OPCUA.Device.useConnectModal", () => {
       target: { value: "opc.tcp://localhost:4840" },
     });
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -329,7 +395,7 @@ describe("OPCUA.Device.useConnectModal", () => {
       target: { value: "opc.tcp://localhost:4840" },
     });
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     await waitFor(() =>
       expect(analytics.capture).toHaveBeenCalledWith("device_connected", {
@@ -346,7 +412,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     await renderModalOpener(OPCUA.Device.useConnectModal, [{ rack: rack.key }], {
       client,
     });
-    await screen.findByText(`${rack.name} is not running`);
+    await screen.findByText("Driver not running");
     expect(findLastButton("Connect").getAttribute("aria-disabled")).toBe("true");
   });
 
@@ -364,22 +430,12 @@ describe("OPCUA.Device.useConnectModal", () => {
       variant: "error",
       message: "Connection refused",
     });
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     expect(await screen.findByText("Connection refused")).toBeTruthy();
   });
 
-  // A running rack keeps Connect enabled while none is chosen, so the save fails
-  // validation. That error proves the keys reached the Connect button's save path.
-  it("should submit on the shortcut its footer advertises", async () => {
-    await createRunningRack(client, "opc");
-    await renderModalOpener(OPCUA.Device.useConnectModal, [{}], { client });
-    await screen.findByRole("dialog");
-    pressSaveTrigger();
-    expect(await screen.findByText(/rack is required/i)).toBeTruthy();
-  });
-
-  it("should caution against a deprecated security policy", async () => {
+  it("should warn against a deprecated security policy", async () => {
     const dev = await createOPCDevice(client, {
       properties: {
         connection: {
@@ -392,14 +448,12 @@ describe("OPCUA.Device.useConnectModal", () => {
     await renderModalOpener(OPCUA.Device.useConnectModal, [{ deviceKey: dev.key }], {
       client,
     });
-    expect(
-      await screen.findByText("Use only if the server supports nothing newer."),
-    ).toBeTruthy();
+    expect(await screen.findByText(DEPRECATED_POLICY_WARNING)).toBeTruthy();
   });
 
   it("should show the thumbprint of the Driver certificate of the selected rack", async () => {
     await openWithDriverCertificate();
-    expect(screen.getByText(DRIVER_THUMBPRINT)).toBeTruthy();
+    expect(treatment(screen.getByText(DRIVER_THUMBPRINT))).toBe("prose");
     expect(screen.queryByText("2029-01-15")).toBeNull();
   });
 
@@ -529,7 +583,7 @@ describe("OPCUA.Device.useConnectModal", () => {
       description: "The Driver does not trust the server certificate yet.",
       data: { serverCertificate: REPLACED_SERVER_CERTIFICATE },
     });
-    pressSaveTrigger();
+    pressSubmit();
     await rejected.answered;
     expect(
       await screen.findByText(
@@ -551,7 +605,7 @@ describe("OPCUA.Device.useConnectModal", () => {
       description: "The Driver does not trust the server certificate yet.",
       data: { serverCertificate: SERVER_CERTIFICATE },
     });
-    pressSaveTrigger();
+    pressSubmit();
     await rejected.answered;
     expect(await screen.findByText(SERVER_CERTIFICATE.subject)).toBeTruthy();
     expect(screen.getByText("Server certificate not trusted")).toBeTruthy();
@@ -590,7 +644,7 @@ describe("OPCUA.Device.useConnectModal", () => {
         description: "The Driver does not trust the server certificate yet.",
         data: { serverCertificate: OFFERED },
       });
-      pressSaveTrigger();
+      pressSubmit();
       await rejected.answered;
       await screen.findByText(OFFERED.subject);
       const accepted = await answerNextCommand(client, scan, TEST_CONNECTION);
@@ -671,7 +725,7 @@ describe("OPCUA.Device.useConnectModal", () => {
       description,
       data: { clientCertificateRejected: true },
     });
-    pressSaveTrigger();
+    pressSubmit();
     await rejected.answered;
     expect(await screen.findByText(description)).toBeTruthy();
     expect(screen.getByText("Server rejected the Driver certificate")).toBeTruthy();
@@ -687,7 +741,7 @@ describe("OPCUA.Device.useConnectModal", () => {
       description,
       data: { clientCertificateRejected: true },
     });
-    pressSaveTrigger();
+    pressSubmit();
     await rejected.answered;
     await screen.findByText(description);
     fireEvent.click(screen.getByText("Saved certificate"));
@@ -709,13 +763,13 @@ describe("OPCUA.Device.useConnectModal", () => {
 
   it("should offer only certificates with a private key as the client certificate", async () => {
     const prefix = uniqueName("opc_keyed");
-    const keyed = await client.certificates.set({
+    const keyed = await client.certificates.create({
       name: `${prefix} keyed`,
       source: "stored",
       pem: CERTIFICATE.pem,
       privateKeyPem: CERTIFICATE.privateKeyPem,
     });
-    const bare = await client.certificates.set({
+    const bare = await client.certificates.create({
       name: `${prefix} bare`,
       source: "stored",
       pem: CERTIFICATE.pem,
@@ -755,7 +809,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     fireEvent.click(screen.getByText("Driver certificate"));
     await waitFor(() => expect(screen.queryByText(own.name)).toBeNull());
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     expect((await answered).args).not.toHaveProperty("grant");
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -778,14 +832,14 @@ describe("OPCUA.Device.useConnectModal", () => {
     });
     await findDialogTriggerByText(own.name);
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     expect((await answered).args).toEqual({ grant: expect.any(String) });
   });
 
   it("should test a file client certificate through a grant", async () => {
     const rack = await createRunningRack(client, "opc");
     const scan = await createScanTask(rack);
-    const own = await client.certificates.set({
+    const own = await client.certificates.create({
       name: uniqueName("opc_client_file"),
       source: "file",
       certificatePath: "/etc/opcua/client.der",
@@ -803,7 +857,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     });
     await findDialogTriggerByText(own.name);
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     expect((await answered).args).toEqual({ grant: expect.any(String) });
   });
 
@@ -821,7 +875,7 @@ describe("OPCUA.Device.useConnectModal", () => {
       client,
     });
     await findDialogTriggerByText(own.name);
-    pressSaveTrigger();
+    pressSubmit();
     expect(
       await screen.findByText(`Certificate ${own.name} has no private key.`),
     ).toBeTruthy();
@@ -845,7 +899,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     });
     await screen.findByLabelText("Username");
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     expect((await answered).args).not.toHaveProperty("grant");
   });
 
@@ -863,7 +917,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     expect(validation.checked).toBe(true);
     fireEvent.click(validation);
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -895,7 +949,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     );
     await screen.findByText("Client certificate");
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -989,7 +1043,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("5s"), "2.5s");
     commitFieldInput(screen.getByDisplayValue<HTMLInputElement>("20min"), "1min 30s");
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     await answered;
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -1017,7 +1071,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     // The list pages, so a search finds the secret however many the Core holds.
     fireEvent.click(await findOption("secret", password.name));
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     expect((await answered).args).toEqual({ grant: expect.any(String) });
     const key = await result();
     if (key == null) throw new Error("the modal closed without a device");
@@ -1036,7 +1090,7 @@ describe("OPCUA.Device.useConnectModal", () => {
     });
     await screen.findByLabelText("Username");
     const { answered } = await answerNextCommand(client, scan, TEST_CONNECTION);
-    pressSaveTrigger();
+    pressSubmit();
     const { args } = await answered;
     expect(args).not.toHaveProperty("grant");
     expect(args).toHaveProperty("connection.password", "");
@@ -1064,7 +1118,7 @@ describe("OPCUA.Device.useConnectModal", () => {
       target: { value: "opc.tcp://localhost:4840" },
     });
     commitFieldInput(await screen.findByDisplayValue<HTMLInputElement>("5s"), "100ms");
-    pressSaveTrigger();
+    pressSubmit();
     const message = `timed out after ${TimeSpan.milliseconds(2200).toString()}`;
     expect(await screen.findByText(message, { exact: false })).toBeTruthy();
   });

@@ -30,7 +30,7 @@ from tests.driver.task import (
     delete_channels,
 )
 
-SERIAL = "440022190"
+T4_SERIAL = "440022190"
 """The serial number of the T4, which the Driver uses as the key of its device."""
 
 # The Driver scans USB for LabJacks every few seconds.
@@ -43,15 +43,16 @@ _LEVEL_TOLERANCE_V = 0.05
 _LEVEL_TIMEOUT = 5 * sy.TimeSpan.SECOND
 
 
-def retrieve_t4(client: sy.Synnax) -> sy.Device:
-    """Returns the device of the T4 once the Driver reports it as present.
+def retrieve_labjack(client: sy.Synnax, serial: str) -> sy.Device:
+    """Returns the device of the LabJack with serial once a Driver reports it as
+    present.
 
-    :raises TimeoutError: If the Driver does not report the T4 within 30 seconds.
+    :raises TimeoutError: If no Driver reports the LabJack within 30 seconds.
     """
 
     def present() -> sy.Device | None:
         device = client.devices.retrieve(
-            key=SERIAL, include_status=True, ignore_not_found=True
+            key=serial, include_status=True, ignore_not_found=True
         )
         if device is None or device.status is None:
             return None
@@ -59,19 +60,31 @@ def retrieve_t4(client: sy.Synnax) -> sy.Device:
 
     device = sy.poll(present, timeout=_PRESENT_TIMEOUT, interval=0.5)
     if device is None:
-        raise TimeoutError(f"The Driver did not report the T4 {SERIAL} as present")
+        raise TimeoutError(f"No Driver reported the LabJack {serial} as present")
     return device
 
 
-class _T4Read(ReadTaskCase[sy.labjack.ReadTask]):
-    """Reads the channels of create_channels from the T4."""
+class _LabJack:
+    """The LabJack that a case uses, and the names of the channels it creates."""
 
-    @staticmethod
+    serial = T4_SERIAL
+    """The serial number of the LabJack."""
+    prefix = "hitl_labjack"
+    """The start of the name of each channel that the case creates."""
+    analog_inputs: tuple[int, ...] = (0, 1, 2, 3)
+    """The AIN numbers that an analog read streams. A loopback writes DAC0 and checks
+    that only the first of them, AIN0, reads it."""
+
+
+class _LabJackRead(_LabJack, ReadTaskCase[sy.labjack.ReadTask]):
+    """Reads the channels of create_channels from the LabJack."""
+
+    @classmethod
     @abstractmethod
-    def create_channels(client: sy.Synnax) -> list[sy.labjack.ReadChannel]: ...
+    def create_channels(cls, client: sy.Synnax) -> list[sy.labjack.ReadChannel]: ...
 
     def retrieve_device(self) -> sy.Device:
-        return retrieve_t4(self.client)
+        return retrieve_labjack(self.client, self.serial)
 
     def create(
         self,
@@ -93,15 +106,15 @@ class _T4Read(ReadTaskCase[sy.labjack.ReadTask]):
         return [ch.channel for ch in task.config.channels]
 
 
-class _T4Write(WriteTaskCase[sy.labjack.WriteTask]):
-    """Writes the channels of create_channels to the T4."""
+class _LabJackWrite(_LabJack, WriteTaskCase[sy.labjack.WriteTask]):
+    """Writes the channels of create_channels to the LabJack."""
 
-    @staticmethod
+    @classmethod
     @abstractmethod
-    def create_channels(client: sy.Synnax) -> list[sy.labjack.WriteChannel]: ...
+    def create_channels(cls, client: sy.Synnax) -> list[sy.labjack.WriteChannel]: ...
 
     def retrieve_device(self) -> sy.Device:
-        return retrieve_t4(self.client)
+        return retrieve_labjack(self.client, self.serial)
 
     def create(
         self,
@@ -125,28 +138,28 @@ class _T4Write(WriteTaskCase[sy.labjack.WriteTask]):
         return [ch.state_channel for ch in task.config.channels]
 
 
-class LabJackAnalogRead(_T4Read):
+class LabJackAnalogRead(_LabJackRead):
     """Streams the four high-voltage inputs of the T4."""
 
     task_name = "HITL LabJack Analog Read"
     SAMPLE_RATE = 1000 * sy.Rate.HZ
     STREAM_RATE = 25 * sy.Rate.HZ
 
-    @staticmethod
-    def create_channels(client: sy.Synnax) -> list[sy.labjack.ReadChannel]:
-        idx = create_index(client, "hitl_labjack_ai_time")
+    @classmethod
+    def create_channels(cls, client: sy.Synnax) -> list[sy.labjack.ReadChannel]:
+        idx = create_index(client, f"{cls.prefix}_ai_time")
         return [
             sy.labjack.AnalogReadChannel(
                 port=f"AIN{i}",
                 channel=create_channel(
                     client,
-                    name=f"hitl_labjack_ai_{i}",
+                    name=f"{cls.prefix}_ai_{i}",
                     data_type=sy.DataType.FLOAT32,
                     index=idx.key,
                 ),
                 range=10.0,
             )
-            for i in range(4)
+            for i in cls.analog_inputs
         ]
 
 
@@ -159,26 +172,26 @@ class LabJackAnalogLoopback(LabJackAnalogRead):
     def run(self) -> None:
         assert self.tsk is not None
         inputs = self._channel_keys(self.tsk)
-        cmd_idx = create_index(self.client, "hitl_labjack_loopback_cmd_time")
-        state_idx = create_index(self.client, "hitl_labjack_loopback_state_time")
+        cmd_idx = create_index(self.client, f"{self.prefix}_loopback_cmd_time")
+        state_idx = create_index(self.client, f"{self.prefix}_loopback_state_time")
         output = sy.labjack.AnalogWriteChannel(
             port="DAC0",
             cmd_channel=create_channel(
                 self.client,
-                name="hitl_labjack_loopback_cmd",
+                name=f"{self.prefix}_loopback_cmd",
                 data_type=sy.DataType.FLOAT64,
                 index=cmd_idx.key,
             ),
             state_channel=create_channel(
                 self.client,
-                name="hitl_labjack_loopback_state",
+                name=f"{self.prefix}_loopback_state",
                 data_type=sy.DataType.FLOAT64,
                 index=state_idx.key,
             ),
         )
         write = sy.labjack.WriteTask(
-            name="HITL LabJack Analog Loopback Write",
-            device=SERIAL,
+            name=f"{self.task_name} Write",
+            device=self.serial,
             channels=[output],
         )
         self.client.tasks.configure(write)
@@ -211,7 +224,7 @@ class LabJackAnalogLoopback(LabJackAnalogRead):
         inputs: list[int],
         command: Callable[[float], None],
     ) -> None:
-        """Runs with both tasks started. streamer streams inputs, AIN0 to AIN3, and
+        """Runs with both tasks started. streamer streams inputs, AIN0 first, and
         command sets DAC0 to a level in volts."""
         for level in _LEVELS:
             self.log(f"Testing: DAC0 at {level} V")
@@ -233,33 +246,33 @@ class LabJackAnalogLoopback(LabJackAnalogRead):
             if abs(means[0] - level) >= _LEVEL_TOLERANCE_V:
                 continue
             if any(abs(mean - level) < _LEVEL_TOLERANCE_V for mean in means[1:]):
-                self.fail(f"AIN0 to AIN3 read {means} V, but only AIN0 reads DAC0")
+                self.fail(f"The inputs read {means} V, but only AIN0 reads DAC0")
             return
-        self.fail(f"AIN0 to AIN3 read {means} V, but AIN0 must read {level} V")
+        self.fail(f"The inputs read {means} V, but AIN0 must read {level} V")
 
 
-class LabJackAnalogWrite(_T4Write):
+class LabJackAnalogWrite(_LabJackWrite):
     """Writes voltage to both outputs of the T4."""
 
     task_name = "HITL LabJack Analog Write"
     command_values: list[list[float]] | None = [[1.0, 2.0], [3.0, 4.0]]
 
-    @staticmethod
-    def create_channels(client: sy.Synnax) -> list[sy.labjack.WriteChannel]:
-        cmd_idx = create_index(client, "hitl_labjack_ao_cmd_time")
-        state_idx = create_index(client, "hitl_labjack_ao_state_time")
+    @classmethod
+    def create_channels(cls, client: sy.Synnax) -> list[sy.labjack.WriteChannel]:
+        cmd_idx = create_index(client, f"{cls.prefix}_ao_cmd_time")
+        state_idx = create_index(client, f"{cls.prefix}_ao_state_time")
         return [
             sy.labjack.AnalogWriteChannel(
                 port=f"DAC{i}",
                 cmd_channel=create_channel(
                     client,
-                    name=f"hitl_labjack_ao_cmd_{i}",
+                    name=f"{cls.prefix}_ao_cmd_{i}",
                     data_type=sy.DataType.FLOAT64,
                     index=cmd_idx.key,
                 ),
                 state_channel=create_channel(
                     client,
-                    name=f"hitl_labjack_ao_state_{i}",
+                    name=f"{cls.prefix}_ao_state_{i}",
                     data_type=sy.DataType.FLOAT64,
                     index=state_idx.key,
                 ),
@@ -268,22 +281,22 @@ class LabJackAnalogWrite(_T4Write):
         ]
 
 
-class LabJackDigitalRead(_T4Read):
+class LabJackDigitalRead(_LabJackRead):
     """Streams two floating digital inputs of the T4, which must read 1."""
 
     task_name = "HITL LabJack Digital Read"
     SAMPLE_RATE = 1000 * sy.Rate.HZ
     STREAM_RATE = 25 * sy.Rate.HZ
 
-    @staticmethod
-    def create_channels(client: sy.Synnax) -> list[sy.labjack.ReadChannel]:
-        idx = create_index(client, "hitl_labjack_di_time")
+    @classmethod
+    def create_channels(cls, client: sy.Synnax) -> list[sy.labjack.ReadChannel]:
+        idx = create_index(client, f"{cls.prefix}_di_time")
         return [
             sy.labjack.DigitalReadChannel(
                 port=f"FIO{i}",
                 channel=create_channel(
                     client,
-                    name=f"hitl_labjack_di_{i}",
+                    name=f"{cls.prefix}_di_{i}",
                     data_type=sy.DataType.UINT8,
                     index=idx.key,
                 ),
@@ -303,28 +316,28 @@ class LabJackDigitalRead(_T4Read):
                 self.fail(f"{ch.name} read {values}, not only 1")
 
 
-class LabJackDigitalWrite(_T4Write):
+class LabJackDigitalWrite(_LabJackWrite):
     """Writes two digital outputs of the T4."""
 
     task_name = "HITL LabJack Digital Write"
     command_values: list[list[float]] | None = [[1, 0], [0, 1]]
 
-    @staticmethod
-    def create_channels(client: sy.Synnax) -> list[sy.labjack.WriteChannel]:
-        cmd_idx = create_index(client, "hitl_labjack_do_cmd_time")
-        state_idx = create_index(client, "hitl_labjack_do_state_time")
+    @classmethod
+    def create_channels(cls, client: sy.Synnax) -> list[sy.labjack.WriteChannel]:
+        cmd_idx = create_index(client, f"{cls.prefix}_do_cmd_time")
+        state_idx = create_index(client, f"{cls.prefix}_do_state_time")
         return [
             sy.labjack.DigitalWriteChannel(
                 port=f"FIO{i}",
                 cmd_channel=create_channel(
                     client,
-                    name=f"hitl_labjack_do_cmd_{i}",
+                    name=f"{cls.prefix}_do_cmd_{i}",
                     data_type=sy.DataType.UINT8,
                     index=cmd_idx.key,
                 ),
                 state_channel=create_channel(
                     client,
-                    name=f"hitl_labjack_do_state_{i}",
+                    name=f"{cls.prefix}_do_state_{i}",
                     data_type=sy.DataType.UINT8,
                     index=state_idx.key,
                 ),

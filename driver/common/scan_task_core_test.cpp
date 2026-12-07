@@ -16,10 +16,12 @@
 #include "gtest/gtest.h"
 
 #include "client/cpp/testutil/testutil.h"
+#include "x/cpp/defer/defer.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
 #include "driver/common/scan_task.h"
+#include "driver/outbox/testutil/testutil.h"
 #include "driver/task/task.h"
 
 namespace driver::common {
@@ -137,17 +139,23 @@ TEST(TestScanTask, testWritesDeviceHierarchyOnce) {
     task.key = x::uuid::create();
     task.rack = rack.key;
     task.name = "Test Scan Task";
+    synnax::task::ScanConfig cfg;
+    cfg.rate = x::telem::HERTZ * 100;
 
     ScanTask scan_task(
         std::move(scanner),
-        std::make_shared<task::MockContext>(client),
+        std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        ),
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 100,
+        cfg,
         std::move(cluster_api)
     );
 
     scan_task.start();
+    x::defer::defer stop([&] { scan_task.stop(); });
     ASSERT_EVENTUALLY_GE(scanner_ptr->reload_count.load(), 2);
     const auto scans = scanner_ptr->scan_count.load();
     ASSERT_EVENTUALLY_GE(scanner_ptr->scan_count.load(), scans + 10);
@@ -185,12 +193,17 @@ TEST(TestScanTask, testSendsTheStatusOfANewDevice) {
     task.key = x::uuid::create();
     task.rack = rack.key;
     task.name = "Test Scan Task";
+    synnax::task::ScanConfig cfg;
+    cfg.rate = x::telem::HERTZ * 100;
     ScanTask scan_task(
         std::make_unique<FixedScanner>(std::vector{dev}),
-        std::make_shared<task::MockContext>(client),
+        std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        ),
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 100,
+        cfg,
         std::move(cluster_api)
     );
 
@@ -210,12 +223,17 @@ std::unique_ptr<ScanTask> new_scan_task(
     task.key = x::uuid::create();
     task.rack = rack;
     task.name = "Test Scan Task";
+    synnax::task::ScanConfig cfg;
+    cfg.rate = x::telem::HERTZ * 100;
     return std::make_unique<ScanTask>(
         std::make_unique<FixedScanner>(std::move(devices)),
-        std::make_shared<task::MockContext>(client),
+        std::make_shared<task::MockContext>(
+            client,
+            ::driver::outbox::testutil::open(client->statuses)
+        ),
         task,
         x::breaker::Config{},
-        x::telem::HERTZ * 100,
+        cfg,
         std::make_unique<SynnaxClusterAPI>(client)
     );
 }

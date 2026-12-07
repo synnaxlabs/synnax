@@ -190,7 +190,6 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     const clickChanged = cachedClick != null && !xy.equals(clickPos, cachedClick);
 
     if (cachedData != null && !clickChanged) {
-      // We have cached data AND click hasn't changed - use cached data only
       const results = props
         .findByXValue(cachedData.x)
         .filter((r) => Number.isFinite(r.value.x) && Number.isFinite(r.value.y));
@@ -201,7 +200,6 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       return null;
     }
 
-    // Either no cached data OR click changed - search by decimal position
     const scaled = s.pos(clickPos);
     const values = props
       .findByXDecimal(scaled.x)
@@ -271,7 +269,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       position: xy.translate(box.topRight(region), [-padding.x - 1, padding.y - 1]),
       level: "small",
       justify: "right",
-      code: true,
+      variant: "numeric",
       shade: 10,
     });
   }
@@ -306,8 +304,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
     } else {
       region = box.construct(position, width, height);
 
-      // Check if label goes outside the view region on the right, if so flip it to the
-      // left
+      // A label past the right of the view region flips to the left.
       if (box.right(region) > box.right(viewRegion)) {
         const flippedPos = xy.translateX(
           position,
@@ -374,7 +371,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       ]),
       level: "small",
       justify: "right",
-      code: true,
+      variant: "numeric",
       shade: 10,
     });
   }
@@ -620,13 +617,11 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
       slopeValue += ` ${oneValue.units} / s`;
 
     if (isVeryClose) {
-      // Draw combined label when points are very close
       const centerPos = xy.construct(
         (onePos.x + twoPos.x) / 2,
         (onePos.y + twoPos.y) / 2,
       );
 
-      // Calculate combined label dimensions
       const labelWidth = LABEL_CHAR_WIDTH * 6; // "Slope" is longest at 6 chars, "ΔX" and "ΔY" are 2 chars each
       const maxValueLength = Math.max(
         xValue.length,
@@ -645,7 +640,7 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
         combinedHeight,
       );
 
-      // Calculate point label regions (same logic as drawPointLabel)
+      // The point label regions use the logic of drawPointLabel.
       const oneIsTop = onePos.y < twoPos.y;
       const pointLabelWidth = 150; // Approximate conservative estimate
       const pointLabelHeight = LABEL_CONTAINER_HEIGHT * 2 + padding * 2;
@@ -668,7 +663,6 @@ export class Measure extends aether.Leaf<typeof measureStateZ, InternalState> {
         pointLabelHeight,
       );
 
-      // Check if centered combined label would overlap with point labels
       const overlapsOne =
         box.area(box.intersection(centeredCombinedRegion, oneLabelRegion)) > 0;
       const overlapsTwo =

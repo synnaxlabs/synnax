@@ -11,6 +11,7 @@ package v5_test
 
 import (
 	"context"
+	"math"
 	"strconv"
 	"uuid"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/synnaxlabs/alamos"
 	"github.com/synnaxlabs/gorp"
 	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v0"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	v4 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v4"
 	v5 "github.com/synnaxlabs/synnax/pkg/service/http/versions/v5"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/read"
@@ -54,6 +56,7 @@ func resolve(
 	var notes []string
 	ic, ok := MustSucceed2(v5.ResolveReadConfig(
 		ctx, nil, channelsOf(found), "Plant", &cfg,
+		enumeration.NewPendingInterner().Intern,
 		func(path, _ string) { notes = append(notes, path) },
 	))
 	Expect(ok).To(BeTrue())
@@ -102,10 +105,10 @@ func check(
 		}
 	}
 	c := MustSucceed(resolver.NewChecker(
-		ctx, nil, reads, map[icdv1.Key]icdv1.ICD{ic.Key: ic},
+		ctx, nil, reads, nil, map[icdv1.Key]icdv1.ICD{ic.Key: ic}, nil,
 	))
 	for _, rd := range reads {
-		if err := c.Read(rd); err != nil {
+		if err := c.Read(rd, nil); err != nil {
 			return err
 		}
 	}
@@ -115,7 +118,9 @@ func check(
 var _ = Describe("ResolveReadConfig", func() {
 	It("Should return false for a config with no inline fields", func(ctx SpecContext) {
 		cfg := v5.ReadConfig{}
-		_, ok := MustSucceed2(v5.ResolveReadConfig(ctx, nil, nil, "Plant", &cfg, nil))
+		_, ok := MustSucceed2(
+			v5.ResolveReadConfig(ctx, nil, nil, "Plant", &cfg, nil, nil),
+		)
 		Expect(ok).To(BeFalse())
 	})
 
@@ -158,11 +163,10 @@ var _ = Describe("ResolveReadConfig", func() {
 			Expect(fields).To(HaveLen(3))
 			read := cfg.Endpoints[0].Messages[0]
 			Expect(*read.Index).To(Equal(fields[0].Base().Key))
-			Expect(read.Bindings).To(Equal([]icdv0.ReadBinding{
+			Expect(read.Bindings).To(Equal([]icdv1.ReadBinding{
 				{Field: fields[0].Base().Key, Channel: 6},
 				{Field: fields[1].Base().Key, Channel: 7},
 			}))
-			Expect(cfg.Endpoints[0].Fields).To(HaveLen(3))
 		},
 	)
 
@@ -271,7 +275,7 @@ var _ = Describe("ResolveReadConfig", func() {
 				FillValue: new(any("f81d4fae-7dec-11d0-a765-00a0c91e6bf6")),
 			},
 			func(v icdv1.JSONFieldVariant) any {
-				return as[icdv1.UuidJSONField](v).Default.Variant
+				return as[icdv1.UUIDJSONField](v).Default.Variant
 			},
 			icdv1.ConstantUUIDDefault{
 				Value: uuid.MustParse("f81d4fae-7dec-11d0-a765-00a0c91e6bf6"),
@@ -305,9 +309,83 @@ var _ = Describe("ResolveReadConfig", func() {
 			}},
 		}), nil)
 		f := as[icdv1.IntegerJSONField](jsonFields(ic)[0].Variant)
-		Expect(f.EnumValues).To(HaveLen(1))
+		Expect(f.States.Words).To(HaveExactElements(HaveField("Text", "on")))
 		Expect(f.Default).To(HaveValue(Equal(payload.Integer(1))))
 	})
+
+	It("Should give a field with enum values states, and read a fill value that is "+
+		"one of them", func(ctx SpecContext) {
+		cfg := staged(ctx, v4.ReadEndpoint{
+			Key: "ep",
+			Fields: []v4.ReadField{{
+				Key:      "mode",
+				Pointer:  "/mode",
+				Optional: true,
+				DataType: telem.Uint8T,
+				EnumValues: []payload.EnumEntry{
+					{Label: "faulted", Value: 3},
+					{Label: "idle", Value: 1},
+					{Label: "running", Value: 2},
+				},
+				FillValue: new(any("running")),
+			}},
+		})
+		in := enumeration.NewPendingInterner()
+		ic, ok := MustSucceed2(v5.ResolveReadConfig(
+			ctx, nil, channelsOf(nil), "Plant", &cfg, in.Intern, nil,
+		))
+		Expect(ok).To(BeTrue())
+		f := as[icdv1.UnsignedJSONField](jsonFields(ic)[0].Variant)
+		Expect(f.Default).To(HaveValue(Equal(payload.Unsigned(2))))
+		pending := in.Pending()
+		Expect(pending).To(HaveLen(1))
+		Expect(pending[0].Name).To(Equal("Plant: " + f.Name))
+		Expect(pending[0].Entries).To(HaveExactElements(
+			SatisfyAll(HaveField("Value", 3.0), HaveField("Name", "faulted")),
+			SatisfyAll(HaveField("Value", 1.0), HaveField("Name", "idle")),
+			SatisfyAll(HaveField("Value", 2.0), HaveField("Name", "running")),
+		))
+		Expect(f.States).To(Equal(&icdv1.States{
+			Enumeration: pending[0].Key,
+			Words: []icdv1.Word{
+				{Text: "faulted", Entry: pending[0].Entries[0].Key},
+				{Text: "idle", Entry: pending[0].Entries[1].Key},
+				{Text: "running", Entry: pending[0].Entries[2].Key},
+			},
+		}))
+	})
+
+	It("Should note a change to the states of a field at its path in the config",
+		func(ctx SpecContext) {
+			cfg := staged(ctx, v4.ReadEndpoint{
+				Key: "ep",
+				Fields: []v4.ReadField{{
+					Key:      "mode",
+					Pointer:  "/mode",
+					DataType: telem.Float64T,
+					EnumValues: []payload.EnumEntry{
+						{Label: "on", Value: 1},
+						{Label: "bad", Value: math.NaN()},
+					},
+				}},
+			})
+			cfg.Endpoints = append([]v5.ReadEndpoint{{Key: "other"}}, cfg.Endpoints...)
+			var changes []string
+			MustSucceed2(v5.ResolveReadConfig(
+				ctx,
+				nil,
+				channelsOf(nil),
+				"Plant",
+				&cfg,
+				enumeration.NewPendingInterner().Intern,
+				func(path, change string) { changes = append(changes, path+": "+change) },
+			))
+			Expect(changes).To(Equal([]string{
+				`endpoints.1.fields.0: enum label "bad" was dropped: its value NaN is ` +
+					"not finite",
+			}))
+		},
+	)
 
 	It("Should drop a fill value that does not convert", func(ctx SpecContext) {
 		ic, _, notes := resolve(ctx, staged(ctx, v4.ReadEndpoint{
@@ -323,6 +401,120 @@ var _ = Describe("ResolveReadConfig", func() {
 		Expect(as[icdv1.FloatJSONField](jsonFields(ic)[0].Variant).Default).
 			To(BeNil())
 	})
+
+	It("Should give an optional float field with no fill value the default NaN",
+		func(ctx SpecContext) {
+			ic, _, notes := resolve(ctx, staged(ctx, v4.ReadEndpoint{
+				Key: "ep",
+				Fields: []v4.ReadField{
+					{Key: "o", Pointer: "/o", Optional: true, DataType: telem.Float32T},
+					{Key: "r", Pointer: "/r", DataType: telem.Float64T},
+				},
+			}), nil)
+			Expect(notes).To(BeEmpty())
+			fields := jsonFields(ic)
+			d := as[icdv1.FloatJSONField](fields[0].Variant).Default
+			Expect(d).ToNot(BeNil())
+			Expect(math.IsNaN(float64(*d))).To(BeTrue())
+			Expect(as[icdv1.FloatJSONField](fields[1].Variant).Default).To(BeNil())
+		},
+	)
+
+	It("Should note an optional field with no fill value that is not a float",
+		func(ctx SpecContext) {
+			ic, _, notes := resolve(ctx, staged(ctx, v4.ReadEndpoint{
+				Key: "ep",
+				Fields: []v4.ReadField{
+					{Key: "o", Pointer: "/o", Optional: true, DataType: telem.Int32T},
+				},
+			}), nil)
+			Expect(notes).To(Equal([]string{"endpoints.0.fields.0"}))
+			Expect(as[icdv1.IntegerJSONField](jsonFields(ic)[0].Variant).Default).
+				To(BeNil())
+		},
+	)
+
+	DescribeTable("Should not note an optional field that the read never decodes",
+		func(ctx SpecContext, fields []v4.ReadField, expected []string) {
+			found := map[channel.Key]icdv0.Channel{
+				8: {Name: "count", DataType: telem.Int32T},
+			}
+			_, _, notes := resolve(ctx, staged(ctx, v4.ReadEndpoint{
+				Key:    "ep",
+				Fields: fields,
+			}), found)
+			Expect(notes).To(Equal(expected))
+		},
+		Entry("a disabled field", []v4.ReadField{
+			{
+				Key:      "o",
+				Pointer:  "/o",
+				Optional: true,
+				Disabled: true,
+				DataType: telem.Int32T,
+			},
+			{Key: "r", Pointer: "/r", DataType: telem.Float64T},
+		}, []string(nil)),
+		Entry("a field that binds no channel", []v4.ReadField{
+			{Key: "a", Channel: 8, Pointer: "/a", DataType: telem.Int32T},
+			{
+				Key:      "b",
+				Channel:  8,
+				Pointer:  "/b",
+				Optional: true,
+				DataType: telem.Int32T,
+			},
+		}, []string{"endpoints.0.fields.1"}),
+	)
+
+	It("Should turn a NaN fill value into a NaN default", func(ctx SpecContext) {
+		ic, _, notes := resolve(ctx, staged(ctx, v4.ReadEndpoint{
+			Key: "ep",
+			Fields: []v4.ReadField{{
+				Key:       "f",
+				Pointer:   "/f",
+				DataType:  telem.Float64T,
+				FillValue: new(any("NaN")),
+			}},
+		}), nil)
+		Expect(notes).To(BeEmpty())
+		def := as[icdv1.FloatJSONField](jsonFields(ic)[0].Variant).Default
+		Expect(def).ToNot(BeNil())
+		Expect(math.IsNaN(float64(*def))).To(BeTrue())
+	})
+
+	DescribeTable("Should drop an infinite fill value, which no default holds",
+		func(ctx SpecContext, fill string) {
+			cfg := staged(ctx, v4.ReadEndpoint{
+				Key: "ep",
+				Fields: []v4.ReadField{{
+					Key:       "f",
+					Pointer:   "/f",
+					DataType:  telem.Float64T,
+					FillValue: new(any(fill)),
+				}},
+			})
+			var changes []string
+			ic, ok := MustSucceed2(v5.ResolveReadConfig(
+				ctx,
+				nil,
+				channelsOf(nil),
+				"Plant",
+				&cfg,
+				nil,
+				func(path, change string) { changes = append(changes, path+": "+change) },
+			))
+			Expect(ok).To(BeTrue())
+			Expect(changes).To(Equal([]string{
+				"endpoints.0.fields.0: fill value was dropped: default cannot be infinite",
+			}))
+			Expect(as[icdv1.FloatJSONField](jsonFields(ic)[0].Variant).Default).
+				To(BeNil())
+		},
+		Entry("inf", "inf"),
+		Entry("Infinity", "Infinity"),
+		Entry("-Infinity", "-Infinity"),
+	)
 
 	Describe("Read check", func() {
 		found := map[channel.Key]icdv0.Channel{
@@ -554,7 +746,9 @@ var _ = Describe("ResolveReadConfig", func() {
 		func(ctx SpecContext) {
 			cfg := staged(ctx, v4.ReadEndpoint{Key: "ep"})
 			cfg.Endpoints = nil
-			Expect(v5.ResolveReadConfig(ctx, nil, nil, "Plant", &cfg, nil)).Error().
+			Expect(
+				v5.ResolveReadConfig(ctx, nil, nil, "Plant", &cfg, nil, nil),
+			).Error().
 				To(MatchError("staged endpoint ep is not an endpoint of the config"))
 		},
 	)

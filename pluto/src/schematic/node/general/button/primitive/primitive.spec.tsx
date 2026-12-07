@@ -145,6 +145,31 @@ describe("button symbol", () => {
       expect(onClick).not.toHaveBeenCalled();
     });
 
+    it("should send nothing from a disabled button in any mode", () => {
+      for (const mode of ["fire", "momentary", "pulse"] as const) {
+        const onClick = vi.fn();
+        const onMouseDown = vi.fn();
+        const onMouseUp = vi.fn();
+        const { container, unmount } = render(
+          <Primitive.Button
+            mode={mode}
+            disabled
+            onClick={onClick}
+            onMouseDown={onMouseDown}
+            onMouseUp={onMouseUp}
+          />,
+        );
+        const btn = getButton(container);
+        fireEvent.mouseDown(btn);
+        fireEvent.mouseUp(btn);
+        fireEvent.click(btn);
+        expect(
+          [onClick, onMouseDown, onMouseUp].map((f) => f.mock.calls.length),
+        ).toEqual([0, 0, 0]);
+        unmount();
+      }
+    });
+
     it("should actuate an undelayed pulse on the raw press edge", () => {
       const onMouseDown = vi.fn();
       const { container } = render(
@@ -350,12 +375,12 @@ describe("ButtonForm", () => {
   });
 
   it("should render the wrap width and alignment fields", () => {
-    const { getByText } = render(
+    const { getByRole, getByText } = render(
       <FormWrapper>
         <Button.spec.Form />
       </FormWrapper>,
     );
-    fireEvent.click(getByText("Style"));
+    fireEvent.click(getByRole("tab", { name: "Label" }));
     expect(getByText("Wrap width")).toBeDefined();
     expect(getByText("Alignment")).toBeDefined();
   });

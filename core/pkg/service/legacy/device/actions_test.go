@@ -18,6 +18,7 @@ import (
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	. "github.com/synnaxlabs/synnax/pkg/service/actions/testutil"
+	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/legacy/device"
@@ -72,7 +73,12 @@ var _ = Describe("Actions", func() {
 	BeforeEach(func(ctx SpecContext) {
 		db = DeferClose(gorp.Wrap(memkv.New()))
 		StartRun(db.Run)
-		groupSvc = MustOpen(group.OpenService(ctx, group.ServiceConfig{DB: db}))
+		groupSvc = MustOpen(
+			group.OpenService(
+				ctx,
+				group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
+			),
+		)
 		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
 		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
 		roles := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
@@ -111,6 +117,9 @@ var _ = Describe("Actions", func() {
 			device.NewCreateAction(device.CreatePayload{Device: dev}),
 		}))
 		Expect(dev.Status).ToNot(BeNil())
+		Expect(dev.Status.Variant).To(Equal(status.VariantDisabled))
+		Expect(dev.Status.Message).To(Equal("Device status unknown"))
+		Expect(dev.Status.Details.Rack).To(Equal(rackSvc.EmbeddedKey))
 	})
 
 	DescribeTable("Should store an editable field", func(

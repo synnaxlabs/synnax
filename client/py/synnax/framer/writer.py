@@ -32,7 +32,7 @@ from synnax.framer.codec import (
 )
 from synnax.framer.frame import CrudeFrame, FramePayload, K
 from synnax.telem import CrudeSeries, CrudeTimeStamp, TimeSpan, TimeStamp
-from x.control import Authority, CrudeAuthority, Subject
+from x.control import Authority, CrudeAuthority
 from x.exceptions import Error, Registry
 from x.lists import normalize
 from x.params import deprecate_positional
@@ -60,9 +60,18 @@ CrudeWriterMode: TypeAlias = (
 )
 
 
+class WriterSubject(BaseModel):
+    """The control subject that a writer opens with. The Core names a subject that has
+    no name after the user or API key that the client logged in with."""
+
+    key: str
+    name: str = ""
+    group: int = 0
+
+
 class WriterConfig(BaseModel):
     authorities: list[int] = [Authority.ABSOLUTE]
-    control_subject: Subject = Subject(name="", key=str(uuid4()))
+    control_subject: WriterSubject | None = None
     start: TimeStamp | None = None
     keys: list[channel.Key]
     mode: WriterMode = WriterMode.PERSIST_STREAM
@@ -213,7 +222,7 @@ class Writer:
         client = client.with_codec(_WSWriterCodec(adapter.codec))
         self._stream = client.stream("/frame/write", WriterRequest, WriterResponse)
         config = WriterConfig(
-            control_subject=Subject(name=name, key=str(uuid4()), group=group),
+            control_subject=WriterSubject(name=name, key=str(uuid4()), group=group),
             keys=self._adapter.keys,
             start=None if self.start is None else TimeStamp(self.start),
             authorities=normalize(authorities),
@@ -466,5 +475,5 @@ class Writer:
     def __enter__(self) -> Writer:
         return self
 
-    def __exit__(self, exc_type: object, exc_value: object, traceback: object) -> None:
+    def __exit__(self, *_: object) -> None:
         self.close()

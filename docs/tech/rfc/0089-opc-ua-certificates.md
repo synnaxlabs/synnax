@@ -135,7 +135,8 @@ instead of its pause message, so the status keeps its cause. A new pin resets th
 
 Text fields replace `FS.InputPath` for the two files. It and `Runtime.pickPath` have no
 other users, so both are deleted. Basic256 and Basic128Rsa15 keep their "(deprecated)"
-labels and show a caution line: "Use only if the server supports nothing newer."
+labels and show a warning line: "This policy uses SHA-1, which is not safe. Select a
+SHA-256 policy if the server supports one."
 
 | Field                       | Shows                                                      | Actions              |
 | --------------------------- | ---------------------------------------------------------- | -------------------- |

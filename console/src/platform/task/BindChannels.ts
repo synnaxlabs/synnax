@@ -25,28 +25,20 @@ export interface BindChannelsProps<C extends record.Keyed<string>> {
    * before.
    */
   resolve: (entry: C) => Partial<C> | null;
-  /**
-   * Changes each bound entry to agree with the channels it binds. It runs on every
-   * pass, so it must return the entry itself when nothing changes.
-   */
-  match?: (entry: C, channels: channel.Channel[]) => C;
+  /** Unbinding removes an entry's field instead of setting it to zero. */
+  bindingsOptional?: boolean;
 }
 
 const isPlainObject = (value: unknown): value is object =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-/**
- * @returns the channel keys that binding the patch to the entry would set. When
- * unchanged is true, it also returns each key the entry already holds.
- */
-const boundKeys = (entry: object, patch: object, unchanged: boolean): channel.Key[] =>
+/** @returns the channel keys that binding the patch to the entry would set. */
+const boundKeys = (entry: object, patch: object): channel.Key[] =>
   Object.entries(patch).flatMap(([k, value]) => {
     const current: unknown = (entry as Record<string, unknown>)[k];
     if (isPlainObject(value) && isPlainObject(current))
-      return boundKeys(current, value, unchanged);
-    return typeof value === "number" && value !== 0 && (unchanged || value !== current)
-      ? [value]
-      : [];
+      return boundKeys(current, value);
+    return typeof value === "number" && value !== 0 && value !== current ? [value] : [];
   });
 
 /** Sets each key the patch would bind that is not in found to zero. */
@@ -76,6 +68,7 @@ const bind = <T extends object>(
   entry: T,
   patch: Partial<T>,
   before: Partial<T> | undefined,
+  bindingsOptional: boolean,
 ): T => {
   const changes: Partial<T> = {};
   let changed = false;
@@ -85,19 +78,28 @@ const bind = <T extends object>(
     const prior = before?.[k];
     if (value === undefined) continue;
     if (isPlainObject(value) && isPlainObject(current)) {
-      const nested = bind(current, value, isPlainObject(prior) ? prior : undefined);
+      const nested = bind(
+        current,
+        value,
+        isPlainObject(prior) ? prior : undefined,
+        bindingsOptional,
+      );
       if (nested === current) continue;
       changes[k] = nested;
     } else {
-      if (deep.equal(value, current)) continue;
+      const next = value === 0 && bindingsOptional ? undefined : value;
+      if (deep.equal(next, current)) continue;
       // A device record trailing a deploy maps nothing yet, so a zero clears only a
       // binding the device gave before.
       if (value === 0 && (prior == null || prior === 0)) continue;
-      changes[k] = value;
+      changes[k] = next;
     }
     changed = true;
   }
-  return changed ? { ...entry, ...changes } : entry;
+  if (!changed) return entry;
+  const out: T = { ...entry, ...changes };
+  for (const k of record.keys(changes)) if (changes[k] === undefined) delete out[k];
+  return out;
 };
 
 /**
@@ -110,7 +112,7 @@ const bind = <T extends object>(
 export const BindChannels = <C extends record.Keyed<string>>({
   path,
   resolve,
-  match,
+  bindingsOptional = false,
 }: BindChannelsProps<C>): null => {
   const { set } = Form.useContext();
   const state = Form.useFieldState(path, { optional: true });
@@ -120,9 +122,7 @@ export const BindChannels = <C extends record.Keyed<string>>({
   const patches = entries?.map(resolve) ?? [];
   const keys = unique.unique(
     patches.flatMap((patch, i) =>
-      patch == null || entries == null
-        ? []
-        : boundKeys(entries[i], patch, match != null),
+      patch == null || entries == null ? [] : boundKeys(entries[i], patch),
     ),
   );
   const { data: channels } = Channel.useResultMultiple(
@@ -142,11 +142,10 @@ export const BindChannels = <C extends record.Keyed<string>>({
       }
       const patch = dropMissing(entry, resolved, live);
       next.set(entry.key, patch);
-      const bound = bind(entry, patch, before);
-      return match == null ? bound : match(bound, channels ?? []);
+      return bind(entry, patch, before, bindingsOptional);
     });
     held.current = next;
     if (bound.some((entry, i) => entry !== entries[i])) set(path, bound);
-  }, [entries, patches, found, channels, match, path, set]);
+  }, [entries, patches, found, path, set, bindingsOptional]);
   return null;
 };

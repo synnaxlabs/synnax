@@ -26,6 +26,7 @@ import (
 	filterpb "github.com/synnaxlabs/x/filter/pb"
 	xpb "github.com/synnaxlabs/x/pb"
 	"github.com/synnaxlabs/x/telem"
+	"github.com/synnaxlabs/x/validate"
 )
 
 // DetailsToPB converts Details to Details.
@@ -626,6 +627,8 @@ func CertificateFromPB(pb *Certificate) (certificate.Certificate, error) {
 			}
 		}
 		r.Variant = m
+	default:
+		return r, errors.Wrap(validate.ErrValidation, "Certificate: no variant set")
 	}
 	return r, nil
 }

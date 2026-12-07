@@ -59,10 +59,6 @@ on:
         required: false
       SYNNAX_LICENSE_TOKEN:
         required: false
-      TAURI_KEY_PASSWORD:
-        required: false
-      TAURI_PRIVATE_KEY:
-        required: false
       TURBO_TOKEN:
         required: false
 
@@ -199,6 +195,7 @@ jobs:
       flags_enabled: true
       core: true
       use_simple_artifact_names: true
+      lto_disabled: true
       driver_ref_run_id: ${{ needs.setup.outputs.DRIVER_REF_RUN_ID }}
       console_ref_run_id: ${{ needs.setup.outputs.CONSOLE_REF_RUN_ID }}
       core_ref_run_id: ${{ needs.setup.outputs.CORE_REF_RUN_ID }}
@@ -215,8 +212,6 @@ jobs:
       DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
       KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
       POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
-      TAURI_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-      TAURI_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
 
   # A free test bot takes the oldest queued job, so in a merge group the Ubuntu test bot

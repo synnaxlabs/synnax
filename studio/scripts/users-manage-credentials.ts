@@ -21,7 +21,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
     { username: "grace", name: "Grace Hopper", role: "Viewer" },
   ]);
   const { page } = session;
-  await capture.login(session);
+  await capture.logIn(session);
   await capture.clearPanel(session);
 
   await capture.openSettings(session, "Users");

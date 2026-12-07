@@ -42,9 +42,7 @@ public:
 
     bool wait(const telem::TimeSpan timeout) override {
         pollfd pfd = {this->event_fd, POLLIN, 0};
-        const int timeout_ms = (timeout == telem::TimeSpan::max())
-                                 ? -1
-                                 : static_cast<int>(timeout.milliseconds());
+        const int timeout_ms = poll_timeout_ms(timeout);
 
         const int result = ::poll(&pfd, 1, timeout_ms);
         if (result > 0) {

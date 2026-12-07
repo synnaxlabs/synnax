@@ -148,7 +148,7 @@ func ElementConfigFields(cfg ElementConfig) (msgpack.EncodedJSON, error) {
 // default) produces no argument. Spec fields are removed regardless so the entry
 // decodes under the args-based schema.
 func extractTelemArgs(cfg map[string]any) {
-	variant, _ := cfg["variant"].(string)
+	variant := variantOf(cfg)
 	switch variant {
 	case "value", "gauge":
 		extractValueArgs(cfg)
@@ -209,7 +209,10 @@ func extractValueArgs(cfg map[string]any) {
 // extractIndicatorArgs reads the telem spec nested in the legacy indicator of a scale
 // or tank.
 func extractIndicatorArgs(cfg map[string]any, variant string) {
-	indicator, _ := cfg[legacyIndicators[variant]].(map[string]any)
+	indicator, ok := cfg[legacyIndicators[variant]].(map[string]any)
+	if !ok {
+		return
+	}
 	if ch, ok := segProp(indicator["telem"], "valueStream", "channel"); ok {
 		cfg["channel"] = ch
 	}
@@ -549,7 +552,7 @@ var invertedControlFlags = map[string]string{
 // invertLegacyFlags rewrites the legacy enabling flags of a config and its control
 // state as the disabling flags that replaced them, in place on the normalized wire map.
 func invertLegacyFlags(cfg map[string]any) {
-	variant, _ := cfg["variant"].(string)
+	variant := variantOf(cfg)
 	invertFlags(cfg, invertedFlags[variant])
 	if ctl, ok := cfg["control"].(map[string]any); ok {
 		invertFlags(ctl, invertedControlFlags)
@@ -578,7 +581,7 @@ func invertFlags(m map[string]any, flags map[string]string) {
 // place on the normalized wire map. A legacy field that paints two parts is copied to
 // both, so the symbol renders as it did.
 func renameColors(cfg map[string]any) {
-	variant, _ := cfg["variant"].(string)
+	variant := variantOf(cfg)
 	if nested, ok := legacyIndicators[variant]; ok {
 		liftIndicator(
 			cfg, nested, indicatorRenames[variant], invertedIndicatorFlags[variant],
@@ -665,4 +668,12 @@ func mergeFields(dst, src map[string]any) {
 		}
 		dst[k] = val
 	}
+}
+
+// variantOf returns the variant of a config, or the empty string when it has none.
+func variantOf(cfg map[string]any) string {
+	if variant, ok := cfg["variant"].(string); ok {
+		return variant
+	}
+	return ""
 }

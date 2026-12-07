@@ -39,6 +39,7 @@ cc_library(
         "//x/cpp/filter",
         "//x/cpp/json",
         "//x/cpp/loop",
+        "//x/cpp/patch",
         "//x/cpp/strings",
         "//x/cpp/telem",
         "//x/cpp/thread",
@@ -70,6 +71,7 @@ cc_test(
     deps = [
         "//client/cpp/testutil",
         "//driver/common",
+        "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//x/cpp/defer",
         "//x/cpp/sync",
@@ -90,7 +92,9 @@ cc_test(
     deps = [
         "//client/cpp/testutil",
         "//driver/common",
+        "//driver/outbox/testutil",
         "//driver/task",
+        "//x/cpp/defer",
         "//x/cpp/testutil",
         "//x/cpp/uuid",
         "@googletest//:gtest_main",
@@ -104,6 +108,7 @@ cc_test(
     deps = [
         "//client/cpp/testutil",
         "//driver/common",
+        "//driver/outbox/testutil",
         "//driver/pipeline/testutil",
         "//x/cpp/sync",
         "//x/cpp/testutil",

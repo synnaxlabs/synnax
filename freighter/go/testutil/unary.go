@@ -28,7 +28,6 @@ var (
 type UnaryServer[RQ, RS freighter.Payload] struct {
 	mu      sync.RWMutex
 	handler freighter.UnaryHandler[RQ, RS]
-	network *Network[RQ, RS]
 	address address.Address
 	reporter
 	freighter.MiddlewareCollector

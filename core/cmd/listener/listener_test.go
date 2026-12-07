@@ -308,6 +308,23 @@ var _ = Describe("Listener", func() {
 		})
 	})
 
+	Describe("AdvertiseIndex", func() {
+		It("Should return 0 when no listener advertises", func() {
+			Expect(listener.Configs{
+				{Address: "a:1"},
+				{Address: "b:2"},
+			}.AdvertiseIndex()).To(Equal(0))
+		})
+
+		It("Should return the index of the advertised listener", func() {
+			Expect(listener.Configs{
+				{Address: "a:1"},
+				{Address: "b:2"},
+				{Address: "c:3", Advertise: true},
+			}.AdvertiseIndex()).To(Equal(2))
+		})
+	})
+
 	Describe("Loopback", func() {
 		It("Should be true when every listener is loopback", func() {
 			Expect(listener.Configs{
@@ -525,5 +542,51 @@ var _ = Describe("Listener", func() {
 					To(MatchError(ContainSubstring("the embedded Driver cannot verify it")))
 			},
 		)
+
+		Describe("ML-DSA certificates", func() {
+			var mldsaFS xfs.FS
+			BeforeEach(func() {
+				mldsaFS = xfs.NewMem()
+				f := MustSucceed(cert.NewFactory(cert.FactoryConfig{
+					FS:           mldsaFS,
+					Hosts:        []address.Address{"localhost:9090"},
+					KeyAlgorithm: cert.KeyAlgorithmMLDSA65,
+				}))
+				Expect(f.CreateCAPair()).To(Succeed())
+				Expect(f.CreateNodePair()).To(Succeed())
+			})
+
+			resolve := func(lc cert.LoaderConfig) error {
+				GinkgoHelper()
+				lc.FS = mldsaFS
+				p := MustSucceed(security.NewProvider(security.ProviderConfig{
+					LoaderConfig: lc,
+					Insecure:     new(false),
+				}))
+				_, err := listener.Configs{
+					{
+						Address:   "localhost:9090",
+						Cert:      listener.CertConfig{Source: file.SourceType},
+						Advertise: true,
+					},
+				}.Resolve(p, cert.FactoryConfig{LoaderConfig: lc}, false, true)
+				return err
+			}
+
+			It(
+				"Should accept ML-DSA files made by synnax cert while the Driver dials",
+				func() {
+					Expect(resolve(cert.LoaderConfig{})).To(Succeed())
+				},
+			)
+
+			It(
+				"Should accept a supplied ML-DSA certificate while the Driver dials",
+				func() {
+					Expect(resolve(cert.LoaderConfig{CACertPath: "absent.crt"})).
+						To(Succeed())
+				},
+			)
+		})
 	})
 })

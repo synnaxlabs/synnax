@@ -167,7 +167,7 @@ TEST_F(RecordsTest, SyncDeletesDuplicate) {
     ASSERT_NIL(records.sync("Plant"));
     synnax::certificate::Certificate duplicate = this->on_rack().at(0);
     std::get<FileCertificate>(duplicate).key = x::uuid::UUID();
-    ASSERT_NIL(this->client.certificates.set(duplicate));
+    ASSERT_NIL(this->client.certificates.create(duplicate));
     ASSERT_EQ(this->on_rack().size(), 2);
     auto restarted = this->records();
     ASSERT_NIL(restarted.sync("Plant"));
@@ -195,7 +195,7 @@ TEST_F(RecordsTest, SyncKeepsOtherRecords) {
     file.name = "Plant CA";
     file.certificate_path = "/etc/pki/ca.pem";
     file.rack = this->rack.key;
-    ASSERT_NIL(this->client.certificates.set(other));
+    ASSERT_NIL(this->client.certificates.create(other));
     ASSERT_NIL_P(this->store->current());
     auto records = this->records();
     ASSERT_NIL(records.sync("Plant"));

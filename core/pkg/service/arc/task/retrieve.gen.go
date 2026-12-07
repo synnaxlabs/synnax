@@ -12,6 +12,7 @@
 package task
 
 import (
+	"context"
 	"uuid"
 
 	"github.com/synnaxlabs/gorp"
@@ -39,10 +40,16 @@ func newIndexes() indexes {
 			Targets: func(e *Config) []arc.Key {
 				return []arc.Key{e.ArcKey}
 			},
-			Retarget: func(e *Config, from, to arc.Key) {
-				if e.ArcKey == from {
-					e.ArcKey = to
+			Retarget: func(
+				_ context.Context,
+				_ gorp.Tx,
+				e *Config,
+				to map[arc.Key]arc.Key,
+			) error {
+				if t, ok := to[e.ArcKey]; ok {
+					e.ArcKey = t
 				}
+				return nil
 			},
 		}),
 	}

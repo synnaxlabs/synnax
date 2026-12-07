@@ -159,7 +159,10 @@ func (s *StreamClient[RQ, RQT, RS, RST]) Stream(
 			},
 		),
 	)
-	return stream, err
+	if err != nil {
+		return nil, err
+	}
+	return stream, nil
 }
 
 func (s *StreamServerCore[RQ, RQT, RS, RST]) adaptStream(

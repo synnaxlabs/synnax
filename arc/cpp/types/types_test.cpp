@@ -14,14 +14,26 @@
 
 #include "gtest/gtest.h"
 
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 
 #include "arc/cpp/types/types.h"
 
-/// @brief it should correctly round-trip a simple Type through protobuf
-TEST(TypesTest, testTypeProtobufRoundTrip) {
-    ASSERT_TRUE(true);
+/// @brief it should round-trip every kind through protobuf by name.
+TEST(Kind, ProtobufRoundTrip) {
+    for (const auto kind: {arc::types::Kind::Invalid, arc::types::Kind::F64}) {
+        const auto pb = ASSERT_NIL_P(arc::types::kind_to_pb(kind));
+        ASSERT_EQ(ASSERT_NIL_P(arc::types::kind_from_pb(pb)), kind);
+    }
+}
+
+/// @brief it should reject a protobuf kind that was never set.
+TEST(Kind, RejectsUnspecifiedFromProto) {
+    ASSERT_OCCURRED_AS_P(
+        arc::types::kind_from_pb(arc::types::pb::KIND_UNSPECIFIED),
+        x::errors::Error("unrecognized Kind protobuf value")
+    );
 }
 
 /// @brief it should read NaN and infinity text for float types only.
@@ -162,6 +174,13 @@ TEST(TypesTest, BoolTelem) {
     arc::types::Type t;
     t.kind = arc::types::Kind::Bool;
     ASSERT_EQ(t.telem(), x::telem::BOOLEAN_T);
+}
+
+/// @brief it should return no data type for a channel type.
+TEST(TypesTest, ChanTelem) {
+    arc::types::Type t;
+    t.kind = arc::types::Kind::Chan;
+    ASSERT_FALSE(t.telem().has_value());
 }
 
 /// @brief it should round-trip Channels through JSON as objects with string keys.

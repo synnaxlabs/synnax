@@ -7,8 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { connection, type Synnax as Client } from "@synnaxlabs/client";
-import { testClientParams } from "@synnaxlabs/client/testutil";
+import {
+  connection,
+  type Synnax as Client,
+  type SynnaxParams,
+} from "@synnaxlabs/client";
+import { createSeverableProxy, testClientParams } from "@synnaxlabs/client/testutil";
 import { Status as Base } from "@synnaxlabs/lyra/status";
 import { disableActEnvironment } from "@synnaxlabs/lyra/testutil";
 import { TimeSpan } from "@synnaxlabs/x";
@@ -252,5 +256,117 @@ describe("Synnax.Provider", () => {
     expect(withMessage("Clock skew detected")).toHaveLength(1);
     unmount();
     vi.restoreAllMocks();
+  });
+
+  describe("connected status", () => {
+    const renderLive = (params: SynnaxParams) => {
+      const control = { params };
+      const wrapper = ({ children }: PropsWithChildren): ReactElement => (
+        <AetherProvider>
+          <Status.Aggregator log={() => {}}>
+            <Synnax.Provider connParams={control.params}>{children}</Synnax.Provider>
+          </Status.Aggregator>
+        </AetherProvider>
+      );
+      const { result, rerender, unmount } = renderHook(
+        () => ({
+          status: Synnax.useConnectionStatus(),
+          notifications: Base.useNotifications({ expiration: TimeSpan.minutes(1) })
+            .statuses,
+        }),
+        { wrapper },
+      );
+      const connected = () =>
+        result.current.notifications.filter(
+          ({ variant, message }) => variant === "success" && message === "Connected",
+        );
+      const waitForSuccess = async (): Promise<string> => {
+        await waitFor(() => expect(result.current.status.variant).toEqual("success"), {
+          timeout: 10000,
+        });
+        return result.current.status.key;
+      };
+      return { control, rerender, unmount, connected, waitForSuccess, result };
+    };
+
+    it("should not add a status when a client first connects", async () => {
+      disableActEnvironment();
+      const { connected, waitForSuccess, unmount } = renderLive(testClientParams());
+      await waitForSuccess();
+      expect(connected()).toEqual([]);
+      unmount();
+    });
+
+    it("should not add a status when a new client replaces the last one", async () => {
+      disableActEnvironment();
+      const { control, rerender, connected, waitForSuccess, result, unmount } =
+        renderLive(testClientParams());
+      const first = await waitForSuccess();
+      control.params = { ...control.params, name: "replaced" };
+      rerender();
+      await waitFor(() => expect(result.current.status.key).not.toEqual(first));
+      await waitForSuccess();
+      expect(connected()).toEqual([]);
+      unmount();
+    });
+
+    it("should add one status when a first connection clears an error", async () => {
+      disableActEnvironment();
+      const proxy = await createSeverableProxy();
+      await proxy.sever();
+      const { connected, waitForSuccess, result, unmount } = renderLive({
+        ...testClientParams(),
+        // The proxy listens on this machine, even when the Core runs on another.
+        host: "localhost",
+        port: proxy.port,
+        connectivityPollFrequency: TimeSpan.milliseconds(20),
+        retry: {
+          baseInterval: TimeSpan.milliseconds(10),
+          maxInterval: TimeSpan.milliseconds(50),
+          scale: 1.5,
+        },
+      });
+      try {
+        await waitFor(() => expect(result.current.status.variant).toEqual("error"), {
+          timeout: 10000,
+        });
+        await proxy.restore();
+        await waitForSuccess();
+        expect(connected()).toEqual([expect.objectContaining({ count: 1 })]);
+      } finally {
+        unmount();
+        await proxy.close();
+      }
+    }, 30000);
+
+    it("should add one status when a lost connection comes back", async () => {
+      disableActEnvironment();
+      const proxy = await createSeverableProxy();
+      const { connected, waitForSuccess, result, unmount } = renderLive({
+        ...testClientParams(),
+        // The proxy listens on this machine, even when the Core runs on another.
+        host: "localhost",
+        port: proxy.port,
+        retry: {
+          baseInterval: TimeSpan.milliseconds(10),
+          maxInterval: TimeSpan.milliseconds(50),
+          scale: 1.5,
+        },
+      });
+      try {
+        await waitForSuccess();
+        await proxy.sever();
+        await waitFor(() =>
+          expect(result.current.status.variant).not.toEqual("success"),
+        );
+        expect(connected()).toEqual([]);
+        await proxy.restore();
+        await waitForSuccess();
+        expect(connected()).toEqual([expect.objectContaining({ count: 1 })]);
+      } finally {
+        unmount();
+        await proxy.close();
+      }
+    }, 30000);
   });
 });

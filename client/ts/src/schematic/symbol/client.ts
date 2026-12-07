@@ -34,6 +34,7 @@ import {
   retrieveResponseZ,
   type Symbol,
   symbolZ,
+  TYPE_RESOURCE_ID,
 } from "@/schematic/symbol/types.gen";
 import {
   compareCursors,
@@ -47,7 +48,7 @@ import {
 export const ACTION_CHANNEL_NAME = "sy_schematic_symbol_action_set";
 export const DELETE_CHANNEL_NAME = "sy_schematic_symbol_delete";
 
-const createReqZ = z.object({ symbols: symbolZ.array() });
+const createReqZ = z.object({ symbols: symbolZ.array(), dispatchKey: z.string() });
 const deleteReqZ = z.object({ keys: keyZ.array() });
 
 const retrieveMultiParamsZ = z.union([
@@ -88,11 +89,6 @@ export interface ClientConfig {
   file: FileTransport;
   cache: query.Cache;
   groupStore: query.Table<group.Key, group.Group>;
-  /**
-   * The channels that announce changes to schematics, which can use a symbol. A change
-   * on one refetches the uses that a maintained query watches.
-   */
-  usesChannels: string[];
 }
 
 export class Client extends query.Retriever<
@@ -123,7 +119,7 @@ export class Client extends query.Retriever<
       key: keyZ,
       retrieve: async (req) => await this.execRetrieve(req),
       request: (key) => ({ where: { key }, includeUses: true }),
-      channels: cfg.usesChannels,
+      type: TYPE_RESOURCE_ID.type,
     });
     // Every write to a symbol reaches the client as actions.
     const dispatcher = new actions.Controller<Key, Symbol, Action>({
@@ -132,6 +128,7 @@ export class Client extends query.Retriever<
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       send: actions.sender(
         cfg.unary,
         "/schematic/symbol/dispatch",
@@ -149,9 +146,10 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await uses.fetch(req),
-        // A symbol whose uses the client does not hold fetches the query again.
+        // A matching symbol whose uses the client does not hold fetches the query
+        // again.
         matches: (sym, req) =>
-          uses.lacks(sym, req) ? null : matches(group.MEMBER_LINES, sym, req.where),
+          uses.match(sym, req, matches(group.MEMBER_LINES, sym, req.where)),
         serverComputed: (req) => serverComputed(group.MEMBER_LINES, req.where),
         triggers: [uses.trigger],
       },
@@ -172,12 +170,17 @@ export class Client extends query.Retriever<
     options: CreateParams | CreateMultipleParams,
   ): Promise<Symbol | Symbol[]> {
     const isMany = "symbols" in options;
-    const symbols = isMany ? options.symbols : [options];
-    const res = await this.cfg.unary.send(
-      "/schematic/symbol/create",
-      { symbols },
-      createReqZ,
-      createResZ,
+    // Parsed once so the create holds the keys it generated.
+    const symbols = symbolZ.array().parse(isMany ? options.symbols : [options]);
+    const res = await this.dispatcher.create(
+      symbols.map(({ key }) => key),
+      async (dispatchKey) =>
+        await this.cfg.unary.send(
+          "/schematic/symbol/create",
+          { symbols, dispatchKey },
+          createReqZ,
+          createResZ,
+        ),
     );
     this.store.set(res.symbols);
     return isMany ? res.symbols : res.symbols[0];
@@ -219,7 +222,7 @@ export class Client extends query.Retriever<
   /**
    * Exports every symbol in the group as a bundle: a zip archive holding one JSON file
    * per symbol beside a manifest.json naming the group. Two symbols that take the same
-   * file name keep distinct names through a numeric suffix, and children that are not
+   * filename keep distinct names through a numeric suffix, and children that are not
    * symbols are skipped. The caller pipes the stream wherever it likes without the
    * client buffering the whole archive.
    * @param options - the export options, including the serialization member files are
@@ -279,14 +282,14 @@ export class Client extends query.Retriever<
     drop();
   }
 
-  private async execRetrieve(req: RetrieveRequest): Promise<Symbol[]> {
+  private async execRetrieve(req: RetrieveRequest): Promise<query.Answer<Symbol>> {
     const res = await this.cfg.unary.send(
       "/schematic/symbol/retrieve",
       req,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.symbols;
+    return { records: res.symbols, seq: res.seq };
   }
 
   /**

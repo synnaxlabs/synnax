@@ -16,11 +16,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { assert, describe, expect, it } from "vitest";
 
 import { Range } from "@/feature/range";
-import {
-  CORE,
-  preloadOverview,
-  renderOverview,
-} from "@/feature/range/overview/testutil";
+import { preloadOverview, renderOverview } from "@/feature/range/overview/testutil";
 import { createTestLabel } from "@/platform/label/testutil";
 import { createTestRange, rangeColorBeside } from "@/platform/range/testutil";
 import {
@@ -98,7 +94,7 @@ describe("range/overview", () => {
           color: { type: "fixed", value: "#00FF00" },
         }),
       ]);
-      await client.labels.label(rng.resourceID, [removed.key, kept.key]);
+      await client.ranges.editLabels(rng.key, { added: [removed.key, kept.key] });
       await renderOverview(rng.key);
       await screen.findByText(removed.name);
       fireEvent.click(findTagCloseButton(removed.name));
@@ -166,7 +162,7 @@ describe("range/overview", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Copy link" }));
       await waitFor(() =>
         expect(writeText).toHaveBeenLastCalledWith(
-          `synnax://cluster/${CORE.clusterKey}/range/${rng.key}`,
+          expect.stringContaining(`?type=range&key=${rng.key}`),
         ),
       );
     });
@@ -211,7 +207,7 @@ describe("range/overview", () => {
       await pick("Copy link");
       await waitFor(() =>
         expect(writeText).toHaveBeenLastCalledWith(
-          `synnax://cluster/${CORE.clusterKey}/range/${rng.key}`,
+          expect.stringContaining(`?type=range&key=${rng.key}`),
         ),
       );
       await pick("Download as CSV");
@@ -229,7 +225,9 @@ describe("range/overview", () => {
       fireEvent.click(await screen.findByText("Custom"));
       const hex = await screen.findByLabelText("Hex");
       fireEvent.change(hex, { target: { value: "123456" } });
-      fireEvent.keyDown(hex, { code: "Escape" });
+      // The first Escape leaves the field, and the second closes the picker.
+      fireEvent.keyDown(hex, { key: "Escape", code: "Escape" });
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       await waitFor(async () => {
         const { color: stored } = await client.ranges.retrieve(rng.key);
         expect(stored).toEqual({ type: "fixed", value: color.construct("#123456") });
@@ -269,7 +267,7 @@ describe("range/overview", () => {
 
     it("should save an edited value", async () => {
       const rng = await createTestRange(client);
-      await rng.kv.set("operator", "ada");
+      await rng.kv.create("operator", "ada");
       await renderOverview(rng.key);
       const input = await screen.findByDisplayValue("ada");
       fireEvent.change(input, { target: { value: "grace" } });
@@ -279,13 +277,13 @@ describe("range/overview", () => {
 
     it("should keep a value that another client sets while the value has focus", async () => {
       const rng = await createTestRange(client);
-      await rng.kv.set("operator", "ada");
+      await rng.kv.create("operator", "ada");
       await renderOverview(rng.key);
       const input = await screen.findByDisplayValue("ada");
       fireEvent.focus(input);
       await rng.kv.set("operator", "grace");
       // The changes land in order, so the second pair shows that the first landed.
-      await rng.kv.set("shift", "night");
+      await rng.kv.create("shift", "night");
       await screen.findByDisplayValue("night");
       fireEvent.blur(input);
       await screen.findByDisplayValue("grace");
@@ -294,7 +292,7 @@ describe("range/overview", () => {
 
     it("should collapse the section on its title and open it again on an action", async () => {
       const rng = await createTestRange(client);
-      await rng.kv.set("operator", "ada");
+      await rng.kv.create("operator", "ada");
       await renderOverview(rng.key);
       await screen.findByDisplayValue("ada");
       fireEvent.click(screen.getByRole("button", { name: /Metadata/, expanded: true }));
@@ -306,7 +304,7 @@ describe("range/overview", () => {
 
     it("should remove a pair", async () => {
       const rng = await createTestRange(client);
-      await rng.kv.set("operator", "ada");
+      await rng.kv.create("operator", "ada");
       await renderOverview(rng.key);
       await screen.findByDisplayValue("ada");
       fireEvent.click(screen.getByRole("button", { name: "Remove" }));
@@ -316,24 +314,24 @@ describe("range/overview", () => {
 
     it("should drop a pair that another client deletes", async () => {
       const rng = await createTestRange(client);
-      await rng.kv.set("operator", "ada");
+      await rng.kv.create("operator", "ada");
       await renderOverview(rng.key);
       await screen.findByDisplayValue("ada");
       const other = await createTestClient().ranges.retrieve(rng.key);
-      // A pair set from another client shows that the stream is live.
-      await other.kv.set("shift", "night");
+      // A pair created from another client shows that the stream is live.
+      await other.kv.create("shift", "night");
       await screen.findByDisplayValue("night");
       await other.kv.delete("operator");
       await waitFor(() => expect(screen.queryByDisplayValue("ada")).toBeNull());
       expect(screen.getByDisplayValue("night")).toBeTruthy();
     });
 
-    it("should show a value that another client sets", async () => {
+    it("should show a pair that another client creates", async () => {
       const rng = await createTestRange(client);
       await renderOverview(rng.key);
       await screen.findByRole("button", { name: "Metadata" });
       const other = await createTestClient().ranges.retrieve(rng.key);
-      await other.kv.set("operator", "ada");
+      await other.kv.create("operator", "ada");
       await screen.findByDisplayValue("ada");
     });
   });
@@ -499,7 +497,7 @@ describe("range/overview", () => {
 
     it("should show metadata without edit controls to a subject who may not update the range", async () => {
       const rng = await createTestRange(client);
-      await rng.kv.set("operator", "ada");
+      await rng.kv.create("operator", "ada");
       const as = await createTestClientWithGrants(client, {
         create: [lineplot.TYPE_RESOURCE_ID],
         retrieve: READS,

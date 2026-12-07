@@ -30,12 +30,15 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/auth/password"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
+	taskconfig "github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestPassword(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Auth Password Suite", SuiteConfig())
 }
 
@@ -51,13 +54,12 @@ var (
 	userSvc     *user.Service
 	apiSvc      *apipassword.Service
 	// These handlers run their routes as the API layer binds them.
-	changePassword freighter.UnaryHandler[apipassword.ChangeRequest, struct{}]
-	setPassword    freighter.UnaryHandler[
+	setPassword freighter.UnaryHandler[
 		apipassword.SetRequest,
 		apipassword.SetResponse,
 	]
 	createPassword    freighter.UnaryHandler[apipassword.CreateRequest, struct{}]
-	dispatchPassword  freighter.UnaryHandler[apipassword.DispatchRequest, struct{}]
+	dispatchPassword  freighter.UnaryHandler[apipassword.DispatchRequest, apipassword.DispatchResponse]
 	retrievePasswords freighter.UnaryHandler[
 		apipassword.RetrieveRequest,
 		apipassword.RetrieveResponse,
@@ -100,11 +102,11 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	}))
 	apiSvc = newService(authSvc)
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: rbacSvc,
-		Held: apiauth.HeldTables(),
+		Holders: taskconfig.NewHolders(),
+		DB:      db,
+		RBAC:    rbacSvc,
+		Held:    apiauth.HeldTables(),
 	}))
-	changePassword = bind.WritePrepared(binder, apiSvc.PrepareChange, apiSvc.Change)
 	setPassword = bind.WritePrepared(binder, apiSvc.PrepareSet, apiSvc.Set)
 	createPassword = bind.WritePrepared(binder, apiSvc.PrepareCreate, apiSvc.Create)
 	dispatchPassword = bind.Write(binder, apiSvc.Dispatch)
@@ -128,10 +130,9 @@ func newService(svc *auth.Service) *apipassword.Service {
 	}))
 }
 
-// login opens a session with proof and returns its token.
-func login(ctx context.Context, proof auth.Proof) string {
+func logIn(ctx context.Context, proof auth.Proof) string {
 	GinkgoHelper()
-	_, token := MustSucceed2(authSvc.Login(ctx, proof))
+	_, token := MustSucceed2(authSvc.LogIn(ctx, proof))
 	return token
 }
 
@@ -175,7 +176,7 @@ func createKey(ctx context.Context, subject resource.ID) string {
 	GinkgoHelper()
 	var token string
 	Expect(db.WithTx(ctx, func(tx gorp.Tx) (err error) {
-		_, token, err = apiKeySvc.NewWriter(tx).Create(ctx, subject, "spec")
+		_, token, err = apiKeySvc.NewWriter(tx).Create(ctx, subject, "spec", 0)
 		return err
 	})).To(Succeed())
 	return token

@@ -10,40 +10,43 @@
 import "@/feature/auth/Login.css";
 
 import {
-  auth,
+  type auth,
   type connection,
   ExpiredTokenError,
   InvalidCredentialsError,
   InvalidTokenError,
   MissingCredentialsError,
   SessionEndedError,
+  user,
 } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Divider } from "@synnaxlabs/lyra/divider";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form } from "@synnaxlabs/lyra/form";
-import { useAsyncEffect } from "@synnaxlabs/lyra/hooks";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import type { Input } from "@synnaxlabs/lyra/input";
 import { Note } from "@synnaxlabs/lyra/note";
 import { Status } from "@synnaxlabs/lyra/status";
 import { Text } from "@synnaxlabs/lyra/text";
-import type { Triggers } from "@synnaxlabs/lyra/triggers";
-import { Synnax } from "@synnaxlabs/pluto";
+import { Credential, Synnax } from "@synnaxlabs/pluto";
 import { deep, errors } from "@synnaxlabs/x";
-import { type ReactElement, useEffect, useRef, useState } from "react";
+import {
+  type ReactElement,
+  type SubmitEvent,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { z } from "zod";
 
-import { display } from "@/feature/auth/brand";
 import { Shell } from "@/feature/shell";
 import { Core } from "@/platform/core";
+import { OIDC } from "@/platform/credential/oidc";
 import { CSS } from "@/platform/css";
 import { Shell as PlatformShell } from "@/platform/shell";
 import { Session } from "@/session";
 
 const path = deep.path<z.infer<typeof credentialsZ>>();
-
-const LOG_IN_TRIGGER: Triggers.Trigger = ["Enter"];
 
 type Step = "cores" | "login";
 
@@ -53,13 +56,11 @@ const credentialsZ = z.object({
 });
 
 const USERNAME_INPUT_PROPS: Partial<Input.TextProps> = {
-  placeholder: "synnax",
   autoFocus: true,
   size: "large",
 };
 
 const PASSWORD_INPUT_PROPS: Partial<Input.TextProps> = {
-  placeholder: "seldon",
   type: "password",
   size: "large",
 };
@@ -79,73 +80,89 @@ const errorMessage = (status: connection.Status): string | undefined => {
   return error.message;
 };
 
-interface Accepted {
-  password: boolean;
-  oidc: boolean;
-  // undefined while the providers load, or after their request fails
-  providers?: auth.OIDCLogin[];
-}
-
-const DEFAULT_ACCEPTED: Accepted = { password: true, oidc: false, providers: [] };
-
-// An unreachable Core, or one older than the methods endpoint, keeps the password
-// form: the connection status reports the first, and the second accepts passwords.
-const useAccepted = (core?: auth.TokenlessParams): Accepted => {
-  const host = core?.host;
-  const port = core?.port;
-  const secure = core?.secure;
-  const key = host == null || port == null ? null : `${host}:${port}:${secure}`;
-  const [found, setFound] = useState<{ key: string; accepted: Accepted } | null>(null);
-  const handleError = Status.useErrorHandler();
-  useAsyncEffect(
-    async (signal) => {
-      if (key == null || host == null || port == null) return;
-      const tokenless = auth.createTokenlessClient({ host, port, secure });
-      const methods = await auth.retrieveMethods(tokenless).catch(() => null);
-      if (methods == null || signal.aborted) return;
-      const oidc = methods.includes("oidc");
-      const password = methods.includes("password");
-      setFound({ key, accepted: { password, oidc, providers: oidc ? undefined : [] } });
-      if (!oidc) return;
-      handleError(async () => {
-        const providers = await auth.retrieveProviders(tokenless);
-        if (!signal.aborted) setFound({ key, accepted: { password, oidc, providers } });
-      }, "Failed to retrieve the login providers");
-    },
-    [host, port, secure],
-  );
-  return found != null && found.key === key ? found.accepted : DEFAULT_ACCEPTED;
-};
-
 /**
- * Finishes a browser login the provider redirected back from, before any guard chooses
- * between the login surface and a session the browser already holds.
+ * Finishes a provider redirect, before any guard chooses between the login surface and
+ * a session the browser already holds. A login replaces the session. A link keeps it,
+ * and waits for the client to link the account to the logged-in user.
  */
 export const useCompleteBrowserLogin = (): void => {
+  const client = Synnax.use();
   const cores = Session.Core.useSelectMany();
+  const selected = Session.Core.useSelectSelectedKey();
   const servingCore = Core.detectConnection();
   const dispatch = Session.useDispatch();
   const handleError = Status.useErrorHandler();
+  const addStatus = Status.useAdder();
+  const reportUnfinished = Core.useReportUnfinished();
+  // a link waits here until the client connects
+  const pendingLink = useRef<Core.CompletedLogin>(undefined);
+  const link = Credential.OIDC.useLink();
+  const refreshLinks = Credential.OIDC.useRefresh();
   useEffect(() => {
-    handleError(() => {
-      const completed = Core.completeBrowserLogin();
-      if (completed == null) return;
-      const core = cores.find((c) => c.key === completed.core) ?? servingCore;
-      if (core == null) return;
-      const oidc = completed.credentials;
-      dispatch(Session.Core.set({ ...core, username: "", password: "", oidc }));
-      dispatch(Session.Core.select(core.key));
-    }, "Failed to log in");
+    const purpose = Core.pendingPurpose();
+    const section = Core.pendingSection();
+    if (section != null)
+      dispatch(Session.Nav.selectSection({ page: "settings", section }));
+    handleError(
+      () => {
+        let completed: Core.CompletedLogin | undefined;
+        try {
+          completed = Core.completeBrowserLogin();
+        } catch (e) {
+          reportUnfinished(
+            e,
+            purpose === "link" ? "Link not finished" : "Login not finished",
+          );
+          return;
+        }
+        if (completed == null) return;
+        if (completed.purpose === "link") {
+          if (completed.core !== selected)
+            throw new Error(
+              "The Console left the Core that started the link. Log in and try again.",
+            );
+          pendingLink.current = completed;
+          return;
+        }
+        const core = cores.find((c) => c.key === completed.core) ?? servingCore;
+        if (core == null) return;
+        const oidc = completed.credentials;
+        dispatch(Session.Core.set({ ...core, username: "", password: "", oidc }));
+        dispatch(Session.Core.select(core.key));
+      },
+      purpose === "link" ? "Failed to link account" : "Failed to log in",
+    );
   }, []);
+  useEffect(() => {
+    const pending = pendingLink.current;
+    if (pending == null || client == null) return;
+    pendingLink.current = undefined;
+    handleError(async () => {
+      // the session cookie is shared, so another tab can change the user mid-redirect
+      await client.auth.sessions.retrieve();
+      const subject = client.auth.subject;
+      if (subject == null || subject.key !== pending.subject)
+        throw new Error("Another user logged in during the link. Please try again.");
+      const { provider } = pending.credentials;
+      if (await link.updateAsync(pending.credentials)) {
+        // the Settings card may have read the accounts before the link landed
+        refreshLinks({ subject: user.resourceID(subject.key) });
+        addStatus({
+          variant: "success",
+          name: provider,
+          message: "Linked account",
+        });
+      }
+    }, "Failed to link account");
+  }, [client]);
 };
 
 /**
  * Full-screen login surface. Serves both initial login and credential re-entry after
- * the active Core rejects auth, where submitting resumes its connection.
+ * the active Core rejects auth. Each submit is a new login, with a new client.
  */
 export const Login = (): ReactElement => {
-  const client = Synnax.use();
-  const message = errorMessage(Synnax.useConnectionStatus());
+  const status = Synnax.useConnectionStatus();
   const servingCore = Core.detectConnection();
   const cores = Session.Core.useSelectMany();
   const activeKey = Session.Core.useSelectSelectedKey();
@@ -157,13 +174,17 @@ export const Login = (): ReactElement => {
     servingCore != null || activeKey != null ? "login" : "cores",
   );
   const target = servingCore ?? selectedCore;
-  const accepted = useAccepted(target);
-  const passwordAccepted = accepted.password;
-  const providers = accepted.providers ?? [];
+  // leaving the form ends the attempt the status reports on
+  const [left, setLeft] = useState(false);
+  const message = left ? undefined : errorMessage(status);
+  const { password: passwordAccepted, oidc: oidcAccepted } =
+    Core.useAcceptedMethods(target);
+  const loadedProviders = Core.useProviders(target, oidcAccepted);
+  const providers = loadedProviders ?? [];
   // a provider list that is still loading, or failed to load, says nothing yet
-  const noLogin =
-    !passwordAccepted && (!accepted.oidc || accepted.providers?.length === 0);
+  const noLogin = !passwordAccepted && (!oidcAccepted || loadedProviders?.length === 0);
   const handleError = Status.useErrorHandler();
+  const reportUnfinished = Core.useReportUnfinished();
   // a newer provider login replaces an older one, which then ends unreported
   const attempts = useRef(0);
   const mounted = useRef(false);
@@ -184,12 +205,15 @@ export const Login = (): ReactElement => {
         try {
           if (Session.Runtime.ENGINE !== "tauri")
             await Core.beginBrowserLogin(core.key, login);
-          else await Core.loginDesktop(core, login);
+          else await Core.logInDesktop(core, login);
         } catch (e) {
           failure = errors.fromUnknown(e);
         }
         if (attempt !== attempts.current) return;
-        if (failure != null) throw failure;
+        if (failure != null) {
+          reportUnfinished(failure, "Login not finished");
+          return;
+        }
         if (Session.Runtime.ENGINE !== "tauri") return;
         const current = Session.Core.selectState(store.getState(), core.key);
         // the token is saved under the address the login started with
@@ -200,10 +224,11 @@ export const Login = (): ReactElement => {
         )
           throw new Error("The Core's address changed during the login. Log in again.");
         // a user who left the login surface has moved on
-        if (mounted.current)
-          dispatch(Session.Core.recordLogin({ key: core.key, at: Date.now() }));
+        if (!mounted.current) return;
+        setLeft(false);
+        dispatch(Session.Core.recordLogin({ key: core.key, at: Date.now() }));
       },
-      `Failed to log in with ${display(login).label}`,
+      `Failed to log in with ${OIDC.display(login).label}`,
     );
   };
 
@@ -212,15 +237,21 @@ export const Login = (): ReactElement => {
     values: { username: selectedCore?.username ?? "", password: "" },
   });
 
-  const handleSubmit = (): void => {
+  const handleSubmit = (e: SubmitEvent<HTMLFormElement>): void => {
+    e.preventDefault();
     const coreToConnect = servingCore ?? selectedCore;
     if (!methods.validate() || coreToConnect == null) return;
     const credentials = methods.value();
     const { key } = coreToConnect;
-    // A same-credentials resubmit leaves the connection params untouched, so the
-    // provider never swaps the client; nudge the existing one to reconnect.
-    if (client != null && key === activeKey) client.reauthenticate(credentials);
-    dispatch(Session.Core.set({ ...coreToConnect, ...credentials, oidc: undefined }));
+    setLeft(false);
+    dispatch(
+      Session.Core.set({
+        ...coreToConnect,
+        ...credentials,
+        oidc: undefined,
+        lastLogin: Date.now(),
+      }),
+    );
     dispatch(Session.Core.select(key));
   };
 
@@ -267,7 +298,10 @@ export const Login = (): ReactElement => {
             <Button.Button
               variant="text"
               className={CSS.BE("login", "back")}
-              onClick={() => setStep("cores")}
+              onClick={() => {
+                setLeft(true);
+                setStep("cores");
+              }}
             >
               <Icon.Arrow.Left />
             </Button.Button>
@@ -284,7 +318,15 @@ export const Login = (): ReactElement => {
               <PlatformShell.Mark />
               <Flex.Box y align="center" gap="medium" full="x">
                 {passwordAccepted ? (
-                  <>
+                  // A form, so Enter in either field logs in.
+                  <Flex.Box
+                    el="form"
+                    y
+                    align="center"
+                    gap="medium"
+                    full="x"
+                    onSubmit={handleSubmit}
+                  >
                     <Flex.Box y full="x" empty>
                       <Form.TextField
                         path={path.username}
@@ -298,8 +340,7 @@ export const Login = (): ReactElement => {
                       />
                     </Flex.Box>
                     <Button.Button
-                      onClick={handleSubmit}
-                      trigger={LOG_IN_TRIGGER}
+                      type="submit"
                       variant="filled"
                       size="large"
                       full="x"
@@ -308,7 +349,7 @@ export const Login = (): ReactElement => {
                       Log in
                       <Icon.Arrow.Right />
                     </Button.Button>
-                  </>
+                  </Flex.Box>
                 ) : (
                   noLogin && (
                     <Flex.Box y align="center" gap="small">
@@ -346,22 +387,24 @@ export const Login = (): ReactElement => {
                     full="x"
                     className={CSS.BE("login", "providers")}
                   >
-                    {providers.map((login) => {
-                      const { label, icon } = display(login);
-                      return (
-                        <Button.Button
-                          key={login.provider}
-                          onClick={() => handleProvider(login)}
-                          variant="outlined"
-                          size="large"
-                          full="x"
-                          justify="center"
-                        >
-                          {icon}
-                          Log in with {label}
-                        </Button.Button>
-                      );
-                    })}
+                    <Icon.Colored>
+                      {providers.map((login) => {
+                        const { label, icon } = OIDC.display(login);
+                        return (
+                          <Button.Button
+                            key={login.provider}
+                            onClick={() => handleProvider(login)}
+                            variant="outlined"
+                            size="large"
+                            full="x"
+                            justify="center"
+                          >
+                            {icon}
+                            Log in with {label}
+                          </Button.Button>
+                        );
+                      })}
+                    </Icon.Colored>
                   </Flex.Box>
                 )}
                 {errorNote}

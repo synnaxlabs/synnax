@@ -43,6 +43,7 @@ const renderSymbol = (
               nodeKey="g1"
               selected={false}
               onConfigChange={vi.fn()}
+              onLockChange={vi.fn()}
               config={schematic.groupBoxNodeConfigZ.parse({ variant: "group_box" })}
               {...props}
             />
@@ -138,35 +139,30 @@ describe("GroupBox.spec.Node", () => {
     const { container } = renderSymbol({
       selected: true,
       draggable: false,
-      config: {
-        ...schematic.groupBoxNodeConfigZ.parse({ variant: "group_box" }),
-        locked: true,
-      },
+      locked: true,
     });
     expect(container.querySelector(".pluto-group-box__lock")).not.toBeNull();
   });
 
+  it("should hide the lock chip when the box cannot change its lock", () => {
+    const { container } = renderSymbol({ selected: true, onLockChange: undefined });
+    expect(container.querySelector(".pluto-group-box__lock")).toBeNull();
+  });
+
   it("should show the open padlock while unlocked and lock on click", () => {
-    const onConfigChange = vi.fn();
-    const { container } = renderSymbol({ selected: true, onConfigChange });
+    const onLockChange = vi.fn();
+    const { container } = renderSymbol({ selected: true, onLockChange });
     expect(container.querySelector(".lyra-icon--unlock")).not.toBeNull();
     expect(container.querySelector(".lyra-icon--lock")).toBeNull();
     fireEvent.click(chip(container));
-    expect(onConfigChange).toHaveBeenCalledWith({ locked: true });
+    expect(onLockChange).toHaveBeenCalledWith(true);
   });
 
   it("should show the closed padlock while locked and unlock on click", () => {
-    const onConfigChange = vi.fn();
-    const { container } = renderSymbol({
-      selected: true,
-      onConfigChange,
-      config: {
-        ...schematic.groupBoxNodeConfigZ.parse({ variant: "group_box" }),
-        locked: true,
-      },
-    });
+    const onLockChange = vi.fn();
+    const { container } = renderSymbol({ selected: true, locked: true, onLockChange });
     expect(container.querySelector(".lyra-icon--lock")).not.toBeNull();
     fireEvent.click(chip(container));
-    expect(onConfigChange).toHaveBeenCalledWith({ locked: false });
+    expect(onLockChange).toHaveBeenCalledWith(false);
   });
 });

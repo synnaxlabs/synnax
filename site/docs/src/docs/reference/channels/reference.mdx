@@ -28,6 +28,12 @@ it can have, and the errors that channel operations can return.
   [rename the channel](/reference/channels/rename-and-delete#rename-channels).
 </Field.Item>
 
+<Field.Item label="Description" field="description" type="string" default='""'>
+  Free text that says what the channel holds, at most 1,024 characters. A channel search
+  also finds the channel by the words of its description, but a match in the name ranks
+  first. Set it when you create the channel with a client library.
+</Field.Item>
+
 <Field.Item
   label="Data type"
   field={{ py: "data_type", ts: "dataType" }}
@@ -159,9 +165,11 @@ type of an index channel.
 - Each name is unique. Names are case-sensitive, so `tank_pressure` and `Tank_pressure`
   are two different names.
 
-An administrator can turn off these rules on a Core with the
+An administrator can turn off the first two rules on a Core with the
 [`--disable-channel-name-validation`](/reference/enterprise/cli-reference#flags) flag.
-Then names can have any characters, and two channels can have the same name.
+Then a name can hold any valid UTF-8 text but a `.`, and each name stays unique. The
+Core stores each name in Unicode Normalization Form C (NFC), so two names that differ
+only in their Unicode form are the same name.
 
 <Divider.Divider x />
 
@@ -181,6 +189,14 @@ Then names can have any characters, and two channels can have the same name.
   <Problem.Fix>Change the name to follow the name rules.</Problem.Fix>
 </Problem.Item>
 
+<Problem.Item message={"channel name '<name>' cannot hold a '.' or invalid UTF-8"}>
+  <Problem.Cause>
+    Name validation is off, and the name holds a `.` or text that is not valid UTF-8. A
+    `.` separates the folders of a channel path.
+  </Problem.Cause>
+  <Problem.Fix>Remove the `.` or the invalid text from the name.</Problem.Fix>
+</Problem.Item>
+
 </Problem.List>
 
 ### Indexes
@@ -197,12 +213,12 @@ Then names can have any characters, and two channels can have the same name.
   <Problem.Fix>Remove the index setting.</Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"index channel with key <key> does not exist"}>
+<Problem.Item message={"index: channel <key> does not exist"}>
   <Problem.Cause>The index does not exist.</Problem.Cause>
   <Problem.Fix>Create the index channel first.</Problem.Fix>
 </Problem.Item>
 
-<Problem.Item message={"channel <key> is not an index"}>
+<Problem.Item message={'index: channel "<name>": not an index'}>
   <Problem.Cause>
     The index setting points to a channel that is not an index channel.
   </Problem.Cause>

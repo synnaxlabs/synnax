@@ -75,7 +75,7 @@ afterEach(async () => {
 
 /** Creates a certificate with a private key, which makes the key a used secret. */
 const createCertificate = async () => {
-  const c = await client.certificates.set({
+  const c = await client.certificates.create({
     name: uniqueName("certificate"),
     source: "stored",
     ...CERTIFICATE,
@@ -236,10 +236,10 @@ describe("Secret.Secrets", () => {
 
   it("offers no replacement for a file secret", async () => {
     const r = await client.racks.create({ name: uniqueName("rack") });
-    const s = await client.secrets.set({
+    const s = await client.secrets.create({
       name: uniqueName("secret"),
       source: "file",
-      fileName: "token",
+      filename: "token",
       rack: r.key,
     });
     createdSecrets.push(s.key);
@@ -387,7 +387,7 @@ describe("Secret.Secrets", () => {
 
   it("lists only the secrets that match the search", async () => {
     const prefix = uniqueName("search");
-    const match = await client.secrets.set({
+    const match = await client.secrets.create({
       name: `${prefix}-match`,
       source: "stored",
       value: "v",

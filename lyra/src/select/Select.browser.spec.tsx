@@ -33,10 +33,10 @@ import { List } from "@/list";
 import { Menu } from "@/menu";
 import type { position } from "@/position";
 import { Select } from "@/select";
+import { Shortcut } from "@/shortcut";
 import { computed, renderThemed, resolve } from "@/styletest";
 import { Tag } from "@/tag";
 import { Text } from "@/text";
-import { Triggers } from "@/triggers";
 
 const TWO_LINE_KEYS = ["1", "2", "3", "4", "5", "6"];
 
@@ -130,7 +130,7 @@ const renderCheckable = async (
   favorite?: ReactElement,
 ): Promise<(text: string) => Element> => {
   const { getByText } = await renderThemed(
-    <Triggers.Provider>
+    <Shortcut.Provider>
       <List.Columns columns={CHECKABLE_COLUMNS}>
         <List.Headings checkable />
         <Select.Frame<string, undefined>
@@ -154,7 +154,7 @@ const renderCheckable = async (
           </List.Scroll>
         </Select.Frame>
       </List.Columns>
-    </Triggers.Provider>,
+    </Shortcut.Provider>,
   );
   return (text) => getByText(text, { exact: true }).element();
 };
@@ -164,7 +164,7 @@ const KEYS = Array.from({ length: 30 }, (_, i) => `key-${i}`);
 
 const renderFooter = async (): Promise<Element> => {
   const { getByText } = await renderThemed(
-    <Triggers.Provider>
+    <Shortcut.Provider>
       <Dialog.Frame>
         <Select.Frame<string, undefined> data={KEYS} onChange={() => {}}>
           <Select.SingleTrigger placeholder="Pick" />
@@ -182,7 +182,7 @@ const renderFooter = async (): Promise<Element> => {
           </Select.Dialog>
         </Select.Frame>
       </Dialog.Frame>
-    </Triggers.Provider>,
+    </Shortcut.Provider>,
   );
   await userEvent.click(getByText("Pick").element());
   const dialog = page.getByRole("dialog");
@@ -229,7 +229,7 @@ const listSelect = (
 
 const renderChoice = async (select: ReactElement): Promise<Element> => {
   const { container } = await renderThemed(
-    <Triggers.Provider>{select}</Triggers.Provider>,
+    <Shortcut.Provider>{select}</Shortcut.Provider>,
   );
   return container.querySelector(".lyra-dialog__trigger") as Element;
 };
@@ -264,7 +264,7 @@ const renderPinnedOptions = async (
   surface: Select.DialogProps["surface"],
 ): Promise<PinnedOptions> => {
   await renderThemed(
-    <Triggers.Provider>
+    <Shortcut.Provider>
       <Dialog.Frame variant="floating">
         <Dialog.Trigger>Pick</Dialog.Trigger>
         <Select.Frame<string, undefined> data={["alpha"]} onChange={() => {}}>
@@ -289,7 +289,7 @@ const renderPinnedOptions = async (
           </Select.Dialog>
         </Select.Frame>
       </Dialog.Frame>
-    </Triggers.Provider>,
+    </Shortcut.Provider>,
   );
   await userEvent.click(page.getByText("Pick"));
   const dialog = page.getByRole("dialog", { name: "Key" });
@@ -381,7 +381,7 @@ const LEVELS = [
 /** Opens a select from the keyboard, inside a modal. */
 const openInModal = async (multiple = false): Promise<HTMLElement> => {
   await renderThemed(
-    <Triggers.Provider>
+    <Shortcut.Provider>
       <Dialog.Frame variant="modal" initialVisible>
         <Dialog.Dialog>
           {multiple ? (
@@ -400,7 +400,7 @@ const openInModal = async (multiple = false): Promise<HTMLElement> => {
           )}
         </Dialog.Dialog>
       </Dialog.Frame>
-    </Triggers.Provider>,
+    </Shortcut.Provider>,
   );
   const trigger = page.getByRole("button", { name: /^Level/ }).element();
   assert(trigger instanceof HTMLElement);
@@ -580,7 +580,7 @@ const renderSearchless = async (
     </Select.Item>
   ));
   const { getByRole } = await renderThemed(
-    <Triggers.Provider>
+    <Shortcut.Provider>
       {multiple ? (
         <Select.Simple<string>
           resourceName="level"
@@ -602,7 +602,7 @@ const renderSearchless = async (
           {items}
         </Select.Simple>
       )}
-    </Triggers.Provider>,
+    </Shortcut.Provider>,
   );
   await userEvent.click(getByRole("button", { name: multiple ? "Levels" : /^Level/ }));
   const dialog = getByRole("dialog").element();
@@ -630,7 +630,7 @@ const EditButton = ({ name }: EditButtonProps): ReactElement => {
   );
 };
 
-/** Opens a select whose options each hold a button that opens a view. */
+/** Opens a select, hovering its first option, whose options each open a view. */
 const renderEditable = async (): Promise<ReturnType<typeof vi.fn>> => {
   const onChange = vi.fn();
   const items = ["low", "medium", "high"].map((key) => (
@@ -640,16 +640,17 @@ const renderEditable = async (): Promise<ReturnType<typeof vi.fn>> => {
     </Select.Item>
   ));
   await renderThemed(
-    <Triggers.Provider>
+    <Shortcut.Provider>
       <Select.Simple<string>
         resourceName="level"
         multiple
         value={[]}
         onChange={onChange}
+        initialHover={0}
       >
         {items}
       </Select.Simple>
-    </Triggers.Provider>,
+    </Shortcut.Provider>,
   );
   await openEditable();
   return onChange;
@@ -689,7 +690,7 @@ const MenuSingle = ({
   });
   const [value, setValue] = useState<string>();
   return (
-    <Triggers.Provider>
+    <Shortcut.Provider>
       <Select.Single<string, MenuEntry>
         data={data}
         getItem={getItem}
@@ -706,7 +707,7 @@ const MenuSingle = ({
       >
         {renderMenuEntry}
       </Select.Single>
-    </Triggers.Provider>
+    </Shortcut.Provider>
   );
 };
 
@@ -762,7 +763,7 @@ describe("Select", () => {
     it("should close when Tab moves the focus on from its trigger", async () => {
       const onChange = vi.fn();
       await renderThemed(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <Select.Simple<string>
             resourceName="level"
             value="low"
@@ -773,7 +774,7 @@ describe("Select", () => {
             {LEVELS}
           </Select.Simple>
           <input aria-label="After" />
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       const trigger = page.getByRole("button", { name: /^Level/ });
       trigger.element().focus();
@@ -798,7 +799,7 @@ describe("Select", () => {
     const openStage = async (surface: "dialog" | "menu"): Promise<Mock> => {
       const onChange = vi.fn();
       await renderThemed(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <Dialog.Frame variant="floating">
             <Dialog.Trigger>Stage</Dialog.Trigger>
             <Select.Frame<string, undefined> multiple value={[]} onChange={onChange}>
@@ -813,7 +814,7 @@ describe("Select", () => {
               </Select.Dialog>
             </Select.Frame>
           </Dialog.Frame>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       await userEvent.click(page.getByText("Stage"));
       const dialog = page.getByRole("dialog", { name: "Stage" });
@@ -924,9 +925,9 @@ describe("Select", () => {
   describe("text multiple trigger", () => {
     it("should get the focus back once its last tag goes", async () => {
       const { container } = await renderThemed(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <TextTags />
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       const add = Array.from(container.querySelectorAll("button")).at(-1);
       assert(add instanceof HTMLElement);
@@ -1236,14 +1237,14 @@ describe("Select", () => {
 
     it("should scroll to a choice that loads after the dialog opens", async () => {
       const { container, rerender } = await renderThemed(
-        <Triggers.Provider>{listSelect(true, [])}</Triggers.Provider>,
+        <Shortcut.Provider>{listSelect(true, [])}</Shortcut.Provider>,
       );
       const dialog = await openDialog(
         container.querySelector(".lyra-dialog__trigger") as Element,
       );
       // The first try at the reveal finds no options.
       await scheduler.nextFrame();
-      await rerender(<Triggers.Provider>{listSelect(true)}</Triggers.Provider>);
+      await rerender(<Shortcut.Provider>{listSelect(true)}</Shortcut.Provider>);
       await expect.poll(() => isInView(dialog, CHOICE)).toBe(true);
     });
 
@@ -1257,7 +1258,7 @@ describe("Select", () => {
     ])("should not scroll to a late choice once the user %s", async (_, act) => {
       const early = MANY_KEYS.filter((key) => key !== CHOICE);
       const { container, rerender } = await renderThemed(
-        <Triggers.Provider>{listSelect(true, early)}</Triggers.Provider>,
+        <Shortcut.Provider>{listSelect(true, early)}</Shortcut.Provider>,
       );
       const dialog = await openDialog(
         container.querySelector(".lyra-dialog__trigger") as Element,
@@ -1266,7 +1267,7 @@ describe("Select", () => {
       // The reveal waits for the choice once the dialog shows.
       await scheduler.nextFrame();
       await act(scroll);
-      await rerender(<Triggers.Provider>{listSelect(true)}</Triggers.Provider>);
+      await rerender(<Shortcut.Provider>{listSelect(true)}</Shortcut.Provider>);
       await scheduler.nextFrame();
       await scheduler.nextFrame();
       expect(scroll.scrollTop).toBe(0);
@@ -1275,7 +1276,9 @@ describe("Select", () => {
     it("should not scroll to a late choice once the user searches", async () => {
       const early = MANY_KEYS.filter((key) => key !== CHOICE);
       const select = (data: string[]): ReactElement => (
-        <Triggers.Provider>{listSelect(true, data, () => {})}</Triggers.Provider>
+        <Shortcut.Provider>
+          <>{listSelect(true, data, () => {})}</>
+        </Shortcut.Provider>
       );
       const { container, rerender } = await renderThemed(select(early));
       const dialog = await openDialog(
@@ -1338,7 +1341,7 @@ describe("Select", () => {
       const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
       onTestFinished(() => scroll.mockRestore());
       await renderThemed(
-        <Triggers.Provider>
+        <Shortcut.Provider>
           <Dialog.Frame variant="modal" visible>
             <Dialog.Dialog>
               <Select.Frame<string, undefined>
@@ -1358,7 +1361,7 @@ describe("Select", () => {
               </Select.Frame>
             </Dialog.Dialog>
           </Dialog.Frame>
-        </Triggers.Provider>,
+        </Shortcut.Provider>,
       );
       await scheduler.nextFrame();
       await scheduler.nextFrame();
@@ -1652,7 +1655,6 @@ describe("Select", () => {
   describe("views", () => {
     it("should press Back with Enter and pick nothing", async () => {
       const onChange = await renderEditable();
-      await userEvent.keyboard("{ArrowDown}");
       // Space opens the view from the focused button, so the opener has the focus in
       // every browser.
       (page.getByRole("button", { name: "Edit low" }).element() as HTMLElement).focus();
@@ -1669,7 +1671,6 @@ describe("Select", () => {
 
     it("should open the view again with Enter on the opener and pick nothing", async () => {
       const onChange = await renderEditable();
-      await userEvent.keyboard("{ArrowDown}");
       const opener = page.getByRole("button", { name: "Edit low" });
       (opener.element() as HTMLElement).focus();
       await userEvent.keyboard("{Enter}");
@@ -1683,7 +1684,6 @@ describe("Select", () => {
 
     it("should not move the hover with an arrow key on the opener", async () => {
       const onChange = await renderEditable();
-      await userEvent.keyboard("{ArrowDown}");
       (page.getByRole("button", { name: "Edit low" }).element() as HTMLElement).focus();
       await userEvent.keyboard("{ArrowDown}");
       await userEvent.click(page.getByPlaceholder("Search levels..."));
@@ -1697,7 +1697,6 @@ describe("Select", () => {
 
     it("should keep the keys from the options while a view shows", async () => {
       const onChange = await renderEditable();
-      await userEvent.keyboard("{ArrowDown}");
       await openView();
       await userEvent.click(page.getByLabelText("Name"));
       await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
@@ -1714,7 +1713,6 @@ describe("Select", () => {
 
     it("should answer the keys again after the dialog closes on a view", async () => {
       const onChange = await renderEditable();
-      await userEvent.keyboard("{ArrowDown}");
       await openView();
       await userEvent.keyboard("{Escape}");
       await expect.element(page.getByText("Editing low")).not.toBeInTheDocument();
@@ -1729,7 +1727,7 @@ describe("Select", () => {
           data: MENU_ENTRIES,
         });
         return (
-          <Triggers.Provider>
+          <Shortcut.Provider>
             <Select.Single<string, MenuEntry>
               data={data}
               getItem={getItem}
@@ -1740,7 +1738,7 @@ describe("Select", () => {
             >
               {renderMenuEntry}
             </Select.Single>
-          </Triggers.Provider>
+          </Shortcut.Provider>
         );
       };
       await renderThemed(<Tall />);

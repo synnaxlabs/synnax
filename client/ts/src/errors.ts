@@ -49,6 +49,26 @@ export class PathError extends ValidationError.sub("path") {
   }
 }
 
+/** Raised when a user already has an account of a provider linked. */
+export class ProviderLinkedError extends ValidationError.sub("provider_linked") {}
+
+/** Raised when a provider account is linked to another user. */
+export class AccountLinkedError extends ValidationError.sub("account_linked") {}
+
+/**
+ * Raised by an apply whose plan changed after the caller planned it. `impact.planOf`
+ * parses the plan as it is now.
+ */
+export class PlanChangedError extends SynnaxError.sub("impact.plan_changed") {
+  /** plan is the plan as it is now, as the Core sent it. */
+  readonly plan: string;
+
+  constructor(plan: string) {
+    super("the records that the change touches changed");
+    this.plan = plan;
+  }
+}
+
 /** AuthError is raised when an authentication error occurs. */
 export class AuthError extends SynnaxError.sub("auth") {}
 
@@ -158,6 +178,10 @@ const decode = (payload: errors.Payload): Error | null => {
   if (!payload.type.startsWith(SynnaxError.TYPE)) return null;
   if (payload.type.startsWith(ValidationError.TYPE)) {
     if (payload.type === PathError.TYPE) return PathError.decode(payload);
+    if (payload.type === ProviderLinkedError.TYPE)
+      return new ProviderLinkedError(payload.data);
+    if (payload.type === AccountLinkedError.TYPE)
+      return new AccountLinkedError(payload.data);
     return new ValidationError(payload.data);
   }
 
@@ -198,6 +222,7 @@ const decode = (payload: errors.Payload): Error | null => {
     return new ControlError(payload.data);
   }
 
+  if (payload.type === PlanChangedError.TYPE) return new PlanChangedError(payload.data);
   if (payload.type.startsWith(NotCachedError.TYPE))
     return new NotCachedError(payload.data);
 
@@ -230,6 +255,8 @@ const encode: errors.Encoder = (error) => {
       data: JSON.stringify({ path, error: errors.encode(cause) }),
     };
   }
+  if (error instanceof PlanChangedError)
+    return { type: PlanChangedError.TYPE, data: error.plan };
   return { type: error.type, data: error.message };
 };
 

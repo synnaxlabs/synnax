@@ -221,6 +221,8 @@ func checkArraySizes(
 		resolution.ValueKindFloat,
 		resolution.ValueKindBool,
 		resolution.ValueKindIdent:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", val.Kind))
 	}
 }
 
@@ -333,6 +335,8 @@ func defaultInvariantViolation(
 		resolution.ValueKindFloat,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", f.Default.Kind))
 	}
 	return "", false
 }
@@ -475,6 +479,8 @@ func checkGroupMember(
 	case resolution.ValueKindBool,
 		resolution.ValueKindArray,
 		resolution.ValueKindStruct:
+	default:
+		panic(fmt.Sprintf("unknown value kind %d", f.Default.Kind))
 	}
 	c.diag.Add(diagnostics.Errorf(
 		nil,
@@ -485,27 +491,44 @@ func checkGroupMember(
 	))
 }
 
-// checkDurationDefaults enforces that a duration literal defaults only a field whose
-// type is telem's TimeSpan.
-func checkDurationDefaults(c *analysisCtx) {
+// checkUnitDefaults enforces that a unit literal defaults only a field of the unit's
+// telem type: a duration a TimeSpan, and a rate a Rate.
+func checkUnitDefaults(c *analysisCtx) {
 	forEachDefaultedField(c, func(typ resolution.Type, f resolution.Field) {
-		if f.Default.Duration == "" || isTimeSpan(f.Type, c.table) {
+		lit := f.Default.UnitLiteral
+		if lit == "" {
+			return
+		}
+		u := unitOf(lit)
+		if isTelemType(f.Type, c.table, u.typ) {
 			return
 		}
 		c.diag.Add(diagnostics.Errorf(
 			nil,
-			"default %s on field %q in %q has a duration unit, but the field's type is "+
-				"not telem.TimeSpan. Write the value without a unit.",
-			f.Default.Duration,
+			"default %s on field %q in %q has a %s unit, but the field's type is "+
+				"not telem.%s. Write the value without a unit.",
+			lit,
 			f.Name,
 			typ.Name,
+			u.name,
+			u.typ,
 		))
 	})
 }
 
-// isTimeSpan reports whether ref denotes telem's TimeSpan, live or at a pinned version,
-// through aliases and distinct bases.
-func isTimeSpan(ref resolution.TypeRef, table *resolution.Table) bool {
+// unit names the kind of a unit literal and the telem type that takes it.
+type unit struct{ name, typ string }
+
+func unitOf(lit string) unit {
+	if strings.HasSuffix(lit, "Hz") {
+		return unit{name: "rate", typ: "Rate"}
+	}
+	return unit{name: "duration", typ: "TimeSpan"}
+}
+
+// isTelemType reports whether ref denotes the telem type name, live or at a pinned
+// version, through aliases and distinct bases.
+func isTelemType(ref resolution.TypeRef, table *resolution.Table, name string) bool {
 	visited := set.New[string]()
 	for {
 		typ, _, ok := resolution.Dealias(ref, table)
@@ -513,7 +536,7 @@ func isTimeSpan(ref resolution.TypeRef, table *resolution.Table) bool {
 			return false
 		}
 		visited.Add(typ.QualifiedName)
-		if isTelem(typ.Namespace) && typ.Name == "TimeSpan" {
+		if isTelem(typ.Namespace) && typ.Name == name {
 			return true
 		}
 		distinct, ok := typ.Form.(resolution.DistinctForm)

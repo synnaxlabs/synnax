@@ -12,18 +12,27 @@ package testutil
 
 import (
 	"context"
-	"fmt"
-	"math/rand/v2"
+	"crypto/rand"
 
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
+	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/x/telem"
 )
+
+// NameRules returns the name rule of each scope that has one, as the service layer
+// gives them to the group service.
+func NameRules() map[resource.Type]group.NameRule {
+	return map[resource.Type]group.NameRule{
+		resource.TypeChannel: channel.CheckFolderName,
+	}
+}
 
 // UniqueChannelName generates a random channel name that should be unique. Channel name
 // uniqueness itself is enforced by the channel service during creation.
 func UniqueChannelName() string {
-	return fmt.Sprintf("test_ch_%016x", rand.Uint64())
+	return "test_ch_" + rand.Text()
 }
 
 // CreateVirtual creates count virtual channels with unique names through svc in db and
@@ -48,4 +57,19 @@ func CreateVirtual(
 		return nil, err
 	}
 	return channel.KeysFromChannels(channels), nil
+}
+
+// Delete deletes the channels with keys through svc in tx, as a delete with no picks
+// does. A built-in channel or a record that restricts a channel fails it.
+func Delete(
+	ctx context.Context,
+	svc *channel.Service,
+	tx gorp.Tx,
+	keys ...channel.Key,
+) error {
+	removed, effects, err := svc.PlanDelete(ctx, tx, keys)
+	if err != nil {
+		return err
+	}
+	return svc.NewWriter(tx).DeletePlanned(ctx, removed, effects)
 }

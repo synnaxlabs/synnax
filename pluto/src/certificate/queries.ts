@@ -45,14 +45,14 @@ export const { use, useResult } = Flux.createRetrieve<
   getCached: ({ client, query: { key } }) => client.certificates.watch(key).getCached(),
 });
 
-/** Creates a certificate, or replaces the certificate whose key exists. */
+/** Creates a certificate. */
 export const { useUpdate: useCreate } = Flux.createUpdate<
   certificate.New,
   certificate.Certificate
 >({
   name: RESOURCE_NAME,
   verbs: verbs.CREATE,
-  update: async ({ client, data }) => await client.certificates.set(data),
+  update: async ({ client, data }) => await client.certificates.create(data),
 });
 
 export interface RenameParams extends Pick<certificate.Certificate, "key" | "name"> {}

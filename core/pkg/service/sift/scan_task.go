@@ -91,18 +91,16 @@ type scanner struct {
 	rack rack.Key
 }
 
-var _ driver.Scanner = scanner{}
+var _ driver.Scanner[device.Device] = scanner{}
 
 // Check implements driver.Scanner.
 func (s scanner) Check(ctx context.Context, dev device.Device) error {
-	return s.withDevice(
-		ctx,
-		dev,
-		func(ctx context.Context, conn *grpc.ClientConn) error {
-			_, err := pingv1.NewPingServiceClient(conn).Ping(ctx, &pingv1.PingRequest{})
-			return err
-		},
-	)
+	return s.withDevice(ctx, dev, ping)
+}
+
+func ping(ctx context.Context, conn *grpc.ClientConn) error {
+	_, err := pingv1.NewPingServiceClient(conn).Ping(ctx, &pingv1.PingRequest{})
+	return err
 }
 
 // Exec implements driver.Scanner.
@@ -173,12 +171,12 @@ func (s scanner) testConnection(ctx context.Context, cmd task.Command) error {
 			args.Connection.APIKey,
 		)
 	}
-	conn, err := dial(args.Connection.URI, string(apiKey))
-	if err != nil {
-		return err
-	}
-	_, err = pingv1.NewPingServiceClient(conn).Ping(ctx, &pingv1.PingRequest{})
-	return errors.Combine(failure(args.Connection.URI, err), conn.Close())
+	return withConnection(
+		ctx,
+		s.cfg,
+		uriConnection(args.Connection.URI, string(apiKey)),
+		ping,
+	)
 }
 
 func (s scanner) listAssets(
@@ -238,16 +236,31 @@ func (s scanner) withDevice(
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(ctx, s.cfg.Timeout.Duration())
+	c, err := deviceConnection(ctx, s.cfg.Secret, s.cfg.DB, props)
+	if err != nil {
+		return err
+	}
+	return withConnection(ctx, s.cfg, c, f)
+}
+
+// withConnection opens c and calls f with the connection. f must return within the
+// timeout of cfg.
+func withConnection(
+	ctx context.Context,
+	cfg FactoryConfig,
+	c connection,
+	f func(context.Context, *grpc.ClientConn) error,
+) error {
+	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout.Duration())
 	defer cancel()
-	conn, err := connect(ctx, s.cfg.Secret, s.cfg.DB, props)
+	conn, err := c.open()
 	if err != nil {
 		return err
 	}
 	defer func() {
 		if err := conn.Close(); err != nil {
-			s.cfg.L.Warn("failed to close connection", zap.Error(err))
+			cfg.L.Warn("failed to close connection", zap.Error(err))
 		}
 	}()
-	return failure(props.URI, f(ctx, conn))
+	return failure(c.addr, f(ctx, conn))
 }

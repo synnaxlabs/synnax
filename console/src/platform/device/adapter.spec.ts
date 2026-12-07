@@ -9,11 +9,12 @@
 
 import { device } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import type { record } from "@synnaxlabs/x";
+import { caseconv, record } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
 import { Device } from "@/platform/device";
 import {
@@ -28,6 +29,7 @@ const client = createTestClient();
 const ADAPTER = Device.createLegacyAdapter({
   make: "make",
   zeroProperties: { rate: 10, channels: {} },
+  schemas: { properties: record.unknownZ() },
   suggestIdentifiers: () => [],
 });
 
@@ -93,10 +95,14 @@ describe("createLegacyAdapter", () => {
     const save = async (
       dev: device.Device,
       zeroProperties: record.Unknown = { rate: 10, channels: {} },
+      schemas: Pick<device.DeviceSchemas, "properties"> = {
+        properties: record.unknownZ(),
+      },
     ): Promise<device.Device> => {
       const adapter = Device.createLegacyAdapter({
         make: "make",
         zeroProperties,
+        schemas,
         suggestIdentifiers: () => [],
       });
       const name = uniqueName("named");
@@ -114,6 +120,27 @@ describe("createLegacyAdapter", () => {
       const dev = await createTestDevice(client, { configured: false });
       const { properties } = await save(dev);
       expect(properties).toEqual({ rate: 10, channels: {}, identifier: "dev1" });
+    });
+
+    it("should store multi-word zero keys in the form that the Core stores them in", async () => {
+      const dev = await createTestDevice(client, { configured: false });
+      const properties = z.object({
+        readIndex: z.number(),
+        analogInput: z.object({
+          portCount: z.number(),
+          channels: caseconv.preserveKeys(z.record(z.string(), z.number())),
+        }),
+      });
+      const saved = await save(
+        dev,
+        { readIndex: 0, analogInput: { portCount: 4, channels: { "/flow_rate": 1 } } },
+        { properties },
+      );
+      expect(saved.properties).toEqual({
+        read_index: 0,
+        analog_input: { port_count: 4, channels: { "/flow_rate": 1 } },
+        identifier: "dev1",
+      });
     });
 
     it("should keep the properties the device already has", async () => {

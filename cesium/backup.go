@@ -10,10 +10,12 @@
 package cesium
 
 import (
+	"context"
 	"path"
 
 	"github.com/samber/lo"
 	"github.com/synnaxlabs/cesium/internal/meta"
+	"github.com/synnaxlabs/x/errors"
 	xfs "github.com/synnaxlabs/x/io/fs"
 	"github.com/synnaxlabs/x/set"
 )
@@ -41,10 +43,28 @@ func MetaFiles(fs xfs.FS) ([]string, error) {
 }
 
 // RestoreMeta puts the metadata files in backup, at the paths that MetaFiles returns,
-// back into the database in fs, and keeps the telemetry. It moves the directory of each
-// channel that backup has no metadata for into the directory orphans in fs, which it
-// creates when needed. No DB may be open on fs.
-func RestoreMeta(fs, backup xfs.FS, orphans string) error {
+// back into the database in fs, and keeps the telemetry. It first removes the files of
+// each channel whose delete has not finished, so a channel that backup knows comes back
+// with no data. As Open does, it keeps the files of such a channel that a kept channel
+// names as its index. It moves the directory of each channel that backup has no
+// metadata for into the directory orphans in fs, which it creates when needed. It then
+// clears the deletes. Its changes are durable when it returns, and a power loss before
+// then loses no channel. No DB may be open on fs.
+func RestoreMeta(fs, backup xfs.FS, orphans string) (err error) {
+	in, _, err := openIntents(fs)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, in.Close()) }()
+	kept, err := keptIndexes(fs, in)
+	if err != nil {
+		return err
+	}
+	if err = finishIntents(fs, lo.Reject(in.live(), func(key ChannelKey, _ int) bool {
+		return kept.Contains(key)
+	})); err != nil {
+		return err
+	}
 	live, err := channelKeys(fs)
 	if err != nil {
 		return err
@@ -61,6 +81,11 @@ func RestoreMeta(fs, backup xfs.FS, orphans string) error {
 		if _, err = fs.Sub(orphans); err != nil {
 			return err
 		}
+		// A power loss can drop a directory whose entry is not durable, and with it
+		// each channel moved into it.
+		if err = fs.SyncDir(""); err != nil {
+			return err
+		}
 	}
 	for _, key := range unknown {
 		dir := keyToDirName(key)
@@ -73,7 +98,71 @@ func RestoreMeta(fs, backup xfs.FS, orphans string) error {
 			return err
 		}
 	}
-	return nil
+	if err = fs.SyncDir(""); err != nil {
+		return err
+	}
+	return in.reset()
+}
+
+// ClearDeletes clears each delete that has not finished in the database in fs, so the
+// next Open drops none of their channels. No DB may be open on fs.
+func ClearDeletes(fs xfs.FS) (err error) {
+	exists, err := fs.Exists(intentsFile)
+	if err != nil || !exists {
+		return err
+	}
+	in, _, err := openIntents(fs)
+	if err != nil {
+		return err
+	}
+	return errors.Join(in.reset(), in.Close())
+}
+
+// keptIndexes returns each key with a live intent in in that the metadata of a channel
+// in fs with no live intent names as its index. Open keeps the files of such an index
+// until those channels go, so a restore keeps them too.
+func keptIndexes(fs xfs.FS, in *intents) (set.Set[ChannelKey], error) {
+	keys, err := channelKeys(fs)
+	if err != nil {
+		return nil, err
+	}
+	codec := newMetaCodec()
+	kept := set.New[ChannelKey]()
+	for _, key := range keys {
+		if in.has(key) {
+			continue
+		}
+		dir, err := fs.Sub(keyToDirName(key))
+		if err != nil {
+			return nil, err
+		}
+		idx, err := namedIndex(context.Background(), dir, codec)
+		if err != nil {
+			return nil, err
+		}
+		if idx != 0 && in.has(idx) {
+			kept.Add(idx)
+		}
+	}
+	return kept, nil
+}
+
+// finishIntents removes the directory of each key in keys that fs holds, then syncs the
+// root of fs.
+func finishIntents(fs xfs.FS, keys []ChannelKey) error {
+	for _, key := range keys {
+		dir := keyToDirName(key)
+		exists, err := fs.Exists(dir)
+		if err != nil {
+			return err
+		}
+		if exists {
+			if err = removeChannelDir(fs, dir); err != nil {
+				return err
+			}
+		}
+	}
+	return fs.SyncDir("")
 }
 
 // channelKeys returns the keys of the channel directories in fs. It skips the
@@ -93,7 +182,8 @@ func channelKeys(fs xfs.FS) ([]ChannelKey, error) {
 }
 
 // copyMeta copies the metadata file of the channel directory dir from src to dst, when
-// src has one.
+// src has one, and syncs dir in dst. It syncs dir also when the file was there before,
+// since an earlier restore that failed can have left a copy that is not durable.
 func copyMeta(src, dst xfs.FS, dir string) error {
 	file := path.Join(dir, meta.File)
 	if exists, err := src.Exists(file); err != nil || !exists {
@@ -102,5 +192,8 @@ func copyMeta(src, dst xfs.FS, dir string) error {
 	if _, err := dst.Sub(dir); err != nil {
 		return err
 	}
-	return xfs.CopyFile(src, dst, file)
+	if err := xfs.CopyFile(src, dst, file); err != nil {
+		return err
+	}
+	return dst.SyncDir(dir)
 }

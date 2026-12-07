@@ -11,6 +11,7 @@ import "schemas/synnax/channel"
 import "schemas/synnax/device"
 import "schemas/synnax/icd"
 import "schemas/synnax/task"
+import "schemas/x/control"
 import "schemas/x/payload"
 import "schemas/x/telem"
 
@@ -169,6 +170,7 @@ ReadEntry union on type extends BaseReadEntry {
         }
         channel   channel.Key = 0 {
             @doc value     "is the Synnax channel the tag value is written to."
+            @ref direction write
             @ref kind      use
             @ref on_delete restrict
         }
@@ -213,6 +215,7 @@ ReadConfig struct extends task.PersistConfig {
         configures an MQTT read task, which subscribes to topics and Sparkplug B tags on
         a broker device and writes their values to Synnax channels.
     """
+    @go entry            "mqtt_read_config"
     @go imex             body
     @go marshal
     @go migrate
@@ -252,11 +255,14 @@ WriteTarget union on type extends BaseWriteTarget {
         message  icd.WriteMessage {
             @doc value """
                 is the message the target publishes. A command on any bound channel
-                publishes one document.
+                publishes one payload.
             """
         }
 
-        @doc value "publishes the JSON documents of one ICD message to one topic."
+        @doc value """
+            publishes the JSON, text, or binary payloads of one ICD message to one
+            topic.
+        """
     }
     sparkplug {
         group     string = "" {
@@ -278,6 +284,7 @@ WriteTarget union on type extends BaseWriteTarget {
             @doc value     """
                 is the Synnax command channel whose writes trigger the command.
             """
+            @ref direction read
             @ref kind      use
             @ref on_delete restrict
         }
@@ -318,6 +325,7 @@ WriteConfig struct extends task.StartConfig {
         configures an MQTT write task, which publishes a message whenever a value is
         written to the command channel of a target.
     """
+    @go entry            "mqtt_write_config"
     @go imex             body
     @go marshal
     @go migrate
@@ -327,6 +335,7 @@ WriteConfig struct extends task.StartConfig {
 
 ScanConfig struct extends task.ScanConfig {
     @doc value  "configures an MQTT scan task."
+    @go entry   "mqtt_scan_config"
     @go imex    body
     @go marshal
     @go migrate
@@ -346,6 +355,7 @@ EdgeTag struct {
     }
     channel              channel.Key = 0 {
         @doc value     "is the Synnax channel whose value the tag publishes."
+        @ref direction read
         @ref kind      use
         @ref on_delete restrict
     }
@@ -357,6 +367,7 @@ EdgeTag struct {
             is the Synnax channel that takes values written to the tag. Zero when the
             tag rejects writes.
         """
+        @ref direction write
         @ref kind      use
         @ref on_delete restrict
     }
@@ -383,13 +394,13 @@ EdgeConfig struct extends task.StartConfig {
     edge_node string = "" {
         @doc value "is the Sparkplug edge node ID."
     }
-    authority uint8 = 0 {
+    authority control.Authority = 0 {
         @doc value """
             is the control authority, from 0 to 255, of the writes that inbound tag
             commands make.
         """
     }
-    tags      EdgeTag[]  {
+    tags      EdgeTag[]         {
         @doc value "contains the tags the edge node publishes."
     }
 
@@ -397,6 +408,7 @@ EdgeConfig struct extends task.StartConfig {
         configures a Sparkplug B edge node task, which publishes Synnax channels as the
         tags of one edge node and writes inbound tag commands to Synnax channels.
     """
+    @go entry            "mqtt_sparkplug_edge_config"
     @go imex             body
     @go marshal
     @go migrate
@@ -418,7 +430,7 @@ ReadField struct {
     channel     channel.Key = 0 {
         @doc value "is the Synnax channel the extracted value is written to."
     }
-    pointer     string = "" {
+    pointer     payload.Pointer = "" {
         @doc value """
             is the JSON Pointer to the value within the payload. An empty pointer takes
             the whole payload.
@@ -444,7 +456,7 @@ ReadField struct {
 }
 
 ChannelField struct {
-    pointer     string = "" {
+    pointer     payload.Pointer = "" {
         @doc value """
             is the JSON Pointer where the channel value is placed in the payload. An
             empty pointer sends the bare value as the entire payload, in which case the
@@ -487,7 +499,7 @@ BaseWriteField struct {
         @doc value "uniquely identifies the field within the target."
         @key
     }
-    pointer string = "" {
+    pointer payload.Pointer = "" {
         @doc value "is the JSON Pointer where the value is placed in the payload."
     }
 

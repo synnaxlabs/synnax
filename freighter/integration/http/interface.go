@@ -18,8 +18,8 @@ import (
 )
 
 type message struct {
-	Message string `json:"message" msgpack:"message"`
-	ID      int    `json:"id"      msgpack:"id"`
+	Message string `json:"message"`
+	ID      int    `json:"id"`
 }
 
 type serverStream = freighter.ServerStream[message, message]

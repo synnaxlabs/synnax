@@ -15,6 +15,7 @@ import (
 	"github.com/synnaxlabs/arc/compiler/wasm"
 	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/types"
+	xmath "github.com/synnaxlabs/x/math"
 )
 
 // BatchSuffix names the vectorized companion the compiler exports beside every
@@ -76,7 +77,7 @@ func compileBatchWrapper(
 	w.WriteLoop(wasm.BlockTypeEmpty)
 	w.WriteLocalGet(BatchOutParam)
 	w.WriteLocalGet(i)
-	w.WriteI32Const(int32(t.output.Density()))
+	w.WriteI32Const(xmath.MustNarrow[int32](t.output.Density()))
 	w.WriteBinaryOp(wasm.OpI32Mul)
 	w.WriteBinaryOp(wasm.OpI32Add)
 	for k, in := range t.inputs {

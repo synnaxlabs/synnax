@@ -102,10 +102,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-build-bot, ubuntu-build-bot, windows-build-bot]
+        os: [macos-build-bot, ubuntu-cpp-bot, windows-build-bot]
         exclude:
           - os: ${{ !inputs.macos && 'macos-build-bot' }}
-          - os: ${{ !inputs.ubuntu && 'ubuntu-build-bot' }}
+          - os: ${{ !inputs.ubuntu && 'ubuntu-cpp-bot' }}
           - os: ${{ !inputs.windows && 'windows-build-bot' }}
     runs-on: ${{ matrix.os }}
     # A cold-cache build passes 30 minutes on every OS.
@@ -115,6 +115,11 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+
+      # Before the build, so a bot whose last job ended before its clean has room.
+      - name: Clean build caches (Ubuntu)
+        if: runner.os == 'Linux'
+        run: integration/scripts/clean_build_caches.sh 25
 
       - name: Start Core
         if: runner.os == 'Linux' && inputs.core_image != '' && env.FORK != 'true'
@@ -139,9 +144,8 @@ jobs:
         env:
           PACKAGES: ${{ inputs.apt_packages }}
         run: |
-          sudo apt-get update
           read -ra packages <<< "$PACKAGES"
-          sudo apt-get install -y "${packages[@]}"
+          .github/scripts/apt_install.sh "${packages[@]}"
 
       - name: Update submodules
         shell: bash
@@ -156,9 +160,7 @@ jobs:
 
       - name: Set up uv
         if: runner.os == 'Linux' && inputs.directories != ''
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-        with:
-          version: latest-known
+        uses: ./.github/actions/setup-uv
 
       - name: Install clang-format
         if: runner.os == 'Linux' && inputs.directories != ''
@@ -189,6 +191,8 @@ jobs:
           IFS=,
           echo "flag=${tags[*]:+--test_tag_filters=${tags[*]}}" >> "$GITHUB_OUTPUT"
 
+      # On cancel, the runner signals only the step's shell, so each Bazel step execs
+      # Bazel. Otherwise the command outlives the job and the next job's Bazel fails.
       - name: Test (macOS)
         if: runner.os == 'macOS'
         shell: bash
@@ -200,12 +204,12 @@ jobs:
           TEST_FLAGS: ${{ inputs.test_flags }}
         run: |
           read -ra args <<< "$TARGETS $TAG_FLAG $TEST_FLAGS"
-          bazel test ${{ inputs.sanitizers && '--config=asan' || '' }} \
+          exec bazel test ${{ inputs.sanitizers && '--config=asan' || '' }} \
             --test_output=errors "${args[@]}"
 
-      # The Ubuntu build bots have 16 GB and no swap. A sanitized compile takes up to
-      # 3.5 GB, the Bazel server up to 4 GB, and the Core service container holds more,
-      # so four compiles at once reach the OOM killer.
+      # The Ubuntu C++ bots have 4 vCPUs, 32 GB, and no swap. A sanitized compile takes
+      # up to 3.5 GB and the Bazel server up to 4 GB, so four compiles fit beside the
+      # Core service container.
       - name: Test (Ubuntu)
         if: runner.os == 'Linux'
         shell: bash
@@ -226,7 +230,7 @@ jobs:
             args+=(--combined_report=lcov --instrument_test_targets \
               "--instrumentation_filter=${filter%,}")
           fi
-          bazel "$verb" --jobs=3 \
+          exec bazel "$verb" --jobs=4 \
             ${{ inputs.sanitizers && '--config=asan-leak' || '' }} --test_output=errors \
             --test_env=LSAN_OPTIONS=suppressions="$lsan" "${args[@]}"
 
@@ -262,10 +266,6 @@ jobs:
           read -ra args <<< "$BAZEL_REMOTE_CACHE_FLAGS $TARGETS $TAG_FLAG $TEST_FLAGS"
           scripts/run_bazel.sh test --test_output=errors "${args[@]}"
 
-      - name: Clean build caches (Ubuntu)
-        if: always() && runner.os == 'Linux'
-        run: integration/scripts/clean_build_caches.sh 25
-
       - name: Clean build caches (Windows)
         if: always() && runner.os == 'Windows'
         shell: powershell
@@ -286,15 +286,17 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Clean build caches
+        run: integration/scripts/clean_build_caches.sh 25
+
       - name: Install packages
         timeout-minutes: 10
         if: inputs.apt_packages != ''
         env:
           PACKAGES: ${{ inputs.apt_packages }}
         run: |
-          sudo apt-get update
           read -ra packages <<< "$PACKAGES"
-          sudo apt-get install -y "${packages[@]}"
+          .github/scripts/apt_install.sh "${packages[@]}"
 
       - name: Update submodules
         shell: bash
@@ -307,15 +309,18 @@ jobs:
           disk-cache: false
           repository-cache: false
 
-      # A clang-tidy action peaks near 2 GB, and so does the Bazel server. The build
-      # bots have 16 GB and no swap, so six jobs leave 2 GB free.
+      # A clang-tidy action peaks near 2.7 GB and the Bazel server near 1 GB. The build
+      # bots have no swap and other processes can hold memory, so the job count comes
+      # from the memory free at the start, up to four.
       - name: Lint
         env:
           TARGETS: ${{ inputs.targets }}
         run: |
           read -ra args <<< "$BAZEL_REMOTE_CACHE_FLAGS $TARGETS"
-          bazel build --jobs=6 --config=clang-tidy --keep_going "${args[@]}"
-
-      - name: Clean build caches
-        if: always()
-        run: integration/scripts/clean_build_caches.sh 25
+          avail=$(awk '/MemAvailable/{print int($2 / 1024)}' /proc/meminfo)
+          jobs=$(((avail - 1024) / 2700))
+          jobs=$((jobs > 4 ? 4 : jobs < 1 ? 1 : jobs))
+          echo "MemAvailable ${avail} MB, running ${jobs} clang-tidy jobs"
+          if ((jobs < 4)); then ps -eo rss=,args= --sort=-rss | head -10 | cut -c1-200; fi
+          exec bazel build --jobs="$jobs" --config=clang-tidy --keep_going \
+            "${args[@]}"

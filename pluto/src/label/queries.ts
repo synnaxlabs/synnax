@@ -7,7 +7,14 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { label, type resource, type Synnax as Client } from "@synnaxlabs/client";
+import {
+  label,
+  ranger,
+  type resource,
+  status,
+  type Synnax as Client,
+  ValidationError,
+} from "@synnaxlabs/client";
 import { theme } from "@synnaxlabs/lyra/theme";
 import { color, deep, verbs } from "@synnaxlabs/x";
 import type z from "zod";
@@ -34,8 +41,11 @@ export const editFor = async (
   client: Client,
   { id, added, removed }: EditForParams,
 ): Promise<void> => {
-  if (added.length > 0) await client.labels.label(id, added);
-  if (removed.length > 0) await client.labels.remove(id, removed);
+  if (id.type === ranger.TYPE_RESOURCE_ID.type)
+    return await client.ranges.editLabels(id.key, { added, removed });
+  if (id.type === status.TYPE_RESOURCE_ID.type)
+    return await client.statuses.editLabels(id.key, { added, removed });
+  throw new ValidationError(`cannot label a resource of type ${id.type}`);
 };
 
 /** A hook form of {@link editFor}. */

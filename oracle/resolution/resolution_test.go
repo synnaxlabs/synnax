@@ -12,6 +12,7 @@ package resolution_test
 import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/resolution"
 )
 
@@ -448,6 +449,28 @@ var _ = Describe("Table", func() {
 			Expect(sorted[1].Name).To(Equal("BaseDistinct"))
 		})
 
+		It("handles narrowed enum dependencies", func() {
+			base := resolution.Type{
+				Name: "Base", QualifiedName: "ns.Base", Namespace: "ns",
+				Form: resolution.EnumForm{},
+			}
+			subset := resolution.Type{
+				Name: "Subset", QualifiedName: "ns.Subset", Namespace: "ns",
+				Form: resolution.EnumForm{
+					Superset: resolution.TypeRef{Name: "ns.Base"},
+				},
+			}
+			Expect(table.Add(base)).To(Succeed())
+			Expect(table.Add(subset)).To(Succeed())
+
+			sorted := table.TopologicalSort([]resolution.Type{
+				table.MustGet("ns.Subset"),
+				table.MustGet("ns.Base"),
+			})
+			Expect(sorted[0].Name).To(Equal("Base"))
+			Expect(sorted[1].Name).To(Equal("Subset"))
+		})
+
 		It("handles extends dependencies", func() {
 			parent := resolution.Type{
 				Name: "Parent", QualifiedName: "ns.Parent", Namespace: "ns",
@@ -793,6 +816,46 @@ var _ = Describe("Domain", func() {
 			expr, ok := merged.Expressions.Find("output")
 			Expect(ok).To(BeTrue())
 			Expect(expr.Values[0].StringValue).To(Equal("new/path"))
+		})
+
+		It("keeps one unique rule for each key", func() {
+			unique := func(key string) resolution.Expression {
+				return resolution.Expression{
+					Name:   "unique",
+					Values: []resolution.ExpressionValue{{IdentValue: key}},
+				}
+			}
+			parent := resolution.Domain{
+				Name:        "validate",
+				Expressions: resolution.Expressions{unique("channel"), unique("key")},
+			}
+			child := resolution.Domain{
+				Name:        "validate",
+				Expressions: resolution.Expressions{unique("key"), unique("name")},
+			}
+			Expect(child.Merge(parent).Expressions).To(Equal(resolution.Expressions{
+				unique("channel"),
+				unique("key"),
+				unique("name"),
+			}))
+		})
+	})
+
+	Describe("Expression.Identity", func() {
+		It("is the name of a rule that is not unique", func() {
+			expr := resolution.Expression{
+				Name:   "min",
+				Values: []resolution.ExpressionValue{{IntValue: 5}},
+			}
+			Expect(expr.Identity()).To(Equal("min"))
+		})
+
+		It("is the name and key of a unique rule", func() {
+			expr := resolution.Expression{
+				Name:   "unique",
+				Values: []resolution.ExpressionValue{{IdentValue: "key"}},
+			}
+			Expect(expr.Identity()).To(Equal("unique key"))
 		})
 	})
 
@@ -1356,12 +1419,31 @@ var _ = Describe("PrimitiveBase", func() {
 			resolution.PrimitiveBase(resolution.TypeRef{Name: "ns.Missing"}, table),
 		).To(Equal(""))
 	})
+	It("resolves a type parameter through its default", func() {
+		param := resolution.TypeParam{
+			Name:       "T",
+			Constraint: &resolution.TypeRef{Name: "numeric"},
+			Default:    &resolution.TypeRef{Name: "float64"},
+		}
+		Expect(
+			resolution.PrimitiveBase(resolution.TypeRef{TypeParam: &param}, table),
+		).To(Equal("float64"))
+	})
+	It("resolves a type parameter without a default through its constraint", func() {
+		param := resolution.TypeParam{
+			Name:       "T",
+			Constraint: &resolution.TypeRef{Name: "ns.Name"},
+		}
+		Expect(
+			resolution.PrimitiveBase(resolution.TypeRef{TypeParam: &param}, table),
+		).To(Equal("string"))
+	})
 })
 
 var _ = Describe("SameValue", func() {
 	It("Should ignore how a duration literal spelled a value", func() {
 		a := resolution.ExpressionValue{
-			Kind: resolution.ValueKindInt, IntValue: 90e9, Duration: "1m30s",
+			Kind: resolution.ValueKindInt, IntValue: 90e9, UnitLiteral: "1m30s",
 		}
 		b := resolution.ExpressionValue{Kind: resolution.ValueKindInt, IntValue: 90e9}
 		Expect(resolution.SameValue(&a, &b)).To(BeTrue())
@@ -1377,5 +1459,48 @@ var _ = Describe("SameValue", func() {
 		a := resolution.ExpressionValue{Kind: resolution.ValueKindInt}
 		Expect(resolution.SameValue(nil, nil)).To(BeTrue())
 		Expect(resolution.SameValue(&a, nil)).To(BeFalse())
+	})
+})
+
+var _ = Describe("OwnedFields", func() {
+	It("Should keep declared and substituted generic fields only", func() {
+		table := resolution.NewTable()
+		param := resolution.TypeParam{Name: "T"}
+		parent := resolution.Type{
+			Name:          "Tagged",
+			QualifiedName: "ns.Tagged",
+			Namespace:     "ns",
+			Form: resolution.StructForm{
+				TypeParams: []resolution.TypeParam{param},
+				Fields: []resolution.Field{
+					{Name: "value", Type: resolution.TypeRef{TypeParam: &param}},
+					{Name: "kind", Type: resolution.TypeRef{Name: "string"}},
+					{Name: "id", Type: resolution.TypeRef{Name: "string"}},
+				},
+			},
+		}
+		childForm := resolution.StructForm{
+			Extends: []resolution.TypeRef{{
+				Name:     "ns.Tagged",
+				TypeArgs: []resolution.TypeRef{{Name: "string"}},
+			}},
+			Fields: []resolution.Field{
+				{Name: "name", Type: resolution.TypeRef{Name: "string"}},
+				{Name: "id", Type: resolution.TypeRef{Name: "uuid"}},
+			},
+		}
+		child := resolution.Type{
+			Name:          "Device",
+			QualifiedName: "ns.Device",
+			Namespace:     "ns",
+			Form:          childForm,
+		}
+		Expect(table.Add(parent)).To(Succeed())
+		Expect(table.Add(child)).To(Succeed())
+		names := lo.Map(
+			resolution.OwnedFields(child, childForm, table),
+			func(f resolution.Field, _ int) string { return f.Name },
+		)
+		Expect(names).To(ConsistOf("value", "id", "name"))
 	})
 })

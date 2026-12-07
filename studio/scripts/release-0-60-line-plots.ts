@@ -142,7 +142,7 @@ export default async (session: capture.CaptureSession): Promise<void> => {
   }
 
   const { page } = session;
-  await capture.login(session);
+  await capture.logIn(session);
   // Opening a range from the palette makes it active, and a new plot opens on it.
   await capture.searchPalette(session, RANGE);
   await capture.clearPanel(session);

@@ -215,7 +215,7 @@ var _ = Describe("Ranger", func() {
 			Expect(svc.NewWriter(tx).Create(ctx, r1)).To(Succeed())
 			Expect(svc.NewWriter(tx).Create(ctx, r2)).To(Succeed())
 			Expect(
-				svc.NewWriter(tx).AddLabels(ctx, r1.Key, []label.Key{l.Key}),
+				svc.NewWriter(tx).Apply(ctx, r1.Key, insertLabel(l.Key)),
 			).To(Succeed())
 			var results []ranger.Range
 			Expect(
@@ -270,12 +270,10 @@ var _ = Describe("Ranger", func() {
 				Expect(svc.NewWriter(tx).Create(ctx, rB)).To(Succeed())
 				Expect(svc.NewWriter(tx).Create(ctx, rNone)).To(Succeed())
 				Expect(
-					svc.NewWriter(tx).
-						AddLabels(ctx, rA.Key, []label.Key{la.Key}),
+					svc.NewWriter(tx).Apply(ctx, rA.Key, insertLabel(la.Key)),
 				).To(Succeed())
 				Expect(
-					svc.NewWriter(tx).
-						AddLabels(ctx, rB.Key, []label.Key{lb.Key}),
+					svc.NewWriter(tx).Apply(ctx, rB.Key, insertLabel(lb.Key)),
 				).To(Succeed())
 				var results []ranger.Range
 				Expect(
@@ -319,12 +317,10 @@ var _ = Describe("Ranger", func() {
 				Expect(svc.NewWriter(tx).Create(ctx, rWrongTime)).To(Succeed())
 				Expect(svc.NewWriter(tx).Create(ctx, rWrongLabel)).To(Succeed())
 				Expect(
-					svc.NewWriter(tx).
-						AddLabels(ctx, rHit.Key, []label.Key{l.Key}),
+					svc.NewWriter(tx).Apply(ctx, rHit.Key, insertLabel(l.Key)),
 				).To(Succeed())
 				Expect(
-					svc.NewWriter(tx).
-						AddLabels(ctx, rWrongTime.Key, []label.Key{l.Key}),
+					svc.NewWriter(tx).Apply(ctx, rWrongTime.Key, insertLabel(l.Key)),
 				).To(Succeed())
 				var results []ranger.Range
 				Expect(svc.NewRetrieve().Where(ranger.And(
@@ -396,8 +392,7 @@ var _ = Describe("Ranger", func() {
 			Expect(svc.NewWriter(tx).Create(ctx, rLabeled)).To(Succeed())
 			Expect(svc.NewWriter(tx).Create(ctx, rPlain)).To(Succeed())
 			Expect(
-				svc.NewWriter(tx).
-					AddLabels(ctx, rLabeled.Key, []label.Key{l.Key}),
+				svc.NewWriter(tx).Apply(ctx, rLabeled.Key, insertLabel(l.Key)),
 			).To(Succeed())
 			var results []ranger.Range
 			Expect(svc.NewRetrieve().Where(
@@ -492,5 +487,12 @@ var _ = Describe("Ranger", func() {
 	})
 })
 
-// labelColor is the color of the labels that the specs create.
 var labelColor = servicecolor.Ref{Variant: servicecolor.FixedRef{}}
+
+// insertLabel returns the action that adds the label to a range.
+func insertLabel(l label.Key) ranger.Action {
+	return ranger.NewInsertAction(ranger.InsertPayload{
+		Path:  []string{"labels"},
+		Value: l.String(),
+	})
+}

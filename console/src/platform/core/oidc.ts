@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { auth } from "@synnaxlabs/client";
+import { binary, errors } from "@synnaxlabs/x";
 import { invoke } from "@tauri-apps/api/core";
 import { z } from "zod";
 
@@ -20,14 +21,10 @@ const SCOPES = "openid profile";
 
 const PENDING_KEY = "synnax-oidc-login";
 
-const base64url = (bytes: Uint8Array): string =>
-  btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-
 const randomString = (): string =>
-  base64url(crypto.getRandomValues(new Uint8Array(32)));
+  binary.encodeBase64(crypto.getRandomValues(new Uint8Array(32)), {
+    alphabet: "base64url",
+  });
 
 // the verifier stays here, and the challenge goes to the provider
 interface PKCE {
@@ -41,7 +38,10 @@ const createPKCE = async (): Promise<PKCE> => {
     "SHA-256",
     new TextEncoder().encode(verifier),
   );
-  return { verifier, challenge: base64url(new Uint8Array(digest)) };
+  return {
+    verifier,
+    challenge: binary.encodeBase64(new Uint8Array(digest), { alphabet: "base64url" }),
+  };
 };
 
 interface AuthorizeURLArgs {
@@ -76,10 +76,24 @@ const authorizeURL = ({
   return url.toString();
 };
 
+/**
+ * Raised when the provider returns without a code because the person cancelled the
+ * login or the provider refused it. Its message says why.
+ */
+export class UnfinishedLoginError extends errors.createTyped(
+  "console.oidc.unfinished",
+) {}
+
+const UNFINISHED = "You cancelled the login, or the provider refused it.";
+
 // throws when the provider refused, or when the redirect belongs to another login
 const parseCallback = (query: string, state: string): string => {
   const params = new URLSearchParams(query);
   const error = params.get("error");
+  if (error === "access_denied")
+    throw new UnfinishedLoginError(
+      params.get("error_description")?.trim() || UNFINISHED,
+    );
   if (error != null)
     throw new Error(
       params.get("error_description") ?? `The provider refused: ${error}`,
@@ -91,18 +105,16 @@ const parseCallback = (query: string, state: string): string => {
 };
 
 /**
- * Logs in through a provider from the desktop Console: opens the provider's login page
- * in the browser, waits for it to redirect to a loopback port, exchanges the code for
- * a session, and saves the session's token in the keychain. The code never reaches the
- * Core's shared record, so other windows resume the saved session instead of spending
- * the same code.
- * @throws {Error} when the person does not finish within five minutes, the provider
- * refuses, or the Core rejects the code.
+ * Proves a provider account from the desktop Console: opens the provider's login page
+ * in the browser and waits for it to redirect to a loopback port.
+ * @returns The credentials, which the Core accepts once.
+ * @throws {UnfinishedLoginError} when the person cancels or the provider denies access.
+ * @throws {Error} when the person does not finish within five minutes, or the provider
+ * returns another error.
  */
-export const loginDesktop = async (
-  core: Pick<Session.Core.Core, "key" | "host" | "port" | "secure">,
+export const authorizeDesktop = async (
   login: auth.OIDCLogin,
-): Promise<void> => {
+): Promise<auth.OIDCCredentials> => {
   const { verifier, challenge } = await createPKCE();
   const state = randomString();
   const port = await invoke<number>("oidc_listen");
@@ -110,19 +122,46 @@ export const loginDesktop = async (
   await Runtime.openExternal(authorizeURL({ login, redirectUri, challenge, state }));
   const query = await invoke<string>("oidc_wait", { port, state });
   const code = parseCallback(query, state);
+  return { provider: login.provider, code, verifier, redirectUri };
+};
+
+/**
+ * Logs in through a provider from the desktop Console: exchanges the proof from
+ * {@link authorizeDesktop} for a session and saves the session's token in the keychain.
+ * The code never reaches the Core's shared record, so other windows resume the saved
+ * session instead of spending the same code.
+ * @throws {UnfinishedLoginError} when the person cancels or the provider denies access.
+ * @throws {Error} when the person does not finish within five minutes, the provider
+ * returns another error, or the Core rejects the code.
+ */
+export const logInDesktop = async (
+  core: Pick<Session.Core.Core, "key" | "host" | "port" | "secure">,
+  login: auth.OIDCLogin,
+): Promise<void> => {
+  const credentials = await authorizeDesktop(login);
   const { token } = await auth.createSession(auth.createTokenlessClient(core), {
     method: "oidc",
-    provider: login.provider,
-    code,
-    verifier,
-    redirectUri,
+    ...credentials,
   });
   // recordLogin clears the username, so the session is saved under the account the
   // record has after it
   await writeToken({ ...core, username: "" }, token);
 };
 
+const purposeZ = z.enum(["login", "link"]);
+
+/**
+ * What a provider redirect finishes: a login replaces the session, and a link adds the
+ * account to the logged-in user.
+ */
+export type Purpose = z.infer<typeof purposeZ>;
+
 const pendingZ = z.object({
+  purpose: purposeZ,
+  /** The key of the user who started a link. */
+  subject: z.string().optional(),
+  /** The Settings section a link started from, which the return shows again. */
+  section: z.string().optional(),
   core: z.string(),
   provider: z.string(),
   verifier: z.string(),
@@ -134,17 +173,24 @@ const pendingZ = z.object({
  * Starts a login through a provider from the browser Console: saves the verifier for
  * the page load that follows, then leaves for the provider's login page. The provider
  * redirects back to the Console's own origin.
+ * @param link - For a redirect that links an account to the logged-in user: the user's
+ * key, and the Settings section that the return shows again. A redirect with no link
+ * is a login.
  * @throws {Error} when the browser cannot create the PKCE pair or save the login.
  */
 export const beginBrowserLogin = async (
   core: string,
   login: auth.OIDCLogin,
+  link?: { subject: string; section?: string },
 ): Promise<void> => {
   const { verifier, challenge } = await createPKCE();
   const state = randomString();
   const redirectUri = `${window.location.origin}/`;
   const url = authorizeURL({ login, redirectUri, challenge, state });
   const pending: z.infer<typeof pendingZ> = {
+    purpose: link == null ? "login" : "link",
+    subject: link?.subject,
+    section: link?.section,
     core,
     provider: login.provider,
     verifier,
@@ -157,27 +203,79 @@ export const beginBrowserLogin = async (
 
 /** A browser login that returned from its provider. */
 export interface CompletedLogin {
+  purpose: Purpose;
+  /** The key of the user who started a link. */
+  subject?: string;
   /** The key of the Core the login is for. */
   core: string;
   credentials: auth.OIDCCredentials;
 }
 
+// A saved login that is not valid, such as one from an older Console, reads as none.
+const parsePending = (raw: string): z.infer<typeof pendingZ> | undefined => {
+  try {
+    return pendingZ.parse(JSON.parse(raw));
+  } catch {
+    return undefined;
+  }
+};
+
+const readPending = (): z.infer<typeof pendingZ> | undefined => {
+  const raw = sessionStorage.getItem(PENDING_KEY);
+  return raw == null ? undefined : parsePending(raw);
+};
+
+/**
+ * @returns the purpose of the browser login in progress, if any. A saved login that is
+ * not valid has no purpose.
+ */
+export const pendingPurpose = (): Purpose | undefined => readPending()?.purpose;
+
+// the provider adds a code or an error to the address it redirects to
+const returned = (): boolean => {
+  const params = new URLSearchParams(window.location.search);
+  return params.has("code") || params.has("error");
+};
+
+/**
+ * Reports whether the page loaded from a provider's redirect for a browser link, which
+ * starts from Settings.
+ */
+export const isLinkReturn = (): boolean =>
+  returned() && readPending()?.purpose === "link";
+
+/**
+ * @returns the Settings section that a browser link started from, when the page is
+ * that link's return and a section was selected.
+ */
+export const pendingSection = (): string | undefined =>
+  returned() ? readPending()?.section : undefined;
+
 /**
  * Finishes a browser login on the page load the provider redirected to. Removes the
  * code from the address bar either way. Resolves undefined when the page did not come
- * back from a login.
- * @throws {Error} when the provider refused or the redirect belongs to another login.
+ * back from a login, and then clears a saved login that is not valid.
+ * @throws {UnfinishedLoginError} when the person cancelled or the provider refused.
+ * @throws {Error} when the provider returned another error, the redirect belongs to
+ * another login, or the saved login is not valid.
  */
 export const completeBrowserLogin = (): CompletedLogin | undefined => {
   const raw = sessionStorage.getItem(PENDING_KEY);
+  if (raw == null) return undefined;
+  const pending = parsePending(raw);
+  if (!returned()) {
+    if (pending == null) sessionStorage.removeItem(PENDING_KEY);
+    return undefined;
+  }
   const { search } = window.location;
-  const params = new URLSearchParams(search);
-  if (raw == null || (!params.has("code") && !params.has("error"))) return undefined;
   sessionStorage.removeItem(PENDING_KEY);
   window.history.replaceState(null, "", window.location.pathname);
-  const pending = pendingZ.parse(JSON.parse(raw));
+  if (pending == null)
+    throw new Error("The saved provider login is not valid. Please log in again.");
   const code = parseCallback(search, pending.state);
   return {
+    purpose: pending.purpose,
+    subject: pending.subject,
     core: pending.core,
     credentials: {
       provider: pending.provider,

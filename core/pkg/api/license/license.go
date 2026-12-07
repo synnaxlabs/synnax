@@ -85,11 +85,11 @@ type (
 	RetrieveRequest  struct{}
 	RetrieveResponse = license.Info
 	ActivateRequest  struct {
-		Key string `json:"key" msgpack:"key"`
+		Key string `json:"key"`
 	}
 	ActivateResponse  = license.Info
 	DeactivateRequest struct {
-		Jti uuid.UUID `json:"jti" msgpack:"jti"`
+		Jti uuid.UUID `json:"jti"`
 	}
 	DeactivateResponse = license.Info
 )

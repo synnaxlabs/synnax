@@ -8,6 +8,7 @@
 // included in the file licenses/APL.txt.
 
 import { act, screen } from "@testing-library/react";
+import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 
 import { Project } from "@/feature/project";
@@ -30,6 +31,40 @@ describe("project/Guard", () => {
     );
     expect(screen.queryByText("protected content")).toBeNull();
     expect(querySplash(container)).not.toBeNull();
+  });
+
+  describe("with Settings", () => {
+    const Guarded = ({ open }: { open: boolean }): ReactElement => {
+      const [settingsOpen, setSettingsOpen] = Project.useSettingsOpen(open);
+      return (
+        <Project.Guard
+          Settings={() => <div>settings</div>}
+          settingsOpen={settingsOpen}
+          onSettingsOpenChange={setSettingsOpen}
+        >
+          <div>protected content</div>
+        </Project.Guard>
+      );
+    };
+
+    it("should show Settings in place of the splash when it starts open", async () => {
+      const { container } = await renderWithConsole(<Guarded open />);
+      expect(screen.getByText("settings")).toBeDefined();
+      expect(querySplash(container)).toBeNull();
+    });
+
+    it("should show the splash after a project opens and closes", async () => {
+      const { container, store } = await renderWithConsole(<Guarded open />);
+      act(() => {
+        store.dispatch(Session.Project.select(selected));
+      });
+      expect(screen.getByText("protected content")).toBeDefined();
+      act(() => {
+        store.dispatch(Session.Project.clearSelected());
+      });
+      expect(screen.queryByText("settings")).toBeNull();
+      expect(querySplash(container)).not.toBeNull();
+    });
   });
 
   it("should render children when a project is active", async () => {

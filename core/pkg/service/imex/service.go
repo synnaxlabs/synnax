@@ -130,13 +130,13 @@ func (s *Service) ResolveType(envelope Envelope) (string, error) {
 
 // Decode routes envelope to its Importer, which decodes and migrates it with no
 // transaction, and returns the Write that persists it. A nameless envelope takes the
-// extension-stripped base of fileName as its name. It returns a validation error scoped
+// extension-stripped base of file as its name. It returns a validation error scoped
 // to "type" when nothing is registered, and to "name" when the envelope is still
 // nameless after the fallback.
 func (s *Service) Decode(
 	ctx context.Context,
 	envelope Envelope,
-	fileName string,
+	file string,
 ) (Write, error) {
 	if envelope.Type == "" {
 		typ, err := s.ResolveType(envelope)
@@ -152,7 +152,7 @@ func (s *Service) Decode(
 		return nil, notFoundError(envelope.Type, "importer")
 	}
 	if envelope.Name == "" {
-		envelope.Name = filename.Stem(fileName)
+		envelope.Name = filename.Stem(file)
 	}
 	if envelope.Name == "" {
 		return nil, newFieldError("name", "name must be a non-empty string")
@@ -174,7 +174,7 @@ func (s *Service) Decode(
 	}, nil
 }
 
-// Import decodes envelope as Decode does, with opts.FileName, then persists it on tx
+// Import decodes envelope as Decode does, with opts.Filename, then persists it on tx
 // and returns the created resource's ID.
 func (s *Service) Import(
 	ctx context.Context,
@@ -182,7 +182,7 @@ func (s *Service) Import(
 	envelope Envelope,
 	opts ImportOptions,
 ) (resource.ID, error) {
-	write, err := s.Decode(ctx, envelope, opts.FileName)
+	write, err := s.Decode(ctx, envelope, opts.Filename)
 	if err != nil {
 		return resource.ID{}, err
 	}

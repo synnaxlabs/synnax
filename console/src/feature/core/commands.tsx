@@ -13,11 +13,11 @@ import { Command } from "@/platform/command";
 import { Core } from "@/platform/core";
 
 const LogoutCommand = Command.create({
-  key: "logout",
+  key: "core_log_out",
   name: "Log out",
   icon: <Icon.Logout />,
   useVisible: () => true,
-  useOnSelect: Core.useLogout,
+  useOnSelect: Core.useLogOut,
 });
 
 export const COMMANDS = [LogoutCommand];

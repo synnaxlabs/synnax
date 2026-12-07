@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package types is the Oracle plugin that generates Go structs, enums, and type
+// definitions from schemas.
 package types
 
 import (
@@ -19,8 +21,10 @@ import (
 	"strings"
 	"text/template"
 
+	"github.com/samber/lo"
 	"github.com/synnaxlabs/oracle/domain/doc"
 	"github.com/synnaxlabs/oracle/domain/omit"
+	refdomain "github.com/synnaxlabs/oracle/domain/ref"
 	"github.com/synnaxlabs/oracle/internal/casing"
 	"github.com/synnaxlabs/oracle/plugin"
 	"github.com/synnaxlabs/oracle/plugin/domain"
@@ -52,14 +56,14 @@ type Plugin struct{ Options Options }
 
 // Options configures the go/types plugin.
 type Options struct {
-	// FileNamePattern is the filename pattern for generated type files.
-	FileNamePattern string
+	// FilenamePattern is the filename pattern for generated type files.
+	FilenamePattern string
 }
 
 // DefaultOptions returns the default plugin options.
 func DefaultOptions() Options {
 	return Options{
-		FileNamePattern: "types.gen.go",
+		FilenamePattern: "types.gen.go",
 	}
 }
 
@@ -100,7 +104,7 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	g := generation{
 		req:       req,
 		versioned: &versionedReq,
-		pattern:   p.Options.FileNamePattern,
+		pattern:   p.Options.FilenamePattern,
 		pathMap:   pathMap,
 		members:   members,
 		closure:   PersistedClosure(rewritten),
@@ -110,11 +114,13 @@ func (p *Plugin) Generate(req *plugin.Request) (*plugin.Response, error) {
 	if err != nil {
 		return nil, err
 	}
-	unversionedResp, err := g.generator(
+	unversionedGen := g.generator(
 		g.pattern,
 		&goFileGenerator{embedded: embedded},
 		func(outputPath string) bool { return !g.isVersioned(outputPath) },
-	).Generate(req)
+	)
+	unversionedGen.FilterEnums = ownedEnums
+	unversionedResp, err := unversionedGen.Generate(req)
 	if err != nil {
 		return nil, err
 	}
@@ -239,6 +245,15 @@ func (g generation) versionedRoots(files []plugin.File) ([]plugin.File, error) {
 	return append(files, selectorResp.Files...), nil
 }
 
+// ownedEnums drops the enums that declare another Go output path than outputPath. A
+// struct refers to such an enum in its own package.
+func ownedEnums(enums []resolution.Type, outputPath string) []resolution.Type {
+	return lo.Filter(enums, func(e resolution.Type, _ int) bool {
+		path := output.GetPath(e, "go")
+		return path == "" || path == outputPath
+	})
+}
+
 // localEnums returns the enums whose Go output path is outputPath.
 func localEnums(enums []resolution.Type, outputPath string) []resolution.Type {
 	filtered := make([]resolution.Type, 0, len(enums))
@@ -261,6 +276,16 @@ type predecessor struct {
 	// package declares. A frozen package declares its version file's name, which a
 	// live @go name does not change.
 	names map[string]string
+}
+
+// declares reports whether the package declares t. It declares no omitted type, and no
+// type hand-written in its own version. Hand is version-local, so a type aliased to the
+// predecessor declares its alias even when its definer is hand-written.
+func (p predecessor) declares(t resolution.Type) bool {
+	if omit.IsType(t, "go") {
+		return false
+	}
+	return !omit.IsHand(t, "go") || p.aliased.Contains(t.QualifiedName)
 }
 
 // AliasedTypes returns the qualified names of all types that alias their predecessor
@@ -532,7 +557,7 @@ func (f *goFile) render(
 	for _, d := range orderDecls(
 		f.table, f.order, f.typeDefs, f.enums, f.structs, f.unions,
 	) {
-		if omit.IsSkipped(d.typ, "go") ||
+		if !f.pred.declares(d.typ) ||
 			(d.kind == declEnum && d.typ.Namespace != data.Namespace) {
 			continue
 		}
@@ -645,7 +670,10 @@ func processDecl(d orderedDecl, data *templateData) (declData, error) {
 		td := processTypeDef(d.typ, data)
 		return declData{TypeDef: &td}, nil
 	case declEnum:
-		e := processEnum(d.typ)
+		e, err := processEnum(d.typ)
+		if err != nil {
+			return declData{}, err
+		}
 		return declData{Enum: &e}, nil
 	case declStruct:
 		s, err := processStruct(d.typ, data)
@@ -659,8 +687,9 @@ func processDecl(d orderedDecl, data *templateData) (declData, error) {
 			return declData{}, err
 		}
 		return declData{Union: &u}, nil
+	default:
+		return declData{}, errors.Newf("unknown declaration kind %d", d.kind)
 	}
-	return declData{}, errors.Newf("unknown declaration kind %d", d.kind)
 }
 
 func resolveGoImportPath(outputPath, repoRoot string) string {
@@ -741,28 +770,37 @@ func orderDecls(
 	return decls
 }
 
-func processEnum(e resolution.Type) enumData {
+func processEnum(e resolution.Type) (enumData, error) {
 	name := naming.GetGoName(e)
 	form := resolution.MustForm[resolution.EnumForm](e)
+	dirs, err := refdomain.EnumDirections(e)
+	if err != nil {
+		return enumData{}, err
+	}
 	values := make([]enumValueData, 0, len(form.Values))
-	for _, v := range form.Values {
-		values = append(values, enumValueData{
-			Name:     naming.ToPascalCase(v.Name),
+	for i, v := range form.Values {
+		value := enumValueData{
+			Name:     naming.GetEnumValueName(v),
 			Doc:      doc.Get(v.Domains),
 			Value:    v.StringValue(),
 			IntValue: v.IntValue(),
-		})
+		}
+		if dirs != nil {
+			value.Tag = uint8(dirs[i])
+		}
+		values = append(values, value)
 	}
 	ed := enumData{
 		Name:      name,
 		Doc:       doc.Get(e.Domains),
 		Values:    values,
 		IsIntEnum: form.IsIntEnum,
+		Tagged:    dirs != nil,
 	}
 	if form.IsIntEnum {
 		ed.Base = form.IntBase()
 	}
-	return ed
+	return ed, nil
 }
 
 func processTypeDef(td resolution.Type, data *templateData) typeDefData {
@@ -847,7 +885,10 @@ func processStruct(entry resolution.Type, data *templateData) (structData, error
 		!data.embedded.Contains(embedKey(data.OutputPath, naming.GetGoName(entry)))
 	addMethodImports(&sd, data)
 	if len(sd.Name) > 0 {
-		sd.Receiver = receiverName(sd.Name, hasSliceRecurse(sd.ValidateRecurse))
+		sd.Receiver = receiverName(
+			sd.Name,
+			hasLoops(sd.ValidateRecurse, sd.ConstraintChecks),
+		)
 	}
 
 	if err := applyDirectives(&sd, entry, form, data); err != nil {
@@ -899,10 +940,9 @@ func checkHeld(
 		}
 	}
 	for _, field := range fields {
-		held := field
 		// A generic struct sets no defaults, so it holds each of its fields.
-		held.Optional = field.Optional || generic
-		if err := checkHeldEmbedded(structName, held, data); err != nil {
+		field.Optional = field.Optional || generic
+		if err := checkHeldEmbedded(structName, field, data); err != nil {
 			return err
 		}
 	}
@@ -972,15 +1012,13 @@ func addFieldMethods(
 	}
 	sd.ConstraintChecks = append(
 		sd.ConstraintChecks,
-		goConstraintChecks(field, defaultOnly, fd)...,
+		fieldConstraintChecks(field, defaultOnly, siblings, parent, data)...,
 	)
-	if chk, ok := goLessThanCheck(field, siblings, parent); ok {
-		sd.ConstraintChecks = append(sd.ConstraintChecks, chk)
+	if !defaultOnly {
+		sd.ConstraintChecks = append(sd.ConstraintChecks, itemChecks(field, data)...)
 	}
-	if chk, ok := goPatternCheck(field, parent, data); ok {
-		sd.ConstraintChecks = append(sd.ConstraintChecks, chk)
-	}
-	if step, ok := goRecurseStep(field, fd, validateRule); ok {
+	// The embedded parent already reaches a field that only restates its default.
+	if step, ok := goRecurseStep(field, fd, validateRule); ok && !defaultOnly {
 		sd.ValidateRecurse = append(sd.ValidateRecurse, step)
 	}
 }
@@ -998,9 +1036,7 @@ func addMethodImports(sd *structData, data *templateData) {
 		len(sd.ValidateRecurse) > 0 {
 		data.AddExternal(validateImportPath)
 	}
-	if hasSliceRecurse(sd.ValidateRecurse) {
-		data.AddExternal(strconvImportPath)
-	}
+	addRecurseImports(sd.ValidateRecurse, data)
 }
 
 // validateToAny errors when @go to_any marks a struct that its ToAny method cannot
@@ -1399,6 +1435,9 @@ type enumData struct {
 	IsIntEnum bool
 	// Base is the Go underlying type of an integer enum.
 	Base string
+	// Tagged is true for an enum of reference directions, whose values get the Tag
+	// that a generated reference of each direction carries.
+	Tagged bool
 }
 
 // Receiver returns the single-letter, lowercased method receiver name for the enum type
@@ -1410,6 +1449,8 @@ type enumValueData struct {
 	Doc      string
 	Value    string
 	IntValue int64
+	// Tag is the Tag of a generated reference of the direction that the value names.
+	Tag uint8
 }
 
 type typeDefData struct {
@@ -1432,26 +1473,7 @@ var templateFuncs = template.FuncMap{
 var fileTemplate = template.Must(
 	template.New("go-types").
 		Funcs(templateFuncs).
-		Parse(`// Code generated by oracle. DO NOT EDIT.
-
-package {{.Package}}
-{{- if .HasImports}}
-
-import (
-{{- range .StdImports}}
-	"{{.}}"
-{{- end}}
-{{- if and .StdImports .NonStdImports}}
-{{end}}
-{{- range .NonStdImports}}
-{{- if .NeedsAlias}}
-	{{.Alias}} "{{.Path}}"
-{{- else}}
-	"{{.Path}}"
-{{- end}}
-{{- end}}
-)
-{{- end}}
+		Parse(imports.Header + `
 {{- range .Patterns}}
 
 var {{.Name}} = regexp.MustCompile({{.Literal}})
@@ -1562,6 +1584,30 @@ func ({{$enum.Receiver}} {{$enum.Name}}) IsValid() bool {
 	default:
 		return false
 	}
+}
+{{- end}}
+{{- if $enum.Tagged}}
+
+{{formatDoc "Tag" (printf "returns the Tag of a generated reference whose holder uses its targets as %s says, or 0 when %s is not valid." $enum.Receiver $enum.Receiver)}}
+func ({{$enum.Receiver}} {{$enum.Name}}) Tag() uint8 {
+	switch {{$enum.Receiver}} {
+{{- range $enum.Values}}
+	case {{$enum.Name}}{{.Name}}:
+		return {{.Tag}}
+{{- end}}
+	}
+	return 0
+}
+
+{{formatDoc (printf "%sOfTag" $enum.Name) (printf "returns the %s whose Tag is tag, and false when no value has it." $enum.Name)}}
+func {{$enum.Name}}OfTag(tag uint8) ({{$enum.Receiver}} {{$enum.Name}}, ok bool) {
+	switch tag {
+{{- range $enum.Values}}
+	case {{.Tag}}:
+		return {{$enum.Name}}{{.Name}}, true
+{{- end}}
+	}
+	return {{$enum.Receiver}}, false
 }
 {{- end}}
 {{- end}}
@@ -1679,37 +1725,75 @@ func ({{$s.Receiver}} {{$s.Name}}) Validate() error {
 {{- end}}
 {{- range $s.ConstraintChecks}}
 {{- $val := printf "%s.%s" $s.Receiver .GoName}}
+{{- $name := printf "%q" .FieldName}}
 {{- if .Deref}}
 {{- $val = printf "*%s" $val}}
 {{- end}}
+{{- if eq .Each "slice"}}
+{{- $val = "item"}}
+{{- $name = printf "\"%s.\"+strconv.Itoa(i)" .FieldName}}
+{{- else if eq .Each "map"}}
+{{- $val = "item"}}
+{{- $name = printf "\"%s.\"+%s" .FieldName .Key}}
+{{- end}}
 {{- if .Opens}}
+{{- if and .Each .Deref}}
 	if {{$s.Receiver}}.{{.GoName}} != nil {
 {{- end}}
+{{- if eq .Each "slice"}}
+	for i, item := range {{$s.Receiver}}.{{.GoName}} {
+{{- else if eq .Each "map"}}
+	for key, item := range {{$s.Receiver}}.{{.GoName}} {
+{{- else}}
+	if {{$s.Receiver}}.{{.GoName}} != nil {
+{{- end}}
+{{- end}}
 {{- if eq .Kind "non_empty_string"}}
-	v.NotEmptyString("{{.FieldName}}", {{$val}})
+	v.NotEmptyString({{$name}}, {{$val}})
+{{- if .Guards}}
+	if {{$val}} != "" {
+{{- end}}
+{{- else if eq .Kind "non_empty_slice"}}
+	v.NotEmptySlice({{$name}}, {{$val}})
+{{- if .Guards}}
+	if len({{$val}}) > 0 {
+{{- end}}
 {{- else if eq .Kind "non_zero"}}
-	v.NonZero("{{.FieldName}}", {{$val}})
+	v.NonZero({{$name}}, {{$val}})
 {{- else if eq .Kind "min_len"}}
-	v.MinLength("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.MinLength({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "max_len"}}
-	v.MaxLength("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.MaxLength({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "min_bytes"}}
-	v.MinBytes("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.MinBytes({{$name}}, {{$val}}, {{.Arg}})
+{{- else if eq .Kind "max_bytes"}}
+	v.MaxBytes({{$name}}, {{$val}}, {{.Arg}})
+{{- else if eq .Kind "min_items"}}
+	v.MinItems({{$name}}, {{$val}}, {{.Arg}})
+{{- else if eq .Kind "unique"}}
+	v.Unique({{$name}}, "{{.Arg}}", len({{$val}}), func(i int) any { return {{$val}}[i].{{.KeyGo}} })
+{{- else if eq .Kind "increasing"}}
+	v.Increasing({{$name}}, "{{.Arg}}", len({{$val}}), func(i int) bool { return {{$val}}[i-1]{{if .KeyGo}}.{{.KeyGo}}{{end}} < {{$val}}[i]{{if .KeyGo}}.{{.KeyGo}}{{end}} })
 {{- else if eq .Kind "ge"}}
-	v.GreaterThanEq("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.GreaterThanEq({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "gt"}}
-	v.GreaterThan("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.GreaterThan({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "le"}}
-	v.LessThanEq("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.LessThanEq({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "finite"}}
-	v.Finite("{{.FieldName}}", {{$val}})
+	v.Finite({{$name}}, {{$val}})
+{{- else if eq .Kind "multiple_of"}}
+	v.MultipleOf({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "lt"}}
-	v.Ternary("{{.FieldName}}", !({{$val}} < {{$s.Receiver}}.{{.Arg}}), {{.Message}})
+	v.Ternary({{$name}}, !({{$val}} < {{$s.Receiver}}.{{.Arg}}), {{.Message}})
 {{- else if eq .Kind "pattern"}}
-	v.Ternary("{{.FieldName}}", !{{.Arg}}.MatchString(string({{$val}})), {{.Message}})
+	v.Ternary({{$name}}, !{{.Arg}}.MatchString(string({{$val}})), {{.Message}})
 {{- end}}
 {{- if .Closes}}
 	}
+{{- if and .Each .Deref}}
+	}
+{{- end}}
 {{- end}}
 {{- end}}
 {{- range $s.ValidateRecurse}}
@@ -1735,7 +1819,7 @@ func ({{$s.Receiver}} {{$s.Name}}) Validate() error {
 	}
 {{- else if eq (printf "%s" .Kind) "map"}}
 	for key, value := range {{$s.Receiver}}.{{.GoName}} {
-		v.Exec(func() error { return validate.PathedError(value.Validate(), "{{.JSONName}}", key) })
+		v.Exec(func() error { return validate.PathedError(value.Validate(), "{{.JSONName}}", {{.Key}}) })
 	}
 {{- end}}
 {{- end}}
@@ -1821,37 +1905,75 @@ func ({{$vt.Receiver}} {{$vt.TypeName}}) Validate() error {
 {{- end}}
 {{- range $vt.ConstraintChecks}}
 {{- $val := printf "%s.%s" $vt.Receiver .GoName}}
+{{- $name := printf "%q" .FieldName}}
 {{- if .Deref}}
 {{- $val = printf "*%s" $val}}
 {{- end}}
+{{- if eq .Each "slice"}}
+{{- $val = "item"}}
+{{- $name = printf "\"%s.\"+strconv.Itoa(i)" .FieldName}}
+{{- else if eq .Each "map"}}
+{{- $val = "item"}}
+{{- $name = printf "\"%s.\"+%s" .FieldName .Key}}
+{{- end}}
 {{- if .Opens}}
+{{- if and .Each .Deref}}
 	if {{$vt.Receiver}}.{{.GoName}} != nil {
 {{- end}}
+{{- if eq .Each "slice"}}
+	for i, item := range {{$vt.Receiver}}.{{.GoName}} {
+{{- else if eq .Each "map"}}
+	for key, item := range {{$vt.Receiver}}.{{.GoName}} {
+{{- else}}
+	if {{$vt.Receiver}}.{{.GoName}} != nil {
+{{- end}}
+{{- end}}
 {{- if eq .Kind "non_empty_string"}}
-	v.NotEmptyString("{{.FieldName}}", {{$val}})
+	v.NotEmptyString({{$name}}, {{$val}})
+{{- if .Guards}}
+	if {{$val}} != "" {
+{{- end}}
+{{- else if eq .Kind "non_empty_slice"}}
+	v.NotEmptySlice({{$name}}, {{$val}})
+{{- if .Guards}}
+	if len({{$val}}) > 0 {
+{{- end}}
 {{- else if eq .Kind "non_zero"}}
-	v.NonZero("{{.FieldName}}", {{$val}})
+	v.NonZero({{$name}}, {{$val}})
 {{- else if eq .Kind "min_len"}}
-	v.MinLength("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.MinLength({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "max_len"}}
-	v.MaxLength("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.MaxLength({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "min_bytes"}}
-	v.MinBytes("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.MinBytes({{$name}}, {{$val}}, {{.Arg}})
+{{- else if eq .Kind "max_bytes"}}
+	v.MaxBytes({{$name}}, {{$val}}, {{.Arg}})
+{{- else if eq .Kind "min_items"}}
+	v.MinItems({{$name}}, {{$val}}, {{.Arg}})
+{{- else if eq .Kind "unique"}}
+	v.Unique({{$name}}, "{{.Arg}}", len({{$val}}), func(i int) any { return {{$val}}[i].{{.KeyGo}} })
+{{- else if eq .Kind "increasing"}}
+	v.Increasing({{$name}}, "{{.Arg}}", len({{$val}}), func(i int) bool { return {{$val}}[i-1]{{if .KeyGo}}.{{.KeyGo}}{{end}} < {{$val}}[i]{{if .KeyGo}}.{{.KeyGo}}{{end}} })
 {{- else if eq .Kind "ge"}}
-	v.GreaterThanEq("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.GreaterThanEq({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "gt"}}
-	v.GreaterThan("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.GreaterThan({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "le"}}
-	v.LessThanEq("{{.FieldName}}", {{$val}}, {{.Arg}})
+	v.LessThanEq({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "finite"}}
-	v.Finite("{{.FieldName}}", {{$val}})
+	v.Finite({{$name}}, {{$val}})
+{{- else if eq .Kind "multiple_of"}}
+	v.MultipleOf({{$name}}, {{$val}}, {{.Arg}})
 {{- else if eq .Kind "lt"}}
-	v.Ternary("{{.FieldName}}", !({{$val}} < {{$vt.Receiver}}.{{.Arg}}), {{.Message}})
+	v.Ternary({{$name}}, !({{$val}} < {{$vt.Receiver}}.{{.Arg}}), {{.Message}})
 {{- else if eq .Kind "pattern"}}
-	v.Ternary("{{.FieldName}}", !{{.Arg}}.MatchString(string({{$val}})), {{.Message}})
+	v.Ternary({{$name}}, !{{.Arg}}.MatchString(string({{$val}})), {{.Message}})
 {{- end}}
 {{- if .Closes}}
 	}
+{{- if and .Each .Deref}}
+	}
+{{- end}}
 {{- end}}
 {{- end}}
 {{- range $vt.ValidateRecurse}}
@@ -1877,7 +1999,7 @@ func ({{$vt.Receiver}} {{$vt.TypeName}}) Validate() error {
 	}
 {{- else if eq (printf "%s" .Kind) "map"}}
 	for key, value := range {{$vt.Receiver}}.{{.GoName}} {
-		v.Exec(func() error { return validate.PathedError(value.Validate(), "{{.JSONName}}", key) })
+		v.Exec(func() error { return validate.PathedError(value.Validate(), "{{.JSONName}}", {{.Key}}) })
 	}
 {{- end}}
 {{- end}}

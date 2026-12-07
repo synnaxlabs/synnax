@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import type { ni } from "@synnaxlabs/client";
+import { ni } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { id } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
@@ -38,7 +38,9 @@ describe("NI chassis queries", async () => {
         { wrapper },
       );
       await waitFor(() => expect(result.current.data?.name).toBe(chassis.name));
-      expect(result.current.data?.status).toBeDefined();
+      expect(result.current.data?.status?.owner).toEqual(
+        ni.chassis.resourceID(chassis.key),
+      );
     });
   });
 

@@ -22,7 +22,7 @@ from synnax.schematic.types_gen import (
     Where,
     WhereInput,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x import filter
 from x.lists import normalize
 
@@ -35,19 +35,6 @@ class _CreateResponse(BaseModel):
     schematics: list[Schematic]
 
 
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
-
-
-class _CopyRequest(BaseModel):
-    key: Key
-    name: str
-
-
-class _CopyResponse(BaseModel):
-    schematic: Schematic
-
-
 class _SetPayload(BaseModel):
     path: list[str]
     value: Any
@@ -56,12 +43,6 @@ class _SetPayload(BaseModel):
 class _SetAction(BaseModel):
     type: Literal["set"] = "set"
     set: _SetPayload
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[_SetAction]
 
 
 class Client:
@@ -209,21 +190,9 @@ class Client:
         action = _SetAction(set=_SetPayload(path=["name"], value=name))
         self._client.send(
             "/schematic/dispatch",
-            _DispatchRequest(key=key, actions=[action]),
+            DispatchRequest[Key, _SetAction](key=key, actions=[action]),
             Empty,
         )
-
-    def copy(self, key: Key, *, name: str) -> Schematic:
-        """Copies a schematic into the project of the original.
-
-        :param key: The key of the schematic to copy.
-        :param name: The name of the copy.
-        :returns: The copy.
-        :raises NotFoundError: If no schematic exists for key.
-        """
-        return self._client.send(
-            "/schematic/copy", _CopyRequest(key=key, name=name), _CopyResponse
-        ).schematic
 
     def delete(self, keys: Key | list[Key]) -> None:
         """Deletes one or more schematics by key.
@@ -231,5 +200,5 @@ class Client:
         :param keys: A single schematic key or a list of keys to delete.
         """
         self._client.send(
-            "/schematic/delete", _DeleteRequest(keys=normalize(keys)), Empty
+            "/schematic/delete", DeleteRequest[Key](keys=normalize(keys)), Empty
         )

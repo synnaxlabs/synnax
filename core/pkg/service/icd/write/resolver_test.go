@@ -11,6 +11,8 @@ package write_test
 
 import (
 	"context"
+	"math"
+	"slices"
 	"strconv"
 	"uuid"
 
@@ -19,16 +21,179 @@ import (
 	"github.com/onsi/gomega/types"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
+	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/x/content"
 	"github.com/synnaxlabs/x/errors"
+	"github.com/synnaxlabs/x/payload"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/telem"
+	. "github.com/synnaxlabs/x/testutil"
+	"github.com/synnaxlabs/x/validate"
 )
 
 const modeKey channel.Key = 3
+
+var (
+	gain = icd.BinaryField{Variant: icd.FloatBinaryField{
+		BinaryBaseField: icd.BinaryBaseField{
+			BaseField: icd.BaseField{Key: uuid.New(), Name: "gain", Scale: 1},
+			BitLength: 32,
+			ByteOrder: icd.ByteOrderLittleEndian,
+		},
+	}}
+	unit = icd.BinaryField{Variant: icd.UnsignedBinaryField{
+		BinaryBaseField: icd.BinaryBaseField{
+			BaseField: icd.BaseField{Key: uuid.New(), Name: "unit", Scale: 1},
+			StartBit:  32,
+			BitLength: 8,
+			ByteOrder: icd.ByteOrderLittleEndian,
+		},
+		Default: new(payload.Unsigned(1)),
+	}}
+	stuck = icd.BinaryField{Variant: icd.UnsignedBinaryField{
+		BinaryBaseField: icd.BinaryBaseField{
+			BaseField: icd.BaseField{Key: uuid.New(), Name: "stuck"},
+			StartBit:  40,
+			BitLength: 8,
+			ByteOrder: icd.ByteOrderLittleEndian,
+		},
+		Default: new(payload.Unsigned(0)),
+	}}
+	counts = icd.Message{
+		Key:  uuid.New(),
+		Name: "Counts",
+		Payload: icd.Payload{Variant: icd.BinaryPayload{
+			Fields: []icd.BinaryField{gain, unit, stuck},
+		}},
+	}
+	volts = textField("volts", 0, nil)
+	trim  = textField("trim", 1, new(payload.Float(0)))
+	line  = icd.Message{
+		Key:  uuid.New(),
+		Name: "Line",
+		Payload: icd.Payload{Variant: icd.TextPayload{
+			Delimiter: ",",
+			Fields:    []icd.TextField{volts, trim},
+		}},
+	}
+	blank = icd.Message{
+		Key:     uuid.New(),
+		Name:    "Blank",
+		Payload: icd.Payload{Variant: icd.TextPayload{Delimiter: ","}},
+	}
+)
+
+// beacon names itself with kind, which also selects its reading.
+var (
+	kind = icd.BinaryField{Variant: icd.UnsignedBinaryField{
+		BinaryBaseField: icd.BinaryBaseField{
+			BaseField: icd.BaseField{Key: uuid.New(), Name: "kind", Scale: 1},
+			BitLength: 8,
+			ByteOrder: icd.ByteOrderLittleEndian,
+		},
+	}}
+	multiplexedBy = func(name string, value int32) icd.BinaryField {
+		return icd.BinaryField{Variant: icd.UnsignedBinaryField{
+			BinaryBaseField: icd.BinaryBaseField{
+				BaseField:       icd.BaseField{Key: uuid.New(), Name: name, Scale: 1},
+				StartBit:        8,
+				BitLength:       8,
+				ByteOrder:       icd.ByteOrderLittleEndian,
+				Multiplexor:     new(kind.Base().Key),
+				MultiplexValues: []int32{value},
+			},
+		}}
+	}
+	reading = multiplexedBy("reading", 7)
+	spare   = multiplexedBy("spare", 8)
+	beacon  = icd.Message{
+		Key:  uuid.New(),
+		Name: "Beacon",
+		Payload: icd.Payload{Variant: icd.BinaryPayload{
+			Fields: []icd.BinaryField{kind, reading, spare},
+			Identifier: &icd.Identifier{Variant: icd.FieldIdentifier{
+				Field: kind.Base().Key,
+				Value: icd.RawValue{Variant: icd.IntegerRawValue{Value: 7}},
+			}},
+		}},
+	}
+)
+
+// actuator sends an opening or a rate, as its selector picks, and names itself with
+// id.
+var (
+	actuatorID = icd.BinaryField{Variant: icd.UnsignedBinaryField{
+		BinaryBaseField: icd.BinaryBaseField{
+			BaseField: icd.BaseField{Key: uuid.New(), Name: "id", Scale: 1},
+			BitLength: 8,
+			ByteOrder: icd.ByteOrderLittleEndian,
+		},
+	}}
+	selector = icd.BinaryField{Variant: icd.UnsignedBinaryField{
+		BinaryBaseField: icd.BinaryBaseField{
+			BaseField: icd.BaseField{Key: uuid.New(), Name: "selector", Scale: 1},
+			StartBit:  8,
+			BitLength: 8,
+			ByteOrder: icd.ByteOrderLittleEndian,
+		},
+	}}
+	opening = icd.BinaryField{Variant: icd.UnsignedBinaryField{
+		BinaryBaseField: icd.BinaryBaseField{
+			BaseField:       icd.BaseField{Key: uuid.New(), Name: "opening", Scale: 1},
+			StartBit:        16,
+			BitLength:       8,
+			ByteOrder:       icd.ByteOrderLittleEndian,
+			Multiplexor:     new(selector.Base().Key),
+			MultiplexValues: []int32{0},
+		},
+	}}
+	rate = icd.BinaryField{Variant: icd.FloatBinaryField{
+		BinaryBaseField: icd.BinaryBaseField{
+			BaseField: icd.BaseField{
+				Key: uuid.New(), Name: "rate", Scale: 2, Max: new(100.0),
+			},
+			StartBit:        16,
+			BitLength:       32,
+			ByteOrder:       icd.ByteOrderLittleEndian,
+			Multiplexor:     new(selector.Base().Key),
+			MultiplexValues: []int32{1},
+		},
+	}}
+	actuator = icd.Message{
+		Key:  uuid.New(),
+		Name: "Actuator",
+		Payload: icd.Payload{Variant: icd.BinaryPayload{
+			Fields: []icd.BinaryField{actuatorID, selector, opening, rate},
+			Identifier: &icd.Identifier{Variant: icd.FieldIdentifier{
+				Field: actuatorID.Base().Key,
+				Value: icd.RawValue{Variant: icd.UnsignedRawValue{Value: 7}},
+			}},
+		}},
+	}
+)
+
+// unheldKey is the key of a channel that the channel lookup does not find.
+const unheldKey channel.Key = 9
+
+func textField(name string, position uint32, fallback *payload.Float) icd.TextField {
+	return icd.TextField{Variant: icd.DelimitedTextField{
+		TextBaseField: icd.TextBaseField{
+			BaseField: icd.BaseField{Key: uuid.New(), Name: name, Scale: 1},
+			Default:   fallback,
+		},
+		Position: position,
+	}}
+}
+
+// framed returns w as a write that frames its message on a byte stream.
+func framed(w write.Write) write.Write {
+	w.Framed = true
+	return w
+}
 
 // writeAt returns the write of wm of the ICD with key, at targets.i of a config.
 func writeAt(i int, key icd.Key, wm icd.WriteMessage) write.Write {
@@ -65,6 +230,14 @@ var _ = Describe("Resolver", func() {
 	Describe("Check", func() {
 		given := plant
 		given.Key = uuid.New()
+		given.Messages = append(
+			slices.Clone(plant.Messages),
+			counts,
+			line,
+			blank,
+			actuator,
+			beacon,
+		)
 		// check checks writes with given as the only ICD that the caller holds.
 		check := func(ctx context.Context, writes ...write.Write) error {
 			GinkgoHelper()
@@ -73,6 +246,8 @@ var _ = Describe("Resolver", func() {
 				db,
 				writes,
 				map[icd.Key]icd.ICD{given.Key: given},
+				nil,
+				nil,
 			)
 		}
 
@@ -95,7 +270,64 @@ var _ = Describe("Resolver", func() {
 				writeAt(0, given.Key, writeOf(setpoint, bind(temp))),
 				writeAt(1, given.Key, writeOf(tagged)),
 				writeAt(2, given.Key, writeOf(binary)),
-			)).To(MatchError("targets.1.message: message Tagged binds no channels"))
+			)).To(MatchError(
+				`targets.1.message.message: message "Tagged" has no field on a channel`,
+			))
+		})
+
+		It("Should go on past the errors of a write when keep goes on past them",
+			func(ctx SpecContext) {
+				Expect(resolver.Check(
+					ctx,
+					db,
+					[]write.Write{
+						writeAt(0, given.Key, writeOf(tagged)),
+						writeAt(1, given.Key, writeOf(tagged)),
+					},
+					map[icd.Key]icd.ICD{given.Key: given},
+					nil,
+					testutil.KeepAt("targets.0."),
+				)).To(MatchError(
+					`targets.1.message.message: message "Tagged" has no field on a channel`,
+				))
+			},
+		)
+
+		Describe("A field with a zero scale", func() {
+			flat := withScale(
+				jsonField("flat", icd.FloatJSONField{Default: new(payload.Float(3))}),
+				0,
+				0,
+			)
+			valve := jsonMessage("Valve", temp, flat)
+			valves := icd.ICD{
+				Key: uuid.New(), Name: "Valves", Messages: []icd.Message{valve},
+			}
+			checkValve := func(ctx context.Context, wm icd.WriteMessage) error {
+				GinkgoHelper()
+				return resolver.Check(
+					ctx,
+					db,
+					[]write.Write{writeAt(0, valves.Key, wm)},
+					map[icd.Key]icd.ICD{valves.Key: valves},
+					nil,
+					nil,
+				)
+			}
+
+			It("Should refuse a write that binds it", func(ctx SpecContext) {
+				wm := writeOf(valve, bind(temp), bind(flat))
+				Expect(checkValve(ctx, wm)).To(MatchError(
+					"targets.0.message.bindings.1: message Valve: field flat: " +
+						"scale must be non-zero: validation error",
+				))
+			})
+
+			It("Should accept a write that leaves it to its default", func(
+				ctx SpecContext,
+			) {
+				Expect(checkValve(ctx, writeOf(valve, bind(temp)))).To(Succeed())
+			})
 		})
 
 		It("Should take the data type of each channel that the lookup finds", func(
@@ -107,7 +339,8 @@ var _ = Describe("Resolver", func() {
 			Expect(check(ctx, w)).To(Succeed())
 			held[modeKey] = icdv0.Channel{Name: "mode", DataType: telem.Float64T}
 			Expect(check(ctx, w)).To(MatchError(
-				"targets.0.message: message Setpoint: field mode: cannot write float64 " +
+				"targets.0.message.bindings.1: message Setpoint: field mode: cannot write " +
+					"float64 " +
 					"channels to string fields: validation error",
 			))
 		})
@@ -141,19 +374,20 @@ var _ = Describe("Resolver", func() {
 				)
 				Expect(resolver.Check(ctx, db, []write.Write{w}, map[icd.Key]icd.ICD{
 					ic.Key: ic,
-				})).To(matcher)
+				}, nil, nil)).To(matcher)
 			},
 			Entry(
 				"its own data type",
 				jsonField("mode", icd.StringJSONField{}),
 				new(telem.Int32T),
 				MatchError(
-					"targets.0.message: message Command: field mode: cannot write "+
+					"targets.0.message.bindings.0: message Command: field mode: cannot "+
+						"write "+
 						"int32 channels to string fields: validation error",
 				),
 			),
 			Entry("the default of its field's kind",
-				jsonField("id", icd.UuidJSONField{}),
+				jsonField("id", icd.UUIDJSONField{}),
 				nil,
 				Succeed(),
 			),
@@ -169,6 +403,211 @@ var _ = Describe("Resolver", func() {
 			),
 		)
 
+		DescribeTable("Should accept writes of binary and text messages", func(
+			ctx SpecContext,
+			frame func(write.Write) write.Write,
+		) {
+			Expect(check(
+				ctx,
+				frame(writeAt(0, given.Key, writeOf(
+					counts,
+					channelOf(gain.Base().Key, valueKey, nil),
+					valueOf(unit.Base().Key, icd.UnsignedWriteValue{Value: 2}),
+				))),
+				frame(writeAt(1, given.Key, writeOf(
+					line, channelOf(volts.Base().Key, valueKey, nil),
+				))),
+			)).To(Succeed())
+		},
+			Entry("framed", framed),
+			Entry("not framed", func(w write.Write) write.Write { return w }),
+		)
+
+		It("Should not ask a binding of the identifier or of a field that a fixed "+
+			"multiplexor never selects", func(ctx SpecContext) {
+			Expect(check(ctx, framed(writeAt(0, given.Key, writeOf(
+				actuator,
+				channelOf(opening.Base().Key, valueKey, nil),
+				valueOf(selector.Base().Key, icd.UnsignedWriteValue{Value: 0}),
+			))))).To(Succeed())
+		})
+
+		It("Should ask a binding of the field that the identifier value selects", func(
+			ctx SpecContext,
+		) {
+			Expect(check(ctx, framed(writeAt(0, given.Key, writeOf(
+				beacon, channelOf(reading.Base().Key, valueKey, nil),
+			))))).To(Succeed())
+		})
+
+		It("Should take the data type of a framed binding from the channel that the "+
+			"lookup finds", func(ctx SpecContext) {
+			held[modeKey] = icdv0.Channel{Name: "mode", DataType: telem.StringT}
+			Expect(check(ctx, framed(writeAt(0, given.Key, writeOf(
+				counts, channelOf(gain.Base().Key, modeKey, new(telem.Float64T)),
+			))))).To(MatchError(
+				"targets.0.message.bindings.0: message Counts: field gain: cannot write " +
+					"string " +
+					"channels to float fields: validation error",
+			))
+		})
+
+		It("Should build the encoder of a framed write of a JSON message", func(
+			ctx SpecContext,
+		) {
+			held[modeKey] = icdv0.Channel{Name: "mode", DataType: telem.Float64T}
+			w := framed(writeAt(0, given.Key, writeOf(
+				setpoint, bind(temp), channelOf(mode.Base().Key, modeKey, nil),
+			)))
+			Expect(check(ctx, w)).To(MatchError(
+				"targets.0.message.bindings.1: message Setpoint: field mode: cannot write " +
+					"float64 " +
+					"channels to string fields: validation error",
+			))
+		})
+
+		DescribeTable("Should refuse a write of a binary or text message at the path "+
+			"of the problem",
+			func(ctx SpecContext, wm icd.WriteMessage, expected string) {
+				Expect(check(ctx, writeAt(0, given.Key, wm))).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(expected),
+				))
+			},
+			Entry("no channel binding",
+				writeOf(counts, valueOf(unit.Base().Key, icd.UnsignedWriteValue{})),
+				`targets.0.message.message: message "Counts" has no field on a channel`,
+			),
+			Entry("a value of another kind than its field",
+				writeOf(
+					counts,
+					channelOf(gain.Base().Key, valueKey, nil),
+					valueOf(unit.Base().Key, icd.FloatWriteValue{Value: 2}),
+				),
+				"targets.0.message.bindings.1.value: field unit of kind unsigned "+
+					"needs a value of its kind",
+			),
+			Entry(
+				"a field with no binding and no default",
+				writeOf(line, channelOf(trim.Base().Key, valueKey, nil)),
+				"targets.0.message.bindings."+volts.Base().Key.String()+": message Line: "+
+					"field volts: needs a channel or a "+
+					"default: validation error",
+			),
+			Entry(
+				"a channel on a field with a zero scale",
+				writeOf(
+					counts,
+					channelOf(gain.Base().Key, valueKey, nil),
+					channelOf(stuck.Base().Key, valueKey, nil),
+				),
+				"targets.0.message.bindings.1: message Counts: field stuck: scale must "+
+					"be "+
+					"non-zero: validation error",
+			),
+			Entry(
+				"a channel data type that cannot write its field",
+				writeOf(
+					line,
+					channelOf(volts.Base().Key, unheldKey, new(telem.StringT)),
+				),
+				"targets.0.message.bindings.0: message Line: field volts: cannot write "+
+					"string "+
+					"channels to float fields: validation error",
+			),
+			Entry("a channel that is not a float on a scaled field",
+				writeOf(
+					actuator,
+					valueOf(selector.Base().Key, icd.UnsignedWriteValue{Value: 1}),
+					channelOf(rate.Base().Key, unheldKey, new(telem.Int32T)),
+				),
+				"targets.0.message.bindings.1: message Actuator: field rate: a scaled "+
+					"field "+
+					"requires a float channel, not int32: validation error",
+			),
+			Entry("a value that the bits of its field cannot hold",
+				writeOf(
+					counts,
+					channelOf(gain.Base().Key, valueKey, nil),
+					valueOf(unit.Base().Key, icd.UnsignedWriteValue{Value: 300}),
+				),
+				"targets.0.message.bindings.1.value: field unit: 300 does not fit "+
+					"the field: validation error",
+			),
+			Entry("an infinite value",
+				writeOf(
+					line,
+					channelOf(volts.Base().Key, valueKey, nil),
+					valueOf(trim.Base().Key, icd.FloatWriteValue{
+						Value: payload.Float(math.Inf(1)),
+					}),
+				),
+				"targets.0.message.bindings.1.value: field trim: cannot be "+
+					"infinite: validation error",
+			),
+			Entry("a value that decodes outside the min and max of its field",
+				writeOf(
+					actuator,
+					channelOf(selector.Base().Key, valueKey, nil),
+					valueOf(rate.Base().Key, icd.FloatWriteValue{Value: 60}),
+				),
+				"targets.0.message.bindings.1.value: field rate: 60 decodes to 120, "+
+					"which is above the max 100: validation error",
+			),
+			Entry("a value for the field that holds the identifier",
+				writeOf(
+					actuator,
+					channelOf(selector.Base().Key, valueKey, nil),
+					valueOf(actuatorID.Base().Key, icd.UnsignedWriteValue{Value: 7}),
+				),
+				"targets.0.message.bindings.1.field: field id holds the identifier, "+
+					"so it takes no value",
+			),
+			Entry(
+				"a channel on a field that a fixed multiplexor never selects",
+				writeOf(
+					actuator,
+					valueOf(selector.Base().Key, icd.UnsignedWriteValue{Value: 1}),
+					channelOf(opening.Base().Key, valueKey, nil),
+				),
+				"targets.0.message.bindings.1: message Actuator: field opening takes a "+
+					"channel, "+
+					"but multiplexor selector never selects it: validation error",
+			),
+			Entry("a channel on a field that the identifier value never selects",
+				writeOf(
+					beacon,
+					channelOf(reading.Base().Key, valueKey, nil),
+					channelOf(spare.Base().Key, valueKey, nil),
+				),
+				"targets.0.message.bindings.1: message Beacon: field spare takes a "+
+					"channel, but "+
+					"multiplexor kind never selects it: validation error",
+			),
+			Entry("no binding or default for a field that a multiplexor set by a "+
+				"channel can select",
+				writeOf(
+					actuator,
+					channelOf(selector.Base().Key, valueKey, nil),
+					channelOf(opening.Base().Key, valueKey, nil),
+				),
+				"targets.0.message.bindings."+rate.Base().Key.String()+": message "+
+					"Actuator: field rate: needs a channel or "+
+					"a default: validation error",
+			),
+		)
+
+		It("Should name the write in the error of a message that the ICD lacks",
+			func(ctx SpecContext) {
+				w := writeAt(0, given.Key, icd.WriteMessage{Message: uuid.New()})
+				w.Name = "target plant/x"
+				Expect(check(ctx, w)).To(MatchError(
+					"targets.0.message.message: target plant/x: the ICD Plant does " +
+						"not have the message",
+				))
+			},
+		)
+
 		It("Should retrieve an ICD that the given ICDs lack", func(ctx SpecContext) {
 			stored := icd.ICD{Name: "Stored", Messages: []icd.Message{tagged}}
 			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
@@ -176,8 +615,7 @@ var _ = Describe("Resolver", func() {
 			})).To(Succeed())
 			Expect(check(ctx, writeAt(0, stored.Key, writeOf(setpoint, bind(temp))))).
 				To(MatchError(
-					"targets.0.message: message " + setpoint.Key.String() +
-						" does not exist in ICD Stored",
+					"targets.0.message.message: the ICD Stored does not have the message",
 				))
 		})
 
@@ -185,17 +623,23 @@ var _ = Describe("Resolver", func() {
 			Expect(check(ctx, writeAt(0, uuid.New(), writeOf(tagged)))).To(Succeed())
 		})
 
-		It("Should skip a write with no bindings of a message with no fields", func(
-			ctx SpecContext,
-		) {
-			Expect(check(ctx, writeAt(0, given.Key, writeOf(empty)))).To(Succeed())
-		})
+		DescribeTable(
+			"Should skip a write with no bindings of a message with no fields",
+			func(ctx SpecContext, m icd.Message) {
+				Expect(check(ctx, writeAt(0, given.Key, writeOf(m)))).To(Succeed())
+			},
+			Entry("JSON", empty),
+			Entry("binary", binary),
+			Entry("text", blank),
+		)
 
 		It("Should refuse a write with no bindings of a message with fields", func(
 			ctx SpecContext,
 		) {
 			Expect(check(ctx, writeAt(0, given.Key, writeOf(tagged)))).
-				To(MatchError("targets.0.message: message Tagged binds no channels"))
+				To(MatchError(
+					`targets.0.message.message: message "Tagged" has no field on a channel`,
+				))
 		})
 
 		It("Should refuse a write that binds a field of a message with no fields", func(
@@ -203,8 +647,76 @@ var _ = Describe("Resolver", func() {
 		) {
 			key := temp.Base().Key.String()
 			Expect(check(ctx, writeAt(0, given.Key, writeOf(empty, bind(temp))))).
-				To(MatchError("targets.0.message: message Empty: field " + key +
+				To(MatchError("targets.0.message.bindings.0: message Empty: field " + key +
 					" does not exist: validation error"))
+		})
+
+		It("Should refuse a fixed value that no word of its field has", func(
+			ctx SpecContext,
+		) {
+			pos := worded(createValve(ctx).Key)
+			m := jsonMessage("Valve", temp, pos)
+			valves := icd.ICD{
+				Key: uuid.New(), Name: "Valves", Messages: []icd.Message{m},
+			}
+			checkFixed := func(v payload.Integer) error {
+				wm := writeOf(
+					m,
+					bind(temp),
+					fixed(pos, icd.IntegerWriteValue{Value: v}),
+				)
+				return resolver.Check(
+					ctx,
+					db,
+					[]write.Write{writeAt(0, valves.Key, wm)},
+					map[icd.Key]icd.ICD{valves.Key: valves},
+					nil,
+					nil,
+				)
+			}
+			Expect(checkFixed(1)).To(Succeed())
+			Expect(checkFixed(5)).To(MatchError(
+				"targets.0.message.bindings.1.value: field pos: no word has the value " +
+					"5: validation error",
+			))
+		})
+
+		It("Should take the enumerations that a write has yet to create", func(
+			ctx SpecContext,
+		) {
+			pending := enumeration.Enumeration{
+				Key:  uuid.New(),
+				Name: "Valve",
+				Entries: []enumeration.Entry{
+					{Key: "closed", Value: 0, Name: "Closed"},
+					{Key: "open", Value: 1, Name: "Open"},
+				},
+			}
+			pos := worded(pending.Key)
+			m := jsonMessage("Valve", pos)
+			valves := icd.ICD{
+				Key:      uuid.New(),
+				Name:     "Valves",
+				Messages: []icd.Message{m},
+			}
+			checkWith := func(enumerations []enumeration.Enumeration) error {
+				return resolver.Check(
+					ctx,
+					db,
+					[]write.Write{writeAt(0, valves.Key, writeOf(m, bind(pos)))},
+					map[icd.Key]icd.ICD{valves.Key: valves},
+					enumerations,
+					nil,
+				)
+			}
+			Expect(checkWith([]enumeration.Enumeration{pending})).To(Succeed())
+			Expect(checkWith(nil)).To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError("targets.0.message.bindings.0: message Valve: field pos: "+
+					"states: "+
+					"enumeration "+pending.Key.String()+" does not exist: "+
+					"validation error"),
+			))
 		})
 
 		It("Should look up each channel that a binding names once", func(
@@ -244,6 +756,127 @@ var _ = Describe("Resolver", func() {
 		})
 	})
 
+	Describe("CheckBound", func() {
+		var stored icd.ICD
+		BeforeEach(func(ctx SpecContext) {
+			stored = icd.ICD{
+				Name:     "Stored",
+				Messages: []icd.Message{setpoint, tagged, empty, binary, blank},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Create(ctx, &stored)
+			})).To(Succeed())
+		})
+
+		DescribeTable("Should return an error at the path of the first write with no "+
+			"bindings of a message with no fields",
+			func(ctx SpecContext, m icd.Message) {
+				Expect(resolver.CheckBound(ctx, db, []write.Write{
+					writeAt(0, stored.Key, writeOf(setpoint, bind(temp))),
+					writeAt(1, stored.Key, writeOf(m)),
+					writeAt(2, stored.Key, writeOf(empty)),
+				})).To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(`targets.1.message: message "`+m.Name+
+						`" has no fields`),
+				))
+			},
+			Entry("JSON", empty),
+			Entry("binary", binary),
+			Entry("text", blank),
+		)
+
+		DescribeTable(
+			"Should pass writes that a task can start with",
+			func(ctx SpecContext, w func() write.Write) {
+				Expect(resolver.CheckBound(ctx, db, []write.Write{w()})).To(Succeed())
+			},
+			Entry("a write that binds a channel", func() write.Write {
+				return writeAt(0, stored.Key, writeOf(setpoint, bind(temp)))
+			}),
+			Entry(
+				"a write with no bindings of a message with fields",
+				func() write.Write {
+					return writeAt(0, stored.Key, writeOf(tagged))
+				},
+			),
+			Entry("a write of an ICD that does not exist", func() write.Write {
+				return writeAt(0, uuid.New(), writeOf(empty))
+			}),
+			Entry("a write of a message that does not exist", func() write.Write {
+				return writeAt(0, stored.Key, writeOf(jsonMessage("Gone")))
+			}),
+		)
+	})
+
+	Describe("NewChecker", func() {
+		It("Should hold the stored ICDs and the channels of the bindings and the tags",
+			func(ctx SpecContext) {
+				stored := icd.ICD{Name: "Plant", Messages: []icd.Message{setpoint}}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return icdSvc.NewWriter(tx).Create(ctx, &stored)
+				})).To(Succeed())
+				held[modeKey] = icdv0.Channel{Name: "mode", DataType: telem.Uint8T}
+				c := MustSucceed(resolver.NewChecker(
+					ctx,
+					db,
+					[]write.Write{
+						writeAt(0, stored.Key, writeOf(setpoint, bind(temp))),
+					},
+					[]channel.Key{modeKey},
+					nil,
+					nil,
+				))
+				payloads := MustSucceed(
+					c.Payloads(writeOf(setpoint, bind(temp)), stored.Key, "target"),
+				)
+				Expect(payloads.Channels()).To(Equal(channel.Keys{valueKey}))
+				Expect(c.Channels()).To(Equal(held))
+				Expect(asked).To(HaveExactElements(ConsistOf(valueKey, modeKey)))
+			},
+		)
+
+		It("Should hold a given ICD without retrieving it", func(ctx SpecContext) {
+			given := icd.ICD{
+				Key:      uuid.New(),
+				Name:     "Given",
+				Messages: []icd.Message{setpoint},
+			}
+			wm := writeOf(setpoint, bind(temp))
+			c := MustSucceed(resolver.NewChecker(
+				ctx,
+				db,
+				[]write.Write{writeAt(0, given.Key, wm)},
+				nil,
+				map[icd.Key]icd.ICD{given.Key: given},
+				nil,
+			))
+			payloads := MustSucceed(c.Payloads(wm, given.Key, "target"))
+			Expect(payloads.Channels()).To(Equal(channel.Keys{valueKey}))
+		})
+
+		It("Should return a validation error for an ICD that does not exist", func(
+			ctx SpecContext,
+		) {
+			missing := uuid.New()
+			c := MustSucceed(resolver.NewChecker(
+				ctx,
+				db,
+				[]write.Write{writeAt(0, missing, writeOf(tagged))},
+				nil,
+				nil,
+				nil,
+			))
+			Expect(
+				c.Payloads(writeOf(tagged), missing, "target"),
+			).Error().
+				To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("icd: ICD %s does not exist", missing)),
+				))
+		})
+	})
+
 	Describe("Hash", func() {
 		var stored icd.ICD
 		BeforeEach(func(ctx SpecContext) {
@@ -278,6 +911,36 @@ var _ = Describe("Resolver", func() {
 			})).To(Succeed())
 		}
 
+		// reframed creates a copy of stored, under a new key, that frames with framing.
+		reframed := func(ctx context.Context, framing icd.Framing) icd.Key {
+			GinkgoHelper()
+			other := stored
+			other.Key = uuid.New()
+			other.Framing = &framing
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Create(ctx, &other)
+			})).To(Succeed())
+			return other.Key
+		}
+
+		It("Should cover the framing of the ICD of a framed write", func(
+			ctx SpecContext,
+		) {
+			wm := writeOf(setpoint, bind(temp))
+			slip := reframed(ctx, icd.Framing{Variant: icd.SlipFraming{}})
+			Expect(sum(ctx, framed(writeAt(0, slip, wm)))).
+				ToNot(Equal(sum(ctx, framed(writeAt(0, stored.Key, wm)))))
+		})
+
+		It("Should not cover the framing of the ICD of a write", func(
+			ctx SpecContext,
+		) {
+			wm := writeOf(setpoint, bind(temp))
+			slip := reframed(ctx, icd.Framing{Variant: icd.SlipFraming{}})
+			Expect(sum(ctx, writeAt(0, slip, wm))).
+				To(Equal(sum(ctx, writeAt(0, stored.Key, wm))))
+		})
+
 		It("Should give the same sum for the same writes", func(ctx SpecContext) {
 			w := writeAt(0, stored.Key, writeOf(setpoint, bind(temp)))
 			Expect(sum(ctx, w)).To(Equal(sum(ctx, w)))
@@ -306,6 +969,39 @@ var _ = Describe("Resolver", func() {
 		) {
 			lacked := writeAt(0, stored.Key, writeOf(binary))
 			Expect(sum(ctx, lacked)).ToNot(Equal(sum(ctx)))
+		})
+
+		It("Should change when the value of an entry that a field names changes, "+
+			"and not when its name changes", func(ctx SpecContext) {
+			valve := createValve(ctx)
+			pos := worded(valve.Key)
+			m := jsonMessage("Valve", pos)
+			valves := icd.ICD{Name: "Valves", Messages: []icd.Message{m}}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return icdSvc.NewWriter(tx).Create(ctx, &valves)
+			})).To(Succeed())
+			setOpen := func(value float64, name string) {
+				GinkgoHelper()
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return enums.NewWriter(tx).Apply(
+						ctx,
+						valve.Key,
+						enumeration.NewSetAction(enumeration.SetPayload{
+							Path: []string{"entries"},
+							Value: []enumeration.Entry{
+								{Key: "closed", Value: 0, Name: "Closed"},
+								{Key: "open", Value: value, Name: name},
+							},
+						}),
+					)
+				})).To(Succeed())
+			}
+			w := writeAt(0, valves.Key, writeOf(m, bind(pos)))
+			before := sum(ctx, w)
+			setOpen(1, "Opened")
+			Expect(sum(ctx, w)).To(Equal(before))
+			setOpen(2, "Opened")
+			Expect(sum(ctx, w)).ToNot(Equal(before))
 		})
 
 		It("Should fail for an ICD that does not exist", func(ctx SpecContext) {

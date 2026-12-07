@@ -12,7 +12,6 @@ package rack
 import (
 	"context"
 	"fmt"
-	"io"
 	"maps"
 	"slices"
 	"sync"
@@ -26,7 +25,6 @@ import (
 	"github.com/synnaxlabs/x/observe"
 	"github.com/synnaxlabs/x/query"
 	"github.com/synnaxlabs/x/set"
-	"github.com/synnaxlabs/x/signal"
 	"github.com/synnaxlabs/x/telem"
 	"go.uber.org/zap"
 )
@@ -38,14 +36,14 @@ type SuspectHandler = func(ctx context.Context, outage Outage) error
 // Outage is the status of a rack that stopped reporting, as a SuspectHandler gets it.
 type Outage struct {
 	Status
-	// seen holds the time on the last status of each task that the monitor saw before
-	// the copy started.
+	// seen holds the time on the last status of each task and placed record that the
+	// monitor saw before the copy started.
 	seen map[status.Key]telem.TimeStamp
 }
 
-// Reported returns true when the task status with key and time at is not one that the
-// monitor saw before the copy started. Such a status is a report from the Driver that
-// ended the outage, so the copy must keep it.
+// Reported returns true when the status with key and time at, of a task or of a record
+// placed in a rack, is not one that the monitor saw before the copy started. Such a
+// status is a report from the Driver after the outage, so the copy must keep it.
 func (o Outage) Reported(key status.Key, at telem.TimeStamp) bool {
 	seen, ok := o.seen[key]
 	return !ok || seen != at
@@ -65,14 +63,14 @@ type rackState struct {
 }
 
 type monitor struct {
-	shutdownRoutines         io.Closer
 	svc                      *Service
 	disconnectStatusObserver observe.Disconnect
 	alamos.Instrumentation
 	mu struct {
 		racks map[Key]rackState
-		// taskTimes holds the time on the last status seen for each task.
-		taskTimes   map[status.Key]telem.TimeStamp
+		// statusTimes holds the time on the last status seen for each task and each
+		// record placed in a rack.
+		statusTimes map[status.Key]telem.TimeStamp
 		handlers    map[int]SuspectHandler
 		nextHandler int
 		sync.Mutex
@@ -95,11 +93,25 @@ func (m *monitor) onSuspect(handler SuspectHandler) observe.Disconnect {
 }
 
 func (m *monitor) Close() error {
-	// Shut down background routines first so checkAlive stops calling suspect handlers,
-	// then disconnect the status observer to avoid a deadlock.
-	err := m.shutdownRoutines.Close()
 	m.disconnectStatusObserver()
-	return err
+	return nil
+}
+
+// run checks the health of the racks on each health check interval until ctx ends.
+func (m *monitor) run(ctx context.Context) {
+	ticker := time.NewTicker(m.svc.HealthCheckInterval.Duration())
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		// An error from a stop in the middle of a check is not a failure.
+		if err := m.checkAlive(ctx); err != nil && ctx.Err() == nil {
+			m.L.Error("failed to check alive status", zap.Error(err))
+		}
+	}
 }
 
 func (m *monitor) checkAlive(ctx context.Context) error {
@@ -222,7 +234,7 @@ func (m *monitor) outageStatus(r Rack, state rackState, now telem.TimeStamp) Sta
 		return stat
 	}
 	m.L.Warn(
-		"driver not running",
+		"Driver not running",
 		zap.String("rack", r.Name),
 		zap.Stringer("time_since_alive", telem.TimeSpan(now-state.lastUpdated)),
 	)
@@ -247,7 +259,7 @@ func (m *monitor) copyOutages(ctx context.Context) {
 	m.mu.Lock()
 	// A report can commit before a handler opens its transaction and reach the monitor
 	// after it, so each handler compares the statuses it reads with this copy.
-	seen := maps.Clone(m.mu.taskTimes)
+	seen := maps.Clone(m.mu.statusTimes)
 	var jobs []copyJob
 	for k, state := range m.mu.racks {
 		if len(state.pending) == 0 {
@@ -306,7 +318,7 @@ func (m *monitor) handleChange(
 	defer m.mu.Unlock()
 	for ch := range t {
 		if ch.Kind == gorp.ChangeDelete {
-			delete(m.mu.taskTimes, ch.Key)
+			delete(m.mu.statusTimes, ch.Key)
 			continue
 		}
 		owner := ch.Value.Owner
@@ -325,12 +337,19 @@ func (m *monitor) handleChange(
 			resource.TypeProject, resource.TypeRange, resource.TypeRangeAlias,
 			resource.TypeRole, resource.TypeSchematic, resource.TypeSchematicSymbol,
 			resource.TypeStatus, resource.TypeTable, resource.TypeUser,
-			resource.TypeView, resource.TypeEthercatMaster, resource.TypeEthercatSlave,
+			resource.TypeView, resource.TypeEtherCATMaster, resource.TypeEtherCATSlave,
 			resource.TypeHTTPServer, resource.TypeLabjackDevice,
-			resource.TypeModbusServer, resource.TypeNiChassis, resource.TypeNiDevice,
-			resource.TypeOpcuaServer, resource.TypeArcDirectory, resource.TypeSecret,
+			resource.TypeModbusServer, resource.TypeNIChassis, resource.TypeNIDevice,
+			resource.TypeOPCUAServer, resource.TypeArcDirectory, resource.TypeSecret,
 			resource.TypeCertificate, resource.TypeColor, resource.TypeICD,
-			resource.TypeEnumeration:
+			resource.TypeSiftEnvironment,
+			resource.TypeEnumeration,
+			resource.TypeMqttBroker,
+			resource.TypeKafkaCluster,
+			resource.TypeTCPServer,
+			resource.TypeUDPSocket,
+			resource.TypeSerialPort:
+			m.mu.statusTimes[ch.Key] = ch.Value.Time
 		}
 	}
 }
@@ -355,13 +374,16 @@ func (m *monitor) handleRackStatus(owner resource.ID, stat status.Status[any]) {
 // tasks before its first heartbeat. A write that keeps the time of the last status
 // seen, such as a rename, is not a report.
 func (m *monitor) handleTaskStatus(key status.Key, stat status.Status[any]) {
-	prev, seen := m.mu.taskTimes[key]
-	m.mu.taskTimes[key] = stat.Time
+	prev, seen := m.mu.statusTimes[key]
+	m.mu.statusTimes[key] = stat.Time
 	if seen && prev == stat.Time {
 		return
 	}
-	fields, _ := stat.Details.(map[string]any)
-	if running, _ := fields["running"].(bool); !running {
+	fields, ok := stat.Details.(map[string]any)
+	if !ok {
+		return
+	}
+	if running, ok := fields["running"].(bool); !ok || !running {
 		return
 	}
 	// Details are stored as JSON, so every number decodes as a float64.
@@ -379,17 +401,17 @@ func (m *monitor) handleTaskStatus(key status.Key, stat status.Status[any]) {
 	}
 }
 
-// openMonitor watches the health of every stored rack. A rack that sends no status
-// within one health check interval is marked as not running, even when its stored
-// status is healthy.
+// openMonitor watches the health of every stored rack. While run runs, a rack that
+// sends no status within one health check interval is marked as not running, even when
+// its stored status is healthy.
 func openMonitor(
 	ctx context.Context,
 	ins alamos.Instrumentation,
 	svc *Service,
 ) (*monitor, error) {
 	var (
-		racks        []Rack
-		taskStatuses []status.Status[any]
+		racks         []Rack
+		ownedStatuses []status.Status[any]
 	)
 	if err := svc.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
 		if err := svc.NewRetrieve().Entries(&racks).Exec(ctx, snap); err != nil {
@@ -401,42 +423,27 @@ func openMonitor(
 				_ status.Retrieve[any],
 				s *status.Status[any],
 			) (bool, error) {
-				return s.Owner != nil && s.Owner.Type == resource.TypeTask, nil
+				return s.Owner != nil && s.Owner.Type != resource.TypeRack, nil
 			})).
-			Entries(&taskStatuses).
+			Entries(&ownedStatuses).
 			Exec(ctx, snap)
 	}); err != nil {
 		return nil, err
 	}
 	obs := svc.Status.Observe()
-	sCtx, cancel := signal.Isolated(signal.WithInstrumentation(ins))
-	s := &monitor{
-		Instrumentation:  ins,
-		svc:              svc,
-		shutdownRoutines: signal.NewHardShutdown(sCtx, cancel),
-	}
+	s := &monitor{Instrumentation: ins, svc: svc}
 	now := svc.Now()
 	s.mu.racks = make(map[Key]rackState, len(racks))
-	// A task status stored before the Core started is one the monitor has seen, so an
+	// A status stored before the Core started is one the monitor has seen, so an
 	// outage copies it.
-	s.mu.taskTimes = make(map[status.Key]telem.TimeStamp, len(taskStatuses))
-	for _, stat := range taskStatuses {
-		s.mu.taskTimes[stat.Key] = stat.Time
+	s.mu.statusTimes = make(map[status.Key]telem.TimeStamp, len(ownedStatuses))
+	for _, stat := range ownedStatuses {
+		s.mu.statusTimes[stat.Key] = stat.Time
 	}
 	s.mu.handlers = make(map[int]SuspectHandler)
 	for _, r := range racks {
 		s.mu.racks[r.Key] = rackState{lastUpdated: now}
 	}
 	s.disconnectStatusObserver = obs.OnChange(s.handleChange)
-	signal.GoTick(
-		sCtx,
-		svc.HealthCheckInterval.Duration(),
-		func(ctx context.Context, t time.Time) error {
-			if err := s.checkAlive(ctx); err != nil {
-				s.L.Error("failed to check alive status", zap.Error(err))
-			}
-			return nil
-		},
-	)
 	return s, nil
 }

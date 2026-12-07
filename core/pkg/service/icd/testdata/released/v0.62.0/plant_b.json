@@ -1,0 +1,43 @@
+{
+  "messages": [
+    {
+      "key": "fb9d1e70-9f12-4106-8ac1-04ad8a15cd8b",
+      "name": "status",
+      "payload": {
+        "format": "json",
+        "fields": [
+          {
+            "type": "float",
+            "key": "da320756-41e6-4031-aeef-4f1494f0da77",
+            "name": "temp",
+            "scale": 1,
+            "offset": 0,
+            "units": "",
+            "pointer": "/temp",
+            "enum_values": [
+              {
+                "label": "LOW",
+                "value": 1.5
+              },
+              {
+                "label": "HIGH",
+                "value": 2.5
+              },
+              {
+                "label": "LO",
+                "value": 1.5
+              },
+              {
+                "label": "BAD",
+                "value": "NaN"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "name": "Plant B",
+  "type": "icd",
+  "version": 0
+}

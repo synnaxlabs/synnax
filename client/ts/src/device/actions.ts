@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { type patch, record, zod } from "@synnaxlabs/x";
+import { caseconv, type patch, record, zod } from "@synnaxlabs/x";
 import type { Draft } from "immer";
 import { z } from "zod";
 
@@ -26,7 +26,7 @@ const documentZ = z.object({
   model: z.string(),
   location: z.string(),
   configured: z.boolean(),
-  properties: record.unknownZ(),
+  properties: caseconv.preserveCase(record.unknownZ()),
   group: zod.nullToUndefined(z.string()),
 });
 

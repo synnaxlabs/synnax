@@ -25,14 +25,17 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	svctestutil "github.com/synnaxlabs/synnax/pkg/service/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	. "github.com/synnaxlabs/x/testutil"
 )
 
 func TestAPIGroup(t *testing.T) {
 	RegisterFailHandler(Fail)
+	msgpack.RegisterUUID()
 	RunSpecs(t, "API Group Suite", SuiteConfig())
 }
 
@@ -45,16 +48,11 @@ var (
 	// create, del, and dispatch run their routes as the API layer binds them.
 	create   freighter.UnaryHandler[apigroup.CreateRequest, apigroup.CreateResponse]
 	del      freighter.UnaryHandler[apigroup.DeleteRequest, struct{}]
-	dispatch freighter.UnaryHandler[apigroup.DispatchRequest, struct{}]
-	// retrieveGroups and retrieveAncestors run their routes as the API layer binds
-	// them.
+	dispatch freighter.UnaryHandler[apigroup.DispatchRequest, apigroup.DispatchResponse]
+	// retrieveGroups runs its route as the API layer binds it.
 	retrieveGroups freighter.UnaryHandler[
 		apigroup.RetrieveRequest,
 		apigroup.RetrieveResponse,
-	]
-	retrieveAncestors freighter.UnaryHandler[
-		apigroup.RetrieveAncestorsRequest,
-		apigroup.RetrieveAncestorsResponse,
 	]
 )
 
@@ -62,20 +60,22 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 	ShouldNotLeakGoroutines()
 	node := testutil.NewNode(ctx)
 	db = node.DB
-	svc = MustOpen(svctestutil.OpenLayer(ctx, node))
+	svc = MustOpenContext(svctestutil.OpenLayer(ctx, node))
 	apiSvc = MustSucceed(apigroup.NewService(apigroup.ServiceConfig{
 		Group: svc.Group,
+		Tree:  svc.Tree,
 	}))
 	binder := MustSucceed(bind.NewService(bind.ServiceConfig{
-		DB:   db,
-		RBAC: svc.RBAC,
-		Held: apiauth.HeldTables(),
+		Holders: svc.TaskHolders,
+		DB:      db,
+		RBAC:    svc.RBAC,
+		Held:    apiauth.HeldTables(),
+		Mirrors: channel.MirrorTables(),
 	}))
 	create = bind.Write(binder, apiSvc.Create)
 	del = bind.Write(binder, apiSvc.Delete)
 	dispatch = bind.Write(binder, apiSvc.Dispatch)
 	retrieveGroups = bind.Read(binder, apiSvc.Retrieve)
-	retrieveAncestors = bind.Read(binder, apiSvc.RetrieveAncestors)
 })
 
 // grant returns a policy that allows actions on objects.

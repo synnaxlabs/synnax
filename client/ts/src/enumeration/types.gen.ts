@@ -39,7 +39,7 @@ export interface Entry extends z.infer<typeof entryZ> {}
 
 /** Order is a sort of enumerations. */
 export const orderZ = z.object({
-  /** field is the field to sort by. Records with equal values sort by key. */
+  /** field is the field to sort by. Records with equal values sort in storage order. */
   field: orderFieldZ,
   /** descending sorts from the greatest value to the least. */
   descending: z.boolean().default(false),
@@ -114,6 +114,11 @@ export interface New extends z.input<typeof enumerationZ> {}
 export const retrieveResponseZ = z.object({
   /** enumerations are the enumerations the request selects. */
   enumerations: enumerationZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 
@@ -125,7 +130,7 @@ export const retrieveRequestZ = z.strictObject({
   where: whereZ.optional(),
   /** searchTerm keeps the enumerations that match the term, closest match first. */
   searchTerm: z.string().optional(),
-  /** order sorts the enumerations. An absent order sorts them by key. */
+  /** order sorts the enumerations. An absent order returns them in no set order. */
   order: orderZ.optional(),
   /** after starts the enumerations strictly past this position in their order. */
   after: cursorZ.optional(),

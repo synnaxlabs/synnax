@@ -60,7 +60,7 @@
   },
   "scripts": {
     "check-types": "tsc --noEmit",
-    "test": "vscode-tmgrammar-test test/*.oracle",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON test/run.ts",
     "cov": "pnpm test",
     "compile": "esbuild src/extension.ts --bundle --minify --platform=node --target=node20 --external:vscode --outfile=out/extension.js",
     "watch": "pnpm compile --watch",
@@ -75,6 +75,7 @@
     "@vscode/vsce": "catalog:",
     "esbuild": "catalog:",
     "typescript": "catalog:",
-    "vscode-tmgrammar-test": "catalog:"
+    "vscode-oniguruma": "catalog:",
+    "vscode-textmate": "catalog:"
   }
 }

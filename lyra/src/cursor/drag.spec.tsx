@@ -13,35 +13,7 @@ import type { ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Cursor } from "@/cursor";
-
-// The shared setup file (src/mock/setuptests.ts) stubs the pointer-capture APIs with
-// no-ops, with hasPointerCapture hard-wired to false. That makes the capture/release
-// branch of useDrag untestable. This installs a faithful per-element implementation so
-// the lifecycle can be asserted, and restores the no-op stubs afterwards.
-const installPointerCapture = () => {
-  const captured = new WeakMap<HTMLElement, Set<number>>();
-  const setPointerCapture = vi.fn(function (this: HTMLElement, id: number) {
-    const ids = captured.get(this) ?? new Set<number>();
-    ids.add(id);
-    captured.set(this, ids);
-  });
-  const releasePointerCapture = vi.fn(function (this: HTMLElement, id: number) {
-    captured.get(this)?.delete(id);
-  });
-  const hasPointerCapture = vi.fn(function (this: HTMLElement, id: number) {
-    return captured.get(this)?.has(id) ?? false;
-  });
-  HTMLElement.prototype.setPointerCapture = setPointerCapture;
-  HTMLElement.prototype.releasePointerCapture = releasePointerCapture;
-  HTMLElement.prototype.hasPointerCapture = hasPointerCapture;
-  return { setPointerCapture, releasePointerCapture, hasPointerCapture };
-};
-
-const restorePointerCapture = () => {
-  HTMLElement.prototype.setPointerCapture = () => {};
-  HTMLElement.prototype.releasePointerCapture = () => {};
-  HTMLElement.prototype.hasPointerCapture = () => false;
-};
+import { installPointerCapture, restorePointerCapture } from "@/cursor/testutil";
 
 const Harness = (props: Cursor.UseDragProps): ReactElement => {
   const onPointerDown = Cursor.useDrag(props);
@@ -52,6 +24,7 @@ interface PointerInit {
   pointerId?: number;
   button?: number;
   isPrimary?: boolean;
+  shiftKey?: boolean;
   x: number;
   y: number;
 }
@@ -142,12 +115,16 @@ describe("Cursor.useDrag", () => {
       expect(onStart).toHaveBeenCalledTimes(1);
     });
 
-    it("should report the press location, mouse key, and element to onStart", () => {
+    it("should report the press location, element, and press event to onStart", () => {
       const onStart = vi.fn();
       const el = renderTarget({ onStart });
-      down(el, { x: 40, y: 60 });
+      down(el, { x: 40, y: 60, shiftKey: true });
       move({ x: 60, y: 60 });
-      expect(onStart).toHaveBeenCalledWith({ x: 40, y: 60 }, "MouseLeft", el);
+      expect(onStart).toHaveBeenCalledWith(
+        { x: 40, y: 60 },
+        el,
+        expect.objectContaining({ shiftKey: true }),
+      );
     });
   });
 
@@ -338,6 +315,64 @@ describe("Cursor.useDrag", () => {
       up({ x: 0, y: 0 });
       move({ x: 100, y: 0 });
       expect(onMove).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("drag scope", () => {
+    const renderInScope = (
+      props: Cursor.UseDragProps,
+      scope: Cursor.DragListener,
+    ): HTMLElement => {
+      const c = render(
+        <Cursor.DragScope {...scope}>
+          <Harness {...props} />
+        </Cursor.DragScope>,
+      );
+      return c.getByTestId("target");
+    };
+
+    it("should tell the scope when a drag starts and when it ends", () => {
+      const scope = { onStart: vi.fn(), onEnd: vi.fn() };
+      const el = renderInScope({}, scope);
+      down(el, { x: 0, y: 0 });
+      move({ x: 50, y: 0 });
+      expect(scope.onStart).toHaveBeenCalledTimes(1);
+      expect(scope.onEnd).not.toHaveBeenCalled();
+      up({ x: 50, y: 0 });
+      expect(scope.onEnd).toHaveBeenCalledTimes(1);
+    });
+
+    it("should tell the scope when a drag cancels", () => {
+      const scope = { onStart: vi.fn(), onEnd: vi.fn() };
+      const el = renderInScope({}, scope);
+      down(el, { x: 0, y: 0 });
+      move({ x: 50, y: 0 });
+      cancel({ x: 50, y: 0 });
+      expect(scope.onEnd).toHaveBeenCalledTimes(1);
+    });
+
+    it("should tell the scope nothing about a click", () => {
+      const scope = { onStart: vi.fn(), onEnd: vi.fn() };
+      const el = renderInScope({}, scope);
+      down(el, { x: 0, y: 0 });
+      up({ x: 0, y: 0 });
+      expect(scope.onStart).not.toHaveBeenCalled();
+      expect(scope.onEnd).not.toHaveBeenCalled();
+    });
+
+    it("should hold the drag's own start and end inside the scope's", () => {
+      const calls: string[] = [];
+      const el = renderInScope(
+        { onStart: () => calls.push("start"), onEnd: () => calls.push("end") },
+        {
+          onStart: () => calls.push("scope start"),
+          onEnd: () => calls.push("scope end"),
+        },
+      );
+      down(el, { x: 0, y: 0 });
+      move({ x: 50, y: 0 });
+      up({ x: 50, y: 0 });
+      expect(calls).toEqual(["scope start", "start", "end", "scope end"]);
     });
   });
 });

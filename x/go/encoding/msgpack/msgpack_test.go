@@ -36,6 +36,12 @@ func (*rejected) DecodeMsgpack(*msgpack.Decoder) error {
 	return errors.Wrap(validate.ErrValidation, "rejected")
 }
 
+// decoderOf returns a decoder over the msgpack encoding of value.
+func decoderOf(value any) *msgpack.Decoder {
+	GinkgoHelper()
+	return msgpack.NewDecoder(bytes.NewReader(MustSucceed(msgpack.Marshal(value))))
+}
+
 var _ = Describe("Codec", func() {
 	It("Should keep a validation error in the error chain", func() {
 		err := xmsgpack.Codec.Decode([]byte{0x80}, &rejected{})
@@ -93,6 +99,60 @@ var _ = Describe("Codec", func() {
 		stack := errors.GetStackTrace(err)
 		Expect(stack.String()).ToNot(BeEmpty())
 		Expect(stack.String()).To(ContainSubstring(".go"))
+	})
+})
+
+var _ = Describe("Struct tags", func() {
+	type jsonTagged struct {
+		Name    string `json:"name"`
+		Count   int    `json:"count,omitzero"`
+		Skipped string `json:"-"`
+	}
+	// preOrcRow is a row as a Core before Orc wrote it: the plain library encodes a
+	// map keyed by the field names.
+	preOrcRow := func(v map[string]any) []byte {
+		GinkgoHelper()
+		return MustSucceed(msgpack.Marshal(v))
+	}
+
+	It("Should decode a pre-Orc row by the json tags", func() {
+		row := preOrcRow(map[string]any{"name": "valve", "count": 3, "Skipped": "x"})
+		var got jsonTagged
+		Expect(xmsgpack.Codec.Decode(row, &got)).To(Succeed())
+		Expect(got).To(Equal(jsonTagged{Name: "valve", Count: 3}))
+	})
+
+	It("Should decode a stream by the json tags", func() {
+		row := preOrcRow(map[string]any{"name": "valve"})
+		var got jsonTagged
+		Expect(xmsgpack.Codec.DecodeStream(bytes.NewReader(row), &got)).
+			To(Succeed())
+		Expect(got.Name).To(Equal("valve"))
+	})
+
+	It("Should prefer a msgpack tag over a json tag", func() {
+		type bothTagged struct {
+			Name string `json:"name" msgpack:"Name"`
+		}
+		row := preOrcRow(map[string]any{"Name": "pump", "name": "valve"})
+		var got bothTagged
+		Expect(xmsgpack.Unmarshal(row, &got)).To(Succeed())
+		Expect(got.Name).To(Equal("pump"))
+	})
+
+	It("Should use the Go field name when a field has no tag", func() {
+		type untagged struct{ Name string }
+		row := preOrcRow(map[string]any{"Name": "pump"})
+		var got untagged
+		Expect(xmsgpack.Unmarshal(row, &got)).To(Succeed())
+		Expect(got.Name).To(Equal("pump"))
+	})
+
+	It("Should encode by the json tags", func() {
+		b := MustSucceed(xmsgpack.Marshal(jsonTagged{Name: "valve", Skipped: "x"}))
+		var got map[string]any
+		Expect(msgpack.Unmarshal(b, &got)).To(Succeed())
+		Expect(got).To(Equal(map[string]any{"name": "valve", "count": int8(0)}))
 	})
 })
 
@@ -166,8 +226,7 @@ var _ = Describe("EncodedJSON", func() {
 	})
 	It("Should handle map[any]any with string keys", func() {
 		m := map[string]any{"key": "value"}
-		b := MustSucceed(msgpack.Marshal(m))
-		dec := msgpack.NewDecoder(bytes.NewReader(b))
+		dec := decoderOf(m)
 		dec.SetMapDecoder(func(dec *msgpack.Decoder) (any, error) {
 			return dec.DecodeUntypedMap()
 		})
@@ -254,8 +313,7 @@ var _ = Describe("EncodedJSON", func() {
 	})
 	It("Should return an error for non-string map keys", func() {
 		m := map[int]string{1: "a"}
-		b := MustSucceed(msgpack.Marshal(m))
-		dec := msgpack.NewDecoder(bytes.NewReader(b))
+		dec := decoderOf(m)
 		dec.SetMapDecoder(func(dec *msgpack.Decoder) (any, error) {
 			return dec.DecodeUntypedMap()
 		})
@@ -317,8 +375,7 @@ var _ = Describe("EncodedJSON", func() {
 var _ = Describe("UnmarshalUint32", func() {
 	DescribeTable("Should decode various types to uint32",
 		func(value any, expected uint32) {
-			b := MustSucceed(msgpack.Marshal(value))
-			dec := msgpack.NewDecoder(bytes.NewReader(b))
+			dec := decoderOf(value)
 			result := MustSucceed(xmsgpack.UnmarshalUint32(dec))
 			Expect(result).To(Equal(expected))
 		},
@@ -336,28 +393,19 @@ var _ = Describe("UnmarshalUint32", func() {
 		Entry("string", "65537", uint32(65537)),
 	)
 	It("Should return an error for unsupported types", func() {
-		b := MustSucceed(msgpack.Marshal(map[string]int{"a": 1}))
-		dec := msgpack.NewDecoder(bytes.NewReader(b))
-		Expect(
-			xmsgpack.UnmarshalUint32(dec),
-		).Error().
+		dec := decoderOf(map[string]int{"a": 1})
+		Expect(xmsgpack.UnmarshalUint32(dec)).Error().
 			To(MatchError(ContainSubstring("cannot unmarshal")))
 	})
 	It("Should return an error for invalid string", func() {
-		b := MustSucceed(msgpack.Marshal("invalid"))
-		dec := msgpack.NewDecoder(bytes.NewReader(b))
-		Expect(
-			xmsgpack.UnmarshalUint32(dec),
-		).Error().
+		dec := decoderOf("invalid")
+		Expect(xmsgpack.UnmarshalUint32(dec)).Error().
 			To(MatchError(ContainSubstring("invalid")))
 	})
 	DescribeTable("Should return an error for negative values",
 		func(value any) {
-			b := MustSucceed(msgpack.Marshal(value))
-			dec := msgpack.NewDecoder(bytes.NewReader(b))
-			Expect(
-				xmsgpack.UnmarshalUint32(dec),
-			).Error().
+			dec := decoderOf(value)
+			Expect(xmsgpack.UnmarshalUint32(dec)).Error().
 				To(MatchError(Or(ContainSubstring("negative"), ContainSubstring("out of uint32 range"))))
 		},
 		Entry("negative int64", int64(-1)),
@@ -370,11 +418,8 @@ var _ = Describe("UnmarshalUint32", func() {
 	)
 	DescribeTable("Should return an error for overflow values",
 		func(value any) {
-			b := MustSucceed(msgpack.Marshal(value))
-			dec := msgpack.NewDecoder(bytes.NewReader(b))
-			Expect(
-				xmsgpack.UnmarshalUint32(dec),
-			).Error().
+			dec := decoderOf(value)
+			Expect(xmsgpack.UnmarshalUint32(dec)).Error().
 				To(MatchError(Or(ContainSubstring("exceeds uint32 max"), ContainSubstring("out of uint32 range"))))
 		},
 		Entry("uint64 overflow", uint64(5000000000)),
@@ -386,8 +431,7 @@ var _ = Describe("UnmarshalUint32", func() {
 var _ = Describe("UnmarshalUint64", func() {
 	DescribeTable("Should decode various types to uint64",
 		func(value any, expected uint64) {
-			b := MustSucceed(msgpack.Marshal(value))
-			dec := msgpack.NewDecoder(bytes.NewReader(b))
+			dec := decoderOf(value)
 			result := MustSucceed(xmsgpack.UnmarshalUint64(dec))
 			Expect(result).To(Equal(expected))
 		},
@@ -405,28 +449,19 @@ var _ = Describe("UnmarshalUint64", func() {
 		Entry("string", "281543696187399", uint64(281543696187399)),
 	)
 	It("Should return an error for unsupported types", func() {
-		b := MustSucceed(msgpack.Marshal([]int{1, 2, 3}))
-		dec := msgpack.NewDecoder(bytes.NewReader(b))
-		Expect(
-			xmsgpack.UnmarshalUint64(dec),
-		).Error().
+		dec := decoderOf([]int{1, 2, 3})
+		Expect(xmsgpack.UnmarshalUint64(dec)).Error().
 			To(MatchError(ContainSubstring("cannot unmarshal")))
 	})
 	It("Should return an error for invalid string", func() {
-		b := MustSucceed(msgpack.Marshal("not-a-number"))
-		dec := msgpack.NewDecoder(bytes.NewReader(b))
-		Expect(
-			xmsgpack.UnmarshalUint64(dec),
-		).Error().
+		dec := decoderOf("not-a-number")
+		Expect(xmsgpack.UnmarshalUint64(dec)).Error().
 			To(MatchError(ContainSubstring("invalid")))
 	})
 	DescribeTable("Should return an error for negative values",
 		func(value any) {
-			b := MustSucceed(msgpack.Marshal(value))
-			dec := msgpack.NewDecoder(bytes.NewReader(b))
-			Expect(
-				xmsgpack.UnmarshalUint64(dec),
-			).Error().
+			dec := decoderOf(value)
+			Expect(xmsgpack.UnmarshalUint64(dec)).Error().
 				To(MatchError(ContainSubstring("negative")))
 		},
 		Entry("negative int64", int64(-1)),

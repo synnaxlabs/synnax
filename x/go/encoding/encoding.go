@@ -7,6 +7,9 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+// Package encoding defines the codec interfaces that encode values to bytes and decode
+// them back. It also chains codecs so that decoding falls back to the next codec when
+// one fails.
 package encoding
 
 import (
@@ -70,9 +73,9 @@ func SugarEncodingError(value any, base error) error {
 	val := reflect.ValueOf(value)
 	main := errors.Wrapf(
 		errors.New("failed to encode"),
-		"failed to encode value: kind=%s, type=%s, value=%+v",
+		"failed to encode value: kind=%s, type=%v, value=%+v",
 		val.Kind(),
-		val.Type(),
+		reflect.TypeOf(value),
 		value,
 	)
 	return errors.WithStack(errors.Combine(main, base))

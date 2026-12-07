@@ -12,7 +12,12 @@
 import synnax as sy
 from framework.test_case import TestCase
 from tests.driver.task import assert_start_rejected, delete_channels
-from tests.hitl.ethercat import SLAVES, STGS, create_read_task, prepare_bus
+from tests.hitl.ethercat import (
+    SLAVES,
+    STGS,
+    create_read_task,
+    prepare_bus,
+)
 
 MISSING = sy.ethercat.StartupParameter(
     index=0x8040, sub_index=0xFF, data_type=sy.DataType.UINT8, value=0
@@ -30,7 +35,7 @@ class EtherCATRefusedStartupParameter(TestCase):
     tsk: sy.ethercat.ReadTask | None = None
 
     def setup(self) -> None:
-        self.stg = prepare_bus(self.client)[STGS[0]]
+        self.stg = prepare_bus(self)[STGS[0]]
 
     def run(self) -> None:
         self.tsk = create_read_task(

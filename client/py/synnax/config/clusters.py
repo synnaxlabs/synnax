@@ -15,6 +15,7 @@ from pydantic import BaseModel
 from synnax.config.file import File
 from synnax.exceptions import ConfigurationError
 from synnax.options import Options
+from x.net import host_port
 
 
 class Cluster(BaseModel):
@@ -85,8 +86,9 @@ class Clusters:
         except Exception as e:
             if not _unavailable(e):
                 raise
+            address = host_port(opts["host"], opts["port"])
             raise ConfigurationError(
-                f"Cannot read the login saved for {opts['host']}:{opts['port']}. "
+                f"Cannot read the login saved for {address}. "
                 + KEYCHAIN_UNAVAILABLE_MSG
             ) from e
 
