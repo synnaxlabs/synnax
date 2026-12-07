@@ -341,7 +341,7 @@ var _ = Describe("Writer", func() {
 			}
 		}
 
-		It("Should return the calculation that it stores and a set of its new reads",
+		It("Should store the result and return a set of its new reads",
 			func(ctx SpecContext) {
 				createVirtual(ctx, "first")
 				second := createVirtual(ctx, "second")
@@ -351,20 +351,19 @@ var _ = Describe("Writer", func() {
 					Expression: "return first * 2",
 				}
 				Expect(create(ctx, &c)).To(Succeed())
-				var (
-					stored   calculation.Calculation
-					computed []calculation.Action
-				)
+				var computed []calculation.Action
 				Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-					stored, computed = MustSucceed2(svc.NewWriter(tx).ApplyTo(
+					computed = MustSucceed(svc.NewWriter(tx).ApplyTo(
 						ctx,
 						c,
 						expression("return second * 2")(c),
 					))
 					return nil
 				})).To(Succeed())
-				Expect(stored.Expression).To(Equal("return second * 2"))
-				Expect(retrieve(ctx, out.Key())).To(ConsistOf(stored))
+				Expect(retrieve(ctx, out.Key())).To(ConsistOf(SatisfyAll(
+					HaveField("Expression", "return second * 2"),
+					HaveField("Reads", []channel.Key{second.Key()}),
+				)))
 				Expect(computed).To(Equal([]calculation.Action{
 					calculation.NewSetAction(calculation.SetPayload{
 						Path:  []string{"reads"},
@@ -381,13 +380,13 @@ var _ = Describe("Writer", func() {
 			c := calculation.Calculation{Output: out.Key(), Expression: "return 2"}
 			Expect(create(ctx, &c)).To(Succeed())
 			Expect(node.DB.WithTx(ctx, func(tx gorp.Tx) error {
-				stored, computed := MustSucceed2(
+				Expect(MustSucceed(
 					svc.NewWriter(tx).ApplyTo(ctx, c, expression("return 4")(c)),
-				)
-				Expect(stored.Expression).To(Equal("return 4"))
-				Expect(computed).To(BeEmpty())
+				)).To(BeEmpty())
 				return nil
 			})).To(Succeed())
+			Expect(retrieve(ctx, out.Key())).
+				To(ConsistOf(HaveField("Expression", "return 4")))
 		})
 
 		DescribeTable("Should store nothing and return no calculation when it fails",
