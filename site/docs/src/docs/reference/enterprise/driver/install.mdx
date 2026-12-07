@@ -148,10 +148,10 @@ The output ends with the version:
 
 ## <Step step="2" level="h2">Log in to the Core</Step>
 
-To log in without a password, register the Driver in the Console instead of running
-`login`. In the devices toolbar, click **Create Driver**, enter a name, and click
-**Create**. Copy the API key, because the Console shows it only once. On Linux, macOS,
-and NI Linux Real-Time, set `SYNNAX_DRIVER_HOST`, `SYNNAX_DRIVER_PORT`,
+On Linux, macOS, and NI Linux Real-Time, you can log in without a password: register the
+Driver in the Console instead of running `login`. In the devices toolbar, click **Create
+Driver**, enter a name, and click **Create**. Copy the API key, because the Console
+shows it only once. Set `SYNNAX_DRIVER_HOST`, `SYNNAX_DRIVER_PORT`,
 `SYNNAX_DRIVER_SECURE`, and `SYNNAX_DRIVER_API_KEY` in the
 [environment file](/reference/enterprise/driver/configuration#environment-file), and do
 not run `login`. On Windows, run `login`.
@@ -185,15 +185,15 @@ the password, and the Driver logs in with the key. When the output shows
 An upgraded Driver that saved a username and password does this at its first start, and
 keeps its registration. If that user cannot create Drivers, the Driver logs the warning
 `Failed to enroll Driver`, and keeps logging in with the password. To fix it, run
-`login` as a user that can create Drivers, or create an API key for the Driver in the
-Console:
+`login` as a user that can create Drivers. On Linux, macOS, and NI Linux Real-Time, you
+can instead create an API key for the Driver in the Console:
 
 1. In the devices toolbar, right-click the Driver and select **Manage sign-in**.
 2. Click **Create key**, enter a key name, then click **Create**.
 3. Copy the key. The Core does not show it again.
-4. On Linux, macOS, and NI Linux Real-Time, set the key as `SYNNAX_DRIVER_API_KEY` in
-   the [environment file](/reference/enterprise/driver/configuration#environment-file),
-   then restart the Driver. On Windows, run `login` as a user that can create Drivers.
+4. Set the key as `SYNNAX_DRIVER_API_KEY` in the
+   [environment file](/reference/enterprise/driver/configuration#environment-file), then
+   restart the Driver.
 
 <Video
   id="console/racks/create-key"
