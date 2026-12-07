@@ -22,6 +22,10 @@ import { describeChannels, describeTerm, editionLabel } from "@/platform/license
 import { Portal } from "@/platform/portal";
 import { Session } from "@/session";
 
+// Only the first letter, so a month in the term keeps its case.
+const lowerFirst = (text: string): string =>
+  text.charAt(0).toLowerCase() + text.slice(1);
+
 const GrantedSummary = (): ReactElement | null => {
   const { data } = License.useResult({});
   if (data == null) return null;
@@ -29,7 +33,7 @@ const GrantedSummary = (): ReactElement | null => {
   const label =
     lic == null || state !== "ok"
       ? license.STATE_MESSAGES[state]
-      : `${editionLabel(lic)} license, ${describeTerm(lic).toLowerCase()}`;
+      : `${editionLabel(lic)} license, ${lowerFirst(describeTerm(lic))}`;
   return (
     <>
       <Text.Text
