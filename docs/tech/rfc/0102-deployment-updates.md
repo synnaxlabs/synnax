@@ -128,7 +128,7 @@ backup does not hold. The next start of the new binary refuses to open, and
 after it converts again. Only the new binary's undo warns and asks first; the old
 binary's undo cannot, so the Core raises a warning status after the converting open, and
 the release notes say it too. A later update that keeps the Cesium formats backs up no
-Cesium file. From RFC 0121 Phase 7 a restore accepts such a backup and runs no
+Cesium file. From RFC 0121 Phase 8 a restore accepts such a backup and runs no
 `RestoreMeta` for it, so its undo restores only the metadata store, and the telemetry
 stays.)_
 
