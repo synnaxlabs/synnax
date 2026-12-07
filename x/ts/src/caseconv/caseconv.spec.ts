@@ -257,7 +257,7 @@ describe("caseconv", () => {
       const input = { configs: { node_a1: { stroke_width: 2 } } };
       const result = caseconv.snakeToCamel(input, { schema }) as R;
       const configs = result.configs as Record<string, R>;
-      expect(configs.node_a1).toBeDefined();
+      expect(Object.keys(configs)).toEqual(["node_a1"]);
     });
   });
 
