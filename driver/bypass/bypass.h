@@ -213,6 +213,16 @@ public:
         }
     }
 
+    /// @brief registers an alignment counter for each key that has none, with clock
+    /// zero until register_channels gives its clock.
+    void register_keys(const std::vector<synnax::channel::Key> &keys) {
+        std::unique_lock lock(this->stamps_mu);
+        for (const auto key: keys) {
+            auto &stamp = this->stamps[key];
+            if (stamp == nullptr) stamp = std::make_unique<Stamp>();
+        }
+    }
+
     /// @brief publishes a frame to all subscribers with matching channel keys.
     /// Alignment is computed lazily (only if a subscriber matches) and applied during
     /// the per-subscriber copy that filter_and_push already performs.

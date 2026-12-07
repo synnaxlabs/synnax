@@ -771,6 +771,49 @@ TEST(WriterTest, FailsToOpenWhenChannelsCannotBeRetrieved) {
     );
 }
 
+/// @brief it should open and queue frames while the Core cannot give the channels, then
+/// deliver them and stamp clocks once it can.
+TEST(WriterTest, OpensWhileChannelsCannotBeRetrieved) {
+    auto bus = std::make_shared<Bus>();
+    auto sub = bus->subscribe({2});
+    auto retrieves = std::make_shared<std::atomic<int>>(0);
+    const RetrieveChannels retrieve =
+        [retrieves](const std::vector<synnax::channel::Key> &) {
+            if (retrieves->fetch_add(1) < 3)
+                return std::pair{
+                    std::vector<synnax::channel::Channel>{},
+                    x::errors::Error(freighter::UNREACHABLE)
+                };
+            std::vector<synnax::channel::Channel> channels(1);
+            channels[0].key = 2;
+            channels[0].index = 1;
+            return std::pair{channels, x::errors::NIL};
+        };
+    auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>();
+    WriterFactory factory(
+        mock_factory,
+        bus,
+        std::make_shared<control::States>(),
+        0,
+        retrieve,
+        {.breaker = {.base_interval = x::telem::MILLISECOND}}
+    );
+    auto writer = ASSERT_NIL_P(factory.open_writer({.channels = {2}}));
+    x::telem::Frame fr;
+    fr.emplace(2, x::telem::Series(1.0f));
+    ASSERT_NIL(writer->write(fr));
+    x::telem::Frame received;
+    ASSERT_TRUE(sub->try_pop(received));
+    ASSERT_EVENTUALLY_EQ(mock_factory->writes->size(), 1);
+    ASSERT_GE(retrieves->load(), 4);
+    x::telem::Frame fr2;
+    fr2.emplace(2, x::telem::Series(2.0f));
+    ASSERT_NIL(writer->write(fr2));
+    ASSERT_TRUE(sub->try_pop(received));
+    ASSERT_EQ(received.series->at(0).clock, 1);
+    ASSERT_NIL(writer->close());
+}
+
 /// @brief it should carry the drop count to the writer that the acquisition pipeline
 /// reopens after a license error, and never clear it while the reopened writer runs.
 TEST(WriterTest, CarriesDropsAcrossAReopen) {

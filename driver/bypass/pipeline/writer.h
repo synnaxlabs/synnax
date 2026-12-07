@@ -107,12 +107,44 @@ using RetrieveChannels = std::function<
         const std::shared_ptr<freighter::Canceler> &
     )>;
 
+/// @brief retrieves the channels of a writer and registers their clocks with the bus
+/// before it opens the writer on the Core, so an unreachable Core fails the open and
+/// the forwarder backs off. Once the clocks are registered, it only opens. Called from
+/// one forwarder thread.
+class ClockFactory final : public ::driver::pipeline::WriterFactory {
+    std::shared_ptr<::driver::pipeline::WriterFactory> server;
+    std::shared_ptr<Bus> bus;
+    RetrieveChannels retrieve_channels;
+    bool registered = false;
+
+public:
+    ClockFactory(
+        std::shared_ptr<::driver::pipeline::WriterFactory> server,
+        std::shared_ptr<Bus> bus,
+        RetrieveChannels retrieve_channels
+    ):
+        server(std::move(server)),
+        bus(std::move(bus)),
+        retrieve_channels(std::move(retrieve_channels)) {}
+
+    std::pair<std::unique_ptr<::driver::pipeline::Writer>, x::errors::Error>
+    open_writer(const synnax::framer::WriterConfig &config) override {
+        if (!this->registered) {
+            auto [channels, err] = this->retrieve_channels(config.channels);
+            if (err) return {nullptr, err};
+            this->bus->register_channels(channels);
+            this->registered = true;
+        }
+        return this->server->open_writer(config);
+    }
+};
+
 /// @brief a WriterFactory that wraps writers with bus publish capability. It waits for
 /// the first Core open, and returns once it succeeds, fails for good, or finds the
 /// Core unreachable; later opens run in the background. Injects the group identity
 /// into writer configs for Core-side deduplication and threads control::States into
-/// writers for short-circuit authority updates. It registers the clock of each channel
-/// it opens a writer on, so the bus stamps clocks as the Core does.
+/// writers for short-circuit authority updates. The bus stamps the clock of each
+/// channel as the Core does, once the Core gives the channel.
 class WriterFactory final : public ::driver::pipeline::WriterFactory {
     std::shared_ptr<::driver::pipeline::WriterFactory> server;
     std::shared_ptr<Bus> bus;
@@ -150,12 +182,18 @@ public:
     ) override {
         auto cfg = config;
         if (this->group != 0 && cfg.subject.group == 0) cfg.subject.group = this->group;
-        auto [channels, retrieve_err] = this->retrieve_channels(cfg.channels, canceler);
-        if (retrieve_err) return {nullptr, retrieve_err};
-        this->bus->register_channels(channels);
+        this->bus->register_keys(cfg.channels);
         auto forwarder_cfg = this->forwarder;
         forwarder_cfg.dropped = *this->carried_drops;
-        auto forwarder = std::make_unique<Forwarder>(this->server, cfg, forwarder_cfg);
+        auto forwarder = std::make_unique<Forwarder>(
+            std::make_shared<ClockFactory>(
+                this->server,
+                this->bus,
+                this->retrieve_channels
+            ),
+            cfg,
+            forwarder_cfg
+        );
         if (auto err = forwarder->opened()) return {nullptr, err};
         // The Core gives control at open, before its control update reaches the mirror.
         for (size_t i = 0; i < cfg.channels.size(); i++) {
