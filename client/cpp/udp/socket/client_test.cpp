@@ -45,8 +45,8 @@ TEST(Client, CreatesSocket) {
     ASSERT_EQ(sockets[0].local.host, "127.0.0.1");
     ASSERT_EQ(sockets[0].local.port, 5020);
     ASSERT_TRUE(sockets[0].remote.has_value());
-    ASSERT_EQ(sockets[0].remote->host, "10.0.0.5");
-    ASSERT_EQ(sockets[0].remote->port, 6000);
+    ASSERT_EQ(sockets[0].remote.value().host, "10.0.0.5");
+    ASSERT_EQ(sockets[0].remote.value().port, 6000);
 }
 
 /// @brief it should keep an absent local host and port through a round trip.
