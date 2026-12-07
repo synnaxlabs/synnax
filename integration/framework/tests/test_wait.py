@@ -7,8 +7,10 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import uuid
 from collections.abc import Iterator
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -19,10 +21,29 @@ SINCE = sy.TimeStamp(1000)
 OLD = sy.TimeStamp(999)
 NEW = sy.TimeStamp(1001)
 TIMEOUT = 0.5
+TASK = uuid.UUID(int=5)
 
 
-def status(time: sy.TimeStamp, variant: str = "success") -> SimpleNamespace:
+class Clock:
+    """A clock whose sleep moves its time on at once."""
+
+    def __init__(self) -> None:
+        self.time = 0
+
+    def now(self) -> int:
+        return self.time
+
+    def sleep(self, span: int) -> None:
+        self.time += span
+
+
+def status(time: sy.TimeStamp, variant: str = "success") -> Any:
     return SimpleNamespace(time=time, variant=variant)
+
+
+def fake(**attrs: object) -> Any:
+    """A client with only attrs."""
+    return SimpleNamespace(**attrs)
 
 
 class Racks:
@@ -40,7 +61,7 @@ class Tasks:
     def __init__(self, polls: Iterator[SimpleNamespace | None]) -> None:
         self._polls = polls
 
-    def retrieve(self, key: int, *, include_status: bool) -> SimpleNamespace:
+    def retrieve(self, key: uuid.UUID, *, include_status: bool) -> SimpleNamespace:
         assert include_status
         return SimpleNamespace(status=next(self._polls))
 
@@ -58,20 +79,23 @@ class TestRack:
         warned = SimpleNamespace(key=2, status=status(NEW, "warning"))
         running = SimpleNamespace(key=3, status=status(NEW))
         racks = Racks(repeat([stale, warned], [stale, warned, running]))
-        client = SimpleNamespace(racks=racks)
+        client = fake(racks=racks)
         got = wait.rack(
             client,
             lambda s: s.variant == "success",
             since=SINCE,
             timeout=TIMEOUT,
+            clock=Clock(),
         )
-        assert got is running
+        assert got.key == 3
         assert racks.calls[0] == (None, {"embedded": False, "include_status": True})
 
     def test_should_retrieve_the_rack_with_the_key(self) -> None:
         racks = Racks(repeat([SimpleNamespace(key=7, status=status(NEW))]))
-        client = SimpleNamespace(racks=racks)
-        got = wait.rack(client, lambda _: True, since=SINCE, timeout=TIMEOUT, key=7)
+        client = fake(racks=racks)
+        got = wait.rack(
+            client, lambda _: True, since=SINCE, timeout=TIMEOUT, clock=Clock(), key=7
+        )
         assert got.key == 7
         assert racks.calls[0] == (7, {"include_status": True})
 
@@ -79,10 +103,11 @@ class TestRack:
         racks = Racks(repeat([SimpleNamespace(key=1, status=status(OLD))]))
         with pytest.raises(TimeoutError, match="no rack status after"):
             wait.rack(
-                SimpleNamespace(racks=racks),
+                fake(racks=racks),
                 lambda _: True,
                 since=SINCE,
                 timeout=0.2,
+                clock=Clock(),
             )
 
 
@@ -91,23 +116,25 @@ class TestTask:
         fresh = status(NEW)
         tasks = Tasks(repeat(None, status(OLD), status(NEW, "error"), fresh))
         got = wait.task(
-            SimpleNamespace(tasks=tasks),
-            5,
+            fake(tasks=tasks),
+            TASK,
             lambda s: s.variant == "success",
             since=SINCE,
             timeout=TIMEOUT,
+            clock=Clock(),
         )
         assert got is fresh
 
     def test_should_raise_with_the_last_status_on_timeout(self) -> None:
         tasks = Tasks(repeat(status(OLD)))
-        with pytest.raises(TimeoutError, match="no status of task 5 after"):
+        with pytest.raises(TimeoutError, match=f"no status of task {TASK} after"):
             wait.task(
-                SimpleNamespace(tasks=tasks),
-                5,
+                fake(tasks=tasks),
+                TASK,
                 lambda _: True,
                 since=SINCE,
                 timeout=0.2,
+                clock=Clock(),
             )
 
 
@@ -121,13 +148,13 @@ class TestSamples:
             return [0] * next(counts)
 
         got = wait.samples(
-            SimpleNamespace(read=read), "count", 3, since=SINCE, timeout=TIMEOUT
+            fake(read=read), "count", 3, since=SINCE, timeout=TIMEOUT, clock=Clock()
         )
         assert got == 4
         assert reads[0][0].start == SINCE
         assert reads[0][1] == "count"
 
     def test_should_raise_with_the_count_on_timeout(self) -> None:
-        client = SimpleNamespace(read=lambda tr, channel: [0])
+        client = fake(read=lambda tr, channel: [0])
         with pytest.raises(TimeoutError, match="1 of 3 samples of count"):
-            wait.samples(client, "count", 3, since=SINCE, timeout=0.2)
+            wait.samples(client, "count", 3, since=SINCE, timeout=0.2, clock=Clock())

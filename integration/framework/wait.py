@@ -12,11 +12,24 @@
 sample count newer than a time. Each wait fails at its timeout, so a test sleeps only to
 hold an outage open."""
 
+import time
 from collections.abc import Callable
 
 import synnax as sy
+from x.timing import Clock
 
 _INTERVAL = 100 * sy.TimeSpan.MILLISECOND
+
+
+class _SystemClock:
+    def now(self) -> int:
+        return time.perf_counter_ns()
+
+    def sleep(self, span: int) -> None:
+        time.sleep(span / 1e9)
+
+
+_SYSTEM_CLOCK = _SystemClock()
 
 
 def rack(
@@ -26,11 +39,13 @@ def rack(
     since: sy.TimeStamp,
     timeout: sy.CrudeTimeSpan,
     key: sy.rack.Key | None = None,
+    clock: Clock = _SYSTEM_CLOCK,
 ) -> sy.Rack:
     """Returns a rack with a status written after since that accept passes.
 
     :param key: The rack to wait on. Defaults to any rack that is not embedded in a
         Core.
+    :param clock: The clock to time out and sleep on. Defaults to the host's clock.
     :raises TimeoutError: If no rack has such a status within timeout.
     """
     last: list[sy.rack.Status | None] = []
@@ -48,7 +63,7 @@ def rack(
                 return r
         return None
 
-    found = sy.poll(find, timeout=timeout, interval=_INTERVAL)
+    found = sy.poll(find, timeout=timeout, interval=_INTERVAL, clock=clock)
     if found is None:
         raise TimeoutError(f"no rack status after {since} passed in {timeout}: {last}")
     return found
@@ -61,6 +76,7 @@ def task(
     *,
     since: sy.TimeStamp,
     timeout: sy.CrudeTimeSpan,
+    clock: Clock = _SYSTEM_CLOCK,
 ) -> sy.task.Status:
     """Returns the status of the task once one written after since passes accept.
 
@@ -75,7 +91,7 @@ def task(
             return last
         return None
 
-    found = sy.poll(find, timeout=timeout, interval=_INTERVAL)
+    found = sy.poll(find, timeout=timeout, interval=_INTERVAL, clock=clock)
     if found is None:
         raise TimeoutError(
             f"no status of task {key} after {since} passed in {timeout}: {last}"
@@ -90,6 +106,7 @@ def samples(
     *,
     since: sy.TimeStamp,
     timeout: sy.CrudeTimeSpan,
+    clock: Clock = _SYSTEM_CLOCK,
 ) -> int:
     """Returns the number of samples of channel after since, once it is at least
     count.
@@ -103,7 +120,7 @@ def samples(
         got = len(client.read(sy.TimeRange(since, sy.TimeStamp.now()), channel))
         return got if got >= count else None
 
-    found = sy.poll(find, timeout=timeout, interval=_INTERVAL)
+    found = sy.poll(find, timeout=timeout, interval=_INTERVAL, clock=clock)
     if found is None:
         raise TimeoutError(
             f"{got} of {count} samples of {channel} after {since} in {timeout}"
