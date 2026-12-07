@@ -53,17 +53,17 @@ public:
     }
 };
 
-/// @brief it should send a frame that the acquisition pipeline writes again to a
-/// reopened writer to bus subscribers once.
+/// @brief it should publish each frame to the bus once when the forwarder sends it
+/// again to a reopened Core writer.
 TEST(WriterTest, RewrittenFrameReachesBusOnce) {
     auto bus = std::make_shared<Bus>();
     auto sub = bus->subscribe({1});
-    // The second Core write fails and the close returns a license error. This stops
-    // the forwarder, so the acquisition pipeline reopens and rewrites its frame.
+    // The second Core write fails and the close returns a transient error, so the
+    // forwarder reopens the Core writer and sends the frame again.
     const auto server = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::vector<x::errors::Error>{},
-        std::vector{synnax::errors::LICENSE_MISSING},
+        std::vector{freighter::UNREACHABLE},
         std::vector{1}
     );
     auto pipeline = ::driver::pipeline::Acquisition(
@@ -815,11 +815,11 @@ TEST(WriterTest, OpensWhileChannelsCannotBeRetrieved) {
 }
 
 /// @brief it should carry the drop count to the writer that the acquisition pipeline
-/// reopens after a license error, and never clear it while the reopened writer runs.
+/// reopens after a Core error, and never clear it while the reopened writer runs.
 TEST(WriterTest, CarriesDropsAcrossAReopen) {
     constexpr size_t outage_opens = 20;
     std::vector<x::errors::Error> close_errors(outage_opens, x::errors::NIL);
-    close_errors.push_back(synnax::errors::LICENSE_MISSING);
+    close_errors.push_back(x::errors::VALIDATION);
     auto mock_factory = std::make_shared<::driver::pipeline::testutil::WriterFactory>(
         std::make_shared<x::sync::List<x::telem::Frame>>(),
         std::vector<x::errors::Error>(outage_opens, freighter::UNREACHABLE),
@@ -847,7 +847,7 @@ TEST(WriterTest, CarriesDropsAcrossAReopen) {
     for (int i = 0; i < 5; i++)
         ASSERT_NIL(writer->write(frame));
     ASSERT_EVENTUALLY_EQ(mock_factory->writes->size(), 2);
-    ASSERT_OCCURRED_AS(writer->close(), synnax::errors::LICENSE_MISSING);
+    ASSERT_OCCURRED_AS(writer->close(), x::errors::VALIDATION);
     const std::pair<std::string, std::string> dropped{
         "Dropped frames",
         "Dropped 3 frames because the Driver's queue for the Core was full.",

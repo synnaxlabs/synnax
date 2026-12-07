@@ -310,19 +310,18 @@ TEST(ForwarderTest, SendsItsQueueOnClose) {
     ASSERT_EQ(server->authority_changes->size(), 1);
 }
 
-/// @brief it should stop at once on a license error, so its owner retries it, and
-/// return the error from later calls.
-TEST(ForwarderTest, StopsOnALicenseError) {
+/// @brief it should back off on a missing license and send once the Core has one.
+TEST(ForwarderTest, BacksOffOnALicenseError) {
     const auto server = factory({synnax::errors::LICENSE_MISSING});
-    Forwarder forwarder(server, {.channels = {1}});
-    ASSERT_OCCURRED_AS(forwarder.opened(), synnax::errors::LICENSE_MISSING);
-    ASSERT_EQ(server->writer_opens.load(), 1);
-    ASSERT_OCCURRED_AS(forwarder.write(frame(1)), synnax::errors::LICENSE_MISSING);
-    ASSERT_OCCURRED_AS(
-        forwarder.set_authority({.keys = {1}, .authorities = {200}}),
-        synnax::errors::LICENSE_MISSING
+    Forwarder forwarder(
+        server,
+        {.channels = {1}},
+        {.breaker = {.base_interval = x::telem::MILLISECOND}}
     );
-    ASSERT_OCCURRED_AS(forwarder.close(), synnax::errors::LICENSE_MISSING);
+    ASSERT_NIL(forwarder.write(frame(1)));
+    ASSERT_NIL(forwarder.close());
+    ASSERT_EQ(server->writer_opens.load(), 2);
+    ASSERT_EQ(server->writes->size(), 1);
 }
 
 /// @brief it should count the frames it holds when a permanent error stops it.

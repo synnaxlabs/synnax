@@ -118,7 +118,7 @@ struct ForwarderConfig {
 
 /// @brief delivers a task's frames and authority changes to the Core in order, on its
 /// own thread, so a task never waits on the Core. It opens and reopens the Core writer
-/// while the Core is unreachable. Any other Core error stops it, drops and counts what
+/// after a transient Core error. Any other Core error stops it, drops and counts what
 /// it holds, and its next write returns that error. All methods are safe to call from
 /// one task thread.
 class Forwarder {
@@ -420,16 +420,15 @@ class Forwarder {
         }
     }
 
-    /// @brief backs off after an unreachable Core. Any other Core error, a license
-    /// error included, stops the forwarder so its owner retries it. Returns false when
-    /// the forwarder must stop.
+    /// @brief backs off after a transient Core error. Any other Core error stops the
+    /// forwarder. Returns false when the forwarder must stop.
     bool wait(const x::errors::Error &err) {
         if (this->expired()) {
             this->drop_queue(&Drops::stopped);
             this->settle();
             return false;
         }
-        if (synnax::errors::is_unreachable(err)) {
+        if (synnax::errors::classify(err) == synnax::errors::Kind::TRANSIENT) {
             this->settle();
             if (this->back_off(err)) return true;
             this->drop_queue(&Drops::stopped);
