@@ -14,7 +14,7 @@ from console.layout import LayoutClient
 from console.task.channels.analog import Analog, Options
 
 
-class TemperatureBuiltInSensor(Analog):
+class TemperatureBuiltinSensor(Analog):
     """
     Temperature Built-In Sensor channel type for NI analog read tasks.
 
