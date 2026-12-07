@@ -432,15 +432,83 @@ class TestWorkflowSwitch:
         step = self.step(deploy, "devices.Dockerfile")
         assert step["if"] == "steps.driver.outputs.found == 'true'"
 
-    def test_should_pass_the_devices_image_only_when_found(
-        self, deploy: dict[str, Any]
-    ) -> None:
-        command = self.step(deploy, "preview up")["env"]["COMMAND"]
-        assert re.search(
-            r"steps\.driver\.outputs\.found == 'true' && format\('\{0\}-devices',"
-            r"\s+steps\.tag\.outputs\.image\) \|\| ''",
-            command,
+    def command(self, deploy: dict[str, Any], tmp_path: Path, found: str) -> str:
+        """Runs the deploy step's script with a fake command sender, and returns the
+        command it would send."""
+        sender = tmp_path / ".github" / "scripts" / "run_preview_command.sh"
+        sender.parent.mkdir(parents=True)
+        sender.write_text('#!/usr/bin/env bash\nprintf "%s" "$COMMAND"\n')
+        sender.chmod(0o755)
+        step = self.step(deploy, "run_preview_command.sh")
+        assert "up" in step["run"]
+        env = {
+            **os.environ,
+            "PR": "12",
+            "IMAGE": f"{REGISTRY}:pr-12-{'a' * 40}-47723321835-1",
+            "MARK": "human 1764000000",
+            "DRIVER_FOUND": found,
+        }
+        result = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", step["run"]],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
         )
+        return result.stdout
+
+    def test_should_send_an_up_command_the_document_admits_without_devices(
+        self, deploy: dict[str, Any], tmp_path: Path
+    ) -> None:
+        command = self.command(deploy, tmp_path, "")
+        assert not command.endswith(" ")
+        assert "-devices" not in command
+        assert re.fullmatch(allowed_pattern(), command), command
+
+    def test_should_send_an_up_command_the_document_admits_with_devices(
+        self, deploy: dict[str, Any], tmp_path: Path
+    ) -> None:
+        command = self.command(deploy, tmp_path, "true")
+        assert command.endswith("-1-devices")
+        assert re.fullmatch(allowed_pattern(), command), command
+
+    def test_should_admit_no_other_argument_after_up(self) -> None:
+        image = f"{REGISTRY}:pr-12-{'a' * 40}-1-1"
+        up = f"/usr/local/bin/preview up 12 {image} {image}-sample none 1"
+        assert re.fullmatch(allowed_pattern(), up)
+        assert not re.fullmatch(allowed_pattern(), up + " ")
+        assert not re.fullmatch(allowed_pattern(), f"{up} {image}-other")
+        assert not re.fullmatch(allowed_pattern(), f"{up} {image}-devices; true")
+
+
+MAIN_TF = Path(__file__).resolve().parents[3] / "deploy" / "preview" / "main.tf"
+REGISTRY = "123456789012.dkr.ecr.us-east-1.amazonaws.com/synnax-preview"
+
+
+def hcl_strings(block: str) -> list[str]:
+    """Returns the string literals of an HCL list, with their escapes undone."""
+    return [
+        re.sub(r"\\(.)", r"\1", m) for m in re.findall(r'"((?:[^"\\]|\\.)*)"', block)
+    ]
+
+
+def allowed_pattern() -> str:
+    """Returns the allowedPattern of the synnax-preview SSM document in main.tf, with
+    its locals filled in as terraform fills them."""
+    text = MAIN_TF.read_text()
+    image_block = re.search(r'image = join\("", \[(.*?)\]\)', text, re.DOTALL)
+    assert image_block is not None
+    url, tag = hcl_strings(image_block.group(1))[1:]
+    assert url == "\\."
+    image = re.escape(REGISTRY) + tag
+    notice = re.search(r'notice_time = "(.*?)"', text)
+    assert notice is not None
+    block = re.search(r'allowedPattern = join\("", \[(.*?)\]\)', text, re.DOTALL)
+    assert block is not None
+    pattern = "".join(hcl_strings(block.group(1)))
+    pattern = pattern.replace("${local.image}", image)
+    return pattern.replace("${local.notice_time}", notice.group(1))
 
 
 class TestCap:
