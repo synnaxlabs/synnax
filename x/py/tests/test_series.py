@@ -1176,6 +1176,21 @@ class TestSeriesModel:
         restored = _SERIES.validate_json(_SERIES.dump_json(s))
         assert list(restored) == ["a", "b"]
 
+    def test_json_round_trip_binary(self) -> None:
+        """Should round-trip a Series whose data is not UTF-8 through JSON"""
+        s = telem.Series([1.5, -2.25])
+        restored = _SERIES.validate_json(_SERIES.dump_json(s))
+        assert restored.data == s.data
+
+    def test_json_data_base64(self) -> None:
+        """Should read and write the data as base64, as the Core and TS client do"""
+        data = telem.Series([1.5]).data
+        restored = _SERIES.validate_json(
+            '{"data_type": "float64", "data": "AAAAAAAA+D8="}'
+        )
+        assert restored.data == data
+        assert _SERIES.dump_python(restored, mode="json")["data"] == "AAAAAAAA+D8="
+
     def test_instance(self) -> None:
         """Should accept a Series instance as is"""
         s = _series()

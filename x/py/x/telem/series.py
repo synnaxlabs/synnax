@@ -39,6 +39,7 @@ import pandas as pd
 from pydantic import BaseModel, Field, GetCoreSchemaHandler, JsonValue, TypeAdapter
 from pydantic_core import core_schema
 
+from x.codec import Bytes
 from x.interop import ArrayOperators
 from x.params import deprecate_positional
 from x.telem.alignment import Alignment, CrudeAlignment
@@ -223,7 +224,7 @@ def _data_types(annotation: object) -> set[DataType]:
 class _Payload(BaseModel):
     time_range: TimeRange | None = None
     data_type: DataType
-    data: bytes
+    data: Bytes
     alignment: Alignment = Alignment(0, 0)
     alignment_multiple: int = 1
     clock: int = Field(default=0, exclude_if=lambda c: c == 0)
