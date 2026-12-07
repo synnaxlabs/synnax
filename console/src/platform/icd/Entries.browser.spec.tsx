@@ -14,7 +14,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import { DataType, uuid } from "@synnaxlabs/x";
 import { uniqueName } from "@synnaxlabs/x/testutil";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -192,7 +192,10 @@ describe("ICD.Entries", () => {
   it("should add a message to an entry from its details, and focus the tree on it", async () => {
     const { key, device } = await renderEntries();
     await addEntry(device);
-    fireEvent.click(await screen.findByRole("button", { name: "Add message" }));
+    // A click focuses the button, so the tree must take focus back.
+    const add = await screen.findByRole("button", { name: "Add message" });
+    act(() => add.focus());
+    fireEvent.click(add);
     await waitFor(async () => {
       const [entry] = await retrieveEntries(key);
       const { messages } = await client.icds.retrieve(entry.icd);
