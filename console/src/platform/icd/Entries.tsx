@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { bus, channel, type device, DisconnectedError, icd } from "@synnaxlabs/client";
+import { bus, channel, DisconnectedError, icd } from "@synnaxlabs/client";
 import { Button } from "@synnaxlabs/lyra/button";
 import { Flex } from "@synnaxlabs/lyra/flex";
 import { Form as PForm } from "@synnaxlabs/lyra/form";
@@ -257,9 +257,8 @@ interface PanesProps extends EntriesProps {
 }
 
 export interface EntriesProps {
-  device: Pick<device.Device, "name"> & {
-    properties: { read: Task.StoredChannels["read"] };
-  };
+  /** The device of the entries, with the channels that deploys stored for it. */
+  device: { name: string; read: Task.StoredChannels["read"] };
 }
 
 /** The entries as a tree, beside the details of the selected item. */
@@ -484,7 +483,7 @@ export const Entries = ({ device }: EntriesProps): ReactElement => {
   const prefix = channel.escapeInvalidName(device.name);
   return (
     <WithFormats icdKeys={entries.map((e) => e.icd)}>
-      <EntryPlans prefix={prefix} stored={device.properties.read}>
+      <EntryPlans prefix={prefix} stored={device.read}>
         <Panes
           device={device}
           prefix={prefix}

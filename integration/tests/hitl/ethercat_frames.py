@@ -9,6 +9,8 @@
 
 """EtherCAT read tasks at high sample rates on the Dewesoft bus of the HITL station."""
 
+import numpy as np
+
 import synnax as sy
 from framework.test_case import TestCase
 from tests.driver.task import StatusWatch, delete_channels, status_text
@@ -62,7 +64,12 @@ class _Read(TestCase):
             self.fail(f"Expected task {self.tsk.name} to read data")
         period = int(self.SAMPLE_RATE.period)
         expected = round(int(times[-1] - times[0]) / period) + 1
-        self.log(f"Read {len(times)} of {expected} samples")
+        gaps = np.diff(times)
+        late = gaps[gaps > period * 1.5]
+        self.log(
+            f"Read {len(times)} of {expected} samples. {len(late)} gaps were longer "
+            f"than 1.5 periods, and the longest was {sy.TimeSpan(int(gaps.max()))}"
+        )
         return watch.seen, expected - len(times)
 
     def run(self) -> None:

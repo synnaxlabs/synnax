@@ -118,7 +118,7 @@ func (p Place) Start() uint32 {
 // It avoids crc32.Update, whose argument escapes to the heap.
 func fold(crc uint32, v uint64, n int) uint32 {
 	for range n {
-		crc = castagnoli[byte(crc)^byte(v)] ^ crc>>8
+		crc = castagnoli[(crc^uint32(v))&0xff] ^ crc>>8
 		v >>= 8
 	}
 	return crc

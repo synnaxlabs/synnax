@@ -29,12 +29,21 @@ const createChannel = async (): Promise<channel.Channel> => {
   return ch;
 };
 
-const renderPopover = async (uses: UsedBy.Use[]): Promise<void> => {
+const renderPopover = async (
+  uses: UsedBy.Use[],
+  label?: UsedBy.PopoverProps["label"],
+): Promise<void> => {
   const { wrapper } = await createConsoleWrapper({ client });
   await act(async () =>
     render(
       <Tree.Provider items={{}}>
-        <UsedBy.Popover itemKey="item" kind="channel" uses={uses} anchor={null} />
+        <UsedBy.Popover
+          itemKey="item"
+          kind="channel"
+          uses={uses}
+          anchor={null}
+          label={label}
+        />
       </Tree.Provider>,
       { wrapper },
     ),
@@ -59,6 +68,15 @@ describe("UsedBy.Popover", () => {
       { id: channel.resourceID(writer.key), direction: "write" },
     ]);
     expect(await screen.findByText("Used by 2")).toBeTruthy();
+  });
+
+  it("should show the count in the given label", async () => {
+    const reader = await createChannel();
+    await renderPopover(
+      [{ id: channel.resourceID(reader.key) }],
+      (count) => `Read by ${count} channel`,
+    );
+    expect(await screen.findByText("Read by 1 channel")).toBeTruthy();
   });
 
   it("should show no count when nothing uses the item", async () => {

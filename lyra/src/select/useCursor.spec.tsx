@@ -557,6 +557,23 @@ describe("Select.useCursor", () => {
     expect(click).toHaveBeenCalledExactlyOnceWith("alpha");
   });
 
+  it("should forget a pointer move after it stops tracking the pointer", () => {
+    const { result, rerender } = renderHook(
+      ({ keysActive }: { keysActive: boolean }) =>
+        Select.useCursor({
+          order: { getOrder, subscribe, scrollTo: vi.fn(), click: vi.fn() },
+          keysActive,
+        }),
+      { initialProps: { keysActive: true } },
+    );
+    fireEvent.pointerMove(window, { clientX: 1 });
+    fireEvent.pointerMove(window, { clientX: 2 });
+    rerender({ keysActive: false });
+    rerender({ keysActive: true });
+    act(() => result.current.setHover("bravo"));
+    expect(result.current.hover).toBeUndefined();
+  });
+
   it("should not re-render when the options change around its target", () => {
     let notify = (): void => {};
     const listen = (listener: () => void) => {

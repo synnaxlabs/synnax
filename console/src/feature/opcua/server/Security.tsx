@@ -21,7 +21,10 @@ import {
   ServerCertificate,
 } from "@/feature/opcua/device/Certificate";
 import type { CertificateInfo } from "@/feature/opcua/device/scan";
-import { SelectSecurityPolicy } from "@/feature/opcua/device/SelectSecurityPolicy";
+import {
+  SecurityPolicyWarning,
+  SelectSecurityPolicy,
+} from "@/feature/opcua/device/SelectSecurityPolicy";
 import type { SecurityPolicy } from "@/feature/opcua/device/types";
 import type { FormValues } from "@/feature/opcua/server/form";
 import { Certificate } from "@/platform/certificate";
@@ -59,11 +62,6 @@ const ModeField = ({ value, onChange }: Input.Control<opcua.server.Security>) =>
 
 const renderMode = Component.renderProp(ModeField);
 
-const DEPRECATED_POLICIES = new Set<opcua.server.SecurityPolicy>([
-  "Basic256",
-  "Basic128Rsa15",
-]);
-
 const PolicyField = ({
   value,
   onChange,
@@ -75,11 +73,7 @@ const PolicyField = ({
         onChange(opcua.server.securityPolicyZ.parse(policy))
       }
     />
-    {DEPRECATED_POLICIES.has(value) && (
-      <Input.HelpText variant="warning">
-        Use only if the server supports nothing newer.
-      </Input.HelpText>
-    )}
+    <SecurityPolicyWarning policy={value} />
   </>
 );
 

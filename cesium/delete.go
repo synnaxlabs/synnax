@@ -91,7 +91,8 @@ func dirNameToKey(name string) (ChannelKey, error) {
 // while Run runs. A segment file that an open read uses stays until no read uses it,
 // and the directory of the key goes with its last segment file. Until then, a channel
 // of the key cannot be created. Close waits for the unlinks in flight. A removal that
-// an open read still holds when Run ends finishes at the next Open.
+// an open read still holds when Run ends finishes at the next Open. A Delete of a key
+// whose removal failed also tries the removal again.
 func (db *DB) Delete(keys []ChannelKey) error {
 	db.guard.check()
 	if db.engine != nil {

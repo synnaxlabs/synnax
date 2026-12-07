@@ -268,6 +268,50 @@ var _ = Describe("Math", func() {
 			Expect(testutil.AsU32(res[0])).To(Equal(uint32(0)))
 		})
 
+		DescribeTable(
+			"Should truncate a negative integer exponent",
+			func(ctx SpecContext, fn string, base, exp, expected int64) {
+				args := []uint64{testutil.I64(base), testutil.I64(exp)}
+				if fn != "pow_i64" {
+					args = []uint64{
+						testutil.I32(int32(base)),
+						testutil.I32(int32(exp)),
+					}
+				}
+				res := rt.Call(ctx, "math", fn, args...)
+				if fn == "pow_i64" {
+					Expect(int64(res[0])).To(Equal(expected))
+				} else {
+					Expect(int32(testutil.AsU32(res[0]))).To(Equal(int32(expected)))
+				}
+			},
+			Entry("i32 3^-1", "pow_i32", int64(3), int64(-1), int64(0)),
+			Entry("i32 -3^-2", "pow_i32", int64(-3), int64(-2), int64(0)),
+			Entry("i32 1^-5", "pow_i32", int64(1), int64(-5), int64(1)),
+			Entry("i32 -1^-3", "pow_i32", int64(-1), int64(-3), int64(-1)),
+			Entry("i32 -1^-2", "pow_i32", int64(-1), int64(-2), int64(1)),
+			Entry("i32 0^-1", "pow_i32", int64(0), int64(-1), int64(0)),
+			Entry("i16 3^-1", "pow_i16", int64(3), int64(-1), int64(0)),
+			Entry("i8 5^-1", "pow_i8", int64(5), int64(-1), int64(0)),
+			Entry("i64 3^-1", "pow_i64", int64(3), int64(-1), int64(0)),
+			Entry("i64 -1^-3", "pow_i64", int64(-1), int64(-3), int64(-1)),
+			Entry("i64 0^-1", "pow_i64", int64(0), int64(-1), int64(0)),
+		)
+
+		It(
+			"Should wrap a u64 power with an exponent above the i64 range",
+			func(ctx SpecContext) {
+				res := rt.Call(
+					ctx,
+					"math",
+					"pow_u64",
+					testutil.U64(3),
+					testutil.U64(1<<63),
+				)
+				Expect(testutil.AsU64(res[0])).To(Equal(uint64(1)))
+			},
+		)
+
 		It("Should compute f64 negative exponents", func(ctx SpecContext) {
 			res := rt.Call(
 				ctx,

@@ -23,7 +23,6 @@ import (
 	. "github.com/synnaxlabs/x/testutil"
 )
 
-// readStamps returns the stamps in the value of iter.
 func readStamps(iter *unary.Iterator) []telem.TimeStamp {
 	stamps := []telem.TimeStamp{}
 	for s := range iter.Value().Series() {

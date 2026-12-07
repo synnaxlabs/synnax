@@ -202,6 +202,21 @@ describe("useConnectModal", () => {
     ).toBe("true");
   });
 
+  it("should ask for a JSON pointer on Connect when the body is validated", async () => {
+    const rack = await createRunningRack(client, "http");
+    await renderModalOpener(HTTP.Device.useConnectModal, [{ rack: rack.key }], {
+      client,
+    });
+    fireEvent.change(screen.getByPlaceholderText("www.example.com"), {
+      target: { value: "localhost:8080" },
+    });
+    clickTab("Health check");
+    fireEvent.click(getSwitchInput("Validate body"));
+    await screen.findByPlaceholderText("/status");
+    pressSubmit();
+    expect(await screen.findByText("JSON pointer is required")).toBeTruthy();
+  });
+
   it("should open a device whose health check holds a blank header", async () => {
     const dev = await createHTTPDevice(client, {
       properties: {

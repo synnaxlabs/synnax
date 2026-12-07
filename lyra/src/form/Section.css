@@ -171,7 +171,11 @@
 
         /* A dissolved row's fields are grid items too. */
         & > *,
-        & > .lyra-flex:not(.lyra-input__item):has(> .lyra-input__item) > * {
+        &
+            > .lyra-flex.lyra--direction-x:not(.lyra-input__item):has(
+                > .lyra-input__item
+            )
+            > * {
             grid-column: span 2;
             margin-top: 2rem;
         }
@@ -221,7 +225,7 @@
 
     /* A row's fields become items of the section's grid. */
     .lyra-form-section__body
-        > .lyra-flex:not(.lyra-input__item):has(> .lyra-input__item) {
+        > .lyra-flex.lyra--direction-x:not(.lyra-input__item):has(> .lyra-input__item) {
         display: contents;
     }
 

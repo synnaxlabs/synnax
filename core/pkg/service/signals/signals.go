@@ -39,9 +39,6 @@ type Provider struct {
 	feeds   []feed
 	keys    channel.Keys
 	records map[channel.Key]Record
-	// references is the reference change channel and its changes, zero until
-	// PublishReferenceChanges runs.
-	references ReferenceChanges
 	// started is true once Run starts.
 	started atomic.Bool
 	// ready closes when Run has opened its writer, or has returned.
