@@ -862,6 +862,63 @@ var _ = Describe("TDMS", func() {
 			))).To(HaveExactElements(beNaN(), 20.0, beNaN(), 40.0))
 		})
 
+		DescribeTable(
+			"Should merge any count of rows of one index between stamps of another",
+			func(ctx SpecContext, chunkSize int64) {
+				firstIndex, first := createIndexed(ctx, telem.Float64T)
+				secondIndex, second := createIndexed(ctx, telem.Float64T)
+				var (
+					all    []telem.TimeStamp
+					stamps [2][]telem.TimeStamp
+					values [2][]float64
+					want   [2][]any
+				)
+				for _, rows := range []int{1, 2, 3, 4, 5, 7, 8, 9, 16, 17} {
+					for i := range rows + 1 {
+						owner := 0
+						if i == rows {
+							owner = 1
+						}
+						all = append(all, telem.TimeStamp(len(all)+1)*telem.SecondTS)
+						v := float64(len(all))
+						stamps[owner] = append(stamps[owner], all[len(all)-1])
+						values[owner] = append(values[owner], v)
+						want[owner] = append(want[owner], v)
+						want[1-owner] = append(want[1-owner], beNaN())
+					}
+				}
+				indexes := []svcchannel.Channel{firstIndex, secondIndex}
+				for i, channels := range [][]svcchannel.Channel{first, second} {
+					write(
+						ctx,
+						indexes[i],
+						telem.NewSeriesV(stamps[i]...),
+						channels,
+						telem.NewSeriesV(values[i]...),
+					)
+				}
+				segments := parseTDMS(MustSucceed(framer.NewTDMSEncoder(ctx).Encode(
+					response(
+						append(first, second...),
+						indexes,
+						svcframer.IteratorConfig{ChunkSize: chunkSize},
+					),
+				)))
+				Expect(decodeTDMSTimeStamps(tdmsChannelData(
+					segments,
+					tdmsPath(tdmsTime, tdmsTime),
+				))).To(Equal(all))
+				for i, ch := range []svcchannel.Channel{first[0], second[0]} {
+					Expect(decodeFloat64s(tdmsChannelData(
+						segments,
+						tdmsPath(tdmsTime, ch.Name),
+					))).To(HaveExactElements(want[i]...))
+				}
+			},
+			Entry("in one series", int64(0)),
+			Entry("across series", int64(3)),
+		)
+
 		It("Should pair a downsampled channel's samples with its index", func(
 			ctx SpecContext,
 		) {
