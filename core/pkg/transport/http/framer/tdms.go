@@ -132,6 +132,10 @@ type tdmsFile struct {
 // tdmsGroup holds an index channel and the channels it timestamps.
 type tdmsGroup struct {
 	index column
+	// stamp is the stamp of the group's next row. It holds no stamp when ended is true.
+	stamp telem.TimeStamp
+	// ended is true when the index holds no more samples.
+	ended bool
 	// channels holds the channels whose column of the declared type is in the time
 	// group, then the channels with groups of their own.
 	channels []tdmsChannel
@@ -429,6 +433,9 @@ func (f *tdmsFile) write(w io.Writer) error {
 	if err := f.writeHeader(w); err != nil {
 		return err
 	}
+	for i := range f.groups {
+		f.groups[i].peek()
+	}
 	for {
 		n, err := f.read()
 		if err != nil || n == 0 {
@@ -543,11 +550,11 @@ func (f *tdmsFile) read() (int, error) {
 	f.clearSamples()
 	var n int
 	for n < tdmsSegmentSamples {
-		lead, first, k := f.next()
+		lead, k := f.next()
 		if lead == nil {
 			break
 		}
-		from := len(f.times)
+		first, from := lead.stamp, len(f.times)
 		data := lead.index.pending[0].Data[lead.index.offset:]
 		for i := range k {
 			ts := telem.TimeStamp(telem.ByteOrder.Uint64(data[8*i:]))
@@ -555,7 +562,7 @@ func (f *tdmsFile) read() (int, error) {
 		}
 		for i := range f.groups {
 			g := &f.groups[i]
-			if t, ok := g.index.time(); ok && t == first {
+			if !g.ended && g.stamp == first {
 				if err := g.read(k, f.times[from:]); err != nil {
 					return 0, err
 				}
@@ -588,42 +595,44 @@ func (c *tdmsChannel) clearSamples() {
 	}
 }
 
-// next returns the group whose index holds the earliest next stamp, that stamp, and the
-// number of rows to read from the group before the next stamp of another index. A stamp
-// that two indexes share gives one row. The group is nil when no index holds a sample.
-func (f *tdmsFile) next() (*tdmsGroup, telem.TimeStamp, int) {
-	var (
-		lead  *tdmsGroup
-		first telem.TimeStamp
-	)
+// next returns the group with the earliest next stamp, and the number of rows to read
+// from it before the next stamp of another group. A stamp that two groups share gives
+// one row. The group is nil when every group has ended.
+func (f *tdmsFile) next() (*tdmsGroup, int) {
+	var lead *tdmsGroup
 	for i := range f.groups {
-		if t, ok := f.groups[i].index.time(); ok && (lead == nil || t < first) {
-			lead, first = &f.groups[i], t
+		if g := &f.groups[i]; !g.ended && (lead == nil || g.stamp < lead.stamp) {
+			lead = g
 		}
 	}
 	if lead == nil {
-		return nil, 0, 0
+		return nil, 0
 	}
 	var (
 		next  telem.TimeStamp
 		later bool
 	)
 	for i := range f.groups {
-		t, ok := f.groups[i].index.time()
-		switch {
-		case !ok || &f.groups[i] == lead:
-		case t == first:
-			return lead, first, 1
-		case !later || t < next:
-			next, later = t, true
+		switch g := &f.groups[i]; {
+		case g.ended || g == lead:
+		case g.stamp == lead.stamp:
+			return lead, 1
+		case !later || g.stamp < next:
+			next, later = g.stamp, true
 		}
 	}
-	return lead, first, lead.index.countBefore(next, later)
+	return lead, lead.index.countBefore(next, later)
+}
+
+// peek reads the stamp of the group's next row.
+func (g *tdmsGroup) peek() {
+	t, ok := g.index.time()
+	g.stamp, g.ended = t, !ok
 }
 
 // read appends the samples of each channel at the group's next k rows, whose TDMS
-// timestamps times holds, and moves the index past them. Only valid when the index's
-// series holds k more samples.
+// timestamps times holds, and moves the group to the row after them. Only valid when
+// the index's series holds k more samples.
 func (g *tdmsGroup) read(k int, times []byte) error {
 	start, step := g.index.alignment(), g.index.pending[0].Multiple()
 	g.index.skip(k)
@@ -632,6 +641,7 @@ func (g *tdmsGroup) read(k int, times []byte) error {
 			return err
 		}
 	}
+	g.peek()
 	return nil
 }
 

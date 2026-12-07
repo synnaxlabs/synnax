@@ -360,6 +360,7 @@ func rowRanges(
 		}
 		if err = drainer(res)(iter, func(fr Frame) error {
 			for _, s := range fr.Get(index).Series {
+				stamps = slices.Grow(stamps, int(s.Len()))
 				for i := range int(s.Len()) {
 					stamps = append(stamps, s.ValueAt[telem.TimeStamp](i))
 				}
@@ -448,16 +449,25 @@ func (c *column) time() (telem.TimeStamp, bool) {
 
 // countBefore returns the number of samples of the index column's series, from the one
 // it points at, that come before next, or every sample left in the series when later is
-// false. Only valid when the column has a sample, and it comes before next.
+// false. Only valid when the column has a sample, and it comes before next. It takes
+// time in the log of the count, so a short count is cheap in a long series.
 func (c *column) countBefore(next telem.TimeStamp, later bool) int {
 	k := c.remaining()
 	if !later {
 		return k
 	}
 	data := c.pending[0].Data[c.offset:]
-	return sort.Search(k, func(i int) bool {
-		return telem.TimeStamp(telem.ByteOrder.Uint64(data[8*i:])) >= next
-	})
+	before := func(i int) bool {
+		return telem.TimeStamp(telem.ByteOrder.Uint64(data[8*i:])) < next
+	}
+	lo, hi := 0, 1
+	for hi < k && before(hi) {
+		lo, hi = hi, min(2*hi, k)
+	}
+	return lo + 1 + sort.Search(
+		hi-lo-1,
+		func(i int) bool { return !before(lo + 1 + i) },
+	)
 }
 
 // alignment returns the alignment of the sample the column points at. Only valid when
