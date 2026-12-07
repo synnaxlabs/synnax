@@ -47,15 +47,6 @@ struct Health {
     std::string description;
 };
 
-/// @brief returns a problem to report in place of a healthy status, or nothing.
-using Problem = std::function<std::optional<Health>()>;
-
-/// @brief returns health, or the problem that problem reports when health is healthy.
-inline Health with_problem(const Health &health, const Problem &problem) {
-    if (health.variant != ::synnax::status::VARIANT_SUCCESS || !problem) return health;
-    return problem().value_or(health);
-}
-
 const std::string CLOCK_TROUBLESHOOTING_URL = "https://docs.synnaxlabs.com/reference/"
                                               "enterprise/troubleshooting"
                                               "#clock-out-of-sync-with-the-core";
