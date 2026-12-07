@@ -19,7 +19,7 @@ const remote = createTestClient();
 /** Longer than the debounce of a refetch and the trip to the Core. */
 const SETTLE = TimeSpan.milliseconds(800);
 
-/** A busy runner can stretch the refetch and the held read past 5 s. */
+/** Firefox in CI can stretch the refetch and the held read past the default 5 s. */
 const POLL = { timeout: 10_000 };
 
 const sleep = async (span: TimeSpan) =>
