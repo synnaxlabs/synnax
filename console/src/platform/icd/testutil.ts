@@ -141,7 +141,7 @@ export const retype = async (
 export const setField = async (
   client: Synnax,
   { icd: key, message }: MessageRef,
-  field: icd.JSONField,
+  field: icd.JSONField | icd.BinaryField,
 ): Promise<void> => {
   await client.icds.dispatch(
     key,
@@ -153,7 +153,7 @@ export const setField = async (
 export const removeField = async (
   client: Synnax,
   { icd: key, message }: MessageRef,
-  field: icd.JSONField,
+  field: icd.JSONField | icd.BinaryField,
 ): Promise<void> => {
   await client.icds.dispatch(
     key,

@@ -23,6 +23,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	"github.com/synnaxlabs/synnax/pkg/service/icd"
+	"github.com/synnaxlabs/synnax/pkg/service/icd/testutil"
 	icdv0 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v0"
 	"github.com/synnaxlabs/synnax/pkg/service/icd/write"
 	"github.com/synnaxlabs/x/content"
@@ -246,6 +247,7 @@ var _ = Describe("Resolver", func() {
 				writes,
 				map[icd.Key]icd.ICD{given.Key: given},
 				nil,
+				nil,
 			)
 		}
 
@@ -269,9 +271,27 @@ var _ = Describe("Resolver", func() {
 				writeAt(1, given.Key, writeOf(tagged)),
 				writeAt(2, given.Key, writeOf(binary)),
 			)).To(MatchError(
-				`targets.1.message: message "Tagged" has no field on a channel`,
+				`targets.1.message.message: message "Tagged" has no field on a channel`,
 			))
 		})
+
+		It("Should go on past the errors of a write when keep goes on past them",
+			func(ctx SpecContext) {
+				Expect(resolver.Check(
+					ctx,
+					db,
+					[]write.Write{
+						writeAt(0, given.Key, writeOf(tagged)),
+						writeAt(1, given.Key, writeOf(tagged)),
+					},
+					map[icd.Key]icd.ICD{given.Key: given},
+					nil,
+					testutil.KeepAt("targets.0."),
+				)).To(MatchError(
+					`targets.1.message.message: message "Tagged" has no field on a channel`,
+				))
+			},
+		)
 
 		Describe("A field with a zero scale", func() {
 			flat := withScale(
@@ -291,13 +311,14 @@ var _ = Describe("Resolver", func() {
 					[]write.Write{writeAt(0, valves.Key, wm)},
 					map[icd.Key]icd.ICD{valves.Key: valves},
 					nil,
+					nil,
 				)
 			}
 
 			It("Should refuse a write that binds it", func(ctx SpecContext) {
 				wm := writeOf(valve, bind(temp), bind(flat))
 				Expect(checkValve(ctx, wm)).To(MatchError(
-					"targets.0.message: message Valve: field flat: " +
+					"targets.0.message.bindings.1: message Valve: field flat: " +
 						"scale must be non-zero: validation error",
 				))
 			})
@@ -318,7 +339,8 @@ var _ = Describe("Resolver", func() {
 			Expect(check(ctx, w)).To(Succeed())
 			held[modeKey] = icdv0.Channel{Name: "mode", DataType: telem.Float64T}
 			Expect(check(ctx, w)).To(MatchError(
-				"targets.0.message: message Setpoint: field mode: cannot write float64 " +
+				"targets.0.message.bindings.1: message Setpoint: field mode: cannot write " +
+					"float64 " +
 					"channels to string fields: validation error",
 			))
 		})
@@ -352,14 +374,15 @@ var _ = Describe("Resolver", func() {
 				)
 				Expect(resolver.Check(ctx, db, []write.Write{w}, map[icd.Key]icd.ICD{
 					ic.Key: ic,
-				}, nil)).To(matcher)
+				}, nil, nil)).To(matcher)
 			},
 			Entry(
 				"its own data type",
 				jsonField("mode", icd.StringJSONField{}),
 				new(telem.Int32T),
 				MatchError(
-					"targets.0.message: message Command: field mode: cannot write "+
+					"targets.0.message.bindings.0: message Command: field mode: cannot "+
+						"write "+
 						"int32 channels to string fields: validation error",
 				),
 			),
@@ -423,7 +446,8 @@ var _ = Describe("Resolver", func() {
 			Expect(check(ctx, framed(writeAt(0, given.Key, writeOf(
 				counts, channelOf(gain.Base().Key, modeKey, new(telem.Float64T)),
 			))))).To(MatchError(
-				"targets.0.message: message Counts: field gain: cannot write string " +
+				"targets.0.message.bindings.0: message Counts: field gain: cannot write " +
+					"string " +
 					"channels to float fields: validation error",
 			))
 		})
@@ -436,7 +460,8 @@ var _ = Describe("Resolver", func() {
 				setpoint, bind(temp), channelOf(mode.Base().Key, modeKey, nil),
 			)))
 			Expect(check(ctx, w)).To(MatchError(
-				"targets.0.message: message Setpoint: field mode: cannot write float64 " +
+				"targets.0.message.bindings.1: message Setpoint: field mode: cannot write " +
+					"float64 " +
 					"channels to string fields: validation error",
 			))
 		})
@@ -451,7 +476,7 @@ var _ = Describe("Resolver", func() {
 			},
 			Entry("no channel binding",
 				writeOf(counts, valueOf(unit.Base().Key, icd.UnsignedWriteValue{})),
-				`targets.0.message: message "Counts" has no field on a channel`,
+				`targets.0.message.message: message "Counts" has no field on a channel`,
 			),
 			Entry("a value of another kind than its field",
 				writeOf(
@@ -462,18 +487,22 @@ var _ = Describe("Resolver", func() {
 				"targets.0.message.bindings.1.value: field unit of kind unsigned "+
 					"needs a value of its kind",
 			),
-			Entry("a field with no binding and no default",
+			Entry(
+				"a field with no binding and no default",
 				writeOf(line, channelOf(trim.Base().Key, valueKey, nil)),
-				"targets.0.message: message Line: field volts: needs a channel or a "+
+				"targets.0.message.bindings."+volts.Base().Key.String()+": message Line: "+
+					"field volts: needs a channel or a "+
 					"default: validation error",
 			),
-			Entry("a channel on a field with a zero scale",
+			Entry(
+				"a channel on a field with a zero scale",
 				writeOf(
 					counts,
 					channelOf(gain.Base().Key, valueKey, nil),
 					channelOf(stuck.Base().Key, valueKey, nil),
 				),
-				"targets.0.message: message Counts: field stuck: scale must be "+
+				"targets.0.message.bindings.1: message Counts: field stuck: scale must "+
+					"be "+
 					"non-zero: validation error",
 			),
 			Entry(
@@ -482,7 +511,8 @@ var _ = Describe("Resolver", func() {
 					line,
 					channelOf(volts.Base().Key, unheldKey, new(telem.StringT)),
 				),
-				"targets.0.message: message Line: field volts: cannot write string "+
+				"targets.0.message.bindings.0: message Line: field volts: cannot write "+
+					"string "+
 					"channels to float fields: validation error",
 			),
 			Entry("a channel that is not a float on a scaled field",
@@ -491,7 +521,8 @@ var _ = Describe("Resolver", func() {
 					valueOf(selector.Base().Key, icd.UnsignedWriteValue{Value: 1}),
 					channelOf(rate.Base().Key, unheldKey, new(telem.Int32T)),
 				),
-				"targets.0.message: message Actuator: field rate: a scaled field "+
+				"targets.0.message.bindings.1: message Actuator: field rate: a scaled "+
+					"field "+
 					"requires a float channel, not int32: validation error",
 			),
 			Entry("a value that the bits of its field cannot hold",
@@ -532,13 +563,15 @@ var _ = Describe("Resolver", func() {
 				"targets.0.message.bindings.1.field: field id holds the identifier, "+
 					"so it takes no value",
 			),
-			Entry("a channel on a field that a fixed multiplexor never selects",
+			Entry(
+				"a channel on a field that a fixed multiplexor never selects",
 				writeOf(
 					actuator,
 					valueOf(selector.Base().Key, icd.UnsignedWriteValue{Value: 1}),
 					channelOf(opening.Base().Key, valueKey, nil),
 				),
-				"targets.0.message: message Actuator: field opening takes a channel, "+
+				"targets.0.message.bindings.1: message Actuator: field opening takes a "+
+					"channel, "+
 					"but multiplexor selector never selects it: validation error",
 			),
 			Entry("a channel on a field that the identifier value never selects",
@@ -547,7 +580,8 @@ var _ = Describe("Resolver", func() {
 					channelOf(reading.Base().Key, valueKey, nil),
 					channelOf(spare.Base().Key, valueKey, nil),
 				),
-				"targets.0.message: message Beacon: field spare takes a channel, but "+
+				"targets.0.message.bindings.1: message Beacon: field spare takes a "+
+					"channel, but "+
 					"multiplexor kind never selects it: validation error",
 			),
 			Entry("no binding or default for a field that a multiplexor set by a "+
@@ -557,7 +591,8 @@ var _ = Describe("Resolver", func() {
 					channelOf(selector.Base().Key, valueKey, nil),
 					channelOf(opening.Base().Key, valueKey, nil),
 				),
-				"targets.0.message: message Actuator: field rate: needs a channel or "+
+				"targets.0.message.bindings."+rate.Base().Key.String()+": message "+
+					"Actuator: field rate: needs a channel or "+
 					"a default: validation error",
 			),
 		)
@@ -567,8 +602,8 @@ var _ = Describe("Resolver", func() {
 				w := writeAt(0, given.Key, icd.WriteMessage{Message: uuid.New()})
 				w.Name = "target plant/x"
 				Expect(check(ctx, w)).To(MatchError(
-					"targets.0.message: target plant/x: the ICD Plant does not have " +
-						"the message",
+					"targets.0.message.message: target plant/x: the ICD Plant does " +
+						"not have the message",
 				))
 			},
 		)
@@ -580,7 +615,7 @@ var _ = Describe("Resolver", func() {
 			})).To(Succeed())
 			Expect(check(ctx, writeAt(0, stored.Key, writeOf(setpoint, bind(temp))))).
 				To(MatchError(
-					"targets.0.message: the ICD Stored does not have the message",
+					"targets.0.message.message: the ICD Stored does not have the message",
 				))
 		})
 
@@ -603,7 +638,7 @@ var _ = Describe("Resolver", func() {
 		) {
 			Expect(check(ctx, writeAt(0, given.Key, writeOf(tagged)))).
 				To(MatchError(
-					`targets.0.message: message "Tagged" has no field on a channel`,
+					`targets.0.message.message: message "Tagged" has no field on a channel`,
 				))
 		})
 
@@ -612,7 +647,7 @@ var _ = Describe("Resolver", func() {
 		) {
 			key := temp.Base().Key.String()
 			Expect(check(ctx, writeAt(0, given.Key, writeOf(empty, bind(temp))))).
-				To(MatchError("targets.0.message: message Empty: field " + key +
+				To(MatchError("targets.0.message.bindings.0: message Empty: field " + key +
 					" does not exist: validation error"))
 		})
 
@@ -635,6 +670,7 @@ var _ = Describe("Resolver", func() {
 					db,
 					[]write.Write{writeAt(0, valves.Key, wm)},
 					map[icd.Key]icd.ICD{valves.Key: valves},
+					nil,
 					nil,
 				)
 			}
@@ -670,12 +706,14 @@ var _ = Describe("Resolver", func() {
 					[]write.Write{writeAt(0, valves.Key, writeOf(m, bind(pos)))},
 					map[icd.Key]icd.ICD{valves.Key: valves},
 					enumerations,
+					nil,
 				)
 			}
 			Expect(checkWith([]enumeration.Enumeration{pending})).To(Succeed())
 			Expect(checkWith(nil)).To(SatisfyAll(
 				MatchError(validate.ErrValidation),
-				MatchError("targets.0.message: message Valve: field pos: states: "+
+				MatchError("targets.0.message.bindings.0: message Valve: field pos: "+
+					"states: "+
 					"enumeration "+pending.Key.String()+" does not exist: "+
 					"validation error"),
 			))
