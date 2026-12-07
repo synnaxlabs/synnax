@@ -11,33 +11,16 @@
 
 from __future__ import annotations
 
-from typing import Literal, TypeAlias, TypedDict, override as _override
+from typing import Annotated, TypeAlias, TypedDict, override as _override
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from synnax import rack as rack_, status as status_
+from synnax import bus, channel, rack as rack_, status as status_
 from synnax.resource import ID
 from x import filter, net
 
-ORDER_FIELD_NAME: Literal["name"] = "name"
-
-
-OrderField = Literal["name"]
-
 Key: TypeAlias = UUID
-
-
-class Order(BaseModel):
-    """Is a sort of servers.
-
-    Attributes:
-        field: Is the field to sort by. Records with equal values sort in storage order.
-        descending: Sorts from the greatest value to the least.
-    """
-
-    field: OrderField
-    descending: bool = False
 
 
 class StatusDetails(BaseModel):
@@ -95,11 +78,9 @@ class Cursor(BaseModel):
 
     Attributes:
         key: Is the key of the server at the position.
-        name: Is the name of the server at the position, when the order sorts by it.
     """
 
     key: Key
-    name: str | None = None
 
 
 Status: TypeAlias = status_.Status[StatusDetails]
@@ -111,7 +92,6 @@ class RetrieveRequest(BaseModel):
     Attributes:
         where: Selects the servers to retrieve. An absent where selects all of them.
         search_term: Keeps the servers that match the term, closest match first.
-        order: Sorts the servers. An absent order returns them in no set order.
         after: Starts the servers strictly past this position in their order.
         limit: Is the most servers to return.
         include_status: Includes the status of each record.
@@ -121,7 +101,6 @@ class RetrieveRequest(BaseModel):
 
     where: Where | None = None
     search_term: str = ""
-    order: Order | None = None
     after: Cursor | None = None
     limit: int | None = Field(default=None, ge=0, le=4294967295)
     include_status: bool = False
@@ -135,6 +114,12 @@ class Server(BaseModel):
         rack: Is the key of the rack whose Driver connects to the server.
         name: Is a human-readable name for the server.
         address: Is the host and port of the server.
+        reads: Holds the channels that deploying read tasks made for each message, keyed
+            by the key of the read entry and the key of the message joined as
+            <entry>#<message>. The next deploy reuses them.
+        writes: Holds the command channel that deploying write tasks made for each bound
+            field, keyed by the key of the write target and the key of the field joined
+            as <target>#<field>. The next deploy reuses them.
         status: Is the current connection status of the server.
     """
 
@@ -142,6 +127,10 @@ class Server(BaseModel):
     rack: rack_.Key = Field(gt=0, le=4294967295)
     name: str = Field(min_length=1)
     address: net.Endpoint
+    reads: dict[str, bus.ReadChannels] = Field(default_factory=dict)
+    writes: dict[str, Annotated[channel.Key, Field(ge=0, le=4294967295)]] = Field(
+        default_factory=dict
+    )
     status: Status | None = None
 
     @_override

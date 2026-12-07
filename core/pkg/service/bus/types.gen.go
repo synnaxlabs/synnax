@@ -11,10 +11,10 @@
 
 package bus
 
-import (
-	"github.com/synnaxlabs/synnax/pkg/service/bus/versions"
-	"github.com/synnaxlabs/synnax/pkg/service/channel"
-)
+import "github.com/synnaxlabs/synnax/pkg/service/bus/versions"
+
+// ReadChannels holds the channels that a deploy made for one message.
+type ReadChannels = versions.ReadChannels
 
 // Poll is a query that a read task sends at a fixed rate.
 type Poll = versions.Poll
@@ -24,12 +24,3 @@ type ReadEntry = versions.ReadEntry
 
 // WriteTarget sends one message to one device on a serial port or a socket.
 type WriteTarget = versions.WriteTarget
-
-// ReadChannels holds the channels that a deploy made for one message.
-type ReadChannels struct {
-	// Index is the index channel of the message's fields.
-	Index channel.Key `json:"index" msgpack:"index"`
-	// Channels maps the pointer of each JSON field, and the key of each other field, to
-	// the channel that holds it.
-	Channels map[string]channel.Key `json:"channels" msgpack:"channels"`
-}

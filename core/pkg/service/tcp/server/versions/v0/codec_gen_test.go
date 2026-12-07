@@ -17,6 +17,8 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	bus "github.com/synnaxlabs/synnax/pkg/service/bus/versions/v0"
+	channel "github.com/synnaxlabs/synnax/pkg/service/channel/versions/v2"
 	rack "github.com/synnaxlabs/synnax/pkg/service/rack/versions/v3"
 	"github.com/synnaxlabs/synnax/pkg/service/tcp/server/versions/v0"
 	"github.com/synnaxlabs/x/encoding/orc"
@@ -41,12 +43,29 @@ var _ = Describe("Codec", func() {
 				Rack:    rack.Key(3),
 				Name:    "test_3",
 				Address: net.Endpoint{Host: "test_5", Port: 7},
+				Reads: map[string]bus.ReadChannels{
+					"test_7": {
+						Index:    channel.Key(9),
+						Channels: map[string]channel.Key{"test_9": channel.Key(10)},
+					},
+				},
+				Writes: map[string]channel.Key{"test_10": channel.Key(11)},
 			}),
 			Entry("zero values", v0.Server{
 				Key:     uuid.Nil(),
 				Rack:    rack.Key(0),
 				Name:    "",
 				Address: net.Endpoint{Host: "", Port: 0},
+				Reads:   map[string]bus.ReadChannels{},
+				Writes:  map[string]channel.Key{},
+			}),
+			Entry("empty collections", v0.Server{
+				Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+				Rack:    rack.Key(3),
+				Name:    "test_3",
+				Address: net.Endpoint{Host: "test_5", Port: 7},
+				Reads:   map[string]bus.ReadChannels{},
+				Writes:  map[string]channel.Key{},
 			}),
 		)
 	})
@@ -58,6 +77,13 @@ func BenchmarkEncodeDecodeServer(b *testing.B) {
 		Rack:    rack.Key(3),
 		Name:    "test_3",
 		Address: net.Endpoint{Host: "test_5", Port: 7},
+		Reads: map[string]bus.ReadChannels{
+			"test_7": {
+				Index:    channel.Key(9),
+				Channels: map[string]channel.Key{"test_9": channel.Key(10)},
+			},
+		},
+		Writes: map[string]channel.Key{"test_10": channel.Key(11)},
 	}
 	w := orc.NewWriter(0)
 	r := orc.NewReader(nil)
@@ -81,6 +107,13 @@ func FuzzDecodeServer(f *testing.F) {
 			Rack:    rack.Key(3),
 			Name:    "test_3",
 			Address: net.Endpoint{Host: "test_5", Port: 7},
+			Reads: map[string]bus.ReadChannels{
+				"test_7": {
+					Index:    channel.Key(9),
+					Channels: map[string]channel.Key{"test_9": channel.Key(10)},
+				},
+			},
+			Writes: map[string]channel.Key{"test_10": channel.Key(11)},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {
@@ -94,6 +127,23 @@ func FuzzDecodeServer(f *testing.F) {
 			Rack:    rack.Key(0),
 			Name:    "",
 			Address: net.Endpoint{Host: "", Port: 0},
+			Reads:   map[string]bus.ReadChannels{},
+			Writes:  map[string]channel.Key{},
+		}
+		w := orc.NewWriter(0)
+		if err := seed.EncodeOrc(w); err != nil {
+			f.Fatal(err)
+		}
+		f.Add(w.Bytes())
+	}
+	{
+		seed := v0.Server{
+			Key:     uuid.MustParse("a1b2c3d4-e5f6-7890-abcd-ef1234567801"),
+			Rack:    rack.Key(3),
+			Name:    "test_3",
+			Address: net.Endpoint{Host: "test_5", Port: 7},
+			Reads:   map[string]bus.ReadChannels{},
+			Writes:  map[string]channel.Key{},
 		}
 		w := orc.NewWriter(0)
 		if err := seed.EncodeOrc(w); err != nil {

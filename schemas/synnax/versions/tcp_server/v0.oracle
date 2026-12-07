@@ -7,6 +7,8 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
+import "schemas/synnax/versions/bus/v0"
+import "schemas/synnax/versions/channel/v2"
 import "schemas/synnax/versions/rack/v3"
 import "schemas/synnax/versions/status/v2"
 import "schemas/x/versions/net/v0"
@@ -35,16 +37,30 @@ Server struct {
         @doc value "uniquely identifies the server."
         @key
     }
-    rack    rack.Key     {
+    rack    rack.Key                      {
         @doc value "is the key of the rack whose Driver connects to the server."
     }
-    name    string       {
+    name    string                        {
         @doc value "is a human-readable name for the server."
     }
-    address net.Endpoint {
+    address net.Endpoint                  {
         @doc value "is the host and port of the server."
     }
-    status  Status?      {
+    reads   map<string, bus.ReadChannels> = {} {
+        @doc value """
+            holds the channels that deploying read tasks made for each message, keyed by
+            the key of the read entry and the key of the message joined as
+            <entry>#<message>. The next deploy reuses them.
+        """
+    }
+    writes  map<string, channel.Key> = {} {
+        @doc value """
+            holds the command channel that deploying write tasks made for each bound
+            field, keyed by the key of the write target and the key of the field joined
+            as <target>#<field>. The next deploy reuses them.
+        """
+    }
+    status  Status?                       {
         @doc value  "is the current connection status of the server."
         @go marshal omit
     }
