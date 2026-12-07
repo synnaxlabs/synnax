@@ -22,6 +22,7 @@ import (
 	"github.com/synnaxlabs/arc/compiler/expression"
 	"github.com/synnaxlabs/arc/compiler/resolve"
 	. "github.com/synnaxlabs/arc/compiler/testutil"
+	"github.com/synnaxlabs/arc/ir"
 	"github.com/synnaxlabs/arc/parser"
 	"github.com/synnaxlabs/arc/stl"
 	"github.com/synnaxlabs/arc/symbol"
@@ -216,6 +217,18 @@ func scalarSymbol(name string, t types.Type, id int) symbol.Symbol {
 		Kind: symbol.KindVariable,
 		Type: t,
 		ID:   id,
+	}
+}
+
+// funcSymbol creates a symbol for a function with one default output of type out.
+func funcSymbol(name string, out types.Type, inputs ...types.Param) symbol.Symbol {
+	return symbol.Symbol{
+		Name: name,
+		Kind: symbol.KindFunction,
+		Type: types.Function(types.FunctionProperties{
+			Inputs:  inputs,
+			Outputs: types.Params{{Name: ir.DefaultOutputParam, Type: out}},
+		}),
 	}
 }
 
