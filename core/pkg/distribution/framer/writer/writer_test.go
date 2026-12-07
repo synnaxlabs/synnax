@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"slices"
 	"sync"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -1117,6 +1118,75 @@ var _ = Describe("Writer", func() {
 					Expect(stored()).To(Equal([]int64{5, 5, 5}))
 					Expect(taker.Close()).To(Succeed())
 					Expect(holder.Close()).To(Succeed())
+				},
+			)
+			It(
+				"Should store each write of the last holder of a clock before the "+
+					"transfer and none after it, while it races the next holder",
+				func(ctx SpecContext) {
+					openNode(ctx, true, alamos.Instrumentation{})
+					holder := open(ctx, "holder", 100)
+					write(holder, 10)
+					var (
+						wg         sync.WaitGroup
+						authorized []bool
+						writing    = make(chan struct{})
+					)
+					// The holder writes until its tenth refusal, so its writes race the
+					// transfer and the first write of the taker.
+					wg.Go(func() {
+						defer GinkgoRecover()
+						refused := 0
+						for i := 0; refused < 10 && i < 10_000; i++ {
+							if i == 5 {
+								close(writing)
+							}
+							ok := MustSucceed(holder.Write(frame.NewMulti(
+								keys,
+								[]telem.Series{
+									telem.NewSeriesSecondsTSV(telem.TimeStamp(11 + i)),
+									telem.NewSeriesV[int64](0),
+								},
+							)))
+							authorized = append(authorized, ok)
+							if !ok {
+								refused++
+							}
+						}
+					})
+					Eventually(writing).Should(BeClosed())
+					taker := open(ctx, "taker", 200)
+					for i := range 50 {
+						write(taker, telem.TimeStamp(100_000+i))
+					}
+					wg.Wait()
+					Expect(MustCommit(taker)).To(Equal(100_049*telem.SecondTS + 1))
+					Expect(taker.Close()).To(Succeed())
+					Expect(holder.Close()).To(Succeed())
+					kept := slices.Index(authorized, false)
+					Expect(kept).ToNot(Equal(-1))
+					Expect(authorized[kept:]).ToNot(ContainElement(true))
+					var want []telem.TimeStamp
+					for i := range kept + 1 {
+						want = append(want, telem.TimeStamp(10+i)*telem.SecondTS)
+					}
+					for i := range 50 {
+						want = append(want, telem.TimeStamp(100_000+i)*telem.SecondTS)
+					}
+					iter := MustSucceed(host.Framer.OpenIterator(ctx, iterator.Config{
+						Keys:   keys,
+						Bounds: telem.TimeRangeMax,
+					}))
+					Expect(iter.SeekFirst()).To(BeTrue())
+					Expect(iter.Next(telem.TimeSpanMax)).To(BeTrue())
+					fr := iter.Value()
+					Expect(iter.Close()).To(Succeed())
+					var stamps []telem.TimeStamp
+					for _, s := range fr.Get(idx.Key()).Series {
+						stamps = append(stamps, s.Unmarshal[telem.TimeStamp]()...)
+					}
+					Expect(stamps).To(Equal(want))
+					Expect(fr.Get(data.Key()).Len()).To(Equal(int64(len(want))))
 				},
 			)
 			DescribeTable(
