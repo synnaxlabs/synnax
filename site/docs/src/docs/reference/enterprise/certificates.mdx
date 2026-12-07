@@ -101,13 +101,12 @@ the service.
 
 <Divider.Divider x />
 
-## Bun, Deno, and older Node.js
+## Bun and Deno
 
-Bun, Deno, and Node.js before 22.15 or 23.10 do not read the operating system store.
-Give the TypeScript client the CA certificate in
-[`caCert`](/reference/client/connect#connect-with-tls). The client then trusts only that
-CA. Deno takes the CA certificate with `--cert` instead. In Node.js, to add the CA
-certificate to the ones Node.js trusts, start the client with it in
+Bun and Deno do not read the operating system store. Give the TypeScript client the CA
+certificate in [`caCert`](/reference/client/connect#connect-with-tls). The client then
+trusts only that CA. Deno takes the CA certificate with `--cert` instead. In Node.js, to
+add the CA certificate to the ones Node.js trusts, start the client with it in
 `NODE_EXTRA_CA_CERTS` and leave out `caCert`:
 
 ```bash

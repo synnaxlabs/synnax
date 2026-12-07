@@ -96,30 +96,25 @@ const GLOBAL_CONNECTOR: Connector = {
       : new WebSocket(url, subprotocols(headers.Authorization)),
 };
 
-// A CA list replaces Node's defaults. Returns undefined when Node's own defaults are
-// the list to use.
-const trustedCAs = (ca?: string): string[] | undefined => {
+// A CA list replaces Node's defaults, so the list without a CA holds them.
+const trustedCAs = (ca?: string): string[] => {
   if (ca != null) return [ca];
   // webpack cannot build a node: import for a browser, but it skips getBuiltinModule.
   const { getCACertificates } = process.getBuiltinModule("node:tls");
-  // Node 22.15 and 23.10 added getCACertificates. On Linux, the system certificates
-  // are the OpenSSL store. An older Node cannot read the system store, and its defaults
-  // can be the OpenSSL store, which it cannot list.
-  if (getCACertificates == null) return undefined;
+  // On Linux, the system certificates are the OpenSSL store.
   return [...getCACertificates("default"), ...getCACertificates("system")];
 };
 
 const loadUndici = async (ca?: string) => {
   const { EnvHttpProxyAgent, fetch, WebSocket } = await import("undici");
-  const options = (cas?: string[]) => (cas == null ? undefined : { ca: cas });
   // The agent uses connect for a direct connection, requestTls for the Core through a
   // proxy, and proxyTls for an HTTPS proxy. The CA certificate signs the Core, not the
   // proxy.
-  const tls = options(trustedCAs(ca));
+  const tls = { ca: trustedCAs(ca) };
   const dispatcher = new EnvHttpProxyAgent({
     connect: tls,
     requestTls: tls,
-    proxyTls: ca == null ? tls : options(trustedCAs()),
+    proxyTls: ca == null ? tls : { ca: trustedCAs() },
     // Undici's WebSocket over HTTP/2 is experimental.
     allowH2: false,
     // A proxy forwards a plain HTTP request without a tunnel, and many proxies do

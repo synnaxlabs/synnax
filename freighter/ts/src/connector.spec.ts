@@ -288,55 +288,6 @@ describe("trustCA", () => {
     });
   });
 
-  describe("in Node versions without tls.getCACertificates", () => {
-    beforeAll(() => {
-      const tls = {
-        ...process.getBuiltinModule("node:tls"),
-        getCACertificates: undefined,
-      };
-      const getBuiltinModule = process.getBuiltinModule.bind(process);
-      vi.spyOn(process, "getBuiltinModule").mockImplementation((id: string) =>
-        id === "node:tls" ? tls : getBuiltinModule(id),
-      );
-    });
-
-    afterAll(() => {
-      vi.restoreAllMocks();
-    });
-
-    afterEach(() => {
-      vi.unstubAllEnvs();
-    });
-
-    it("should not trust NODE_EXTRA_CA_CERTS with a caCert", async () => {
-      vi.stubEnv("NODE_EXTRA_CA_CERTS", join(dir, "ca.crt"));
-      const client = new HTTPClient({
-        endpoint,
-        codec: binary.JSON_CODEC,
-        secure: true,
-        connector: trustCA(createCA(dir, "other")),
-      });
-      const err = await client.send("/", { message: "" }, messageZ, messageZ).then(
-        () => null,
-        (e: unknown) => e,
-      );
-      expect(UntrustedCertificate.matches(err)).toBe(true);
-    });
-
-    it("should trust only Node's defaults without the CA", async () => {
-      const client = new HTTPClient({
-        endpoint,
-        codec: binary.JSON_CODEC,
-        secure: true,
-      });
-      const err = await client.send("/", { message: "" }, messageZ, messageZ).then(
-        () => null,
-        (e: unknown) => e,
-      );
-      expect(UntrustedCertificate.matches(err)).toBe(true);
-    });
-  });
-
   describe("with a server that offers only X25519MLKEM768", () => {
     let hybrid: Server;
     let hybridWSS: WebSocketServer;
@@ -407,6 +358,38 @@ describe("trustCA", () => {
     it("should throw in a browser", () => {
       vi.stubGlobal("process", undefined);
       expect(() => trustCA(ca)).toThrow("browser");
+    });
+  });
+
+  describe("in Bun", () => {
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it("should give only the CA to fetch", async () => {
+      vi.stubGlobal("Bun", {});
+      const fetch = vi.fn(async () => new Response("ok"));
+      vi.stubGlobal("fetch", fetch);
+      const init = { method: "POST", body: new Uint8Array(), headers: {} };
+      await trustCA(ca).fetch("https://127.0.0.1", init);
+      expect(fetch).toHaveBeenCalledWith("https://127.0.0.1", {
+        ...init,
+        tls: { ca: [ca] },
+      });
+    });
+
+    it("should give only the CA to a WebSocket", async () => {
+      vi.stubGlobal("Bun", {});
+      const args: unknown[] = [];
+      class FakeWebSocket {
+        constructor(...a: unknown[]) {
+          args.push(...a);
+        }
+      }
+      vi.stubGlobal("WebSocket", FakeWebSocket);
+      const headers = { Authorization: "Bearer token" };
+      await trustCA(ca).dial("wss://127.0.0.1", headers);
+      expect(args).toEqual(["wss://127.0.0.1", { headers, tls: { ca: [ca] } }]);
     });
   });
 });
