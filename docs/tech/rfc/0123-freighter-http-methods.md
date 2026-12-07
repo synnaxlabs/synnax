@@ -115,8 +115,8 @@ A route template names its parameters with a type: `/channels/{key}`,
   as `\:`. A Fiber v3.7.0 test routes `/channels/12:dispatch` and
   `/channels:batchDelete` correctly. Fiber passes parameters raw, and
   `GET /channels/12:dispatch` matches `GET /channels/{key}`, so Freighter rejects a raw
-  `:` or `/` in a parameter with `404`. It unescapes each parameter once and decodes it
-  onto the request after the body, so a path value wins.
+  `:` or `/` in a parameter with a `not_found` error. It unescapes each parameter once
+  and decodes it onto the request after the body, so a path value wins.
 - **Clients**: The generated binding reads each parameter from the request, writes it to
   the path, and leaves it out of the body. A `GET` or `DELETE` sends no body and no
   `Content-Type` (RFC 9110 §9.3.1, §9.3.5). Fetch throws on a `GET` with a body.
@@ -160,10 +160,10 @@ hand-written request types at startup. gRPC is out of scope.
   transport error that carries the status, because a proxy or load balancer can send its
   own `502` or `503` (RFC 9205 §4.6).
 - **Method and media type**: Fiber answers `405` with `Allow` (RFC 9110 §15.5.6), and
-  the router gives it a problem body. The unary server answers `415` and `406`
-  (`unary_server.go:130`, `134`). A `QUERY` route sends `Accept-Query` (RFC 10008 §3)
-  and fails a request with no `Content-Type` with `400` (RFC 10008 §2.1). The router
-  answers `OPTIONS` with `Allow`, `Accept-Query`, and `Accept-Patch`.
+  the router gives it a problem body. The unary server fails with `415` and `406`. A
+  `QUERY` route sends `Accept-Query` (RFC 10008 §3) and fails a request with no
+  `Content-Type` with `400` (RFC 10008 §2.1). The router answers `OPTIONS` with `Allow`,
+  `Accept-Query`, and `Accept-Patch`.
 - **Caching**: `GET` and `QUERY` responses can be stored (RFC 9111 §3, RFC 10008 §2.7),
   and each one depends on the session. The Core sends `Cache-Control: no-store` (RFC
   9111 §5.2.2.5), no `ETag`, and no `Content-Location` for `QUERY` results.
@@ -241,15 +241,22 @@ WebKitGTK). Phase 6 adds the error pages: an `errors` content collection with on
 Markdown page per Freighter type, served by `site/docs/src/pages/errors/[type].astro`.
 Each `errors.Provider` (`x/go/errors/encode.go`) gains a `Types` field that lists its
 exported type constants. `Codec.Types` returns their union plus `errors.TypeUnknown`,
-the Codec's fallback (`x/go/errors/encode.go:81`). `TypeRoach` is internal only. The
-router's own failures get types from a `freighter/go/http` provider: `not_found`,
-`method_not_allowed`, and `content_too_large` from Fiber, `unsupported_media_type` and
-`not_acceptable` from `unary_server.go:130`, `134`, and `upgrade_required` from
-`stream_server.go:142`. A Fiber `ErrorHandler` maps each to its type, and
-`api.NewErrorCodec` lists the provider. The test walks `api.NewErrorCodec().Types()`
-(`core/pkg/api/errors.go`), the Core's one wiring site, and fails when a type has no
-page. Phases 9 and 10 test that a non-2xx response with an HTML or empty body becomes a
-transport error with its status.
+the Codec's fallback (`x/go/errors/encode.go:81`). `TypeRoach` is internal only.
+
+One Fiber `ErrorHandler` on the router writes every error body. Today three paths bypass
+it, and Phase 6 makes each return an error instead: `writeError` (`unary_server.go:180`)
+writes handler errors as `400`, and `SendStatus` writes the unary `415` and `406`
+(`unary_server.go:130`, `134`) and the stream `415` (`stream_server.go:155`, `159`). The
+stream `426` (`stream_server.go:142`) already returns `fiber.ErrUpgradeRequired`.
+Fiber's `serverErrorHandler` (v3.7.0 `app.go:1794`) sends request faults such as `413`,
+`431`, and `408` to the same handler. The handler maps a Freighter error by the status
+function and a `*fiber.Error` by its code. A `freighter/go/http` provider, listed in
+`api.NewErrorCodec`, declares one type per code that Fiber or the router can raise. Any
+other code maps to `unknown`. On a `/api/v1` path the handler keeps the `400` and
+`{type, data}` body. After a WebSocket upgrade, errors travel in the stream as today.
+The page test walks `api.NewErrorCodec().Types()` (`core/pkg/api/errors.go`), the Core's
+one wiring site, and fails when a type has no page. Phases 9 and 10 test that a non-2xx
+response with an HTML or empty body becomes a transport error with its status.
 
 ## 6 Appendix: route map
 
