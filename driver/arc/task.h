@@ -193,6 +193,12 @@ struct TaskConfig : ::synnax::task::PersistConfig {
 
 /// @brief arc runtime task that manages both read and write pipelines.
 class Task final : public task::Task {
+    /// @brief guards state, opening, and pending_starts, which the command, pipeline,
+    /// and runtime threads all touch. Declared first, so it outlives the threads that
+    /// report to it.
+    std::mutex state_mu;
+    common::StatusHandler state;
+    std::shared_ptr<::arc::runtime::Runtime> runtime;
     /// @brief allocates the RT core of each run. Null for a loop that runs unpinned.
     std::shared_ptr<x::thread::rt::Manager> rt_manager;
     x::thread::rt::Config rt_config;
@@ -200,22 +206,8 @@ class Task final : public task::Task {
     /// fills it at each start and releases it at each stop, so a task built beside a
     /// running one takes no core.
     std::shared_ptr<x::thread::rt::Handle> rt_handle;
-    /// @brief computes calculated channels on the control thread.
-    Calculator calculator;
-    /// @brief guards reloaded and retired.
-    std::mutex reload_mu;
-    /// @brief a calculator to swap in before the next compute.
-    std::unique_ptr<Calculator> reloaded;
-    /// @brief true while reloaded holds a calculator. Lets the control thread skip
-    /// reload_mu on each frame.
-    std::atomic<bool> has_reloaded = false;
-    /// @brief the calculator that a swap replaced, which the reload thread destroys
-    /// so that the control thread does not.
-    std::unique_ptr<Calculator> retired;
-    /// @brief guards state, opening, and pending_starts, which the command, pipeline,
-    /// runtime, and outbox threads all touch.
-    std::mutex state_mu;
-    common::StatusHandler state;
+    std::unique_ptr<pipeline::Acquisition> acquisition;
+    std::unique_ptr<pipeline::Control> control;
     /// @brief true from a start until the command streamer opens or fails to open.
     bool opening = false;
     /// @brief the start commands to answer once the command streamer opens.
@@ -975,7 +967,13 @@ public:
         });
 
         if (!writer_factory)
-            writer_factory = bypass::pipeline::create_writer_factory(ctx);
+            writer_factory = bypass::pipeline::create_writer_factory(
+                ctx,
+                [task_ptr = task.get()](
+                    const std::string &message,
+                    const std::string &description
+                ) { task_ptr->state.set_background_warning({message, description}); }
+            );
         if (!streamer_factory)
             streamer_factory = bypass::pipeline::create_streamer_factory(
                 ctx,
