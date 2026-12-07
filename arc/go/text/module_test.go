@@ -858,13 +858,20 @@ export sequence s {
 			_, diag := analyzeModule(ctx, "trig -> out")
 			Expect(
 				diag.String(),
-			).To(ContainSubstring("a module cannot have a top-level flow"))
+			).To(ContainSubstring("a module cannot have a top-level flow or inline"))
 		})
 
 		It("Should reject an authority block in a module", func(ctx SpecContext) {
 			_, diag := analyzeModule(ctx, "authority 255")
 			Expect(diag.String()).To(
 				ContainSubstring("a module cannot have an authority block"),
+			)
+		})
+
+		It("Should reject a top-level inline in a module", func(ctx SpecContext) {
+			_, diag := analyzeModule(ctx, "inline stage {\n    1 -> out\n}")
+			Expect(diag.String()).To(
+				ContainSubstring("a module cannot have a top-level flow or inline"),
 			)
 		})
 

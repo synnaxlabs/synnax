@@ -449,12 +449,12 @@ func f() {
 		Problem:  "A module has an authority block.",
 		Example:  `authority 255`,
 	}
-	// ModuleFlow is a top-level flow in a module.
+	// ModuleFlow is a top-level flow or inline in a module.
 	ModuleFlow = diagnostics.Kind{
 		Code:     "E4007",
 		Severity: protocol.DiagnosticSeverityError,
-		Message:  "a module cannot have a top-level flow",
-		Problem:  "A module has a top-level flow.",
+		Message:  "a module cannot have a top-level flow or inline",
+		Problem:  "A module has a top-level flow or `inline`.",
 		Example:  `sensor -> sensor_avg`,
 	}
 	// ExportOutsideModule is an export in a file that is not a module.

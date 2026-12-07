@@ -211,8 +211,8 @@
   },
   "E4007": {
     "severity": "error",
-    "message": "a module cannot have a top-level flow",
-    "problem": "A module has a top-level flow.",
+    "message": "a module cannot have a top-level flow or inline",
+    "problem": "A module has a top-level flow or `inline`.",
     "example": "sensor -> sensor_avg"
   },
   "E4008": {
