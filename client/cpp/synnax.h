@@ -28,6 +28,7 @@
 #include "client/cpp/http/client.h"
 #include "client/cpp/icd/icd.h"
 #include "client/cpp/labjack/client.h"
+#include "client/cpp/modbus/client.h"
 #include "client/cpp/ni/client.h"
 #include "client/cpp/opcua/client.h"
 #include "client/cpp/rack/rack.h"
@@ -228,6 +229,8 @@ public:
     ::synnax::opcua::Client opcua;
     /// @brief Clients for managing HTTP servers.
     ::synnax::http::Client http;
+    /// @brief Clients for managing Modbus servers.
+    ::synnax::modbus::Client modbus;
     /// @brief Client for managing statuses.
     status::Client statuses;
     /// @brief Client for reading secrets.
@@ -351,6 +354,12 @@ public:
                 std::move(this->t.http_server_retrieve)
             ),
         },
+        modbus{
+            .servers = ::synnax::modbus::server::Client(
+                std::move(this->t.modbus_server_create),
+                std::move(this->t.modbus_server_retrieve)
+            ),
+        },
         statuses(
             this->t.status_retrieve,
             this->t.status_set,
@@ -367,7 +376,7 @@ public:
         ),
         arcs(this->t.arc_retrieve, this->t.arc_create, this->t.arc_calculations),
         control(this->t.control_retrieve),
-        icds(this->t.icd_create, this->t.icd_retrieve),
+        icds(this->t.icd_create, this->t.icd_retrieve, this->t.icd_shapes),
         enumerations(this->t.enumeration_retrieve) {
         details::check_little_endian();
     }
@@ -379,7 +388,7 @@ public:
         if (this->connectivity) this->connectivity->stop();
         // The destructor is the client's close, so the session ends here. It cannot
         // report a failure, and a session it cannot reach idles out on its own.
-        if (this->auth) this->auth->logout();
+        if (this->auth) this->auth->log_out();
     }
 };
 }

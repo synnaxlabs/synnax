@@ -61,10 +61,10 @@ const openPalette = async (): Promise<HTMLInputElement> => {
 const pressChord = async (key: string, shiftKey = false): Promise<HTMLInputElement> => {
   const init = { key, code: `Key${key.toUpperCase()}`, ctrlKey: true, shiftKey };
   await act(async () => {
-    fireEvent.keyDown(window, init);
+    fireEvent.keyDown(document.body, init);
   });
   await act(async () => {
-    fireEvent.keyUp(window, init);
+    fireEvent.keyUp(document.body, init);
   });
   return await paletteInput();
 };
@@ -162,10 +162,10 @@ describe("Palette", () => {
     });
     await screen.findByRole("option", { name: READ_DOCS });
     await act(async () => {
-      fireEvent.keyDown(window, { code: "Enter" });
+      fireEvent.keyDown(window, { key: "Enter", code: "Enter" });
     });
     await act(async () => {
-      fireEvent.keyUp(window, { code: "Enter" });
+      fireEvent.keyUp(window, { key: "Enter", code: "Enter" });
     });
     await waitFor(() => {
       expect(open).toHaveBeenCalledWith(DOCS_URL, "_blank", "noopener,noreferrer");

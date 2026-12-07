@@ -87,6 +87,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
+		Group:   groupSvc,
 	}))
 	channelGraph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      node.DB,
@@ -110,6 +111,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		Signals: sigs,
 	}))
 	StartRun(sigs.Run)
+	Eventually(sigs.Ready()).Should(BeClosed())
 	projectSvc = MustOpen(project.OpenService(ctx, project.ServiceConfig{
 		DB: node.DB,
 	}))

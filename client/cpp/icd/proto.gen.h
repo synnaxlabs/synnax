@@ -19,7 +19,11 @@
 
 #include "client/cpp/icd/json.gen.h"
 #include "client/cpp/icd/types.gen.h"
+#include "client/cpp/resource/id.h"
+#include "client/cpp/resource/proto.gen.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/json/json.gen.h"
+#include "x/cpp/json/proto.gen.h"
 #include "x/cpp/payload/json.gen.h"
 #include "x/cpp/payload/proto.gen.h"
 #include "x/cpp/pb/pb.h"
@@ -360,6 +364,14 @@ inline std::pair<::service::icd::pb::ICD, x::errors::Error> ICD::to_proto() cons
         if (err) return {{}, err};
         *pb.mutable_framing() = v;
     }
+    if (this->uses.has_value()) {
+        auto *wrapper = pb.mutable_uses();
+        for (const auto &item: *this->uses) {
+            auto [v, err] = item.to_proto();
+            if (err) return {{}, err};
+            *wrapper->add_values() = v;
+        }
+    }
     return {pb, x::errors::NIL};
 }
 
@@ -378,6 +390,14 @@ ICD::from_proto(const ::service::icd::pb::ICD &pb) {
         auto [v, err] = ::synnax::icd::framing_from_proto(pb.framing());
         if (err) return {{}, err};
         cpp.framing = v;
+    }
+    if (pb.has_uses()) {
+        cpp.uses.emplace();
+        if (auto err = x::pb::from_proto_repeated<::synnax::resource::ID>(
+                *cpp.uses,
+                pb.uses().values()
+            ))
+            return {{}, err};
     }
     return {cpp, x::errors::NIL};
 }
@@ -534,6 +554,78 @@ States::from_proto(const ::service::icd::pb::States &pb) {
     return {cpp, x::errors::NIL};
 }
 
+inline std::pair<::api::icd::pb::Sample, x::errors::Error> Sample::to_proto() const {
+    ::api::icd::pb::Sample pb;
+    {
+        auto [v, err] = ::x::payload::format_to_pb(this->format);
+        if (err) return {{}, err};
+        pb.set_format(v);
+    }
+    pb.set_payload(this->payload);
+    pb.set_truncated(this->truncated);
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<Sample, x::errors::Error>
+Sample::from_proto(const ::api::icd::pb::Sample &pb) {
+    Sample cpp;
+    {
+        auto [v, err] = ::x::payload::format_from_pb(pb.format());
+        if (err) return {{}, err};
+        cpp.format = v;
+    }
+    cpp.payload = pb.payload();
+    cpp.truncated = pb.truncated();
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::api::icd::pb::ShapesRequest, x::errors::Error>
+ShapesRequest::to_proto() const {
+    ::api::icd::pb::ShapesRequest pb;
+    for (const auto &item: this->documents) {
+        pb.add_documents(item.data(), item.size());
+    }
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<ShapesRequest, x::errors::Error>
+ShapesRequest::from_proto(const ::api::icd::pb::ShapesRequest &pb) {
+    ShapesRequest cpp;
+    for (const auto &item: pb.documents()) {
+        cpp.documents.emplace_back(item.begin(), item.end());
+    }
+    return {cpp, x::errors::NIL};
+}
+
+inline std::pair<::api::icd::pb::ShapesResponse, x::errors::Error>
+ShapesResponse::to_proto() const {
+    ::api::icd::pb::ShapesResponse pb;
+    for (const auto &item: this->samples) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_samples() = v;
+    }
+    for (const auto &item: this->shapes) {
+        auto [v, err] = item.to_proto();
+        if (err) return {{}, err};
+        *pb.add_shapes() = v;
+    }
+    return {pb, x::errors::NIL};
+}
+
+inline std::pair<ShapesResponse, x::errors::Error>
+ShapesResponse::from_proto(const ::api::icd::pb::ShapesResponse &pb) {
+    ShapesResponse cpp;
+    if (auto err = x::pb::from_proto_repeated<Sample>(cpp.samples, pb.samples()))
+        return {{}, err};
+    if (auto err = x::pb::from_proto_repeated<::x::json::Shape>(
+            cpp.shapes,
+            pb.shapes()
+        ))
+        return {{}, err};
+    return {cpp, x::errors::NIL};
+}
+
 inline std::pair<::api::icd::pb::Cursor, x::errors::Error> Cursor::to_proto() const {
     ::api::icd::pb::Cursor pb;
     pb.set_key(this->key.to_string());
@@ -596,6 +688,7 @@ RetrieveRequest::to_proto() const {
         *pb.mutable_after() = v;
     }
     if (this->limit.has_value()) pb.set_limit(*this->limit);
+    pb.set_include_uses(this->include_uses);
     return {pb, x::errors::NIL};
 }
 
@@ -619,6 +712,7 @@ RetrieveRequest::from_proto(const ::api::icd::pb::RetrieveRequest &pb) {
         cpp.after = v;
     }
     if (pb.has_limit()) cpp.limit = pb.limit();
+    cpp.include_uses = pb.include_uses();
     return {cpp, x::errors::NIL};
 }
 
@@ -630,6 +724,7 @@ RetrieveResponse::to_proto() const {
         if (err) return {{}, err};
         *pb.add_icds() = v;
     }
+    pb.set_seq(this->seq);
     return {pb, x::errors::NIL};
 }
 
@@ -638,6 +733,7 @@ RetrieveResponse::from_proto(const ::api::icd::pb::RetrieveResponse &pb) {
     RetrieveResponse cpp;
     if (auto err = x::pb::from_proto_repeated<ICD>(cpp.icds, pb.icds()))
         return {{}, err};
+    cpp.seq = pb.seq();
     return {cpp, x::errors::NIL};
 }
 

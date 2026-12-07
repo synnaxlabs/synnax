@@ -183,6 +183,19 @@ testutil::ReceivedRequest send_once(const synnax::icd::ICD &ic) {
     return reqs.at(0);
 }
 
+/// @brief a server with one POST route at /api/control that answers with an ok
+/// status.
+testutil::ServerConfig control_server() {
+    return testutil::ServerConfig{
+        .routes = {{
+            .method = Method::POST,
+            .path = "/api/control",
+            .status_code = 200,
+            .response_body = R"({"status":"ok"})",
+        }},
+    };
+}
+
 /// @brief config for one POST endpoint at /api/control that sends channel 1.
 WriteTaskConfig single_endpoint_cfg() {
     WriteTaskConfig cfg;
@@ -335,26 +348,11 @@ TEST(HTTPWriteTask, ParseConfigDuplicateQueryParamErrors) {
 
 /// @brief it should POST a numeric channel value to the server.
 TEST(HTTPWriteTask, POSTNumericValue) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/control",
-                .status_code = 200,
-                .response_body = R"({"status":"ok"})",
-            }},
-        }
-    );
+    testutil::Server server(control_server());
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
 
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.auto_start = false;
-
-    auto ep = endpoint("POST", "/api/control", 1);
-
-    cfg.endpoints = {ep};
+    auto cfg = single_endpoint_cfg();
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
@@ -415,13 +413,7 @@ TEST(HTTPWriteTask, Error4xxResponse) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
 
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.auto_start = false;
-
-    auto ep = endpoint("POST", "/api/control", 1);
-
-    cfg.endpoints = {ep};
+    auto cfg = single_endpoint_cfg();
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
@@ -452,13 +444,7 @@ TEST(HTTPWriteTask, Error5xxResponse) {
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
 
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.auto_start = false;
-
-    auto ep = endpoint("POST", "/api/control", 1);
-
-    cfg.endpoints = {ep};
+    auto cfg = single_endpoint_cfg();
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
@@ -700,26 +686,11 @@ TEST(HTTPWriteTask, ParallelBatchAllFailures) {
 
 /// @brief it should send one request per sample of a series, in sample order.
 TEST(HTTPWriteTask, OneRequestPerSampleInOrder) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/control",
-                .status_code = 200,
-                .response_body = R"({"status":"ok"})",
-            }},
-        }
-    );
+    testutil::Server server(control_server());
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
 
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.auto_start = false;
-
-    auto ep = endpoint("POST", "/api/control", 1);
-
-    cfg.endpoints = {ep};
+    auto cfg = single_endpoint_cfg();
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
@@ -748,26 +719,11 @@ TEST(HTTPWriteTask, OneRequestPerSampleInOrder) {
 
 /// @brief it should handle sequential writes correctly.
 TEST(HTTPWriteTask, SequentialSends) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/control",
-                .status_code = 200,
-                .response_body = R"({"status":"ok"})",
-            }},
-        }
-    );
+    testutil::Server server(control_server());
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
 
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.auto_start = false;
-
-    auto ep = endpoint("POST", "/api/control", 1);
-
-    cfg.endpoints = {ep};
+    auto cfg = single_endpoint_cfg();
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
@@ -790,26 +746,11 @@ TEST(HTTPWriteTask, SequentialSends) {
 
 /// @brief it should recover from a temporary error and continue writing.
 TEST(HTTPWriteTask, RecoverFromError) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/control",
-                .status_code = 200,
-                .response_body = R"({"status":"ok"})",
-            }},
-        }
-    );
+    testutil::Server server(control_server());
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
 
-    WriteTaskConfig cfg;
-    cfg.device = "test-device";
-    cfg.auto_start = false;
-
-    auto ep = endpoint("POST", "/api/control", 1);
-
-    cfg.endpoints = {ep};
+    auto cfg = single_endpoint_cfg();
 
     auto [sink, processor] = make_sink(cfg, server.base_url());
 
@@ -887,16 +828,7 @@ TEST(HTTPWriteTask, NaNSkipsOnlyItsEndpoint) {
 /// @brief it should report a NaN command as a task warning and keep running.
 TEST(HTTPWriteTask, NaNReportsWarningAndKeepsRunning) {
     x::breaker::Breaker cancel;
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/control",
-                .status_code = 200,
-                .response_body = R"({"status":"ok"})",
-            }},
-        }
-    );
+    testutil::Server server(control_server());
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
     auto cfg = single_endpoint_cfg();
@@ -1012,16 +944,7 @@ TEST(HTTPWriteTask, DisabledEndpointSkipped) {
 
 /// @brief it should include per-endpoint headers in the HTTP request.
 TEST(HTTPWriteTask, EndpointHeaders) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/control",
-                .status_code = 200,
-                .response_body = R"({"status":"ok"})",
-            }},
-        }
-    );
+    testutil::Server server(control_server());
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
 
@@ -1050,16 +973,7 @@ TEST(HTTPWriteTask, EndpointHeaders) {
 
 /// @brief it should include per-endpoint query parameters in the HTTP request URL.
 TEST(HTTPWriteTask, EndpointQueryParams) {
-    testutil::Server server(
-        testutil::ServerConfig{
-            .routes = {{
-                .method = Method::POST,
-                .path = "/api/control",
-                .status_code = 200,
-                .response_body = R"({"status":"ok"})",
-            }},
-        }
-    );
+    testutil::Server server(control_server());
     ASSERT_NIL(server.start());
     x::defer::defer stop_server([&server] { server.stop(); });
 
@@ -1468,6 +1382,20 @@ TEST(HTTPWriteTask, BuildWritersRejectsMissingICD) {
     EXPECT_EQ(
         err.data(),
         "endpoint POST /a: ICD " + ep.icd->to_string() + " does not exist"
+    );
+}
+
+/// @brief it should name an endpoint with an empty path as a new endpoint in an error.
+TEST(HTTPWriteTask, BuildWritersNamesEndpointWithEmptyPath) {
+    const auto client = new_test_client();
+    ::synnax::http::WriteEndpoint ep;
+    ep.icd = x::uuid::create();
+    ep.message = synnax::icd::WriteMessage{.message = x::uuid::create()};
+    const auto err = build_writers(client, {ep}).second;
+    ASSERT_OCCURRED_AS(err, driver::errors::CONFIGURATION_ERROR);
+    EXPECT_EQ(
+        err.data(),
+        "new POST endpoint: ICD " + ep.icd->to_string() + " does not exist"
     );
 }
 

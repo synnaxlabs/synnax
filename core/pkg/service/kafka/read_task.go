@@ -16,12 +16,12 @@ import (
 	"io"
 	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/samber/lo"
-	"github.com/synnaxlabs/cesium"
 	"github.com/synnaxlabs/gorp"
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer/frame"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
@@ -217,8 +217,9 @@ func enabledRecords(cfg ReadConfig) ([]topicRecord, error) {
 	var enabled []topicRecord
 	for t, topic := range cfg.Topics {
 		if topic.Name == "" {
-			return nil, errors.Wrapf(
-				validate.ErrValidation, "topics.%d.name: must not be empty", t,
+			return nil, validate.PathedError(
+				validate.Errorf("a topic has no name"),
+				"topics", strconv.Itoa(t), "name",
 			)
 		}
 		if names.Contains(topic.Name) {
@@ -232,14 +233,14 @@ func enabledRecords(cfg ReadConfig) ([]topicRecord, error) {
 				enabled = append(enabled, topicRecord{
 					topic:      topic.Name,
 					ReadRecord: rec,
-					read:       readOf(t, i, rec),
+					read:       readOf(t, i, topic.Name, rec),
 				})
 			}
 		}
 	}
 	if len(enabled) == 0 {
-		return nil, errors.Wrap(
-			validate.ErrValidation, "topics: at least one record must be enabled",
+		return nil, validate.PathedError(
+			validate.Errorf("at least one record must be enabled"), "topics",
 		)
 	}
 	return enabled, nil
@@ -431,9 +432,9 @@ func (t *readTask) openWriter(ctx context.Context) (*framer.Writer, error) {
 	for _, g := range t.groups {
 		keys = append(keys, g.keys...)
 	}
-	mode := cesium.WriterModePersistStream
+	mode := framer.WriterModePersistStream
 	if t.cfg.DataSavingDisabled {
-		mode = cesium.WriterModeStreamOnly
+		mode = framer.WriterModeStreamOnly
 	}
 	return t.factoryCfg.Framer.OpenWriter(ctx, framer.WriterConfig{
 		ControlSubject: control.Subject{

@@ -20,6 +20,7 @@ x::errors::Error Config::load_env() {
     this->timing.override(p);
     this->manager.override(p);
     this->retry.override(p);
+    this->override_outage(p);
     this->remote_info.override(p);
     return p.error();
 }

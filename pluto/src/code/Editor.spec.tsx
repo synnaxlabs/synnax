@@ -7,14 +7,12 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from "vitest";
 
 import { Code } from "@/code";
-
-const ESCAPE: Triggers.Trigger = ["Escape"];
 
 // Mock the Provider module — the real one pulls in the monaco-vscode-api runtime, whose
 // deep CSS imports cannot be evaluated under Node's ESM loader. We feed Editor a fake
@@ -590,18 +588,77 @@ describe("Editor", () => {
     });
   });
 
+  describe("commands", () => {
+    let context: Shortcut.ContextValue | undefined;
+    const Bench = () => {
+      context = Shortcut.useContext();
+      return <Code.Editor language="arc" />;
+    };
+    const renderWithShortcuts = () =>
+      render(
+        <Shortcut.Provider>
+          <Bench />
+        </Shortcut.Provider>,
+      );
+
+    // Accepts a rename only at the start of the line.
+    const RENAME_AT_START = {
+      resolveRenameLocation: (_: unknown, position: { column: number }) =>
+        position.column === 1
+          ? { range: {}, text: "a" }
+          : { rejectReason: "not a symbol" },
+    };
+
+    it("should format the code when the format command runs", () => {
+      renderWithShortcuts();
+      expect(context?.run(Code.FORMAT_COMMAND)).toBe(true);
+      expect(monaco.editorInstance.trigger).toHaveBeenCalledWith(
+        "contextMenu",
+        "editor.action.formatDocument",
+        null,
+      );
+    });
+
+    it("should rename the symbol under the cursor when the rename command runs", async () => {
+      setRenameProviders([RENAME_AT_START]);
+      renderWithShortcuts();
+      await waitFor(() => expect(context?.available(Code.RENAME_COMMAND)).toBe(true));
+      expect(context?.run(Code.RENAME_COMMAND)).toBe(true);
+      expect(monaco.editorInstance.trigger).toHaveBeenCalledWith(
+        "contextMenu",
+        "editor.action.rename",
+        null,
+      );
+    });
+
+    it("should not provide rename while the cursor is not on a renameable symbol", async () => {
+      setRenameProviders([RENAME_AT_START]);
+      renderWithShortcuts();
+      await waitFor(() => expect(context?.available(Code.RENAME_COMMAND)).toBe(true));
+      const editor = monaco.editorInstance;
+      act(() => {
+        editor.setPosition({ lineNumber: 1, column: 3 });
+        editor.emitCursor({});
+      });
+      await waitFor(() => expect(context?.available(Code.RENAME_COMMAND)).toBe(false));
+      expect(context?.run(Code.RENAME_COMMAND)).toBe(false);
+      expect(editor.trigger).not.toHaveBeenCalled();
+    });
+  });
+
   describe("escape", () => {
-    const renderWithSubscriber = (callback: Mock) => {
-      const C = () => {
-        // double mirrors the app-level Escape handlers: a quick second press arrives as
-        // a double trigger, and they still need to see it.
-        Triggers.use({ triggers: ESCAPE, callback, double: true });
+    // Stands for a dialog around the editor, which Escape closes.
+    const renderInDialog = (onCancel: Mock) => {
+      const Dialog = () => {
+        Shortcut.useCommand(Shortcut.CANCEL_COMMAND, onCancel);
         return <Code.Editor language="arc" />;
       };
       return render(
-        <Triggers.Provider>
-          <C />
-        </Triggers.Provider>,
+        <Shortcut.Provider>
+          <Shortcut.Area active>
+            <Dialog />
+          </Shortcut.Area>
+        </Shortcut.Provider>,
       );
     };
 
@@ -610,35 +667,31 @@ describe("Editor", () => {
       fireEvent.keyUp(target, { key: "Escape", code: "Escape" });
     };
 
-    // Subscribers act on the press, not the release, so only the start stage counts.
-    const presses = (callback: Mock): number =>
-      callback.mock.calls.filter(([e]) => e.stage === "start").length;
-
-    it("should blur the editor without notifying other subscribers", () => {
-      const callback = vi.fn();
-      renderWithSubscriber(callback);
+    it("should blur the editor without closing the dialog around it", () => {
+      const onCancel = vi.fn();
+      renderInDialog(onCancel);
       const { inputArea } = monaco;
       inputArea.focus();
       pressEscape(inputArea);
       expect(document.activeElement).not.toBe(inputArea);
-      expect(presses(callback)).toBe(0);
+      expect(onCancel).not.toHaveBeenCalled();
     });
 
-    it("should let a second press reach other subscribers", () => {
-      const callback = vi.fn();
-      renderWithSubscriber(callback);
+    it("should let a second press close the dialog", () => {
+      const onCancel = vi.fn();
+      renderInDialog(onCancel);
       const { inputArea } = monaco;
       inputArea.focus();
       pressEscape(inputArea);
       pressEscape(document.body);
-      expect(presses(callback)).toBe(1);
+      expect(onCancel).toHaveBeenCalledOnce();
     });
 
     it("should not claim a press made outside the editor", () => {
-      const callback = vi.fn();
-      renderWithSubscriber(callback);
+      const onCancel = vi.fn();
+      renderInDialog(onCancel);
       pressEscape(document.body);
-      expect(presses(callback)).toBe(1);
+      expect(onCancel).toHaveBeenCalledOnce();
     });
   });
 

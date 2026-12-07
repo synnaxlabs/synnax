@@ -298,6 +298,8 @@ export const statusDetailsZ = z.object({
   rack: rack.keyZ,
   /** slave is the key of the slave. */
   slave: keyZ,
+  /** connected is true when the Driver found the slave on the bus in its last scan. */
+  connected: z.boolean().default(false),
 });
 export interface StatusDetails extends z.infer<typeof statusDetailsZ> {}
 
@@ -332,7 +334,7 @@ export const whereZ: z.ZodType<Where> = z.strictObject({
   /** name selects by name. */
   name: filter.stringZ.optional(),
   /** serial selects by serial. */
-  serial: filter.orderedZ(z.uint32()).optional(),
+  serial: filter.orderedZ(z.int().nonnegative()).optional(),
   /** vendorId selects by vendor_id. */
   vendorId: filter.orderedZ(z.uint32()).optional(),
   /** productCode selects by product_code. */
@@ -388,7 +390,7 @@ export const identityZ = z.object({
   /** rack is the key of the rack the slave is connected to. */
   rack: rack.keyZ.refine((v) => v !== 0, "Rack is required"),
   /** serial is the serial number of the slave. 0 when the slave reports none. */
-  serial: z.uint32().default(0),
+  serial: z.int().nonnegative().default(0),
   /** vendorId is the EtherCAT vendor ID of the slave. */
   vendorId: z.uint32(),
   /** productCode is the product code of the slave. */
@@ -419,8 +421,11 @@ export const slaveZ = z.object({
   rack: rack.keyZ,
   /** name is a human-readable name for the slave. */
   name: z.string().min(1, "Name is required"),
-  /** serial is the serial number of the slave. 0 when the slave reports none. */
-  serial: z.uint32().default(0),
+  /**
+   * serial is the serial number of the slave. 0 when the slave reports none. At most
+   * 2^53 - 1, so that TypeScript reads it exactly.
+   */
+  serial: z.int().nonnegative().max(9007199254740991).default(0),
   /** vendorId is the EtherCAT vendor ID of the slave. */
   vendorId: z.uint32(),
   /** productCode is the product code of the slave. */
@@ -472,6 +477,11 @@ export interface New extends z.input<typeof slaveZ> {}
 export const retrieveResponseZ = z.object({
   /** slaves are the slaves the request selects. */
   slaves: slaveZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

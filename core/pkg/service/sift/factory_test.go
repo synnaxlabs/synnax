@@ -11,7 +11,13 @@ package sift_test
 
 import (
 	"context"
+	"crypto/tls"
 	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -132,6 +138,22 @@ var _ = Describe("Factory", func() {
 			Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().
 				To(MatchError(ContainSubstring("rate")))
 		})
+
+		It(
+			"Should reject a scan rate whose period rounds to zero",
+			func(ctx SpecContext) {
+				t := task.Task{
+					Key:    uuid.New(),
+					Rack:   rackSvc.EmbeddedKey,
+					Type:   sift.ScanTaskType,
+					Config: msgpack.EncodedJSON{"rate": 2e9},
+				}
+				Expect(f.ConfigureTask(ctx, t, driver.NoCommand)).Error().To(SatisfyAll(
+					MatchError(validate.ErrValidation),
+					MatchError(ContainSubstring("the rate 2e+09 is too high")),
+				))
+			},
+		)
 
 		It("Should release the rack when the scan task fails to start",
 			func(ctx SpecContext) {
@@ -385,6 +407,30 @@ var _ = Describe("Factory", func() {
 					Expect(
 						stat.Description,
 					).To(ContainSubstring("has ended or does not exist"))
+				})
+
+			It("Should offer a hybrid post-quantum key exchange to a remote URI",
+				func(ctx SpecContext) {
+					tlsServer := httptest.NewUnstartedServer(http.NotFoundHandler())
+					tlsServer.Config.ErrorLog = log.New(io.Discard, "", 0)
+					tlsServer.TLS = &tls.Config{NextProtos: []string{"h2"}}
+					curves := RecordCurves(tlsServer.TLS)
+					tlsServer.StartTLS()
+					DeferCleanup(tlsServer.Close)
+					_, port := MustSucceed2(
+						net.SplitHostPort(tlsServer.Listener.Addr().String()),
+					)
+					// The trailing dot skips the plaintext shortcut for a local host.
+					stat := testConnection(ctx, sift.Properties{
+						URI:    net.JoinHostPort("localhost.", port),
+						APIKey: createAPIKey(ctx, fakeKey),
+					})
+					Expect(stat.Variant).To(Equal(status.VariantError))
+					Expect(stat.Description).To(ContainSubstring("certificate"))
+					Eventually(curves).Should(SatisfyAll(
+						Not(BeEmpty()),
+						HaveEach(tls.X25519MLKEM768),
+					))
 				})
 
 			It("Should fail for a connection with no address", func(ctx SpecContext) {

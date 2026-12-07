@@ -51,7 +51,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
       {hasUpdatePermission && ids.length === 1 && (
         <ContextMenu.RenameItem
           onClick={() => rename(resources[0])}
-          triggerIndicator={ContextMenu.RENAME_TRIGGER}
+          shortcut={ContextMenu.RENAME_COMMAND}
         />
       )}
       <Menu.Divider />

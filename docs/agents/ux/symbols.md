@@ -37,22 +37,24 @@
 
 - The canvas menu shows the items for its target: one symbol, several symbols, a group,
   one line, several lines, or the empty canvas. A selection of symbols and lines gets
-  the menu of several symbols, and Arrange moves only its symbols. Paste shows on every
-  target but a locked one. Undo and Redo show grayed when there is nothing to undo or
-  redo. Other items hide when they do not apply.
+  the menu of several symbols, and Align and Arrange move only its symbols. Paste shows
+  on every target but a locked one. Undo and Redo show grayed when there is nothing to
+  undo or redo. Other items hide when they do not apply.
 - A right click outside the selection selects the item and its group. A right click in
   the selection keeps it, and one on the empty canvas clears it. The target stays the
   same while the menu is open.
 - The Console builds the menu from the parts in `Schematic.Menu` and its own parts:
-  Arrange, Open line plot, and the mode items. Each part shows only for its targets and
-  in its mode. A new item is a new part, never a slot.
+  Align and Arrange, Open line plot, and the mode items. Each part shows only for its
+  targets and in its mode. A new item is a new part, never a slot.
 - One symbol that reads a numeric channel has Open line plot first, in edit and view
   mode. The plot shows the numeric channels that the symbol reads, not the channels it
   sends commands to.
-- Arrange › has Align › for two or more items when one can move and a second can move or
-  is locked, Space evenly › for three or more items that can move, then Rotate right and
-  Rotate left. Rotate turns the selection around its center when two or more items can
-  move. Otherwise it turns each item in place.
+- Align › shows for two or more items when one can move and a second can move or is
+  locked. It has Left, Center, and Right, then Top, Middle, and Bottom, then Space
+  evenly across and Space evenly down for three or more items that can move.
+- Arrange › has Straighten lines, then Rotate right and Rotate left. Rotate turns the
+  selection around its center when two or more items can move. Otherwise it turns each
+  item in place.
 - Arrange › then has Flip horizontal and Flip vertical for a symbol that can flip, and
   after a divider Bring to front, Bring forward, Send backward, and Send to back. A line
   shows only the order items. A locked symbol and the members of a locked group do not
@@ -94,6 +96,10 @@
   copy. A ⌘D on that copy repeats the person's move of it. ⌥-drag leaves a copy at the
   start, joined to the lines from outside the drag, and the dragged symbols move free.
   The copy and the move are one undo step.
+- A drag is one undo step, also when it stops for a time. This includes a drag of the
+  selection box, a symbol resize, a drag of a line segment, and a drag on the handle of
+  a number field or a color picker in Properties. When a drag or a drop puts a symbol on
+  a line and the line runs through it, one undo takes back both.
 - A dropped channel picks its symbol by data type, with no prompt: a number makes a
   value and text makes a text display. Built-in channels drop the same way. A
   `<base>_cmd` and `<base>_state` pair of one numeric type dragged together makes one

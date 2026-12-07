@@ -55,6 +55,10 @@ func newFramerConfig(ctx context.Context, n testutil.Node) framer.ServiceConfig 
 	statusSvc := MustOpen(status.OpenService(ctx, status.ServiceConfig{
 		DB: n.DB,
 	}))
+	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
+		DB:        n.DB,
+		NameRules: channeltestutil.NameRules(),
+	}))
 	channelSvc := MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: n.Channel,
 		TS:      n.Storage.TS,
@@ -62,10 +66,7 @@ func newFramerConfig(ctx context.Context, n testutil.Node) framer.ServiceConfig 
 		DB:      n.DB,
 		HostKey: n.Identity.HostKey,
 		Status:  statusSvc,
-	}))
-	groups := MustOpen(group.OpenService(ctx, group.ServiceConfig{
-		DB:        n.DB,
-		NameRules: channeltestutil.NameRules(),
+		Group:   groups,
 	}))
 	graph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 		DB:      n.DB,

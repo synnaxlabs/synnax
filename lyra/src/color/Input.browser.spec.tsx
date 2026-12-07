@@ -13,7 +13,6 @@ import { page } from "vitest/browser";
 import { Color } from "@/color";
 import { CSS } from "@/css";
 import { renderThemed, treatment } from "@/styletest";
-import { Triggers } from "@/triggers";
 
 const RED = "#ff0000";
 
@@ -41,7 +40,7 @@ const boxWidth = (name: string): number => {
 describe("Input", () => {
   it("should draw a hex, its #, and a linked name in the text font", async () => {
     await renderThemed(
-      <Triggers.Provider>
+      <>
         <Color.Input
           aria-label="Fixed"
           value={RED}
@@ -55,7 +54,7 @@ describe("Input", () => {
           library={LIBRARY}
           onChange={() => {}}
         />
-      </Triggers.Provider>,
+      </>,
     );
     for (const name of ["Fixed", "Linked"])
       expect(treatment(page.getByRole("textbox", { name }).element()), name).toBe(
@@ -66,7 +65,7 @@ describe("Input", () => {
 
   it("should take one width while fixed, linked, Auto, or mixed", async () => {
     await renderThemed(
-      <Triggers.Provider>
+      <>
         <Color.Input
           aria-label="Fixed"
           value={RED}
@@ -88,7 +87,7 @@ describe("Input", () => {
           mixed
           onChange={() => {}}
         />
-      </Triggers.Provider>,
+      </>,
     );
     const fixed = boxWidth("Fixed");
     for (const name of ["Linked", "Auto", "Mixed"])
@@ -97,14 +96,12 @@ describe("Input", () => {
 
   it("should fit the widest 8-digit hex", async () => {
     await renderThemed(
-      <Triggers.Provider>
-        <Color.Input
-          aria-label="Translucent"
-          value="#dddddddd"
-          fallback={RED}
-          onChange={() => {}}
-        />
-      </Triggers.Provider>,
+      <Color.Input
+        aria-label="Translucent"
+        value="#dddddddd"
+        fallback={RED}
+        onChange={() => {}}
+      />,
     );
     const hex = page.getByRole("textbox", { name: "Translucent" }).element();
     assert(hex instanceof HTMLInputElement);

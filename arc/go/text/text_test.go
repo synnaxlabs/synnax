@@ -3679,7 +3679,7 @@ var _ = Describe("Text", func() {
 					NewRoot(nil, varResolver...),
 				)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				prog := MustSucceed(text.Compile(ctx, inter))
+				prog := MustSucceed(compiler.Compile(ctx, inter))
 				Expect(prog.WASM).ToNot(BeEmpty())
 			},
 		)
@@ -8750,6 +8750,165 @@ time.wait(duration=500ms) -> output`
 				},
 			)
 
+			It(
+				"Should exit a top-level sequence from its last stage",
+				func(ctx SpecContext) {
+					source := `
+				sequence main {
+				    stage only {
+				        input > 10 => next
+				    }
+				}
+				input => main`
+					resolver := []symbol.Symbol{{
+						Name: "input",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F32()),
+						ID:   10093,
+					}}
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					inter, diag := text.Analyze(
+						ctx,
+						parsedText,
+						NewRoot(nil, resolver...),
+					)
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					main := findTopLevelScope(inter, "main")
+					Expect(main.Transitions).To(HaveLen(1))
+					Expect(
+						main.Transitions[0].Target.Variant,
+					).To(Equal(ir.ExitTarget{}))
+				},
+			)
+
+			It(
+				"Should advance the parent from the last stage of a nested sequence",
+				func(ctx SpecContext) {
+					source := `
+				sequence main {
+				    sequence inner {
+				        stage only {
+				            input > 10 => next
+				        }
+				    }
+				    stage after {
+				        1 -> output
+				    }
+				}`
+					resolver := []symbol.Symbol{
+						{
+							Name: "input",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.F32()),
+							ID:   10094,
+						},
+						{
+							Name: "output",
+							Kind: symbol.KindChannel,
+							Type: types.Chan(types.U8()),
+							ID:   10095,
+						},
+					}
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					inter, diag := text.Analyze(
+						ctx,
+						parsedText,
+						NewRoot(nil, resolver...),
+					)
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					main := findTopLevelScope(inter, "main")
+					Expect(main.Transitions).To(ContainElement(HaveField(
+						"Target.Variant", Equal(ir.StepTarget{Key: "after"}),
+					)))
+					inner := findMember(main, "inner").Scope
+					Expect(inner.Transitions).To(BeEmpty())
+				},
+			)
+
+			It(
+				"Should exit a sequence inside an inline stage body from its last stage",
+				func(ctx SpecContext) {
+					source := `
+				sequence main {
+				    stage first {
+				        flag -> stage {
+				            sequence inner {
+				                stage only {
+				                    flag => next
+				                }
+				            }
+				        }
+				    }
+				}`
+					resolver := []symbol.Symbol{{
+						Name: "flag",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.Bool()),
+						ID:   10097,
+					}}
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					inter, diag := text.Analyze(
+						ctx,
+						parsedText,
+						NewRoot(nil, resolver...),
+					)
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					first := findMember(findTopLevelScope(inter, "main"), "first").Scope
+					var body *ir.Scope
+					for _, stratum := range first.Strata {
+						for _, m := range stratum {
+							if m.Scope != nil &&
+								strings.HasPrefix(m.Scope.Key, "__inline_") {
+								body = m.Scope
+							}
+						}
+					}
+					Expect(body).ToNot(BeNil())
+					inner := findMember(*body, "inner").Scope
+					Expect(inner.Transitions).To(HaveLen(1))
+					Expect(
+						inner.Transitions[0].Target.Variant,
+					).To(Equal(ir.ExitTarget{}))
+				},
+			)
+
+			It(
+				"Should exit a sequence declared inside a stage from its last stage",
+				func(ctx SpecContext) {
+					source := `
+				sequence main {
+				    stage outer {
+				        sequence inner {
+				            stage only {
+				                input > 10 => next
+				            }
+				        }
+				    }
+				}`
+					resolver := []symbol.Symbol{{
+						Name: "input",
+						Kind: symbol.KindChannel,
+						Type: types.Chan(types.F32()),
+						ID:   10096,
+					}}
+					parsedText := MustSucceed(text.Parse(text.Text{Raw: source}))
+					inter, diag := text.Analyze(
+						ctx,
+						parsedText,
+						NewRoot(nil, resolver...),
+					)
+					Expect(diag.Ok()).To(BeTrue(), diag.String())
+					main := findTopLevelScope(inter, "main")
+					Expect(main.Transitions).To(BeEmpty())
+					outer := findMember(main, "outer").Scope
+					inner := findMember(*outer, "inner").Scope
+					Expect(inner.Transitions).To(HaveLen(1))
+					Expect(
+						inner.Transitions[0].Target.Variant,
+					).To(Equal(ir.ExitTarget{}))
+				},
+			)
+
 			DescribeTable(
 				"next keyword error cases",
 				func(ctx SpecContext, source string, chans []symbol.Symbol, expectedError string) {
@@ -8763,23 +8922,6 @@ time.wait(duration=500ms) -> output`
 					Expect(diag).To(MatchError(ContainSubstring(expectedError)))
 					Expect(diag.Ok()).To(BeFalse())
 				},
-				Entry("next in last stage",
-					`
-					sequence main {
-					    stage only {
-					        input > 10 => next
-					    }
-					}`,
-					[]symbol.Symbol{
-						{
-							Name: "input",
-							Kind: symbol.KindChannel,
-							Type: types.Chan(types.F32()),
-							ID:   10081,
-						},
-					},
-					"no next stage",
-				),
 				Entry(
 					"next as the first node of a flow",
 					`
@@ -10366,8 +10508,8 @@ time.wait(duration=500ms) -> output`
 			ir, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil, resolver...))
 			Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
 
-			module := MustSucceed(text.Compile(ctx, ir))
-			Expect(module.Output.WASM).ToNot(BeEmpty())
+			module := MustSucceed(compiler.Compile(ctx, ir))
+			Expect(module.WASM).ToNot(BeEmpty())
 		})
 
 		It(
@@ -10397,8 +10539,8 @@ time.wait(duration=500ms) -> output`
 					NewRoot(nil, resolver...),
 				)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				module := MustSucceed(text.Compile(ctx, ir))
-				Expect(module.Output.WASM).ToNot(BeEmpty())
+				module := MustSucceed(compiler.Compile(ctx, ir))
+				Expect(module.WASM).ToNot(BeEmpty())
 			},
 		)
 
@@ -10464,8 +10606,8 @@ time.wait(duration=500ms) -> output`
 					NewRoot(nil, resolver...),
 				)
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
-				module := MustSucceed(text.Compile(ctx, ir))
-				Expect(module.Output.WASM).ToNot(BeEmpty())
+				module := MustSucceed(compiler.Compile(ctx, ir))
+				Expect(module.WASM).ToNot(BeEmpty())
 			},
 		)
 
@@ -10483,8 +10625,8 @@ time.wait(duration=500ms) -> output`
 				ir, diagnostics := text.Analyze(ctx, parsedText, NewRoot(nil))
 				Expect(diagnostics.Ok()).To(BeTrue(), diagnostics.String())
 
-				module := MustSucceed(text.Compile(ctx, ir))
-				Expect(module.Output.WASM).ToNot(BeEmpty())
+				module := MustSucceed(compiler.Compile(ctx, ir))
+				Expect(module.WASM).ToNot(BeEmpty())
 			},
 		)
 
@@ -10548,8 +10690,8 @@ time.wait(duration=500ms) -> output`
 				Expect(ir.Nodes[1].Channels.Read).To(HaveLen(1))
 				Expect(ir.Nodes[1].Channels.Read).To(HaveKey(uint32(10025)))
 
-				module := MustSucceed(text.Compile(ctx, ir))
-				Expect(module.Output.WASM).ToNot(BeEmpty())
+				module := MustSucceed(compiler.Compile(ctx, ir))
+				Expect(module.WASM).ToNot(BeEmpty())
 			},
 		)
 
@@ -10605,8 +10747,8 @@ time.wait(duration=500ms) -> output`
 				Expect(writerNode.Channels.Write).To(HaveLen(1))
 				Expect(writerNode.Channels.Write).To(HaveKey(uint32(10200)))
 
-				module := MustSucceed(text.Compile(ctx, ir))
-				Expect(module.Output.WASM).ToNot(BeEmpty())
+				module := MustSucceed(compiler.Compile(ctx, ir))
+				Expect(module.WASM).ToNot(BeEmpty())
 			},
 		)
 
@@ -10660,8 +10802,8 @@ time.wait(duration=500ms) -> output`
 				Expect(writerNode.Channels.Write).To(HaveLen(1))
 				Expect(writerNode.Channels.Write).To(HaveKey(uint32(10210)))
 
-				module := MustSucceed(text.Compile(ctx, ir))
-				Expect(module.Output.WASM).ToNot(BeEmpty())
+				module := MustSucceed(compiler.Compile(ctx, ir))
+				Expect(module.WASM).ToNot(BeEmpty())
 			},
 		)
 	})
@@ -10782,8 +10924,8 @@ time.wait(duration=500ms) -> output`
 				Expect(exprNode.Outputs[0].Type).To(Equal(types.String()))
 				Expect(inter.Functions).To(HaveLen(1))
 				Expect(inter.Functions[0].Key).To(Equal("expression_0"))
-				module := MustSucceed(text.Compile(ctx, inter))
-				Expect(module.Output.WASM).ToNot(BeEmpty())
+				module := MustSucceed(compiler.Compile(ctx, inter))
+				Expect(module.WASM).ToNot(BeEmpty())
 			},
 		)
 
@@ -10817,8 +10959,8 @@ time.wait(duration=500ms) -> output`
 				exprNode := findNodeByType(inter.Nodes, "expression_0")
 				Expect(exprNode.Inputs).To(BeEmpty())
 				Expect(exprNode.Outputs[0].Type).To(Equal(types.String()))
-				module := MustSucceed(text.Compile(ctx, inter))
-				Expect(module.Output.WASM).ToNot(BeEmpty())
+				module := MustSucceed(compiler.Compile(ctx, inter))
+				Expect(module.WASM).ToNot(BeEmpty())
 			},
 		)
 

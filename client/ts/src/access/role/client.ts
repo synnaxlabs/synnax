@@ -90,6 +90,7 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
       onError: cache.onError,
       onEpoch: (callback) => cache.onEpoch(callback),
       onStreamDown: (callback) => cache.onStreamDown(callback),
+      applied: async () => await cache.applied(),
       reduce: reduceAll,
       createOf,
     });
@@ -148,13 +149,13 @@ export class Client extends query.Retriever<typeof retrieveMultiParamsZ, Key, Ro
     drop();
   }
 
-  private async execRetrieve(params: RetrieveRequest): Promise<Role[]> {
+  private async execRetrieve(params: RetrieveRequest): Promise<query.Answer<Role>> {
     const res = await this.cfg.unary.send(
       "/access/role/retrieve",
       params,
       retrieveRequestZ,
       retrieveResponseZ,
     );
-    return res.roles;
+    return { records: res.roles, seq: res.seq };
   }
 }

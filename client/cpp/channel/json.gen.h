@@ -20,6 +20,7 @@
 #include "client/cpp/status/json.gen.h"
 #include "x/cpp/filter/json.gen.h"
 #include "x/cpp/json/json.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 
 namespace synnax::channel {
@@ -206,12 +207,14 @@ inline RetrieveResponse RetrieveResponse::parse(x::json::Parser parser) {
             "channels",
             std::vector<Channel>{}
         ),
+        .seq = parser.field<std::uint64_t>("seq", 0),
     };
 }
 
 inline x::json::json RetrieveResponse::to_json() const {
     x::json::json j = x::json::json::object();
     j["channels"] = x::json::to_array(this->channels);
+    j["seq"] = this->seq;
     return j;
 }
 

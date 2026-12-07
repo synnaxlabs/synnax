@@ -88,7 +88,9 @@ x::errors::Error sync_dir(const std::filesystem::path &dir);
 
 /// @brief renames from to to, and replaces a file at to, also one that other handles
 /// hold open. On Windows, returns after the rename is on the disk, and on a volume with
-/// no POSIX rename, such as FAT, fails while another handle holds to open.
+/// no POSIX rename, such as FAT, fails while another handle holds to open. On Windows,
+/// waits up to 2 s for a process that holds from or to open with no delete sharing, and
+/// also for an access-denied error on a writable file, such as one an ACL protects.
 x::errors::Error
 replace(const std::filesystem::path &from, const std::filesystem::path &to);
 
@@ -109,7 +111,8 @@ x::errors::Error create(
 
 /// @brief renames from to to when no file is at to. On a volume with no exclusive
 /// rename, such as FAT, it first creates an empty file at to and holds its lock, and a
-/// crash can leave that empty file.
+/// crash can leave that empty file. On Windows, waits up to 2 s for a process that
+/// holds from open with no delete sharing.
 /// @returns EXISTS when a file is at to, and then both files are unchanged, or when
 /// another holder locked that empty file first.
 x::errors::Error

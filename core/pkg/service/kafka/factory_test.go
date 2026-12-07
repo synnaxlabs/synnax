@@ -199,7 +199,7 @@ var _ = Describe("Factory", func() {
 					kafka.WriteTaskType,
 					kafka.WriteConfig{Device: dev.Key},
 				)
-				const msg = "targets: the task has no enabled targets: validation error"
+				const msg = "targets: the task has no enabled targets"
 				Expect(f.ConfigureTask(ctx, t, cmd)).Error().To(SatisfyAll(
 					MatchError(validate.ErrValidation),
 					MatchError(msg),
@@ -207,7 +207,10 @@ var _ = Describe("Factory", func() {
 				stat := taskStatus(ctx, t)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Message).To(Equal("Failed to configure task"))
-				Expect(stat.Description).To(Equal(msg))
+				Expect(stat.Description).To(Equal(
+					"The task has no enabled targets. Change the config, " +
+						"then deploy the task.",
+				))
 				Expect(stat.Details.Cmd).To(Equal(cmd))
 			},
 			Entry("at boot", driver.NoCommand),
@@ -365,6 +368,26 @@ var _ = Describe("Factory", func() {
 		Entry("write", kafka.WriteTaskType, writeConfig),
 	)
 
+	DescribeTable("Should reject a cluster whose settings cannot open a client, and "+
+		"say to edit the cluster settings",
+		func(ctx SpecContext, typ string, build buildConfig) {
+			dev := createDevice(ctx, kafka.Properties{})
+			t := newTask(ctx, typ, build(ctx, dev.Key, false))
+			const description = "The cluster has no brokers. Edit the cluster settings."
+			Expect(f.ConfigureTask(ctx, t, "cmd-1")).Error().To(MatchError(
+				driver.Failure{
+					Message:     "Invalid cluster settings",
+					Description: description,
+				},
+			))
+			stat := taskStatus(ctx, t)
+			Expect(stat.Message).To(Equal("Failed to configure task"))
+			Expect(stat.Description).To(Equal(description))
+		},
+		Entry("read", kafka.ReadTaskType, readConfig),
+		Entry("write", kafka.WriteTaskType, writeConfig),
+	)
+
 	DescribeTable("Should reject an unknown device",
 		func(ctx SpecContext, typ string, build buildConfig) {
 			t := newTask(ctx, typ, build(ctx, uuid.New().String(), false))
@@ -460,7 +483,7 @@ var _ = Describe("Factory", func() {
 		It("Should reject properties with no brokers", func(ctx SpecContext) {
 			expectInvalid(
 				testConnection(ctx, kafka.Properties{}),
-				"brokers: must be non-empty",
+				"The cluster has no brokers.",
 			)
 		})
 
@@ -468,6 +491,7 @@ var _ = Describe("Factory", func() {
 			var (
 				brokers []string
 				caPEM   string
+				curves  func() []tls.CurveID
 			)
 			BeforeEach(func() {
 				certs := MustSucceed(
@@ -479,9 +503,11 @@ var _ = Describe("Factory", func() {
 					pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: ca.Raw}),
 				)
 				leaf := MustSucceed(certs.SignNodeCert([]address.Address{"127.0.0.1"}))
+				serverCfg := &tls.Config{Certificates: []tls.Certificate{*leaf}}
+				curves = RecordCurves(serverCfg)
 				tlsCluster := MustSucceed(kfake.NewCluster(
 					kfake.NumBrokers(1),
-					kfake.TLS(&tls.Config{Certificates: []tls.Certificate{*leaf}}),
+					kfake.TLS(serverCfg),
 				))
 				DeferCleanup(tlsCluster.Close)
 				brokers = tlsCluster.ListenAddrs()
@@ -497,6 +523,23 @@ var _ = Describe("Factory", func() {
 							CaCertificate: caPEM,
 						}),
 					)
+				},
+			)
+
+			It(
+				"Should negotiate a hybrid post-quantum key exchange with each broker",
+				func(ctx SpecContext) {
+					expectSuccess(
+						testConnection(ctx, kafka.Properties{
+							Brokers:       brokers,
+							Secure:        true,
+							CaCertificate: caPEM,
+						}),
+					)
+					Eventually(curves).Should(SatisfyAll(
+						Not(BeEmpty()),
+						HaveEach(tls.X25519MLKEM768),
+					))
 				},
 			)
 
@@ -516,7 +559,7 @@ var _ = Describe("Factory", func() {
 				expectInvalid(testConnection(ctx, kafka.Properties{
 					Brokers:       brokers,
 					CaCertificate: caPEM,
-				}), "requires TLS")
+				}), "The CA certificate requires TLS.")
 			})
 
 			It(
@@ -536,7 +579,7 @@ var _ = Describe("Factory", func() {
 					Brokers:       brokers,
 					Secure:        true,
 					CaCertificate: "not a certificate",
-				}), "ca_certificate: must contain a PEM-encoded certificate")
+				}), "The CA certificate holds no PEM-encoded certificate.")
 			})
 		})
 

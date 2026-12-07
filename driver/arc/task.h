@@ -14,6 +14,8 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -33,6 +35,8 @@
 #include "arc/cpp/runtime/loop/loop.h"
 #include "arc/cpp/runtime/runtime.h"
 #include "arc/cpp/runtime/state/state.h"
+#include "driver/arc/blocked.h"
+#include "driver/arc/program/program.h"
 #include "driver/arc/ranges/ranges.h"
 #include "driver/arc/status/status.h"
 #include "driver/bypass/pipeline/factory.h"
@@ -58,6 +62,42 @@ scope_text(const synnax::arc::task::StatusData &data) {
     for (const auto &sc: data.scopes)
         paths.push_back(x::strings::join(sc.path, PATH_SEPARATOR));
     return {"Running " + x::strings::join(paths, ", "), ""};
+}
+
+/// @brief the description of the status that an exit call writes.
+inline const std::string EXIT_DESCRIPTION = "The program stopped the task.";
+
+/// @brief the variant, message, and description of the status that e asks for.
+struct ExitStatus {
+    std::string variant;
+    std::string message;
+    std::string description;
+};
+
+/// @brief returns the final task status that e asks for. An empty field takes its
+/// default, and an unknown variant becomes an error.
+inline ExitStatus exit_status(const program::Exit &e) {
+    ExitStatus s{
+        .variant = e.variant,
+        .message = e.message.empty() ? "Stopped task" : e.message,
+        .description = EXIT_DESCRIPTION,
+    };
+    if (s.variant.empty()) {
+        s.variant = synnax::status::VARIANT_SUCCESS;
+        return s;
+    }
+    for (const auto *v:
+         {synnax::status::VARIANT_SUCCESS,
+          synnax::status::VARIANT_INFO,
+          synnax::status::VARIANT_WARNING,
+          synnax::status::VARIANT_ERROR,
+          synnax::status::VARIANT_LOADING,
+          synnax::status::VARIANT_DISABLED})
+        if (s.variant == v) return s;
+    s.description = "The program stopped the task with the unknown variant \"" +
+                    s.variant + "\".";
+    s.variant = synnax::status::VARIANT_ERROR;
+    return s;
 }
 
 /// @brief configuration for an arc runtime task.
@@ -132,6 +172,9 @@ class Task final : public task::Task {
     /// running one takes no core.
     std::shared_ptr<x::thread::rt::Handle> rt_handle;
     std::unique_ptr<pipeline::Acquisition> acquisition;
+    /// @brief the write channels that other writers control, or null when the Driver
+    /// has no control state.
+    std::unique_ptr<blocked::Tracker> blocked;
     std::unique_ptr<pipeline::Control> control;
     /// @brief guards state, opening, and pending_starts, which the command, pipeline,
     /// and runtime threads all touch.
@@ -144,18 +187,38 @@ class Task final : public task::Task {
     /// @brief the active top-level scopes of the program, or nullopt before its first
     /// cycle in this run. Requires state_mu.
     std::optional<synnax::arc::task::StatusData> scopes;
-    /// @brief guards pending_scopes and scopes_closed.
-    std::mutex scopes_mu;
-    /// @brief wakes scopes_thread when scopes wait or the task closes.
-    std::condition_variable scopes_cv;
-    /// @brief the latest scopes that the runtime reported, until scopes_thread takes
+    /// @brief guards pending_scopes, pending_blocked, and status_closed.
+    std::mutex status_mu;
+    /// @brief wakes status_thread when a status waits or the task closes.
+    std::condition_variable status_cv;
+    /// @brief the latest scopes that the runtime reported, until status_thread takes
     /// them.
     std::optional<synnax::arc::task::StatusData> pending_scopes;
-    /// @brief true once the task closes, which ends scopes_thread.
-    bool scopes_closed = false;
-    /// @brief shows the scopes that the runtime reports, so the runtime thread never
-    /// waits on a status lock.
-    std::thread scopes_thread;
+    /// @brief the latest warning for blocked writes, until status_thread takes it.
+    std::optional<common::Warning> pending_blocked;
+    /// @brief true once the task closes, which ends status_thread.
+    bool status_closed = false;
+    /// @brief shows the scopes and blocked writes that other threads report, so those
+    /// threads never wait on a status write.
+    std::thread status_thread;
+    /// @brief serializes start and stop commands with the stop of an exit call.
+    std::mutex lifecycle_mu;
+    /// @brief the exit that the program of the current run asks for. Only the runtime
+    /// thread touches it while the runtime runs.
+    std::shared_ptr<program::ExitState>
+        exit_state = std::make_shared<program::ExitState>();
+    /// @brief true from an exit call, or from a failure of the acquisition pipeline,
+    /// until its stop ends or a stop command cancels it. Only the owner of the pending
+    /// stop runs halt() for it. Requires state_mu.
+    bool exiting = false;
+    /// @brief true once the source reads every output of a closed runtime. Requires
+    /// state_mu.
+    bool drained = false;
+    /// @brief wakes exit_thread when exiting or drained changes.
+    std::condition_variable exit_cv;
+    /// @brief stops the task for an exit call, since the runtime thread cannot stop
+    /// itself.
+    std::thread exit_thread;
 
     /// @brief answers every pending start with the current status. Requires state_mu.
     void answer_pending_starts() {
@@ -178,29 +241,42 @@ class Task final : public task::Task {
         );
     }
 
-    /// @brief hands the active paths of the program to scopes_thread. Runs on the
+    /// @brief hands the active paths of the program to status_thread. Runs on the
     /// runtime thread, and never blocks on a status write.
     void set_scopes(const std::vector<::arc::runtime::scheduler::Path> &paths) {
         synnax::arc::task::StatusData data;
         for (const auto &p: paths)
             data.scopes.push_back({.path = p});
         {
-            std::lock_guard lock(this->scopes_mu);
+            std::lock_guard lock(this->status_mu);
             this->pending_scopes = std::move(data);
         }
-        this->scopes_cv.notify_one();
+        this->status_cv.notify_one();
     }
 
-    /// @brief shows each pending set of scopes until the task closes.
-    void run_scopes() {
-        std::unique_lock lock(this->scopes_mu);
+    /// @brief hands the warning for blocked writes to status_thread. Never blocks on a
+    /// status write.
+    void set_blocked(common::Warning warning) {
+        {
+            std::lock_guard lock(this->status_mu);
+            this->pending_blocked = std::move(warning);
+        }
+        this->status_cv.notify_one();
+    }
+
+    /// @brief shows each pending status until the task closes.
+    void run_status() {
+        std::unique_lock lock(this->status_mu);
         while (true) {
-            this->scopes_cv.wait(lock, [this] {
-                return this->scopes_closed || this->pending_scopes.has_value();
+            this->status_cv.wait(lock, [this] {
+                return this->status_closed || this->pending_scopes.has_value() ||
+                       this->pending_blocked.has_value();
             });
-            if (this->scopes_closed) return;
+            if (this->status_closed) return;
             auto data = std::exchange(this->pending_scopes, std::nullopt);
+            auto blocked = std::exchange(this->pending_blocked, std::nullopt);
             lock.unlock();
+            if (blocked.has_value()) this->state.set_background_warning(*blocked);
             if (data.has_value()) {
                 std::lock_guard state_lock(this->state_mu);
                 this->scopes = std::move(*data);
@@ -223,20 +299,44 @@ class Task final : public task::Task {
             pipeline::Authorities &authorities
         ) override {
             ::arc::runtime::Output out;
-            if (!this->task.runtime->read(out)) return errors::NOMINAL_SHUTDOWN_ERROR;
+            if (!this->task.runtime->read(out)) {
+                {
+                    std::lock_guard lock(this->task.state_mu);
+                    this->task.drained = true;
+                }
+                this->task.exit_cv.notify_all();
+                return errors::NOMINAL_SHUTDOWN_ERROR;
+            }
             fr = std::move(out.frame);
             for (auto &c: out.authority_changes) {
                 if (c.channel_key.has_value())
                     authorities.keys.push_back(*c.channel_key);
                 authorities.authorities.push_back(c.authority);
             }
+            if (this->task.blocked != nullptr && !authorities.empty() &&
+                !authorities.validate())
+                this->task.blocked->set_authorities(authorities);
             return x::errors::NIL;
         }
 
+        void writer_opened() override {
+            if (this->task.blocked != nullptr) this->task.blocked->start();
+        }
+
         void stopped_with_err(const x::errors::Error &err) override {
+            bool exiting = false;
             {
                 std::lock_guard lock(this->task.state_mu);
                 this->task.state.error(err, "Failed to run Arc program");
+                this->task.drained = true;
+                exiting = std::exchange(this->task.exiting, true);
+            }
+            // The source writes no more outputs, so a pending exit stops the task and
+            // reports err. This thread cannot take lifecycle_mu, so it must not halt
+            // beside the exit.
+            if (exiting) {
+                this->task.exit_cv.notify_all();
+                return;
             }
             this->task.stop("", true);
         }
@@ -283,6 +383,55 @@ class Task final : public task::Task {
     ):
         state(ctx, task_meta) {}
 
+    /// @brief starts the stop that an exit call asked for. Runs on the runtime thread
+    /// after each cycle, and returns true when the runtime must end.
+    bool exited() {
+        const auto &e = this->exit_state->requested();
+        if (!e.has_value()) return false;
+        std::lock_guard lock(this->state_mu);
+        // A failed acquisition pipeline already stops the task.
+        if (this->exiting) return true;
+        this->exiting = true;
+        if (!this->acquisition) this->drained = true;
+        this->exit_thread = std::thread([this, e = *e] { this->exit(e); });
+        return true;
+    }
+
+    /// @brief waits for the source to write the last outputs of the runtime, then
+    /// stops the task and writes the status that e asks for. Does nothing when a stop
+    /// command comes first.
+    void exit(const program::Exit &e) {
+        {
+            std::unique_lock lock(this->state_mu);
+            this->exit_cv.wait(lock, [this] {
+                return this->drained || !this->exiting;
+            });
+            if (!this->exiting) return;
+        }
+        std::lock_guard lifecycle_lock(this->lifecycle_mu);
+        {
+            std::lock_guard lock(this->state_mu);
+            if (!this->exiting) return;
+        }
+        this->halt();
+        std::lock_guard lock(this->state_mu);
+        this->exiting = false;
+        const auto [variant, message, description] = exit_status(e);
+        this->state.send_stopped(variant, message, description);
+    }
+
+    /// @brief joins the exit thread of a stopped runtime. It does not hold
+    /// lifecycle_mu while it joins, since the exit thread can wait for that lock.
+    void join_exit() {
+        std::thread past;
+        {
+            std::lock_guard lock(this->lifecycle_mu);
+            // A runtime runs until a stop, so a running one has no exit thread to join.
+            if (!this->runtime->running()) past = std::move(this->exit_thread);
+        }
+        if (past.joinable()) past.join();
+    }
+
     /// @brief starts the runtime and the pipeline that writes its outputs.
     /// @returns false if the runtime already runs.
     bool start_runtime() {
@@ -291,6 +440,32 @@ class Task final : public task::Task {
             *this->rt_handle = this->rt_manager->allocate(this->rt_config);
         if (!this->runtime->start()) return false;
         return !this->acquisition || this->acquisition->start();
+    }
+
+    /// @brief stops the pipelines and the runtime, and clears the state of the run.
+    bool halt() {
+        // The writer releases control as it stops, and a stopped task must not warn.
+        if (this->blocked != nullptr) this->blocked->stop();
+        auto control_stopped = true;
+        if (this->control) control_stopped = this->control->stop();
+        this->runtime->close_outputs();
+        auto acq_stopped = true;
+        if (this->acquisition) acq_stopped = this->acquisition->stop();
+        const auto runtime_stopped = this->runtime->stop();
+        if (this->rt_handle != nullptr) this->rt_handle->release();
+        std::lock_guard lock(this->state_mu);
+        // A start the streamer never answered still needs its reply.
+        for (const auto &key: this->pending_starts)
+            this->state.ack(key, false);
+        this->pending_starts.clear();
+        this->opening = false;
+        {
+            std::lock_guard status_lock(this->status_mu);
+            this->pending_scopes.reset();
+        }
+        this->scopes.reset();
+        this->state.set_data(std::nullopt);
+        return control_stopped && acq_stopped && runtime_stopped;
     }
 
 public:
@@ -344,6 +519,7 @@ public:
                             task_ptr->state.send_warning(message, description);
                         }
                     ),
+                    std::make_shared<::driver::arc::program::Module>(task->exit_state),
                     std::make_shared<::driver::arc::ranges::Module>(
                         ctx->client,
                         [task_ptr = task.get()](
@@ -369,6 +545,7 @@ public:
                              const std::vector<::arc::runtime::scheduler::Path> &paths
                          ) { task_ptr->set_scopes(paths); },
             .batch_capacity = cfg.batch_capacity,
+            .exited = [task_ptr = task.get()] { return task_ptr->exited(); },
         };
 
         const auto fail = [task_ptr = task.get()](const x::errors::Error &err) {
@@ -399,8 +576,8 @@ public:
         if (err) return {nullptr, err};
 
         task->runtime = std::move(rt);
-        task->scopes_thread = std::thread([task_ptr = task.get()] {
-            task_ptr->run_scopes();
+        task->status_thread = std::thread([task_ptr = task.get()] {
+            task_ptr->run_status();
         });
 
         if (!writer_factory)
@@ -410,22 +587,47 @@ public:
                 ctx,
                 {task_meta.name, task_meta.name}
             );
+        const x::control::Subject subject{
+            .key = task_meta.key.to_string(),
+            .name = task_meta.name,
+        };
         if (!task->runtime->write_channels.empty()) {
-            auto source = std::make_unique<Source>(*task);
             auto initial_authorities = ::arc::runtime::build_authorities(
                 cfg.program.authorities,
                 task->runtime->write_channels
             );
+            if (const auto states = ctx->control_states(); states != nullptr) {
+                auto [channels, ch_err] = ctx->client->channels.retrieve(
+                    task->runtime->write_channels
+                );
+                if (ch_err) return {nullptr, ch_err};
+                std::unordered_map<synnax::channel::Key, std::string> names;
+                std::unordered_set<synnax::channel::Key> shared;
+                for (const auto &ch: channels) {
+                    names[ch.key] = ch.name;
+                    if (ch.is_virtual ||
+                        ch.concurrency == x::control::Concurrency::Shared)
+                        shared.insert(ch.key);
+                }
+                task->blocked = std::make_unique<blocked::Tracker>(
+                    states,
+                    subject,
+                    task->runtime->write_channels,
+                    initial_authorities,
+                    std::move(shared),
+                    [task_ptr = task.get(),
+                     names = std::move(names)](const std::vector<blocked::State> &b) {
+                        task_ptr->set_blocked(blocked::warning(b, names));
+                    }
+                );
+            }
+            auto source = std::make_unique<Source>(*task);
             task->acquisition = std::make_unique<pipeline::Acquisition>(
                 writer_factory,
                 synnax::framer::WriterConfig{
                     .channels = task->runtime->write_channels,
                     .authorities = std::move(initial_authorities),
-                    .subject =
-                        x::control::Subject{
-                            .key = task_meta.key.to_string(),
-                            .name = task_meta.name,
-                        },
+                    .subject = subject,
                     .mode = common::data_saving_writer_mode(cfg.data_saving_disabled),
                 },
                 std::move(source),
@@ -463,12 +665,16 @@ public:
                 this->state.ack(cmd_key, true);
                 return false;
             }
+            // The error of a past run must not fail this one.
+            this->state.reset();
             this->scopes.reset();
+            this->drained = false;
             if (this->control) {
                 this->opening = true;
                 this->pending_starts = {cmd_key};
             }
         }
+        this->exit_state->clear();
         if (this->control) {
             if (this->control->start()) return true;
             // The pipeline of a start that failed can still be on its way out.
@@ -486,40 +692,34 @@ public:
         return started;
     }
 
+    /// @brief stops the task and cancels a pending exit call, whose status then gives
+    /// way to this one.
     bool stop(const std::string &cmd_key, const bool propagate_state) {
-        auto control_stopped = true;
-        if (this->control) control_stopped = this->control->stop();
-        this->runtime->close_outputs();
-        auto acq_stopped = true;
-        if (this->acquisition) acq_stopped = this->acquisition->stop();
-        const auto runtime_stopped = this->runtime->stop();
-        if (this->rt_handle != nullptr) this->rt_handle->release();
-        std::lock_guard lock(this->state_mu);
-        // A start the streamer never answered still needs its reply.
-        for (const auto &key: this->pending_starts)
-            this->state.ack(key, false);
-        this->pending_starts.clear();
-        this->opening = false;
+        const auto stopped = this->halt();
         {
-            std::lock_guard scopes_lock(this->scopes_mu);
-            this->pending_scopes.reset();
+            std::lock_guard lock(this->state_mu);
+            // The runtime has stopped, so no later cycle can ask for an exit again.
+            this->exiting = false;
+            if (propagate_state) this->state.send_stop(cmd_key);
         }
-        this->scopes.reset();
-        this->state.set_data(std::nullopt);
-        if (propagate_state) this->state.send_stop(cmd_key);
-        return control_stopped && acq_stopped && runtime_stopped;
+        this->exit_cv.notify_all();
+        return stopped;
     }
 
     void exec(synnax::task::Command &cmd, x::breaker::Breaker &) override {
-        if (cmd.type == synnax::task::START_CMD_TYPE)
+        if (cmd.type == synnax::task::START_CMD_TYPE) {
+            this->join_exit();
+            std::lock_guard lock(this->lifecycle_mu);
             this->start(cmd.key);
-        else if (cmd.type == synnax::task::STOP_CMD_TYPE)
+        } else if (cmd.type == synnax::task::STOP_CMD_TYPE) {
+            std::lock_guard lock(this->lifecycle_mu);
             this->stop(cmd.key, true);
-        else
+        } else
             LOG(WARNING) << "[arc] unknown command type: " << cmd.type;
     }
 
     void stop(const bool will_reconfigure) override {
+        std::lock_guard lock(this->lifecycle_mu);
         if (will_reconfigure) this->state.close();
         this->stop("", !will_reconfigure);
     }
@@ -527,12 +727,20 @@ public:
     [[nodiscard]] std::string name() const override { return "Arc Runtime Task"; }
 
     ~Task() override {
+        // A control change calls into the task through the tracker.
+        if (this->blocked != nullptr) this->blocked->close();
         {
-            std::lock_guard lock(this->scopes_mu);
-            this->scopes_closed = true;
+            std::lock_guard lock(this->status_mu);
+            this->status_closed = true;
         }
-        this->scopes_cv.notify_one();
-        if (this->scopes_thread.joinable()) this->scopes_thread.join();
+        this->status_cv.notify_one();
+        if (this->status_thread.joinable()) this->status_thread.join();
+        {
+            std::lock_guard lock(this->state_mu);
+            this->exiting = false;
+        }
+        this->exit_cv.notify_all();
+        if (this->exit_thread.joinable()) this->exit_thread.join();
     }
 };
 }

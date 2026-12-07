@@ -12,6 +12,7 @@ package framer_test
 import (
 	"context"
 	"fmt"
+	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -119,7 +120,9 @@ var _ = Describe("Service", func() {
 					}
 					Expect(w.Close()).To(Succeed())
 				}()
-				Eventually(written).Should(BeClosed())
+				// A blocked write never ends, so the bound only has to outlast 4,100
+				// writes under the race detector on a loaded runner.
+				Eventually(written).WithTimeout(time.Minute).Should(BeClosed())
 			},
 			Entry("a stored channel", true),
 			Entry("a free channel", false),

@@ -11,7 +11,8 @@ import type { runtime } from "@synnaxlabs/x";
 
 /**
  * One key plus the modifiers held with it. Mod is ⌘ on macOS and Ctrl elsewhere.
- * Control is ⌃, so a chord that holds it matches only on macOS.
+ * Control is ⌃ on macOS. Elsewhere it is the Ctrl key, so a binding with Control
+ * matches the same keys as one with Mod.
  */
 export interface Chord {
   key: string;
@@ -74,6 +75,9 @@ const isLetter = (key: string): boolean => /^[A-Z]$/.test(key);
 const isSymbol = (key: string): boolean =>
   key === "Plus" || (key.length === 1 && !isLetter(key));
 
+// A mouse click, the key of a gesture that prints. No key press matches it.
+const CLICK = "Click";
+
 // Printable ASCII, less the space and the "+" that joins a chord.
 const isCharacter = (key: string): boolean => /^[!-*,-~]$/.test(key);
 
@@ -96,7 +100,7 @@ const parseChord = (binding: string, text: string): Chord => {
   }
   const upper = key.toUpperCase();
   if (isCharacter(upper)) chord.key = upper;
-  else if (NAMED_KEYS.has(key)) chord.key = key;
+  else if (NAMED_KEYS.has(key) || key === CLICK) chord.key = key;
   else throw new Error(`Shortcut "${binding}" has an unknown key "${key}"`);
   return chord;
 };
@@ -104,7 +108,8 @@ const parseChord = (binding: string, text: string): Chord => {
 /**
  * Parses a binding such as "Mod+Shift+P", or a sequence such as "G G". Modifiers are
  * Mod, Control, Alt, and Shift. A key is a printable character or a named key such as
- * Enter, Escape, ArrowUp, or F3. The + key is Plus.
+ * Enter, Escape, ArrowUp, or F3. The + key is Plus. Click is a mouse click, so a
+ * gesture such as "Shift+Click" can print; no key press matches it.
  * @throws when the binding names an unknown modifier or key.
  */
 export const parse = (binding: string): Binding =>

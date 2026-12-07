@@ -345,18 +345,22 @@ TEST(RetrieveRequest, RoundTripsProto) {
         {"search_term", "rig"},
         {"after", {{"key", KEY_B}}},
         {"limit", 10},
+        {"include_uses", true},
     });
 }
 
 /// @brief it should round trip a retrieve request that selects every ICD through
 /// protobuf.
 TEST(RetrieveRequest, RoundTripsEmptyProto) {
-    expect_request_round_trips<RetrieveRequest>({{"search_term", ""}});
+    expect_request_round_trips<RetrieveRequest>({
+        {"search_term", ""},
+        {"include_uses", false},
+    });
 }
 
 /// @brief it should round trip a retrieve response through protobuf.
 TEST(RetrieveResponse, RoundTripsProto) {
-    expect_request_round_trips<RetrieveResponse>({{"icds", {FULL_ICD}}});
+    expect_request_round_trips<RetrieveResponse>({{"icds", {FULL_ICD}}, {"seq", 7}});
 }
 
 /// @brief it should reject a cursor key that is not a UUID.

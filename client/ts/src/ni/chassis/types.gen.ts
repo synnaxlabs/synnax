@@ -154,6 +154,11 @@ export interface New extends z.input<typeof chassisZ> {}
 export const retrieveResponseZ = z.object({
   /** chassis are the chassis the request selects. */
   chassis: chassisZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

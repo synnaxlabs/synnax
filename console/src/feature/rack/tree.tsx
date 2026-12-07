@@ -139,7 +139,7 @@ const TreeContextMenu: Tree.ContextMenu = (props) => {
       {hasUpdatePermission && isSingle && (
         <ContextMenu.RenameItem
           onClick={() => rename(first)}
-          triggerIndicator={ContextMenu.RENAME_TRIGGER}
+          shortcut={ContextMenu.RENAME_COMMAND}
         />
       )}
       {hasUpdatePermission && <Group.CreateFromSelectionItem {...props} />}
@@ -205,20 +205,16 @@ const TreeItem = Tree.createItem({
       { where: { rack: { eq: Number(id.key) }, grouped: false, nested: false } },
       Tree.toResource("device"),
     ),
-    ...(FLAGS.typedNIDevices
-      ? [
-          Tree.createSource(
-            client.ni.chassis,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("ni_chassis"),
-          ),
-          Tree.createSource(
-            client.ni.devices,
-            { where: { rack: { eq: Number(id.key) } } },
-            Tree.toResource("ni_device"),
-          ),
-        ]
-      : []),
+    Tree.createSource(
+      client.ni.chassis,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("ni_chassis"),
+    ),
+    Tree.createSource(
+      client.ni.devices,
+      { where: { rack: { eq: Number(id.key) } } },
+      Tree.toResource("ni_device"),
+    ),
     ...(FLAGS.typedOPCUAServers
       ? [
           Tree.createSource(

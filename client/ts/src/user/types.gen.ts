@@ -93,6 +93,11 @@ export interface New extends Omit<z.input<typeof userZ>, "rootUser"> {}
 export const retrieveResponseZ = z.object({
   /** users are the users the request selects. */
   users: userZ.array().default(() => []),
+  /**
+   * seq is the number of the last commit that the retrieve reads. The response holds
+   * each action batch with a seq at or below it.
+   */
+  seq: z.int().nonnegative().default(0),
 });
 export interface RetrieveResponse extends z.infer<typeof retrieveResponseZ> {}
 

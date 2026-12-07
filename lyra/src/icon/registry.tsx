@@ -79,6 +79,7 @@ import {
 } from "react-icons/io5";
 import {
   LuBadgeCheck,
+  LuBringToFront,
   LuChartColumn,
   LuChartNoAxesGantt,
   LuCircle,
@@ -642,6 +643,7 @@ export const RotateGroup = {
   CCW: wrapSVGIcon(MdRotateLeft, "rotate-group-ccw"),
 };
 export const Layers = wrapSVGIcon(TbStack2, "layers");
+export const Arrange = wrapSVGIcon(LuBringToFront, "arrange");
 export const RotateAroundCenter = {
   CW: wrapSVGIcon(MdRotate90DegreesCw, "rotate-around-center-cw"),
   CCW: wrapSVGIcon(MdRotate90DegreesCcw, "rotate-around-center-ccw"),

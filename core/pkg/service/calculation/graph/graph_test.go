@@ -12,9 +12,7 @@ package graph_test
 import (
 	"context"
 	"fmt"
-	"math"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -31,10 +29,8 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
-	"github.com/synnaxlabs/x/errors"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
-	"github.com/synnaxlabs/x/types"
 )
 
 var (
@@ -43,8 +39,6 @@ var (
 	channelSvc *channel.Service
 	groupSvc   *group.Service
 	creator    calctestutil.Creator
-	// channelLimit is the number of external channels that channelSvc allows.
-	channelLimit atomic.Int64
 )
 
 var _ = BeforeSuite(func(ctx SpecContext) {
@@ -61,7 +55,6 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:        node.DB,
 		NameRules: channeltestutil.NameRules(),
 	}))
-	channelLimit.Store(math.MaxInt64)
 	channelSvc = MustOpen(channel.OpenService(ctx, channel.ServiceConfig{
 		Channel: node.Channel,
 		TS:      node.Storage.TS,
@@ -69,12 +62,7 @@ var _ = BeforeSuite(func(ctx SpecContext) {
 		DB:      node.DB,
 		HostKey: node.Identity.HostKey,
 		Status:  statusSvc,
-		Limit: func(n types.Uint20) error {
-			if int64(n) > channelLimit.Load() {
-				return errors.New("past the channel limit")
-			}
-			return nil
-		},
+		Group:   groupSvc,
 	}))
 	creator = calctestutil.Creator{DB: db, Channel: channelSvc}
 })
@@ -1467,47 +1455,6 @@ var _ = Describe("Graph", func() {
 			},
 		)
 	})
-
-	It(
-		"Should reconcile the rest of a batch that holds a channel past the limit",
-		func(ctx SpecContext) {
-			idx := channel.Channel{
-				Name:     "limit_past_idx",
-				DataType: telem.TimestampT,
-				IsIndex:  true,
-			}
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).Create(ctx, &idx)
-			})).To(Succeed())
-			dep := createDep(ctx, "limit_heal_dep")
-			calc := MustSucceed(creator.Create(ctx, calctestutil.Calculation{
-				Name: "limit_heal", DataType: telem.Int64T,
-				Expression: "return limit_heal_dep + 1",
-			}))
-			openGraph(ctx)
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				return channelSvc.NewWriter(tx).
-					Rename(ctx, dep.Key(), "limit_heal_moved", false)
-			})).
-				To(Succeed())
-			expectStatus(ctx, calc.Key())
-			channelLimit.Store(0)
-			DeferCleanup(func() { channelLimit.Store(math.MaxInt64) })
-			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
-				w := channelSvc.NewWriter(tx)
-				if err := w.Rename(
-					ctx,
-					idx.Key(),
-					"limit_past_renamed",
-					false,
-				); err != nil {
-					return err
-				}
-				return w.Rename(ctx, dep.Key(), "limit_heal_dep", false)
-			})).To(Succeed())
-			eventuallyExpectNoStatus(ctx, calc.Key())
-		},
-	)
 
 	Describe("SetRuntimeStatus", func() {
 		It("Should persist the reported status", func(ctx SpecContext) {

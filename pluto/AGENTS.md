@@ -21,6 +21,6 @@ linted, and a hook-named worker function in a PascalCase one crashes the worker.
 
 ## Live-Core tests
 
-Query/flux specs (e.g. `node/queries.spec.ts`, `task/queries.spec.ts`,
-`synnax/aether/provider.spec.ts`) connect to a real Core. See "Live-Core tests" in
+Query/flux specs (e.g. `channel/queries.spec.ts`, `rack/queries.spec.ts`,
+`flux/retrieve.spec.tsx`) connect to a real Core. See "Live-Core tests" in
 `docs/agents/testing.md`.

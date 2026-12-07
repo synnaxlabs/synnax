@@ -15,7 +15,7 @@ import {
 } from "@synnaxlabs/client/testutil";
 import type { Status } from "@synnaxlabs/lyra/status";
 import { Schematic as PSchematic } from "@synnaxlabs/pluto";
-import { color, location, TimeSpan } from "@synnaxlabs/x";
+import { color, location, sleep, TimeSpan } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -24,6 +24,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   client,
   createSymbolPayload,
+  dragHandle,
   preloadTab,
   renderSchematic,
   TabToolbar,
@@ -642,7 +643,7 @@ describe("Schematic toolbar Properties", () => {
       fireEvent.change(screen.getByLabelText("Hex"), {
         target: { value: BLUE.slice(1) },
       });
-      fireEvent.keyDown(document.body, { code: "Escape" });
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       await expect
         .poll(async () =>
           (
@@ -687,7 +688,7 @@ describe("Schematic toolbar Properties", () => {
       fireEvent.change(screen.getByLabelText("Hex"), {
         target: { value: BLUE.slice(1) },
       });
-      fireEvent.keyDown(document.body, { code: "Escape" });
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       await expect
         .poll(async () => {
           const [n1, n2, n3] = await Promise.all(
@@ -1153,7 +1154,6 @@ describe("Schematic toolbar Properties", () => {
       };
       const { key } = await renderProperties({ nodeKeys: ["n1", "n2"], onStatuses });
       await screen.findByText("Align");
-      // The Arrange tab shows the align-left icon too, so look in its panel.
       const panel = screen.getByRole("tabpanel", { name: "Arrange" });
       for (const icon of [
         "align-y-center",
@@ -1211,6 +1211,84 @@ describe("Schematic toolbar Properties", () => {
           ]),
         ),
       );
+    });
+  });
+
+  // A pause longer than the window that joins edits must not split one drag in two.
+  describe("paused drags", () => {
+    const createTankConfig = (): Record<string, unknown> => ({
+      ...PSchematic.Node.createConfig({ variant: "tank" }),
+      strokeColor: fixed(RED),
+    });
+    const pause = async (): Promise<void> =>
+      await act(async () => await sleep.sleep(TimeSpan.milliseconds(600)));
+    // The form holds its last edit for 200 ms, and a person undoes after it sends.
+    const undo = async (key: string): Promise<void> => {
+      await pause();
+      await act(async () => {
+        await client.schematics.undo(key);
+      });
+    };
+
+    it("takes back a paused drag on a number field in one undo step", async () => {
+      const { key, result } = await renderProperties({
+        nodeKeys: ["n1"],
+        createConfig: createTankConfig,
+      });
+      await openTab("Style");
+      const width = async (): Promise<number> =>
+        schematic.tankNodeConfigZ.parse(await retrieveConfig(key, "n1")).dimensions
+          .width;
+      const start = await width();
+      // Past the 15 px threshold, a dimension changes by a quarter of each pixel.
+      const { move, release } = dragHandle(
+        getInputByItemLabel(result.container, "Width"),
+        15 + 40,
+      );
+      await expect.poll(width).toBe(start + 10);
+      await pause();
+      move(15 + 80);
+      release();
+      await expect.poll(width).toBe(start + 20);
+      await undo(key);
+      await expect.poll(width).toBe(start);
+    });
+
+    it("takes back a paused drag on the color picker in one undo step", async () => {
+      const { key } = await renderProperties({
+        nodeKeys: ["n1"],
+        createConfig: createTankConfig,
+      });
+      await openTab("Style");
+      const stroke = async (): Promise<string | undefined> =>
+        fixedHexOf((await retrieveConfig(key, "n1")).strokeColor);
+      const swatch = getHexInput("Stroke")
+        .closest(".lyra-color-input")
+        ?.querySelector<HTMLElement>(".lyra-color-swatch");
+      assertDefined(swatch);
+      // A fixed color opens the picker on its Custom tab.
+      fireEvent.click(swatch);
+      const plane = await screen.findByRole("slider", {
+        name: "Saturation and brightness",
+      });
+      const b = plane.getBoundingClientRect();
+      const at = (fx: number) => ({
+        pointerId: 1,
+        button: 0,
+        isPrimary: true,
+        clientX: b.left + fx * b.width,
+        clientY: b.top + b.height / 2,
+      });
+      fireEvent.pointerDown(plane, at(0.2));
+      fireEvent.pointerMove(plane, at(0.4));
+      await expect.poll(stroke).not.toBe(RED);
+      const paused = await stroke();
+      await pause();
+      fireEvent.pointerMove(plane, at(0.8));
+      fireEvent.pointerUp(plane, at(0.8));
+      await expect.poll(stroke).not.toBe(paused);
+      await undo(key);
+      await expect.poll(stroke).toBe(RED);
     });
   });
 });

@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-#include <cstddef>
 #include <memory>
 #include <set>
 #include <string>
@@ -72,7 +71,6 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     const synnax::task::Task &task,
     const synnax::task::PersistConfig &cfg,
     const std::vector<synnax::bus::ReadEntry> &entries,
-    const std::vector<std::size_t> &positions,
     const std::string &device,
     Acquire acquire,
     const bool datagram,
@@ -90,7 +88,6 @@ std::pair<common::ConfigureResult, x::errors::Error> configure_entries(
     if (retrieve_err) return {common::ConfigureResult{}, retrieve_err};
     auto [receiver, receiver_err] = Receiver::create(
         entries,
-        positions,
         resources.icds,
         resources.channels,
         resources.enumerations,

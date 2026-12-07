@@ -24,6 +24,7 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/distribution/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/actions"
 	"github.com/synnaxlabs/synnax/pkg/service/channel/versions"
+	"github.com/synnaxlabs/synnax/pkg/service/group"
 	"github.com/synnaxlabs/synnax/pkg/service/node"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
 	"github.com/synnaxlabs/synnax/pkg/service/status"
@@ -77,6 +78,11 @@ type ServiceConfig struct {
 	//
 	// [REQUIRED]
 	Status *status.Service
+	// Group is the service of the channel folders. Declare renames a folder that holds
+	// the name of a built-in channel through it.
+	//
+	// [REQUIRED]
+	Group *group.Service
 	// ValidateNames sets whether to validate channel names during creation and
 	// renaming. A Core that does not still refuses a name that holds a '.' or invalid
 	// UTF-8.
@@ -102,6 +108,7 @@ func (c ServiceConfig) Validate() error {
 	v.NonZero("host_key", c.HostKey)
 	v.NotNil("limit", c.Limit)
 	v.NotNil("status", c.Status)
+	v.NotNil("group", c.Group)
 	v.NotNil("validate_names", c.ValidateNames)
 	return v.Error()
 }
@@ -116,6 +123,7 @@ func (c ServiceConfig) Override(other ServiceConfig) ServiceConfig {
 	c.HostKey = override.Numeric(c.HostKey, other.HostKey)
 	c.Limit = override.Nil(c.Limit, other.Limit)
 	c.Status = override.Nil(c.Status, other.Status)
+	c.Group = override.Nil(c.Group, other.Group)
 	c.ValidateNames = override.Nil(c.ValidateNames, other.ValidateNames)
 	c.Retargets = override.Nil(c.Retargets, other.Retargets)
 	return c
@@ -147,7 +155,9 @@ type Service struct {
 	tombstones *tombstones
 	// healing is true once Heal runs, so each create heals at once.
 	healing atomic.Bool
-	mu      struct {
+	// overLimit is true while the status of ReportLimit is raised.
+	overLimit atomic.Bool
+	mu        struct {
 		sync.RWMutex
 		// externalNonVirtualSet holds the keys of the non-virtual channels that are not
 		// built-in, which count toward the channel limit. It never holds fewer keys
@@ -245,10 +255,8 @@ func (s *Service) openTable(ctx context.Context) (*gorp.Table[Key, Channel], err
 	})
 }
 
-// newRetrieve returns a Retrieve without the channel limit validator. The create,
-// delete, and rename paths use it because they hold the lock validateChannels blocks
-// on, and they check the limit at commit time.
-func (s *Service) newRetrieve() Retrieve {
+// NewRetrieve opens a retrieve query for channels.
+func (s *Service) NewRetrieve() Retrieve {
 	return Retrieve{
 		gorp:    s.table.NewRetrieve(),
 		indexes: s.indexes,
@@ -267,14 +275,6 @@ func (s *Service) Changes(c gorp.Commit) gorp.TxReader[Key, Channel] {
 	return s.table.Changes(c)
 }
 
-// NewRetrieve opens a retrieve query that fails when a retrieved external channel is
-// past the channel limit.
-func (s *Service) NewRetrieve() Retrieve {
-	r := s.newRetrieve()
-	r.gorp = r.gorp.Validate(s.validateChannels)
-	return r
-}
-
 // CountLimited returns how many channels count against the license channel limit (not
 // built-in, not virtual).
 func (s *Service) CountLimited() uint32 {
@@ -285,24 +285,6 @@ func (s *Service) CountLimited() uint32 {
 
 // Close releases the resources held by the Service.
 func (s *Service) Close() error { return s.closer.Close() }
-
-// validateChannels fails a NewRetrieve query when a retrieved external non-virtual
-// channel is past the channel limit.
-func (s *Service) validateChannels(_ gorp.Context, channels []Channel) error {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	for _, ch := range channels {
-		key := ch.Key()
-		if !s.mu.externalNonVirtualSet.Contains(key) {
-			continue
-		}
-		channelNumber := s.mu.externalNonVirtualSet.NumLessThan(key) + 1
-		if err := s.cfg.Limit(types.Uint20(channelNumber)); err != nil {
-			return err
-		}
-	}
-	return nil
-}
 
 // NewArcSymbolResolver returns a resolver that maps channels to Arc symbols by path,
 // name, or key, for analyzing and compiling Arc expressions such as calculated

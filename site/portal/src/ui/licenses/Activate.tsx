@@ -13,6 +13,7 @@ import { Form } from "@synnaxlabs/lyra/form";
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Input } from "@synnaxlabs/lyra/input";
 import { Select } from "@synnaxlabs/lyra/select";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import { Steps } from "@synnaxlabs/lyra/steps";
 import { Text } from "@synnaxlabs/lyra/text";
 import { deep, strings } from "@synnaxlabs/x";
@@ -362,7 +363,8 @@ const Fields = ({
         justify="center"
         status={action.loading ? "loading" : undefined}
         onClick={action.run}
-        trigger={editing ? undefined : ["Enter"]}
+        command={Shortcut.SUBMIT_COMMAND}
+        shortcut
       >
         Activate
         <Icon.Arrow.Right />

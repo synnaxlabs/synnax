@@ -162,9 +162,10 @@ var _ = Describe("Scan task", func() {
 			Eventually(func(g Gomega) {
 				stat := deviceStatus(ctx, dev)
 				g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+				g.Expect(stat.Message).To(Equal("Failed to reach broker"))
 				g.Expect(stat.Description).To(Equal(
-					"invalid broker properties: port: must be 1 to 65535: " +
-						"validation error",
+					"Invalid broker settings: The port must be 1 to 65535. Edit the " +
+						"broker settings.",
 				))
 			}).Should(Succeed())
 		})
@@ -286,8 +287,7 @@ var _ = Describe("Scan task", func() {
 				stat := taskStatus(ctx, t)
 				Expect(stat.Variant).To(Equal(status.VariantError))
 				Expect(stat.Description).To(Equal(
-					"invalid broker properties: port: must be 1 to 65535: " +
-						"validation error",
+					"The port must be 1 to 65535. Edit the broker settings.",
 				))
 				editDevice(ctx, dev, msgpack.EncodedJSON{"port": broker.port})
 				startRead(ctx, read)
@@ -327,9 +327,10 @@ var _ = Describe("Scan task", func() {
 				Eventually(func(g Gomega) {
 					stat := deviceStatus(ctx, dev)
 					g.Expect(stat.Variant).To(Equal(status.VariantWarning))
+					g.Expect(stat.Message).To(Equal("Failed to reach broker"))
 					g.Expect(stat.Description).To(Equal(
-						"invalid broker properties: key_file: cert_file and key_file " +
-							"must be set together: validation error",
+						"Invalid broker settings: The client certificate and the " +
+							"client key must be set together. Edit the broker settings.",
 					))
 				}).Should(Succeed())
 				Expect(broker.connectedIDs()).To(HaveLen(1))
@@ -518,13 +519,29 @@ var _ = Describe("Scan task", func() {
 				},
 			)
 
+			It("Should negotiate a hybrid post-quantum key exchange with the broker",
+				func(ctx SpecContext) {
+					tlsCfg, caFile := createCerts()
+					curves := RecordCurves(tlsCfg)
+					broker := startBrokerWith(brokerOptions{tls: tlsCfg})
+					expectSuccess(testConnection(ctx, msgpack.EncodedJSON{
+						"port": broker.port, "secure": true, "ca_file": caFile,
+					}))
+					Eventually(curves).Should(Equal([]tls.CurveID{
+						tls.X25519MLKEM768, tls.X25519MLKEM768,
+					}))
+				},
+			)
+
 			It("Should report a CA file that does not exist", func(ctx SpecContext) {
-				expectError(
-					testConnection(ctx, msgpack.EncodedJSON{
-						"port": 8883, "secure": true, "ca_file": "/no/such/ca.crt",
-					}),
-					HavePrefix("failed to read the CA file: "),
-				)
+				stat := testConnection(ctx, msgpack.EncodedJSON{
+					"port": 8883, "secure": true, "ca_file": "/no/such/ca.crt",
+				})
+				expectFailure(stat, "Invalid broker settings")
+				Expect(stat.Description).To(SatisfyAll(
+					HavePrefix("Failed to read the CA file: "),
+					HaveSuffix(". Edit the broker settings."),
+				))
 			})
 		})
 
@@ -554,53 +571,53 @@ var _ = Describe("Scan task", func() {
 				ctx SpecContext,
 				build func() (msgpack.EncodedJSON, string),
 			) {
-				properties, message := build()
+				properties, description := build()
 				if _, ok := properties["port"]; !ok {
 					properties["port"] = 8883
 				}
-				expectError(testConnection(ctx, properties), Equal(message))
+				stat := testConnection(ctx, properties)
+				expectFailure(stat, "Invalid broker settings")
+				Expect(stat.Description).To(Equal(description))
 			},
 			Entry("a certificate with no key", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"cert_file": "/certs/client.crt"},
-					"invalid broker properties: key_file: " +
-						"cert_file and key_file must be set together: validation error"
+					"The client certificate and the client key must be set " +
+						"together. Edit the broker settings."
 			}),
 			Entry("a key with no certificate", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"key_file": "/certs/client.key"},
-					"invalid broker properties: key_file: " +
-						"cert_file and key_file must be set together: validation error"
+					"The client certificate and the client key must be set " +
+						"together. Edit the broker settings."
 			}),
 			Entry("a port of zero", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"port": 0},
-					"invalid broker properties: port: must be 1 to 65535: " +
-						"validation error"
+					"The port must be 1 to 65535. Edit the broker settings."
 			}),
 			Entry("a port above 65535", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"port": 65536},
-					"invalid broker properties: port: must be 1 to 65535: " +
-						"validation error"
+					"The port must be 1 to 65535. Edit the broker settings."
 			}),
 			Entry("a keep-alive of zero", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"keep_alive": 0},
-					"invalid broker properties: keep_alive: must be 1 to 65535: " +
-						"validation error"
+					"The keep alive must be 1 to 65535 seconds. Edit the broker " +
+						"settings."
 			}),
 			Entry("a negative keep-alive", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"keep_alive": -1},
-					"invalid broker properties: keep_alive: must be 1 to 65535: " +
-						"validation error"
+					"The keep alive must be 1 to 65535 seconds. Edit the broker " +
+						"settings."
 			}),
 			Entry("a keep-alive above 65535", func() (msgpack.EncodedJSON, string) {
 				return msgpack.EncodedJSON{"keep_alive": 65536},
-					"invalid broker properties: keep_alive: must be 1 to 65535: " +
-						"validation error"
+					"The keep alive must be 1 to 65535 seconds. Edit the broker " +
+						"settings."
 			}),
 			Entry("a Sparkplug B host ID that cannot be a topic level",
 				func() (msgpack.EncodedJSON, string) {
 					return msgpack.EncodedJSON{
 						"sparkplug": map[string]any{"host_id": "scada/1"},
-					}, "invalid broker properties: sparkplug.host_id: " +
-						"scada/1 must not hold /, +, or #: validation error"
+					}, "Host ID scada/1 must not hold /, +, or #. Edit the " +
+						"broker settings."
 				},
 			),
 			Entry("a Sparkplug B group that cannot be a topic level",
@@ -609,8 +626,8 @@ var _ = Describe("Scan task", func() {
 						"sparkplug": map[string]any{
 							"groups": []any{"plant", "l+b"},
 						},
-					}, "invalid broker properties: sparkplug.groups: " +
-						"l+b must not hold /, +, or #: validation error"
+					}, "Group ID l+b must not hold /, +, or #. Edit the broker " +
+						"settings."
 				},
 			),
 			Entry("a CA file that holds no PEM certificates",
@@ -619,8 +636,8 @@ var _ = Describe("Scan task", func() {
 					Expect(os.WriteFile(caFile, []byte("not a certificate"), 0o600)).
 						To(Succeed())
 					return msgpack.EncodedJSON{"secure": true, "ca_file": caFile},
-						"CA file " + caFile + " holds no PEM certificates: " +
-							"validation error"
+						"CA file " + caFile + " holds no PEM certificates. Edit " +
+							"the broker settings."
 				},
 			),
 		)
@@ -648,6 +665,7 @@ var _ = Describe("Scan task", func() {
 			return stat
 		}
 
+		// field is a field that holds sample in every message heard.
 		field := func(pointer, t, sample string, kind payload.Kind) map[string]any {
 			return map[string]any{
 				"pointer":     pointer,
@@ -656,7 +674,15 @@ var _ = Describe("Scan task", func() {
 				"kind":        string(kind),
 				"enum_labels": []any{},
 				"optional":    false,
+				"constant":    true,
 			}
+		}
+
+		// varied is f with values that differ across the messages heard, or that are
+		// longer than a sample.
+		varied := func(f map[string]any) map[string]any {
+			f["constant"] = false
+			return f
 		}
 
 		// unixMS is a timestamp field in Unix milliseconds whose last value is ms.
@@ -806,6 +832,7 @@ var _ = Describe("Scan task", func() {
 						"kind":        "string",
 						"enum_labels": []any{"OFF", "ON"},
 						"optional":    false,
+						"constant":    false,
 					},
 				})))
 			},
@@ -821,7 +848,7 @@ var _ = Describe("Scan task", func() {
 				topic := topics[0]
 				Expect(topic).To(HaveKeyWithValue("payload", HaveLen(256)))
 				Expect(topic).To(oneShape(HaveKeyWithValue("fields", []any{
-					field("/text", "string", `"`+long[:63], payload.KindString),
+					varied(field("/text", "string", `"`+long[:63], payload.KindString)),
 					field("/v", "number", "1", payload.KindInteger),
 				})))
 			},
@@ -883,8 +910,8 @@ var _ = Describe("Scan task", func() {
 				Expect(topics[0]).To(oneShape(SatisfyAll(
 					HaveKeyWithValue("index", "/ts"),
 					HaveKeyWithValue("fields", []any{
-						unixMS("/ts", ms+1),
-						field("/v", "number", "2", payload.KindFloat),
+						varied(unixMS("/ts", ms+1)),
+						varied(field("/v", "number", "2", payload.KindFloat)),
 					}),
 				)))
 			},
@@ -949,6 +976,7 @@ var _ = Describe("Scan task", func() {
 								"time_format": "unix_ms",
 								"enum_labels": []any{},
 								"optional":    false,
+								"constant":    true,
 							},
 							field("/code", "number", "3", payload.KindInteger),
 						}),
@@ -1311,15 +1339,14 @@ var _ = Describe("Scan task", func() {
 			},
 			Entry("a port of zero",
 				msgpack.EncodedJSON{"port": 0},
-				Equal("invalid broker properties: port: must be 1 to 65535. "+
-					"Edit the broker settings."),
+				Equal("The port must be 1 to 65535. Edit the broker settings."),
 			),
 			Entry("a CA file that does not exist",
 				msgpack.EncodedJSON{
 					"port": 8883, "secure": true, "ca_file": "/no/such/ca.crt",
 				},
 				SatisfyAll(
-					HavePrefix("failed to read the CA file: "),
+					HavePrefix("Failed to read the CA file: "),
 					HaveSuffix(". Edit the broker settings."),
 				),
 			),
@@ -1341,9 +1368,10 @@ var _ = Describe("Scan task", func() {
 			Topics []struct {
 				Topic    string `json:"topic"`
 				Messages []struct {
-					Format   payload.Format `json:"format"`
-					Payload  string         `json:"payload"`
-					Retained bool           `json:"retained"`
+					Format    payload.Format `json:"format"`
+					Payload   string         `json:"payload"`
+					Truncated bool           `json:"truncated"`
+					Retained  bool           `json:"retained"`
 				} `json:"messages"`
 			} `json:"topics"`
 			Shapes    []xjson.Shape `json:"shapes"`
@@ -1434,6 +1462,27 @@ var _ = Describe("Scan task", func() {
 					payload.FormatText,
 				}))
 				Expect(payloads).To(Equal([]string{"fffe", `{"v":1}`, "open"}))
+			},
+		)
+
+		It("Should mark a payload that the sample cuts as truncated",
+			func(ctx SpecContext) {
+				long := strings.Repeat("x", 17<<10)
+				broker.publish("plant/long", long, true)
+				broker.publish("plant/short", "open", true)
+				res := sample(ctx, msgpack.EncodedJSON{
+					"topics": []string{"plant/long", "plant/short"},
+					"count":  1,
+				})
+				Expect(res.Topics).To(HaveLen(2))
+				Expect(res.Topics[0].Messages).To(HaveExactElements(SatisfyAll(
+					HaveField("Payload", long[:16<<10]),
+					HaveField("Truncated", BeTrue()),
+				)))
+				Expect(res.Topics[1].Messages).To(HaveExactElements(SatisfyAll(
+					HaveField("Payload", "open"),
+					HaveField("Truncated", BeFalse()),
+				)))
 			},
 		)
 

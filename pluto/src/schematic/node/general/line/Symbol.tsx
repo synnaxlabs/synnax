@@ -43,13 +43,13 @@ export const Symbol = ({
   const points = [start, end];
 
   const startDrag = Cursor.useDrag({
-    onStart: (_, __, el) => {
+    onStart: (_, el) => {
       dragRef.current = {
         index: Number(el.dataset.index),
         points: points.map((p) => xy.translate(position, p)),
       };
     },
-    onMove: (b, _, e) => {
+    onMove: (b, e) => {
       const drag = dragRef.current;
       if (drag == null) return;
       const zoom = viewportStore.getState().transform[2];

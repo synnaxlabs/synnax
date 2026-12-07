@@ -62,8 +62,9 @@ service.
 
 ## login
 
-Asks for the address of the Core, the username, and the password. It creates a rack for
-the Driver and an API key for that rack, and saves only the key in the
+Asks for the address of the Core, the username, and the password. It creates an API key
+for the saved rack of the Driver, or for a new rack when it cannot use the saved rack
+(see [install](/reference/enterprise/driver/install)), and saves only the key in the
 [state file](/reference/enterprise/driver/configuration#state-file).
 
 ```bash
@@ -209,8 +210,8 @@ or `false`.
 
 <Field.Item name="--enable-integrations">
   The only integrations to run, separated by commas: `arc`, `ethercat`, `file`, `http`,
-  `labjack`, `modbus`, `ni`, or `opc`. For example, `--enable-integrations http`. You
-  cannot use it with `--disable-integrations`.
+  `labjack`, `modbus`, `ni`, `opc`, `serial`, `tcp`, or `udp`. For example,
+  `--enable-integrations http`. You cannot use it with `--disable-integrations`.
 </Field.Item>
 
 <Field.Item name="--disable-integrations">

@@ -40,6 +40,8 @@ type StatusDetails struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Slave is the key of the slave.
 	Slave Key `json:"slave" msgpack:"slave"`
+	// Connected is true when the Driver found the slave on the bus in its last scan.
+	Connected bool `json:"connected" msgpack:"connected"`
 }
 
 // Status is the operational status of a slave.
@@ -690,8 +692,9 @@ type Slave struct {
 	Rack rack.Key `json:"rack" msgpack:"rack"`
 	// Name is a human-readable name for the slave.
 	Name string `json:"name" msgpack:"name"`
-	// Serial is the serial number of the slave. 0 when the slave reports none.
-	Serial uint32 `json:"serial" msgpack:"serial"`
+	// Serial is the serial number of the slave. 0 when the slave reports none. At most
+	// 2^53 - 1, so that TypeScript reads it exactly.
+	Serial uint64 `json:"serial" msgpack:"serial"`
 	// VendorID is the EtherCAT vendor ID of the slave.
 	VendorID uint32 `json:"vendor_id" msgpack:"vendor_id"`
 	// ProductCode is the product code of the slave.
@@ -735,6 +738,7 @@ type Slave struct {
 func (s Slave) Validate() error {
 	v := validate.New("Slave")
 	v.NotEmptyString("name", s.Name)
+	v.LessThanEq("serial", s.Serial, 9007199254740991)
 	v.Ternary("identifier", !validatePattern0.MatchString(string(s.Identifier)), "Identifier must be 2 to 12 characters, start with a letter, and contain only letters, digits, and underscores")
 	v.Exec(func() error { return validate.PathedError(s.PDOs.Validate(), "pdos") })
 	if s.OpMode != nil {

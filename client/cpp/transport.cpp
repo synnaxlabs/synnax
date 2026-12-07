@@ -38,6 +38,7 @@
 #include "core/pkg/transport/grpc/icd/icd.pb.h"
 #include "core/pkg/transport/grpc/labjack/device/device.grpc.pb.h"
 #include "core/pkg/transport/grpc/labjack/device/device.pb.h"
+#include "core/pkg/transport/grpc/modbus/server/server.grpc.pb.h"
 #include "core/pkg/transport/grpc/ni/chassis/chassis.grpc.pb.h"
 #include "core/pkg/transport/grpc/ni/chassis/chassis.pb.h"
 #include "core/pkg/transport/grpc/ni/device/device.grpc.pb.h"
@@ -257,6 +258,14 @@ Transport::Transport(
         grpc::opcua_server::DispatchRequest,
         grpc::opcua_server::DispatchResponse,
         grpc::opcua_server::OPCUAServerDispatchService>>(pool, base_target);
+    this->modbus_server_create = std::make_unique<freighter::grpc::UnaryClient<
+        grpc::modbus_server::CreateRequest,
+        grpc::modbus_server::CreateResponse,
+        grpc::modbus_server::ModbusServerCreateService>>(pool, base_target);
+    this->modbus_server_retrieve = std::make_unique<freighter::grpc::UnaryClient<
+        ::api::modbus_server::pb::RetrieveRequest,
+        ::api::modbus_server::pb::RetrieveResponse,
+        grpc::modbus_server::ModbusServerRetrieveService>>(pool, base_target);
     this->control_retrieve = std::make_shared<freighter::grpc::UnaryClient<
         grpc::control::RetrieveRequest,
         grpc::control::RetrieveResponse,
@@ -325,6 +334,10 @@ Transport::Transport(
         ::api::icd::pb::RetrieveRequest,
         ::api::icd::pb::RetrieveResponse,
         grpc::icd::ICDRetrieveService>>(pool, base_target);
+    this->icd_shapes = std::make_shared<freighter::grpc::UnaryClient<
+        ::api::icd::pb::ShapesRequest,
+        ::api::icd::pb::ShapesResponse,
+        grpc::icd::ICDShapesService>>(pool, base_target);
     this->enumeration_retrieve = std::make_shared<freighter::grpc::UnaryClient<
         ::api::enumeration::pb::RetrieveRequest,
         ::api::enumeration::pb::RetrieveResponse,
@@ -383,6 +396,8 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     http_server_retrieve->use(mw);
     opcua_server_retrieve->use(mw);
     opcua_server_dispatch->use(mw);
+    modbus_server_create->use(mw);
+    modbus_server_retrieve->use(mw);
     control_retrieve->use(mw);
     status_retrieve->use(mw);
     status_set->use(mw);
@@ -400,6 +415,7 @@ void Transport::use(const std::shared_ptr<freighter::Middleware> &mw) const {
     arc_calculations->use(mw);
     icd_create->use(mw);
     icd_retrieve->use(mw);
+    icd_shapes->use(mw);
     enumeration_retrieve->use(mw);
 }
 }

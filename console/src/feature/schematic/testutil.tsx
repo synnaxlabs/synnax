@@ -18,10 +18,9 @@ import {
 import { createTestClient } from "@synnaxlabs/client/testutil";
 import { MAIN_WINDOW } from "@synnaxlabs/drift";
 import { Haul } from "@synnaxlabs/lyra/haul";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
 import { Panel as PlutoPanel, Schematic as PSchematic } from "@synnaxlabs/pluto";
 import { aether } from "@synnaxlabs/pluto/ether";
-import { color, id } from "@synnaxlabs/x";
+import { color, id, type runtime } from "@synnaxlabs/x";
 import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import {
   act,
@@ -43,6 +42,7 @@ import { z } from "zod";
 
 import { Project } from "@/feature/project";
 import { Schematic } from "@/feature/schematic";
+import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { createResourceTab, primePanel } from "@/platform/panel/testutil";
 import { Tree } from "@/platform/tree";
@@ -212,7 +212,16 @@ export interface RenderSchematicOptions {
    * contents.
    */
   visible?: boolean;
+  /** Keys bound beside the schematic's own commands, by command. */
+  bindings?: Record<string, string[]>;
+  /** The platform the keys show for. Defaults to the Console wrapper's. */
+  os?: runtime.OS;
 }
+
+const BINDINGS = Command.createBindings([
+  ...Schematic.COMMANDS,
+  ...Vis.DIAGRAM_COMMANDS,
+]);
 
 /**
  * renderSchematic creates a schematic on the server, mounts Component inside the panel
@@ -228,6 +237,8 @@ export const renderSchematic = async (
     additionalRegistry,
     as = client,
     visible = false,
+    bindings,
+    os,
   }: RenderSchematicOptions = {},
 ) => {
   const created = await createSchematic(overrides);
@@ -235,6 +246,8 @@ export const renderSchematic = async (
     client: as,
     preloadedState: createPreloadedState(created.key, sessionState),
     additionalRegistry,
+    bindings: { ...BINDINGS, ...bindings },
+    os,
   });
   await loadSchematic(Wrapper, created.key);
   const { panelKey, tabKey } = await createResourceTab(
@@ -283,9 +296,7 @@ export const renderSchematicTree = async (overrides: Partial<schematic.New> = {}
   const { wrapper: Console, store } = await createConsoleWrapper({ client });
   const Wrapper = ({ children }: PropsWithChildren): ReactElement => (
     <Console>
-      <Triggers.Provider>
-        <Haul.Provider>{children}</Haul.Provider>
-      </Triggers.Provider>
+      <Haul.Provider>{children}</Haul.Provider>
     </Console>
   );
   const items = { ...Project.TREE_ITEMS, ...Schematic.TREE_ITEMS };
@@ -297,6 +308,46 @@ export const renderSchematicTree = async (overrides: Partial<schematic.New> = {}
     { wrapper: Wrapper },
   );
   return { schematic: created, rootID, result, store };
+};
+
+/** A drag on the handle of a number input, which {@link dragHandle} starts. */
+export interface HandleDrag {
+  /** Moves the pointer to dx right of the press. */
+  move: (dx: number) => void;
+  release: () => void;
+}
+
+/**
+ * Presses the drag handle of a number input and moves the pointer dx to the right.
+ * Each pointer event carries altKey.
+ */
+export const dragHandle = (
+  input: HTMLElement,
+  dx: number,
+  { altKey = false } = {},
+): HandleDrag => {
+  const handle = input
+    .closest(".lyra-input__container")
+    ?.querySelector<HTMLElement>(".lyra-input__drag-btn");
+  assertDefined(handle, "no drag handle on the input");
+  const at = (x: number) => ({
+    pointerId: 1,
+    button: 0,
+    isPrimary: true,
+    clientX: x,
+    clientY: 0,
+    altKey,
+  });
+  let x = dx;
+  fireEvent.pointerDown(handle, at(0));
+  fireEvent.pointerMove(handle, at(x));
+  return {
+    move: (next) => {
+      x = next;
+      fireEvent.pointerMove(handle, at(x));
+    },
+    release: () => fireEvent.pointerUp(handle, at(x)),
+  };
 };
 
 const getEditorPart = (className: string, what: string): HTMLElement => {
@@ -431,7 +482,7 @@ export const readMenu = (title?: string): MenuItem[][] => {
       : child.querySelector('[role="menuitem"]');
     if (item == null) continue;
     const label = item.cloneNode(true) as Element;
-    label.querySelector('[aria-label="trigger-indicator"]')?.remove();
+    label.querySelector('[aria-label="shortcut"]')?.remove();
     groups[groups.length - 1].push({
       label: (label.textContent ?? "").trim(),
       icon: item.querySelector(":scope > svg:first-child") != null,

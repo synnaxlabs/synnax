@@ -906,4 +906,30 @@ public:
 
     void stop(bool will_reconfigure) override { driver::pipeline::Base::stop(); }
 };
+
+/// @brief parses a scan task config of type Config from task, and returns a scan task
+/// that runs the scanner that create_scanner builds from the config. The task starts as
+/// soon as it is configured.
+/// @param create_scanner takes the parsed config and returns a
+/// std::unique_ptr<Scanner>.
+template<typename Config, typename CreateScanner>
+std::pair<ConfigureResult, x::errors::Error> configure_scan(
+    const std::shared_ptr<task::Context> &ctx,
+    const synnax::task::Task &task,
+    const CreateScanner &create_scanner
+) {
+    ConfigureResult result;
+    x::json::Parser parser(task.config);
+    Config cfg(parser);
+    if (parser.error()) return {std::move(result), parser.error()};
+    result.task = std::make_unique<ScanTask>(
+        create_scanner(cfg),
+        ctx,
+        task,
+        x::breaker::default_config(task.name),
+        cfg
+    );
+    result.auto_start = true;
+    return {std::move(result), x::errors::NIL};
+}
 }

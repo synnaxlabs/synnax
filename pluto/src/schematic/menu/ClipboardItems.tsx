@@ -9,7 +9,7 @@
 
 import { Icon } from "@synnaxlabs/lyra/icon";
 import { Menu } from "@synnaxlabs/lyra/menu";
-import { Triggers } from "@synnaxlabs/lyra/triggers";
+import { Shortcut } from "@synnaxlabs/lyra/shortcut";
 import type { ReactElement } from "react";
 
 import { useContext } from "@/schematic/menu/context";
@@ -25,7 +25,7 @@ export const ClipboardItems = (): ReactElement | null => {
   if (!editable) return null;
   if (target !== "canvas" && locked)
     return (
-      <Menu.Item itemKey="copy" onClick={copy} triggerIndicator={Triggers.COPY}>
+      <Menu.Item itemKey="copy" onClick={copy} shortcut={Shortcut.COPY_COMMAND}>
         <Icon.Copy />
         Copy
       </Menu.Item>
@@ -42,7 +42,7 @@ export const ClipboardItems = (): ReactElement | null => {
       />
     );
   return (
-    <Menu.Item itemKey="paste" onClick={paste} triggerIndicator={Triggers.PASTE}>
+    <Menu.Item itemKey="paste" onClick={paste} shortcut={Shortcut.PASTE_COMMAND}>
       <Icon.Paste />
       Paste
     </Menu.Item>

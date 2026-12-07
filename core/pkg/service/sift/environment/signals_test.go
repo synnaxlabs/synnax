@@ -73,6 +73,7 @@ var _ = Describe("Signals", Ordered, func() {
 			DB:      node.DB,
 			HostKey: node.Identity.HostKey,
 			Status:  stat,
+			Group:   groups,
 		}))
 		graph := MustOpen(calcgraph.Open(ctx, calcgraph.Config{
 			DB:      node.DB,
@@ -103,6 +104,7 @@ var _ = Describe("Signals", Ordered, func() {
 			)
 		})).To(Succeed())
 		StartRun(sigs.Run)
+		Eventually(sigs.Ready()).Should(BeClosed())
 	})
 
 	openStreamer := func(

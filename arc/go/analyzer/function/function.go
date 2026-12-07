@@ -329,6 +329,10 @@ func checkOutputAssignedInBlock(block parser.IBlockContext, outputName string) b
 			checkOutputAssignedInIfStmt(ifStmt, outputName) {
 			return true
 		}
+		if forStmt := stmt.ForStatement(); forStmt != nil &&
+			checkOutputAssignedInBlock(forStmt.Block(), outputName) {
+			return true
+		}
 	}
 	return false
 }

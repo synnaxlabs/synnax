@@ -44,6 +44,7 @@ vi.mock("@/session/runtime", async (importOriginal) => {
 });
 
 import { Panel as PanelFeature } from "@/feature/panel";
+import { Command } from "@/platform/command";
 import { Modals } from "@/platform/modals";
 import { Panel } from "@/platform/panel";
 import {
@@ -87,12 +88,15 @@ interface Rendered {
   store: TestStore;
 }
 
+const BINDINGS = Command.createBindings(PanelFeature.COMMANDS);
+
 const setup = async (tabs: panel.Tab[], tabKey: string): Promise<Rendered> => {
   const existing = await createServerPanel(client, { variant: "leaf", tabs });
   const { wrapper, store } = await createPanelWrapper({
     client,
     panelKey: existing.key,
     tabKey,
+    bindings: BINDINGS,
   });
   await primePanel(wrapper, existing.key);
   return { wrapper, panelKey: existing.key, store };
@@ -169,8 +173,7 @@ describe("Panel.TabMenuItems", () => {
       expect(editing.textContent).toEqual("Resolved Name");
     });
 
-    // The focused tab owns the rename key. A menu that bound it too renamed a second
-    // tab on the same press.
+    // The focused tab owns the rename key, so the menu must not bind it.
     it("leaves the rename key to the focused tab", async () => {
       await renderNamedMenu();
 
@@ -220,7 +223,7 @@ describe("Panel.TabMenuItems", () => {
   describe("focus hints", () => {
     const hintOf = (label: string): string => {
       const item = screen.getByText(label).closest("button");
-      const hint = item?.querySelector('[aria-label="trigger-indicator"]');
+      const hint = item?.querySelector('[aria-label="shortcut"]');
       return hint?.textContent?.toLowerCase() ?? "";
     };
 

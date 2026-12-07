@@ -673,20 +673,25 @@ class TestWorkflow:
         public = {
             "AGENT",
             "AGENT_DEADLINE",
+            "AGENT_PROGRESS",
+            "AGENT_PROGRESS_LAST",
             "AGENT_GIT_EMAIL",
             "AGENT_GIT_NAME",
             "APP_CLIENT_ID",
             "BUDGET",
             "LABELS",
+            "MODEL",
             "OUTPUT",
             "POSTHOG_DIR",
             "PR",
             "PRIVATE",
             "PROMPT",
             "RECIPIENT",
+            "RESUME",
             "SANDBOX",
             "STARTED",
             "TITLE",
+            "TRANSCRIPT_KEY",
         }
         assert "CLAUDE_CODE_OAUTH_TOKEN" in given - public
         assert given - public <= set(SECRETS)

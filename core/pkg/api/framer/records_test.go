@@ -10,11 +10,13 @@
 package framer_test
 
 import (
+	"slices"
 	"time"
 	"uuid"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/arc/text"
 	"github.com/synnaxlabs/freighter"
 	freightertestutil "github.com/synnaxlabs/freighter/testutil"
 	"github.com/synnaxlabs/gorp"
@@ -23,16 +25,22 @@ import (
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/policy"
 	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
 	rbactestutil "github.com/synnaxlabs/synnax/pkg/service/access/rbac/testutil"
+	"github.com/synnaxlabs/synnax/pkg/service/arc"
 	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/color"
 	"github.com/synnaxlabs/synnax/pkg/service/enumeration"
 	svcframer "github.com/synnaxlabs/synnax/pkg/service/framer"
 	"github.com/synnaxlabs/synnax/pkg/service/label"
+	"github.com/synnaxlabs/synnax/pkg/service/project"
+	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger"
 	"github.com/synnaxlabs/synnax/pkg/service/ranger/kv"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
+	"github.com/synnaxlabs/synnax/pkg/service/schematic"
+	"github.com/synnaxlabs/synnax/pkg/service/task"
 	"github.com/synnaxlabs/synnax/pkg/service/user"
 	xcolor "github.com/synnaxlabs/x/color"
+	"github.com/synnaxlabs/x/encoding/msgpack"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -347,6 +355,256 @@ var _ = Describe("Change channels", func() {
 				}
 			},
 		),
+		Entry(
+			"a reference change",
+			"sy_reference_change",
+			func(ctx SpecContext) (resource.ID, change) {
+				GinkgoHelper()
+				virtual := func(name string) channel.Channel {
+					return channel.Channel{
+						Name:     name + "_" + uuid.New().String()[:8],
+						DataType: telem.Float32T,
+						Virtual:  true,
+					}
+				}
+				readable := virtual("reference_readable")
+				denied := virtual("reference_denied")
+				proj := project.Project{Name: "reference-change"}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					if err := svc.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+						return err
+					}
+					w := svc.Channel.NewWriter(tx)
+					if err := w.Create(ctx, &readable); err != nil {
+						return err
+					}
+					return w.Create(ctx, &denied)
+				})).To(Succeed())
+				valueNode := func(key string, ch channel.Key) schematic.Node {
+					var value schematic.ValueNodeConfig
+					value.SetDefaults()
+					value.Channel = ch
+					return schematic.Node{
+						Key:    key,
+						Config: schematic.NodeConfig{Variant: value},
+					}
+				}
+				// The subject cannot retrieve the schematic that holds both channels,
+				// so the target alone decides what it gets.
+				return readable.ResourceID(), func(ctx SpecContext) {
+					GinkgoHelper()
+					sch := schematic.Schematic{
+						Name:    "reference-change",
+						Project: &proj.Key,
+						Nodes: []schematic.Node{
+							valueNode("readable", readable.Key()),
+							valueNode("denied", denied.Key()),
+						},
+					}
+					Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+						return svc.Schematic.NewWriter(tx).Create(ctx, &sch)
+					})).To(Succeed())
+				}
+			},
+		),
+	)
+
+	It("Should send the reference changes of a deployed program", func(
+		ctx SpecContext,
+	) {
+		chs := []channel.Channel{
+			{Name: "deployed_in", DataType: telem.Float64T, Virtual: true},
+			{Name: "deployed_out", DataType: telem.Float64T, Virtual: true},
+		}
+		a := arc.Arc{Variant: arc.AutomationArc{Base: arc.Base{
+			Name: "deployed",
+			Source: arc.Source{Variant: arc.TextSource{
+				Text: text.Text{Raw: "deployed_in * 2.0 -> deployed_out"},
+			}},
+		}}}
+		rk := rack.Rack{Name: "deployed"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := svc.Channel.NewWriter(tx).CreateMany(ctx, &chs); err != nil {
+				return err
+			}
+			if err := svc.Rack.NewWriter(tx).Create(ctx, &rk); err != nil {
+				return err
+			}
+			return svc.Arc.NewWriter(tx).Create(ctx, &a)
+		})).To(Succeed())
+		tsk := task.Task{
+			Rack:   rk.Key,
+			Name:   "deployed",
+			Type:   arc.TaskType,
+			Config: msgpack.EncodedJSON{"arc_key": a.Base().Key.String()},
+		}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			return svc.Task.NewWriter(tx).Create(ctx, &tsk)
+		})).To(Succeed())
+		// The subject can read channels and tasks, but not drift records or Arcs.
+		stream(
+			ctx,
+			"sy_reference_change",
+			resource.ID{Type: resource.TypeChannel},
+			resource.ID{Type: resource.TypeTask},
+		)
+		MustSucceed(svc.Arc.DeployProgram(ctx, a.Base().Key, rk.Key))
+		in, out := chs[0].ResourceID().String(), chs[1].ResourceID().String()
+		var sent []string
+		for !slices.Contains(sent, in) || !slices.Contains(sent, out) {
+			res := MustSucceed(client.Receive())
+			for _, series := range res.Frame.Get(ch.Key()).Series {
+				for sample := range series.Samples() {
+					sent = append(sent, string(sample))
+				}
+			}
+		}
+		// The task's compile can write its drift record before the deploy, so the task
+		// target comes in any frame or in none.
+		Expect(sent).To(HaveEach(BeElementOf(in, out, tsk.ResourceID().String())))
+	})
+
+	It("Should not send a reference change for a target the subject cannot read", func(
+		ctx SpecContext,
+	) {
+		virtual := func(name string) channel.Channel {
+			return channel.Channel{Name: name, DataType: telem.Float32T, Virtual: true}
+		}
+		hidden, shown := virtual(
+			"reference_target_hidden",
+		), virtual(
+			"reference_target_shown",
+		)
+		proj := project.Project{Name: "reference-target"}
+		Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+			if err := svc.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+				return err
+			}
+			if err := svc.Channel.NewWriter(tx).Create(ctx, &hidden); err != nil {
+				return err
+			}
+			return svc.Channel.NewWriter(tx).Create(ctx, &shown)
+		})).To(Succeed())
+		// The subject can retrieve schematics and only the shown channel.
+		stream(
+			ctx,
+			"sy_reference_change",
+			shown.ResourceID(),
+			resource.ID{Type: resource.TypeSchematic},
+		)
+		createSchematic := func(name string, key channel.Key) {
+			GinkgoHelper()
+			var value schematic.ValueNodeConfig
+			value.SetDefaults()
+			value.Channel = key
+			sch := schematic.Schematic{
+				Name:    name,
+				Project: &proj.Key,
+				Nodes: []schematic.Node{
+					{Key: "value", Config: schematic.NodeConfig{Variant: value}},
+				},
+			}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return svc.Schematic.NewWriter(tx).Create(ctx, &sch)
+			})).To(Succeed())
+		}
+		createSchematic("hidden target", hidden.Key())
+		createSchematic("shown target", shown.Key())
+		res := MustSucceed(client.Receive())
+		var sent []string
+		for _, series := range res.Frame.Get(ch.Key()).Series {
+			for sample := range series.Samples() {
+				sent = append(sent, string(sample))
+			}
+		}
+		Expect(sent).To(Equal([]string{shown.ResourceID().String()}))
+	})
+
+	It(
+		"Should send a reference change when a holder starts to write a channel it reads",
+		func(
+			ctx SpecContext,
+		) {
+			virtual := func(name string) channel.Channel {
+				return channel.Channel{
+					Name:     name,
+					DataType: telem.Float32T,
+					Virtual:  true,
+				}
+			}
+			used, sentinel := virtual(
+				"reference_direction_used",
+			), virtual(
+				"reference_direction_sentinel",
+			)
+			proj := project.Project{Name: "reference-direction"}
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				if err := svc.Project.NewWriter(tx).Create(ctx, &proj); err != nil {
+					return err
+				}
+				if err := svc.Channel.NewWriter(tx).Create(ctx, &used); err != nil {
+					return err
+				}
+				return svc.Channel.NewWriter(tx).Create(ctx, &sentinel)
+			})).To(Succeed())
+			stream(
+				ctx,
+				"sy_reference_change",
+				resource.ID{Type: resource.TypeChannel},
+				resource.ID{Type: resource.TypeSchematic},
+			)
+			next := func() []string {
+				GinkgoHelper()
+				res := MustSucceed(client.Receive())
+				var sent []string
+				for _, series := range res.Frame.Get(ch.Key()).Series {
+					for sample := range series.Samples() {
+						sent = append(sent, string(sample))
+					}
+				}
+				return sent
+			}
+			createReading := func(name string, key channel.Key) schematic.Schematic {
+				GinkgoHelper()
+				var value schematic.ValueNodeConfig
+				value.SetDefaults()
+				value.Channel = key
+				sch := schematic.Schematic{
+					Name:    name,
+					Project: &proj.Key,
+					Nodes: []schematic.Node{
+						{Key: "value", Config: schematic.NodeConfig{Variant: value}},
+					},
+				}
+				Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+					return svc.Schematic.NewWriter(tx).Create(ctx, &sch)
+				})).To(Succeed())
+				return sch
+			}
+			sch := createReading("direction", used.Key())
+			Expect(next()).To(Equal([]string{used.ResourceID().String()}))
+			var setpoint schematic.SetpointNodeConfig
+			setpoint.SetDefaults()
+			setpoint.CommandChannel = used.Key()
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				_, err := svc.Schematic.NewWriter(tx).Apply(
+					ctx,
+					sch.Key,
+					schematic.NewSetNodeAction(schematic.SetNodePayload{Node: schematic.Node{
+						Key:    "setpoint",
+						Config: schematic.NodeConfig{Variant: setpoint},
+					}}),
+				)
+				return err
+			})).To(Succeed())
+			// The schematic now writes the channel as well as reading it.
+			uses := MustSucceed(svc.Channel.Uses(ctx, db, []channel.Key{used.Key()}))[0]
+			Expect(
+				uses,
+			).To(ContainElement(HaveField("Direction", channel.DirectionWrite)))
+			createReading("sentinel", sentinel.Key())
+			Expect(next()).To(Equal([]string{used.ResourceID().String()}))
+		},
 	)
 
 	It("Should send a subject the changes to the policies of its role", func(

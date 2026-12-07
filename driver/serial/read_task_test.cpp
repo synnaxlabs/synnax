@@ -25,6 +25,7 @@
 #include "client/cpp/serial/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
 #include "x/cpp/errors/errors.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -112,7 +113,6 @@ protected:
                 {{.icd = lines.ic.key,
                   .messages = {lines.read},
                   .poll = std::move(poll)}},
-                {0},
                 {lines.ic},
                 lines.channels,
                 {},

@@ -104,8 +104,6 @@ func (h *MockErrorHandler) HandleError(_ context.Context, nodeKey string, err er
 	}{err, nodeKey})
 }
 
-// ----- IR construction helpers -----
-
 // stratum builds a Members slice from the given member list, representing
 // one execution stratum within a parallel scope.
 func stratum(members ...ir.Member) ir.Members { return members }

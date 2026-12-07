@@ -245,9 +245,9 @@ const selectRow = async (name: string, control: boolean): Promise<void> => {
     const row = screen.getByText(name).closest(".lyra-list__item");
     assertDefined(row, `no list item for ${name}`);
     if (row.getAttribute("aria-selected") !== "true") {
-      if (control) fireEvent.keyDown(document.body, { code: "Control" });
-      fireEvent.click(screen.getByText(name));
-      if (control) fireEvent.keyUp(document.body, { code: "Control" });
+      if (control) fireEvent.keyDown(document.body, { key: "Control", ctrlKey: true });
+      fireEvent.click(screen.getByText(name), { ctrlKey: control });
+      if (control) fireEvent.keyUp(document.body, { key: "Control" });
     }
     expect(row.getAttribute("aria-selected")).toBe("true");
   });
@@ -530,7 +530,7 @@ describe("task/Toolbar Arc rows", () => {
       await renderToolbar({ as: await createTaskDeleter() });
       // The client sees Delete on the task alone, so its grants have loaded.
       await openContextMenuUntil(t.name, "Delete");
-      fireEvent.keyDown(document.body, { code: "Escape" });
+      fireEvent.keyDown(document.body, { key: "Escape", code: "Escape" });
       await waitFor(() =>
         expect(document.querySelector(".lyra-menu-context")).toBeNull(),
       );

@@ -20,6 +20,7 @@
 #include "client/cpp/serial/types.gen.h"
 #include "client/cpp/testutil/testutil.h"
 #include "x/cpp/breaker/breaker.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
@@ -199,10 +200,7 @@ TEST_F(SerialConfigure, NamesMissingICD) {
     const auto status = this->configure({entry});
     EXPECT_EQ(status.variant, synnax::status::VARIANT_ERROR);
     EXPECT_EQ(status.message, "Failed to configure task");
-    EXPECT_EQ(
-        status.description,
-        "entry 0: ICD " + entry.icd.to_string() + " does not exist"
-    );
+    EXPECT_EQ(status.description, "ICD " + entry.icd.to_string() + " does not exist");
 }
 
 /// @brief it should fail to configure a binding to a channel that does not exist, and
@@ -257,21 +255,6 @@ TEST_F(SerialConfigure, SkipsDisabledEntry) {
     EXPECT_NE(this->configure_task({off, this->lines(this->channel().key)}), nullptr);
 }
 
-/// @brief it should name a failing entry by its position in the task when a disabled
-/// entry comes before it.
-TEST_F(SerialConfigure, NamesEntryAfterDisabledEntryByItsPosition) {
-    auto off = this->lines(this->channel().key);
-    off.disabled = true;
-    auto polled = this->lines(this->channel().key);
-    polled.poll = synnax::bus::Poll{.query = {'a', '\n'}, .rate = x::telem::Rate(1)};
-    const auto status = this->configure({off, polled});
-    EXPECT_EQ(status.message, "Failed to configure task");
-    EXPECT_EQ(
-        status.description,
-        "entry 1: the framing cannot hold the poll query: the frame holds the delimiter"
-    );
-}
-
 /// @brief it should configure a write task that sends a channel to the device.
 TEST_F(SerialConfigure, ConfiguresWriteTask) {
     EXPECT_NE(
@@ -281,22 +264,22 @@ TEST_F(SerialConfigure, ConfiguresWriteTask) {
 }
 
 /// @brief it should fail to configure a write target whose ICD does not exist, and
-/// name the target.
-TEST_F(SerialConfigure, NamesWriteTargetOfMissingICD) {
+/// name the ICD.
+TEST_F(SerialConfigure, NamesMissingICDOfWriteTarget) {
     auto target = this->setpoints(this->channel().key);
     target.icd = x::uuid::create();
     EXPECT_EQ(
         this->configure_write_error({target}),
-        "target 0: ICD " + target.icd.to_string() + " does not exist"
+        "ICD " + target.icd.to_string() + " does not exist"
     );
 }
 
 /// @brief it should fail to configure a write target that binds no channel to a field,
-/// and name the target and its message.
-TEST_F(SerialConfigure, NamesWriteTargetThatBindsChannelZero) {
+/// and name its message.
+TEST_F(SerialConfigure, NamesMessageThatBindsChannelZero) {
     EXPECT_EQ(
         this->configure_write_error({this->setpoints(0)}),
-        "target 0: message setpoint: channel 0 does not exist"
+        "message setpoint: channel 0 does not exist"
     );
 }
 
@@ -324,19 +307,6 @@ TEST_F(SerialConfigure, SkipsDisabledWriteTarget) {
     EXPECT_NE(
         this->configure_write_task({off, this->setpoints(this->channel().key)}),
         nullptr
-    );
-}
-
-/// @brief it should name a failing write target by its position in the task when a
-/// disabled target comes before it.
-TEST_F(SerialConfigure, NamesWriteTargetAfterDisabledTargetByItsPosition) {
-    auto off = this->setpoints(this->channel().key);
-    off.disabled = true;
-    auto missing = this->setpoints(this->channel().key);
-    missing.icd = x::uuid::create();
-    EXPECT_EQ(
-        this->configure_write_error({off, missing}),
-        "target 1: ICD " + missing.icd.to_string() + " does not exist"
     );
 }
 }

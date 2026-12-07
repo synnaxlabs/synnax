@@ -13,6 +13,7 @@ import (
 	"context"
 	"os"
 	"path"
+	"syscall"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -22,6 +23,7 @@ import (
 	"github.com/synnaxlabs/x/control"
 	"github.com/synnaxlabs/x/encoding/json"
 	xfs "github.com/synnaxlabs/x/io/fs"
+	"github.com/synnaxlabs/x/io/fs/testutil/fault"
 	"github.com/synnaxlabs/x/telem"
 	. "github.com/synnaxlabs/x/testutil"
 )
@@ -58,7 +60,7 @@ func writeSamples(
 	for i := 1; i < len(keys); i++ {
 		series[i] = telem.NewSeriesV(1.0, 2.0, 3.0)
 	}
-	Expect(db.Write(ctx, start*telem.SecondTS, telem.MultiFrame(keys, series))).
+	Expect(write(ctx, db, start*telem.SecondTS, telem.MultiFrame(keys, series))).
 		To(Succeed())
 }
 
@@ -229,6 +231,73 @@ var _ = Describe("Meta backup", func() {
 				}
 			},
 		)
+
+		It(
+			"Should keep the restored metadata and the moved channels after a power "+
+				"loss",
+			func(ctx SpecContext) {
+				disk := MustSucceed(fault.New(fault.Config{}))
+				data := MustSucceed(disk.Sub("db"))
+				db := openDBOnFS(ctx, data)
+				Expect(db.CreateChannel(ctx, metaIndexCh, metaDataCh)).To(Succeed())
+				Expect(db.Close()).To(Succeed())
+				backUpMeta(data, backup)
+				db = openDBOnFS(ctx, data)
+				Expect(db.CreateChannel(ctx, metaAddedCh)).To(Succeed())
+				Expect(db.Delete([]cesium.ChannelKey{metaDataCh.Key})).To(Succeed())
+				Expect(db.Close()).To(Succeed())
+				Expect(data.Exists(channelKeyToPath(metaDataCh.Key))).To(BeFalse())
+				disk.Writeback()
+
+				Expect(cesium.RestoreMeta(data, backup, "orphans")).To(Succeed())
+				image := MustSucceed(
+					MustSucceed(disk.Crash(fault.CrashConfig{})).Sub("db"),
+				)
+				Expect(entryNames(image, "")).
+					To(ConsistOf("1", "2", "orphans", "delete-intents"))
+				Expect(entryNames(image, "orphans")).To(ConsistOf("3"))
+				Expect(entryNames(image, "2")).To(ConsistOf(meta.File))
+			},
+		)
+
+		It("Should lose no channel to a power loss before it returns", func(
+			ctx SpecContext,
+		) {
+			base := MustSucceed(fault.New(fault.Config{}))
+			data := MustSucceed(base.Sub("db"))
+			db := openDBOnFS(ctx, data)
+			Expect(db.CreateChannel(ctx, metaIndexCh)).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			backUpMeta(data, backup)
+			db = openDBOnFS(ctx, data)
+			Expect(db.CreateChannel(ctx, metaAddedCh)).To(Succeed())
+			Expect(db.Close()).To(Succeed())
+			base.Writeback()
+			dir := channelKeyToPath(metaAddedCh.Key)
+			// Fail the first sync, then the second, and so on, until RestoreMeta
+			// succeeds.
+			for at := uint64(1); ; at++ {
+				disk := MustSucceed(base.Crash(fault.CrashConfig{}))
+				Expect(disk.Arm(fault.Config{SyncErrorAt: at})).To(Succeed())
+				data = MustSucceed(disk.Sub("db"))
+				err := cesium.RestoreMeta(data, backup, "orphans")
+				for key := range uint64(8) {
+					image := MustSucceed(MustSucceed(disk.Crash(fault.CrashConfig{
+						RunKey:            key + 1,
+						EntrySurvivalRate: 0.5,
+					})).Sub("db"))
+					moved := MustSucceed(image.Exists(path.Join("orphans", dir)))
+					Expect(image.Exists(dir)).To(Equal(!moved))
+					if err == nil {
+						Expect(moved).To(BeTrue())
+					}
+				}
+				if err == nil {
+					return
+				}
+				Expect(err).To(MatchError(syscall.EIO))
+			}
+		})
 	})
 
 	Describe("ClearDeletes", func() {

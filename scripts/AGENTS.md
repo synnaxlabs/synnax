@@ -9,8 +9,9 @@ easy to get wrong by hand.
 - `fix.sh` — adds copyright headers to files and formats them with Prettier, Ruff,
   `golangci-lint fmt`, and clang-format. With no arguments it fixes files changed
   against the merge base with `origin/main`; `--staged` fixes staged files and stages
-  the fixes; file arguments fix only those files. It skips a formatter it cannot find.
-  It leaves Go files under `testdata` unformatted, as a module run of
+  the fixes; file arguments fix only those files. With no Prettier, it fails for a file
+  that CI checks with Prettier: run `pnpm install`. It skips any other formatter it
+  cannot find. It leaves Go files under `testdata` unformatted, as a module run of
   `golangci-lint fmt` does, because analyzer fixtures need their long lines.
 - Go has no repo script: format with `golangci-lint fmt` in the module (dry run:
   `--diff`), driven by the formatters in the root `.golangci.yaml`.
@@ -158,6 +159,16 @@ asks for its labels queues. It finds a seat by its instance tags, because the se
 runners belong to the organization. A seat stops itself when it is idle. Each seat it
 starts gets a usable Claude login from `logins.py`, the shared pool of subscription
 tokens in Secrets Manager.
+
+The Core on the box stores the scaler log in `runner_scaler_history`, one line per
+sample, timestamped by `runner_scaler_history_time`. Each line names its pool or runner.
+`<Pool>: N jobs queued, ...` logs each change in a pool's queue. It ends with
+`starting <runners>` when the scaler starts instances, `none needed` when runners cover
+the queue, `none ready to start` when a stopped instance waits out its last command, and
+`none to start` when no stopped instance is left. `<Pool>: 0 jobs queued` ends the
+queue. A closed gate hides the queue, so it logs no end.
+`<runner> online <span> after its start` is when a runner in a `starting` line connects.
+Read it next to `runner_<pool>_queue_wait`.
 
 Deploy with the `Deploy - Runners` workflow. Its checkboxes select the controller, a
 Core release or dev build, a backup of the Core, and the runner agents, and the steps

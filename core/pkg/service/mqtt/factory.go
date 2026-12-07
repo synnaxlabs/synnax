@@ -303,9 +303,8 @@ func (f *Factory) retrieveDevice(
 ) (device.Device, error) {
 	var dev device.Device
 	if key == "" {
-		return device.Device{}, errors.Wrap(
-			validate.ErrValidation,
-			"device: a broker is required",
+		return device.Device{}, validate.PathedError(
+			validate.Errorf("a broker is required"), "device",
 		)
 	}
 	err := f.cfg.DB.WithSnapshot(ctx, func(snap gorp.Snapshot) error {
@@ -315,16 +314,16 @@ func (f *Factory) retrieveDevice(
 			Exec(ctx, snap)
 	})
 	if errors.Is(err, query.ErrNotFound) {
-		return device.Device{}, errors.Wrapf(
-			validate.ErrValidation, "device: broker %s does not exist", key,
+		return device.Device{}, validate.PathedError(
+			validate.Errorf("broker %s does not exist", key), "device",
 		)
 	}
 	if err != nil {
 		return device.Device{}, err
 	}
 	if dev.Make != Make {
-		return device.Device{}, errors.Wrapf(
-			validate.ErrValidation, "device: %s is not an MQTT broker", dev.Name,
+		return device.Device{}, validate.PathedError(
+			validate.Errorf("%s is not an MQTT broker", dev.Name), "device",
 		)
 	}
 	// Bad properties fail the configure, not the first start.
@@ -448,8 +447,8 @@ func (s *readSource) addEntries(c read.Checker, entries []ReadEntry, w *writers)
 		}
 	}
 	if len(s.topics) == 0 && len(s.tags) == 0 {
-		return errors.Wrap(
-			validate.ErrValidation, "entries: the task has no enabled entries",
+		return validate.PathedError(
+			validate.Errorf("the task has no enabled entries"), "entries",
 		)
 	}
 	return nil
@@ -476,9 +475,9 @@ func (s *readSource) addEntry(
 			return err
 		}
 		if _, ok := s.topics[topic.topic]; ok {
-			return errors.Wrapf(
-				validate.ErrValidation,
-				"entries: topic %s appears more than once", topic.topic,
+			return validate.PathedError(
+				validate.Errorf("topic %s appears more than once", topic.topic),
+				"entries", strconv.Itoa(i), "topic",
 			)
 		}
 		s.topics[topic.topic] = topic
@@ -500,15 +499,18 @@ func (s *readSource) addEntry(
 			return err
 		}
 		if _, ok := s.tags[tag.tagID]; ok {
-			return errors.Wrapf(
-				validate.ErrValidation, "entries: %s appears more than once", tag,
+			return validate.PathedError(
+				validate.Errorf("%s appears more than once", tag),
+				"entries", strconv.Itoa(i),
 			)
 		}
 		s.tags[tag.tagID] = tag
 		w.add(tag.keys(), tag.index)
 		return nil
 	case nil:
-		return errors.Wrap(validate.ErrValidation, "entries: an entry is null")
+		return validate.PathedError(
+			validate.Errorf("the entry is null"), "entries", strconv.Itoa(i),
+		)
 	default:
 		panic(errors.Newf("mqtt: unknown read entry variant %T", entry))
 	}
@@ -573,7 +575,7 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 		enabled []WriteTargetVariant
 		keys    channel.Keys
 	)
-	for _, tg := range targets {
+	for i, tg := range targets {
 		switch target := tg.Variant.(type) {
 		case PlainWriteTarget:
 			if target.Disabled {
@@ -588,8 +590,8 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 			}
 			keys = append(keys, target.Channel)
 		case nil:
-			return nil, nil, errors.Wrap(
-				validate.ErrValidation, "targets: a target is null",
+			return nil, nil, validate.PathedError(
+				validate.Errorf("the target is null"), "targets", strconv.Itoa(i),
 			)
 		default:
 			panic(errors.Newf("mqtt: unknown write target variant %T", target))
@@ -597,8 +599,8 @@ func enabledTargets(targets []WriteTarget) ([]WriteTargetVariant, channel.Keys, 
 		enabled = append(enabled, tg.Variant)
 	}
 	if len(enabled) == 0 {
-		return nil, nil, errors.Wrap(
-			validate.ErrValidation, "targets: the task has no enabled targets",
+		return nil, nil, validate.PathedError(
+			validate.Errorf("the task has no enabled targets"), "targets",
 		)
 	}
 	return enabled, keys, nil
@@ -709,8 +711,8 @@ func enabledTagKeys(tags []EdgeTag) (channel.Keys, error) {
 		}
 	}
 	if len(keys) == 0 {
-		return nil, errors.Wrap(
-			validate.ErrValidation, "tags: the task has no enabled tags",
+		return nil, validate.PathedError(
+			validate.Errorf("the task has no enabled tags"), "tags",
 		)
 	}
 	return keys, nil
@@ -725,7 +727,7 @@ func (n *edgeNode) addTags(
 ) (declared []sparkplug.Tag, streamKeys channel.Keys, err error) {
 	// commanded names the tag that writes to each command channel.
 	commanded := make(map[channel.Key]string)
-	for _, tg := range tags {
+	for i, tg := range tags {
 		if tg.Disabled {
 			continue
 		}
@@ -734,17 +736,20 @@ func (n *edgeNode) addTags(
 			return nil, nil, err
 		}
 		if _, ok := n.byName[et.name]; ok {
-			return nil, nil, errors.Wrapf(
-				validate.ErrValidation, "tags: tag %s appears more than once", et.name,
+			return nil, nil, validate.PathedError(
+				validate.Errorf("tag %s appears more than once", et.name),
+				"tags", strconv.Itoa(i), "name",
 			)
 		}
 		if et.command != nil {
 			// One command would carry two values for one sample of the channel.
 			if other, ok := commanded[et.command.channel]; ok {
-				return nil, nil, errors.Wrapf(
-					validate.ErrValidation,
-					"tags: tag %s and tag %s write to the same command channel %d",
-					other, et.name, et.command.channel,
+				return nil, nil, validate.PathedError(
+					validate.Errorf(
+						"tag %s and tag %s write to the same command channel %d",
+						other, et.name, et.command.channel,
+					),
+					"tags", strconv.Itoa(i), "command_channel",
 				)
 			}
 			commanded[et.command.channel] = et.name

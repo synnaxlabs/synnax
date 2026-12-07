@@ -44,13 +44,38 @@ import {
   getIconButton,
   HaulProvider,
   type TestStore,
-  withControlHeld,
-  withShiftHeld,
 } from "@/testutil";
 
 const { Content } = Schematic.TABS[schematic.TYPE_RESOURCE_ID.type];
 const { LINES } = PSchematic.Layers;
 const FOLD = "console-schematic-layers-fold";
+const UNFOLD = "console-schematic-layers-unfold";
+
+interface Motion {
+  name: string;
+  duration: string;
+  curve: string;
+}
+
+const motionOf = (el: Element): Motion =>
+  withMotion(() => {
+    const style = getComputedStyle(el);
+    return {
+      name: style.animationName,
+      duration: style.animationDuration,
+      curve: style.animationTimingFunction,
+    };
+  });
+
+// The duration and curve of --pluto-dialog-animation, read from the theme.
+const dialogMotion = (): Omit<Motion, "name"> => {
+  const probe = document.createElement("div");
+  probe.style.setProperty("animation", "var(--pluto-dialog-animation)");
+  document.body.appendChild(probe);
+  const { duration, curve } = motionOf(probe);
+  probe.remove();
+  return { duration, curve };
+};
 
 const group = (key: string): schematic.Node =>
   schematic.nodeZ.parse({
@@ -164,7 +189,7 @@ describe("Layers.Panel", () => {
       await waitFor(() => expect(selectedIn(store, key)).toEqual(["bc", "cd"]));
       expect(isSelected(LINES)).toBe(true);
       expect(isOpen(LINES)).toBe(true);
-      withControlHeld(() => fireEvent.click(getLayer("cd")));
+      fireEvent.click(getLayer("cd"), { ctrlKey: true });
       await waitFor(() => expect(selectedIn(store, key)).toEqual(["bc"]));
       expect(isSelected(LINES)).toBe(false);
     });
@@ -173,11 +198,11 @@ describe("Layers.Panel", () => {
       const { key, store } = await renderLayers();
       fireEvent.click(getLayer(LINES));
       await waitFor(() => expect(selectedIn(store, key)).toEqual(["bc", "cd"]));
-      withControlHeld(() => fireEvent.click(getLayer("g")));
+      fireEvent.click(getLayer("g"), { ctrlKey: true });
       await waitFor(() =>
         expect(selectedIn(store, key)).toEqual(["a", "ab", "b", "bc", "cd", "g"]),
       );
-      withControlHeld(() => fireEvent.click(getLayer("g")));
+      fireEvent.click(getLayer("g"), { ctrlKey: true });
       await waitFor(() => expect(selectedIn(store, key)).toEqual(["bc", "cd"]));
     });
 
@@ -185,7 +210,7 @@ describe("Layers.Panel", () => {
       const { key, store } = await renderLayers();
       fireEvent.click(getLayer("d"));
       await waitFor(() => expect(selectedIn(store, key)).toEqual(["d"]));
-      withShiftHeld(() => fireEvent.click(getLayer("g"), { shiftKey: true }));
+      fireEvent.click(getLayer("g"), { shiftKey: true });
       await waitFor(() =>
         expect(selectedIn(store, key)).toEqual(["a", "ab", "b", "c", "d", "g"]),
       );
@@ -373,6 +398,14 @@ describe("Layers.Panel", () => {
       fireEvent.click(screen.getByRole("button", { name: "Show layers" }));
       await waitFor(() => expect(queryLayer("g")).not.toBeNull());
       expect(documentOf(store, key)?.layers.hidden).toBe(false);
+    });
+
+    it("should open and fold with the duration and curve of a dialog", async () => {
+      await renderLayers();
+      const island = getLayers();
+      expect(motionOf(island)).toEqual({ name: UNFOLD, ...dialogMotion() });
+      fireEvent.click(screen.getByRole("button", { name: "Hide layers" }));
+      expect(motionOf(island)).toEqual({ name: FOLD, ...dialogMotion() });
     });
 
     it("should keep the width of a resize in the session", async () => {

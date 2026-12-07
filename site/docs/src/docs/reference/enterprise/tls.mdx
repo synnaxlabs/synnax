@@ -230,6 +230,13 @@ certificate expires, then "Certificate expires soon", and then "Certificate expi
 The description gives the date. The certificates that `--auto-cert` makes are valid for
 one year.
 
+When a CA in the CA file, or a CA in the chain that a listener serves, has an ECDSA
+P-256 key, the status is "CA uses a P-256 key". From March 15, 2027, Chrome intends to
+stop trusting these CAs. Google has not said if this applies to a CA that your
+organization installs. Before then, get a certificate from a CA that does not use a
+P-256 key. When the certificate also expires soon or has expired, the status keeps that
+message, and the description tells about both problems.
+
 <Divider.Divider x />
 
 ## Connect to the Core

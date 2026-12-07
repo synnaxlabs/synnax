@@ -16,10 +16,6 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	"github.com/synnaxlabs/gorp"
-	"github.com/synnaxlabs/synnax/pkg/service/access/rbac/role"
-	channeltestutil "github.com/synnaxlabs/synnax/pkg/service/channel/testutil"
-	"github.com/synnaxlabs/synnax/pkg/service/group"
-	"github.com/synnaxlabs/synnax/pkg/service/label"
 	"github.com/synnaxlabs/synnax/pkg/service/rack"
 	racktestutil "github.com/synnaxlabs/synnax/pkg/service/rack/testutil"
 	"github.com/synnaxlabs/synnax/pkg/service/resource"
@@ -33,32 +29,19 @@ import (
 
 var _ = Describe("Service", func() {
 	var (
-		stat    *status.Service
-		rackSvc *rack.Service
+		env     *racktestutil.Services
 		svc     *server.Service
 		tx      gorp.Tx
 		rackKey rack.Key
 	)
 	BeforeEach(func(ctx SpecContext) {
-		MustOpen(group.OpenService(
-			ctx,
-			group.ServiceConfig{DB: db, NameRules: channeltestutil.NameRules()},
-		))
-		MustOpen(label.OpenService(ctx, label.ServiceConfig{DB: db}))
-		stat = MustOpen(status.OpenService(ctx, status.ServiceConfig{DB: db}))
-		roleSvc := MustOpen(role.OpenService(ctx, role.ServiceConfig{DB: db}))
-		rackSvc = MustOpen(rack.OpenService(ctx, rack.ServiceConfig{
-			DB:         db,
-			HostKey:    node.Identity.HostKey,
-			Status:     stat,
-			DriverRole: MustSucceed(racktestutil.CreateDriverRole(ctx, db, roleSvc)),
-		}))
-		rackKey = rackSvc.EmbeddedKey
+		env = racktestutil.OpenServices(ctx)
+		rackKey = env.Rack.EmbeddedKey
 		svc = MustOpen(server.OpenService(ctx, server.ServiceConfig{
-			DB:     db,
-			Status: stat,
+			DB:     env.DB,
+			Status: env.Status,
 		}))
-		tx = DeferClose(db.OpenTx())
+		tx = DeferClose(env.DB.OpenTx())
 	})
 
 	newServer := func() server.Server {
@@ -85,7 +68,7 @@ var _ = Describe("Service", func() {
 	}
 	retrieveStatus := func(ctx context.Context, key server.Key) (server.Status, error) {
 		var s server.Status
-		err := stat.NewRetrieve[server.StatusDetails]().
+		err := env.Status.NewRetrieve[server.StatusDetails]().
 			Where(status.MatchOwners[server.StatusDetails](server.ResourceID(key))).
 			Entry(&s).
 			Exec(ctx, tx)
@@ -170,7 +153,7 @@ var _ = Describe("Service", func() {
 		) {
 			s := create(ctx)
 			other := rack.Rack{Name: "Other"}
-			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 			Expect(svc.NewWriter(tx).
 				Apply(ctx, s.Key, set([]string{"rack"}, other.Key))).
 				To(Succeed())
@@ -215,11 +198,11 @@ var _ = Describe("Service", func() {
 			ctx SpecContext,
 		) {
 			other := rack.Rack{Name: "Other"}
-			Expect(rackSvc.NewWriter(tx).Create(ctx, &other)).To(Succeed())
+			Expect(env.Rack.NewWriter(tx).Create(ctx, &other)).To(Succeed())
 			s := newServer()
 			s.Rack = other.Key
 			Expect(svc.NewWriter(tx).Create(ctx, &s)).To(Succeed())
-			Expect(rackSvc.NewWriter(tx).Delete(ctx, nil, other.Key)).
+			Expect(env.Rack.NewWriter(tx).Delete(ctx, nil, other.Key)).
 				To(MatchError(ContainSubstring("tcp_server")))
 		})
 

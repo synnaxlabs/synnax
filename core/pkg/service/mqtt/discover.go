@@ -40,8 +40,6 @@ const (
 	defaultSampleCount    = 20
 	maxSampleCount        = 1000
 	defaultSampleDuration = 5 * time.Second
-	// samplePayloadLimit is the most bytes of a payload that a sample returns.
-	samplePayloadLimit = 16 << 10
 	// maxSampleTopics is the most topics that a sample keeps.
 	maxSampleTopics = 500
 	// sampleByteLimit is the most payload bytes that a sample holds while it reads.
@@ -65,8 +63,8 @@ type testConnectionArgs struct {
 // first stage that fails. A broker whose tasks hold a connection with the same settings
 // reports that connection instead. A test does not connect with the client ID of a
 // connection that tasks hold, because the broker would drop that connection. It
-// returns a validation error when the properties of args are not valid, an error when
-// a certificate file fails to load, and the error of ctx when ctx ends first.
+// returns a driver.Failure when the properties of args are not valid or a certificate
+// file fails to load, and the error of ctx when ctx ends first.
 func (s *scanner) test(ctx context.Context, args testConnectionArgs) error {
 	dev := device.Device{
 		Key:        args.Device,
@@ -170,15 +168,6 @@ func connect(
 		return nil, nil, ctx.Err()
 	}
 	return nil, nil, err
-}
-
-// settingsFailure returns the failure of a browse whose broker settings are not valid.
-func settingsFailure(err error) error {
-	return driver.Failure{
-		Message: "Invalid broker settings",
-		Description: errors.MessageWithout(err, validate.ErrValidation) +
-			". Edit the broker settings.",
-	}
 }
 
 func connectFailure(err error) error {
@@ -335,6 +324,8 @@ type sampledMessage struct {
 	// Payload is the start of the payload, from at most 16 KiB: text when Format is
 	// json or text, and hex digits otherwise.
 	Payload string `json:"payload"`
+	// Truncated is true when the Core cut the payload at the sample limit.
+	Truncated bool `json:"truncated"`
 	// Retained is true when the message is the retained message of its topic.
 	Retained bool `json:"retained"`
 }
@@ -487,19 +478,16 @@ func newSampleResult(by map[string][]heardMessage) (sampleResult, [][]sampledMes
 			)
 		}
 	}
-	shapes, isJSON := xjson.Infer(docs)
+	shapes, samples := driver.Infer(docs, driver.FormatOf)
 	res := sampleResult{Topics: make([]sampledTopic, len(names)), Shapes: shapes}
 	d := 0
 	for i, name := range names {
 		res.Topics[i].Topic = name
 		for _, m := range by[name] {
 			msg := m.sampledMessage
-			msg.Format = payload.FormatJSON
-			if !isJSON[d] {
-				msg.Format = driver.FormatOf(m.payload)
-			}
+			s := samples[d]
 			d++
-			msg.Payload = driver.Display(m.payload, msg.Format, samplePayloadLimit)
+			msg.Format, msg.Payload, msg.Truncated = s.Format, s.Payload, s.Truncated
 			sampled[i] = append(sampled[i], msg)
 		}
 	}

@@ -20,7 +20,9 @@ import { Text } from "@synnaxlabs/lyra/text";
 import { Device as PDevice, type Flux } from "@synnaxlabs/pluto";
 import { deep, json } from "@synnaxlabs/x";
 import { useRef, useState } from "react";
+import { z } from "zod";
 
+import { connectionOf } from "@/feature/http/device/sample";
 import {
   SCAN_SCHEMAS,
   SCAN_TYPE,
@@ -78,6 +80,9 @@ const healthCheckHeadersZ = headersZ
   .check((p) => validateHeaders(p, p.value))
   .nullish();
 
+// The Driver compares the whole body for an empty pointer, so the form asks for one.
+const responsePointerZ = z.string().min(1, "JSON pointer is required").nullish();
+
 const beforeSave = async (
   params: Flux.FormBeforeSaveParams<
     PDevice.RetrieveQuery,
@@ -98,13 +103,9 @@ const beforeSave = async (
     schemas: SCAN_SCHEMAS,
   });
   const props = get(path.properties).value;
-  const host = get(path.location).value;
-  const protocol = props.secure ? "https://" : "http://";
   const connection = {
-    base_url: `${protocol}${host}`,
-    timeout_ms: TEST_CONNECTION_REQUEST_TIMEOUT_MS,
-    verify_ssl: props.verifySsl,
-    auth: props.auth,
+    ...connectionOf(get(path.location).value, props),
+    timeoutMs: TEST_CONNECTION_REQUEST_TIMEOUT_MS,
   };
   const healthCheck = props.healthCheck;
   const state = await scanTask.executeCommandSync({
@@ -156,13 +157,14 @@ export const Connect = ({
 
   const { set: setField } = form;
 
-  // The check starts at the first Connect, so a header the user just added is not an
+  // The checks start at the first Connect, so a field the user just added is not an
   // error before they fill it in.
-  const headersChecked = useRef(false);
+  const checksAdded = useRef(false);
   const handleConnect = () => {
-    if (!headersChecked.current) {
+    if (!checksAdded.current) {
       form.addCheck(healthCheck.headers, healthCheckHeadersZ);
-      headersChecked.current = true;
+      form.addCheck(response.pointer, responsePointerZ);
+      checksAdded.current = true;
     }
     save();
   };

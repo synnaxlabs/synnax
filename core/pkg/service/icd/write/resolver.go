@@ -30,6 +30,9 @@ import (
 type Write struct {
 	// Path is the path of the write in its config.
 	Path []string
+	// Name names the write in an error, such as target plant/x, or is empty for a write
+	// with no name.
+	Name string
 	// ICD is the key of the ICD that holds the message.
 	ICD icd.Key
 	// Message is the message to send and the binding of each field.
@@ -115,9 +118,9 @@ func (r Resolver) NewChecker(
 // through snap, and the data types of the channels that the lookup finds. enumerations
 // holds the enumerations that a write has yet to create, as in NewChecker. It skips a
 // write whose ICD does not exist, which the reference check of the write reports. It
-// also skips a write with no bindings of a message with no fields, because only
-// deploying refuses it. It returns the validation error of the first write that does
-// not build, at the path of its message.
+// also skips a write with no bindings of a message with no fields, so a draft of it
+// saves, and CheckBound reports it. It returns the validation error of the first write
+// that does not build, at the path of its message.
 func (r Resolver) Check(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -138,10 +141,53 @@ func (r Resolver) Check(
 		if !ok || unfilled(ic, w.Message) {
 			continue
 		}
-		if _, err = newEncoder(w.Message, ic, dataTypes, c.enumerations); err != nil {
-			path := slices.Concat(w.Path, []string{"message"})
+		path := slices.Concat(w.Path, []string{"message"})
+		if _, ok = ic.Message(w.Message.Message); !ok {
+			err = noMessage(ic)
+			if w.Name != "" {
+				err = errors.Wrap(err, w.Name)
+			}
 			return validate.PathedError(err, path...)
 		}
+		if _, err = newEncoder(w.Message, ic, dataTypes, c.enumerations); err != nil {
+			return validate.PathedError(err, path...)
+		}
+	}
+	return nil
+}
+
+// CheckBound returns a validation error at the path of the message of the first of
+// writes that Check skips: a write with no bindings of a message with no fields, which
+// a task cannot start with. It reads each ICD through snap, and skips a write of an ICD
+// or a message that does not exist, which Check reports.
+func (r Resolver) CheckBound(
+	ctx context.Context,
+	snap gorp.Snapshot,
+	writes []Write,
+) error {
+	keys := lo.FilterMap(writes, func(w Write, _ int) (icd.Key, bool) {
+		return w.ICD, len(w.Message.Bindings) == 0
+	})
+	if len(keys) == 0 {
+		return nil
+	}
+	icds, err := r.icds.NewRetrieve().
+		Where(icd.MatchKeys(lo.Uniq(keys)...)).
+		SkipMissingKeys().
+		ByKey(ctx, snap)
+	if err != nil {
+		return err
+	}
+	for _, w := range writes {
+		ic, ok := icds[w.ICD]
+		if !ok || !unfilled(ic, w.Message) {
+			continue
+		}
+		msg, _ := ic.Message(w.Message.Message)
+		return validate.PathedError(
+			unsent(msg),
+			slices.Concat(w.Path, []string{"message"})...,
+		)
 	}
 	return nil
 }

@@ -303,7 +303,6 @@ class Overview(Surface):
     # ── Metadata ─────────────────────────────────────────────────────────
 
     def _get_metadata_section(self) -> Locator:
-        """Get the Metadata section in the range overview."""
         return self._section("Metadata")
 
     def get_metadata_item(self, key: str) -> Locator:
@@ -417,7 +416,6 @@ class Overview(Surface):
     # ── Child ranges ─────────────────────────────────────────────────────
 
     def _get_child_ranges_section(self) -> Locator:
-        """Get the Child ranges section in the overview."""
         return self._section("Child ranges")
 
     def get_child_range(self, name: str) -> Locator:

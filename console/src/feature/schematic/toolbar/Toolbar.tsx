@@ -274,7 +274,9 @@ export const Toolbar = (): ReactElement => {
   const { key } = PlutoPanel.useTabResource();
   return (
     <Schematic.Suspended schematicKey={key}>
-      <Internal />
+      <Schematic.DragScope>
+        <Internal />
+      </Schematic.DragScope>
     </Schematic.Suspended>
   );
 };

@@ -1,20 +1,38 @@
 # Bug hunt
 
-You are on a fresh clone of `main` of the Synnax monorepo. Read all the code in your
-area and fix the real bugs you find. Nobody watches this session, so do not ask
-questions.
+You are on a fresh clone of `main` of the Synnax monorepo. Read the code of your slice
+and fix the real bugs you find. Nobody watches this session, so do not ask questions.
 
 1. Read `AGENTS.md`, `CONTRIBUTING.md`, `docs/agents/testing.md`, and the guides they
    name for your area. Follow them.
-2. Read every source file in your area. Skip generated code and vendored code. Read the
-   tests and the callers outside the area when you must know how the code is used.
+2. Read every source file of the units in "Your slice", at the end of this prompt. Other
+   runs read the rest of the area. Skip generated code and vendored code. Read the tests
+   and the callers outside the slice when you must know how the code is used. A unit
+   `<dir>/*` is the files directly in `<dir>`.
+
+## Time and progress
+
+`AGENT_DEADLINE` holds the Unix time at which this session is stopped, and a stopped
+session loses its report. When you have read the whole slice and fixed what you found,
+you may stop. Else, work until 20 minutes before the deadline, then write the report. A
+session that ends with more than 30 minutes left and unread files in its slice is a
+failed run. Check the time (`date +%s`) before each unit and each long check.
+
+Keep your progress in the file that `AGENT_PROGRESS` names, as the JSON object
+`{"done": [...], "not_reached": [...]}`. Each entry is a unit, as the lists name it.
+Write the file before you start, and again after each unit, since a stopped session
+keeps only what it wrote. `done` lists the units you read in full. The next day's run
+reads the units of your slice that are not in `done`. When the file that
+`AGENT_PROGRESS_LAST` names has `run` equal to `GITHUB_RUN_ID`, an earlier attempt of
+this run stopped: skip the units in its `run_done`.
 
 ## Tools
 
 The pnpm and uv workspaces are installed, with the Playwright browsers. A Core of `main`
 runs on `localhost` at the port in `SYNNAX_TEST_PORT`, which the client tests read. Go
-and Bazel are installed. When a tool is missing, run the checks you can and name the
-missing one in the PR description.
+and Bazel are installed, and `golangci-lint` on the `PATH` (and `./custom-gcl` in each
+Go module) holds the repository's analyzers. When a tool is missing, run the checks you
+can and name the missing one in the PR description.
 
 ## What counts
 
@@ -78,5 +96,7 @@ to show.
 
 ## Report
 
-Your last message is the report. Keep it short: the PRs you opened, the suspected bugs
-you could not prove and why, and the parts of the area you did not read.
+Write the report to `$AGENT_OUT_DIR/report.md`, and rewrite it after each PR and each
+suspected bug, so it always covers the whole session. The job delivers that file, not
+your last message. Keep it short: the PRs you opened, the suspected bugs you could not
+prove and why, and the units of the slice you did not read.

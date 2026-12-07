@@ -47,8 +47,10 @@ import {
   createICDReaderClient,
   createSecondKey,
   holdBatches,
+  pickMessage as pickNamedMessage,
   pickMessageFormat,
   pickNewMessage,
+  retrieveNames,
   retrieveStoredStates,
   retype,
   searchMessageFormats,
@@ -60,11 +62,13 @@ import {
   clickDeploy,
   type CommandAnswer,
   deployAndAwaitTask,
+  expectRedeployTooltip,
   findDetailsButton,
   findDetailsPane,
   findListButton,
   preloadForms,
   renderTaskFormTab,
+  reportTaskRunning,
   reportTaskStopped,
 } from "@/platform/task/testutil";
 import { findDialogTriggerByText } from "@/testutil";
@@ -343,10 +347,8 @@ const getMessageSelect = (key: string) =>
 const messageOf = (key: string) => getMessageSelect(key).textContent;
 
 /** Picks option in the select of the message of the shape of key. */
-const pickMessage = async (key: string, option: string) => {
-  fireEvent.click(await waitFor(() => getMessageSelect(key)));
-  fireEvent.click(await screen.findByRole("option", { name: option }));
-};
+const pickMessage = async (key: string, option: string) =>
+  await pickNamedMessage(new RegExp(`^Message of ${key} `), option);
 
 /**
  * Opens the Add data dialog of the task on dev, answers its browse with browse, then
@@ -917,11 +919,11 @@ describe("Kafka read form", () => {
     it("should not offer to remove a topic chosen with a record", async () => {
       await renderRead({ fields: [createField("temperature", "float")] });
       fireEvent.click(await screen.findByRole("treeitem", { name: /Topic.*oven/ }));
-      fireEvent.keyDown(window, { code: "Shift" });
+      fireEvent.keyDown(window, { key: "Shift", shiftKey: true });
       fireEvent.click(screen.getByRole("treeitem", { name: /JSON.*Any key/ }), {
         shiftKey: true,
       });
-      fireEvent.keyUp(window, { code: "Shift" });
+      fireEvent.keyUp(window, { key: "Shift" });
       fireEvent.contextMenu(screen.getByRole("treeitem", { name: /JSON.*Any key/ }));
       await screen.findByText("Reload Console");
       expect(screen.queryByText("Remove")).toBeNull();
@@ -1278,6 +1280,30 @@ describe("Kafka read form", () => {
         expect(screen.getByText("ok").parentElement?.className).toContain(
           "console--marked",
         );
+      });
+
+      it("should read only the whole parts of a cut record", async () => {
+        // The Core cut the record value inside its last part.
+        const records = [
+          { ...sampledRecord("", 1, "text", "$LN,21.7,o"), truncated: true },
+        ];
+        await openRecord(
+          {
+            ...TEXT,
+            fields: [
+              icd.textFieldZ.parse({
+                key: uuid.create(),
+                name: "status",
+                encoding: "delimited",
+                position: 2,
+              }),
+            ],
+          },
+          sampledOf({ records }),
+        );
+        await screen.findByText("Shows the start of the payload.");
+        fireEvent.click(screen.getByRole("treeitem", { name: /status/ }));
+        await screen.findByText("This field reads part 2, past the whole parts shown.");
       });
 
       it("should show the bytes of a schema registry record", async () => {
@@ -3585,10 +3611,17 @@ describe("Kafka read form", () => {
         match: { type: "string", pointer: "/kind", value: "reading" },
       });
       await screen.findByRole("treeitem", { name: /^temperature/ });
-      const kind = createInferredField("/kind", "string", "string");
-      const shapeOf = (field: json.InferredField) => ({
+      // Each shape holds one record, so its /kind holds one value.
+      const shapeOf = (kind: string, field: json.InferredField) => ({
         sources: ["oven-2"],
-        fields: [kind, field],
+        fields: [
+          {
+            ...createInferredField("/kind", "string", "string"),
+            sample: JSON.stringify(kind),
+            constant: true,
+          },
+          field,
+        ],
         count: 1,
         present: field.pointer,
       });
@@ -3597,8 +3630,8 @@ describe("Kafka read form", () => {
         key: "oven-2",
       });
       const shapes = [
-        shapeOf(createInferredField("/temperature", "float", "number")),
-        shapeOf(createInferredField("/code", "string", "string")),
+        shapeOf("reading", createInferredField("/temperature", "float", "number")),
+        shapeOf("status", createInferredField("/code", "string", "string")),
       ];
       const records = [
         recordOf(1, { kind: "reading", temperature: 21 }),
@@ -5051,6 +5084,7 @@ describe("Kafka read form", () => {
             await held.promise;
             return await tx.commit();
           },
+          settled: async () => await tx.settled(),
         };
       });
       const { draft, statuses } = await renderRead({
@@ -5581,6 +5615,22 @@ describe("Kafka read form", () => {
   });
 
   describe("deploying against a live Core", () => {
+    it("should name the ICD of each record of each topic in the redeploy tooltip", async () => {
+      const first = await createRecord({
+        fields: [createField("temperature", "float")],
+      });
+      const second = await createRecord({ fields: [createField("pressure", "float")] });
+      const { draft } = await renderRead({
+        records: [first],
+        topics: [kafka.readTopicZ.parse({ name: "press", records: [second] })],
+      });
+      const [a, b] = await retrieveNames(client, [first.icd, second.icd]);
+      await reportTaskRunning(client, draft, "stale");
+      await expectRedeployTooltip(
+        `This task or the ICDs ${a} and ${b} changed since deploy. Redeploy to apply.`,
+      );
+    });
+
     it("should preview the stored channel of a field that binds none", async () => {
       const index = await createTimeChannel();
       const ch = await client.channels.create({

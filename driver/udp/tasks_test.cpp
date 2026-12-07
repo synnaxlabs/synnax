@@ -26,7 +26,7 @@
 #include "client/cpp/icd/types.gen.h"
 #include "client/cpp/udp/types.gen.h"
 #include "x/cpp/breaker/breaker.h"
-#include "x/cpp/telem/telem.h"
+#include "x/cpp/telem/data_type.h"
 #include "x/cpp/testutil/testutil.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -156,7 +156,6 @@ protected:
                   .messages =
                       {{.message = ic.messages[0].key,
                         .bindings = {{.field = v.key, .channel = 2}}}}}},
-                {0},
                 {ic},
                 channels,
                 {},
@@ -229,7 +228,6 @@ TEST_F(UDPTasks, SendsCommandedMessage) {
     auto sender = ASSERT_NIL_P(
         bus::Sender::create(
             {{.icd = ic.key, .message = {.message = m.key, .bindings = {b}}}},
-            {0},
             {ic},
             {{2, channel(2, x::telem::FLOAT64_T, 0)}},
             {},
@@ -283,7 +281,6 @@ TEST_F(UDPTasks, ReadKeepsDatagramsAfterTooLargeWrite) {
     auto sender = ASSERT_NIL_P(
         bus::Sender::create(
             {{.icd = ic.key, .message = {.message = m.key, .bindings = {b}}}},
-            {0},
             {ic},
             {{3, channel(3, x::telem::STRING_T, 0)}},
             {},

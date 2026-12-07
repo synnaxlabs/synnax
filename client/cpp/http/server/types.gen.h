@@ -31,6 +31,7 @@
 #include "x/cpp/json/json.h"
 #include "x/cpp/mem/indirect.h"
 #include "x/cpp/net/types.gen.h"
+#include "x/cpp/payload/types.gen.h"
 #include "x/cpp/telem/telem.h"
 #include "x/cpp/uuid/uuid.h"
 
@@ -60,7 +61,7 @@ using Key = x::uuid::UUID;
 /// @brief BaseResponse carries the fields that every expected response shares.
 struct BaseResponse {
     /// @brief pointer is the JSON Pointer to the value in the response body.
-    std::string pointer;
+    ::x::payload::Pointer pointer;
 
     static BaseResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
@@ -77,7 +78,7 @@ struct Request {
     /// @brief method is the method of the request.
     std::string method = ::x::http::METHOD_POST;
     /// @brief path is the path appended to the base URL. Empty requests the base URL.
-    std::string path = "";
+    ::x::http::Path path = "";
     /// @brief query are the query parameters of the request, in sorted order.
     std::vector<::x::http::QueryParam> query = {};
 
@@ -96,7 +97,7 @@ struct ReadRequest {
     /// @brief method is the method of the request.
     std::string method = ::x::http::METHOD_GET;
     /// @brief path is the path appended to the base URL. Empty requests the base URL.
-    std::string path = "";
+    ::x::http::Path path = "";
     /// @brief query are the query parameters of the request, in sorted order.
     std::vector<::x::http::QueryParam> query = {};
 
@@ -406,7 +407,7 @@ struct Read {
     /// @brief request is the request whose responses hold the value.
     ReadRequest request;
     /// @brief pointer is the JSON Pointer to the value in the response body.
-    std::string pointer = "";
+    ::x::payload::Pointer pointer = "";
     /// @brief index is the index channel of the channel.
     ::synnax::channel::Key index = 0;
     /// @brief channel is the channel that holds the samples of the value.
@@ -448,7 +449,7 @@ struct HealthCheck {
     /// @brief method is the method of the health check request.
     std::string method = ::x::http::METHOD_GET;
     /// @brief path is the path appended to the base URL. Empty requests the base URL.
-    std::string path = "";
+    ::x::http::Path path = "";
     /// @brief headers are the headers sent with the request.
     std::vector<::x::http::Header> headers = {};
     /// @brief query_params are the query parameters sent with the request.
@@ -569,6 +570,9 @@ struct Server {
 struct RetrieveResponse {
     /// @brief servers are the servers the request selects.
     std::vector<Server> servers;
+    /// @brief seq is the number of the last commit that the retrieve reads. The
+    /// response holds each action batch with a seq at or below it.
+    std::uint64_t seq = 0;
 
     static RetrieveResponse parse(x::json::Parser parser);
     [[nodiscard]] x::json::json to_json() const;
