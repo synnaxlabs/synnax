@@ -156,6 +156,15 @@ jobs:
         if: matrix.os == 'windows-latest' && inputs.sign_binaries
         run: cargo install trusted-signing-cli
 
+      # tauri build signs the updater bundles and fails with no key. The sign-console job
+      # of release.yaml signs them again with the real key, so the build never holds it.
+      - name: Make a throwaway updater key
+        if: inputs.sign_binaries
+        working-directory: console
+        run:
+          pnpm exec tauri signer generate --ci --password "" --write-keys
+          "$RUNNER_TEMP/throwaway-updater.key"
+
       - name: Build app (signed)
         if: inputs.sign_binaries
         env:
@@ -168,8 +177,8 @@ jobs:
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
           AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_KEY_PASSWORD }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+          TAURI_SIGNING_PRIVATE_KEY: ${{ runner.temp }}/throwaway-updater.key
         working-directory: console
         run: pnpm build --config src-tauri/release.tauri.conf.json
 
@@ -183,15 +192,11 @@ jobs:
           APP_VERSION: ${{ steps.config.outputs.app_version }}
         run: |
           # GitHub rewrites a space in a release asset name, so the staged names have
-          # none. The updater manifest points at these names.
+          # none. The updater manifest points at these names. The .sig files of the
+          # throwaway key stay out.
           NAME="${APP// /-}"
           mkdir -p bundles
-          stage() {
-            cp "$BUNDLE_DIR/$1" "bundles/$2"
-            if [ -f "$BUNDLE_DIR/$1.sig" ]; then
-              cp "$BUNDLE_DIR/$1.sig" "bundles/$2.sig"
-            fi
-          }
+          stage() { cp "$BUNDLE_DIR/$1" "bundles/$2"; }
           if [ "$OS_NAME" = "macos" ]; then
             stage "dmg/${APP}_${APP_VERSION}_aarch64.dmg" \
               "${NAME}_${APP_VERSION}_aarch64.dmg"
