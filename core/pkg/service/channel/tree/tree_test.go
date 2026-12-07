@@ -663,6 +663,7 @@ var _ = Describe("Service", Ordered, func() {
 						db,
 						[]group.Key{first.Key, second.Key},
 						nil,
+						nil,
 					)
 					done <- err
 				}()
