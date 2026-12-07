@@ -7,7 +7,15 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { array, map, math, Series, TimeRange, TimeStamp } from "@synnaxlabs/x";
+import {
+  array,
+  DataType,
+  map,
+  math,
+  Series,
+  TimeRange,
+  TimeStamp,
+} from "@synnaxlabs/x";
 
 import type { channel } from "@/channel";
 import { UnexpectedError } from "@/errors";
@@ -501,6 +509,45 @@ export class Raw implements Block {
         const { start } = s.timeRange;
         return [derive(s.sub(0, count), { timeRange: new TimeRange(start, tr.end) })];
       });
+  }
+
+  /**
+   * @returns the stamps of the block's channel at the block offsets of the series, or
+   * undefined when the block does not hold each of them. Call it only on a block of the
+   * series' clock.
+   */
+  stampsOf(s: Series): Series | undefined {
+    const from = offsetOf(s.alignment);
+    const to = from + s.length;
+    const live = this.buffer?.leadingBuffer;
+    const own = this.fetchedOf(this.channel);
+    const parts: Series[] = [];
+    let at = from;
+    for (const t of live == null ? own : [...own, live]) {
+      const lo = offsetOf(t.alignment);
+      if (lo > at) break;
+      const hi = lo + t.length;
+      if (hi <= at) continue;
+      const end = Math.min(hi, to);
+      parts.push(t.sub(at - lo, end - lo));
+      at = end;
+      if (at === to) break;
+    }
+    if (at !== to) return undefined;
+    if (parts.length === 1) return parts[0];
+    const data = new BigInt64Array(s.length);
+    let i = 0;
+    for (const p of parts) {
+      data.set(p.data as BigInt64Array, i);
+      i += p.length;
+    }
+    return new Series({
+      data,
+      dataType: DataType.TIMESTAMP,
+      timeRange: s.timeRange,
+      alignment: s.alignment,
+      clock: this.channel,
+    });
   }
 
   /** @returns the block offset of the first index sample stamped at or after t. */

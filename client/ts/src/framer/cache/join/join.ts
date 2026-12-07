@@ -148,6 +148,16 @@ class Join {
   }
 }
 
+/** A streamed series that a join holds, with its time. */
+export interface Held {
+  series: Series;
+  /**
+   * The stamps of the series' samples, with the same length. Undefined while the join
+   * holds no index sample for one of them.
+   */
+  time?: Series;
+}
+
 /**
  * Joins the streams of joined channels to their raw blocks in the store. A join holds
  * the streamed series of its index channel and of the data channels on it while it
@@ -166,7 +176,7 @@ export class Joins {
   // Copies of held series at the alignments they draw at, so each read returns the
   // same objects.
   private readonly copies = new WeakMap<Series, Series>();
-  private readonly pieces = new WeakMap<Series, Series[]>();
+  private readonly pieces = new WeakMap<Series, Held[]>();
 
   constructor(private readonly store: cacheStore.Store) {}
 
@@ -209,17 +219,21 @@ export class Joins {
 
   /**
    * @returns the streamed series that the channel's join holds for it while it waits
-   * for a catch-up read, in alignments where x and y pair. Once the index joins, they
-   * take the block offsets of their index samples.
+   * for a catch-up read, in alignments where x and y pair, each with its time. Once the
+   * index joins, they take the block offsets of their index samples.
    * @param end - The series hold only the samples whose index samples are stamped
    * before end.
    */
-  held(ch: channel.Key, end: TimeStamp = TimeStamp.MAX): Series[] {
+  held(ch: channel.Key, end: TimeStamp = TimeStamp.MAX): Held[] {
     const m = this.members.get(ch);
     if (m == null) return [];
     const j = m.join;
     const before = (s: Series): Series[] => this.before(j, s, end.valueOf());
-    if (!j.indexMember.joined) return m.held.flatMap(before).map((s) => this.copy(s));
+    if (!j.indexMember.joined)
+      return m.held.flatMap(before).map((s) => {
+        const series = this.copy(s);
+        return { series, time: m === j.indexMember ? series : this.heldTime(j, s) };
+      });
     if (m.joined) return [];
     return m.held.flatMap(before).flatMap((s) => this.cut(j, s));
   }
@@ -469,9 +483,17 @@ export class Joins {
     return times == null ? null : { times, pos: Number(alignment - times.alignment) };
   }
 
+  // Returns the stamps of a held data series from the index series that the join holds
+  // at its Core alignments, or undefined while it holds none for some of them.
+  private heldTime(j: Join, s: Series): Series | undefined {
+    const at = this.timesAt(j, s.alignment);
+    if (at == null || at.pos + s.length > at.times.length) return undefined;
+    return at.times.sub(at.pos, at.pos + s.length);
+  }
+
   // Cuts a held data series into pieces at the block offsets of the index samples that
   // share their Core alignment, or none before the join takes those samples.
-  private cut(j: Join, s: Series): Series[] {
+  private cut(j: Join, s: Series): Held[] {
     const cached = this.pieces.get(s);
     if (cached != null) return cached;
     const at = j.locate(s.alignment);
@@ -481,12 +503,14 @@ export class Joins {
       return [];
     }
     const { series: times, runs } = at.mapped;
-    const series = spansOf(runs, at.pos, at.pos + s.length).map(
-      ({ block, from, to, offset }) =>
-        piece(s, from - at.pos, to - at.pos, times, from, block, offset),
+    const held = spansOf(runs, at.pos, at.pos + s.length).map(
+      ({ block, from, to, offset }) => ({
+        series: piece(s, from - at.pos, to - at.pos, times, from, block, offset),
+        time: times.sub(from, to),
+      }),
     );
-    this.pieces.set(s, series);
-    return series;
+    this.pieces.set(s, held);
+    return held;
   }
 
   private writeIndex(j: Join, series: Series[]): void {

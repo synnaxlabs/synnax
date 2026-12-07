@@ -90,7 +90,7 @@ describe("tile", () => {
     it("should read the tile range with the spec's options", async () => {
       const { reader, calls } = createReader();
       const s = createSpec();
-      const series = await reader.read(s);
+      const { series } = await reader.read(s);
       expect(calls).toHaveLength(1);
       expect(calls[0].tr.equals(grid.tileRange(s))).toBe(true);
       expect(calls[0].keys).toEqual([1]);
@@ -129,8 +129,8 @@ describe("tile", () => {
       ]);
       expect(calls).toHaveLength(1);
       expect(calls[0].keys.sort()).toEqual([1, 2]);
-      expect(Array.from(a)).toEqual([1, 1, 1, 1]);
-      expect(Array.from(b)).toEqual([2, 2, 2, 2]);
+      expect(Array.from(a.series)).toEqual([1, 1, 1, 1]);
+      expect(Array.from(b.series)).toEqual([2, 2, 2, 2]);
       reader.close();
     });
 
@@ -176,8 +176,8 @@ describe("tile", () => {
           reader.read(createSpec({ key: 2 })),
         ]);
         expect(calls).toEqual([[1], [1, 2]]);
-        expect(x.series[0].alignmentMultiple).toBe(4n);
-        expect(y.series[0].alignmentMultiple).toBe(4n);
+        expect(x.series.series[0].alignmentMultiple).toBe(4n);
+        expect(y.series.series[0].alignmentMultiple).toBe(4n);
         expect(await reader.read(createSpec({ key: 1 }))).toBe(x);
         reader.close();
       });
@@ -260,7 +260,7 @@ describe("tile", () => {
       const { reader } = createReader({
         readRemote: async () => new framer.Frame([], []),
       });
-      const series = await reader.read(createSpec());
+      const { series } = await reader.read(createSpec());
       expect(series.length).toBe(0);
       reader.close();
     });
@@ -372,9 +372,9 @@ describe("tile", () => {
         await reader.read(createSpec({ tile: 1 }));
         dataType = DataType.UINT8;
         const changed = await reader.read(createSpec({ tile: 2 }));
-        expect(changed.dataType).toEqual(DataType.UINT8);
+        expect(changed.series.dataType).toEqual(DataType.UINT8);
         const kept = await reader.read(createSpec({ tile: 1 }));
-        expect(kept.dataType).toEqual(DataType.FLOAT64);
+        expect(kept.series.dataType).toEqual(DataType.FLOAT64);
         expect(calls).toHaveLength(2);
         reader.close();
       });
@@ -419,7 +419,9 @@ describe("tile", () => {
         expect(reader.read(createSpec({ key: 2 }))).rejects.toThrow("fetch failed"),
       ]);
       failing = false;
-      expect(Array.from(await reader.read(createSpec()))).toEqual([1, 1, 1, 1]);
+      expect(Array.from((await reader.read(createSpec())).series)).toEqual([
+        1, 1, 1, 1,
+      ]);
       reader.close();
     });
 

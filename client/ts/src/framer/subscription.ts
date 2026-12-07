@@ -71,6 +71,12 @@ export type SubscribeRequest = PointsRequest | LatestRequest;
 export interface Snapshot {
   /** The channel's samples in time order. */
   series: MultiSeries;
+  /**
+   * The time of each sample: one series for each series of series, with the same
+   * length. Undefined while the time of one sample is unknown, or for a channel with no
+   * clock.
+   */
+  time?: MultiSeries;
   /** The worst of the channel's stream and read statuses. */
   status: status.Status;
   /**

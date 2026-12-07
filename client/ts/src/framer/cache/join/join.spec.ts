@@ -821,10 +821,12 @@ describe("Joins", () => {
       );
       const whole = joins.held(DATA);
       const cut = joins.held(DATA, at(2));
-      expect(whole.map((s) => s.clock)).toEqual([INDEX]);
-      expect(cut.map((s) => s.length)).toEqual([1]);
-      expect(cut.map((s) => s.clock)).toEqual([INDEX]);
-      expect(joins.held(INDEX, at(2)).map((s) => s.clock)).toEqual([INDEX]);
+      expect(whole.map(({ series }) => series.clock)).toEqual([INDEX]);
+      expect(cut.map(({ series }) => series.length)).toEqual([1]);
+      expect(cut.map(({ series }) => series.clock)).toEqual([INDEX]);
+      expect(joins.held(INDEX, at(2)).map(({ series }) => series.clock)).toEqual([
+        INDEX,
+      ]);
     });
   });
 });
