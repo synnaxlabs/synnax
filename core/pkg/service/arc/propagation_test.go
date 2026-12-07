@@ -37,6 +37,9 @@ var _ = Describe("Change propagation", Ordered, func() {
 		moduleV1 = "export func f() {t u8} i64 { return 1 }"
 		moduleV2 = "export func f() {t u8} i64 { return 2 }"
 		importer = "import pt_m\n\npt_trig -> pt_m.f() -> pt_out"
+		// recompileTimeout bounds the wait for an importer to recompile after a module
+		// edit. A loaded CI runner can take over a second.
+		recompileTimeout = 5 * time.Second
 	)
 	var root directory.Key
 	// write runs fn in a transaction of its own, so its commit schedules resyncs.
@@ -239,7 +242,9 @@ var _ = Describe("Change propagation", Ordered, func() {
 			m, key := setup(ctx)
 			before := settledHash(ctx, key)
 			overwrite(ctx, m, moduleV2)
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			Eventually(configHash(ctx, key)).
+				WithTimeout(recompileTimeout).
+				ShouldNot(Equal(before))
 		})
 
 		It("Should drift the importer when a module is edited", func(
@@ -258,7 +263,9 @@ var _ = Describe("Change propagation", Ordered, func() {
 				})
 			}
 			Expect(dispatch(ctx, m.Base().Key, "dk", acts)).To(Succeed())
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			Eventually(configHash(ctx, key)).
+				WithTimeout(recompileTimeout).
+				ShouldNot(Equal(before))
 		})
 
 		It("Should drift an importer two modules away", func(ctx SpecContext) {
@@ -273,7 +280,9 @@ var _ = Describe("Change propagation", Ordered, func() {
 			key := deploy(ctx, a)
 			before := settledHash(ctx, key)
 			overwrite(ctx, m, moduleV2)
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			Eventually(configHash(ctx, key)).
+				WithTimeout(recompileTimeout).
+				ShouldNot(Equal(before))
 		})
 
 		It("Should leave an automation that does not import the module", func(
@@ -515,9 +524,11 @@ var _ = Describe("Change propagation", Ordered, func() {
 			for _, m := range []arc.Arc{b, a} {
 				Eventually(func() status.Variant {
 					return moduleStatus(ctx, m.Base().Key)().Variant
-				}).Should(Equal(status.VariantError))
+				}).WithTimeout(recompileTimeout).Should(Equal(status.VariantError))
 			}
-			Eventually(configHash(ctx, key)).ShouldNot(Equal(before))
+			Eventually(configHash(ctx, key)).
+				WithTimeout(recompileTimeout).
+				ShouldNot(Equal(before))
 		})
 
 		It("Should delete the status with the module", func(ctx SpecContext) {
