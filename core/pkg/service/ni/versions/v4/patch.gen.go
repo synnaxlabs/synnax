@@ -4183,8 +4183,8 @@ func (cidcc *CIDutyCycleChannel) HashContent(h *content.Hash) {
 // Patch applies the path action at c, which is not done, to the value.
 func (cjc *CJC) Patch(c patch.Cursor) error {
 	switch v := cjc.Variant.(type) {
-	case BuiltInCJC:
-		c, ok := c.Guard("source", "built_in")
+	case BuiltinCJC:
+		c, ok := c.Guard("source", "builtin")
 		if !ok {
 			return nil
 		}
@@ -4230,8 +4230,8 @@ func (cjc *CJC) Patch(c patch.Cursor) error {
 // HashContent writes the content of the value to h, without its keys.
 func (cjc *CJC) HashContent(h *content.Hash) {
 	switch v := cjc.Variant.(type) {
-	case BuiltInCJC:
-		h.String("built_in")
+	case BuiltinCJC:
+		h.String("builtin")
 		v.HashContent(h)
 	case ConstValCJC:
 		h.String("const_val")
@@ -4245,7 +4245,7 @@ func (cjc *CJC) HashContent(h *content.Hash) {
 }
 
 // Patch applies the path action at c, which is not done, to the value.
-func (bicjc *BuiltInCJC) Patch(c patch.Cursor) error {
+func (bcjc *BuiltinCJC) Patch(c patch.Cursor) error {
 	switch c.Segment() {
 	default:
 		return c.UnknownField()
@@ -4253,7 +4253,7 @@ func (bicjc *BuiltInCJC) Patch(c patch.Cursor) error {
 }
 
 // HashContent writes the content of the value to h, without its keys.
-func (bicjc *BuiltInCJC) HashContent(h *content.Hash) {
+func (bcjc *BuiltinCJC) HashContent(h *content.Hash) {
 }
 
 // Patch applies the path action at c, which is not done, to the value.

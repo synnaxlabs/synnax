@@ -51,7 +51,7 @@ class TestNITask:
                     "range": {"lower": 0, "upper": 1},
                     "units": "DegC",
                     "thermocouple_type": "J",
-                    "cjc": {"source": "built_in"},
+                    "cjc": {"source": "builtin"},
                 },
                 {
                     "name": "",
@@ -741,6 +741,17 @@ class TestNITask:
                     "channels": [{"type": "not_a_channel", "key": "test"}],
                 }
             )
+
+    def test_deprecated_built_in_cjc(self) -> None:
+        """Should warn and return BuiltinCJC through the deprecated BuiltInCJC."""
+        with pytest.warns(DeprecationWarning, match="Use ni.BuiltinCJC"):
+            cjc = sy.ni.BuiltInCJC()
+        assert cjc == sy.ni.BuiltinCJC()
+        assert cjc.source == "builtin"
+
+    def test_unknown_attribute_raises(self) -> None:
+        with pytest.raises(AttributeError):
+            _ = sy.ni.NotAnAttribute
 
 
 @pytest.mark.ni

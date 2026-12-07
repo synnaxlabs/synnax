@@ -7,6 +7,8 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
+import warnings
+
 from synnax.ni import chassis, device
 from synnax.ni.client import Client
 from synnax.ni.device import TerminalConfig
@@ -66,7 +68,7 @@ from synnax.ni.types_gen import (
     BaseAOChannel,
     BaseCIChannel,
     BridgeConfig,
-    BuiltInCJC,
+    BuiltinCJC,
     ChanCJC,
     CIAngularPositionUnits,
     CIAngularVelocityUnits,
@@ -173,7 +175,7 @@ __all__ = [
     "BaseAOChannel",
     "BaseCIChannel",
     "BridgeConfig",
-    "BuiltInCJC",
+    "BuiltinCJC",
     "CIAngularPositionUnits",
     "CIAngularVelocityUnits",
     "CIChannel",
@@ -239,3 +241,14 @@ __all__ = [
     "chassis",
     "device",
 ]
+
+
+def __getattr__(name: str) -> type[BuiltinCJC]:
+    if name != "BuiltInCJC":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    warnings.warn(
+        "ni.BuiltInCJC is deprecated. Use ni.BuiltinCJC.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
+    return BuiltinCJC
