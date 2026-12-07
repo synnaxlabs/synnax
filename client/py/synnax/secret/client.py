@@ -7,7 +7,6 @@
 #  License, use of this software will be governed by the Apache License, Version 2.0,
 #  included in the file licenses/APL.txt.
 
-import warnings
 from collections.abc import Mapping
 from typing import Any, Literal, overload
 from uuid import UUID, uuid4
@@ -79,10 +78,6 @@ class Client:
     def create(self, *, name: str, filename: str, rack: RackKey) -> Secret: ...
 
     @overload
-    @warnings.deprecated("The file_name argument is deprecated. Use filename.")
-    def create(self, *, name: str, file_name: str, rack: RackKey) -> Secret: ...
-
-    @overload
     def create(self, secrets: New) -> Secret: ...
 
     @overload
@@ -96,7 +91,6 @@ class Client:
         value: str | None = None,
         filename: str | None = None,
         rack: RackKey | None = None,
-        file_name: str | None = None,
     ) -> Secret | list[Secret]:
         """Creates secrets.
 
@@ -108,8 +102,6 @@ class Client:
         :param filename: The name of a file secret's file in the secrets folder of
             its rack.
         :param rack: The key of the rack that reads the file of a file secret.
-        :param file_name: Deprecated: use ``filename``. The next minor release removes
-            it.
         :returns: The created secret, or a list when ``secrets`` is a list. Values are
             never returned.
         :raises ValidationError: If ``secrets`` is omitted and the keyword arguments do
@@ -119,13 +111,6 @@ class Client:
             value, a filename that is a path, or a rack that does not exist.
         :raises AccessDenied: If the caller cannot create secrets.
         """
-        if file_name is not None:
-            warnings.warn(
-                "The file_name argument of secrets.create is deprecated. Use filename.",
-                DeprecationWarning,
-                stacklevel=2,
-            )
-            filename = filename if filename is not None else file_name
         is_single = not isinstance(secrets, list)
         if secrets is None:
             if (
