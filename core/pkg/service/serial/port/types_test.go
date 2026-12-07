@@ -15,6 +15,7 @@ import (
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
+	"github.com/synnaxlabs/synnax/pkg/service/channel"
 	"github.com/synnaxlabs/synnax/pkg/service/serial/port"
 	. "github.com/synnaxlabs/x/testutil"
 	"github.com/synnaxlabs/x/validate"
@@ -33,6 +34,10 @@ var _ = Describe("Port", func() {
 			StopBits:    port.StopBitsTwo,
 			FlowControl: port.FlowControlHardware,
 		},
+		Reads: map[string]port.ReadChannels{
+			"entry#message": {Index: 1, Channels: map[string]channel.Key{"/lat": 2}},
+		},
+		Writes: map[string]port.WriteChannel{"target#cmd": {Channel: 3}},
 	}
 	with := func(change func(*port.Port)) port.Port {
 		p := valid
@@ -44,6 +49,16 @@ var _ = Describe("Port", func() {
 		var got port.Port
 		Expect(json.Unmarshal(MustSucceed(json.Marshal(valid)), &got)).To(Succeed())
 		Expect(got).To(Equal(valid))
+	})
+
+	It("Should default to no reads and no writes", func() {
+		var got port.Port
+		Expect(json.Unmarshal(
+			[]byte(`{"rack":1,"name":"GPS","path":"COM3","line":{}}`),
+			&got,
+		)).To(Succeed())
+		Expect(got.Reads).To(BeEmpty())
+		Expect(got.Writes).To(BeEmpty())
 	})
 
 	It("Should apply the line defaults", func() {
