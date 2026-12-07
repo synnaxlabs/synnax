@@ -24,6 +24,7 @@ import (
 	icdv1 "github.com/synnaxlabs/synnax/pkg/service/icd/versions/v1"
 	v2 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v2"
 	v3 "github.com/synnaxlabs/synnax/pkg/service/mqtt/versions/v3"
+	"github.com/synnaxlabs/synnax/pkg/service/task/config"
 	"github.com/synnaxlabs/x/content"
 )
 
@@ -71,15 +72,26 @@ type readResolver struct {
 }
 
 // resolve moves the inline entries of cfg into a new ICD named name, then checks each
-// enabled entry of cfg against its ICD and its channels, read through snap. It returns
-// the write that creates the ICD and the enumerations of its fields, or nil when cfg
-// holds no inline entries.
+// enabled entry of cfg against its ICD and its channels, read through snap, with the
+// Keep that config.Ratchet returns for stored. It returns the write that creates the
+// ICD and the enumerations of its fields, or nil when cfg holds no inline entries.
 func (r readResolver) resolve(
 	ctx context.Context,
 	snap gorp.Snapshot,
 	name string,
-	cfg *ReadConfig,
+	stored, cfg *ReadConfig,
 ) (func(context.Context, gorp.Tx) error, error) {
+	keep, err := config.Ratchet(
+		stored,
+		cfg,
+		func(c *ReadConfig, keep config.Keep) error {
+			_, err := check(ctx, snap, r.reads, c, nil, nil, keep)
+			return err
+		},
+	)
+	if err != nil {
+		return nil, err
+	}
 	in := enumeration.NewPendingInterner()
 	ic, ok, err := v3.ResolveReadConfig(
 		ctx, snap, r.channels, name, cfg, in.Intern, v2.NoteLift(r.ins, cfg.Key),
@@ -91,7 +103,7 @@ func (r readResolver) resolve(
 	if ok {
 		icds[ic.Key] = ic
 	}
-	_, err = check(ctx, snap, r.reads, cfg, icds, in.Pending())
+	_, err = check(ctx, snap, r.reads, cfg, icds, in.Pending(), keep)
 	if err != nil || !ok {
 		return nil, err
 	}
@@ -123,7 +135,7 @@ func (r readResolver) checkReferences(
 	snap gorp.Snapshot,
 	cfg *ReadConfig,
 ) error {
-	if _, err := check(ctx, snap, r.reads, cfg, nil, nil); err != nil {
+	if _, err := check(ctx, snap, r.reads, cfg, nil, nil, nil); err != nil {
 		return err
 	}
 	return r.reads.CheckBound(ctx, snap, readsOf(cfg))
@@ -159,8 +171,9 @@ func (r readResolver) detachReferences(
 
 // check checks each enabled entry of cfg, in order, against its ICD, from icds or else
 // read through snap, and its channels. enumerations holds the enumerations that a write
-// has yet to create. It returns the Checker that holds the claims of cfg. A task save
-// and a task configure both run it.
+// has yet to create. It goes on past each error that keep, when not nil, keeps. It
+// returns the Checker that holds the claims of cfg. A task save and a task configure
+// both run it.
 func check(
 	ctx context.Context,
 	snap gorp.Snapshot,
@@ -168,6 +181,7 @@ func check(
 	cfg *ReadConfig,
 	icds map[icd.Key]icd.ICD,
 	enumerations []enumeration.Enumeration,
+	keep config.Keep,
 ) (read.Checker, error) {
 	c, err := resolver.NewChecker(
 		ctx, snap, readsOf(cfg), tagsOf(cfg), icds, enumerations,
@@ -179,12 +193,19 @@ func check(
 		switch entry := e.Variant.(type) {
 		case PlainReadEntry:
 			if !entry.Disabled {
-				err = c.Read(readOf(i, entry))
+				err = c.Read(readOf(i, entry), keep)
 			}
 		case SparkplugReadEntry:
 			if !entry.Disabled && entry.Channel != 0 {
 				path := []string{"entries", strconv.Itoa(i), "channel"}
-				err = c.Tag(entry.Channel, path, takesTags)
+				if err = c.Tag(
+					entry.Channel,
+					path,
+					takesTags,
+				); keep != nil &&
+					keep(err) {
+					err = nil
+				}
 			}
 		}
 		if err != nil {

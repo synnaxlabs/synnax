@@ -668,6 +668,7 @@ var _ = Describe("Metrics", func() {
 				svc := MustOpen(metrics.OpenService(ctx, metrics.ServiceConfig{
 					Status:             statusSvc,
 					Channel:            channelSvc,
+					Calculation:        calcSvc,
 					Group:              groupSvc,
 					DB:                 dist.DB,
 					Framer:             framerSvc,

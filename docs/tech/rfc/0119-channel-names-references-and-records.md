@@ -157,15 +157,15 @@ Channel struct {
   name at the root, or creates it, and adds the key to a set on the channel service
   (precedent: `core/pkg/service/task/service.go:231-250`). The delete and rename guards
   (`writer.go:979`, `:1027`), a new guard that refuses a move of a built-in, Arc
-  (`resolver.go:44`, `:82`), the `Hidden` hook (`resource.go:26`), and the `built_in`
+  (`resolver.go:44`, `:82`), the `Hidden` hook (`resource.go:26`), and the `builtin`
   filter line read the set. No route serves it: the filter line is the one way to ask.
-  The line becomes a typed line of an operator type, `built_in filter.Bool`, which
-  Oracle generates like a bare line in every client, so a caller writes `built_in=False`
-  or `{eq: false}`. Built-in is the one word in every layer: `built_in` on the wire and
-  in Python, `builtIn` in TypeScript, and `BuiltIn` in Go. The create parameter
-  `internal` goes from both clients. The TypeScript client keeps the set privately for
-  its cache, filled by one retrieve with `builtIn` true per epoch. `Declare` takes the
-  key out of the set that the license check counts (`service.go:119-121`).
+  The line becomes a typed line of an operator type, `builtin filter.Bool`, which Oracle
+  generates like a bare line in every client, so a caller writes `builtin=False` or
+  `{eq: false}`. Built-in is the one word in every layer: `builtin` on the wire and in
+  Python and TypeScript, and `Builtin` in Go. The create parameter `internal` goes from
+  both clients. The TypeScript client keeps the set privately for its cache, filled by
+  one retrieve with `builtin` true per epoch. `Declare` takes the key out of the set
+  that the license check counts (`service.go:119-121`).
 - **Name clash with a built-in**: `Declare` adopts a channel at the root with the same
   name, `data_type`, and `virtual`, unless a calculation computes it. Any other holder
   of the name is a user channel: `Declare` renames it with the first free suffix, writes

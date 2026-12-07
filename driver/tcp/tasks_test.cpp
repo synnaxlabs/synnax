@@ -49,6 +49,7 @@
 #include "driver/bus/receiver.h"
 #include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
+#include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
 #include "driver/common/write_task.h"
@@ -62,34 +63,7 @@
 
 namespace driver::tcp {
 namespace {
-/// @returns a channel of dt with key that index indexes.
-synnax::channel::Channel channel(
-    const synnax::channel::Key key,
-    const x::telem::DataType &dt,
-    const synnax::channel::Key index
-) {
-    synnax::channel::Channel ch;
-    ch.key = key;
-    ch.data_type = dt;
-    ch.index = index;
-    ch.is_index = dt == x::telem::TIMESTAMP_T;
-    ch.is_virtual = index == 0 && !ch.is_index;
-    return ch;
-}
-
-/// @returns an ICD of lines such as "T,12.5" whose message has the text field v.
-synnax::icd::ICD lines(const synnax::icd::DelimitedTextField &v) {
-    synnax::icd::Message m;
-    m.key = x::uuid::create();
-    m.name = "reading";
-    m.payload = synnax::icd::TextPayload{.prefix = "T", .fields = {v}};
-    synnax::icd::ICD ic;
-    ic.key = x::uuid::create();
-    ic.name = "sensor";
-    ic.framing = synnax::icd::DelimitedFraming{};
-    ic.messages = {m};
-    return ic;
-}
+using bus::testutil::channel;
 
 /// @brief Server is a TCP server on the loopback interface that plays the device.
 struct Server {
@@ -219,21 +193,15 @@ protected:
     /// fixture when null.
     void create_read(std::shared_ptr<task::Context> ctx = nullptr) {
         if (ctx == nullptr) ctx = this->ctx;
-        synnax::icd::DelimitedTextField v;
-        v.key = x::uuid::create();
-        v.name = "v";
-        v.position = 1;
-        const auto ic = lines(v);
+        const auto v = bus::testutil::text_field("v", 1);
+        const auto ic = bus::testutil::text_icd(v, {.prefix = "T"});
         const std::map<synnax::channel::Key, synnax::channel::Channel> channels{
             {1, channel(1, x::telem::TIMESTAMP_T, 1)},
             {2, channel(2, x::telem::FLOAT64_T, 1)},
         };
         auto receiver = ASSERT_NIL_P(
             bus::Receiver::create(
-                {{.icd = ic.key,
-                  .messages =
-                      {{.message = ic.messages[0].key,
-                        .bindings = {{.field = v.key, .channel = 2}}}}}},
+                {bus::testutil::read_entry(ic, v, 2)},
                 {ic},
                 channels,
                 {},
@@ -362,24 +330,11 @@ TEST_F(TCPTasks, ReadsWhileDeviceStatusWriteBlocks) {
 
 /// @brief it should send the message of a command to the server.
 TEST_F(TCPTasks, SendsCommandedMessage) {
-    synnax::icd::DelimitedTextField v;
-    v.key = x::uuid::create();
-    v.name = "v";
-    synnax::icd::Message m;
-    m.key = x::uuid::create();
-    m.name = "setpoint";
-    m.payload = synnax::icd::TextPayload{.fields = {v}};
-    synnax::icd::ICD ic;
-    ic.key = x::uuid::create();
-    ic.name = "valve";
-    ic.framing = synnax::icd::DelimitedFraming{};
-    ic.messages = {m};
-    synnax::icd::ChannelWriteBinding b;
-    b.field = v.key;
-    b.channel = 2;
+    const auto v = bus::testutil::text_field("v");
+    const auto ic = bus::testutil::text_icd(v, {.icd = "valve", .message = "setpoint"});
     auto sender = ASSERT_NIL_P(
         bus::Sender::create(
-            {{.icd = ic.key, .message = {.message = m.key, .bindings = {b}}}},
+            {bus::testutil::write_target(ic, v, 2)},
             {ic},
             {{2, channel(2, x::telem::FLOAT64_T, 0)}},
             {},

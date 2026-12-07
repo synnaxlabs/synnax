@@ -9,7 +9,7 @@
 
 import { panel, type Synnax as Client } from "@synnaxlabs/client";
 import {
-  type BuiltInRole,
+  type BuiltinRole,
   createPanelProject,
   createTestClient,
   RoleClients,
@@ -665,7 +665,7 @@ describe("Panel.Mosaic empty state permissions", () => {
     await screen.findByText("No panels open");
   };
 
-  it.each<BuiltInRole>(["Viewer", "Operator"])(
+  it.each<BuiltinRole>(["Viewer", "Operator"])(
     "should withhold the create action from a %s",
     async (role) => {
       await renderEmpty(await roles.get(role));

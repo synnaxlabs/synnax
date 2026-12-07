@@ -159,7 +159,7 @@ type Service struct {
 	// before its commit and takes it out again when the commit fails. Each change
 	// replaces the set under mu, so a read takes no lock.
 	builtIns atomic.Pointer[builtInSet]
-	// builtInFilters holds the filters of MatchBuiltIn.
+	// builtInFilters holds the filters of MatchBuiltin.
 	builtInFilters builtInFilters
 	// tombstones holds the paths of deleted channels that a display still holds.
 	tombstones *tombstones

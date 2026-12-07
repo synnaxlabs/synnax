@@ -193,7 +193,6 @@ struct TaskConfig : ::synnax::task::PersistConfig {
 
 /// @brief arc runtime task that manages both read and write pipelines.
 class Task final : public task::Task {
-    std::shared_ptr<::arc::runtime::Runtime> runtime;
     /// @brief allocates the RT core of each run. Null for a loop that runs unpinned.
     std::shared_ptr<x::thread::rt::Manager> rt_manager;
     x::thread::rt::Config rt_config;
@@ -213,18 +212,8 @@ class Task final : public task::Task {
     /// @brief the calculator that a swap replaced, which the reload thread destroys
     /// so that the control thread does not.
     std::unique_ptr<Calculator> retired;
-    std::unique_ptr<pipeline::Acquisition> acquisition;
-    /// @brief the write channels that other writers control, or null when the Driver
-    /// has no control state.
-    std::unique_ptr<blocked::Tracker> blocked;
-    std::unique_ptr<pipeline::Control> control;
-    class Reloader;
-    /// @brief loads the calculations again when they change.
-    std::unique_ptr<Reloader> reloader;
-    /// @brief streams the channel changes that ask the reloader for a reload.
-    std::unique_ptr<pipeline::Control> watch;
     /// @brief guards state, opening, and pending_starts, which the command, pipeline,
-    /// and runtime threads all touch.
+    /// runtime, and outbox threads all touch.
     std::mutex state_mu;
     common::StatusHandler state;
     /// @brief true from a start until the command streamer opens or fails to open.
@@ -266,6 +255,37 @@ class Task final : public task::Task {
     /// @brief stops the task for an exit call, since the runtime thread cannot stop
     /// itself.
     std::thread exit_thread;
+    /// @brief the task is ending, so a late report must not reach the runtime.
+    bool closed = false;
+    // Declared after state, so the status module stops its reports before state ends.
+    std::shared_ptr<::arc::runtime::Runtime> runtime;
+    std::unique_ptr<pipeline::Acquisition> acquisition;
+    /// @brief the write channels that other writers control, or null when the Driver
+    /// has no control state.
+    std::unique_ptr<blocked::Tracker> blocked;
+    std::unique_ptr<pipeline::Control> control;
+    /// @brief the keys of the channels that carry the changes that can change the
+    /// calculations.
+    struct Signals {
+        synnax::channel::Key channel_set = 0;
+        synnax::channel::Key channel_delete = 0;
+        synnax::channel::Key calculation_set = 0;
+    };
+    class Reloader;
+    /// @brief loads the calculations again when they change.
+    std::unique_ptr<Reloader> reloader;
+    /// @brief streams the channel and calculation changes that ask the reloader for a
+    /// reload.
+    std::unique_ptr<pipeline::Control> watch;
+
+    /// @brief sends a warning while the runtime runs. Drops a report that comes after a
+    /// stop, such as a late outbox result, so it does not replace the stopped status.
+    void
+    warn_while_running(const std::string &message, const std::string &description) {
+        std::lock_guard lock(this->state_mu);
+        if (!this->closed && this->runtime->running())
+            this->state.send_warning(message, description);
+    }
 
     /// @brief swaps in the reloaded calculator, if there is one. A restore can take it
     /// back after has_reloaded was read, so this checks again under reload_mu.
@@ -668,46 +688,46 @@ class Task final : public task::Task {
             this->cv.notify_all();
         }
 
-        /// @brief returns true if frame, from the channel set or delete channel,
-        /// changes a watched channel.
-        [[nodiscard]] bool changes(
-            const x::telem::Frame &frame,
-            const synnax::channel::Key set_key,
-            const synnax::channel::Key delete_key
-        ) const {
+        /// @brief returns true if frame, from the channels of signals, changes a
+        /// watched channel, or the calculation of one.
+        [[nodiscard]] bool
+        changes(const x::telem::Frame &frame, const Signals &signals) const {
             std::lock_guard lock(this->mu);
+            const auto sets_watched = [this](
+                                          const x::telem::Series &series,
+                                          const std::string &field
+                                      ) {
+                for (const auto &v: series.json_values())
+                    if (this->watched.contains(v.at(field).get<synnax::channel::Key>()))
+                        return true;
+                return false;
+            };
             for (const auto [key, series]: frame)
-                if (key == delete_key) {
+                if (key == signals.channel_delete) {
                     for (const auto k: series.values<synnax::channel::Key>())
                         if (this->watched.contains(k)) return true;
-                } else if (key == set_key)
-                    for (const auto &ch: series.json_values())
-                        if (this->watched.contains(
-                                ch.at("key").get<synnax::channel::Key>()
-                            ))
-                            return true;
+                } else if (key == signals.channel_set) {
+                    if (sets_watched(series, "key")) return true;
+                } else if (
+                    key == signals.calculation_set && sets_watched(series, "output")
+                )
+                    return true;
             return false;
         }
     };
 
     /// @brief sink that asks for a reload of the calculations when a channel they use
-    /// changes, and each time its streamer opens, so that edits made during an outage
-    /// apply.
+    /// or the calculation of one changes, and each time its streamer opens, so that
+    /// edits made during an outage apply.
     class Watch final : public pipeline::Sink {
         Task &task;
-        synnax::channel::Key set_key;
-        synnax::channel::Key delete_key;
+        Signals signals;
 
     public:
-        Watch(
-            Task &task,
-            const synnax::channel::Key set_key,
-            const synnax::channel::Key delete_key
-        ):
-            task(task), set_key(set_key), delete_key(delete_key) {}
+        Watch(Task &task, const Signals &signals): task(task), signals(signals) {}
 
         x::errors::Error write(x::telem::Frame &frame) override {
-            if (this->task.reloader->changes(frame, this->set_key, this->delete_key))
+            if (this->task.reloader->changes(frame, this->signals))
                 this->task.reloader->request();
             return x::errors::NIL;
         }
@@ -823,11 +843,20 @@ public:
         const synnax::task::Task &task_meta,
         const std::shared_ptr<task::Context> &ctx,
         const TaskConfig &cfg,
+        const std::pair<std::shared_ptr<status::Keys>, x::errors::Error> &keys,
         std::shared_ptr<pipeline::WriterFactory> writer_factory = nullptr,
         std::shared_ptr<pipeline::StreamerFactory> streamer_factory = nullptr,
         const std::shared_ptr<x::thread::rt::Manager> &rt_manager = nullptr,
         std::shared_ptr<pipeline::StreamerFactory> watch_factory = nullptr
     ) {
+        auto [outbox, outbox_err] = ctx->outbox();
+        // Only a task without an outbox or keys compiles the module to read its
+        // imports, and it compiles it once.
+        if (outbox_err || keys.second) {
+            const auto imports = status::wasm_imports(cfg.program);
+            if (status::sets_statuses(cfg.program, imports))
+                return {nullptr, outbox_err ? outbox_err : keys.second};
+        }
         auto task = std::unique_ptr<Task>(new Task(task_meta, ctx));
 
         if (rt_manager != nullptr) {
@@ -861,14 +890,12 @@ public:
             .factories =
                 {
                     std::make_shared<::driver::arc::status::Module>(
-                        ctx->client,
+                        outbox,
+                        keys.first,
                         [task_ptr = task.get()](
                             const std::string &message,
                             const std::string &description
-                        ) {
-                            std::lock_guard lock(task_ptr->state_mu);
-                            task_ptr->state.send_warning(message, description);
-                        }
+                        ) { task_ptr->warn_while_running(message, description); }
                     ),
                     std::make_shared<::driver::arc::program::Module>(task->exit_state),
                     std::make_shared<::driver::arc::ranges::Module>(
@@ -1017,20 +1044,22 @@ public:
             );
         }
         if (task->control && !cfg.calculations.empty()) {
-            auto [signals, signals_err] = ctx->client->channels.retrieve(
+            auto [channels, channels_err] = ctx->client->channels.retrieve(
                 std::vector{
                     synnax::channel::SET_CHANNEL,
                     synnax::channel::DELETE_CHANNEL,
+                    synnax::arc::CALCULATION_SET_CHANNEL,
                 }
             );
-            if (signals_err) return {nullptr, signals_err};
-            synnax::channel::Key set_key = 0;
-            synnax::channel::Key delete_key = 0;
-            for (const auto &ch: signals)
+            if (channels_err) return {nullptr, channels_err};
+            Signals signals;
+            for (const auto &ch: channels)
                 if (ch.name == synnax::channel::SET_CHANNEL)
-                    set_key = ch.key;
+                    signals.channel_set = ch.key;
                 else if (ch.name == synnax::channel::DELETE_CHANNEL)
-                    delete_key = ch.key;
+                    signals.channel_delete = ch.key;
+                else if (ch.name == synnax::arc::CALCULATION_SET_CHANNEL)
+                    signals.calculation_set = ch.key;
             if (!watch_factory)
                 watch_factory = std::make_shared<pipeline::SynnaxStreamerFactory>(
                     ctx->client
@@ -1048,8 +1077,15 @@ public:
             );
             task->watch = std::make_unique<pipeline::Control>(
                 std::move(watch_factory),
-                synnax::framer::StreamerConfig{.channels = {set_key, delete_key}},
-                std::make_unique<Watch>(*task, set_key, delete_key),
+                synnax::framer::StreamerConfig{
+                    .channels =
+                        {
+                            signals.channel_set,
+                            signals.channel_delete,
+                            signals.calculation_set,
+                        }
+                },
+                std::make_unique<Watch>(*task, signals),
                 x::breaker::default_config("arc_watch"),
                 "arc_watch"
             );
@@ -1147,9 +1183,15 @@ public:
 
     [[nodiscard]] std::string name() const override { return "Arc Runtime Task"; }
 
+    /// @brief keeps a late status report from reaching the runtime while it ends, and
+    /// stops the scopes and exit threads.
     ~Task() override {
         // A control change calls into the task through the tracker.
         if (this->blocked != nullptr) this->blocked->close();
+        {
+            std::lock_guard lock(this->state_mu);
+            this->closed = true;
+        }
         {
             std::lock_guard lock(this->status_mu);
             this->status_closed = true;

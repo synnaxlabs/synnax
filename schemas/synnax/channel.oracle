@@ -312,7 +312,7 @@ APIChannel struct {
             used for streaming purposes.
         """
     }
-    built_in    bool = false {
+    builtin     bool = false {
         @doc value "is true for a channel that a Core service makes for its own work."
         @output
     }
@@ -398,7 +398,7 @@ APIChannel struct {
 New struct extends APIChannel {
     -status
     -uses
-    -built_in
+    -builtin
     -path
     data_type? {
         @doc value """
@@ -464,7 +464,7 @@ Where filter Channel {
     leaseholder
     data_type
     is_index
-    built_in    filter.Bool        {
+    builtin     filter.Bool        {
         @doc value "matches the built-in channels, or every other channel when false."
     }
     virtual     bool               {

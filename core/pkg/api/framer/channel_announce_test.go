@@ -97,8 +97,9 @@ var _ = Describe("Old API edits that let a subject read a calculation", func() {
 		Expect(MustSucceed(client.Receive()).Frame.Empty()).To(BeTrue())
 		return u
 	}
-	// until returns the batches that the stream receives up to and with the first batch
-	// for witness.
+	// until returns the batches that the stream receives up to and with the first
+	// rename of witness. The stream can receive the batches of a commit from before it
+	// opened, so only a rename marks a point in the stream.
 	until := func(witness channel.Key) []batch {
 		GinkgoHelper()
 		var out []batch
@@ -110,7 +111,10 @@ var _ = Describe("Old API edits that let a subject read a calculation", func() {
 					var b batch
 					Expect(json.Unmarshal(sample, &b)).To(Succeed())
 					out = append(out, b)
-					seen = seen || b.Key == witness
+					seen = seen || b.Key == witness && slices.ContainsFunc(
+						b.Actions,
+						func(a channel.Action) bool { return a.Rename != nil },
+					)
 				}
 			}
 			if seen {
@@ -219,6 +223,8 @@ var _ = Describe("Old API edits that let a subject read a calculation", func() {
 			before := retrieveAs(ctx, reader, output.Key())
 			Expect(before.Calculated).To(BeTrue())
 			Expect(before.Expression).To(BeEmpty())
+			rename(ctx, witness)
+			until(witness.Key())
 			dispatchOld(ctx, output.Key(), set("operations", []channel.Operation{}))
 			Expect(retrieveAs(ctx, reader, output.Key()).Expression).
 				To(Equal(double(in)))
@@ -253,6 +259,8 @@ var _ = Describe("Old API edits that let a subject read a calculation", func() {
 				channel.ResourceID(witness.Key()),
 			)
 			Expect(retrieveAs(ctx, reader, output.Key()).Operations).To(BeEmpty())
+			rename(ctx, witness)
+			until(witness.Key())
 			dispatchOld(ctx, output.Key(), set("expression", double(in)))
 			Expect(retrieveAs(ctx, reader, output.Key()).Operations).To(HaveLen(1))
 			rename(ctx, witness)

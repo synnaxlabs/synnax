@@ -22,7 +22,7 @@ from synnax.ethercat.slave.types_gen import (
     Slave,
     Where,
 )
-from synnax.util import request_where, returns_one, sole
+from synnax.util import DeleteRequest, DispatchRequest, request_where, returns_one, sole
 from x.lists import normalize
 
 SET_CHANNEL = "sy_ethercat_slave_set"
@@ -35,16 +35,6 @@ class _CreateRequest(BaseModel):
 
 class _CreateResponse(BaseModel):
     slaves: list[Slave] = Field(default_factory=list)
-
-
-class _DispatchRequest(BaseModel):
-    key: Key
-    dispatch_key: str = ""
-    actions: list[Action]
-
-
-class _DeleteRequest(BaseModel):
-    keys: list[Key]
 
 
 class Client:
@@ -170,7 +160,7 @@ class Client:
         :raises NotFoundError: If no slave has the key.
         :raises ValidationError: If an action fails, or the result is invalid.
         """
-        req = _DispatchRequest(key=key, actions=normalize(actions))
+        req = DispatchRequest[Key, Action](key=key, actions=normalize(actions))
         self._client.send("/ethercat/slave/dispatch", req, Empty)
 
     def delete(self, keys: Key | list[Key]) -> None:
@@ -179,5 +169,5 @@ class Client:
 
         :param keys: The key of the slave to delete, or a list of keys.
         """
-        req = _DeleteRequest(keys=normalize(keys))
+        req = DeleteRequest[Key](keys=normalize(keys))
         self._client.send("/ethercat/slave/delete", req, Empty)

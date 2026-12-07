@@ -153,6 +153,12 @@ var _ = Describe("Provision", func() {
 			[]access.Action{access.ActionRetrieve},
 		),
 		Entry(
+			"Driver calculations",
+			"Driver Calculation View Access",
+			resource.TypeCalculation,
+			[]access.Action{access.ActionRetrieve},
+		),
+		Entry(
 			"Driver certificates",
 			"Driver Certificate Access",
 			resource.TypeCertificate,
@@ -192,6 +198,29 @@ var _ = Describe("Provision", func() {
 			Entry(&renamed).
 			Exec(ctx, db)).To(Succeed())
 		Expect(renamed.Name).To(Equal("Driver Edit Access"))
+	})
+
+	It("Should give a stored built-in role a built-in policy that it lacks", func(
+		ctx SpecContext,
+	) {
+		driver := provision(ctx).DriverKey
+		var lacked policy.Policy
+		Expect(policySvc.NewRetrieve().
+			Where(policy.MatchNames("Driver Calculation View Access")).
+			Entry(&lacked).
+			Exec(ctx, db)).To(Succeed())
+		Expect(gorp.NewDelete[policy.Key, policy.Policy]().
+			Where(gorp.MatchKeys[policy.Key, policy.Policy](lacked.Key)).
+			Exec(ctx, db)).To(Succeed())
+		Expect(provision(ctx).DriverKey).To(Equal(driver))
+		var given policy.Policy
+		Expect(policySvc.NewRetrieve().
+			Where(policy.MatchNames("Driver Calculation View Access")).
+			Entry(&given).
+			Exec(ctx, db)).To(Succeed())
+		Expect(given.Role).To(Equal(driver))
+		Expect(given.Objects).To(Equal([]resource.ID{{Type: resource.TypeCalculation}}))
+		Expect(given.Actions).To(Equal([]access.Action{access.ActionRetrieve}))
 	})
 
 	It("Should restore the actions of a stored built-in policy", func(ctx SpecContext) {

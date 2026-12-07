@@ -547,8 +547,8 @@ struct ManagerConfig {
     }
 };
 
-/// @brief TaskManager is responsible for configuring, executing, and commanding
-/// data acquisition and control tasks.
+/// @brief Manager configures, runs, and sends commands to the data acquisition and
+/// control tasks.
 class Manager {
 public:
     Manager(

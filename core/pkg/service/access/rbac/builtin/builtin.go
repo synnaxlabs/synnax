@@ -208,6 +208,12 @@ var (
 			Internal: true,
 		},
 		{
+			Name:     "Driver Calculation View Access",
+			Objects:  []resource.ID{{Type: resource.TypeCalculation}},
+			Actions:  []access.Action{access.ActionRetrieve},
+			Internal: true,
+		},
+		{
 			Name:    "Driver Certificate Access",
 			Objects: []resource.ID{{Type: resource.TypeCertificate}},
 			Actions: []access.Action{

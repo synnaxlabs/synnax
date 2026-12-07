@@ -57,6 +57,32 @@ outbox_failure(const std::filesystem::path &dir, const x::errors::Error &err) {
     };
 }
 
+status::Health
+keys_warning(const std::filesystem::path &path, const x::errors::Error &err) {
+    return {
+        .variant = synnax::status::VARIANT_WARNING,
+        .message = KEYS_WARNING_MSG,
+        .description = "The Driver cannot use the status keys file " + path.string() +
+                       ": " + sentence(err) +
+                       " Arc tasks still start. A status.set node can output no key "
+                       "until the Core takes its set. The next save replaces the "
+                       "file, and moves a damaged file to " +
+                       arc::status::damaged_path(path).string() + ".",
+    };
+}
+
+namespace {
+void raise_keys_warning(
+    const Config &cfg,
+    const std::filesystem::path &path,
+    const x::errors::Error &err
+) {
+    auto health = keys_warning(path, err);
+    LOG(WARNING) << health.message << ". " << health.description;
+    cfg.keys_alert->raise(std::move(health));
+}
+}
+
 status::Health outbox_stuck(
     const std::filesystem::path &dir,
     const x::telem::TimeSpan &stuck_after,
@@ -71,6 +97,86 @@ status::Health outbox_stuck(
                        "is running. The Driver keeps the sets in " +
                        dir.string() + " and sends them once the Core takes them.",
     };
+}
+
+std::unique_ptr<outbox::Outbox>
+open_outbox(Config &cfg, const std::shared_ptr<synnax::Synnax> &client) {
+    const auto data = cfg.state_dir / DATA_DIR;
+    const auto keys_path = data / arc::status::KEYS_FILE;
+    auto outbox_cfg = cfg.outbox;
+    outbox_cfg.dir = data / OUTBOX_DIR;
+    outbox_cfg.statuses = client->statuses;
+    outbox_cfg.on_stuck =
+        [alert = cfg.outbox_alert,
+         dir = outbox_cfg.dir,
+         after = outbox_cfg.stuck_after](const x::errors::Error &err) {
+            if (!err) {
+                alert->clear();
+                return;
+            }
+            auto health = outbox_stuck(dir, after, err);
+            LOG(WARNING) << health.message << ". " << health.description;
+            alert->raise(std::move(health));
+        };
+    // The outbox serves only Arc status sets, so the rack runs without it.
+    auto [outbox, outbox_err] =
+        [&]() -> std::pair<std::unique_ptr<outbox::Outbox>, x::errors::Error> {
+        std::error_code ec;
+        std::filesystem::create_directories(data, ec);
+        if (ec)
+            return {
+                nullptr,
+                x::errors::Error(
+                    STATE_ERROR,
+                    "failed to create " + data.string() + ": " + ec.message()
+                )
+            };
+        auto [hook, hook_err] = state::owner_hook(data);
+        if (hook_err) return {nullptr, hook_err};
+        outbox_cfg.on_create = std::move(hook);
+        // The keys load before the outbox opens, so a set that the outbox sends again
+        // after a restart records its key.
+        auto [keys, keys_err] = arc::status::Keys::open(
+            keys_path,
+            cfg.remote_info.cluster_key.to_string(),
+            cfg.status_keys,
+            outbox_cfg.on_create
+        );
+        cfg.status_keys_store = {keys, keys_err};
+        if (keys == nullptr) return outbox::Outbox::open(outbox_cfg);
+        // Raised before the outbox opens, so the first saved key clears it.
+        if (keys_err) raise_keys_warning(cfg, keys_path, keys_err);
+        cfg.status_keys_store.second = x::errors::NIL;
+        outbox_cfg.on_resolved = [keys, alert = cfg.keys_alert](
+                                     const std::string &key_or_name,
+                                     const std::string &key
+                                 ) {
+            const auto err = keys->set(key_or_name, key);
+            if (!err) {
+                alert->clear();
+                return x::errors::NIL;
+            }
+            return x::errors::Error(
+                err,
+                "The Core took the set, but the Driver cannot save the key of \"" +
+                    key_or_name + "\": " + err.data()
+            );
+        };
+        return outbox::Outbox::open(outbox_cfg);
+    }();
+    if (outbox_err) {
+        cfg.outbox_err = outbox_failure(outbox_cfg.dir, outbox_err);
+        LOG(ERROR) << OUTBOX_FAILURE_MSG << ". " << cfg.outbox_err.data();
+        // Another Driver can hold the outbox, so the keys file next to it stays as it
+        // is.
+        cfg.status_keys_store = {nullptr, cfg.outbox_err};
+    } else if (auto &[keys, keys_err] = cfg.status_keys_store; keys == nullptr) {
+        keys_err = arc::status::keys_failure(keys_path, keys_err);
+        LOG(ERROR) << "[rack] " << keys_err.data();
+    } else if (const auto err = keys->remove_temps()) {
+        raise_keys_warning(cfg, keys_path, err);
+    }
+    return std::move(outbox);
 }
 
 bool Rack::should_exit(
@@ -121,44 +227,7 @@ void Rack::run(x::args::Parser &args, const std::function<void()> &on_shutdown) 
     VLOG(1) << "loaded config. starting task manager";
     const auto rt_manager = std::make_shared<x::thread::rt::Manager>();
     const auto client = cfg.new_client();
-    const auto data = cfg.state_dir / DATA_DIR;
-    auto outbox_cfg = cfg.outbox;
-    outbox_cfg.dir = data / OUTBOX_DIR;
-    outbox_cfg.statuses = client->statuses;
-    outbox_cfg.on_stuck =
-        [alert = cfg.outbox_alert,
-         dir = outbox_cfg.dir,
-         after = outbox_cfg.stuck_after](const x::errors::Error &err) {
-            if (!err) {
-                alert->clear();
-                return;
-            }
-            auto health = outbox_stuck(dir, after, err);
-            LOG(WARNING) << health.message << ". " << health.description;
-            alert->raise(std::move(health));
-        };
-    // The outbox serves only Arc status sets, so the rack runs without it.
-    auto [outbox, outbox_err] =
-        [&]() -> std::pair<std::unique_ptr<outbox::Outbox>, x::errors::Error> {
-        std::error_code ec;
-        std::filesystem::create_directories(data, ec);
-        if (ec)
-            return {
-                nullptr,
-                x::errors::Error(
-                    STATE_ERROR,
-                    "failed to create " + data.string() + ": " + ec.message()
-                )
-            };
-        auto [hook, hook_err] = state::owner_hook(data);
-        if (hook_err) return {nullptr, hook_err};
-        outbox_cfg.on_create = std::move(hook);
-        return outbox::Outbox::open(outbox_cfg);
-    }();
-    if (outbox_err) {
-        cfg.outbox_err = outbox_failure(outbox_cfg.dir, outbox_err);
-        LOG(ERROR) << OUTBOX_FAILURE_MSG << ". " << cfg.outbox_err.data();
-    }
+    auto outbox = open_outbox(cfg, client);
     {
         std::lock_guard lock{this->mu};
         // A stop that came first sees no task manager, so none starts.

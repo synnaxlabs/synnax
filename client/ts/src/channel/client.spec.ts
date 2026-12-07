@@ -38,7 +38,7 @@ const RENAMED: channel.Payload = {
   isIndex: false,
   index: 0,
   virtual: true,
-  builtIn: false,
+  builtin: false,
   expression: "",
   operations: [],
   calculated: false,

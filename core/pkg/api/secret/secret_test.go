@@ -182,7 +182,7 @@ var _ = Describe("Service", func() {
 				file, ok := retrieveSecret(ctx, res.Secrets[0].Base().Key).
 					Variant.(secret.FileSecret)
 				Expect(ok).To(BeTrue())
-				Expect(file.FileName).To(Equal("k.pem"))
+				Expect(file.Filename).To(Equal("k.pem"))
 			},
 		)
 		It("Should create stored and file secrets and never return a value",

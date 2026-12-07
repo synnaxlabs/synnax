@@ -25,6 +25,14 @@ func (s *Server) Patch(c patch.Cursor) error {
 			return patch.Value(&s.Address, c)
 		}
 		return s.Address.Patch(c)
+	case "reads":
+		return patch.Defaulted(&s.Reads, c.Next(), func(def *Server) {
+			s.Reads = def.Reads
+		})
+	case "writes":
+		return patch.Defaulted(&s.Writes, c.Next(), func(def *Server) {
+			s.Writes = def.Writes
+		})
 	default:
 		return c.UnknownField()
 	}

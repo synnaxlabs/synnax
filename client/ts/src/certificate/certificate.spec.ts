@@ -7,7 +7,7 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id, TimeStamp, uuid } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan, TimeStamp, uuid } from "@synnaxlabs/x";
 import { assert, describe, expect, it, vi } from "vitest";
 
 import { certificate } from "@/certificate";
@@ -17,8 +17,10 @@ import { query } from "@/query";
 import { rack } from "@/rack";
 import {
   CERTIFICATE,
+  countRequests,
   createTestClient,
   expectLive,
+  RECONCILE_RETRY,
   requestsTo,
   spyOnSend,
   waitForStreamLive,
@@ -348,6 +350,56 @@ describe("Certificate", () => {
         off();
       }
     });
+
+    it(
+      "should fetch a list that reads uses again only for a foreign certificate it matches",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const prefix = id.create();
+        const otherName = id.create();
+        const client = createTestClient();
+        const writer = createTestClient();
+        await waitForStreamLive(client.connection);
+        const list = client.certificates.watch({
+          name: { startsWith: prefix },
+          includeUses: true,
+        });
+        // Lists the foreign certificate that the list with uses does not match.
+        const others = client.certificates.watch({ name: { eq: otherName } });
+        const offs = [list.onChange(() => {}), others.onChange(() => {})];
+        try {
+          await list.retrieve();
+          await others.retrieve();
+          const count = await countRequests(client);
+          const other = await writer.certificates.create({
+            name: otherName,
+            source: "stored",
+            pem: PEM,
+          });
+          await expect
+            .poll(() => others.getCached()?.records.map(({ key }) => key))
+            .toEqual([other.key]);
+          // Past the debounce of a refetch that the certificate could start.
+          await sleep.sleep(TimeSpan.milliseconds(250));
+          const listFetches = count
+            .to("/certificate/retrieve")
+            .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
+          expect(listFetches).toHaveLength(0);
+          const matched = await writer.certificates.create({
+            name: `${prefix}-0`,
+            source: "stored",
+            pem: PEM,
+          });
+          await expect
+            .poll(() =>
+              list.getCached()?.records.map(({ key, uses }) => ({ key, uses })),
+            )
+            .toEqual([{ key: matched.key, uses: [] }]);
+        } finally {
+          offs.forEach((off) => off());
+        }
+      },
+    );
 
     it("should search for certificates by name", async () => {
       const client = createTestClient();

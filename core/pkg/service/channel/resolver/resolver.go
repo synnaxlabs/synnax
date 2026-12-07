@@ -183,7 +183,7 @@ func (r *symbolResolver) Search(
 	}
 	var results []channel.Channel
 	if err = q.
-		Where(channel.MatchBuiltIn(false)).
+		Where(channel.MatchBuiltin(false)).
 		Search(name).
 		Entries(&results).Exec(ctx, r.snap); err != nil {
 		return nil, err

@@ -959,6 +959,26 @@ var _ = Describe("Change channels", func() {
 			return ids
 		}
 
+		It("Should send the set of an edited calculation to a subject with the "+
+			"Driver role", func(ctx SpecContext) {
+			c := calculate(ctx, times(virtual(ctx), 2))
+			settle(ctx, "sy_calculation_set")
+			u := MustSucceed(
+				rbactestutil.CreateUser(ctx, db, rbacSvc, userSvc, user.User{
+					Name: "api-framer-driver-" + uuid.New().String(),
+				}),
+			)
+			Expect(db.WithTx(ctx, func(tx gorp.Tx) error {
+				return userSvc.NewWriter(tx).
+					SetRole(ctx, rbacSvc.Builtin.DriverKey, u.Key)
+			})).To(Succeed())
+			open(ctx, u)
+			edit(ctx, c, times(virtual(ctx), 3))
+			Expect(received()).To(Equal(
+				[]resource.ID{calculation.ResourceID(c.Key)},
+			))
+		}, SpecTimeout(30*time.Second))
+
 		DescribeTable(
 			"Should send a change to a calculation only to a subject that can read "+
 				"every channel that it links",

@@ -42,6 +42,20 @@ if [ -d "$go_cache" ]; then
         | xargs -r rm -f
 fi
 
+# Bazel keeps an output base, about 4 GiB, for each workspace path it builds in, and
+# never deletes one. A worktree an agent made and removed leaves its base behind. A
+# base whose workspace is gone and that no server used for a day is deleted.
+bazel_root=/home/runner/.cache/bazel/_bazel_runner
+for base in "$bazel_root"/*; do
+    marker=$base/DO_NOT_BUILD_HERE
+    if [ ! -f "$marker" ] || [ -d "$(cat "$marker")" ]; then
+        continue
+    fi
+    if [ -z "$(find "$base" -maxdepth 2 -mmin -1440 -print -quit)" ]; then
+        rm -rf "$base"
+    fi
+done
+
 # A runner keeps the logs of each job, about 400 KiB, and never deletes them.
 if [ -d /home/runner/runners ]; then
     find /home/runner/runners -ignore_readdir_race -path '*/_work' -prune \

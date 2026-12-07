@@ -400,37 +400,67 @@ class TestWorkflowSwitch:
     on and a Driver is found."""
 
     @pytest.fixture
-    def deploy(self) -> dict[str, Any]:
+    def jobs(self) -> dict[str, Any]:
         workflow = yaml.safe_load(WORKFLOW.read_text())
-        job: dict[str, Any] = workflow["jobs"]["deploy"]
+        jobs: dict[str, Any] = workflow["jobs"]
+        return jobs
+
+    @pytest.fixture
+    def build(self, jobs: dict[str, Any]) -> dict[str, Any]:
+        job: dict[str, Any] = jobs["build"]
         return job
 
-    def step(self, deploy: dict[str, Any], match: str) -> dict[str, Any]:
-        return next(s for s in deploy["steps"] if match in yaml.safe_dump(s))
+    @pytest.fixture
+    def deploy(self, jobs: dict[str, Any]) -> dict[str, Any]:
+        job: dict[str, Any] = jobs["deploy"]
+        return job
+
+    def step(self, job: dict[str, Any], match: str) -> dict[str, Any]:
+        return next(s for s in job["steps"] if match in yaml.safe_dump(s))
 
     def test_should_read_the_switch_from_the_variable(
-        self, deploy: dict[str, Any]
+        self, build: dict[str, Any], deploy: dict[str, Any]
     ) -> None:
-        assert deploy["env"]["DEVICES"] == "${{ vars.PREVIEW_DEVICES == 'true' }}"
+        for job in (build, deploy):
+            assert job["env"]["DEVICES"] == "${{ vars.PREVIEW_DEVICES == 'true' }}"
 
-    def test_should_get_the_driver_only_when_on(self, deploy: dict[str, Any]) -> None:
-        step = self.step(deploy, "preview_driver.sh")
+    def test_should_get_the_driver_only_when_on(self, build: dict[str, Any]) -> None:
+        step = self.step(build, "preview_driver.sh")
         assert step["if"] == "env.DEVICES == 'true'"
 
     def test_should_embed_the_driver_only_when_found(
-        self, deploy: dict[str, Any]
+        self, build: dict[str, Any]
     ) -> None:
-        step = self.step(deploy, "core/Dockerfile")
-        assert (
-            "DRIVER_ENABLED=${{ steps.driver.outputs.found == 'true' }}"
-            in step["with"]["build-args"]
-        )
+        found = "${{ steps.driver.outputs.found == 'true' }}"
+        assert self.step(build, "docker-build.sh")["env"]["DRIVER_ENABLED"] == found
+        step = self.step(build, "core/Dockerfile")
+        assert f"DRIVER_ENABLED={found}" in step["with"]["build-args"]
 
     def test_should_build_the_devices_image_only_when_found(
-        self, deploy: dict[str, Any]
+        self, build: dict[str, Any]
     ) -> None:
-        step = self.step(deploy, "devices.Dockerfile")
+        step = self.step(build, "devices.Dockerfile")
         assert step["if"] == "steps.driver.outputs.found == 'true'"
+
+    def test_should_push_the_devices_image_only_when_found(
+        self, build: dict[str, Any], deploy: dict[str, Any]
+    ) -> None:
+        found = "${{ steps.driver.outputs.found }}"
+        assert build["outputs"]["driver_found"] == found
+        step = self.step(deploy, "push_preview_images.sh")
+        assert step["env"]["DRIVER_FOUND"] == "${{ needs.build.outputs.driver_found }}"
+        step = self.step(deploy, "run_preview_command.sh")
+        assert step["env"]["DRIVER_FOUND"] == "${{ steps.push.outputs.devices }}"
+
+    def test_should_keep_the_aws_role_off_the_build_bots(
+        self, build: dict[str, Any], deploy: dict[str, Any]
+    ) -> None:
+        assert build["runs-on"] == "ubuntu-build-bot"
+        assert "id-token" not in build["permissions"]
+        assert not any("aws-actions" in s.get("uses", "") for s in build["steps"])
+        assert not any("push: true" in yaml.safe_dump(s) for s in build["steps"])
+        assert deploy["runs-on"] == "ubuntu-latest"
+        assert deploy["permissions"]["id-token"] == "write"
 
     def command(self, deploy: dict[str, Any], tmp_path: Path, found: str) -> str:
         """Runs the deploy step's script with a fake command sender, and returns the
