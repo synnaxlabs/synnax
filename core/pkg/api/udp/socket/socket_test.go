@@ -41,7 +41,7 @@ var (
 
 var _ = Describe("Service", func() {
 	var u user.User
-	BeforeEach(func(ctx SpecContext) { u = createUser(ctx) })
+	BeforeEach(func(ctx SpecContext) { u = testutil.CreateUser(ctx, db, svc) })
 
 	newSocket := func(overrides ...func(*socket.Socket)) socket.Socket {
 		s := socket.Socket{
