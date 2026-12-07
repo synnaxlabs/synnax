@@ -805,7 +805,7 @@ public:
         return x::errors::NIL;
     }
 
-    /// @brief ends the current backoff from an unreachable Core, or the next one, so
+    /// @brief ends the current backoff from a transient Core error, or the next one, so
     /// the forwarder opens the Core writer again at once. Does nothing while a Core
     /// writer is open.
     /// @returns false when the forwarder stopped, so it will not open again.
