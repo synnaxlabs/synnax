@@ -496,12 +496,13 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveParamsZ,
         fetch: async (query) => await this.fetchRequest(query),
-        // A channel whose uses the client does not hold fetches the query again, as
-        // does one that a built-in line checks before the built-in keys arrive.
+        // A matching channel whose uses the client does not hold fetches the query
+        // again, as does a channel that a built-in line checks before the built-in keys
+        // arrive.
         matches: (ch, query) =>
-          uses.lacks(ch, query) || serverComputed(lines, query.where)
+          serverComputed(lines, query.where)
             ? null
-            : matches(lines, ch, query.where),
+            : uses.match(ch, query, matches(lines, ch, query.where)),
         serverComputed: (query) => serverComputed(lasting, query.where),
         triggers: [
           query.trigger(

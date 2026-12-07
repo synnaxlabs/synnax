@@ -548,6 +548,56 @@ describe("Secret", () => {
       },
     );
 
+    it(
+      "should fetch a list that reads uses again only for a foreign secret it matches",
+      { retry: RECONCILE_RETRY },
+      async () => {
+        const prefix = id.create();
+        const otherName = id.create();
+        const client = createTestClient();
+        const writer = createTestClient();
+        await waitForStreamLive(client.connection);
+        const list = client.secrets.watch({
+          name: { startsWith: prefix },
+          includeUses: true,
+        });
+        // Lists the foreign secret that the list with uses does not match.
+        const others = client.secrets.watch({ name: { eq: otherName } });
+        const offs = [list.onChange(() => {}), others.onChange(() => {})];
+        try {
+          await list.retrieve();
+          await others.retrieve();
+          const count = await countRequests(client);
+          const other = await writer.secrets.create({
+            name: otherName,
+            source: "stored",
+            value: "abc",
+          });
+          await expect
+            .poll(() => others.getCached()?.records.map(({ key }) => key))
+            .toEqual([other.key]);
+          // Past the debounce of a refetch that the secret could start.
+          await sleep.sleep(TimeSpan.milliseconds(250));
+          const listFetches = count
+            .to("/secret/retrieve")
+            .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
+          expect(listFetches).toHaveLength(0);
+          const matched = await writer.secrets.create({
+            name: `${prefix}-0`,
+            source: "stored",
+            value: "abc",
+          });
+          await expect
+            .poll(() =>
+              list.getCached()?.records.map(({ key, uses }) => ({ key, uses })),
+            )
+            .toEqual([{ key: matched.key, uses: [] }]);
+        } finally {
+          offs.forEach((off) => off());
+        }
+      },
+    );
+
     it("should refetch the uses of a secret for a new subscriber", async () => {
       const client = createTestClient({ clock });
       await waitForStreamLive(client.connection);

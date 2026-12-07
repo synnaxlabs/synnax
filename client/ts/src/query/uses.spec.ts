@@ -128,8 +128,27 @@ describe("Uses", () => {
     table.set([{ key: "a" }]);
     uses.created(["a", "b"]);
     const q = { keys: ["a", "b"], includeUses: true };
-    expect(uses.lacks({ key: "a" }, q)).toBe(true);
-    expect(uses.lacks({ key: "b" }, q)).toBe(false);
+    expect(uses.match({ key: "a" }, q, true)).toBeNull();
+    expect(uses.match({ key: "b" }, q, true)).toBe(true);
+    await cache.close();
+  });
+
+  it.each([
+    ["a record that fails the filter", { includeUses: true }, false, false],
+    ["a record whose uses a query does not ask for", {}, true, true],
+    ["a record whose uses the client does not hold", { includeUses: true }, true, null],
+  ])("should answer the match of %s", async (_, q, matched, expected) => {
+    const cache = new query.Cache({ openStreamer: null });
+    const uses = new query.Uses<string, Rec, Request>({
+      name: "recs",
+      cache,
+      table: cache.createTable<string, Rec>({ name: "recs" }),
+      key: z.string(),
+      retrieve: async () => [],
+      request: (key) => ({ keys: "in" in key ? key.in : [key.eq], includeUses: true }),
+      type: "recs",
+    });
+    expect(uses.match({ key: "a" }, { keys: ["a"], ...q }, matched)).toBe(expected);
     await cache.close();
   });
 
