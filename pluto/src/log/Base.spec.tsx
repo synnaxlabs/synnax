@@ -32,7 +32,7 @@ vi.mock("@/aether", async (importOriginal) => {
 const BINDINGS: Record<string, string[]> = {
   [Log.SELECT_ALL_COMMAND]: ["Mod+A"],
   [Log.CLEAR_SELECTION_COMMAND]: ["Escape"],
-  [Log.PAUSE_COMMAND]: ["H"],
+  [Log.HOLD_COMMAND]: ["H"],
 };
 
 const SynnaxWrapper = createSynnaxWrapper({ client: null });
