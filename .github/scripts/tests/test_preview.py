@@ -12,8 +12,10 @@ import re
 import subprocess
 import time
 from pathlib import Path
+from typing import Any
 
 import pytest
+import yaml
 
 SCRIPT = Path(__file__).resolve().parents[3] / "deploy" / "preview" / "preview.sh"
 
@@ -22,15 +24,26 @@ AT = "2026-11-22T10:00:00Z"
 
 # Logs each call with the license it sees. A Core answers its readiness check only once
 # the file "ready" exists, and ps lists the file "containers". lego writes a new
-# certificate when the file "renews" exists.
+# certificate when the file "renews" exists. A devices image has the simulator label in
+# the file "devices_label". A simulator container has the state and limits in the file
+# "sim", and ps lists the simulator containers in the file "sims".
 FAKE_DOCKER = """#!/usr/bin/env bash
 echo "docker $* | license=${SYNNAX_LICENSE_KEY:-}" >> "$FAKE_DIR/calls"
 case "$1 $2" in
     "exec synnax-"*) [[ -f "$FAKE_DIR/ready" ]] || exit 7 ;;
     "pull "*) [[ ! -f "$FAKE_DIR/pull_fails" ]] || exit 1 ;;
-    "inspect "*) cat "$FAKE_DIR/caddy_mounts" 2> /dev/null || exit 1 ;;
+    "image inspect") cat "$FAKE_DIR/devices_label" ;;
+    "inspect "*)
+        if [[ $* == *preview-sim* ]]; then
+            cat "$FAKE_DIR/sim" 2> /dev/null || exit 1
+        else
+            cat "$FAKE_DIR/caddy_mounts" 2> /dev/null || exit 1
+        fi
+        ;;
     "run --rm")
-        if [[ $* != *goacme/lego* ]]; then
+        if [[ $* == *devices/seed.py* ]]; then
+            [[ ! -f "$FAKE_DIR/seed_fails" ]] || exit 1
+        elif [[ $* != *goacme/lego* ]]; then
             [[ ! -f "$FAKE_DIR/sample_fails" ]] || exit 1
             exit 0
         fi
@@ -42,7 +55,9 @@ case "$1 $2" in
         ;;
     "ps "*)
         [[ ! -f "$FAKE_DIR/ps_fails" ]] || exit 1
-        if [[ $* == *--quiet* ]]; then
+        if [[ $* == *preview.sim.limits* ]]; then
+            cat "$FAKE_DIR/sims" 2> /dev/null || true
+        elif [[ $* == *--quiet* ]]; then
             awk '{ print "synnax-pr-" $1 }' "$FAKE_DIR/containers"
         else
             cat "$FAKE_DIR/containers"
@@ -99,6 +114,8 @@ class Host:
             "PREVIEW_CPUS=0.25\n"
             "PREVIEW_MEMORY=1g\n"
             "PREVIEW_GO_MEMORY=800MiB\n"
+            "PREVIEW_SIM_CPUS=0.5\n"
+            "PREVIEW_SIM_MEMORY=512m\n"
             f"PREVIEW_LOGS={self.logs}\n"
         )
         self.env = {
@@ -246,6 +263,252 @@ class TestUp:
         assert "did not start" in result.stderr
         assert "docker logs --tail 100 synnax-pr-12" in host.docker()
         assert not host.site(12).exists()
+
+
+HASH = "0123456789abcdef"
+SIM = "preview-sim-0123456789ab"
+
+
+class TestDevices:
+    """Tests for the embedded Driver and the simulated devices of a preview."""
+
+    def up(
+        self, host: Host, pr: int = 12, label: str = HASH
+    ) -> subprocess.CompletedProcess[str]:
+        host.ready()
+        (host.path / "devices_label").write_text(f"{label}\n")
+        return host.run("up", str(pr), "image", "sample", "none", "100", "devices")
+
+    def sim_runs(self, host: Host) -> list[str]:
+        return [
+            c for c in host.docker() if c.startswith("docker run --detach --name pr")
+        ]
+
+    def test_should_run_no_driver_and_no_simulators_without_a_devices_image(
+        self, host: Host
+    ) -> None:
+        host.ready()
+        assert host.run("up", "12", "image", "sample", "none", "100").returncode == 0
+        docker = host.docker()
+        run = next(c for c in docker if c.startswith("docker run --detach"))
+        assert run.endswith("--mem --no-driver")
+        assert not [c for c in docker if "devices" in c or "--name preview-sim" in c]
+        assert not (host.path / "sites" / "pr-12.sim").exists()
+
+    def test_should_run_the_embedded_driver(self, host: Host) -> None:
+        result = self.up(host)
+        assert result.returncode == 0, result.stderr
+        run = next(c for c in host.docker() if c.startswith("docker run --detach"))
+        assert run.endswith("image --listen 0.0.0.0:9090 --insecure --mem")
+
+    def test_should_pull_the_devices_image_after_the_prune(self, host: Host) -> None:
+        assert self.up(host).returncode == 0
+        docker = host.docker()
+        prune = docker.index("docker image prune --all --force")
+        assert docker.index("docker pull --quiet devices") > prune
+
+    def test_should_start_the_simulators_of_the_image_version(self, host: Host) -> None:
+        result = self.up(host)
+        assert result.returncode == 0, result.stderr
+        docker = host.docker()
+        assert f"docker rm --force {SIM}" in docker
+        assert self.sim_runs(host) == [
+            f"docker run --detach --name {SIM} --network preview --restart "
+            "unless-stopped --memory 512m --memory-swap 512m --cpus 0.5 "
+            "--log-opt max-size=10m --label synnax.preview.sim.limits=0.5 512m "
+            f"devices devices/simulate.py {SIM}"
+        ]
+        assert (host.path / "sites" / "pr-12.sim").read_text() == f"{SIM}\n"
+
+    def test_should_keep_running_simulators_with_the_same_limits(
+        self, host: Host
+    ) -> None:
+        (host.path / "sim").write_text("true 0.5 512m\n")
+        assert self.up(host).returncode == 0
+        assert not self.sim_runs(host)
+        assert f"docker rm --force {SIM}" not in host.docker()
+
+    def test_should_replace_simulators_with_other_limits(self, host: Host) -> None:
+        (host.path / "sim").write_text("true 0.25 256m\n")
+        assert self.up(host).returncode == 0
+        docker = host.docker()
+        remove = docker.index(f"docker rm --force {SIM}")
+        start = next(i for i, c in enumerate(docker) if f"--name {SIM}" in c)
+        assert remove < start
+
+    def test_should_restart_stopped_simulators(self, host: Host) -> None:
+        (host.path / "sim").write_text("false 0.5 512m\n")
+        assert self.up(host).returncode == 0
+        assert self.sim_runs(host)
+
+    def test_should_give_another_simulator_version_its_own_container(
+        self, host: Host
+    ) -> None:
+        (host.path / "sites" / "pr-13.sim").write_text(f"{SIM}\n")
+        (host.path / "sims").write_text(f"{SIM}\n")
+        result = self.up(host, label="fedcba9876543210")
+        assert result.returncode == 0, result.stderr
+        assert [c.split()[4] for c in self.sim_runs(host)] == [
+            "preview-sim-fedcba987654"
+        ]
+        assert f"docker rm --force {SIM}" not in host.docker()
+
+    def test_should_remove_simulators_no_preview_uses(self, host: Host) -> None:
+        (host.path / "sites" / "pr-12.sim").write_text("preview-sim-old\n")
+        (host.path / "sims").write_text(f"preview-sim-old\n{SIM}\n")
+        assert self.up(host).returncode == 0
+        assert "docker rm --force preview-sim-old" in host.docker()
+
+    def test_should_remove_the_simulators_of_a_removed_preview(
+        self, host: Host
+    ) -> None:
+        (host.path / "sites" / "pr-12.sim").write_text(f"{SIM}\n")
+        (host.path / "sims").write_text(f"{SIM}\n")
+        assert host.run("down", "12").returncode == 0
+        assert f"docker rm --force {SIM}" in host.docker()
+        assert not (host.path / "sites" / "pr-12.sim").exists()
+
+    def test_should_fail_on_a_devices_image_with_no_simulator_label(
+        self, host: Host
+    ) -> None:
+        result = self.up(host, label="")
+        assert result.returncode != 0
+        assert "has no simulator label" in result.stderr
+        assert not self.sim_runs(host)
+
+    def test_should_seed_the_core_after_the_sample(self, host: Host) -> None:
+        assert self.up(host).returncode == 0
+        assert host.docker()[-2:] == [
+            "docker run --rm --network preview --memory 1g --cpus 0.25 sample "
+            "http://synnax-pr-12:9090",
+            "docker run --rm --init --network preview --memory 512m --cpus 0.25 "
+            f"devices devices/seed.py http://synnax-pr-12:9090 {SIM}",
+        ]
+
+    def test_should_fail_when_the_seed_fails(self, host: Host) -> None:
+        (host.path / "seed_fails").touch()
+        result = self.up(host)
+        assert result.returncode != 0
+        assert host.site(12).exists()
+
+
+WORKFLOW = Path(__file__).resolve().parents[2] / "workflows" / "preview.yaml"
+
+
+class TestWorkflowSwitch:
+    """Tests that the Driver and the devices join a deploy only when PREVIEW_DEVICES is
+    on and a Driver is found."""
+
+    @pytest.fixture
+    def deploy(self) -> dict[str, Any]:
+        workflow = yaml.safe_load(WORKFLOW.read_text())
+        job: dict[str, Any] = workflow["jobs"]["deploy"]
+        return job
+
+    def step(self, deploy: dict[str, Any], match: str) -> dict[str, Any]:
+        return next(s for s in deploy["steps"] if match in yaml.safe_dump(s))
+
+    def test_should_read_the_switch_from_the_variable(
+        self, deploy: dict[str, Any]
+    ) -> None:
+        assert deploy["env"]["DEVICES"] == "${{ vars.PREVIEW_DEVICES == 'true' }}"
+
+    def test_should_get_the_driver_only_when_on(self, deploy: dict[str, Any]) -> None:
+        step = self.step(deploy, "preview_driver.sh")
+        assert step["if"] == "env.DEVICES == 'true'"
+
+    def test_should_embed_the_driver_only_when_found(
+        self, deploy: dict[str, Any]
+    ) -> None:
+        step = self.step(deploy, "core/Dockerfile")
+        assert (
+            "DRIVER_ENABLED=${{ steps.driver.outputs.found == 'true' }}"
+            in step["with"]["build-args"]
+        )
+
+    def test_should_build_the_devices_image_only_when_found(
+        self, deploy: dict[str, Any]
+    ) -> None:
+        step = self.step(deploy, "devices.Dockerfile")
+        assert step["if"] == "steps.driver.outputs.found == 'true'"
+
+    def command(self, deploy: dict[str, Any], tmp_path: Path, found: str) -> str:
+        """Runs the deploy step's script with a fake command sender, and returns the
+        command it would send."""
+        sender = tmp_path / ".github" / "scripts" / "run_preview_command.sh"
+        sender.parent.mkdir(parents=True)
+        sender.write_text('#!/usr/bin/env bash\nprintf "%s" "$COMMAND"\n')
+        sender.chmod(0o755)
+        step = self.step(deploy, "run_preview_command.sh")
+        assert "up" in step["run"]
+        env = {
+            **os.environ,
+            "PR": "12",
+            "IMAGE": f"{REGISTRY}:pr-12-{'a' * 40}-47723321835-1",
+            "MARK": "human 1764000000",
+            "DRIVER_FOUND": found,
+        }
+        result = subprocess.run(
+            ["bash", "-euo", "pipefail", "-c", step["run"]],
+            cwd=tmp_path,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return result.stdout
+
+    def test_should_send_an_up_command_the_document_admits_without_devices(
+        self, deploy: dict[str, Any], tmp_path: Path
+    ) -> None:
+        command = self.command(deploy, tmp_path, "")
+        assert not command.endswith(" ")
+        assert "-devices" not in command
+        assert re.fullmatch(allowed_pattern(), command), command
+
+    def test_should_send_an_up_command_the_document_admits_with_devices(
+        self, deploy: dict[str, Any], tmp_path: Path
+    ) -> None:
+        command = self.command(deploy, tmp_path, "true")
+        assert command.endswith("-1-devices")
+        assert re.fullmatch(allowed_pattern(), command), command
+
+    def test_should_admit_no_other_argument_after_up(self) -> None:
+        image = f"{REGISTRY}:pr-12-{'a' * 40}-1-1"
+        up = f"/usr/local/bin/preview up 12 {image} {image}-sample none 1"
+        assert re.fullmatch(allowed_pattern(), up)
+        assert not re.fullmatch(allowed_pattern(), up + " ")
+        assert not re.fullmatch(allowed_pattern(), f"{up} {image}-other")
+        assert not re.fullmatch(allowed_pattern(), f"{up} {image}-devices; true")
+
+
+MAIN_TF = Path(__file__).resolve().parents[3] / "deploy" / "preview" / "main.tf"
+REGISTRY = "123456789012.dkr.ecr.us-east-1.amazonaws.com/synnax-preview"
+
+
+def hcl_strings(block: str) -> list[str]:
+    """Returns the string literals of an HCL list, with their escapes undone."""
+    return [
+        re.sub(r"\\(.)", r"\1", m) for m in re.findall(r'"((?:[^"\\]|\\.)*)"', block)
+    ]
+
+
+def allowed_pattern() -> str:
+    """Returns the allowedPattern of the synnax-preview SSM document in main.tf, with
+    its locals filled in as terraform fills them."""
+    text = MAIN_TF.read_text()
+    image_block = re.search(r'image = join\("", \[(.*?)\]\)', text, re.DOTALL)
+    assert image_block is not None
+    url, tag = hcl_strings(image_block.group(1))[1:]
+    assert url == "\\."
+    image = re.escape(REGISTRY) + tag
+    notice = re.search(r'notice_time = "(.*?)"', text)
+    assert notice is not None
+    block = re.search(r'allowedPattern = join\("", \[(.*?)\]\)', text, re.DOTALL)
+    assert block is not None
+    pattern = "".join(hcl_strings(block.group(1)))
+    pattern = pattern.replace("${local.image}", image)
+    return pattern.replace("${local.notice_time}", notice.group(1))
 
 
 class TestCap:
@@ -524,6 +787,8 @@ class TestDown:
         assert host.docker() == [
             "docker rm --force synnax-pr-12",
             "docker exec caddy caddy reload --config /etc/caddy/Caddyfile",
+            "docker ps --all --filter label=synnax.preview.sim.limits --format "
+            "{{.Names}}",
             "docker image prune --all --force",
         ]
         assert not host.site(12).exists()
