@@ -27,6 +27,7 @@ import { Range } from "@/feature/range";
 import { Schematic } from "@/feature/schematic";
 import { Table } from "@/feature/table";
 import { Task } from "@/feature/task";
+import { TCP } from "@/feature/tcp";
 import { FLAGS } from "@/flags";
 import { Session } from "@/session";
 
@@ -43,6 +44,8 @@ const useTypedHTTPLinks = () => ({ http_server: HTTP.Server.useLink() });
 const useHTTPLinks = FLAGS.typedHTTPServers ? useTypedHTTPLinks : useNoLinks;
 const useTypedModbusLinks = () => ({ modbus_server: Modbus.Server.useLink() });
 const useModbusLinks = FLAGS.typedModbusServers ? useTypedModbusLinks : useNoLinks;
+const useTypedTCPLinks = () => ({ tcp_server: TCP.Server.useLink() });
+const useTCPLinks = FLAGS.typedTCPServers ? useTypedTCPLinks : useNoLinks;
 
 const DEPS =
   Session.Runtime.ENGINE === "tauri"
@@ -69,6 +72,7 @@ const useLinks = (): void => {
       schematic: Schematic.useLink(),
       table: Table.useLink(),
       task: Task.useLink(),
+      ...useTCPLinks(),
     },
     DEPS,
   );
