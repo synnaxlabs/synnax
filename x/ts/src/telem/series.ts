@@ -7,7 +7,6 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { parse as parseUUID } from "uuid";
 import { z } from "zod";
 
 import { array } from "@/array";
@@ -237,6 +236,8 @@ export class Series<T extends TelemValue = TelemValue> {
    * for an ArrayBuffer and for an empty JS array.
    * @throws RangeError when an ArrayBuffer's byte length is not a multiple of the
    * data type's density.
+   * @throws TypeError when the data type is UUID and a string sample is not a valid
+   * UUID.
    */
   constructor(props: SeriesParams | CrudeSeries) {
     if (isCrudeSeries(props)) props = { data: props };
@@ -369,7 +370,7 @@ export class Series<T extends TelemValue = TelemValue> {
         const density = this.dataType.density.valueOf();
         const bytes = new Uint8Array(data_.length * density);
         for (let i = 0; i < data_.length; i++)
-          bytes.set(parseUUID(data_[i] as string), i * density);
+          bytes.set(uuid.toBytes(data_[i] as string), i * density);
         this._data = bytes.buffer;
       } else if (this.dataType.equals(DataType.BOOLEAN)) {
         const bytes = new Uint8Array(data_.length);
