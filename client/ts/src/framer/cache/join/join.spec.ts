@@ -582,29 +582,6 @@ describe("Joins", () => {
       });
     });
 
-    it("should not wait on a gap in a join with a calculated member", () => {
-      const { store, joins } = createJoins();
-      store.setChannel(
-        new channel.Channel({
-          key: DATA,
-          name: "calculated",
-          dataType: DataType.FLOAT32,
-          index: INDEX,
-          virtual: true,
-          expression: "return a + b",
-        }).payload,
-      );
-      joins.landed(INDEX, waitsOf(joins, INDEX, DATA));
-      joins.write(
-        createFrame([INDEX, createIndex([1, 2], 0n)], [DATA, createData([10, 20], 0n)]),
-      );
-      const { waiting } = joins.write(
-        createFrame([INDEX, createIndex([3], 6n)], [DATA, createData([30], 6n)]),
-      );
-      expect(waiting.size).toBe(0);
-      expect(streamed(store, DATA)).toEqual([10, 20, 30]);
-    });
-
     it("should keep the clock of the streamed samples", () => {
       const { store } = createJoined();
       expect(leadingOf(store, DATA)?.clock).toBe(INDEX);

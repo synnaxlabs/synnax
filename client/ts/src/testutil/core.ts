@@ -85,6 +85,13 @@ interface Rewrite {
   delta: number;
 }
 
+// A span of samples [from, to) in which the channels wrote no samples.
+interface Pause {
+  keys: Set<channel.Key>;
+  from: number;
+  to: number;
+}
+
 /**
  * A Core in memory that serves one index channel and float32 channels sampled on it at
  * a fixed rate. Reads follow the Core's group sizes, group anchors, alignments, and
@@ -694,13 +701,6 @@ export class SyntheticCore {
 }
 
 // Returns the part of tr inside view.
-// A span of samples [from, to) in which the channels wrote no samples.
-interface Pause {
-  keys: Set<channel.Key>;
-  from: number;
-  to: number;
-}
-
 const bound = (tr: TimeRange, view: TimeRange): TimeRange =>
   new TimeRange(TimeStamp.max(tr.start, view.start), TimeStamp.min(tr.end, view.end));
 

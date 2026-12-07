@@ -256,5 +256,53 @@ describe("SyntheticCore", () => {
       sub.close();
       await feed.close();
     });
+
+    it("should send a missed marker in place of the samples it drops", async () => {
+      const core = createCore();
+      const [{ key }] = core.data;
+      const markers: Array<Map<number, TimeRange> | undefined> = [];
+      const streamer = core.openStreamer({
+        channels: [core.index.key, key],
+        onMissed: (ranges) => markers.push(ranges),
+      });
+      core.advance(TimeSpan.milliseconds(10), false);
+      core.advance(TimeSpan.milliseconds(10));
+      const frame = await streamer.read();
+      const dropped = new TimeRange(ms(1000), ms(1009).add(1));
+      expect(markers).toEqual([
+        new Map([
+          [core.index.key, dropped],
+          [key, dropped],
+        ]),
+      ]);
+      expect(frame.get(core.index.key).series[0].at(0)).toEqual(1010n * MS);
+      streamer.close();
+    });
+  });
+
+  describe("pause", () => {
+    it("should leave a paused channel's samples out of streams and reads", async () => {
+      const core = createCore();
+      const [{ key }] = core.data;
+      const streamer = core.openStreamer([core.index.key, key]);
+      core.pause([key], TimeSpan.milliseconds(10));
+      const frame = await streamer.read();
+      expect(frame.get(core.index.key).length).toBe(10);
+      expect(frame.get(key).series).toEqual([]);
+      core.advance(TimeSpan.milliseconds(10));
+      const read = core.read(new TimeRange(ms(990), ms(1020)), [key]);
+      expect(read.get(key).series.map((s) => [s.alignment, s.length])).toEqual([
+        [DOMAIN + 990n, 10],
+        [DOMAIN + 1010n, 10],
+      ]);
+      expect(() =>
+        core.read(new TimeRange(ms(990), ms(1020)), [key], {
+          variant: "limit",
+          aggregation: "min_max",
+          pointLimit: 2,
+        }),
+      ).toThrow(new Error("synthetic core does not reduce a paused channel"));
+      streamer.close();
+    });
   });
 });

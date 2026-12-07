@@ -153,10 +153,10 @@ class Join {
  * the streamed series of its index channel and of the data channels on it while it
  * catches up with a read. Then index samples get block offsets in time order, and data
  * samples take the offsets of the index samples that share their Core alignment, from
- * the same frame or an earlier one. A data series past its block's samples paused, and
- * leaves a hole. Dropped frames and changes to the history of an open block reach the
- * join as invalidations, which send it back to wait. Every method that can do so
- * returns the index channels of the joins that wait.
+ * the same frame or an earlier one. A data series that starts past its block's samples
+ * follows a pause, and leaves a hole. Dropped frames and changes to the history of an
+ * open block reach the join as invalidations, which send it back to wait. Every method
+ * that can do so returns the index channels of the joins that wait.
  */
 export class Joins {
   private readonly joins = new Map<channel.Key, Join>();
@@ -241,9 +241,9 @@ export class Joins {
 
   /**
    * @returns the first raw block a catch-up read of the channel must fetch: the block
-   * where its read missed samples, of its first held sample, or of at, whichever is
-   * first. A stream drop never moves it back, since windows read the raw blocks they
-   * need before it.
+   * of samples its read missed, of its first held sample, or of at, whichever is first.
+   * A stream drop never moves it back, since windows read the raw blocks they need
+   * before it.
    */
   catchUpFrom(ch: channel.Key, at: TimeStamp): number {
     let from = cacheBlock.rawTile(at);
@@ -544,8 +544,8 @@ export class Joins {
         continue;
       }
       const at = j.locate(s.alignment);
-      // The stream carried the series before its index, and the catch-up read
-      // fetched its span.
+      // The stream carried the series before its index, and the catch-up read fetched
+      // its span.
       if (at == null && j.precedes(s)) continue;
       if (
         at == null ||
@@ -559,10 +559,10 @@ export class Joins {
   }
 
   // Writes the samples of a data series into the blocks its index samples went into. A
-  // series past the samples its blocks hold paused, and leaves a hole before it. At the
-  // first sample after a landing, the hole is samples the read missed and the stream
-  // did not carry, as when the Core committed the index past the channel. Then it
-  // returns false.
+  // series that starts past its blocks' samples follows a pause, and leaves a hole. A
+  // hole at the member's first placement after a landing holds samples the read missed
+  // and the stream did not carry, as when the Core committed the index past the
+  // channel, so it returns false.
   private place(
     m: Member,
     s: Series,

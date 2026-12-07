@@ -279,7 +279,7 @@ describe("StreamMultiChannelLog", () => {
     );
     log.value();
     await expect.poll(() => core.reads, POLL).toBeGreaterThan(1);
-    core.advance(PAST_WAIT_LIMIT, false);
+    core.pause([a], PAST_WAIT_LIMIT);
     await expect.poll(() => statuses.length, POLL).toBe(1);
     expect(statuses[0]).toMatchObject({
       variant: "warning",
