@@ -66,9 +66,11 @@ const creationsOf = (
 ): Creation[] =>
   slaves.flatMap((slave) => {
     const { identifier, pdos } = slave;
-    // A new index clears the channels that the slave maps.
     const indexGone = !existing.has(slave[indexProperty] ?? 0);
-    const gone = (key: number) => indexGone || !existing.has(key);
+    const gone = (key: number) => !existing.has(key);
+    // A new index clears the channels that use it. A command channel has an index of
+    // its own, so it stays bound.
+    const cleared = (key: number) => indexGone || gone(key);
     const creations: Creation[] = [];
     if (indexGone)
       creations.push({
@@ -80,7 +82,7 @@ const creationsOf = (
       if (ch.device !== slave.key || ch.disabled || !hasEntry(ch)) continue;
       if (entryAt(pdos[pdoType], ch) == null) continue;
       if ("calibrated" in ch) {
-        if (gone(readChannelOf(slave, ch, existing)))
+        if (cleared(readChannelOf(slave, ch, existing)))
           creations.push({
             name: deployedReadChannelName(slave, ch, existing, takeBack),
             data: 1,
@@ -92,7 +94,7 @@ const creationsOf = (
       // A new command channel gets an index of its own.
       if (gone(writeChannelOf(slave, ch, "command")))
         creations.push({ name: cmd, data: 1, indexes: 1 });
-      if (gone(writeChannelOf(slave, ch, "state")))
+      if (cleared(writeChannelOf(slave, ch, "state")))
         creations.push({ name: state, data: 1, indexes: 0 });
     }
     return creations;

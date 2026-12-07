@@ -751,6 +751,37 @@ describe("Write channel usage", () => {
     ).toBeTruthy();
   });
 
+  // A renamed command channel holds no name that Start looks for, so only its key shows
+  // that Start keeps it.
+  it("should count only the state channel and index when the state index is gone", async () => {
+    const slave = await createRackSlave(testRack.key, {
+      identifier: createIdentifier(),
+      pdos: createPDOs(),
+    });
+    const config = {
+      ...EtherCAT.Task.WRITE_SCHEMAS.config.parse({}),
+      channels: [EtherCAT.Task.createEntryWriteChannel(slave.key, CONTROL_ENTRY)],
+    };
+    const first = await renderWrite(config);
+    const firstTask = await deployAndAwaitTask(
+      client,
+      first.container,
+      first.draft.key,
+      EtherCAT.Task.WRITE_SCHEMAS,
+    );
+    first.unmount();
+    const [bound] = firstTask.config.channels;
+    await client.channels.rename(bound.cmdChannel, uniqueName("ecat_renamed_cmd"));
+    await deleteStateIndex(slave.key, firstTask.key);
+
+    await renderWrite(config);
+    expect(
+      await screen.findByText(
+        /^Start creates 1 channel and 1 time channel, \d+ channels? in use\.$/,
+      ),
+    ).toBeTruthy();
+  });
+
   // The footer plans what Start creates apart from Start, so this ties the two.
   it("should create as many channels at Start as it counts", async () => {
     const slave = await createRackSlave(testRack.key, {
