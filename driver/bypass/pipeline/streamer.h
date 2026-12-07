@@ -49,6 +49,9 @@ class Streamer final : public ::driver::pipeline::Streamer {
     std::shared_ptr<Subscription> subscription;
     std::shared_ptr<Bus> bus;
     x::breaker::Breaker breaker;
+    /// @brief ends a reopen of the Core half that waits on the Core.
+    std::shared_ptr<freighter::Canceler>
+        reopen_canceler = std::make_shared<freighter::Canceler>();
     std::thread core_thread;
 
     std::mutex core_mu;
@@ -137,6 +140,7 @@ public:
     void close_send() override {
         std::lock_guard lock(this->core_mu);
         this->breaker.stop();
+        this->reopen_canceler->cancel();
         if (this->core != nullptr) this->core->close_send();
     }
 
@@ -162,7 +166,9 @@ private:
                this->breaker.wait_unlimited(err))
             err = this->stream_core();
         // A close_send() that ends the wait for the Core is not a Core failure.
-        if (!this->breaker.running() && reopens(err)) err = freighter::STREAM_CLOSED;
+        if (!this->breaker.running() &&
+            (reopens(err) || err.matches(x::errors::CANCELLED)))
+            err = freighter::STREAM_CLOSED;
         {
             std::lock_guard lock(this->server_mu);
             this->server_err = err;
@@ -178,7 +184,10 @@ private:
             std::lock_guard lock(this->core_mu);
             config.channels = this->channels;
         }
-        auto [opened, open_err] = this->factory->open_streamer(config, nullptr);
+        auto [opened, open_err] = this->factory->open_streamer(
+            config,
+            this->reopen_canceler
+        );
         if (open_err) return open_err;
         x::errors::Error set_err;
         std::unique_ptr<::driver::pipeline::Streamer> rejected;
