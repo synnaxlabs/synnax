@@ -1562,6 +1562,35 @@ describe("MQTT Write form", () => {
       );
     });
 
+    it("should show a field with no binding that loses its default as an error, until it takes a value", async () => {
+      const setpoint = createField("setpoint", "float");
+      const mode = createField("mode", "string", { default: "auto" });
+      const { target } = await createFormatTarget([setpoint, mode]);
+      const { draft } = await renderWrite([target]);
+      const modeGroup = await fieldGroup(mode.name);
+      fireEvent.click(await screen.findByRole("checkbox", { name: "Optional" }));
+      const help = "This field has no default, so it needs a channel or a value.";
+      expect((await modeGroup.findByText(help)).classList).toContain(
+        "lyra--status-error",
+      );
+      expect(modeGroup.queryByText(/Sends its default/)).toBeNull();
+      const item = within(screen.getByRole("treeitem", { name: /^mode/ }));
+      expect(item.getByText("No source").classList).toContain("lyra--status-error");
+      fireEvent.click(modeGroup.getByRole("button", { name: "Value" }));
+      await waitFor(() => expect(modeGroup.queryByText(help)).toBeNull());
+      expect(item.getByText("Value")).toBeTruthy();
+      await waitFor(async () =>
+        expect((await retrieveTargets(draft.key))[0]).toMatchObject({
+          message: {
+            bindings: [
+              { type: "channel", field: setpoint.key },
+              { type: "value", field: mode.key, value: { type: "string", value: "" } },
+            ],
+          },
+        }),
+      );
+    });
+
     it("should start a fixed value inside the min and max of its field", async () => {
       const setpoint = createField("setpoint", "float");
       const low = createField("low", "float", { min: 5 });

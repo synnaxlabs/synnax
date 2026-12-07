@@ -192,6 +192,10 @@ const FieldItem = ({
   const i = bindings.findIndex((b) => b.field === field.key);
   const source = i < 0 ? "default" : bindings[i].type;
   const onChannel = !unsent && source === "channel";
+  const sourceless =
+    !unsent &&
+    source === "default" &&
+    payload.fields.some((f) => f.key === field.key && f.default == null);
   return (
     <Task.Views.TreeFieldItem
       {...props}
@@ -203,13 +207,20 @@ const FieldItem = ({
       stored={stored}
     >
       {!onChannel && (
-        // The Core refuses a channel on a field that the task never sends.
+        // The Core refuses a channel on a field that the task never sends, and a sent
+        // field with no binding and no default.
         <Text.Text
           level="small"
           color={8}
-          status={source === "channel" ? "error" : undefined}
+          status={source === "channel" || sourceless ? "error" : undefined}
         >
-          {unsent ? "Not sent" : source === "value" ? "Value" : "Default"}
+          {unsent
+            ? "Not sent"
+            : source === "value"
+              ? "Value"
+              : sourceless
+                ? "No source"
+                : "Default"}
         </Text.Text>
       )}
     </Task.Views.TreeFieldItem>

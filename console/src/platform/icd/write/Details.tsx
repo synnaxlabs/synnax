@@ -151,6 +151,8 @@ const REFUSED_VALUE_HELP = `This value selects no field on a channel. ${ONLY_CHA
 
 const REFUSED_DEFAULT_HELP = `The default of this field selects no field on a channel. ${ONLY_CHANNEL_HELP}`;
 
+const NO_DEFAULT_HELP = "This field has no default, so it needs a channel or a value.";
+
 interface MultiplexorValueProps {
   value: string;
   onChange: (value: string) => void;
@@ -424,20 +426,24 @@ export const FieldDetails: FC<FieldDetailsProps> = ({
             ) : (
               <ValueField type={valueKind(field)} path={valuePath.value} />
             ))}
-          {!unsent && current == null && (
-            <Text.Text color={9}>
-              Sends its default,{" "}
-              {"pointer" in field ? (
-                <DefaultText field={field} />
-              ) : (
-                String(field.default)
-              )}
-              .
-            </Text.Text>
-          )}
-          {refused != null && refused.binding == null && (
-            <Text.Text status="error">{REFUSED_DEFAULT_HELP}</Text.Text>
-          )}
+          {!unsent &&
+            current == null &&
+            (refused != null ? (
+              <Text.Text status="error">{REFUSED_DEFAULT_HELP}</Text.Text>
+            ) : field.default == null ? (
+              // The Core refuses a sent field with no binding and no default.
+              <Text.Text status="error">{NO_DEFAULT_HELP}</Text.Text>
+            ) : (
+              <Text.Text color={9}>
+                Sends its default,{" "}
+                {"pointer" in field ? (
+                  <DefaultText field={field} />
+                ) : (
+                  String(field.default)
+                )}
+                .
+              </Text.Text>
+            ))}
         </PForm.Section>
       </PForm.Sections>
     </Flex.Box>
