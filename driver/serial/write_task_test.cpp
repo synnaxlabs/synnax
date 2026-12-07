@@ -32,6 +32,7 @@
 #include "driver/bus/receiver.h"
 #include "driver/bus/sender.h"
 #include "driver/bus/tasks.h"
+#include "driver/bus/testutil/testutil.h"
 #include "driver/common/common.h"
 #include "driver/common/read_task.h"
 #include "driver/common/write_task.h"
@@ -51,27 +52,12 @@ struct Command {
     std::map<synnax::channel::Key, synnax::channel::Channel> channels;
 
     explicit Command(std::optional<x::telem::TimeSpan> period = std::nullopt) {
-        synnax::icd::DelimitedTextField v;
-        v.key = x::uuid::create();
-        v.name = "v";
+        auto v = bus::testutil::text_field("v");
         v.default_ = 7.0;
         v.max = 100.0;
-        synnax::icd::Message m;
-        m.key = x::uuid::create();
-        m.name = "setpoint";
-        m.payload = synnax::icd::TextPayload{.fields = {v}};
-        this->ic.key = x::uuid::create();
-        this->ic.name = "valve";
-        this->ic.framing = synnax::icd::DelimitedFraming{};
-        this->ic.messages = {m};
-        synnax::icd::ChannelWriteBinding b;
-        b.field = v.key;
-        b.channel = 2;
-        this->target = {
-            .icd = this->ic.key,
-            .message = {.message = m.key, .bindings = {b}},
-            .period = period,
-        };
+        this->ic = bus::testutil::text_icd(v, {.icd = "valve", .message = "setpoint"});
+        this->target = bus::testutil::write_target(this->ic, v, 2);
+        this->target.period = period;
         synnax::channel::Channel ch;
         ch.key = 2;
         ch.data_type = x::telem::FLOAT64_T;
@@ -212,27 +198,15 @@ TEST_F(SerialWriteTask, SharesPortWithReadTask) {
     std::vector<x::telem::Frame> commands;
     commands.emplace_back(2, x::telem::Series(4.5));
     this->create(this->props(), Command(), std::move(commands));
-    synnax::icd::DelimitedTextField v;
-    v.key = x::uuid::create();
-    v.name = "v";
-    synnax::icd::Message m;
-    m.key = x::uuid::create();
-    m.name = "reading";
-    m.payload = synnax::icd::TextPayload{.fields = {v}};
-    synnax::icd::ICD ic;
-    ic.key = x::uuid::create();
-    ic.name = "sensor";
-    ic.framing = synnax::icd::DelimitedFraming{};
-    ic.messages = {m};
+    const auto v = bus::testutil::text_field("v");
+    const auto ic = bus::testutil::text_icd(v);
     synnax::channel::Channel ch;
     ch.key = 3;
     ch.data_type = x::telem::FLOAT64_T;
     ch.is_virtual = true;
     auto receiver = ASSERT_NIL_P(
         bus::Receiver::create(
-            {{.icd = ic.key,
-              .messages =
-                  {{.message = m.key, .bindings = {{.field = v.key, .channel = 3}}}}}},
+            {bus::testutil::read_entry(ic, v, 3)},
             {ic},
             {{3, ch}},
             {},
