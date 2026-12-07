@@ -180,15 +180,15 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					}
 				}
 			},
-			Drop: func(e *ReadConfig, t device.Key) {
+			Drop: func(e *ReadConfig, t slave.Key) {
 				e.Channels = slices.DeleteFunc(e.Channels, func(v10 ReadChannel) bool {
 					switch v11 := v10.Variant.(type) {
 					case EntryReadChannel:
-						if v11.Device == t {
+						if v11.Device != nil && *v11.Device == t {
 							return true
 						}
 					case UnresolvedReadChannel:
-						if v11.Device == t {
+						if v11.Device != nil && *v11.Device == t {
 							return true
 						}
 					}
@@ -254,9 +254,9 @@ func readConfigReferences() []gorp.Reference[uuid.UUID, ReadConfig] {
 					}
 				}
 			},
-			Drop: func(e *ReadConfig, t device.Key) {
+			Drop: func(e *ReadConfig, t slave.Key) {
 				e.StartupParameters = slices.DeleteFunc(e.StartupParameters, func(v6 SlaveStartupParameters) bool {
-					if v6.Device == t {
+					if v6.Device != nil && *v6.Device == t {
 						return true
 					}
 					return false
@@ -536,15 +536,15 @@ func writeConfigReferences() []gorp.Reference[uuid.UUID, WriteConfig] {
 					}
 				}
 			},
-			Drop: func(e *WriteConfig, t device.Key) {
+			Drop: func(e *WriteConfig, t slave.Key) {
 				e.Channels = slices.DeleteFunc(e.Channels, func(v10 WriteChannel) bool {
 					switch v11 := v10.Variant.(type) {
 					case EntryWriteChannel:
-						if v11.Device == t {
+						if v11.Device != nil && *v11.Device == t {
 							return true
 						}
 					case UnresolvedWriteChannel:
-						if v11.Device == t {
+						if v11.Device != nil && *v11.Device == t {
 							return true
 						}
 					}
