@@ -154,7 +154,7 @@ struct StatusHandler {
     /// empty warning stops showing it. A warning or error of the task hides it, and
     /// clear_warning does not clear it. send_stop adds its description to the stop
     /// status and clears it. The flusher thread sends the change, so the caller never
-    /// writes to the Core, but it can wait for a write in progress.
+    /// writes to the Core or waits for a write.
     void set_background_warning(const Warning &warning) {
         std::lock_guard lock(this->mu);
         if (this->closed || this->background == warning) return;
@@ -244,7 +244,7 @@ struct StatusHandler {
                            this->background.description;
             this->background = {};
         }
-        this->set_status();
+        this->set_status(lock);
     }
 
     /// @brief sends the final status of a task that stopped on its own, marked as not
