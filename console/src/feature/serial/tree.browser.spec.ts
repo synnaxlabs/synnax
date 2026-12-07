@@ -9,7 +9,7 @@
 
 import { serial } from "@synnaxlabs/client";
 import { createTestClient } from "@synnaxlabs/client/testutil";
-import { assertDefined } from "@synnaxlabs/x/testutil";
+import { assertDefined, uniqueName } from "@synnaxlabs/x/testutil";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -24,6 +24,8 @@ import {
   renderLiveTree,
   renderTreeContextMenu,
 } from "@/platform/tree/testutil";
+import { Session } from "@/session";
+import { createTestStore, resolveFocusedTab } from "@/testutil";
 
 const client = createTestClient();
 
@@ -43,7 +45,7 @@ describe("Serial port tree context menu", async () => {
             Tree.toResource("serial_port"),
           ),
         ]),
-        ...Serial.Port.TREE_ITEMS,
+        ...Serial.TREE_ITEMS,
       },
     });
     await openTreeRowContextMenu(port.name);
@@ -52,12 +54,47 @@ describe("Serial port tree context menu", async () => {
     expect(await screen.findByDisplayValue("/dev/ttyUSB0")).toBeTruthy();
   });
 
+  it("should offer read and write tasks for one port", async () => {
+    const port = await createPort(client, rack.key);
+    const { ContextMenu } = Serial.TREE_ITEMS.serial_port;
+    assertDefined(ContextMenu);
+    await renderTreeContextMenu(ContextMenu, {
+      client,
+      resources: [createResource(serial.port.resourceID(port.key), port.name)],
+    });
+    await screen.findByText("Create read task");
+    expect(screen.getByText("Create write task")).toBeTruthy();
+  });
+
+  it.each(["read", "write"])(
+    "should create a %s task draft bound to the port from its menu",
+    async (verb) => {
+      const port = await createPort(client, rack.key);
+      const { ContextMenu } = Serial.TREE_ITEMS.serial_port;
+      assertDefined(ContextMenu);
+      const store = await createTestStore();
+      await renderTreeContextMenu(ContextMenu, {
+        client,
+        store,
+        resources: [createResource(serial.port.resourceID(port.key), port.name)],
+      });
+      const proj = await client.projects.create({ name: uniqueName("proj") });
+      store.dispatch(Session.Project.select(proj.key));
+      fireEvent.click(await screen.findByText(`Create ${verb} task`));
+      const tab = await resolveFocusedTab(store, client);
+      if (tab.variant !== "resource") throw new Error("expected a resource tab");
+      const created = await client.tasks.retrieve({ key: tab.resource.key });
+      expect(created.type).toBe(`serial_${verb}`);
+      expect(created.config).toMatchObject({ device: port.key });
+    },
+  );
+
   it("should not offer Edit connection for several ports", async () => {
     const ports = [
       await createPort(client, rack.key),
       await createPort(client, rack.key),
     ];
-    const { ContextMenu } = Serial.Port.TREE_ITEMS.serial_port;
+    const { ContextMenu } = Serial.TREE_ITEMS.serial_port;
     assertDefined(ContextMenu);
     await renderTreeContextMenu(ContextMenu, {
       client,
@@ -67,5 +104,6 @@ describe("Serial port tree context menu", async () => {
     });
     await screen.findByText("Delete");
     expect(screen.queryByText("Edit connection")).toBeNull();
+    expect(screen.queryByText("Create read task")).toBeNull();
   });
 });

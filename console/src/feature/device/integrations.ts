@@ -57,7 +57,7 @@ export const NETWORK: Network[] = [
   { ...Kafka.Device.NETWORK, ContextMenuItems: Kafka.ContextMenuItems },
   { ...MQTT.Device.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
   { ...Sift.Device.NETWORK, ContextMenuItems: Sift.ContextMenuItems },
-  { ...Serial.Device.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
+  { ...Serial.Port.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
   { ...TCP.Device.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
   { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
 ];
@@ -105,15 +105,17 @@ const typed = (h: Hardware): Hardware => {
  */
 export const FIND_HARDWARE: Hardware[] = HARDWARE.map(typed);
 
+const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
+  ...(FLAGS.typedModbusServers
+    ? { [Modbus.Device.INTEGRATION_KEY]: Modbus.Server.Connect }
+    : {}),
+};
+
 /**
  * The integrations that the connect picker connects by address. With
- * `typedModbusServers` on, a new Modbus server goes to the typed server table, and with
- * `typedSerialPorts` on, a new serial port goes to the typed port table.
+ * `typedModbusServers` on, a new Modbus server goes to its typed server table.
  */
 export const CONNECT_NETWORK: Network[] = NETWORK.map((n) => {
-  if (FLAGS.typedModbusServers && n.key === Modbus.Device.INTEGRATION_KEY)
-    return { ...n, Connect: Modbus.Server.Connect };
-  if (FLAGS.typedSerialPorts && n.key === Serial.Device.INTEGRATION_KEY)
-    return { ...n, Connect: Serial.Port.Connect };
-  return n;
+  const Connect = TYPED_CONNECTS[n.key];
+  return Connect == null ? n : { ...n, Connect };
 });

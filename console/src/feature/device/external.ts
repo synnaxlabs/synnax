@@ -38,7 +38,7 @@ export const COMMANDS: Command.Command[] = [
   ...MQTT.Device.COMMANDS,
   ...(FLAGS.typedOPCUAServers ? OPCUA.Server.COMMANDS : OPCUA.Device.COMMANDS),
   ...Sift.Device.COMMANDS,
-  ...(FLAGS.typedSerialPorts ? Serial.Port.COMMANDS : Serial.Device.COMMANDS),
+  ...Serial.Port.COMMANDS,
   ...TCP.Device.COMMANDS,
   ...UDP.Device.COMMANDS,
 ];

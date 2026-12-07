@@ -40,8 +40,6 @@ const useTypedHTTPLinks = () => ({ http_server: HTTP.Server.useLink() });
 const useHTTPLinks = FLAGS.typedHTTPServers ? useTypedHTTPLinks : useNoLinks;
 const useTypedModbusLinks = () => ({ modbus_server: Modbus.Server.useLink() });
 const useModbusLinks = FLAGS.typedModbusServers ? useTypedModbusLinks : useNoLinks;
-const useTypedSerialLinks = () => ({ serial_port: Serial.Port.useLink() });
-const useSerialLinks = FLAGS.typedSerialPorts ? useTypedSerialLinks : useNoLinks;
 
 const DEPS =
   Session.Runtime.ENGINE === "tauri"
@@ -66,7 +64,7 @@ const useLinks = (): void => {
       project: Project.useLink(),
       range: Range.useLink(),
       schematic: Schematic.useLink(),
-      ...useSerialLinks(),
+      serial_port: Serial.Port.useLink(),
       table: Table.useLink(),
       task: Task.useLink(),
     },
