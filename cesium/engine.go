@@ -37,6 +37,8 @@ const (
 	handleLimit = 1024
 	// syncWidth is the most segment and directory syncs that run at once.
 	syncWidth = 32
+	// blockCacheSize is the budget of the cache of checked blocks that readers share.
+	blockCacheSize = 64 << 20
 )
 
 // engine is the pointer log layout of a DB: the state owner, the log owner, the
@@ -60,8 +62,10 @@ type engine struct {
 	// value holds nothing of its key, and no value that a cursor or a reader returned
 	// holds pooled memory.
 	cursors, readers sync.Pool
-	// segmentReaders pools the checked segment readers, each of which holds a block.
+	// segmentReaders pools the checked segment readers, which share the blocks of
+	// blocks.
 	segmentReaders sync.Pool
+	blocks         *segment.Cache
 	readsChecked   bool
 	// handles holds the read handles of each segment file that reads opened, by key and
 	// segment ID, until the file is removed or the engine closes.
@@ -132,11 +136,12 @@ func openEngine(o *options) (*engine, *state.Snapshot, error) {
 		reaps:        make(chan struct{}, 1),
 		deletes:      make(chan struct{}, 1),
 		unstored:     telem.NewAlignmentCounter(telem.LeadingDomain),
-		segmentReaders: sync.Pool{
-			New: func() any { return segment.NewReader() },
-		},
 		readsChecked: o.readsChecked,
 	}
+	if o.readsChecked {
+		e.blocks = segment.NewCache(blockCacheSize)
+	}
+	e.segmentReaders.New = func() any { return segment.NewReader(e.blocks) }
 	e.cover.advanced = make(chan struct{})
 	e.handles.m = make(map[ChannelKey]map[uint64]*segmentHandles)
 	if snapshot == nil {
@@ -673,14 +678,13 @@ func (e *engine) cut(name string, size int64) error {
 	return errors.Join(f.Truncate(size), f.Close())
 }
 
-// segmentReader returns a segment reader from the pool, with no block held from an
-// earlier read.
+// segmentReader returns a segment reader from the pool. A reader goes back to the pool
+// reset, with no block held.
 func (e *engine) segmentReader() *segment.Reader {
 	rd, ok := e.segmentReaders.Get().(*segment.Reader)
 	if !ok {
 		panic("cesium: the segment reader pool holds another type")
 	}
-	rd.Reset()
 	return rd
 }
 

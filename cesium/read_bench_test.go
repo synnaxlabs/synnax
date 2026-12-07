@@ -11,6 +11,9 @@ package cesium_test
 
 import (
 	"fmt"
+	"math/rand/v2"
+	"runtime"
+	"sync/atomic"
 	"testing"
 
 	"github.com/synnaxlabs/cesium"
@@ -317,4 +320,54 @@ func createIndexedChannels(
 		keys[i] = ch.Key
 	}
 	return keys
+}
+
+// BenchmarkPointReadsPointerLog reads one sample of a data channel at a random stamp,
+// which looks the stamp up in its clock. The block cache holds a clock of 1M stamps,
+// and a clock of 10M stamps (80 MB) passes its budget. With goroutines=16, the reads
+// run in parallel.
+func BenchmarkPointReadsPointerLog(b *testing.B) {
+	for _, n := range []int{1_000_000, 10_000_000} {
+		for _, goroutines := range []int{1, 16} {
+			name := fmt.Sprintf("stamps=%d/goroutines=%d", n, goroutines)
+			b.Run(name, func(b *testing.B) { pointReads(b, n, goroutines) })
+		}
+	}
+}
+
+func pointReads(b *testing.B, n, goroutines int) {
+	b.Helper()
+	db := openBenchDB(b, true, layout(true)...)
+	keys := []cesium.ChannelKey{1, 2}
+	createBenchChannels(b, db, keys)
+	stamps := writeBenchData(b, db, keys, n, 0, true)
+	read := func(r *rand.Rand) {
+		s := stamps[r.IntN(n)]
+		fr, err := db.Read(b.Context(), telem.TimeRange{Start: s, End: s + 1}, keys[1])
+		if err != nil {
+			b.Error(err)
+			return
+		}
+		if read := fr.Get(keys[1]).Len(); read != 1 {
+			b.Errorf("read %d samples at %d, want 1", read, s)
+		}
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	if goroutines == 1 {
+		r := rand.New(rand.NewPCG(1, 2))
+		for b.Loop() {
+			read(r)
+		}
+		return
+	}
+	procs := runtime.GOMAXPROCS(0)
+	b.SetParallelism((goroutines + procs - 1) / procs)
+	var seed atomic.Uint64
+	b.RunParallel(func(pb *testing.PB) {
+		r := rand.New(rand.NewPCG(seed.Add(1), 2))
+		for pb.Next() {
+			read(r)
+		}
+	})
 }

@@ -263,6 +263,7 @@ func (r *logReader) Size() telem.Size {
 func (r *logReader) Close() error {
 	r.live()
 	if r.rd != nil {
+		r.rd.Reset()
 		r.e.segmentReaders.Put(r.rd)
 	}
 	r.h.Release()
