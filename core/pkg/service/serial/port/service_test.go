@@ -418,6 +418,23 @@ var _ = Describe("Channels", func() {
 		Expect(got.Writes).To(Equal(p.Writes))
 	})
 
+	It("Should make the port a use that writes its read channels and reads its "+
+		"command channels", func(ctx SpecContext) {
+		p := createWithChannels(ctx)
+		holder := HaveField("Holder.Key", gorp.FormatKey(p.Key))
+		Expect(channelSvc.Uses(ctx, db, []channel.Key{ch[1], ch[3]})).
+			To(HaveExactElements(
+				HaveExactElements(SatisfyAll(
+					holder,
+					HaveField("Direction", channel.DirectionWrite),
+				)),
+				HaveExactElements(SatisfyAll(
+					holder,
+					HaveField("Direction", channel.DirectionRead),
+				)),
+			))
+	})
+
 	It("Should drop a deleted field channel from its message", func(
 		ctx SpecContext,
 	) {
