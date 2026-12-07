@@ -1,4 +1,4 @@
-# 116 Shortcuts
+# 126 Shortcuts
 
 - **Author**: Emiliano Bonilla
 - **Date**: 2026-11-20
@@ -18,6 +18,9 @@ symbols while the operator holds control of it. Control keys (phases 9 and 10) a
 hold until the rest of the design ships.
 
 ## 1 Motivation
+
+The paths and lines in this section are as of commit `f6a180579bf`, the `main` that this
+RFC started from. Phases 2 to 6 removed most of this code.
 
 - **A shortcut is a hook call**: `Triggers.use` binds a key where it is called
   (`lyra/src/triggers/hooks.ts:81-143`). Each hint passes the keys again, so hints
@@ -50,8 +53,9 @@ hold until the rest of the design ships.
 
 ## 3 Principles
 
-1. **One list**: A key that a person can see, run, or change is a command in the list.
-   Arrow keys in a list, Enter in a field, and drag gestures are not commands.
+1. **One list**: Each Console key is a command in the list, and every surface reads its
+   keys from the list. Arrow keys in a list, Enter in a field, and drag gestures are not
+   commands. Control keys belong to a schematic, not to the list (§4.5).
 2. **Same action, every input**: A key, the palette, a menu item, and a click run the
    same action, so they cannot do different things.
 3. **A key never changes meaning across modes**: A control key never means anything
@@ -75,8 +79,8 @@ target.
 A command whose key acts apart from its palette action also takes `useOnKey`. Close
 window is the one case: a held Mod+W closes the window after 350 ms, so a quick press
 that closes tabs never closes the window. Any key up or a blur ends the hold, because
-macOS sends no W key up while ⌘ is held
-(`console/src/platform/window/commands.tsx:24-40`).
+macOS sends no W key up while ⌘ is held (`console/src/platform/window/commands.tsx`,
+`useHoldToClose`).
 
 The palette lists available commands, the ones the focused area provides first, and
 shows each key. Menu items name a command and bind no key of their own.
@@ -95,15 +99,18 @@ composes, and every AltGr chord.
 A key that runs a command or starts a sequence loses its default and goes no further,
 and so do its key repeats. A repeat runs nothing. A sequence waits 1 s for its next
 chord, as in Zed and tinykeys, and shows the pending keys. Gestures (Shift+drag,
-Alt+wheel) read their modifiers from the pointer event
-(`pluto/src/viewport/use.ts:174`).
+Alt+wheel) read their modifiers from the pointer event (`pluto/src/viewport/use.ts`,
+`holds`).
 
 ### 4.2 Areas
 
 `Shortcut.Area` grows out of `Triggers.Scope`: it is active while its condition holds
-and its parent is active. A key runs the command in the deepest active area that
-provides it; at equal depth, the one mounted last wins. The modal stack and the tab
-mosaic mount areas as they mount scopes today.
+and its parent is active. A key runs the command in the active area that wins it. An
+overlay, such as a dialog or a menu, wins over the page, and the overlay opened last
+wins over the overlays under it, whatever their depth. Under the same overlay, an area
+that holds the focus, such as a tree, wins over the areas outside it. Then the deeper
+area wins, and at equal depth the one mounted last (`lyra/src/shortcut/Provider.tsx`,
+`outranks`). The modal stack and the tab mosaic mount areas as they mounted scopes.
 
 In a text field, single keys and Shift chords go to the field. So do Alt chords that
 type a character or move the caret, with or without Shift: Alt with a character, Space,
@@ -114,17 +121,20 @@ and delete words and lines. Other Mod chords, Alt with a key that types nothing 
 Alt+Enter), and Escape reach commands. So Mod+Z in a field undoes the typing, not the
 document (decision 13).
 
-Monaco binds keys of its own and stops them. Pluto's code editor turns each key that
-reaches commands from a field into a Monaco rule with no command, so Monaco leaves the
-key to the page, as any field does. The rules follow the keys a person sets.
+Monaco binds keys of its own and stops them. Pluto's code editor adds a Monaco rule with
+no command for each key that the page owns in the editor: Mod+Enter, Mod+P, and
+Mod+Shift+P (`pluto/src/code/Editor.tsx`). Monaco then leaves these keys to the page, as
+any field does. Other keys that Monaco binds stay with Monaco while the editor has the
+focus, as in every code editor. So ⌘/ toggles a comment there, and the palette opens the
+shortcut sheet.
 
 ### 4.3 Hints, the sheet, and the menu bar
 
 `Shortcut.Text` takes a command and renders its current keys with the symbols of the
-platform the provider names (`docs/claude/ux.md`, keycaps). ⌘/ opens the shortcut sheet,
-a floating dialog that is also a palette command. It lists the keys of the focused area
-first, then the global keys, then gestures, and in a schematic the control keys. It
-searches by name or by pressed keys and links to Settings.
+platform the provider names (`docs/agents/ux/buttons.md`, keycaps). ⌘/ opens the
+shortcut sheet, a floating dialog that is also a palette command. It lists the keys of
+the focused area first, then the global keys, then gestures, and in a schematic the
+control keys. It searches by name or by pressed keys and links to Settings.
 
 On macOS, the desktop Console builds its menu bar from the list with
 `@tauri-apps/api/menu` in place of Tauri's default menu: Synnax, File, Edit, View,
@@ -154,9 +164,9 @@ a command to its default. A key that another command in an overlapping area uses
 that command and asks before it takes the key. F1 to F12, alone or with Shift, are
 refused, so they stay free for control keys (§4.5). A switch turns off each binding
 whose first chord types a character with no modifier but Shift, Space included
-(`console/src/platform/command/command.tsx:92`). So it covers Shift+A and the sequence G
-then G, as WCAG 2.1.4 asks. Escape, Enter, Delete, and the arrows stay on. Only changes
-are saved, in a global-scope session slice beside the theme
+(`console/src/platform/command/command.tsx`, `isSingleKey`). So it covers Shift+A and
+the sequence G then G, as WCAG 2.1.4 asks. Escape, Enter, Delete, and the arrows stay
+on. Only changes are saved, in a global-scope session slice beside the theme
 (`console/src/session/shortcut/slice.ts`), because a keyboard layout belongs to a
 computer.
 
@@ -173,7 +183,7 @@ ControlKey struct {
     function    uint8    // 1 to 12
     shifted     bool
     node        string
-    interaction string?  // RFC 0114 interaction key; none means the node's action
+    interaction string?  // RFC 0114 interaction key; none presses a button node
 }
 
 Schematic struct {
@@ -181,10 +191,15 @@ Schematic struct {
 }
 ```
 
-The Core refuses a duplicate key, a function outside 1 to 12, F2, Shift+F10, an empty
-interaction, and a node the schematic does not hold. Deleting a node deletes its
-entries, and the undo of that delete puts them back, in the Go and TypeScript reducers
-alike (RFC 0041). Copying a node copies no key.
+With no interaction, a key presses a `button` node. With one, it names an interaction of
+a `symbol` node's symbol. The Core refuses a duplicate key, a function outside 1 to 12,
+F2, Shift+F10, an empty interaction, a node the schematic does not hold, and a target
+that the node does not have, in the same check as the node's bindings (RFC 0114 §4.4). A
+symbol save or "Change symbol" that removes an interaction removes the control keys that
+name it in the same transaction, and its confirm lists them beside the bindings that it
+removes (RFC 0114 decision 19). Deleting a node deletes its entries, and the undo of
+that delete puts them back, in the Go and TypeScript reducers alike (RFC 0041). Copying
+a node copies no key.
 
 No Console command takes F1 to F12 alone or with Shift, with two exceptions that follow
 platform conventions. F2 renames in the code editor, as in VS Code. Shift+F10 opens the
@@ -194,18 +209,27 @@ schematic has at most 22 keys. The host also takes some function keys before the
 sees them: macOS can bind F11 to Show Desktop, and a browser keeps keys such as F11 and
 F12. The key list offers only the keys that reach the page on every host where the
 Console runs (open question 4). In the desktop Console, `tauri-plugin-prevent-default`
-takes the default of F3, F5, Shift+F5, and F7 (`console/src-tauri/src/main.rs:38-41`). A
-control key still acts on these keys.
+takes the default of F3, F5, Shift+F5, and F7 (`console/src-tauri/src/main.rs`, the
+plugin builder). A control key still acts on these keys.
+
+Control keys are not commands. The schematic reads its key list with a listener of its
+own, outside the command list and the field rule of §4.2 (`Listener.ts` in
+`pluto/src/schematic/controlKey` on the prototype branch). No command takes these keys,
+so the two never compete for a key. A function key types nothing, so a control key also
+acts from a text field in the schematic, such as a setpoint field. The shortcut sheet
+lists the control keys beside the commands.
 
 A control key is armed only while the operator holds control of the schematic
-(`Session.Schematic.useSelectControlIsAcquired`) and its tab has focus. A key down
-starts a press of the symbol and a key up ends it, as mouse down and mouse up do, so
+(`Session.Schematic.useSelectControlIsAcquired`) and its tab has focus. On a `button`
+node, a key down starts a press and a key up ends it, as mouse down and mouse up do, so
 fire, momentary, pulse, and the hold delay behave as they do with the mouse
-(`pluto/src/vis/button/aether/button.ts:50-60`, `lyra/src/hooks/useHold.ts`). A key up
-ends the press of the same physical key (`e.code`), whatever modifiers it carries. A
-function key types nothing, so a control key also acts from a text field in the
-schematic, such as a setpoint field. A press that started before arming does nothing,
-and a key repeat starts no press.
+(`pluto/src/vis/button/aether/button.ts`, `onMouseDown` and `onMouseUp`;
+`lyra/src/hooks/useHold.ts`). On a `symbol` node, a key up does what a click on the
+interaction does (principle 2). Where a click opens a menu or an input, the key opens it
+too and writes nothing until the operator picks a value: a `next` whose value is unknown
+or whose command is pending, and an `ask` command (RFC 0114 §4.3). A key up ends the
+press of the same physical key (`e.code`), whatever modifiers it carries. A press that
+started before arming does nothing, and a key repeat starts no press.
 
 A press that ends with no key up never fires a click (decision 14). A blur, ⌘ going
 down, a release of control, and a lost tab focus each end a press this way. ⌘ is in the
@@ -217,12 +241,12 @@ writer takes control away, the key writes nothing.
 A bound key loses its browser default in the schematic's area, armed or not, so F5 never
 reloads the page in place of moving a valve. An unarmed press writes nothing and shows a
 status: message "Control key not active", description "Take control of {schematic} to
-use {key}." An interaction can stop existing after the key was set, when a symbol edit
-removes it or Change symbol moves the node to another symbol (RFC 0114 §4.4). A press of
-that key writes nothing and shows a status: message "Control key target not found",
-description "{node} has no part named {interaction}. Set the key again in the
-schematic." The key list marks the entry the same way. Each symbol shows its key on the
-canvas. Taking and releasing control is a schematic command.
+use {key}." A node whose symbol is missing (RFC 0114 `missing`) keeps its control keys
+until "Change symbol" moves it, as it keeps its bindings. A press of such a key writes
+nothing and shows a status: message "Control key target not found", description "{node}
+has no symbol. Change its symbol to use {key}." The key list marks the entry the same
+way. Each symbol shows its key on the canvas. Taking and releasing control is a
+schematic command.
 
 ## 5 Implementation phases
 
@@ -248,8 +272,8 @@ its cursor (`lyra/src/select/useCursor.ts`).
 Phase 7 names each area, so the sheet groups keys by area, and gives each panel tab a
 title and its mouse gestures. Phase 8 comes after phase 7, so its Help menu opens the
 sheet and the keyboard settings, and its items show changed keys. It keeps the plugin's
-Meta+W block (`console/src-tauri/src/main.rs:40`), so Meta+W cannot close a window
-before the menu bar mounts.
+Meta+W block (`console/src-tauri/src/main.rs`), so Meta+W cannot close a window before
+the menu bar mounts.
 
 Phases 9 and 10 are on hold until the other phases ship. Phase 9 lands with no way to
 set a key, so phase 10 ships the setting and the canvas badge together.
@@ -264,7 +288,7 @@ set a key, so phase 10 ships the setting and the canvas badge together.
 | 6     | Move plot, log, and table keys and remove `Triggers`      | `pluto/src/lineplot`, `pluto/src/log`, `pluto/src/table`, `pluto/src/viewport`, `console/src/feature/lineplot`, `lyra/src/triggers`                                                                                      | 4, 5       |
 | 7     | Add the shortcut sheet and the keyboard settings page     | `lyra/src/shortcut`, `console/src/app/command`, `console/src/app/settings`, `console/src/platform/panel`, `console/src/session`                                                                                          | 6          |
 | 8     | Build the macOS menu bar from the command list            | `console/src/app`, `console/src-tauri`                                                                                                                                                                                   | 7          |
-| 9     | Add control keys to schematics and run them in control    | `schemas/synnax`, `core/pkg/service/schematic`, `client/ts`, `client/py`, `pluto/src/schematic`, `pluto/src/vis/button`, `console/src/feature/schematic`                                                                 | 6          |
+| 9     | Add control keys to schematics and run them in control    | `schemas/synnax`, `core/pkg/service/schematic`, `core/pkg/service/schematic/symbol`, `client/ts`, `client/py`, `pluto/src/schematic`, `pluto/src/vis/button`, `console/src/feature/schematic`                            | 6          |
 | 10    | Set, show, and list control keys in schematics            | `pluto/src/schematic`, `console/src/feature/schematic`, `console/src/app/palette`                                                                                                                                        | 7, 9       |
 
 ## 6 Resolved decisions
@@ -308,6 +332,14 @@ set a key, so phase 10 ships the setting and the canvas badge together.
     mouse up, but a blur, a lost focus, or a loss of control is not a choice to act. The
     trade is real: an operator who holds a fire key while a modal opens must press it
     again.
+15. **A save removes the control keys that it orphans**: RFC 0114 decision 19 does this
+    for bindings, so the Core never holds a key that names nothing. A key that stays and
+    shows a status at its next press keeps a link that the Core cannot check. The trade
+    is real: an editor who adds the interaction again sets the key again.
+16. **A control key is a click**: On a `symbol` node, the key opens the menu or input
+    that a click opens. A key that sent the next command on an unknown value would act
+    on a state that the operator cannot see. The trade is real: on a valve with stale
+    data, the key opens a menu in place of moving the valve.
 
 ## 7 Open questions
 
