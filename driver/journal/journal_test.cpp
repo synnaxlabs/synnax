@@ -1067,6 +1067,17 @@ TEST_F(JournalTest, CommitsIntoLongerOffsetSlots) {
     EXPECT_EQ(std::filesystem::file_size(offset_path), HEADER_SIZE + 2 * slot.size());
 }
 
+/// @brief it should return an error to read or commit an offset at a directory.
+TEST_F(JournalTest, OffsetAtDirectoryIsError) {
+    const auto offset_path = this->dir / "0.offset";
+    std::filesystem::create_directories(offset_path);
+    ASSERT_OCCURRED_AS_P(read_offset(offset_path, OFFSET), x::fs::FS_ERROR);
+    ASSERT_OCCURRED_AS(
+        commit_offset(offset_path, OFFSET, {.segment = 1, .pos = 20}),
+        x::fs::FS_ERROR
+    );
+}
+
 /// @brief it should return CORRUPT for an offset file that is cut off in a slot.
 TEST_F(JournalTest, CutOffOffsetFileIsCorrupt) {
     const auto offset_path = this->dir / "0.offset";

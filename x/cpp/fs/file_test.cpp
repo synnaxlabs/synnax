@@ -248,6 +248,24 @@ TEST_F(FileTest, CreateKeepsOldFileWhenWriteFails) {
     );
 }
 
+/// @brief it should fail a write in place past the file size limit of the process.
+TEST_F(FileTest, WriteAtFailsPastFileSizeLimit) {
+    const auto path = this->dir / "a";
+    ASSERT_NIL(create(path, "abcd", MODE));
+    const auto file = ASSERT_NIL_P(File::open_rw(path));
+    rlimit previous{};
+    ASSERT_EQ(getrlimit(RLIMIT_FSIZE, &previous), 0);
+    const auto handler = std::signal(SIGXFSZ, SIG_IGN);
+    rlimit limit = previous;
+    limit.rlim_cur = 4;
+    ASSERT_EQ(setrlimit(RLIMIT_FSIZE, &limit), 0);
+    const auto err = file->write_at(4, "e");
+    setrlimit(RLIMIT_FSIZE, &previous);
+    std::signal(SIGXFSZ, handler);
+    ASSERT_OCCURRED_AS(err, FS_ERROR);
+    EXPECT_EQ(read_file(path), "abcd");
+}
+
 /// @brief it should keep the old file when it cannot create the temp file.
 TEST_F(FileTest, CreateKeepsOldFileInReadOnlyDirectory) {
     if (geteuid() == 0) GTEST_SKIP() << "root writes in any directory";
