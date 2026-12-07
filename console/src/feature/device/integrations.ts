@@ -61,7 +61,7 @@ export const NETWORK: Network[] = [
   { ...Kafka.Cluster.NETWORK, ContextMenuItems: Kafka.ContextMenuItems },
   { ...MQTT.Broker.NETWORK, ContextMenuItems: MQTT.ContextMenuItems },
   { ...Sift.Environment.NETWORK, ContextMenuItems: Sift.ContextMenuItems },
-  { ...Serial.Device.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
+  { ...Serial.Port.NETWORK, ContextMenuItems: Serial.ContextMenuItems },
   { ...TCP.Device.NETWORK, ContextMenuItems: TCP.ContextMenuItems },
   { ...UDP.Device.NETWORK, ContextMenuItems: UDP.ContextMenuItems },
   { ...CAN.Device.NETWORK, ContextMenuItems: CAN.ContextMenuItems },
@@ -101,9 +101,6 @@ const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
   ...(FLAGS.typedTCPServers
     ? { [TCP.Device.INTEGRATION_KEY]: TCP.Server.Connect }
     : {}),
-  ...(FLAGS.typedSerialPorts
-    ? { [Serial.Device.INTEGRATION_KEY]: Serial.Port.Connect }
-    : {}),
   ...(FLAGS.typedUDPSockets
     ? { [UDP.Device.INTEGRATION_KEY]: UDP.Socket.Connect }
     : {}),
@@ -111,8 +108,8 @@ const TYPED_CONNECTS: Record<string, Network["Connect"]> = {
 
 /**
  * The integrations that the connect picker connects by address. With `typedTCPServers`
- * on, a new TCP server goes to its typed server table. With `typedSerialPorts` or
- * `typedUDPSockets` on, a new serial port or UDP socket goes to its typed table.
+ * on, a new TCP server goes to its typed server table. With `typedUDPSockets` on, a new
+ * UDP socket goes to its typed socket table.
  */
 export const CONNECT_NETWORK: Network[] = NETWORK.map((n) => {
   const Connect = TYPED_CONNECTS[n.key];

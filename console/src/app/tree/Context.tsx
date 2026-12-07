@@ -67,7 +67,7 @@ const TREE_ITEMS: Tree.Items = {
   ...LabJack.TREE_ITEMS,
   ...Modbus.TREE_ITEMS,
   ...(FLAGS.typedTCPServers ? TCP.Server.TREE_ITEMS : {}),
-  ...(FLAGS.typedSerialPorts ? Serial.Port.TREE_ITEMS : {}),
+  ...Serial.TREE_ITEMS,
   ...(FLAGS.typedUDPSockets ? UDP.Socket.TREE_ITEMS : {}),
   ...Group.createTreeItems(GROUP_MEMBERS),
   ...LinePlot.TREE_ITEMS,
