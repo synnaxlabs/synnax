@@ -514,84 +514,46 @@ var _ = Describe("Object", func() {
 				"score":      95.5,
 			}))
 		})
-		Specify("parses from snake case", func() {
-			type TestStruct struct {
-				FirstName string
-				LastName  string
-				Age       int
-				Score     float64
-			}
-			schema := zyn.Object(map[string]zyn.Schema{
-				"FirstName": zyn.String(),
-				"LastName":  zyn.String(),
-				"Age":       zyn.Number(),
-				"Score":     zyn.Number(),
-			})
-			data := map[string]any{
+		DescribeTable("parses from each case",
+			func(data map[string]any) {
+				type TestStruct struct {
+					FirstName string
+					LastName  string
+					Age       int
+					Score     float64
+				}
+				schema := zyn.Object(map[string]zyn.Schema{
+					"FirstName": zyn.String(),
+					"LastName":  zyn.String(),
+					"Age":       zyn.Number(),
+					"Score":     zyn.Number(),
+				})
+				var dest TestStruct
+				Expect(schema.Parse(data, &dest)).To(Succeed())
+				Expect(dest.FirstName).To(Equal("John"))
+				Expect(dest.LastName).To(Equal("Doe"))
+				Expect(dest.Age).To(Equal(42))
+				Expect(dest.Score).To(Equal(95.5))
+			},
+			Entry("snake case", map[string]any{
 				"first_name": "John",
 				"last_name":  "Doe",
 				"age":        42,
 				"score":      95.5,
-			}
-			var dest TestStruct
-			Expect(schema.Parse(data, &dest)).To(Succeed())
-			Expect(dest.FirstName).To(Equal("John"))
-			Expect(dest.LastName).To(Equal("Doe"))
-			Expect(dest.Age).To(Equal(42))
-			Expect(dest.Score).To(Equal(95.5))
-		})
-		Specify("parses from camel case", func() {
-			type TestStruct struct {
-				FirstName string
-				LastName  string
-				Age       int
-				Score     float64
-			}
-			schema := zyn.Object(map[string]zyn.Schema{
-				"FirstName": zyn.String(),
-				"LastName":  zyn.String(),
-				"Age":       zyn.Number(),
-				"Score":     zyn.Number(),
-			})
-			data := map[string]any{
+			}),
+			Entry("camel case", map[string]any{
 				"firstName": "John",
 				"lastName":  "Doe",
 				"age":       42,
 				"score":     95.5,
-			}
-			var dest TestStruct
-			Expect(schema.Parse(data, &dest)).To(Succeed())
-			Expect(dest.FirstName).To(Equal("John"))
-			Expect(dest.LastName).To(Equal("Doe"))
-			Expect(dest.Age).To(Equal(42))
-			Expect(dest.Score).To(Equal(95.5))
-		})
-		Specify("parses from mixed case", func() {
-			type TestStruct struct {
-				FirstName string
-				LastName  string
-				Age       int
-				Score     float64
-			}
-			schema := zyn.Object(map[string]zyn.Schema{
-				"FirstName": zyn.String(),
-				"LastName":  zyn.String(),
-				"Age":       zyn.Number(),
-				"Score":     zyn.Number(),
-			})
-			data := map[string]any{
+			}),
+			Entry("mixed case", map[string]any{
 				"FirstName": "John",
 				"last_name": "Doe",
 				"Age":       42,
 				"score":     95.5,
-			}
-			var dest TestStruct
-			Expect(schema.Parse(data, &dest)).To(Succeed())
-			Expect(dest.FirstName).To(Equal("John"))
-			Expect(dest.LastName).To(Equal("Doe"))
-			Expect(dest.Age).To(Equal(42))
-			Expect(dest.Score).To(Equal(95.5))
-		})
+			}),
+		)
 		Specify("nested object camel case conversion", func() {
 			type Address struct {
 				StreetName string

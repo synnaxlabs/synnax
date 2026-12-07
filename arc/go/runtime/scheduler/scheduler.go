@@ -572,14 +572,14 @@ func (s *Scheduler) markDone() {
 	}
 }
 
-// reportError forwards err to the error handler, tagged with the
-// currently-executing node's key. No-op if no handler is set.
 func (s *Scheduler) reserveStamps(n int) telem.TimeStamp {
 	first := s.nextStamp
 	s.nextStamp += telem.TimeStamp(n)
 	return first
 }
 
+// reportError forwards err to the error handler, tagged with the
+// currently-executing node's key. No-op if no handler is set.
 func (s *Scheduler) reportError(err error) {
 	if s.errorHandler != nil {
 		s.errorHandler.HandleError(s.nodeCtx.Context, s.currNode.key, err)

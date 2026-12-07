@@ -869,11 +869,6 @@ const Content = ({ device }: { device: Device.Device }) => {
         onExpand={setExpanded}
         made={made}
       />
-      {reading.flatMap(({ key, messages }) =>
-        messages.map(({ message }, read) => (
-          <ICD.SuitRead key={`${key}/${message}`} path={icdPath(key)} read={read} />
-        )),
-      )}
     </MessagePlans>
   );
   return (

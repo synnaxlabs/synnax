@@ -501,9 +501,9 @@ func WhereToPB(r channel.Where) (*Where, error) {
 			return nil, err
 		}
 	}
-	if r.BuiltIn != nil {
+	if r.Builtin != nil {
 		var err error
-		pb.BuiltIn, err = filterpb.BoolToPB(*r.BuiltIn)
+		pb.Builtin, err = filterpb.BoolToPB(*r.Builtin)
 		if err != nil {
 			return nil, err
 		}
@@ -589,12 +589,12 @@ func WhereFromPB(pb *Where) (channel.Where, error) {
 		}
 		r.IsIndex = &val
 	}
-	if pb.BuiltIn != nil {
-		val, err := filterpb.BoolFromPB(pb.BuiltIn)
+	if pb.Builtin != nil {
+		val, err := filterpb.BoolFromPB(pb.Builtin)
 		if err != nil {
 			return channel.Where{}, err
 		}
-		r.BuiltIn = &val
+		r.Builtin = &val
 	}
 	if pb.Virtual != nil {
 		r.Virtual = pb.Virtual

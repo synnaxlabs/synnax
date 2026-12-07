@@ -124,9 +124,8 @@ var _ = Describe("Calculation edits on the channel action stream", func() {
 		open(ctx, u)
 	}
 	// until returns the batches that the stream receives up to and with the first
-	// rename
-	// of witness. The stream can receive the batches of a commit from before it opened,
-	// so only a rename marks a point in the stream.
+	// rename of witness. The stream can receive the batches of a commit from before it
+	// opened, so only a rename marks a point in the stream.
 	until := func(witness channel.Key) []batch {
 		GinkgoHelper()
 		var out []batch

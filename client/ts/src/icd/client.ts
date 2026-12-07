@@ -140,8 +140,8 @@ export class Client extends query.Retriever<
         list: { cursor, compare: compareCursors },
         schema: retrieveMultiParamsZ,
         fetch: async (req) => await uses.fetch(req),
-        // An ICD whose uses the client does not hold fetches the query again.
-        matches: (icd, req) => (uses.lacks(icd, req) ? null : matches(icd, req.where)),
+        // A matching ICD whose uses the client does not hold fetches the query again.
+        matches: (icd, req) => uses.match(icd, req, matches(icd, req.where)),
         serverComputed: (req) => serverComputed(req.where),
         triggers: [uses.trigger],
       },

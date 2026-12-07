@@ -7,13 +7,18 @@
 // License, use of this software will be governed by the Apache License, Version 2.0,
 // included in the file licenses/APL.txt.
 
-import { id } from "@synnaxlabs/x";
+import { id, sleep, TimeSpan } from "@synnaxlabs/x";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import type { channel } from "@/channel";
 import { labjack } from "@/labjack";
 import { ni } from "@/ni";
-import { createTestClient, waitForStreamLive } from "@/testutil";
+import {
+  countRequests,
+  createTestClient,
+  RECONCILE_RETRY,
+  waitForStreamLive,
+} from "@/testutil";
 
 const client = createTestClient();
 
@@ -163,6 +168,43 @@ describe("Uses", () => {
       .poll(cachedUses)
       .toEqual([{ id: { type: "labjack_device", key: dev.key }, direction: "write" }]);
   });
+
+  it(
+    "should fetch a list that reads uses again only for a foreign channel it matches",
+    { retry: RECONCILE_RETRY },
+    async () => {
+      const prefix = `uses_${id.create()}`;
+      const otherName = `other_${id.create()}`;
+      const c = createTestClient();
+      await waitForStreamLive(c.connection);
+      const list = c.channels.watch({
+        where: { name: { startsWith: prefix } },
+        includeUses: true,
+      });
+      // Lists the foreign channel that the list with uses does not match.
+      const others = c.channels.watch({ where: { name: { eq: otherName } } });
+      [list, others].forEach((l) => onTestFinished(l.onChange(() => {})));
+      await list.retrieve();
+      await others.retrieve();
+      const count = await countRequests(c);
+      const create = async (name: string): Promise<channel.Channel> =>
+        await client.channels.create({ name, dataType: "float32", virtual: true });
+      const other = await create(otherName);
+      await expect
+        .poll(() => others.getCached()?.records.map((ch) => ch.key))
+        .toEqual([other.key]);
+      // Past the debounce of a refetch that the channel could start.
+      await sleep.sleep(TimeSpan.milliseconds(250));
+      const listFetches = count
+        .to("/channel/retrieve")
+        .filter((req) => (req as { includeUses?: boolean }).includeUses === true);
+      expect(listFetches).toHaveLength(0);
+      const matched = await create(`${prefix}_0`);
+      await expect
+        .poll(() => list.getCached()?.records.map(({ key, uses }) => ({ key, uses })))
+        .toEqual([{ key: matched.key, uses: [] }]);
+    },
+  );
 });
 
 describe("Built-in channels", () => {
@@ -170,12 +212,12 @@ describe("Built-in channels", () => {
     const cmd = await client.channels.retrieve("sy_task_cmd");
     const user = await createChannel();
     const keys = [cmd.key, user.key];
-    const builtIn = await client.channels.retrieve({
-      where: { key: { in: keys }, builtIn: { eq: true } },
+    const builtin = await client.channels.retrieve({
+      where: { key: { in: keys }, builtin: { eq: true } },
     });
-    expect(builtIn.map((ch) => ch.key)).toEqual([cmd.key]);
+    expect(builtin.map((ch) => ch.key)).toEqual([cmd.key]);
     const other = await client.channels.retrieve({
-      where: { key: { in: keys }, builtIn: { eq: false } },
+      where: { key: { in: keys }, builtin: { eq: false } },
     });
     expect(other.map((ch) => ch.key)).toEqual([user.key]);
   });

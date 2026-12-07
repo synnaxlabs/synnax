@@ -141,28 +141,8 @@ failure to avoid is a branch that grows for days and lands as one PR nobody can 
   the PR and start the next piece as a separate branch off `main`.
 - Prefer separate branches off `main` over a stack. A stack is fine when a piece truly
   cannot land alone, but most pieces can.
-- Unfinished work ships dark behind a flag as small PRs, not on a branch.
 - Mechanical changes (renames, formatting, lint, regenerated code) ship alone as
   `review/bot` PRs. A fix and the refactor it needed are two PRs; the refactor first.
-
-## Dark launches and Synnax Desktop
-
-Synnax Desktop is the free edition, where a feature ships first. The Console is the
-enterprise edition and gets it once it has proved itself. A static flag in
-`console/src/flags/flags.ts` is on only where its expression says. To ship in Desktop,
-its expression names `DESKTOP`, so it is on in Desktop builds and off in the Console
-build. A flag for work that does not run yet leaves out `DESKTOP`. Its entry names the
-owner, the Linear umbrella issue, and the release that removes it. A flag past that
-release is a bug: promote or delete.
-
-1. **Land dark** in `review/human` PRs. The reviewer confirms the Console build
-   tree-shakes the code out.
-2. **Ship in Desktop.** Field use and bug reports are the promotion evidence.
-3. **Promote** after at least one stable Desktop release, in a `review/human` PR that
-   only flips or deletes the flag and removes the dark branches. The reviewer reads the
-   feature as it stands on `main`, from the umbrella issue's PR list, and holds it to
-   the enterprise bar: the `AGENTS.md` principles, tests, docs, no dev-only path left. A
-   feature that fails stays in Desktop until a later promotion passes.
 
 ## Issue priority
 

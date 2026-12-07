@@ -177,8 +177,8 @@ struct StoredSecret : public Base {
 /// admin sets on the rack that uses it.
 struct FileSecret : public Base {
     std::string source = SOURCE_FILE;
-    /// @brief file_name is the name of the file in the secrets folder of the rack.
-    std::string file_name;
+    /// @brief filename is the name of the file in the secrets folder of the rack.
+    std::string filename;
     /// @brief rack is the rack that reads the file.
     ::synnax::rack::Key rack = 0;
 

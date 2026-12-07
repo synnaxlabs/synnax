@@ -135,7 +135,9 @@ def _response_type(
 
 
 class Client:
-    """Lists every record that a delete of records touches, and carries it out."""
+    """Lists every record that a change to records touches, such as a delete, a move,
+    or a rename, and carries the change out.
+    """
 
     _client: UnaryClient
 
