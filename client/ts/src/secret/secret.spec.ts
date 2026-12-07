@@ -1063,7 +1063,7 @@ describe("Secret", () => {
       const c = await client.certificates.create({
         name: "Grant certificate",
         source: "file",
-        certificatePath: "/etc/synnax/client.crt",
+        path: "/etc/synnax/client.crt",
         rack: r.key,
       });
       const grant = await client.secrets.grant({
@@ -1082,7 +1082,7 @@ describe("Secret", () => {
       const c = await client.certificates.create({
         name: "Other certificate",
         source: "file",
-        certificatePath: "/etc/synnax/client.crt",
+        path: "/etc/synnax/client.crt",
         rack: other.key,
       });
       const grant = client.secrets.grant({

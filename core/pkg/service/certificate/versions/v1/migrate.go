@@ -24,7 +24,7 @@ func MigrateBase(ctx context.Context, old v0.Base) (Base, error) {
 }
 
 // NewMigration returns the migration that lifts stored certificates from v0 to v1.
-// Each v0 file certificate moves to rk.
+// Each v0 file certificate moves to rk and keeps its certificate path as its path.
 func NewMigration(rk rack.Key) gorp.Migration {
 	return migrate.NewEntry(
 		"v63_file_rack",
@@ -34,6 +34,7 @@ func NewMigration(rk rack.Key) gorp.Migration {
 				return Certificate{}, err
 			}
 			if file, ok := c.Variant.(FileCertificate); ok {
+				file.Path = old.Variant.(v0.FileCertificate).CertificatePath
 				file.Rack = rk
 				c.Variant = file
 			}
