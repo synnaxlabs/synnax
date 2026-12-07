@@ -11,7 +11,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
-import { serial, tcp, udp } from "@synnaxlabs/client";
+import { type rack, serial, type Synnax, udp } from "@synnaxlabs/client";
 import type { Locator } from "playwright";
 
 import { capture, fixtures } from "@/index";
@@ -97,19 +97,42 @@ export const connectScript = (
 
 /** A device of the serial, TCP, or UDP docs, which a task shot creates off camera. */
 export interface Device {
-  /** The integration of the device, which is also its make and model. */
+  /** The integration of the device, which names the rack of the Driver that runs it. */
   make: "serial" | "tcp" | "udp";
   name: string;
   /**
-   * Starts the simulated device. Returns the location that the devices toolbar shows,
-   * the properties that reach the simulator, and a stop for the simulator.
+   * Starts the simulated device. Returns a create for the record of the device on a
+   * rack, and a stop for the simulator.
    */
-  start: () => Promise<{
-    location: string;
-    properties: Record<string, unknown>;
-    stop: () => Promise<void>;
-  }>;
+  start: () => Promise<{ create: Create; stop: () => Promise<void> }>;
 }
+
+/** Create creates the record of a device on a rack. */
+type Create = (client: Synnax, rack: rack.Key) => Promise<void>;
+
+/**
+ * legacyDevice returns a create for a device of make at location, whose properties
+ * reach the simulator. The devices toolbar shows location.
+ */
+const legacyDevice =
+  (
+    make: Device["make"],
+    name: string,
+    location: string,
+    properties: Record<string, unknown>,
+  ): Create =>
+  async (client, rack) => {
+    await client.devices.create({
+      key: crypto.randomUUID(),
+      name,
+      make,
+      model: make,
+      location,
+      rack,
+      configured: true,
+      properties,
+    });
+  };
 
 /**
  * serialDevice returns a device on the port of a simulated serial device. The port is a
@@ -123,8 +146,12 @@ export const serialDevice = (name: string): Device => ({
     const port = path.join(dir, "port");
     const sim = await fixtures.simulator({ protocol: "serial", path: port });
     return {
-      location: "/dev/ttyUSB0",
-      properties: serial.propertiesZ.parse({ port, baudRate: 115200 }),
+      create: legacyDevice(
+        "serial",
+        name,
+        "/dev/ttyUSB0",
+        serial.propertiesZ.parse({ port, baudRate: 115200 }),
+      ),
       stop: async () => {
         await sim.stop();
         await rm(dir, { recursive: true, force: true });
@@ -136,16 +163,20 @@ export const serialDevice = (name: string): Device => ({
 /** The port of the simulated TCP device, which the TCP docs name. */
 const TCP_PORT = 4001;
 
-/** tcpDevice returns a device on a simulated TCP device. */
+/** tcpDevice returns a TCP server on a simulated TCP device. */
 export const tcpDevice = (name: string): Device => ({
   make: "tcp",
   name,
   start: async () => {
-    const host = "127.0.0.1";
     const sim = await fixtures.simulator({ protocol: "tcp", port: TCP_PORT });
     return {
-      location: `${host}:${TCP_PORT}`,
-      properties: tcp.propertiesZ.parse({ host, port: TCP_PORT }),
+      create: async (client, rack) => {
+        await client.tcp.servers.create({
+          rack,
+          name,
+          address: { host: "127.0.0.1", port: TCP_PORT },
+        });
+      },
       stop: sim.stop,
     };
   },
@@ -167,35 +198,26 @@ export const udpDevice = (name: string): Device => ({
       peerPort: UDP_LOCAL_PORT,
     });
     return {
-      location: `${host}:${UDP_DEVICE_PORT}`,
-      properties: udp.propertiesZ.parse({
-        localPort: UDP_LOCAL_PORT,
-        remote: { host, port: UDP_DEVICE_PORT },
-      }),
+      create: legacyDevice(
+        "udp",
+        name,
+        `${host}:${UDP_DEVICE_PORT}`,
+        udp.propertiesZ.parse({
+          localPort: UDP_LOCAL_PORT,
+          remote: { host, port: UDP_DEVICE_PORT },
+        }),
+      ),
       stop: sim.stop,
     };
   },
 });
 
 /** create creates the device on the rack of the Driver that runs its integration. */
-const create = async (
-  { make, name }: Device,
-  location: string,
-  properties: Record<string, unknown>,
-): Promise<void> => {
+const create = async (make: Device["make"], createOn: Create): Promise<void> => {
   const client = fixtures.connect();
   try {
-    const [rack] = await client.racks.retrieve({ integrations: make });
-    await client.devices.create({
-      key: crypto.randomUUID(),
-      name,
-      make,
-      model: make,
-      location,
-      rack: rack.key,
-      configured: true,
-      properties,
-    });
+    const [r] = await client.racks.retrieve({ integrations: make });
+    await createOn(client, r.key);
   } finally {
     await client.close();
   }
@@ -209,9 +231,9 @@ const create = async (
 export const busTaskScript =
   (device: Device, shot: Omit<TaskShot, "device" | "area">) =>
   async (session: capture.CaptureSession): Promise<void> => {
-    const { location, properties, stop } = await device.start();
+    const { create: createOn, stop } = await device.start();
     try {
-      await create(device, location, properties);
+      await create(device.make, createOn);
       await capture.logIn(session);
       await capture.clearPanel(session);
       await recordTask(session, { device: device.name, area: PANES, ...shot });
