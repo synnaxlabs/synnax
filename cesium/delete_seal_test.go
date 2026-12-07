@@ -146,7 +146,8 @@ var _ = Describe("Deletes on a full disk", func() {
 			Clock:    idx,
 			Start:    telem.TimeStamp(last+1) * telem.SecondTS,
 		}))
-		// The failed segment sync logs only the Seals, in the delete reserve.
+		// The full log refuses the Seals of the failed segment sync, so the state holds
+		// them until the delete logs them in the delete reserve.
 		Expect(write(held, last+1)).To(MatchError(syscall.ENOSPC))
 		Expect(held.Close()).To(MatchError(syscall.ENOSPC))
 		Expect(db.DeleteTimeRange(ctx, keys[1:2], telem.TimeRangeMax)).To(Succeed())
@@ -241,4 +242,73 @@ var _ = Describe("Deletes on a full disk", func() {
 			MatchError(ContainSubstring("log file is full"))),
 		Entry("when its segment sync fails", false, MatchError(syscall.ENOSPC)),
 	)
+
+	It("Should leave the delete reserve to deletes when writers past the commit limit "+
+		"take back their samples", func(ctx SpecContext) {
+		mem := xfs.NewMem()
+		db := mustOpenDBOnFS(
+			ctx,
+			fullDiskFS{FS: mem, live: log.Name(1), segments: new(atomic.Bool)},
+			cesium.WithPointerLog(),
+		)
+		// Each refused writer takes back the sample of its own segment, and a Seal of
+		// one segment fills at least a block of 4 KiB, so 400 writers pass the 1 MiB
+		// reserve.
+		const writers = 400
+		keys := make([]cesium.ChannelKey, writers+1)
+		channels := make([]cesium.Channel, writers+1)
+		for i := range keys {
+			keys[i] = GenerateChannelKey()
+			channels[i] = cesium.Channel{
+				Key: keys[i], IsIndex: true, DataType: telem.TimestampT,
+			}
+		}
+		Expect(db.CreateChannel(ctx, channels...)).To(Succeed())
+		open := func(key cesium.ChannelKey) *cesium.Writer {
+			GinkgoHelper()
+			return MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+				Channels: []cesium.ChannelKey{key},
+				Clock:    key,
+				Start:    telem.SecondTS,
+			}))
+		}
+		// write writes, commits, and syncs the sample of key at i seconds.
+		write := func(w *cesium.Writer, key cesium.ChannelKey, i int) error {
+			fr := telem.UnaryFrame(key, telem.NewSeriesSecondsTSV(telem.TimeStamp(i)))
+			if _, _, err := w.Write(ctx, fr, nil); err != nil {
+				return err
+			}
+			if _, _, err := w.Commit(ctx, nil); err != nil {
+				return err
+			}
+			return w.Sync()
+		}
+		held := make([]*cesium.Writer, writers)
+		for i := range held {
+			held[i] = open(keys[i])
+			Expect(write(held[i], keys[i], 1)).To(Succeed())
+		}
+		filler := open(keys[writers])
+		var err error
+		for i := 1; err == nil; i++ {
+			err = write(filler, keys[writers], i)
+		}
+		full := MatchError(ContainSubstring("log file is full"))
+		Expect(err).To(full)
+		Expect(filler.Close()).To(full)
+		for i, w := range held {
+			Expect(write(w, keys[i], 2)).To(full)
+			Expect(w.Close()).To(full)
+		}
+		Expect(db.DeleteTimeRange(ctx, keys[:1], telem.TimeRangeMax)).To(Succeed())
+		Eventually(func() []string {
+			var segments []string
+			for _, info := range MustSucceed(mem.List(channelKeyToPath(keys[0]))) {
+				if strings.HasSuffix(info.Name(), ".seg") {
+					segments = append(segments, info.Name())
+				}
+			}
+			return segments
+		}).WithTimeout(10 * time.Second).Should(BeEmpty())
+	})
 })

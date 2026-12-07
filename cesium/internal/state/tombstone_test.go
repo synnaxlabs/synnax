@@ -844,6 +844,48 @@ var _ = Describe("Tombstone", func() {
 		Expect(b.takeDead(next)).To(HaveExactElements(deadSegment(3, 6, 11)))
 	})
 
+	Describe("A Seal that the log refused", func() {
+		// sealRefused seals segment 3 of key 6 with a writer whose entry the log
+		// refuses, closes the writer, and returns the Seal.
+		sealRefused := func() log.Seal {
+			GinkgoHelper()
+			a = &appended{}
+			s = MustSucceed(state.Open(config(a), sample()))
+			run(s)
+			w := MustSucceed(s.OpenWriter(context.Background(), state.WriterConfig{
+				Keys:  []state.WriterKey{{Key: 6, DataType: 4}},
+				Clock: 5,
+				Start: 40,
+			}))
+			seal := MustSucceed(w.Seal(6))
+			Expect(s.Refused([]log.Record{&seal}, errors.New("log file is full"))).
+				To(Succeed())
+			Expect(w.Close()).To(Succeed())
+			return seal
+		}
+
+		It("Should go to the log with the delete that empties its segment", func() {
+			seal := sealRefused()
+			Expect(s.Durable(10, []log.Record{
+				&log.Tombstone{Key: 6, Start: 0, End: 35},
+			})).To(Succeed())
+			MustSucceed(s.Snapshot())
+			Expect(a.seals()).To(HaveExactElements(seal))
+		})
+
+		It("Should go to the log once, in the first entry of the next log", func() {
+			seal := sealRefused()
+			Expect(s.Switch(4)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(1))
+			Expect(s.Switch(5)).To(Succeed())
+			Eventually(a.switched).Should(HaveLen(2))
+			Expect(a.seals()).To(HaveExactElements(
+				seal,
+				log.Seal{Segment: 4, Length: 16, TailCRC: 2},
+			))
+		})
+	})
+
 	It("Should apply a durable tombstone to what readers see", func() {
 		run(s)
 		MustSucceed(s.Snapshot())

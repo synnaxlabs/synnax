@@ -30,6 +30,9 @@ type segEntry struct {
 	dur     durable
 	// holder is the writer that holds the open segment, or nil.
 	holder *Writer
+	// sealDue is true while the segment is sealed in view and no durable or queued
+	// entry holds its Seal, after the log refused the entry that held it.
+	sealDue bool
 	// commits holds the alignment and first stamp of each commit of the segment that no
 	// durable record covers, in commit order. A durable Seal frees it.
 	commits []commitStart

@@ -538,19 +538,29 @@ func (*refusedRequest) fail(error) {}
 
 func (r *refusedRequest) run(s *State) {
 	s.endDeletes(r.records, r.err)
+	reserve := false
 	for _, rec := range r.records {
-		if _, ok := rec.(*log.Reserve); ok {
-			s.core.reserved = s.core.limits
-			s.blocks = s.refusedBlocks
-			s.failParked(r.err)
-			return
+		switch rec := rec.(type) {
+		case *log.Reserve:
+			reserve = true
+		case *log.Seal:
+			if seg := s.core.segments[rec.Segment]; seg != nil && !seg.dur.sealed {
+				seg.sealDue = true
+			}
 		}
+	}
+	if reserve {
+		s.core.reserved = s.core.limits
+		s.blocks = s.refusedBlocks
+		s.failParked(r.err)
 	}
 }
 
 // Refused queues the refusal of an entry of records by the log, with the error err that
 // refused it. A refused Reserve fails every request that waits for its values, and a
-// refused delete ends, with err. Refused returns at once.
+// refused delete ends, with err. The state logs a refused Seal again with the delete
+// that empties its segment, or else in the first entry of the next log. Refused returns
+// at once.
 func (s *State) Refused(records []log.Record, err error) error {
 	return s.enqueue(&refusedRequest{records: records, err: err})
 }
@@ -898,13 +908,22 @@ func sortSeals(seals []log.Seal) {
 type switchRequest struct{ generation uint64 }
 
 // run takes the durable snapshot that the head of the new log holds, seals each open
-// segment that no writer holds, appends the Seals, and hands the snapshot over. An
-// unheld open segment that no durable Create made has no durable byte, so it leaves the
-// state for the database to unlink.
+// segment that no writer holds, appends the Seals with each Seal that the log refused,
+// and hands the snapshot over. An unheld open segment that no durable Create made has
+// no durable byte, so it leaves the state for the database to unlink.
 func (r *switchRequest) run(s *State) {
 	snap := s.core.snapshot()
 	var seals []log.Seal
 	for id, seg := range s.core.segments {
+		if seg.sealDue {
+			seg.sealDue = false
+			seals = append(seals, log.Seal{
+				Segment: id,
+				Length:  seg.vis.Length,
+				TailCRC: seg.vis.TailCRC,
+			})
+			continue
+		}
 		if seg.holder != nil || seg.vis.Sealed {
 			continue
 		}
@@ -945,7 +964,8 @@ func (s *State) discard(seg *segEntry) {
 // asks for right after the last entry of the log before it went to Durable. The owner
 // takes the durable snapshot there, so it covers exactly the entries before the switch,
 // and hands it to the OnHead hook. It seals every open segment that no writer holds,
-// and appends their Seals to the new log. Switch returns at once.
+// and appends their Seals to the new log with each Seal that the log refused. Switch
+// returns at once.
 func (s *State) Switch(generation uint64) error {
 	return s.enqueue(&switchRequest{generation: generation})
 }

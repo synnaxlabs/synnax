@@ -65,8 +65,7 @@ func (e *Entry) Bytes() []byte {
 
 // AddDeleteSeal appends s and leaves the entry free to use the delete reserve. Use it
 // for the Seal of a segment that a Tombstone left with no live pointer, as the delete
-// frees nothing until the segment is sealed. Use it also for a Seal that a writer logs
-// after it lost an entry, as a full log refuses a fenced Seal.
+// frees nothing until the segment is sealed.
 func (e *Entry) AddDeleteSeal(s *Seal) { e.add(s) }
 
 // Reset empties the entry and keeps its byte buffer. It does not reuse the slice of
