@@ -14,7 +14,7 @@ export {
   useCommand,
   useKeysActive,
 } from "@/shortcut/Area";
-export { type Binding, type Chord, format, parse } from "@/shortcut/chord";
+export { type Binding, type Chord, eventChords, format, parse } from "@/shortcut/chord";
 export { Handler, type HandlerProps } from "@/shortcut/Handler";
 export { Keys, type KeysProps } from "@/shortcut/Keys";
 export {
@@ -25,6 +25,7 @@ export {
   PASTE_COMMAND,
   Provider,
   type ProviderProps,
+  reachesCommandsInField,
   REDO_COMMAND,
   SEQUENCE_TIMEOUT,
   SUBMIT_COMMAND,

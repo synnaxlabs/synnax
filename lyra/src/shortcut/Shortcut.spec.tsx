@@ -350,6 +350,32 @@ describe("Shortcut", () => {
     });
   });
 
+  describe("reachesCommandsInField", () => {
+    it.each(["Mod+P", "Mod+Shift+P", "Escape", "Alt+Enter", "Alt+F2", "Mod+K Mod+S"])(
+      "should pass %s to the commands",
+      (text) => {
+        expect(Shortcut.reachesCommandsInField(Shortcut.parse(text))).toBe(true);
+      },
+    );
+
+    it.each([
+      "K",
+      "Shift+N",
+      "F13",
+      "Control+K",
+      "Alt+K",
+      "Alt+ArrowLeft",
+      "Mod+A",
+      "Mod+C",
+      "Mod+Shift+Z",
+      "Mod+ArrowLeft",
+      "Mod+Backspace",
+      "Mod+K S",
+    ])("should keep %s in the field", (text) => {
+      expect(Shortcut.reachesCommandsInField(Shortcut.parse(text))).toBe(false);
+    });
+  });
+
   describe("sequences", () => {
     beforeEach(() => {
       vi.useFakeTimers();
@@ -952,6 +978,29 @@ describe("Shortcut", () => {
       expect(handler).toHaveBeenCalledOnce();
     });
 
+    it("should run the key handler for a key, and the handler from the context", () => {
+      const handler = vi.fn();
+      const onKey = vi.fn();
+      const ProvidesOnKey = (): null => {
+        Shortcut.useCommand("palette.open", handler, onKey);
+        return null;
+      };
+      const { result } = renderHook(Shortcut.useContext, {
+        wrapper: ({ children }) => (
+          <Shortcut.Provider bindings={{ "palette.open": ["Mod+P"] }} os="Windows">
+            <ProvidesOnKey />
+            {children}
+          </Shortcut.Provider>
+        ),
+      });
+      expect(press({ key: "p", code: "KeyP", ctrlKey: true })).toBe(false);
+      expect(onKey).toHaveBeenCalledOnce();
+      expect(handler).not.toHaveBeenCalled();
+      expect(result.current.run("palette.open")).toBe(true);
+      expect(handler).toHaveBeenCalledOnce();
+      expect(onKey).toHaveBeenCalledOnce();
+    });
+
     it("should return the bindings of a command", () => {
       const { context } = setup(true);
       expect(context.bindings("palette.open").map(Shortcut.format)).toEqual([
@@ -1001,10 +1050,71 @@ describe("Shortcut", () => {
       expect(result.current.commandOf(Shortcut.parse("Mod+W"))).toBe("window.close");
     });
 
+    it("should call a change handler when an area starts or stops providing", () => {
+      const onChange = vi.fn();
+      let stop: (() => void) | undefined;
+      const Probe = (): null => {
+        const { onChange: subscribe } = Shortcut.useContext();
+        stop ??= subscribe(onChange);
+        return null;
+      };
+      const tree = (provides: boolean): ReactElement => (
+        <Shortcut.Provider bindings={{ "palette.open": ["Mod+P"] }} os="Windows">
+          <Probe />
+          {provides && <Provides command="palette.open" handler={vi.fn()} />}
+        </Shortcut.Provider>
+      );
+      const { rerender } = render(tree(false));
+      expect(onChange).not.toHaveBeenCalled();
+      rerender(tree(true));
+      expect(onChange).toHaveBeenCalledOnce();
+      rerender(tree(false));
+      expect(onChange).toHaveBeenCalledTimes(2);
+      stop?.();
+      rerender(tree(true));
+      expect(onChange).toHaveBeenCalledTimes(2);
+    });
+
     it("should name no command for a binding that no active area provides", () => {
       const { context } = setup(false);
       expect(context.commandOf(Shortcut.parse("Mod+P"))).toBeUndefined();
       expect(context.commandOf(Shortcut.parse("Mod+Q"))).toBeUndefined();
+    });
+
+    it("should name the nearest named area around the handler a key runs", () => {
+      const { result } = renderHook(Shortcut.useContext, {
+        wrapper: ({ children }) => (
+          <Shortcut.Provider
+            bindings={{
+              "window.close": ["Mod+W"],
+              "tab.close": ["Mod+W"],
+              "plot.zoom": ["Z"],
+            }}
+            os="Windows"
+          >
+            <Shortcut.Area active name="Window">
+              <Provides command="window.close" handler={vi.fn()} />
+              <Shortcut.Area active name="Schematic">
+                <Shortcut.Area active>
+                  <Provides command="tab.close" handler={vi.fn()} />
+                </Shortcut.Area>
+              </Shortcut.Area>
+            </Shortcut.Area>
+            <Shortcut.Area active>
+              <Provides command="plot.zoom" handler={vi.fn()} />
+            </Shortcut.Area>
+            {children}
+          </Shortcut.Provider>
+        ),
+      });
+      expect(result.current.areaOf("tab.close")).toBe("Schematic");
+      expect(result.current.areaOf("window.close")).toBe("Window");
+      expect(result.current.areaOf("plot.zoom")).toBeUndefined();
+    });
+
+    it("should name no area for a command that no active area provides", () => {
+      const { context } = setup(false);
+      expect(context.areaOf("palette.open")).toBeUndefined();
     });
   });
 

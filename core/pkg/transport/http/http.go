@@ -432,6 +432,10 @@ func Bind(layer *api.Layer, router *http.Router) {
 			router,
 			"/api/v1/icd/check",
 		),
+		ICDShapes: unary[icd.ShapesRequest, icd.ShapesResponse](
+			router,
+			"/api/v1/icd/shapes",
+		),
 		ICDDispatch: unary[icd.DispatchRequest, icd.DispatchResponse](
 			router,
 			"/api/v1"+api.PathICDDispatch,

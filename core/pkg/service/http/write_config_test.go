@@ -165,22 +165,27 @@ var _ = Describe("Write config", func() {
 		),
 	)
 
-	It("Should reject an endpoint that sends a message its ICD lacks", func(
-		ctx SpecContext,
-	) {
-		lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
-		Expect(svc.Write.Prepare(
-			ctx,
-			db,
-			uuid.New(),
-			"Valves",
-			writeConfigOf(writeEndpoint(ic, lacked, cmd)),
-		)).Error().To(SatisfyAll(
-			MatchError(validate.ErrValidation),
-			MatchError("endpoints.0.message: message "+lacked.Key.String()+
-				" does not exist in ICD Plant"),
-		))
-	})
+	DescribeTable("Should reject an endpoint that sends a message its ICD lacks",
+		func(ctx SpecContext, path, expected string) {
+			lacked := jsonMessage("Lacked", jsonField("v", "/v", icd.FloatJSONField{}))
+			ep := writeEndpoint(ic, lacked, cmd)
+			ep["path"] = path
+			Expect(svc.Write.Prepare(
+				ctx,
+				db,
+				uuid.New(),
+				"Valves",
+				writeConfigOf(ep),
+			)).Error().To(SatisfyAll(
+				MatchError(validate.ErrValidation),
+				MatchError("endpoints.0.message: "+expected),
+			))
+		},
+		Entry("named by its method and path", "/setpoint",
+			"endpoint PUT /setpoint: the ICD Plant does not have the message"),
+		Entry("with an empty path, as a new endpoint", "",
+			"new PUT endpoint: the ICD Plant does not have the message"),
+	)
 
 	It("Should save a disabled endpoint without checking its message", func(
 		ctx SpecContext,
@@ -410,7 +415,8 @@ var _ = Describe("Write config", func() {
 				st := taskStatus(ctx, key)
 				Expect(st.Variant).To(Equal(status.VariantError))
 				Expect(st.Description).To(ContainSubstring(
-					"Message " + m.Key.String() + " does not exist in ICD",
+					"Endpoint PUT /setpoint: the ICD Plant does not have the " +
+						"message. Change the config, then deploy the task.",
 				))
 			},
 		)

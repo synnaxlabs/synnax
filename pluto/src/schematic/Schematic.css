@@ -251,6 +251,12 @@
             pointer-events: all !important;
         }
 
+        /* A box around one item would cover its edit controls, so a press passes
+           through the box to the item. */
+        &:not(.pluto-schematic--multi) .react-flow__nodesselection-rect {
+            pointer-events: none;
+        }
+
         /* With several items selected, no item shows its edit controls. A click keeps
            one item, which shows them again. */
         &.pluto-schematic--multi {

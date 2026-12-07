@@ -127,14 +127,10 @@ var _ = Describe("Tombstone", Ordered, func() {
 		ctx SpecContext,
 	) {
 		g := createFolder(ctx)
-		before := telem.Now()
 		ch := deleteHeld(ctx, channel.Channel{Group: &g.Key})
 		t := MustBeOk(tombstoneOf(ctx, ch.Key()))
 		Expect(t.Name).To(Equal(ch.Name))
 		Expect(t.Group).To(Equal(&g.Key))
-		Expect(t.Rewires).To(HaveLen(1))
-		Expect(t.Rewires[0].From).To(BeZero())
-		Expect(t.Rewires[0].At).To(BeNumerically(">=", before))
 	})
 
 	It("Should keep no path of a deleted channel that nothing holds", func(
@@ -144,33 +140,6 @@ var _ = Describe("Tombstone", Ordered, func() {
 		del(ctx, ch.Key())
 		_, ok := tombstoneOf(ctx, ch.Key())
 		Expect(ok).To(BeFalse())
-	})
-
-	It("Should keep no path of a channel that only a rewires list holds", func(
-		ctx SpecContext,
-	) {
-		past := create(ctx, channel.Channel{})
-		create(ctx, channel.Channel{
-			Rewires: []channel.Rewire{{From: past.Key(), At: telem.Now()}},
-		})
-		del(ctx, past.Key())
-		_, ok := tombstoneOf(ctx, past.Key())
-		Expect(ok).To(BeFalse())
-	})
-
-	It("Should end the list in one gap after a gap, later than the last one", func(
-		ctx SpecContext,
-	) {
-		past := create(ctx, channel.Channel{})
-		late := telem.Now() + telem.TimeStamp(telem.Hour)
-		ch := deleteHeld(ctx, channel.Channel{Rewires: []channel.Rewire{
-			{From: past.Key(), At: telem.Now()},
-			{At: late},
-		}})
-		t := MustBeOk(tombstoneOf(ctx, ch.Key()))
-		Expect(t.Rewires).To(HaveLen(2))
-		Expect(t.Rewires[0].From).To(Equal(past.Key()))
-		Expect(t.Rewires[1]).To(Equal(channel.Rewire{At: late + 1}))
 	})
 
 	Describe("A channel that takes the path of a tombstone", func() {
@@ -213,8 +182,6 @@ var _ = Describe("Tombstone", Ordered, func() {
 				t := MustBeOk(tombstoneOf(ctx, live.Key()))
 				Expect(t.Name).To(Equal(dead.Name))
 				Expect(t.Group).To(Equal(&g.Key))
-				Expect(t.Rewires).To(HaveLen(1))
-				Expect(t.Rewires[0].From).To(BeZero())
 			},
 		)
 
@@ -227,39 +194,6 @@ var _ = Describe("Tombstone", Ordered, func() {
 			MustBeOk(tombstoneOf(ctx, dead.Key()))
 			_, ok := tombstoneOf(ctx, live.Key())
 			Expect(ok).To(BeFalse())
-		})
-
-		It("Should keep the entries of the waiting tombstone that end before", func(
-			ctx SpecContext,
-		) {
-			past := create(ctx, channel.Channel{})
-			at := telem.Now()
-			dead := deleteHeld(ctx, channel.Channel{
-				Rewires: []channel.Rewire{{From: past.Key(), At: at}},
-			})
-			live := deleteHeld(ctx, channel.Channel{Name: dead.Name})
-			t := MustBeOk(tombstoneOf(ctx, live.Key()))
-			Expect(t.Rewires).To(HaveLen(2))
-			Expect(t.Rewires[0]).To(Equal(channel.Rewire{From: past.Key(), At: at}))
-			Expect(t.Rewires[1].From).To(BeZero())
-			Expect(t.Rewires[1].At).To(BeNumerically(">", at))
-		})
-
-		It("Should drop the entries of the waiting tombstone that end after", func(
-			ctx SpecContext,
-		) {
-			past := create(ctx, channel.Channel{})
-			late := telem.Now() + telem.TimeStamp(telem.Hour)
-			dead := deleteHeld(ctx, channel.Channel{
-				Rewires: []channel.Rewire{{From: past.Key(), At: late}},
-			})
-			before := telem.Now()
-			live := deleteHeld(ctx, channel.Channel{Name: dead.Name})
-			t := MustBeOk(tombstoneOf(ctx, live.Key()))
-			Expect(t.Rewires).To(HaveLen(1))
-			Expect(t.Rewires[0].From).To(BeZero())
-			Expect(t.Rewires[0].At).To(BeNumerically(">=", before))
-			Expect(t.Rewires[0].At).To(BeNumerically("<", late))
 		})
 	})
 

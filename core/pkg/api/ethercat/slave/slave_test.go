@@ -45,7 +45,7 @@ var _ = Describe("Service", func() {
 	var (
 		u      user.User
 		m      master.Master
-		serial uint32
+		serial uint64
 	)
 	BeforeEach(func(ctx SpecContext) {
 		u = testutil.CreateUser(ctx, db, svc)
