@@ -969,7 +969,11 @@ describe("Task", async () => {
       }
     });
 
-    it("gives up on a command no Driver answers", async () => {
+    // Starts a task on a rack no Driver answers and waits for the loading status.
+    // The status store is watched directly, leaving no subscribed query behind:
+    // winding the clock forward would otherwise reach the cache streamer's reconcile,
+    // whose refetch replaces the very status under test.
+    const startUnanswered = async () => {
       const alive = await client.racks.create({ name: `alive-${id.create()}` });
       const t = await alive.createTask({
         name: `deadline-${id.create()}`,
@@ -977,40 +981,78 @@ describe("Task", async () => {
         type: "pagerduty_alert",
       });
       const key = task.statusKey(t.key);
-      // The status store is watched directly, leaving no subscribed query behind:
-      // winding the clock forward would otherwise reach the cache streamer's
-      // reconcile, whose refetch replaces the very status under test.
-      let seeLoading = (): void => {};
-      const loading = new Promise<void>((resolve) => (seeLoading = resolve));
+      let seeLoading = (_: status.Status): void => {};
+      const loading = new Promise<status.Status>((resolve) => (seeLoading = resolve));
       const off = client.statuses.store.subscribe((event) => {
-        if (event.variant === "set" && event.value.variant === "loading") seeLoading();
+        if (event.variant === "set" && event.value.variant === "loading")
+          seeLoading(event.value);
       }, key);
-      try {
-        await client.tasks.retrieve({ key: t.key });
-        await setRackStatus(alive.key, "success", "Driver is running");
-        vi.useFakeTimers({
-          toFake: ["setTimeout", "clearTimeout"],
-          shouldAdvanceTime: true,
-        });
-        const placeholder = client.statuses.store.get(key);
-        if (placeholder == null)
-          throw new Error("no creation placeholder in the store");
-        expect(placeholder.variant).toBe("disabled");
-        await client.tasks.executeCommand({ task: t.key, type: "start" });
-        await loading;
-        // The creation placeholder echoes back over the stream at its own pace; a stale
-        // echo landing after the command must not cancel the deadline.
-        client.statuses.store.set(key, { ...placeholder });
-        await vi.advanceTimersByTimeAsync(COMMAND_DEADLINE.milliseconds);
-        expect(client.statuses.store.get(key)).toMatchObject({
-          variant: "warning",
-          message: "No response to the start command",
-          details: { running: false },
-        });
-      } finally {
-        vi.useRealTimers();
-        off();
-      }
+      onTestFinished(off);
+      await client.tasks.retrieve({ key: t.key });
+      await setRackStatus(alive.key, "success", "Driver is running");
+      vi.useFakeTimers({
+        toFake: ["setTimeout", "clearTimeout"],
+        shouldAdvanceTime: true,
+      });
+      onTestFinished(() => void vi.useRealTimers());
+      const placeholder = client.statuses.store.get(key);
+      if (placeholder == null) throw new Error("no creation placeholder in the store");
+      expect(placeholder.variant).toBe("disabled");
+      const cmd = await client.tasks.executeCommand({ task: t.key, type: "start" });
+      const optimistic = await loading;
+      const answer = (time: TimeStamp, cmdKey: string): task.Status => ({
+        ...optimistic,
+        variant: "success",
+        message: "Task started successfully",
+        time,
+        details: {
+          task: t.key,
+          rack: alive.key,
+          configHash: "",
+          running: true,
+          cmd: cmdKey,
+        },
+      });
+      return { key, cmd, placeholder, optimistic, answer };
+    };
+
+    it("gives up on a command no Driver answers", async () => {
+      const { key, placeholder } = await startUnanswered();
+      // The creation placeholder echoes back over the stream at its own pace; a stale
+      // echo landing after the command must not cancel the deadline.
+      client.statuses.store.set(key, { ...placeholder });
+      await vi.advanceTimersByTimeAsync(COMMAND_DEADLINE.milliseconds);
+      expect(client.statuses.store.get(key)).toMatchObject({
+        variant: "warning",
+        message: "No response to the start command",
+        details: { running: false },
+      });
+    });
+
+    it("takes an answer naming the command even when its clock runs behind", async () => {
+      const { key, cmd, optimistic, answer } = await startUnanswered();
+      client.statuses.store.set(
+        key,
+        answer(optimistic.time.sub(TimeSpan.milliseconds(500)), cmd),
+      );
+      await vi.advanceTimersByTimeAsync(COMMAND_DEADLINE.milliseconds);
+      expect(client.statuses.store.get(key)).toMatchObject({
+        variant: "success",
+        details: { running: true },
+      });
+    });
+
+    it("takes a newer status without a command key as an answer", async () => {
+      const { key, optimistic, answer } = await startUnanswered();
+      client.statuses.store.set(
+        key,
+        answer(optimistic.time.add(TimeSpan.MILLISECOND), ""),
+      );
+      await vi.advanceTimersByTimeAsync(COMMAND_DEADLINE.milliseconds);
+      expect(client.statuses.store.get(key)).toMatchObject({
+        variant: "success",
+        details: { running: true },
+      });
     });
 
     it("refetches a cached task whose config was changed by another client", async () => {
