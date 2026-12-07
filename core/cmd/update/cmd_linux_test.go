@@ -193,9 +193,11 @@ var _ = Describe("Update with a Core service", func() {
 			DeferCleanup(server.Close)
 			cfg = release.DefaultConfig
 			cfg.URL, cfg.PublicKeys = server.URL, []string{signer.PublicKey}
+			cfg.MLDSAKeys = map[string]string{"1": signer.MLDSAKey}
 		})
 
-		// publish adds the Linux Core file and its signature to the release of version.
+		// publish adds the Linux Core file, its minisign signature, and its ML-DSA
+		// signature to the release of version.
 		publish := func(version string, core, signature []byte) {
 			GinkgoHelper()
 			path := filepath.Join(
@@ -207,6 +209,11 @@ var _ = Describe("Update with a Core service", func() {
 			Expect(os.MkdirAll(filepath.Dir(path), 0o755)).To(Succeed())
 			Expect(os.WriteFile(path, core, 0o644)).To(Succeed())
 			Expect(os.WriteFile(path+".sig", signature, 0o644)).To(Succeed())
+			Expect(os.WriteFile(
+				path+".mldsa",
+				signer.SignMLDSA("1", filepath.Base(path), version, core),
+				0o644,
+			)).To(Succeed())
 		}
 
 		It("Should download the signed Core and wait for the commit", func() {
@@ -234,6 +241,27 @@ var _ = Describe("Update with a Core service", func() {
 				signer.Sign("synnax-v0.61.0-linux", fakeCore("0.62.0")),
 			)
 			Expect(run("0.61.0")).To(MatchError(release.ErrSignature))
+			Expect(systemctl.Calls()).To(BeEmpty())
+			Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
+			Expect(binary + ".new").ToNot(BeAnExistingFile())
+		})
+
+		It("Should keep the Core when the release has no ML-DSA signature", func() {
+			publish(
+				"0.61.0",
+				fakeCore("0.61.0"),
+				signer.Sign("synnax-v0.61.0-linux", fakeCore("0.61.0")),
+			)
+			Expect(os.Remove(filepath.Join(
+				files,
+				"core",
+				"v0.61.0",
+				"synnax-v0.61.0-linux.mldsa",
+			))).To(Succeed())
+			Expect(run("0.61.0")).To(SatisfyAll(
+				MatchError(release.ErrSignature),
+				MatchError(ContainSubstring("predates ML-DSA signatures")),
+			))
 			Expect(systemctl.Calls()).To(BeEmpty())
 			Expect(coreAt(binary)).To(ContainSubstring("0.60.0"))
 			Expect(binary + ".new").ToNot(BeAnExistingFile())

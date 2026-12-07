@@ -10,7 +10,9 @@
 package release_test
 
 import (
+	"bytes"
 	"context"
+	"crypto/mldsa"
 	"encoding/base64"
 	"io/fs"
 	"net/http"
@@ -129,6 +131,28 @@ var _ = Describe("Config", func() {
 			"public_keys.0",
 		),
 		Entry(
+			"no ML-DSA keys",
+			func(c *release.Config) { c.MLDSAKeys = nil },
+			"mldsa_keys",
+		),
+		Entry(
+			"ML-DSA key that is not base64",
+			func(c *release.Config) {
+				c.MLDSAKeys = map[string]string{"1": "not a key"}
+			},
+			"mldsa_keys.1",
+		),
+		Entry(
+			"ML-DSA key of another parameter set",
+			func(c *release.Config) {
+				key := MustSucceed(mldsa.GenerateKey(mldsa.MLDSA44()))
+				c.MLDSAKeys = map[string]string{
+					"1": base64.StdEncoding.EncodeToString(key.PublicKey().Bytes()),
+				}
+			},
+			"mldsa_keys.1",
+		),
+		Entry(
 			"zero stall timeout",
 			func(c *release.Config) { c.StallTimeout = 0 },
 			"stall_timeout",
@@ -153,6 +177,7 @@ var _ = Describe("Download", func() {
 		cfg = release.DefaultConfig
 		cfg.URL = server.URL
 		cfg.PublicKeys = []string{signer.PublicKey, old.PublicKey}
+		cfg.MLDSAKeys = map[string]string{"1": signer.MLDSAKey, "2": old.MLDSAKey}
 	})
 
 	write := func(name string, data []byte) {
@@ -164,6 +189,12 @@ var _ = Describe("Download", func() {
 
 	name := file.Name()
 
+	// signMLDSA writes the ML-DSA signature of data in the file, signed by signer.
+	signMLDSA := func(data []byte) {
+		GinkgoHelper()
+		write(name+".mldsa", signer.SignMLDSA("1", name, "0.61.0", data))
+	}
+
 	download := func(ctx context.Context) error {
 		return release.Download(ctx, cfg, file, dst)
 	}
@@ -171,6 +202,7 @@ var _ = Describe("Download", func() {
 	It("Should download a file that matches its signature", func(ctx SpecContext) {
 		write(name, []byte("core"))
 		write(name+".sig", signer.Sign(name, []byte("core")))
+		signMLDSA([]byte("core"))
 		Expect(download(ctx)).To(Succeed())
 		Expect(os.ReadFile(filepath.Clean(dst))).To(Equal([]byte("core")))
 		mode := os.FileMode(0o600)
@@ -184,6 +216,7 @@ var _ = Describe("Download", func() {
 	It("Should download a file signed with any of its keys", func(ctx SpecContext) {
 		write(name, []byte("core"))
 		write(name+".sig", old.Sign(name, []byte("core")))
+		write(name+".mldsa", old.SignMLDSA("2", name, "0.61.0", []byte("core")))
 		Expect(download(ctx)).To(Succeed())
 		Expect(os.ReadFile(filepath.Clean(dst))).To(Equal([]byte("core")))
 	})
@@ -196,6 +229,7 @@ var _ = Describe("Download", func() {
 				name+".sig",
 				MustSucceed(fs.ReadFile(os.DirFS("testdata"), name+".sig")),
 			)
+			signMLDSA(testdataFile())
 			cfg.PublicKeys = []string{key}
 			Expect(download(ctx)).To(Succeed())
 		},
@@ -233,6 +267,7 @@ var _ = Describe("Download", func() {
 		func(ctx SpecContext, data func() []byte, change func(lines []string)) {
 			write(name, data())
 			write(name+".sig", tauri(change))
+			signMLDSA(data())
 			cfg.PublicKeys = []string{tauriPublicKey}
 			Expect(download(ctx)).To(MatchError(release.ErrSignature))
 			Expect(dst).ToNot(BeAnExistingFile())
@@ -295,6 +330,7 @@ var _ = Describe("Download", func() {
 				name+".sig",
 				MustSucceed(fs.ReadFile(os.DirFS("testdata"), name+".sig")),
 			)
+			signMLDSA(testdataFile())
 			cfg.PublicKeys = []string{key()}
 			Expect(download(ctx)).To(MatchError(release.ErrSignature))
 		},
@@ -311,6 +347,7 @@ var _ = Describe("Download", func() {
 		func(ctx SpecContext, data, signature func() []byte) {
 			write(name, data())
 			write(name+".sig", signature())
+			signMLDSA(data())
 			Expect(download(ctx)).To(MatchError(release.ErrSignature))
 			Expect(dst).ToNot(BeAnExistingFile())
 		},
@@ -344,6 +381,7 @@ var _ = Describe("Download", func() {
 		"Should return ErrNotFound when the release has no file of the name",
 		func(ctx SpecContext) {
 			write(name+".sig", signer.Sign(name, []byte("core")))
+			signMLDSA([]byte("core"))
 			Expect(download(ctx)).To(SatisfyAll(
 				MatchError(release.ErrNotFound),
 				MatchError(query.ErrNotFound),
@@ -361,6 +399,103 @@ var _ = Describe("Download", func() {
 		},
 	)
 
+	Describe("ML-DSA signature", func() {
+		BeforeEach(func() {
+			write(name, []byte("core"))
+			write(name+".sig", signer.Sign(name, []byte("core")))
+		})
+
+		It(
+			"Should download a file that matches both signatures",
+			func(ctx SpecContext) {
+				signMLDSA([]byte("core"))
+				Expect(download(ctx)).To(Succeed())
+				Expect(os.ReadFile(filepath.Clean(dst))).To(Equal([]byte("core")))
+			},
+		)
+
+		It(
+			"Should reject a file whose minisign signature fails",
+			func(ctx SpecContext) {
+				write(name+".sig", testutil.NewSigner().Sign(name, []byte("core")))
+				signMLDSA([]byte("core"))
+				Expect(download(ctx)).To(MatchError(release.ErrSignature))
+				Expect(dst).ToNot(BeAnExistingFile())
+			},
+		)
+
+		DescribeTable(
+			"Should reject a file whose ML-DSA signature fails",
+			func(ctx SpecContext, statement func() []byte) {
+				write(name+".mldsa", statement())
+				Expect(download(ctx)).To(MatchError(release.ErrSignature))
+				Expect(dst).ToNot(BeAnExistingFile())
+			},
+			Entry("signed with another key", func() []byte {
+				return testutil.NewSigner().
+					SignMLDSA("1", name, "0.61.0", []byte("core"))
+			}),
+			Entry("of changed data", func() []byte {
+				return signer.SignMLDSA("1", name, "0.61.0", []byte("changed core"))
+			}),
+			Entry("of another file", func() []byte {
+				return signer.SignMLDSA(
+					"1",
+					"synnax-driver-v0.61.0-linux",
+					"0.61.0",
+					[]byte("core"),
+				)
+			}),
+			Entry("of another version", func() []byte {
+				return signer.SignMLDSA("1", name, "0.61.1", []byte("core"))
+			}),
+			Entry("under a key ID it does not trust", func() []byte {
+				return signer.SignMLDSA("3", name, "0.61.0", []byte("core"))
+			}),
+			Entry("empty", func() []byte { return nil }),
+		)
+
+		It(
+			"Should say that a release with no ML-DSA signature predates them",
+			func(ctx SpecContext) {
+				Expect(download(ctx)).To(SatisfyAll(
+					MatchError(release.ErrSignature),
+					Not(MatchError(release.ErrNotFound)),
+					MatchError(ContainSubstring("predates ML-DSA signatures")),
+				))
+				Expect(dst).ToNot(BeAnExistingFile())
+			},
+		)
+
+		It(
+			"Should reject an ML-DSA signature file over 32 kB",
+			func(ctx SpecContext) {
+				statement := signer.SignMLDSA("1", name, "0.61.0", []byte("core"))
+				write(name+".mldsa", append(
+					statement,
+					bytes.Repeat([]byte("\n"), 32<<10)...,
+				))
+				Expect(download(ctx)).To(SatisfyAll(
+					MatchError(release.ErrSignature),
+					MatchError(ContainSubstring("larger than 32768 bytes")),
+				))
+				Expect(dst).ToNot(BeAnExistingFile())
+			},
+		)
+
+		It(
+			"Should accept an ML-DSA signature file of exactly 32 kB",
+			func(ctx SpecContext) {
+				statement := signer.SignMLDSA("1", name, "0.61.0", []byte("core"))
+				write(name+".mldsa", append(
+					statement,
+					bytes.Repeat([]byte("\n"), 32<<10-len(statement))...,
+				))
+				Expect(download(ctx)).To(Succeed())
+			},
+		)
+	})
+
 	It("Should return the error of an invalid config", func(ctx SpecContext) {
 		cfg.PublicKeys = []string{"not a key"}
 		Expect(download(ctx)).To(MatchError(ContainSubstring("public_keys")))
@@ -377,6 +512,12 @@ var _ = Describe("Download", func() {
 					defer GinkgoRecover()
 					if strings.HasSuffix(r.URL.Path, ".sig") {
 						MustSucceed(w.Write(signer.Sign(name, data)))
+						return
+					}
+					if strings.HasSuffix(r.URL.Path, ".mldsa") {
+						MustSucceed(
+							w.Write(signer.SignMLDSA("1", name, "0.61.0", data)),
+						)
 						return
 					}
 					file(w, r)
