@@ -388,10 +388,7 @@ const ONLY_IDENTIFIER: Problem = {
 };
 
 /** @returns what is wrong with the message, or null when nothing is. */
-const problemOf = ({
-  message,
-  written = false,
-}: MessageErrorProps): Problem | null => {
+const problemOf = ({ message, written = false }: MessageErrorProps): Problem | null => {
   if (message == null) return MISSING;
   if (message.payload.fields.length === 0) return NO_FIELDS;
   return written && writeFields(message).length === 0 ? ONLY_IDENTIFIER : null;
