@@ -36,6 +36,12 @@ const LONG_FRACTION_RE = /\.(\d{4,9})/;
 const fractionToNanoseconds = (fraction: string | undefined): bigint =>
   fraction == null ? 0n : BigInt(fraction.padEnd(9, "0").slice(0, 9));
 
+// Date rolls a day that does not exist into the next month.
+const dayExists = (date: RegExpExecArray): boolean =>
+  new Date(
+    Date.UTC(Number(date[1]), Number(date[2]) - 1, Number(date[3])),
+  ).getUTCDate() === Number(date[3]);
+
 const dateComponentsZ = z.union([
   z.tuple([z.int()]),
   z.tuple([z.int(), z.int().min(1).max(12)]),
@@ -530,6 +536,8 @@ export class TimeStamp
   static parse(text: string, timeZone: TimeZone = "UTC"): TimeStamp | null {
     const trimmed = text.trim().replace(FRACTION_GROUP_GAP_RE, "");
     if (ISO_ZONE_RE.test(trimmed)) {
+      const date = DATE_RE.exec(trimmed.slice(0, 10));
+      if (date == null || !dayExists(date)) return null;
       // Date reads a fraction to the millisecond only, and only a T before the time.
       const fraction = LONG_FRACTION_RE.exec(trimmed)?.[1];
       const iso = `${trimmed.slice(0, 10)}T${trimmed.slice(11)}`;
