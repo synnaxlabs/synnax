@@ -100,6 +100,62 @@ var _ = Describe("Checked reads on the pointer log", func() {
 				To(HaveLen(1), "another key reads on")
 		})
 
+	It("Should check each block that the offset scan of a variable read reads, past "+
+		"the samples of the read", func(ctx SpecContext) {
+		fs := xfs.NewMem()
+		open := func() (*cesium.DB, error) {
+			return cesium.Open(
+				ctx,
+				"",
+				cesium.WithFS(fs),
+				cesium.WithPointerLog(),
+				cesium.WithReadsChecked(),
+			)
+		}
+		db := MustSucceed(open())
+		stop := StartRun(db.Run)
+		idx, data := GenerateChannelKey(), GenerateChannelKey()
+		keys := []cesium.ChannelKey{idx, data}
+		Expect(db.CreateChannel(
+			ctx,
+			cesium.Channel{Key: idx, IsIndex: true, DataType: telem.TimestampT},
+			cesium.Channel{Key: data, Index: idx, DataType: telem.StringT},
+		)).To(Succeed())
+		// 3,000 samples of 100 bytes fill blocks 0 to 3 of the segment.
+		const count = 3_000
+		stamps := make([]telem.TimeStamp, count)
+		values := make([]string, count)
+		for i := range count {
+			stamps[i] = telem.SecondTS + telem.TimeStamp(i)*telem.MillisecondTS
+			values[i] = strings.Repeat("a", 99)
+		}
+		w := MustSucceed(db.OpenWriter(ctx, cesium.WriterConfig{
+			Channels: keys,
+			Clock:    idx,
+			Start:    stamps[0],
+		}))
+		MustSucceed2(w.Write(ctx, telem.MultiFrame(keys, []telem.Series{
+			telem.NewSeries(stamps),
+			telem.NewSeries(values),
+		}), nil))
+		MustSucceed2(w.Commit(ctx, nil))
+		Expect(w.Close()).To(Succeed())
+		stop()
+		Expect(db.Close()).To(Succeed())
+		f := openSegment(fs, data)
+		b := make([]byte, 1)
+		MustSucceed(f.ReadAt(b, 2*65_536+100))
+		b[0] ^= 1
+		MustSucceed(f.WriteAt(b, 2*65_536+100))
+		Expect(f.Close()).To(Succeed())
+		// A new database has no offsets of the segment, so the read of the first sample
+		// scans the whole pointer for them while it holds the reader of its samples.
+		db = MustOpen(open())
+		StartRun(db.Run)
+		tr := telem.TimeRange{Start: stamps[0], End: stamps[0] + 1}
+		Expect(db.Read(ctx, tr, data)).Error().To(MatchError(place.ErrCorrupt))
+	})
+
 	It("Should refuse read checks without the pointer log", func(ctx SpecContext) {
 		fs := xfs.NewMem()
 		Expect(cesium.Open(
