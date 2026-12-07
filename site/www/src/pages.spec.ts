@@ -224,15 +224,17 @@ describe("pages", () => {
       doc = await render(Sponsorships, "/sponsorships");
     });
 
-    it("should show each university logo once", () => {
+    it("should show each team logo once", () => {
       const names = all<HTMLImageElement>(doc, ".sponsorships img").map((i) => i.alt);
-      expect(names).toContain("UCLA");
+      expect(names).toContain("Rocket Project at UCLA");
       expect(names).toContain("Cincinnati Aerospace Society");
       expect(new Set(names).size).toBe(names.length);
     });
 
     it("should serve SVG logos as they are and PNG logos through the CDN", () => {
-      const svg = doc.querySelector<HTMLImageElement>('img[alt="UCLA"]')!;
+      const svg = doc.querySelector<HTMLImageElement>(
+        'img[alt="Rocket Project at UCLA"]',
+      )!;
       expect(svg.closest("picture")).toBeNull();
       expect(svg.getAttribute("src")).toMatch(/ucla\.svg/);
       const png = doc.querySelector<HTMLImageElement>('img[alt="Florida Rocket Lab"]')!;
@@ -246,9 +248,9 @@ describe("pages", () => {
           .querySelector(`img[alt="${name}"]`)!
           .closest<HTMLElement>("[style*='--logo-scale']")
           ?.style.getPropertyValue("--logo-scale");
-      expect(scale("San Diego State")).toBe("1.3");
-      expect(scale("UC San Diego")).toBe("0.7");
-      expect(scale("UCLA")).toBe("1");
+      expect(scale("SDSU Rocket Project")).toBe("1.3");
+      expect(scale("Rocket Propulsion Laboratory")).toBe("0.7");
+      expect(scale("Rocket Project at UCLA")).toBe("1");
     });
   });
 
