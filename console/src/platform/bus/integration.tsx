@@ -25,6 +25,8 @@ export interface CreateIntegrationParams {
   /** The make's name inside a sentence, such as "serial" or "TCP". */
   name: string;
   network: Pick<Device.Network, "icon" | "make">;
+  /** Lists the devices a new task can run on. Legacy devices of the make by default. */
+  retrieveDevices?: Task.CreateUseCreateParams["retrieveDevices"];
   read: ReadSchemas;
   write: WriteSchemas;
 }
@@ -33,12 +35,14 @@ const useVisible = () => Access.useCreateGranted(task.TYPE_RESOURCE_ID);
 
 /**
  * Returns what the Console registers for a make: its task integration, its palette
- * commands, and the context menu items of its devices.
+ * commands, the context menu items of its devices, and the items that create its tasks
+ * for one device.
  */
 export const createIntegration = ({
   prefix,
   name,
   network: { icon, make },
+  retrieveDevices,
   read,
   write,
 }: CreateIntegrationParams) => {
@@ -55,6 +59,7 @@ export const createIntegration = ({
         return { name: title, type, config: cfg };
       },
       deviceMake: make,
+      retrieveDevices,
     });
     const selectable: Selector.Selectable = {
       type,
@@ -100,5 +105,5 @@ export const createIntegration = ({
       <Device.TaskContextMenuItems {...props} items={taskItems} />
     </>
   );
-  return { INTEGRATION, COMMANDS, ContextMenuItems };
+  return { INTEGRATION, COMMANDS, ContextMenuItems, TASK_ITEMS: taskItems };
 };
