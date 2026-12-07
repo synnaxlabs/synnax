@@ -155,6 +155,13 @@ package or needing broader context:
 - When a schema boolean is optional and readers fill in a fallback, you SHOULD give it a
   `false` default in the schema instead.
 
+<!-- R-754e6d ruled 2026-12-07 -->
+
+- A compound word in a name SHOULD keep its English spelling. When the dictionary or the
+  standard library writes it as one word, it is one word: `Timestamp`, `Metadata`,
+  `Filename`, `Builtin`. When it is two words, it is two: `TimeSpan`, `TimeZone`. A noun
+  is one word and its verb is two: `logout`, `logOut()`.
+
 <!-- R-675081 ruled Q2149 -->
 
 - A function that fills in data SHOULD be named `create*`.
